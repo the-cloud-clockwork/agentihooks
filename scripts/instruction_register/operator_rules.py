@@ -162,7 +162,7 @@ def as_json(report: Report) -> dict[str, Any]:
 
 def linked_bundle() -> Path | None:
     """The bundle checkout this install links, or nothing."""
-    from hooks.context.profile_chain import bundle_path, read_state
+    from hooks.context.profile_chain import bundle_path, read_state  # pyright: ignore[reportUnknownVariableType]
 
     return bundle_path(read_state(), os.environ)
 

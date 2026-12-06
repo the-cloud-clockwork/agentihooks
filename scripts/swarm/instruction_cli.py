@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from hooks.context import quarantine
-from scripts.inbox.seats import CANON, SeatError, seat_address
+from scripts.inbox.seats import CANON, SeatError
 from scripts.instruction_register import operator_rules
 from scripts.instruction_register.cli import safe_reason
 from scripts.instruction_register.model import Outcome
@@ -56,7 +56,7 @@ def culture_check(store: RedisStore, slug: str, bundle: str) -> operator_rules.R
         raise SwarmError(str(error)) from error
     indexed: set[str] = store.memory.redis.smembers(store.memory.learned_index(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     masters = sorted(
-        seat for seat in indexed | {seat_address(slug, MASTER)} if seat.partition("@")[0].partition("-")[0] == MASTER
+        seat for seat in indexed | {f"{MASTER}@{slug}"} if seat.partition("@")[0].partition("-")[0] == MASTER
     )
     canon = tuple(
         note["text"]
