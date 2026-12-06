@@ -602,6 +602,7 @@ def test_a_live_booting_front_door_master_inside_its_launch_ceiling_is_never_rep
     watch(store, CRITICAL_AT, forced, {name})
     watch(store, CRITICAL_AT + 6 * MINUTE, forced, {name})
 
+    assert master_critical.active(store, "sw")
     assert forced.calls == []
 
 
@@ -612,7 +613,7 @@ def test_a_live_booting_front_door_master_past_its_launch_ceiling_is_still_repla
 ) -> None:
     forced = Forced()
     watch(store, START, forced)
-    name = front_door(store, state="starting", started_at=CRITICAL_AT - 11 * MINUTE)
+    name = front_door(store, state="starting", started_at=CRITICAL_AT - 11 * MINUTE - 1)
 
     watch(store, CRITICAL_AT, forced, {name})
 

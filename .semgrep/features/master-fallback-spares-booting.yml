@@ -19,3 +19,31 @@ rules:
       include:
         - /scripts/swarm/master_critical.py
         - '*.test.py'
+  - id: feature-master-fallback-spares-booting-guard
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-06, the forced master up waits on the live starting check: _critical passes the live agents to
+      _starting, and _starting measures each front door master against _deadline_ms with them.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              def _critical(...):
+                ...
+          - pattern: |
+              def _starting(...):
+                ...
+      - pattern-not: |
+          def _critical(..., $LIVE: set[str], ...):
+            ...
+            if <... _starting(..., $LIVE) ...>:
+              ...
+            ...
+      - pattern-not: |
+          def _starting(..., $LIVE: set[str]):
+            ...
+            return any(<... _deadline_ms($AGENT, $LIVE) ...> for $AGENT in $AGENTS)
+    paths:
+      include:
+        - /scripts/swarm/master_critical.py
+        - '*.test.py'
