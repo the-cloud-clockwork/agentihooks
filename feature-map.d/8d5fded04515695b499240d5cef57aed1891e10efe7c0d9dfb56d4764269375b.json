@@ -1,0 +1,13 @@
+{
+  "id": "pr-admission-base-first-parent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-select-admission-base-first-parent",
+  "behaviour": "Pull request fragment and size admission use the checked out merge commit first parent. Fragments already integrated after the event base are excluded, foreign branch fragments added by the pull request remain invalid, and current dev pull requests retain their result.",
+  "seam": "The Tests select job head checkout and shared admission base shell executed against synthetic pull request merge history, followed by the fragment checker",
+  "tests": [
+    "tests/test_ci_pr_admission.py::test_size_admission_uses_the_protected_grader_and_actual_base",
+    "tests/test_ci_pr_admission_base.py::test_admission_excludes_fragments_landed_after_the_event_base",
+    "tests/test_ci_pr_admission_base.py::test_admission_still_rejects_another_branch_fragment",
+    "tests/test_ci_pr_admission_base.py::test_admission_keeps_current_dev_pull_requests_green"
+  ]
+}

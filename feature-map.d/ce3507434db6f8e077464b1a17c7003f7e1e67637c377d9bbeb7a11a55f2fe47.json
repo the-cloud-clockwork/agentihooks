@@ -1,0 +1,17 @@
+{
+  "id": "seat-consumer-receipt-fencing",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "A delivered item stays unacknowledged until the session holding its latest claim confirms that item's own receipt, so a forged, stale, repeated, conflicting or wrongly addressed receipt never acknowledges it and a claim conflict leaves the work available to a later fetch.",
+  "seam": "scripts.inbox.bus SeatConsumer.fetch and SeatConsumer.confirm over the in memory event bus of scripts.events.memory with a ten millisecond ack wait",
+  "tests": [
+    "tests/inbox/test_bus.py::test_delivery_is_unacked_until_its_receiving_session_confirms",
+    "tests/inbox/test_bus.py::test_a_forged_confirmation_cannot_change_the_claim",
+    "tests/inbox/test_bus.py::test_conflicting_claims_and_confirmations_do_not_ack_unconfirmed_work",
+    "tests/inbox/test_bus.py::test_repeated_delivery_of_one_attempt_cannot_be_claimed_twice",
+    "tests/inbox/test_bus.py::test_receipts_cannot_be_confirmed_for_another_mailbox_or_unknown_item",
+    "tests/inbox/test_bus.py::test_altering_a_receipt_address_cannot_confirm_another_mailbox",
+    "tests/inbox/test_bus.py::test_each_message_in_a_seat_batch_has_its_own_claim",
+    "tests/inbox/test_bus.py::test_a_redelivery_claim_conflict_keeps_work_available"
+  ]
+}

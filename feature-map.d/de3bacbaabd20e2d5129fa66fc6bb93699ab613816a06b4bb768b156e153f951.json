@@ -1,0 +1,11 @@
+{
+  "id": "lab-verdict-reader-deadline",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-reader-deadline",
+  "behaviour": "The lab verdict reader bounds rate limit waits by its polling deadline and still publishes resolved verdicts and failures for unresolved gates while preserving ordinary API errors and the prior shared deadline.",
+  "seam": "scripts.ci_lab_verdict.main and verdicts over a fake clock and the real rate limit helper",
+  "tests": [
+    "tests/test_ci_lab_verdict.py::test_verdict_reader_preserves_the_prior_deadline_and_api_errors",
+    "tests/test_ci_lab_verdict.py::test_main_bounds_rate_limit_wait_and_still_writes_verdicts"
+  ]
+}
