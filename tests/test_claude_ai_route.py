@@ -637,3 +637,27 @@ def test_an_unforced_front_door_launch_at_the_master_floor_still_fails_the_route
     with pytest.raises(RoutingError) as raised:
         claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig"], _front_door(rendered), "")
     assert str(raised.value) == FLOOR_HELD
+
+
+@pytest.mark.feature("master-login-pick-agrees-with-handoff-week-line")
+def test_a_forced_front_door_start_leaves_a_second_login_at_the_hooks_week_line_for_the_token_fallback(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    executed: list[tuple[str, list[str], dict[str, str]]],
+) -> None:
+    from hooks import config as hooks_config
+
+    _slot(1, PREFERRED)
+    _slot(2, SECOND)
+    monkeypatch.setattr(hooks_config, "QUOTA_HANDOFF_WEEK_PCT", 97.0)
+    monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 97.0, now))
+    monkeypatch.setattr(master_logins, "left", lambda *_: 3.0)
+    monkeypatch.setattr(master_logins, "week_left", lambda *_: 3.0)
+    monkeypatch.setattr(native_login, "check", lambda *_args, **_kwargs: dict(native_login.PROOF))
+    monkeypatch.setattr(native_login, "rejected", lambda *_: False)
+    tokens: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(login, "launch_token", lambda *args, **kwargs: tokens.append((args, kwargs)))
+    environ = {**_front_door(rendered), "AH_CC_TOKEN_workeratexample_com": "routed"}
+    claude_ai.launch_claude("/opt/claude", [FORCED, "--name", "master 1 · rig"], environ, "")
+    assert tokens == [(("/opt/claude", ["--name", "master 1 · rig"], environ, ""), {"forced": True})]
+    assert executed == []

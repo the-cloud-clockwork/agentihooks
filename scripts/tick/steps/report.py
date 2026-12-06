@@ -99,8 +99,7 @@ def _merge_pass(cli: Any, get: Get) -> Any:
 
 def _stall_watch(cli: Any, get: Get) -> Any:
     store, slug, ledger, runtime = get("store"), get("slug"), get("ledger"), get("runtime")
-    live = runtime.live_names() | {a.name for a in get("agents") if a.runtime_backend != "local"}
-    get("box")["live"] = live
+    live = get("box")["live"]
     return cli.skip_refused(
         stall_watch.stall_pass,  # pyright: ignore[reportUnknownMemberType]
         stall_watch.Watch(
@@ -299,11 +298,11 @@ STEPS = (
         "stall watch",
         "wrapper events",
         held(viewed("stall watch", _stall_watch)),
-        VIEWED | {"page relay"},
-        pass_domains("agents", "view") | CONFIGURED,
-        pass_domains("live"),
+        VIEWED | {"live agents"},
+        pass_domains("live", "view") | CONFIGURED,
+        frozenset(),
     ),
-    CallStep("overrun pass", "wrapper events", held(_overrun), frozenset({"stall watch"}), pass_domains("live") | DOC),
+    CallStep("overrun pass", "wrapper events", held(_overrun), frozenset({"live agents"}), pass_domains("live") | DOC),
     CallStep("quiet pass", "wrapper events", held(_quiet), reads=ROWS),
     CallStep("doc report", "wrapper events", held(_doc_report), reads=CONFIGURED, lane=SLOW),
     CallStep(

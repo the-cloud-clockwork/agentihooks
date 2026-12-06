@@ -23,7 +23,7 @@ from scripts.swarm import (
     timing,
 )
 from scripts.swarm.health import focus_unclaimed, order_waiting, ordering_dependencies, prompt_backlog, urgent_hold
-from scripts.tick import engine, registry
+from scripts.tick import engine, registry, sites
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain
 from scripts.tick.steps import PASS, CallStep, actions, budgets, host
@@ -264,7 +264,7 @@ def test_no_host_step_wraps_the_tick_and_the_reboot_site_holds_only_the_reboot_p
 
 class _Agent:
     def __init__(self, name: str, state: str) -> None:
-        self.name, self.state = name, state
+        self.name, self.state, self.runtime_backend = name, state, "local"
 
 
 def test_the_relay_migrates_the_outbox_then_relays_live_agents_to_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -279,15 +279,16 @@ def test_the_relay_migrates_the_outbox_then_relays_live_agents_to_the_page(monke
     monkeypatch.setattr(host, "import_module", lambda name: _cli(calls))
     monkeypatch.setattr(timing, "call", call)
     box: dict[str, Any] = {}
-    state = _pass(box, store=store, inbox="inbox", judging={})
-    found = actions(engine.run_group("wrapper relay", Context(_State(state), Deadline.after(60.0))))
+    runtime = SimpleNamespace(live_names=lambda: {"a"})
+    state = _pass(box, store=store, inbox="inbox", judging={}, runtime=runtime)
+    found = actions(engine.run_group("wrapper relay", Context(sites._GraphView(state, box), Deadline.after(60.0))))
     assert found == []
     assert calls == [
         ("call", delivery.migrate_outbox, store, "sw", "inbox"),
         ("call", store.agents, "sw"),
         ("skip", delivery.relay_to_page, "inbox", "sw", [live], "ledger"),
     ]
-    assert box == {"agents": [live]}
+    assert box == {"agents": [live], "live": {"a"}}
 
 
 def test_the_tick_view_keeps_the_view_in_the_box(monkeypatch: pytest.MonkeyPatch) -> None:

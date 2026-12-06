@@ -183,6 +183,10 @@ place_ledger_ca
 unset LEDGER_CA_PEM
 agentihooks deps ensure \
   || echo "worker-hive: agentihooks deps ensure failed; each launch retries the bundle dependencies" >&2
+agentihooks gws install \
+  || echo "worker-hive: agentihooks gws install failed; gws keeps the credentials it has" >&2
+agentihooks gws check \
+  || echo "worker-hive: gws is not signed in; agents cannot read Google documents" >&2
 member="$(python3 -c 'import hooks.config; from scripts.swarm.commands import hive_id; print(hive_id())')"
 set_args=(ui=no ephemeral=yes draining=no "excluded=${HIVE_EXCLUDED-master}" "master-swarms=${HIVE_MASTER_SWARMS-}" \
   "prefer=${HIVE_PREFER-}")
