@@ -87,6 +87,12 @@ def test_every_inventoried_cron_retains_its_intent_and_routes_to_the_new_occupan
     assert SeatDispatch(host(redis, "hive-two").state).run_due(now=now + 3600) == 0
     assert inbox.pending_mail(successor) == []
     assert survivor.records() == []
+    future = before["lab unfreeze"]["due"]
+    assert SeatDispatch(host(redis, "hive-three").state).run_due(now=future) == 11
+    lab = [item for item in inbox.pending_mail(successor) if item.text == "lab unfreeze"]
+    assert len(lab) == 1
+    assert SeatDispatch(host(redis, "hive-four").state).run_due(now=future) == 0
+    assert [item.id for item in inbox.pending_mail(successor) if item.text == "lab unfreeze"] == [lab[0].id]
 
 
 @pytest.mark.feature("scheduler-seat-failover")

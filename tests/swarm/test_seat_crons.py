@@ -689,3 +689,75 @@ def test_reconciliation_on_another_host_waits_for_the_common_seat_cron_lock(
             seat_crons.cancel(survivor, SLUG)
     assert source.records() == []
     assert survivor.records() == []
+
+
+@pytest.mark.feature("scheduler-seat-failover")
+def test_a_ready_host_refreshes_code_owned_paths_without_replacing_a_pending_occurrence(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events.redis_state import RedisStateStore
+    from scripts.inbox.seats import SeatRegistry
+    from scripts.inbox.store import InboxStore
+    from scripts.scheduler.core import Scheduler
+    from scripts.scheduler.seats import SeatDispatch
+
+    created()
+    source = seat_crons.scheduler()
+    state = source.state
+    assert isinstance(state, RedisStateStore)
+    SeatRegistry(state.redis).occupy(SEAT, FRONT, at=1)
+    text = "run /workstation/python /workstation/progress_sheet.py"
+    entry_id = code_owned(SHEET, text)
+    due = source.get(entry_id).record["due"]
+
+    def unavailable(self: InboxSlot, event: dict[str, Any], receipt: str, store: object) -> None:
+        raise RuntimeError("delivery unavailable")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(InboxSlot, "deliver", unavailable)
+        source.run_due(now=due)
+    before = source.get(entry_id).record
+    assert before["state"] == "pending"
+    migrated(duties(env))
+    survivor = Scheduler(RedisStateStore(state.redis, "scheduler-survivor"), machine="survivor")
+    seat_crons.ensure(survivor, env[0].config(SLUG), Path.home())
+    after = source.get(entry_id).record
+    for field in ("id", "owner", "due", "state", "slots", "started_at"):
+        assert after[field] == before[field]
+    for field in ("id", "scheduled_at", "fired_at", "slots", "delivered"):
+        assert after["pending"][field] == before["pending"][field]
+    assert str(duties(env).sheet) in after["payload"]
+    SeatDispatch(survivor.state).run_due(now=due)
+    receipt = before["pending"]["id"] + ":" + before["pending"]["slots"][0]["id"]
+    item = InboxStore(state.redis).get(receipt)
+    assert item.text == text
+
+
+@pytest.mark.feature("scheduler-seat-failover")
+def test_manual_timezone_targets_and_pending_receipts_survive_reconciliation(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created()
+    source = seat_crons.scheduler()
+    entries = []
+    for timezone, extra in (("UTC", False), ("Asia/Kolkata", False), ("UTC", True)):
+        entry = source.cron(owner="master@323133-0991", payload="manual", expression=NUDGE, timezone=timezone, now=0)
+        entry.timeout.connect(InboxSlot(SEAT))
+        if extra:
+            entry.timeout.connect(InboxSlot("master@other"))
+        entry.start(now=0)
+        entries.append(entry)
+
+    def unavailable(self: InboxSlot, event: dict[str, Any], receipt: str, store: object) -> None:
+        raise RuntimeError("delivery unavailable")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(InboxSlot, "deliver", unavailable)
+        source.run_due(now=3000)
+    before = {entry.id: entry.record for entry in entries}
+    duplicate = source.cron(owner="master@323133-0991", payload="manual", expression=NUDGE, now=0)
+    duplicate.timeout.connect(InboxSlot(SEAT))
+    duplicate.start(now=0)
+    assert run(SLUG, "start") == 0
+    assert {entry.id: entry.record for entry in entries} == before
+    assert all(entry.state == "pending" for entry in entries)
