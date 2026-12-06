@@ -130,7 +130,7 @@ def run(path: Path, corpus: Corpus, full: bool, plant: str | None = None) -> dic
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(replay, "corpus", corpus)
         numbered(patch)
-        if full:
+        if True:
             patch.setattr(Entry, "for_write", full_copy)
         if plant is not None:
             planting(patch, plant)
