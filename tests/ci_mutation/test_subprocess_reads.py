@@ -86,3 +86,43 @@ def test_collection_commands_follow_their_reason_owner_and_leave_normal_rows_unc
         {"event": "subprocess.Popen", "executable": "git", "arguments": ["rev-parse", "HEAD"], "cwd": "."}
     ]
     assert json.loads(recorder.line(other, set())) == {"test": other, "files": [], "escapes": False}
+
+
+@pytest.mark.feature("mutation-stats-subprocess-reads")
+def test_native_trace_probe_keeps_child_ownership_and_original_launch_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+    import subprocess
+
+    traces = tmp_path / "native"
+    monkeypatch.setenv("DEP_INPUTS_NATIVE_TRACE_REPORT", str(traces))
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/strace")
+    launched = []
+
+    def initialize(process: object, args: list[str], cwd: str, env: dict[str, str]) -> None:
+        launched.append((args, cwd, env))
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", initialize)
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    node = "tests/test_sample.py::test_native"
+    recorder.tests[node] = [set(), set()]
+    recorder.fixtures[node] = set()
+    recorder.logs[node] = recorder.children / "owned"
+    recorder.child_log = recorder.logs[node]
+    recorder.current = recorder.tests[node]
+    recorder.observe_children()
+    try:
+        subprocess.Popen.__init__(Mock(), ["cat", "input.json"], cwd=str(tmp_path), env={"SAMPLE": "kept"})
+    finally:
+        recorder.metadata_patches.undo()
+    command, cwd, environment = launched[0]
+    assert command[0] == "/usr/bin/strace"
+    assert command[-2:] == ["cat", "input.json"]
+    assert cwd == str(tmp_path)
+    assert environment["SAMPLE"] == "kept"
+    trace = Path(command[command.index("-o") + 1])
+    assert trace.parent == traces
+    row = json.loads(recorder.line(node, set(), include_commands=True))
+    assert row["native_traces"] == [str(trace)]
+    assert "native_traces" not in json.loads(recorder.line(node, set()))
