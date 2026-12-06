@@ -1240,12 +1240,12 @@ def test_a_single_drained_login_is_not_claimed(
     [
         ("masteratexample_com drained", True),
         ("spareatexample_com by master@a-1; masteratexample_com drained", True),
-        ("masteratexample_com reserved at 2% of the week left", False),
-        ("masteratexample_com reserved at 2% of the week left; spareatexample_com drained", False),
+        ("masteratexample_com{reserved}2% of the week left", False),
+        ("masteratexample_com{reserved}2% of the week left; spareatexample_com drained", False),
     ],
 )
 def test_drained_or_held_excludes_only_a_reserved_refusal(held: str, wanted: bool) -> None:
-    refused = login.LoginRefused(login.ALL_HELD.format(held=held))
+    refused = login.LoginRefused(login.ALL_HELD.format(held=held.format(reserved=login.RESERVED_MARKER)))
     assert login.drained_or_held(refused) is wanted
 
 

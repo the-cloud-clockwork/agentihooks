@@ -556,7 +556,7 @@ def _take(
         found = named[number]
         week_left = master_logins.week_left(found, now)
         if reservation.primary_reserved(found, week_left, os.environ):
-            held.append(f"{found or number} reserved at {week_left:.0f}% of the week left")
+            held.append(f"{found or number}{RESERVED_MARKER}{week_left:.0f}% of the week left")
             continue
         if week_left <= 100.0 - leaves:
             held.append(f"{found} drained")

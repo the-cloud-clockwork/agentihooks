@@ -664,12 +664,9 @@ def test_an_unforced_front_door_launch_with_every_login_drained_takes_the_token_
 
     _drained(monkeypatch)
     monkeypatch.setattr(account_sessions, "sessions_by_account", dict)
-    closed = [
-        router.ProbeResult("workeratexample_com", "ok", "CLOSED", 3.0, router.QuotaWindow(), router.QuotaWindow(97.0))
-    ]
 
     def master(environ: dict[str, str], **options: object) -> router.RouteDecision:
-        raise router.RoutingError("no Claude account has a free session under its quota band", closed)
+        return router.RouteDecision(router.Credential("AH_CC_TOKEN_workeratexample_com", "routed"), None, "cache")
 
     monkeypatch.setattr(router, "select_master_credential", master)
     report = tmp_path / "route"
@@ -698,7 +695,9 @@ def test_a_drained_login_refusal_outside_the_front_door_still_fails_the_route(
         raise login.LoginRefused(DRAINED_HELD)
 
     monkeypatch.setattr(claude_ai, "prepare", drained)
-    monkeypatch.setattr(login, "launch_token", lambda *args: pytest.fail("token fallback outside the front door"))
+    monkeypatch.setattr(
+        login, "launch_token", lambda *args, **kwargs: pytest.fail("token fallback outside the front door")
+    )
     with pytest.raises(RoutingError) as raised:
         claude_ai.launch_claude("/opt/claude", ["--name", "master 2 · rig"], _front_door(rendered), "")
     assert str(raised.value) == DRAINED_HELD
