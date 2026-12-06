@@ -272,7 +272,6 @@ def test_the_invite_command_passes_the_signer_sync_target(
     assert [request.sync for request in seen] == [TARGET]
 
 
-
 @pytest.mark.feature("hive-scope-signer-sync")
 def test_hive_scope_lists_the_members_and_requests_the_signer_sync(
     admin: Any,
