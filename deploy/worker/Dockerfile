@@ -71,7 +71,7 @@ COPY --link=true --from=overlay /links/ /usr/local/bin/
 COPY --link=true --from=overlay /opt/venv/ /opt/venv/
 ENV NPM_CONFIG_PREFIX=/home/worker/.local \
     GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file \
-    PATH=/home/worker/.local/bin:$PATH
+    PATH=/opt/venv/bin:/home/worker/.local/bin:$PATH
 COPY --link=true --chmod=0755 deploy/worker/start.sh /opt/worker-hive/start.sh
 COPY --link=true --chmod=0755 deploy/worker/gh /usr/local/bin/gh
 USER 10001:10001
