@@ -564,7 +564,7 @@ class DepInputs:
         with self.finished.open("a") as finished:
             finished.write(self.line(test, self.shared_relative()) + "\n")
 
-    def pytest_sessionfinish(self, session: pytest.Session) -> None:
+    def pytest_sessionfinish(self, session: pytest.Session | None) -> None:
         if not self.tests:
             return
         self.folder.mkdir(parents=True, exist_ok=True)
