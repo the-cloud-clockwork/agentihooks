@@ -2,6 +2,16 @@
   "fragments": true,
   "features": [
     {
+      "id": "scheduler-seat-failover",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2983",
+      "behaviour": "Surviving schedulers dispatch seat cron occurrences from the original durable host document under its fence while preserving schedules and leaving host callbacks local.",
+      "seam": "scheduler service run, shared scheduler state discovery and fenced due dispatch",
+      "tests": [
+        "tests/scheduler/test_seat_failover.py::test_surviving_host_dispatches_a_workstation_seat_cron_without_recreating_it"
+      ]
+    },
+    {
       "id": "master-reply-in-place",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-reply-in-place",
