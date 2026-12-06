@@ -7,7 +7,7 @@ import pytest
 
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler import process_timer
-from scripts.scheduler.core import Scheduler
+from scripts.scheduler.core import ABANDONED_S, Scheduler
 
 pytestmark = pytest.mark.unit
 MAX_POLLS = 200
@@ -186,6 +186,40 @@ def test_closing_a_timer_twice_retires_its_entry_once(state, monkeypatch):
     assert timer.closed
     assert timer.entry.state == "cancelled"
     assert timer.entry.scheduler.document()["retired"][timer.entry.id] is True
+
+
+@pytest.mark.feature("controller-bus-wait-survives")
+def test_tick_wait_survives_retiring_a_dropped_abandoned_timer(
+    state: RedisStateStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import controller
+
+    timer_state = state
+    real_timer = process_timer.Timer
+    timers: list[process_timer.Timer] = []
+    local_wait = Mock()
+
+    def timer(delay: float, *, state: object = None) -> process_timer.Timer:
+        assert state is None
+        result = real_timer(delay, state=timer_state)
+        timers.append(result)
+        result.entry.scheduler.update(result.entry.id, lambda entry: entry.update(state="fired"))
+        if len(timers) == 1:
+            result.entry.scheduler.run_due(now=result.entry.record["due"] + ABANDONED_S + 1)
+            assert result.entry.scheduler.records() == []
+        return result
+
+    monkeypatch.setattr(process_timer.service, "ensure_running", Mock(return_value=True))
+    monkeypatch.setattr(process_timer, "Timer", timer)
+    monkeypatch.setattr(controller, "sleep", local_wait)
+
+    controller._tick_wait(2.5)
+    controller._tick_wait(3.5)
+
+    assert len(timers) == 2
+    assert timers[1].entry.state == "cancelled"
+    local_wait.assert_called_once_with(2.5)
+    assert capsys.readouterr().err.count("waiting on the local clock") == 1
 
 
 def test_wait_passes_its_bound_to_the_timer(state, monkeypatch):

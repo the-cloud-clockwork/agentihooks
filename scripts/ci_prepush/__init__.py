@@ -24,6 +24,7 @@ FEATURE_GRADER = "scripts/feature_map.py"
 FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
 FRAGMENT_STEP = "changelog fragments"
+PULL_READ_TIMEOUT = 3
 
 
 def _git(root: Path, *args: str) -> str:
@@ -105,6 +106,28 @@ def _fragment_branch(root: Path, base: str) -> str:
     if _git(root, "rev-parse", "--symbolic-full-name", base) in (upstream, tracked):
         return branch
     return tracked.removeprefix("refs/heads/")
+
+
+def _pull_request_open(root: Path, branch: str) -> bool:
+    """Return whether the origin remote's GitHub repository holds an open pull request from branch.
+
+    A remote outside GitHub holds none. A read GitHub cannot answer prints why and counts as none, so the push grades as
+    it did before its pull request opened.
+    """
+    from scripts.swarm import merge_queue, publish_queue
+    from scripts.swarm.store import SwarmError
+
+    repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
+    if repository is None:
+        return False
+    owner, name = repository
+    variables = {"owner": owner, "name": name, "branch": branch}
+    try:
+        data = merge_queue.graphql(publish_queue.QUERY, variables, timeout=PULL_READ_TIMEOUT)
+    except SwarmError as exc:
+        print(f"ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: {exc}")
+        return False
+    return bool(data["repository"]["pullRequests"]["nodes"])
 
 
 def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> None:
@@ -281,17 +304,18 @@ def run(
     if base == BASE:
         _git(root, "fetch", "--no-tags", "origin", "dev")
     env = {name: value for name, value in os.environ.items() if "REDIS" not in name and name != "GITHUB_EVENT_NAME"}
-    pull_request = {**env, "GITHUB_EVENT_NAME": "pull_request"} if required else env
+    pull_request = {**env, "GITHUB_EVENT_NAME": "pull_request"}
     failed = []
     with tempfile.TemporaryDirectory() as grade:
         for name, command in plan(root, base, Path(grade), branch):
             started = time.monotonic()
+            requires = name == FRAGMENT_STEP and (required or _pull_request_open(root, command[-1]))
             print(f"ci_prepush: {name}")
             sys.stdout.flush()
             if command[1] == "-m" and importlib.util.find_spec(command[2]) is None:
                 print(f"ci_prepush: missing gate tool {command[2]}; interpreter: {command[0]}")
                 failed.append(name)
-            elif execute(command, cwd=root, env=pull_request if name == FRAGMENT_STEP else env).returncode != 0:
+            elif execute(command, cwd=root, env=pull_request if requires else env).returncode != 0:
                 failed.append(name)
             _took(name, started)
     _took("the gate", began)
@@ -304,11 +328,42 @@ def run(
     return 0
 
 
+def refresh_types(
+    root: Path, base: str, execute: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+) -> int:
+    """Refresh the type baseline entries the pull request type gate grades against the merge base.
+
+    The head's own type gate measures them in the CI matched environment against a snapshot of the merge base.
+    """
+    if base == BASE:
+        _git(root, "fetch", "--no-tags", "origin", "dev")
+    with tempfile.TemporaryDirectory() as grade:
+        snapshot = _snapshot(root, _git(root, "merge-base", base, "HEAD"), Path(grade) / "types-base")
+        command = [
+            sys.executable,
+            "-m",
+            "scripts.type_env",
+            "--grader",
+            str(root / TYPE_GRADER),
+            "--root",
+            str(root),
+            "--write",
+            "--base",
+            str(snapshot),
+            "--head",
+            str(root),
+        ]
+        return execute(command, cwd=root).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default=BASE)
+    parser.add_argument("--refresh-types", action="store_true")
     parser.add_argument("--branch", default="")
     parser.add_argument("--require-fragment", action="store_true")
     args = parser.parse_args(argv)
     root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel"))
+    if args.refresh_types:
+        return refresh_types(root, args.base)
     return run(root, args.base, branch=args.branch, required=args.require_fragment)

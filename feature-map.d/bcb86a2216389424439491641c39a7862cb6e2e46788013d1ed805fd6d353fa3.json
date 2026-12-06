@@ -1,0 +1,19 @@
+{
+  "id": "semgrep-outage-rule-tests-guarded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-semgrep-outage-rule-tests-fast",
+  "behaviour": "The Semgrep feature tests job grades every outage rule and fails its outage step when a rule file gets no test result, a rule test fails or a rule file errors, a fixture pairs with no rule file, as a fixture of a dotted rule name does, or the folder declares no rule, even when semgrep exits 0; on success it prints how many rule tests passed in how many rule files. The CI lab keeps the step a semgrep gate.",
+  "seam": "the run text of the step 'Outage rules fire on their planted faults and pass their clean cases' of job feature-tests in the Semgrep workflow, run on a copy of .semgrep-incidents against the semgrep test JSON report, and scripts.ci_lab.static_gates.discover over the Tests workflow",
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_outage_step_fails_when_a_rule_file_gets_no_test_result",
+    "tests/test_ci_semgrep.py::test_the_outage_step_fails_when_a_rule_test_fails_under_a_zero_exit",
+    "tests/test_ci_semgrep.py::test_the_outage_step_fails_when_a_rule_file_errors",
+    "tests/test_ci_semgrep.py::test_the_outage_step_fails_on_a_fixture_that_pairs_with_no_rule",
+    "tests/test_ci_semgrep.py::test_the_outage_step_fails_when_semgrep_fails",
+    "tests/test_ci_semgrep.py::test_the_outage_step_names_a_rule_file_it_cannot_read",
+    "tests/test_ci_semgrep.py::test_the_outage_step_fails_when_the_rule_folder_declares_no_rule",
+    "tests/test_ci_semgrep.py::test_the_outage_step_fails_on_a_dotted_rule_name_semgrep_cannot_pair",
+    "tests/test_ci_semgrep.py::test_the_outage_step_passes_and_counts_when_every_rule_test_passes",
+    "tests/ci_lab/test_static_gates.py::test_discovery_over_the_real_workflow_keeps_the_outage_rules_step_a_semgrep_gate"
+  ]
+}
