@@ -21,6 +21,7 @@
       "seam": "master_fallback.pass_once through HerdrRuntime.live_names, hive Reports and master_critical.findings",
       "tests": [
         "tests/swarm/test_master_fallback_malformed.py::test_a_malformed_hive_report_records_a_watch_error_and_forces_no_start",
+        "tests/swarm/test_master_fallback_malformed.py::test_a_malformed_hive_report_flushes_each_watch_error_line",
         "tests/swarm/test_master_fallback_malformed.py::test_a_well_formed_hive_report_keeps_the_bound_master_with_a_clean_watch"
       ]
     },

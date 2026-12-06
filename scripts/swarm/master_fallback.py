@@ -14,12 +14,12 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypeGuard
 
 from redis.exceptions import RedisError
 
 from scripts.hive import registry
-from scripts.hive.reports import Reports, key
+from scripts.hive.reports import key
 from scripts.swarm import master_critical
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
@@ -153,17 +153,35 @@ def report_names(hive: str, raw: bytes | str) -> list[str]:
         report: object = json.loads(raw)
     except ValueError as failure:
         raise HiveReportError(f"hive {hive} report is not JSON: {type(failure).__name__}: {failure}") from failure
-    if not isinstance(report, dict):
+    if not is_object(report):
         raise HiveReportError(f"hive {hive} report is not an object listing names: {report!r}")
-    listed = cast("dict[str, object]", report).get("names")
-    if not isinstance(listed, list) or not all(isinstance(name, str) for name in cast("list[object]", listed)):
+    listed = report.get("names")
+    if not is_strings(listed):
         raise HiveReportError(f"hive {hive} reported names that are not a list of strings: {listed!r}")
-    return cast("list[str]", listed)
+    return listed
 
 
-class CheckedReports(Reports):
+def is_object(value: object) -> TypeGuard[dict[str, object]]:
+    """Whether a decoded JSON value is an object."""
+    return isinstance(value, dict)
+
+
+def is_strings(value: object) -> TypeGuard[list[str]]:
+    """Whether a decoded JSON value is a list of strings."""
+    return is_list(value) and all(isinstance(item, str) for item in value)
+
+
+def is_list(value: object) -> TypeGuard[list[object]]:
+    """Whether a decoded JSON value is a list."""
+    return isinstance(value, list)
+
+
+class CheckedReports:
     """Live hive reports whose names read every stored report in the hive index and refuse a malformed one, naming
     the hive."""
+
+    def __init__(self, redis: Any) -> None:
+        self.redis = redis
 
     def names(self) -> set[str]:
         found: set[str] = set()

@@ -1,4 +1,5 @@
 import json
+import sys
 
 import pytest
 
@@ -51,11 +52,45 @@ def test_a_malformed_hive_report_records_a_watch_error_and_forces_no_start(
     [summary] = watch_errors(held)
     assert summary.startswith("The master fallback watch of this swarm failed: ")
     assert error in summary
-    assert error in capsys.readouterr().out
+    [line] = capsys.readouterr().out.splitlines()
+    printed = json.loads(line)
+    assert printed["swarm"] == "sw"
+    assert error in printed["error"]
     assert held.forced == []
     assert held.started == []
     assert master_critical.read(held.store, "sw") == {}
     assert master_fallback.load(held.state) == {"sw": 0}
+
+
+class Flushes:
+    def __init__(self) -> None:
+        self.text = ""
+        self.flushed = 0
+
+    def write(self, text: str) -> int:
+        self.text += text
+        return len(text)
+
+    def flush(self) -> None:
+        self.flushed += 1
+
+
+@pytest.mark.feature("master-fallback-malformed-hive-report")
+def test_a_malformed_hive_report_flushes_each_watch_error_line(
+    hive_master: Watched,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = hive_master
+    front_door(held.store)
+    held.store.redis.set(reports.key(HIVE), "{not json")
+    held.at = CRITICAL_AT
+    out = Flushes()
+    monkeypatch.setattr(sys, "stdout", out)
+
+    master_fallback.pass_once(ENV, held.state)
+
+    assert out.text.endswith("\n")
+    assert out.flushed == len(out.text.splitlines())
 
 
 @pytest.mark.feature("master-fallback-malformed-hive-report")
