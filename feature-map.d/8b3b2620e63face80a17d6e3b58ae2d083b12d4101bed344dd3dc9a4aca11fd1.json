@@ -1,0 +1,30 @@
+{
+  "id": "prepush-stop-tracked-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-stop-tracked-run",
+  "behaviour": "Stop observes one prepush run for the current commit across calls. Only the current commit success stamp permits publication, and a new commit invalidates an earlier result.",
+  "seam": "scripts.gates.push_stop.PushStop.decide and scripts.ci_prepush.passed",
+  "tests": [
+    "tests/gates/test_prepush_tracked.py::test_a_current_stamp_authorizes_without_starting_the_gate",
+    "tests/gates/test_prepush_tracked.py::test_a_new_commit_cannot_use_an_old_success_stamp",
+    "tests/gates/test_prepush_tracked.py::test_a_second_stop_observes_the_same_running_gate",
+    "tests/gates/test_prepush_tracked.py::test_a_completed_current_run_stamps_and_publishes_without_a_second_run",
+    "tests/gates/test_prepush_tracked.py::test_a_new_commit_invalidates_a_running_or_finished_run",
+    "tests/gates/test_prepush_tracked.py::test_a_zero_exit_without_a_current_stamp_never_authorizes_a_push",
+    "tests/gates/test_prepush_tracked.py::test_a_failed_run_is_not_restarted_for_the_same_commit",
+    "tests/gates/test_prepush_tracked.py::test_observe_returns_running_within_its_budget_while_the_gate_runs",
+    "tests/gates/test_prepush_tracked.py::test_observe_reports_a_run_holding_the_lock_as_running_and_starts_none",
+    "tests/gates/test_prepush_tracked.py::test_observe_names_the_result_of_the_current_commit_run",
+    "tests/gates/test_prepush_tracked.py::test_the_tracked_worker_leaves_the_callers_session_streams_and_directory",
+    "tests/gates/test_prepush_tracked.py::test_work_grades_its_commit_in_the_tree_holding_the_lock_and_records_the_result",
+    "tests/gates/test_prepush_tracked.py::test_run_grades_nothing_when_the_tracked_run_started_on_another_commit",
+    "tests/gates/test_prepush_tracked.py::test_run_stamps_the_commit_the_tracked_run_started_on",
+    "tests/gates/test_prepush_tracked.py::test_run_leaves_no_stamp_when_head_moves_during_the_gates",
+    "tests/gates/test_prepush_tracked.py::test_observe_reruns_an_unfinished_record_for_the_current_commit",
+    "tests/gates/test_prepush_tracked.py::test_a_gate_stamping_the_head_it_reads_last_cannot_stamp_a_commit_made_during_the_run",
+    "tests/gates/test_prepush_tracked.py::test_work_keeps_a_stamp_only_when_it_names_the_graded_commit",
+    "tests/gates/test_prepush_tracked.py::test_run_leaves_no_stamp_when_tracked_files_change_during_the_gates",
+    "tests/gates/test_prepush_tracked.py::test_work_keeps_neither_a_stamp_nor_a_result_when_the_tree_ends_dirty",
+    "tests/gates/test_prepush_tracked.py::test_a_run_refused_on_a_dirty_tree_is_run_again_once_the_tree_is_clean"
+  ]
+}

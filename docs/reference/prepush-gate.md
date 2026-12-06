@@ -197,6 +197,22 @@ A branch whose merge with current `dev` grows a unit, or whose own allowlist
 file no longer matches that merged tree, fails there. See
 [Delivery tiers](delivery-tiers.md) for which tier runs each check.
 
+## Stop hook run
+
+The swarm Stop hook starts the gate in a detached process that outlives the
+Stop call. Each later Stop reads that run instead of starting another, and
+keeps three files beside the stamp in the repository's git directory:
+
+| File | Holds |
+|---|---|
+| `ci_prepush.lock` | A lock the running gate holds. While it is held, Stop reports the gate still running and starts nothing. |
+| `ci_prepush.run` | The commit the run grades, then its exit code and seconds once it ends. A record without all three is unfinished, and the next Stop runs the gate again. |
+| `ci_prepush.log` | The run's output. |
+
+The stamp in `ci_prepush` stays the only pass. A run that ends with tracked
+changes in the tree records no result and keeps no stamp, and the worker
+removes a stamp that names a commit other than the one it graded.
+
 ## How the changelog fragment stage grades a branch
 
 The gate runs `scripts/ci_changelog_fragments.py` from the tip of its base,
@@ -267,6 +283,10 @@ where the branch was cut before `changelog.d` existed; and on a detached
 | `ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: <reason>` | The open pull request read failed or timed out, so the stage did not require the branch's own fragment. | Check `gh auth status` and the network; the pull request run still requires the fragment. |
 | `ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.` | Tracked files are modified but not committed. | Commit them, then run the gate. |
 | `ci_prepush: missing gate tool ruff; interpreter: <path>` | The interpreter running the gate has no ruff. | Install the project dependencies into that interpreter. |
+| `ci_prepush: HEAD changed before the tracked run started; run again on the current commit.` | A commit landed between the Stop that started the run and the run itself. | Let the next Stop run the gate on the new commit, or run it by hand. |
+| `ci_prepush: HEAD changed during the run; run again on the current commit.` | A commit landed while the gates graded. | Run the gate again on the new commit. |
+| `ci_prepush: tracked files changed during the run; commit or set them aside and run again.` | Files changed while the gates read them, so the result names no commit. | Commit or set the changes aside, then run the gate again. |
+| `The pre push gate is still running in <path>, so the stop hook did not push it.` | A run started by an earlier Stop still holds `ci_prepush.lock`. | Read `ci_prepush.log` in the git directory; a later Stop reads the result, or starts a run for a newer commit once this one ends. |
 
 ## Proof
 
