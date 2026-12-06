@@ -1,0 +1,16 @@
+{
+  "id": "mutation-stats-subprocess-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-subprocess-reads",
+  "behaviour": "Mutation statistics attribute child commands without exposing argument values and retain unknown child incompleteness.",
+  "seam": "DepInputs child evidence and mutation statistics reuse",
+  "tests": [
+    "tests/ci_mutation/test_subprocess_reads.py::test_child_commands_keep_node_and_fixture_ownership_without_argument_values",
+    "tests/ci_mutation/test_subprocess_reads.py::test_collection_commands_follow_their_reason_owner_and_leave_normal_rows_unchanged",
+    "tests/ci_mutation/test_subprocess_reads.py::test_native_trace_probe_keeps_child_ownership_and_original_launch_options",
+    "tests/ci_mutation/test_subprocess_reads.py::test_native_trace_probe_leaves_descendants_under_the_outer_tracer",
+    "tests/ci_mutation/test_native_reads.py::test_native_git_reads_require_a_finished_known_child",
+    "tests/ci_mutation/test_native_reads.py::test_unknown_or_missing_native_inputs_stay_incomplete",
+    "tests/ci_mutation/test_native_reads.py::test_native_git_evidence_reuses_after_a_map_edit_but_an_unknown_child_recollects"
+  ]
+}
