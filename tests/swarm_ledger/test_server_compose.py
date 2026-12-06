@@ -105,9 +105,9 @@ def test_adoption_sends_start_and_stop_to_the_bundle_swarm_service(tmp_path, mon
         stack_init.compose(stack, "stop", "swarm"),
     ]
     assert "--file" in calls[0][0] and str(stack / "deploy" / "compose" / "adopt.yaml") in calls[0][0]
-    for _, kw in calls:
-        assert kw["env"] == environ
-        assert (kw["capture_output"], kw["text"], kw["check"], kw["timeout"]) == (True, True, False, 120)
+    assert [(kw["env"], kw["capture_output"], kw["text"], kw["check"], kw["timeout"]) for _, kw in calls] == [
+        (environ, True, True, False, timeout) for timeout in (10, 120, 120, 120, 120)
+    ]
 
 
 SWARM_IMAGE = "ghcr.io/the-cloud-clockwork/agentihooks-swarm:"
@@ -228,11 +228,12 @@ def test_a_failed_hive_endpoint_up_never_holds_back_api_and_controller(
     ("code", "stdout", "raised"),
     [
         (0, "", None),
+        (0, "hives\n", None),
         (1, "hive\n", None),
         (0, "hive\n", OSError("docker: not found")),
-        (0, "hive\n", subprocess.TimeoutExpired("docker", 120)),
+        (0, "hive\n", subprocess.TimeoutExpired("docker", 10)),
     ],
-    ids=["not_listed", "listing_failed", "docker_missing", "listing_hung"],
+    ids=["not_listed", "another_service_listed", "listing_failed", "docker_missing", "listing_hung"],
 )
 def test_an_adopted_stack_update_leaves_the_hive_endpoint_out_unless_compose_lists_it_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int, stdout: str, raised: BaseException | None
