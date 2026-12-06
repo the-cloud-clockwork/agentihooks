@@ -154,3 +154,49 @@ def test_no_stored_decision_writes_nothing(store: RedisStore, monkeypatch: pytes
     """A swarm with no stored quota decision yet samples nothing."""
     assert _pass(store, monkeypatch) == []
     assert store.redis.keys(quota_samples.key("*", "*")) == []
+
+
+@pytest.mark.feature("quota-pace-samples")
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        ({"kind": "subscription", "harness": "claude", "name": "one"}, True),
+        ({"kind": "api", "harness": "claude", "name": "key"}, False),
+        ({"kind": "subscription", "harness": "claude", "name": ""}, False),
+        ({"kind": "subscription", "harness": "", "name": "one"}, False),
+    ],
+)
+def test_only_named_subscription_rows_are_sampled(row: dict[str, Any], expected: bool) -> None:
+    """A row is sampled only when it is not an api account and names both its harness and its account."""
+    assert quota_samples.subscription(row) is expected
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_row_without_week_left_gives_no_sample() -> None:
+    """A row that carries a reading time but no week left yields no sample."""
+    assert quota_samples.sample({"observed_at": 1.0, "week_left": None, "sessions": 0}) is None
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_stored_form_sorts_its_keys() -> None:
+    """A sample is stored as JSON with its keys sorted."""
+    found = quota_samples.Sample(1.0, 2.0, 3, 4)
+    assert quota_samples.encode(found) == ('{"observed_at": 1.0, "sessions": 4, "week_left": 2.0, "week_resets_at": 3}')
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_reset_at_the_current_second_counts_as_passed() -> None:
+    """A reset equal to the current time clears the stored list and keeps the reading out."""
+    now = 100.0
+    stored = [quota_samples.Sample(10.0, 50.0, 100, 1)]
+    reading = quota_samples.Sample(90.0, 40.0, 100, 1)
+    assert quota_samples.change(stored, reading, now) == quota_samples.Change(True, None)
+    assert quota_samples.change([], reading, now) == quota_samples.Change(False, None)
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_older_reading_inside_the_window_changes_nothing() -> None:
+    """A reading no newer than the newest stored sample neither clears nor appends."""
+    stored = [quota_samples.Sample(50.0, 50.0, 1000, 1)]
+    reading = quota_samples.Sample(40.0, 45.0, 1000, 1)
+    assert quota_samples.change(stored, reading, 60.0) == quota_samples.Change(False, None)
