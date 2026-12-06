@@ -305,8 +305,6 @@ class Scheduler:
                 "id": uuid.uuid4().hex,
                 "scheduled_at": entry["due"],
                 "fired_at": now,
-                "owner": entry["owner"],
-                "payload": entry["payload"],
                 "slots": [slot for slot in entry["slots"] if slot["signal"] == entry["signal"]],
                 "delivered": [],
             }
