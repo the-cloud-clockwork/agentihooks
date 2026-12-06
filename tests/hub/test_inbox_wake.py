@@ -106,6 +106,21 @@ def test_busy_pane_escalates_on_timer_and_never_receives_typed_input(rig):
     assert steps(rig, item) == ["escalated_master"]
 
 
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_a_failed_hub_wake_is_logged_with_its_reason(rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> None:
+    def broken(agent: object, text: str) -> None:
+        raise TimeoutError("herdr hung")
+
+    rig.herdr.prompt = broken
+    item, _ = send(rig)
+    advance(rig, 1000)
+    assert "woken" not in steps(rig, item)
+    assert (
+        f"hub: inbox wake swarm=sw: wake of worker for message {item.id} failed: "
+        "herdr could not prompt worker: herdr hung"
+    ) in capsys.readouterr().err
+
+
 @pytest.mark.feature("inbox-wake-timer-ladder")
 def test_master_mail_uses_timer_to_escalate_straight_to_operator(rig):
     item, _ = send(rig, "boss")

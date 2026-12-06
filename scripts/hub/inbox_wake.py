@@ -1,6 +1,8 @@
 import hashlib
 import os
+import sys
 from dataclasses import replace
+from typing import Any
 
 from scripts.events import deadlines
 from scripts.events.bus import Bus
@@ -11,7 +13,7 @@ from scripts.hub.registry import Reactor
 from scripts.inbox import wake
 from scripts.inbox.bus import Message, SeatInbox, SentElsewhere
 from scripts.inbox.seats import is_seat
-from scripts.inbox.store import REDELIVERED, REDELIVERER, InboxError, InboxStore, redelivery_ms
+from scripts.inbox.store import REDELIVERED, REDELIVERER, InboxError, InboxStore, Item, redelivery_ms
 from scripts.swarm import outage
 from scripts.swarm.delivery import HerdrMessenger
 from scripts.swarm.ledger_client import LedgerClient
@@ -120,7 +122,8 @@ class InboxWake:
             and not outage.shared_open(self.store, event.swarm, now)
         ):
             clock = wake._Clock(now, window, wake.quiet_ms(self.environ))
-            wake.wake_item(inbox, event.swarm, agents, self.herdr, self.ledger, item, clock)
+            for action in wake.wake_item(inbox, event.swarm, agents, self.herdr, self.ledger, item, clock):
+                print(f"hub: inbox wake swarm={event.swarm}: {action}", file=sys.stderr)
         inbox, item = self._mail(event.data["key"])
         due = self._due(inbox, event.swarm, agents, item, now, window)
         source = replace(
@@ -134,7 +137,9 @@ class InboxWake:
         self.state.update(key, next_request.encode(), entry.revision)
         self.bus.events.publish(deadlines.subject(next_request), next_request)
 
-    def _due(self, inbox, slug, agents, item, now, window):
+    def _due(
+        self, inbox: InboxStore, slug: str, agents: list[Any], item: Item | None, now: int, window: int
+    ) -> int | None:
         if item is not None and item.state == "delivered":
             return max(now + window, item.updated_at + redelivery_ms(self.environ))
         if item is None or item.state != "pending" or item.fyi:
@@ -149,6 +154,6 @@ class InboxWake:
         records = outage.shared(self.store, slug, now)
         if since is None or any(record["ended_at"] is None for record in records.values()):
             return now + window
-        last = max(since, *(row["at"] for row in history))
+        last = wake.last_step(since, history)
         due = last + window + outage.paused_in(records, last, now)
         return due if due > now else now + window

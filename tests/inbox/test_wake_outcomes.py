@@ -1,0 +1,180 @@
+import json
+from typing import Any
+
+import pytest
+
+from scripts.hive import reports
+from scripts.hive.orders import DONE, FOREIGN, Ack, Orders, answer
+from scripts.inbox import wake
+from scripts.inbox.store import InboxStore, Item
+from scripts.swarm import idle
+from scripts.swarm.runtime import HerdrRuntime
+from scripts.swarm.store import MASTER, AgentRecord
+from tests.inbox.test_member_mail import MASTER_NAME, agent, hive_wakes, mail, redis, remote_codex, store
+from tests.inbox.test_wake import FakeHerdr, FakeLedger
+
+pytestmark = pytest.mark.unit
+W = 300_000
+FIXTURES = (agent, mail, redis, store)
+
+
+class Broken(FakeHerdr):
+    def prompt(self, agent: Any, text: str) -> None:
+        raise TimeoutError("herdr hung")
+
+
+def outcomes(inbox: InboxStore, item: Item) -> list[tuple[str, str]]:
+    return [(e["event"], e["reason"]) for e in inbox.history(item.id) if e.get("event") in wake.OUTCOMES]
+
+
+def woken(inbox: InboxStore, item: Item) -> int:
+    return [e.get("event") for e in inbox.history(item.id)].count(wake.WOKEN)
+
+
+def idle_remote(redis: Any, agent: AgentRecord, at: int) -> AgentRecord:
+    remote = remote_codex(redis, agent)
+    idle.beat(redis, "sw", remote.name, idle.IDLE, at)
+    return remote
+
+
+def run(redis: Any, agents: list[AgentRecord], now: int, herdr: Any = None) -> list[str]:
+    return wake.wake_pass(InboxStore(redis), "sw", agents, herdr or FakeHerdr({}), FakeLedger(), now, W)
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_a_hive_that_stopped_reporting_records_why_the_wake_failed(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    member, item = mail
+    remote = idle_remote(redis, agent, item.created_at)
+    redis.delete(reports.key("m1"))
+    actions = run(redis, [remote], item.created_at + 1)
+    assert outcomes(member, item) == [(wake.WAKE_FAILED, "hive m1 is not reporting")]
+    assert f"wake of {remote.name} for message {item.id} failed: hive m1 is not reporting" in actions
+    assert woken(member, item) == 0
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_a_failed_pane_prompt_records_its_reason_once_and_the_wake_stays_unspent() -> None:
+    import fakeredis
+
+    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    local = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1")
+    item = inbox.send(MASTER_NAME, local.name, "review my diff")
+    herdr = Broken({"p1": "idle"})
+    actions = wake.wake_pass(inbox, "sw", [local], herdr, FakeLedger(), item.created_at + 1, W)
+    wake.wake_pass(inbox, "sw", [local], herdr, FakeLedger(), item.created_at + 1 + W, W)
+    reason = f"herdr could not prompt {local.name}: herdr hung"
+    assert outcomes(inbox, item) == [(wake.WAKE_FAILED, reason)]
+    assert f"wake of {local.name} for message {item.id} failed: {reason}" in actions
+    assert woken(inbox, item) == 0
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_a_hive_pane_with_no_hook_beat_records_the_skipped_wake(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    member, item = mail
+    remote = remote_codex(redis, agent)
+    actions = run(redis, [remote], item.created_at + 1)
+    reason = f"no hook beat from {remote.name}, read as working"
+    assert outcomes(member, item) == [(wake.WAKE_SKIPPED, reason)]
+    assert f"wake of {remote.name} for message {item.id} skipped: {reason}" in actions
+    assert hive_wakes(redis) == []
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_a_skipped_wake_keeps_the_escalation_window(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    member, item = mail
+    agents = [remote_codex(redis, agent), AgentRecord(MASTER_NAME, MASTER, MASTER, pane_id="pm")]
+    run(redis, agents, item.created_at + 1)
+    actions = run(redis, agents, item.created_at + W)
+    assert f"raised message {item.id} to {MASTER_NAME}" in actions
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_a_foreign_hive_answer_is_recorded_and_no_order_is_repeated_until_it_is_read(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    member, item = mail
+    remote = idle_remote(redis, agent, item.created_at)
+    run(redis, [remote], item.created_at + 1)
+    [order] = hive_wakes(redis)
+    answer(redis, Orders(redis).command_receipt("m1", order.id), FOREIGN)
+    actions = run(redis, [remote], item.created_at + 1 + W)
+    reason = "hive m1 refused the last wake order: identity"
+    assert outcomes(member, item) == [(wake.WAKE_FAILED, reason)]
+    assert f"wake of {remote.name} for message {item.id} failed: {reason}" in actions
+    assert len(hive_wakes(redis)) == 1
+    run(redis, [remote], item.created_at + 1 + 2 * W)
+    assert len(hive_wakes(redis)) == 2
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_two_due_items_share_one_refused_hive_answer_in_a_pass(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    member, item = mail
+    second = InboxStore(redis).send("sender", agent.name, "second contract")
+    remote = idle_remote(redis, agent, item.created_at)
+    run(redis, [remote], second.created_at + 1)
+    [order] = hive_wakes(redis)
+    answer(redis, Orders(redis).command_receipt("m1", order.id), FOREIGN)
+    run(redis, [remote], second.created_at + 1 + W)
+    reason = "hive m1 refused the last wake order: identity"
+    assert len(hive_wakes(redis)) == 1
+    assert outcomes(member, item) == [(wake.WAKE_FAILED, reason)]
+    assert outcomes(member, second) == [(wake.WAKE_FAILED, reason)]
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_an_unanswered_hive_wake_order_is_recorded_and_held_for_one_pass(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    member, item = mail
+    remote = idle_remote(redis, agent, item.created_at)
+    run(redis, [remote], item.created_at + 1)
+    run(redis, [remote], item.created_at + 1 + W)
+    assert outcomes(member, item) == [(wake.WAKE_FAILED, "hive m1 has not answered the last wake order")]
+    assert len(hive_wakes(redis)) == 1
+    assert woken(member, item) == 1
+    run(redis, [remote], item.created_at + 1 + W + 60_000)
+    assert len(hive_wakes(redis)) == 2
+    assert woken(member, item) == 2
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_a_done_hive_answer_lets_the_next_wake_order_go_out(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    member, item = mail
+    remote = idle_remote(redis, agent, item.created_at)
+    run(redis, [remote], item.created_at + 1)
+    [order] = hive_wakes(redis)
+    answer(redis, Orders(redis).command_receipt("m1", order.id), Ack(DONE, {}))
+    run(redis, [remote], item.created_at + 1 + W)
+    assert len(hive_wakes(redis)) == 2
+    assert woken(member, item) == 2
+    assert outcomes(member, item) == []
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_the_command_answer_reads_none_until_the_hive_answers(redis: Any) -> None:
+    orders = Orders(redis)
+    receipt = orders.command_receipt("m1", "wake:e:1:x")
+    assert orders.command_ack("m1", "wake:e:1:x") is None
+    answer(redis, receipt, FOREIGN)
+    assert orders.command_ack("m1", "wake:e:1:x") == FOREIGN
+    assert json.loads(redis.hget(receipt, "ack"))["failure"] == "identity"
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_a_nudge_to_a_backend_that_is_not_local_logs_its_reason(capsys: pytest.CaptureFixture[str]) -> None:
+    worker = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1", runtime_backend="app-server")
+    sent: list[str] = []
+    why = HerdrRuntime(herdr=lambda argv: sent.append(argv[-1]) or {}).nudge(worker, "check your task")
+    assert why is None
+    assert sent == []
+    assert "swarm: no nudge for sw-eng-1: the app-server backend takes none" in capsys.readouterr().err
