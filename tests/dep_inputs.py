@@ -100,6 +100,7 @@ class DepInputs:
         self.native_traces = {}
         self.native_processes = {}
         self.native_arguments = {}
+        self.native_read_cache = {}
         self.collection_commands = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
@@ -151,7 +152,7 @@ class DepInputs:
             self.native_probe(bound.arguments, log)
             wrapped = bound.arguments.get("args")
             trace = None
-            if wrapped is not original:
+            if isinstance(wrapped, (list, tuple)) and wrapped is not original:
                 trace = Path(wrapped[wrapped.index("-o") + 1])
                 self.native_arguments[str(trace)] = original
             known = (
@@ -166,10 +167,11 @@ class DepInputs:
         import shutil
 
         folder = os.environ.get("DEP_INPUTS_NATIVE_TRACE_REPORT")
+        arguments = options.get("args")
         native_git = (
-            isinstance(options.get("args"), (list, tuple))
-            and bool(options["args"])
-            and os.path.basename(os.fsdecode(options["args"][0])) == "git"
+            isinstance(arguments, (list, tuple))
+            and bool(arguments)
+            and os.path.basename(os.fsdecode(arguments[0])) == "git"
         )
         if not folder and native_git:
             folder = str(self.folder / "native")
@@ -604,7 +606,9 @@ class DepInputs:
             for process, trace, cwd in children:
                 if trace is None or process.poll() is None:
                     return None
-                found = native_reads(trace, cwd, self.roots, self.folder)
+                if trace not in self.native_read_cache:
+                    self.native_read_cache[trace] = native_reads(trace, cwd, self.roots, self.folder)
+                found = self.native_read_cache[trace]
                 if found is None:
                     return None
                 reads.update(found)
