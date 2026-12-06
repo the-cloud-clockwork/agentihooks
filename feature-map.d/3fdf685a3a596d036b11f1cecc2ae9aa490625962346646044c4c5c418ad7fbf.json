@@ -5,6 +5,7 @@
   "behaviour": "Mutation statistics attribute child commands without exposing argument values and retain unknown child incompleteness.",
   "seam": "DepInputs child evidence and mutation statistics reuse",
   "tests": [
-    "tests/ci_mutation/test_subprocess_reads.py::test_child_commands_keep_node_and_fixture_ownership_without_argument_values"
+    "tests/ci_mutation/test_subprocess_reads.py::test_child_commands_keep_node_and_fixture_ownership_without_argument_values",
+    "tests/ci_mutation/test_subprocess_reads.py::test_collection_commands_follow_their_reason_owner_and_leave_normal_rows_unchanged"
   ]
 }

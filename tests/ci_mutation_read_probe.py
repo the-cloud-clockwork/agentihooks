@@ -57,6 +57,9 @@ def test_original_statistics_read_evidence() -> None:
             for command in row.get("commands", []):
                 key = json.dumps(command, sort_keys=True)
                 commands.setdefault(key, set()).add(node)
+    import shutil
+
+    summary["native_tracer"] = shutil.which("strace")
     (folder / "command-summary.json").write_text(
         json.dumps(
             {

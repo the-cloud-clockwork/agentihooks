@@ -97,6 +97,7 @@ class DepInputs:
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
         self.commands = {}
+        self.collection_commands = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
         self.shared_key = None
@@ -367,10 +368,13 @@ class DepInputs:
         owners = self.fixture_owners(frame)
         if event.startswith(("subprocess.", "os.")):
             log = self.child_destination(event, args)
-            self.commands.setdefault(log, set()).add(self.command(event, args))
+            if not self.collecting:
+                self.commands.setdefault(log, set()).add(self.command(event, args))
             for fixture in owners:
                 self.fixture_reads[fixture][2].add(log)
         reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
+        if self.collecting and event.startswith(("subprocess.", "os.")):
+            self.collection_commands.setdefault(reason, set()).add(self.command(event, args))
         if not owners:
             reasons.add(reason)
         for fixture in owners:
@@ -539,7 +543,8 @@ class DepInputs:
             logs.add(self.logs[test])
         logs.update(log for fixture in fixtures for log in fixture[2])
         commands = set().union(*(self.commands.get(log, set()) for log in logs))
-        if commands:
+        commands.update(*(self.collection_commands.get(reason, set()) for reason in reasons))
+        if commands and os.environ.get("DEP_INPUTS_COMMAND_REPORT"):
             found["commands"] = [
                 {"event": event, "executable": executable, "arguments": arguments, "cwd": cwd}
                 for event, executable, arguments, cwd in sorted(commands)
