@@ -57,8 +57,8 @@ def test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values
     from scripts.hive import config
 
     monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
-    environ = dict.fromkeys(("OPENBAO_URL", "AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL"), SENTINEL)
-    environ["OPENBAO_TOKEN"] = ""
+    names: tuple[str, ...] = ("OPENBAO_URL", "AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL")
+    environ: dict[str, str] = dict.fromkeys(names, SENTINEL) | {"OPENBAO_TOKEN": ""}
     snapshot = config.snapshot(environ, tmp_path, tmp_path / "state", [])
     assert snapshot["required"] == {
         "OPENBAO_URL": "set",
