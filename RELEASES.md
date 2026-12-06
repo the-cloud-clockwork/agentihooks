@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1410 · 2026-12-06
+
+### 2026-12-06 · 6a534dd4200b · #15321 · @agenticore-app
+
+**Tick step samples weekly quota use per account**
+
+This adds a new tick step, quota pace sample, that runs every ten minutes to record each Claude and Codex subscription account's remaining weekly quota, reset time, and session count into a capped per-account history list in Redis, skipping api accounts and avoiding duplicate writes for the same reading while clearing the list when a weekly reset has passed. It only reads the existing quota decision and writes new history keys, leaving current behavior untouched, and gives the upcoming pace-based scaling logic the burn-rate-over-time data it needs, which previously only existed as a single current snapshot.
+
+### 2026-12-06 · e14d1fbb8dd7 · #15352 · @agenticore-app
+
+**Compare warm and full corpus replay writes by serializer counts and bytes**
+
+This change fixes a flaky corpus replay test that compared one CPU time sample between warm and full ledger rebuilds with no margin, which went red under normal timing variance and starved coverage merge and shard-check jobs. It replaces that timing-based comparison with two deterministic tests asserting warm writes serialize fewer values and fewer bytes than full rebuilds, scoped to the storage write thread, removing the rerun marker and 600 second timeout. Test count, production code, and feature behaviour remain unchanged; only the flaky assertion is replaced with a stable, equivalent signal.
+
 ## v2.17.1408 · 2026-12-06
 
 ### 2026-12-06 · 8c44ab7cbf27 · #15334 · @agenticore-app
