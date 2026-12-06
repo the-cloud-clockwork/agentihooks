@@ -11,7 +11,6 @@ from scripts.swarm.store import RedisStore, SwarmConfig
 from tests.swarm.test_cli import env, run
 from tests.swarm.test_delivery import FakeHerdr
 
-FEATURE = "swarm-settings-survive-concurrent-writes"
 _fixture = env
 
 
@@ -36,21 +35,21 @@ def interleaved(store: RedisStore, monkeypatch: pytest.MonkeyPatch, write: Calla
     monkeypatch.setattr(store, "config", racing)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-settings-survive-concurrent-writes")
 def test_a_cap_set_during_a_tick_state_write_keeps_the_cap(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     interleaved(store, monkeypatch, lambda: store.redis.hset(store.key("sw", "config"), "max_eng", "7"))
     store.update("sw", state="paused")
     assert (store.config("sw").max_eng, store.config("sw").state) == (7, "paused")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-settings-survive-concurrent-writes")
 def test_two_updates_on_disjoint_fields_keep_both_values(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     interleaved(store, monkeypatch, lambda: store.update("sw", autonomy="assist"))
     store.update("sw", max_ci=4)
     assert (store.config("sw").autonomy, store.config("sw").max_ci) == ("assist", 4)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-settings-survive-concurrent-writes")
 def test_an_update_writes_only_the_fields_it_changes(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     written: list[dict[str, str]] = []
     hset = store.redis.hset
@@ -65,7 +64,7 @@ def test_an_update_writes_only_the_fields_it_changes(store: RedisStore, monkeypa
     assert written == [{"max_eng": "3"}]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-settings-survive-concurrent-writes")
 def test_smoke_swarm_set_then_a_tick_reads_the_set_value_back(env: tuple[RedisStore, Any, Any]) -> None:
     store, ledger, rt = env
     run("sw", "create", "--repo", "/repo")
