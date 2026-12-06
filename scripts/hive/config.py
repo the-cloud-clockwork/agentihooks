@@ -40,6 +40,10 @@ def snapshot(environ: Mapping[str, str], home: Path, state: Path, repos: list[st
     }
 
 
+def required_names() -> tuple[str, ...]:
+    return ()
+
+
 def _installed(path: Path) -> dict:
     try:
         return json.loads(path.read_text())
