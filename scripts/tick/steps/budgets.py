@@ -162,6 +162,7 @@ FLOORS: dict[str, Timing] = {
     "focus id push": Timing(LIGHT_S, CRITICAL_S),
     "master loop": Timing(LIGHT_S, WIDE_S),
     "quota pace sample": Timing(LIGHT_S, SLOW_S),
+    "live agents": Timing(10.0, CRITICAL_S),
 }
 
 

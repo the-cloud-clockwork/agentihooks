@@ -31,6 +31,9 @@
   "lab capacity": [
    "running"
   ],
+  "live agents": [
+   "running"
+  ],
   "master loop": [
    "running"
   ],
