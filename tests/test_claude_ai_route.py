@@ -552,6 +552,18 @@ def _at_the_master_floor(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(master_logins, "week_left", lambda *_: 2.0)
 
 
+DRAINED_HELD = (
+    "every stored master claude ai login is held by a live master (thecloudclockworkatgmail_com drained): "
+    "add one with agentihooks claude login --master"
+)
+
+
+def _drained(monkeypatch: pytest.MonkeyPatch) -> None:
+    _slot(1, SECOND)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
+    monkeypatch.setattr(master_logins, "week_left", lambda *_: 2.0)
+
+
 @pytest.mark.feature("forced-master-start")
 def test_a_forced_front_door_launch_at_the_master_floor_starts_on_the_token_fallback(
     rendered: Path,
@@ -637,6 +649,59 @@ def test_an_unforced_front_door_launch_at_the_master_floor_still_fails_the_route
     with pytest.raises(RoutingError) as raised:
         claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig"], _front_door(rendered), "")
     assert str(raised.value) == FLOOR_HELD
+
+
+@pytest.mark.feature("front-door-drained-token-fallback")
+def test_an_unforced_front_door_launch_with_every_login_drained_takes_the_token_fallback(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from hooks.context import account_sessions
+    from scripts import claude_quota_balancer as router
+
+    _drained(monkeypatch)
+    monkeypatch.setattr(account_sessions, "sessions_by_account", dict)
+    closed = [
+        router.ProbeResult("workeratexample_com", "ok", "CLOSED", 3.0, router.QuotaWindow(), router.QuotaWindow(97.0))
+    ]
+
+    def master(environ: dict[str, str], **options: object) -> router.RouteDecision:
+        raise router.RoutingError("no Claude account has a free session under its quota band", closed)
+
+    monkeypatch.setattr(router, "select_master_credential", master)
+    report = tmp_path / "route"
+    environ = {**_front_door(rendered), "AH_CC_TOKEN_workeratexample_com": "routed"}
+    claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig"], environ, str(report))
+    assert report.read_text().splitlines() == [
+        "status=routed",
+        "account=workeratexample_com",
+        "placement=fallback",
+        "remote_control=off",
+    ]
+    binary, argv, env = executed[0]
+    assert (binary, FORCED in argv, env["CLAUDE_CODE_OAUTH_TOKEN"]) == ("/opt/claude", False, "routed")
+    out, err = capsys.readouterr()
+    assert out == "[agenti] account=workeratexample_com route=token-fallback remote-control=off\n"
+    assert f"[agenti] claude ai login refused: {DRAINED_HELD}" in err.splitlines()
+
+
+@pytest.mark.feature("front-door-drained-token-fallback")
+def test_a_drained_login_refusal_outside_the_front_door_still_fails_the_route(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.claude_quota_balancer import RoutingError
+
+    def drained(environ: dict[str, str], cwd: Path) -> None:
+        raise login.LoginRefused(DRAINED_HELD)
+
+    monkeypatch.setattr(claude_ai, "prepare", drained)
+    monkeypatch.setattr(login, "launch_token", lambda *args: pytest.fail("token fallback outside the front door"))
+    with pytest.raises(RoutingError) as raised:
+        claude_ai.launch_claude("/opt/claude", ["--name", "master 2 · rig"], _front_door(rendered), "")
+    assert str(raised.value) == DRAINED_HELD
 
 
 @pytest.mark.feature("master-login-pick-agrees-with-handoff-week-line")
