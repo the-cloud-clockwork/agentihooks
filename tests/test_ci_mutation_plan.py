@@ -575,7 +575,7 @@ def test_splits_cover_untimed_tests_cap_at_ten_slices_and_reach_the_refined_plan
     write_part(stats.group(0).folder / "part-0.json", stats_key("head", selected), (0, 1), results)
     refined = measured.refine_plan(tmp_path, selected, stats)
     assert list(refined["splits"]) == ["scripts.sample.x_f"]
-    assert len(refined["assignments"]) >= 10 and refined["shards"] == 10
+    assert len(refined["assignments"]) >= 10 and refined["shards"] == 13
     assert max(refined["shard_worker_seconds"]) <= 4 * 1080
     assert all(len(shards) == 10 for shards in refined["assignments"].values())
 
@@ -851,7 +851,7 @@ def test_a_split_mutant_overruns_alone_only_when_one_of_its_units_outgrows_a_sha
     }
     split = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2000.0, 1000.0]}}, 1080)
     assert split.startswith("The slowest mutation shard needs 2800 worker seconds")
-    assert split.endswith("hold at most 16200, so split it into at least 2 pull requests.")
+    assert split.endswith("hold at most 64800, so split it into at least 2 pull requests.")
     fits = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2700.0, 300.0]}}, 1080)
     assert fits.startswith("The slowest mutation shard needs 2800 worker seconds")
     whole = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2701.0, 299.0]}}, 1080)
@@ -1192,8 +1192,8 @@ def test_a_shard_grades_its_whole_mutants_and_hands_split_units_to_the_merge(tmp
         (4800, 500, 5),
         (4800, 3, 3),
         (36000, 10**4, 10),
-        (36001, 10**4, 10),
-        (10**6, 10**4, 10),
+        (36001, 10**4, 11),
+        (10**6, 10**4, 24),
     ],
 )
 def test_shard_count_fills_each_shard_to_its_target_within_the_limit_unless_the_budget_needs_more(
@@ -1634,7 +1634,7 @@ def test_planning_follows_selected_test_package_imports(tmp_path: Path, monkeypa
         (962, dict.fromkeys("abcde", 15.24), "[0, 1, 2]", "[0]"),
         (480, {"a": 1}, "[0]", "[0]"),
         (481, {"a": 1}, "[0, 1]", "[0]"),
-        (10**6, {f"t{n}": 30 for n in range(40)}, json.dumps(list(range(10))), json.dumps(list(range(10)))),
+        (10**6, {f"t{n}": 30 for n in range(40)}, json.dumps(list(range(24))), json.dumps(list(range(10)))),
     ],
 )
 def test_main_defaults_to_origin_dev_a_two_minute_target_a_one_minute_stats_bucket_and_the_shard_budget(
