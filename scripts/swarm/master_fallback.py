@@ -153,7 +153,9 @@ def report_names(hive: str, raw: bytes | str) -> list[str]:
         report: object = json.loads(raw)
     except ValueError as failure:
         raise HiveReportError(f"hive {hive} report is not JSON: {type(failure).__name__}: {failure}") from failure
-    listed = cast("dict[str, object]", report).get("names") if isinstance(report, dict) else None
+    if not isinstance(report, dict):
+        raise HiveReportError(f"hive {hive} report is not an object listing names: {report!r}")
+    listed = cast("dict[str, object]", report).get("names")
     if not isinstance(listed, list) or not all(isinstance(name, str) for name in cast("list[object]", listed)):
         raise HiveReportError(f"hive {hive} reported names that are not a list of strings: {listed!r}")
     return cast("list[str]", listed)
