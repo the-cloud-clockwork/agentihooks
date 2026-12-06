@@ -77,8 +77,8 @@ def test_empty_page_set_names_all_cap_fields():
         api_service.control_argv({"action": "set"})
     assert (
         str(caught.value)
-        == "set needs max_eng, max_ci, max_plan, masters_step, compact_limit, effort_min, effort_max, autonomy, "
-        "scaling, load_high, load_low, memory_per_agent_mb, claude_model, codex_model, master_agent, overlays or gates"
+        == "set needs max_eng, max_ci, max_plan, max_agents, masters_step, compact_limit, effort_min, effort_max, "
+        "autonomy, scaling, load_high, load_low, memory_per_agent_mb, claude_model, codex_model, master_agent, overlays or gates"
     )
 
 

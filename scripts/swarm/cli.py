@@ -222,6 +222,7 @@ SETTABLE = {
     "review-share": "review_share",
     "focus-push-minutes": "focus_push_minutes",
     "merge-groups": "merge_groups",
+    "max-agents": "max_agents",
 }
 LANE_KEYS = {f"{lane}-{key}": (lane, key) for lane in templates.LANES for key in templates.LANE_FIELDS}
 EFFORT_KEYS = {"effort-min": "effort_min", "effort-max": "effort_max"}
@@ -1464,10 +1465,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             {
                 "swarm": args.slug,
                 "applies": "next tick",
-                "max_eng": config.max_eng,
-                "max_ci": config.max_ci,
-                "max_plan": config.max_plan,
-                "max_review": config.max_review,
+                **{key: getattr(config, key) for key in ("max_eng", "max_ci", "max_plan", "max_review", "max_agents")},
                 "masters_step": config.masters_step,
                 "compact_limit": config.compact_limit,
                 "focus_weight": config.focus_weight,
