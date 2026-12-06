@@ -6,12 +6,12 @@ python="${SMOKE_PYTHON:-python3}"
 work="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
 trap 'rm -rf -- "$work"' EXIT
 export AGENTIHOOKS_HOME="$work/agentihooks-home" NO_COLOR=1 PYTHONPATH="$repo"
-unset AGENTIHOOKS_HIVE_ID AGENTIHOOKS_HIVE_URL AGENTIHOOKS_BUNDLE_PATH
+unset AGENTIHOOKS_HIVE_ID AGENTIHOOKS_HIVE_URL SWARM_HIVE_ID AGENTIHOOKS_BUNDLE_PATH
 mkdir -p "$AGENTIHOOKS_HOME/conditions"
 cd "$work"
 
 check() {
-  "$python" -m scripts.install conditions list --local-only > "$work/out.log"
+  "$python" -m scripts.install conditions --local-only > "$work/out.log"
 }
 
 condition="$AGENTIHOOKS_HOME/conditions/pre-bash-smoke.sh"

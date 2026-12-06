@@ -22,7 +22,7 @@ import time
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks.context import gate_import, injection_trace, profile_chain, quarantine, tool_matcher
 
@@ -1143,14 +1143,20 @@ def inventory(cwd: str | Path | None = None) -> dict:
 
 
 _NEVER_ON_A_HIVE = {"runtime": "runtime store", "user-bundle": "user bundle"}
+_HIVE_ENV_NAMES = ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL", "SWARM_HIVE_ID")
 
 
 def hive_configured() -> bool:
-    """Whether a hive is configured here: a hive id or URL in the environment, or a saved hive env file."""
+    """Whether a hive is configured here: a hive id or URL in the environment, a saved hive env file, or a seeded hive id."""
     from hooks.config import AGENTIHOOKS_HOME
 
-    named = os.environ.get("AGENTIHOOKS_HIVE_ID") or os.environ.get("AGENTIHOOKS_HIVE_URL")
-    return bool(named) or (AGENTIHOOKS_HOME / "hive.env").exists()
+    if any(os.environ.get(name) for name in _HIVE_ENV_NAMES) or (AGENTIHOOKS_HOME / "hive.env").exists():
+        return True
+    try:
+        record: object = json.loads((AGENTIHOOKS_HOME / "installation.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(record, dict) and bool(cast(dict[str, object], record).get("hive_id"))
 
 
 def _git_reason(path: Path) -> str:

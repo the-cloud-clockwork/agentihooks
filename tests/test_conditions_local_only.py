@@ -107,6 +107,27 @@ class TestHiveRefusal:
         assert conditions.hive_configured()
 
     @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_seeded_hive_id_counts_as_a_configured_hive(self, home: Path) -> None:
+        from hooks.config import AGENTIHOOKS_HOME
+
+        AGENTIHOOKS_HOME.mkdir(parents=True, exist_ok=True)
+        (AGENTIHOOKS_HOME / "installation.json").write_text('{"installation_id": "i", "hive_id": "hive-003"}')
+        assert conditions.hive_configured()
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_an_installation_without_a_hive_id_is_not_a_hive(self, home: Path) -> None:
+        from hooks.config import AGENTIHOOKS_HOME
+
+        AGENTIHOOKS_HOME.mkdir(parents=True, exist_ok=True)
+        (AGENTIHOOKS_HOME / "installation.json").write_text('{"installation_id": "i"}')
+        assert not conditions.hive_configured()
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_swarm_hive_id_counts_as_a_configured_hive(self, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SWARM_HIVE_ID", "hive-002")
+        assert conditions.hive_configured()
+
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_no_hive_settings_means_no_hive(self, home: Path) -> None:
         assert not conditions.hive_configured()
 
@@ -173,6 +194,7 @@ class TestCommand:
         conditions_cli.add_arguments(parser)
         assert parser.parse_args(["list", "--local-only"]).local_only is True
         assert parser.parse_args(["list"]).local_only is False
+        assert parser.parse_args(["--local-only"]).action == "list"
 
     @pytest.mark.feature("conditions-local-only-detected")
     def test_the_report_names_each_condition_and_returns_one(self, capsys: pytest.CaptureFixture[str]) -> None:

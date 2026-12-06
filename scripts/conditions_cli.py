@@ -8,7 +8,7 @@ from typing import Any
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     """Register the conditions command's options on *parser*."""
-    parser.add_argument("action", choices=["list"], help="Conditions action")
+    parser.add_argument("action", nargs="?", default="list", choices=["list"], help="Conditions action")
     parser.add_argument("--step", choices=["pre", "post", "stop", "start"], help="Only this step")
     parser.add_argument("--tool", default="", help="Show which conditions fire for this tool name")
     parser.add_argument("--command", dest="bash_command", default="", help="Bash command to match with --tool Bash")
