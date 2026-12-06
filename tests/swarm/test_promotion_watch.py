@@ -1969,3 +1969,44 @@ def test_the_untaken_pass_keeps_its_own_window_and_skips_a_tick_where_a_red_run_
     ledger: Any = Ledger()
     refresh(store, ledger, gh([RED], JOBS, fresh), NOW * 2)
     assert ledger.added and all(argv[2] != UNTAKEN_RUNS for argv, _ in fresh)
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_the_first_untaken_read_happens_once_ten_minutes_have_passed_since_zero(store: RedisStore) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    calls: list[str] = []
+    refresh(store, Ledger(), lanes([], {}, calls), UNTAKEN_CHECK_MS)
+    assert calls.count(UNTAKEN_RUNS) == 1
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_the_untaken_pass_reads_through_the_swarm_origin_prunes_stale_marks_and_files_a_run_one_window_old(
+    store: RedisStore,
+) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    read = promotion_watch.key(SLUG, "untaken-read")
+    store.redis.sadd(read, "111")
+    job = {**lane_job(7101, "sonar", "completed", "cancelled", None, 60, 0), "labels": ["anton-oss", "anton-batch"]}
+    runs = [lane_run(996, "completed", "success", 200), lane_run(995, "completed", "cancelled", 60)]
+    fake = lanes(runs, {995: [job]}, [])
+    seen: list[tuple[list[str], dict[str, Any]]] = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.append((argv, kwargs))
+        return fake(argv, **kwargs)
+
+    ledger: Any = Ledger()
+    config: Any = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
+    promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), NOW, run)
+    jobs_url = "repos/{owner}/{repo}/actions/runs/995/jobs?per_page=100"
+    assert [
+        (argv[2], "--paginate" in argv, argv[argv.index("--jq") + 1], kwargs.get("env", {}).get("GH_REPO"))
+        for argv, kwargs in seen
+        if argv[2] == UNTAKEN_RUNS or "/jobs" in argv[2]
+    ] == [
+        (UNTAKEN_RUNS, False, promotion_watch.UNTAKEN_RUNS_JQ, "o/r"),
+        (jobs_url, True, promotion_watch.UNTAKEN_JOBS_JQ, "o/r"),
+    ]
+    assert store.redis.smembers(read) == {"995"}
+    assert [fields["task"] for _, fields, _ in ledger.added] == ["promo-995-7101"]
+    assert "no runner with the label anton-oss, anton-batch took it in 60 minutes" in ledger.added[0][1]["description"]

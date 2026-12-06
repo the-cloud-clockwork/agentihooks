@@ -10,6 +10,8 @@
     "tests/swarm/test_promotion_watch.py::test_a_short_wait_a_job_with_a_runner_and_a_young_run_file_nothing_and_read_no_young_jobs",
     "tests/swarm/test_promotion_watch.py::test_a_cancelled_run_already_inspected_is_not_read_again",
     "tests/swarm/test_promotion_watch.py::test_a_covered_newer_run_does_not_hide_an_older_cancelled_run_no_runner_took",
-    "tests/swarm/test_promotion_watch.py::test_the_untaken_pass_keeps_its_own_window_and_skips_a_tick_where_a_red_run_filed"
+    "tests/swarm/test_promotion_watch.py::test_the_untaken_pass_keeps_its_own_window_and_skips_a_tick_where_a_red_run_filed",
+    "tests/swarm/test_promotion_watch.py::test_the_first_untaken_read_happens_once_ten_minutes_have_passed_since_zero",
+    "tests/swarm/test_promotion_watch.py::test_the_untaken_pass_reads_through_the_swarm_origin_prunes_stale_marks_and_files_a_run_one_window_old"
   ]
 }
