@@ -59,9 +59,11 @@ def _grant(server: fakeredis.FakeServer, admin: fakeredis.FakeRedis, member_id: 
 
 
 def _writes(admin: fakeredis.FakeRedis, member_id: str, suffix: str) -> bool:
+    granted = admin.acl_getuser(f"hive-{member_id}")
+    assert isinstance(granted, dict)
     return any(
         fnmatchcase(f"{ROOT}:{suffix}", pattern.removeprefix("~"))
-        for pattern in admin.acl_getuser(f"hive-{member_id}")["keys"]
+        for pattern in granted["keys"]
         if pattern.startswith("~")
     )
 
@@ -143,6 +145,8 @@ def test_regrant_updates_master_capability_without_widening_worker_members(
     auth.regrant(admin)
 
     after = admin.acl_getuser(f"hive-{member_id}")
+    assert isinstance(before, dict)
+    assert isinstance(after, dict)
     for field in ("passwords", "flags", "channels", "categories"):
         assert after[field] == before[field], field
     assert admin.acl_getuser(f"hive-{worker['id']}") == worker_before
