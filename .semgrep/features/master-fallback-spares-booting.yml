@@ -1,0 +1,21 @@
+rules:
+  - id: feature-master-fallback-spares-booting
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-06, the master fallback never replaces a live front door master still starting inside its launch
+      ceiling: the forced start deadline of a live starting master is at least LAUNCH_CEILING_MS.
+    patterns:
+      - pattern: |
+          def _deadline_ms(...):
+            ...
+      - pattern-not: |
+          def _deadline_ms($AGENT, $LIVE):
+            ...
+            if $AGENT.name in $LIVE and $AGENT.state == "starting":
+              return max(..., LAUNCH_CEILING_MS)
+            ...
+    paths:
+      include:
+        - /scripts/swarm/master_critical.py
+        - '*.test.py'
