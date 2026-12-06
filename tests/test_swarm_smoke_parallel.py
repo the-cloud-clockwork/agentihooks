@@ -17,6 +17,7 @@ SCENARIOS = [
     "scripts/packaging/compose-master-drill.sh",
     "scripts/packaging/swarm-init-smoke.sh",
     "scripts/packaging/stability-smoke.sh",
+    "scripts/packaging/master-reservation-smoke.sh",
 ]
 
 
