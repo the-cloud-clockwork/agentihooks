@@ -261,13 +261,20 @@ class Admission:
         return f"release {member} below hub release {hub}" if reported and floor and reported < floor else ""
 
     def _unplaceable(self, row: dict[str, Any], hive: str) -> str:
-        """Why a draining hive, a workstation task off the root hive, a task pinned to another hive or one needing what the hive lacks is
-        never admitted; empty when the hive may take the task."""
+        """Why a draining hive, a hive whose record excludes the task's lane or the role it runs, a workstation task
+        off the root hive, a task pinned to another hive or one needing what the hive lacks is never admitted; empty
+        when the hive may take the task."""
         from scripts.hive import placement, registry
+        from scripts.hive.launch import ROLE_PROFILES
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         if record.get("draining") == placement.YES:
             return "the hive is draining"
+        lane: str = row.get("lane") or ""
+        excluded = set(cast(list[str], record.get("excluded") or []))
+        roles = [role for role, runs in ROLE_PROFILES.items() if runs == lane]
+        if named := [name for name in (lane, *roles) if name in excluded]:
+            return f"the hive excludes the {named[0]} lane"
         if not readiness.placeable(row, hive, readiness.declared(self.store, hive)):
             return "the task is workstation off the root hive, pinned to another hive or needs what the hive lacks"
         return ""
