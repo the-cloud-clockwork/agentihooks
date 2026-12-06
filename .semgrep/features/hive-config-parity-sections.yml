@@ -7,30 +7,31 @@ rules:
       environment value into an entry, directly or through a variable assigned from the environment, never lists the
       environment's values and never reads an OpenBao record, so a token or credential value cannot reach the
       published snapshot.
-    patterns:
-      - pattern-either:
-          - pattern: f"...{$ENV.get(...)}..."
-          - pattern: f"...{$ENV[...]}..."
-          - pattern: $ENV.values()
-          - pattern: openbao_kv.read(...)
-          - patterns:
-              - pattern-either:
-                  - pattern-inside: |
-                      $VALUE = $ENV.get(...)
-                      ...
-                  - pattern-inside: |
-                      $VALUE = $ENV[...]
-                      ...
-                  - pattern-inside: |
-                      $OTHER, $VALUE = $X, $ENV.get(...)
-                      ...
-                  - pattern-inside: |
-                      $VALUE, $OTHER = $ENV.get(...), $X
-                      ...
-              - pattern: f"...{$VALUE}..."
-      - metavariable-regex:
-          metavariable: $ENV
-          regex: ^(environ|os\.environ)$
+    pattern-either:
+      - pattern: openbao_kv.read(...)
+      - patterns:
+          - pattern-either:
+              - pattern: f"...{$ENV.get(...)}..."
+              - pattern: f"...{$ENV[...]}..."
+              - pattern: $ENV.values()
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          $VALUE = $ENV.get(...)
+                          ...
+                      - pattern-inside: |
+                          $VALUE = $ENV[...]
+                          ...
+                      - pattern-inside: |
+                          $OTHER, $VALUE = $X, $ENV.get(...)
+                          ...
+                      - pattern-inside: |
+                          $VALUE, $OTHER = $ENV.get(...), $X
+                          ...
+                  - pattern: f"...{$VALUE}..."
+          - metavariable-regex:
+              metavariable: $ENV
+              regex: ^(environ|os\.environ)$
     paths:
       include:
         - /scripts/hive/config.py
