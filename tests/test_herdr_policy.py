@@ -263,3 +263,26 @@ def test_native_install_replaces_the_writable_binary_selected_on_path(
     )
     assert herdr_setup.install() == 0
     assert target.read_bytes() == b"pinned"
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_native_install_can_replace_a_running_binary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from scripts.swarm_v2 import worker_image
+
+    target = tmp_path / "herdr"
+    target.write_bytes(Path("/bin/sleep").read_bytes())
+    target.chmod(0o755)
+    monkeypatch.setattr(herdr_setup, "binary", lambda: str(target))
+    monkeypatch.setattr(worker_image, "fetch", lambda name, artifact, cache: b"pinned")
+    monkeypatch.setattr(
+        herdr_setup.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess([], 0, "herdr 0.9.1", ""),
+    )
+    process = subprocess.Popen([str(target), "60"])
+    try:
+        assert herdr_setup.install() == 0
+        assert target.read_bytes() == b"pinned"
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
