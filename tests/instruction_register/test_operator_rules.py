@@ -147,3 +147,20 @@ def test_render_writes_the_page_and_check_refuses_drift(bundle: Path, tmp_path: 
 def test_a_bundle_without_a_register_is_refused(tmp_path: Path) -> None:
     with pytest.raises(operator_rules.RegisterError, match="operator-rules.json"):
         operator_rules.load(tmp_path)
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+@pytest.mark.parametrize("text", ["not json", '{"rules": [{"id": "operator-1"}]}', '{"rules": [7]}', "[]"])
+def test_a_malformed_register_is_refused_by_name(tmp_path: Path, text: str) -> None:
+    (tmp_path / "operator-rules.json").write_text(text)
+    with pytest.raises(operator_rules.RegisterError, match="operator-rules.json is malformed"):
+        operator_rules.load(tmp_path)
+    assert operator_rules.main(["check", "--bundle", str(tmp_path), "--root", str(tmp_path)]) == 1
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_a_rule_with_empty_words_is_out_of_scope(bundle: Path) -> None:
+    data = json.loads((bundle / "operator-rules.json").read_text())
+    data["rules"].append(rule("operator-0006", " ", "profiles/master/operator-rule-sources.md"))
+    (bundle / "operator-rules.json").write_text(json.dumps(data))
+    assert "operator-0006" not in [scoped.id for scoped, _ in operator_rules.recorded(bundle)]

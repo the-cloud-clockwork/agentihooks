@@ -76,22 +76,26 @@ def _read(path: Path) -> str:
     try:
         return path.read_text()
     except FileNotFoundError as error:
-        raise RegisterError(f"{path} is missing; link a bundle that holds the operator rule register") from error
+        raise RegisterError(f"{path} is missing from the bundle") from error
 
 
 def load(bundle: Path) -> tuple[Rule, ...]:
-    """Every rule of the register in ``bundle``, in register order."""
-    data: dict[str, Any] = json.loads(_read(bundle / REGISTER))
-    return tuple(
-        Rule(
-            rule["id"],
-            rule["words"],
-            rule.get("date"),
-            rule["source"]["path"],
-            tuple(place["path"] for place in rule.get("places", ())),
+    """Every rule of the register in ``bundle``, in register order; a malformed register is a ``RegisterError``."""
+    path = bundle / REGISTER
+    try:
+        data: dict[str, Any] = json.loads(_read(path))
+        return tuple(
+            Rule(
+                rule["id"],
+                rule["words"],
+                rule.get("date"),
+                rule["source"]["path"],
+                tuple(place["path"] for place in rule.get("places", ())),
+            )
+            for rule in data["rules"]
         )
-        for rule in data["rules"]
-    )
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise RegisterError(f"{path} is malformed: {error!r}") from error
 
 
 def _public(path: str) -> str:
@@ -133,7 +137,7 @@ def recorded(bundle: Path) -> tuple[tuple[Rule, str], ...]:
     return tuple(
         (rule, kinds[_flat(rule.words)])
         for rule in rules
-        if rule.source == RECORDS.as_posix() and _flat(rule.words) in kinds
+        if rule.source == RECORDS.as_posix() and _flat(rule.words) and _flat(rule.words) in kinds
     )
 
 

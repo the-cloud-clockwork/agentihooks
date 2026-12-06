@@ -22,6 +22,8 @@
     "tests/instruction_register/test_operator_rules.py::test_the_report_prints_ids_kinds_and_words",
     "tests/instruction_register/test_operator_rules.py::test_render_writes_the_page_and_check_refuses_drift",
     "tests/instruction_register/test_operator_rules.py::test_a_bundle_without_a_register_is_refused",
+    "tests/instruction_register/test_operator_rules.py::test_a_malformed_register_is_refused_by_name",
+    "tests/instruction_register/test_operator_rules.py::test_a_rule_with_empty_words_is_out_of_scope",
     "tests/swarm/test_culture_check_smoke.py::test_smoke_culture_check_reports_and_writes_nothing",
     "tests/swarm/test_culture_check_smoke.py::test_smoke_culture_check_names_a_rule_missing_from_culture_and_canon",
     "tests/swarm/test_culture_check_smoke.py::test_smoke_culture_check_reads_canon_from_every_master_seat_only",
