@@ -176,6 +176,19 @@ def test_compare_required_exits_zero_when_every_live_hive_has_every_key(
 
 
 @pytest.mark.feature("hive-required-env-report")
+def test_compare_help_describes_the_required_flag(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setenv("COLUMNS", "400")
+    with pytest.raises(SystemExit):
+        cli.main(["compare", "--help"])
+    out = capsys.readouterr().out
+    assert "List each live hive missing a required environment key by name, and exit 1 if any is" in out
+
+
+@pytest.mark.feature("hive-required-env-report")
 def test_plain_compare_ignores_the_required_section(
     redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
