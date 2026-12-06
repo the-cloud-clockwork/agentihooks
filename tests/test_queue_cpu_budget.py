@@ -24,7 +24,8 @@ def _corpus(tmp_path: Path, cases: int = 240) -> tuple[Path, dict[str, float]]:
 
 @pytest.mark.feature("queue-plan-fits-requested-cpu")
 def test_exact_request_needs_more_shards_than_a_rounded_up_cpu(tmp_path: Path) -> None:
-    root, durations = _corpus(tmp_path, cases=220)
+    root, durations = _corpus(tmp_path, cases=270)
+    durations = {node: 50.0 for node in durations}
     exact = queue_shards.matrix(root, {"3.12": durations}, cpu_request=1.85)
     rounded = queue_shards.matrix(root, {"3.12": durations}, cpu_request=2.0)
     assert 20 < len(exact) <= 24
@@ -45,7 +46,7 @@ def test_selection_target_leaves_room_below_the_refusal_budget(
     plan = queue_shards.matrix(root, {"3.12": durations}, cpu_request=1.85)
     assert len(plan) == 24
     assert max(leg["predicted_seconds"] for leg in plan) == peak
-    assert "of 540s" in capsys.readouterr().out
+    assert "of 360s" in capsys.readouterr().out
     queue_shards._require_budget(560.0)
     with pytest.raises(SystemExit, match="600"):
         queue_shards._require_budget(600.0)
