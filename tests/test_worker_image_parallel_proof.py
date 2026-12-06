@@ -30,8 +30,9 @@ if args[0] == 'build':
         wait('scan-started')
         wait('profile-started')
         (state / 'rebuild').touch()
-    lock = json.loads((Path(args[-1]) / 'docker/swarm-node/versions.lock').read_text())
-    tool = lock['tools']['herdr']
+    lock_path = Path(args[-1]) / 'docker/swarm-node/versions.lock'
+    lock = json.loads(lock_path.read_text())
+    tool = json.loads((lock_path.parent / lock['tools']['herdr']['policy']).read_text())['artifact']
     if 'sha256' not in tool:
         print('invalid artifact lock: herdr')
         sys.exit(1)

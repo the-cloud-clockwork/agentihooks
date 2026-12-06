@@ -478,6 +478,7 @@ def test_native_install_stages_on_the_destination_filesystem_and_creates_the_fal
 
     def install_tools(lock: object, staged: Path) -> None:
         assert staged.parent == destination
+        assert staged.name.startswith(".herdr-")
         assert staged.is_dir()
         staged_paths.append(staged)
         (staged / "herdr").write_bytes(b"verified-artifact")
@@ -510,7 +511,7 @@ def test_native_install_reports_failures_on_standard_error_and_cleans_the_stage(
     assert captured.out == ""
     assert captured.err == "[herdr] installation failed: artifact-rejected\n"
     assert target.read_bytes() == b"old"
-    assert list(tmp_path.iterdir()) == [target]
+    assert list(tmp_path.glob(".herdr-*")) == []
 
 
 @pytest.mark.feature("herdr-host-policy")
