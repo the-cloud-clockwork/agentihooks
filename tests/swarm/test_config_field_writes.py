@@ -70,7 +70,7 @@ def test_smoke_a_swarm_tab_write_during_swarm_set_survives_a_tick(
 ) -> None:
     store, ledger, rt = env
     run("sw", "create", "--repo", "/repo")
-    interleaved(store, monkeypatch, lambda: store.redis.hset(store.key("sw", "config"), "autonomy", "assist"))
-    assert run("sw", "set", "max-eng-agents=5") == 0
+    interleaved(store, monkeypatch, lambda: store.redis.hset(store.key("sw", "config"), "focus_weight", "70"))
+    assert run("sw", "set", "autonomy=assist") == 0
     cli.run_tick(store, "sw", ledger, rt, FakeHerdr({}))
-    assert store.config("sw").autonomy == "assist"
+    assert (store.config("sw").autonomy, store.config("sw").focus_weight) == ("assist", 70)
