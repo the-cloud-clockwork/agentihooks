@@ -1,0 +1,15 @@
+{
+  "id": "hive-master-key-grants",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-master-key-grants",
+  "behaviour": "Master capable hive members receive the master command and recovery Redis write grants during member setup, refresh and regrant. Worker only and unknown members keep their narrow grants, and regrant removes master access after demotion without changing passwords.",
+  "seam": "scripts.hive.auth member grant builder and regrant through authenticated member writes",
+  "tests": [
+    "tests/hive/test_master_key_grants.py::test_a_worker_only_member_keeps_master_keys_unwritable",
+    "tests/hive/test_master_key_grants.py::test_a_master_capable_member_can_append_and_read_the_masters_channel",
+    "tests/hive/test_master_key_grants.py::test_a_master_capable_member_writes_the_traced_master_keys_only",
+    "tests/hive/test_master_key_grants.py::test_regrant_updates_master_capability_without_widening_worker_members",
+    "tests/hive/test_master_key_grants.py::test_regrant_removes_master_grants_after_role_demotion",
+    "tests/hive/test_master_key_grants.py::test_refresh_preserves_the_members_role_grants"
+  ]
+}
