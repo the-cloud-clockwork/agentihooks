@@ -321,14 +321,12 @@ def _repository(entry: Any, monkeypatch: pytest.MonkeyPatch, paths: set[str] | N
             """Leave the transaction."""
 
     @contextmanager
-    def connect() -> Any:
-        """Yield the stand in connection."""
-        yield _Connection()
+    def prepared(_slug: str) -> Any:
+        yield _Connection(), entry
 
     repository = object.__new__(sqlite.SQLiteLedgerRepository)
     monkeypatch.setattr(repository, "_adopt", lambda slug: None, raising=False)
-    monkeypatch.setattr(repository, "connect", connect, raising=False)
-    monkeypatch.setattr(repository, "_entry", lambda connection, slug: entry, raising=False)
+    monkeypatch.setattr(repository, "_prepared", prepared, raising=False)
     monkeypatch.setattr(refresh, "changed_paths", lambda *args: paths)
     return repository
 
