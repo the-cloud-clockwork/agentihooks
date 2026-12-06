@@ -1,0 +1,6 @@
+{
+  "scripts/herdr_policy.py:scripts.herdr_policy.x__settings:0bc337d041e4ff7912f0f8510ee40aa091af1a29830e38da155c2693128a4df6": {
+    "reader": "Independent Standards reader relayed by master@323133-1463 in inbox 57eed6da450c",
+    "reason": "Changing only the type argument to typing.cast leaves the returned value unchanged at runtime."
+  }
+}

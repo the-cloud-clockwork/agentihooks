@@ -1,0 +1,12 @@
+{
+  "artifact": {
+    "version": "0.9.1",
+    "url": "https://github.com/herdrdev/herdr/releases/download/v0.9.1/herdr-linux-x86_64",
+    "sha256": "2a02fed16beb651ef006e1d43f048f652ca4dc58ad053cd2d44450563d5c54b7",
+    "version_output": "herdr 0.9.1"
+  },
+  "config": {
+    "ui": {"copy_on_select": false},
+    "update": {"version_check": false, "manifest_check": false}
+  }
+}
