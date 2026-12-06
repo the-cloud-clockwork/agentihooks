@@ -2,7 +2,7 @@
   "id": "hive-invite-openbao-access",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-invite-openbao",
-  "behaviour": "A hive invite adds the inviter's OpenBao address and the scoped hive token, read from the hive OpenBao token record, to the member credential, never the inviter's own token, and refuses before minting when that record cannot be read. Hive join writes both into the member environment file and a later refresh keeps them.",
+  "behaviour": "A hive invite adds the inviter's OpenBao address and the value of the scoped hive token, read from the hive OpenBao token record that every hive environment resolves OPENBAO_TOKEN from, to the member credential, never the inviter's own token, and refuses before minting when that record cannot be read. Hive join writes both into the member environment file and a later refresh keeps them.",
   "seam": "invite.invite record contents and join.save written keys",
   "tests": [
     "tests/hive/test_invite.py::test_an_invite_carries_the_openbao_address_and_the_scoped_hive_token",
