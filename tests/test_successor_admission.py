@@ -8,6 +8,7 @@ import pytest
 from scripts import init_agent
 from scripts.quick import launch, registry
 
+
 def admission_module() -> ModuleType:
     return importlib.import_module("scripts.launch_admission")
 
@@ -63,10 +64,11 @@ def test_quick_relaunch_refuses_a_full_fake_host_without_starting(
     swarm = registry.Swarm("quick", str(tmp_path), (seat,))
     monkeypatch.setattr(registry, "take", lambda *args: seat)
     monkeypatch.setattr(registry, "load", lambda *args: swarm)
-    monkeypatch.setattr(registry, "set_state", Mock())
+    state = Mock()
+    monkeypatch.setattr(registry, "set_state", state)
     monkeypatch.setattr(admission, "check", Mock(side_effect=RuntimeError("hive max agents cap: 2 of 2 agents")))
     start = Mock(return_value=0)
     result = launch.relaunch(tmp_path, seat.seat, {}, bare=lambda pane: True, start=start)
     assert "hive max agents" in result
     start.assert_not_called()
-    registry.set_state.assert_called_with(tmp_path, seat.seat, registry.PENDING)
+    state.assert_called_with(tmp_path, seat.seat, registry.PENDING)
