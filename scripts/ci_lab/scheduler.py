@@ -55,6 +55,7 @@ from scripts.ci_lab import (
     metrics,
     open_pulls,
     reconciliation,
+    rerun_rows,
     service,
     shadow,
     shadow_report,
@@ -1292,7 +1293,7 @@ class Scheduler:
             return ended
         head = origins[run]["head"]
         kept = {origin["head"] for live, origin in origins.items() if live not in gone}
-        dropped = [] if head in kept else self.queue.drop(head)
+        dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
         for each in gone:
             self._forget(each)
         if not stay:
@@ -1521,7 +1522,7 @@ class Scheduler:
             gone.update(ejected)
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self.queue.drop(head)
+            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
             self._forget(run)
             reason = (
                 f"{head} merged while the {CLASSES[Priority.QUEUE]} class is shed"
@@ -1572,7 +1573,7 @@ class Scheduler:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         units: defaultdict[str, int] = defaultdict(int)
         for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self.queue.drop(head)
+            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
             self._forget(run)
             units[repo] += len(dropped)
             reason = f"{head} is no open pull request head or plant head of {repo}"
@@ -1608,7 +1609,7 @@ class Scheduler:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         dropped = 0
         for run, head in sorted(gone.items()):
-            dropped += 0 if head in kept else len(self.queue.drop(head))
+            dropped += 0 if head in kept else len(self._drop_pending(head, self.queue.drop))
             self._forget(run)
         return [stale_heads.unbranched(len(waiting), len(gone), dropped)] if waiting or gone else []
 
@@ -1772,7 +1773,7 @@ class Scheduler:
             if old.required != list(_frame_required(old.tier, _scope(old))):
                 return self._replace_frame(old)
             return {}
-        dropped = set(self.queue.supersede(old.head))
+        dropped = set(self._drop_pending(old.head, self.queue.supersede))
         old.superseded = True
         for slot in old.units.values():
             if slot.held:
@@ -1927,38 +1928,49 @@ class Scheduler:
             slot.started = slot.started or job.state == "leased"
 
     def _finished(self, slot: Slot, job: Job, tier: int, state: State) -> None:
-        """Count the finished attempt once, then retain its outcome unless the retry policy runs it again."""
+        """Count the finished attempt once, then retain its outcome unless the retry policy runs it again; a job that
+        ran again drops its kept flake rows once it ends."""
         uploaded = self._uploaded(job)
         if uploaded is not None and self.queue.tally(job):
             metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0])
         if not self._rerun(job):
             slot.outcome = job.outcome
             self._remember(job, uploaded, state)
+            rerun_rows.ended(self.objects, job)
 
     def _rerun(self, job: Job) -> bool:
-        """Move a finished job back to pending when the retry policy allows its outcome a rerun; return whether it
-        moved."""
-        result = UnitResult(job.outcome, job.attempts)
-        return decide(result, self.settings.retries) == "retry" and self.queue.retry(job)
+        """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
+        first storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they
+        are stored; return whether it moved, a refused move keeping no rows."""
+        if decide(UnitResult(job.outcome, job.attempts), self.settings.retries) != "retry":
+            return False
+        return rerun_rows.rerun(self.objects, job, self.queue.retry)
 
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> None:
         """Store the verdict of a graded job from the report and log its worker uploaded, write a flaky verdict's flake
         rows once as JSON lines in its flakes object, and note the files its batch opened outside the repository's
-        manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict."""
+        manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict. A job that passes
+        on a rerun after a failed run kept flake rows is flaky, and its report's own flake rows win over the kept
+        ones."""
         if job.outcome in UNGRADED or uploaded is None:
             return
         report, log = uploaded
         passed = job.outcome == PASSED
-        verdict = Verdict(
-            job.unit.kind, job.unit.key, passed, passed and bool(report.get("flaky")), float(report.get("seconds", 0.0))
-        )
+        kept = rerun_rows.kept(self.objects, job) if passed and job.attempts else []
+        flaky = passed and (bool(report.get("flaky")) or bool(kept))
+        verdict = Verdict(job.unit.kind, job.unit.key, passed, flaky, float(report.get("seconds", 0.0)))
         self.store.put(verdict, report, log)
-        flakes = report.get("flakes")
+        flakes = report.get("flakes") or kept
         if verdict.flaky and flakes:
             rows = "".join(json.dumps(row) + "\n" for row in flakes)
             self.objects.write_once(flakes_path(verdict.kind, verdict.key), rows.encode())
         if report.get("outside") and state.manifest:
             note_outside(self.objects, state.repo, state.manifest, job.unit.members, report["outside"])
+
+    def _drop_pending(self, head: str, drop: Callable[[str], list[str]]) -> list[str]:
+        """Drop the head's pending jobs through drop, a queue drop or supersede, removing the kept flake rows of each
+        dropped test job that ran again; return the dropped jobs."""
+        return rerun_rows.dropped(self.queue, self.objects, head, drop)
 
     def _uploaded(self, job: Job) -> tuple[dict[str, Any], bytes] | None:
         """Return the report and log a finished job's worker uploaded, the log empty when it uploaded none; None
