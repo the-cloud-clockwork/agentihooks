@@ -446,12 +446,12 @@ def test_a_plan_over_the_runner_pool_grades_every_mutant_in_a_second_wave(monkey
     from scripts.ci_mutation.measured import BATCH_RUNNERS, budget_overrun, plan_shards, shard_capacity
 
     monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
-    costs = {f"scripts.sample.x__mutmut_{index}": 170.0 for index in range(90)}
+    costs = {f"scripts.sample.x__mutmut_{index}": 170.0 for index in range(240)}
     planned = plan_shards(costs, limit=BATCH_RUNNERS, budget=1080)
-    assert planned["estimated_worker_seconds"] == 15300 > BATCH_RUNNERS * shard_capacity(3, 1080) == 8100
-    assert planned["shards"] == 6 > BATCH_RUNNERS
+    assert planned["estimated_worker_seconds"] == 40800 > BATCH_RUNNERS * shard_capacity(3, 1080) == 32400
+    assert planned["shards"] == 16 > BATCH_RUNNERS
     assert sorted(planned["assignments"]) == sorted(costs)
-    assert set(planned["assignments"].values()) == set(range(6))
+    assert set(planned["assignments"].values()) == set(range(16))
     assert max(planned["shard_worker_seconds"]) == 2550
     assert budget_overrun(planned, 1080) == ""
 
@@ -460,7 +460,7 @@ def test_a_plan_over_the_runner_pool_grades_every_mutant_in_a_second_wave(monkey
 def test_the_planner_sizes_shards_and_waves_by_the_batch_runner_pool() -> None:
     from scripts.ci_mutation import measured
 
-    assert plan.BATCH_RUNNERS == 3
+    assert plan.BATCH_RUNNERS == 12
     assert plan.SHARD_CEILING == plan.RUNNER_WAVES * plan.BATCH_RUNNERS
     assert measured.stage_wall(plan.BATCH_RUNNERS, [0.0]) == plan.SHARD_SETUP_SECONDS
     assert measured.stage_wall(plan.BATCH_RUNNERS + 1, [0.0]) == 2 * plan.SHARD_SETUP_SECONDS
