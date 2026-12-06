@@ -1978,7 +1978,7 @@ class Scheduler:
     def _post(self, state: State, now_ms: int) -> list[str]:
         """Post each check run whose target moved since its last post; a completed check run never moves again. A gate
         the grade lists as authoritative posts as lab/<gate> and every other check as lab-shadow/<gate>, but the
-        required check of a grade whose plan carries gate_required posts as `Gate — Required`. A check run
+        required check of a grade whose plan carries gate_required posts as `Gate — Required`. A check run that
         the grade already holds seeds the poster first, so a restarted scheduler advances it in place. One the grade
         holds no id of is forgotten by the poster first, so a grade started again under the run name of a grade the
         scheduler forgot opens new check runs instead of meeting the statuses of the forgotten one. A grade of a

@@ -2,10 +2,9 @@
 Actions, else through the GitHub App with checks write.
 
 `Checks.post` creates the check run `lab/<gate>`, or `lab-shadow/<gate>` for a shadow grade, or `Gate — Required`
-when the scheduler hands it that name, of one head and
-grade run on its first transition and advances it in place after, forward only through queued, in_progress and
-completed. `Checks.batch` folds one scheduler pass to the last transition of each check run. A rate limited
-answer backs off with the limits of the CI budget's GitHub API wrapper.
+when the scheduler hands it that name, of one head and grade run on its first transition and advances it in place
+after, forward only through queued, in_progress and completed. `Checks.batch` folds one scheduler pass to the last
+transition of each check run. A rate limited answer backs off with the limits of the CI budget's GitHub API wrapper.
 
 `Dispatches` stands in for `Checks` where the App lacks checks write: it sends each check run move once as a
 `lab-check` repository dispatch with a token holding contents write. The Lab check workflow mints a checks write
