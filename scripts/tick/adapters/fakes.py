@@ -205,7 +205,7 @@ class FakeSourceControl:
     def close_issue(self, reference: ChangeRef, *, deadline: Deadline) -> str:
         return _record(self, "close_issue", (reference,), deadline)
 
-    def rate_limit(self, *, deadline: Deadline) -> RateLimit:
+    def rate_limit(self, *, deadline: Deadline, resource: str = "core") -> RateLimit:
         return _record(self, "rate_limit", (), deadline)
 
     def issues_enabled(self, *, deadline: Deadline) -> bool:
@@ -233,6 +233,12 @@ class FakeSourceControl:
 
     def graph(self, document: str, variables: Mapping[str, str], *, deadline: Deadline) -> Any:
         return _record(self, "graph", (document, variables), deadline)
+
+    def backing_off(self, *, deadline: Deadline) -> bool:
+        return bool(_record(self, "backing_off", (), deadline))
+
+    def hold(self, endpoint: str, *, deadline: Deadline) -> None:
+        _record(self, "hold", (endpoint,), deadline)
 
 
 @dataclass

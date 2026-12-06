@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__superseded_groups:205363cc773a9bc19d783c0071aed44046350f1910bde723fde4197c633d89cd": {
+    "reader": "standards-reader (/root/standards_reader)",
+    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: The changed else branch is evaluated only for tasks whose ids do not begin review-mq-. Those tasks are absent from eligible and cannot be returned as superseded. Its XXXX value may enter seen, but the unchanged _pull_of results for merge-group tasks are either empty or GitHub pull URLs and are lowercased before comparison. None equals the inserted uppercase XXXX. Return values and ledger actions are unchanged."
+  }
+}
