@@ -7097,6 +7097,10 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2152",
       "behaviour": "A swarm wait on a reply reads its item by id from every inbox world the tick reaches, holds while the item is pending in a hive member's world, holds on a member scoped tick that cannot see the item's world, follows the receiving item past the cancelled copy a sending hive member keeps once the relay sent the item to a seat on another hive, and ends only when the item is replied, closed or gone from every world.",
       "seam": "waits.end_pass and the hub reply wake resolving a reply wait through InboxStore.receiving",
+      "rules": [
+        "wait-reads-one-inbox-world",
+        "wait-reads-relay-copy"
+      ],
       "tests": [
         "tests/swarm/test_waits.py::test_a_hive_members_reply_wait_holds_while_its_item_is_pending_and_ends_on_the_reply",
         "tests/swarm/test_waits.py::test_a_reply_wait_on_a_master_seat_holds_while_pending_there_and_ends_on_the_masters_reply",
