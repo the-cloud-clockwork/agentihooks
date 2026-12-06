@@ -4,7 +4,7 @@ rules:
     severity: ERROR
     message: >-
       A swarm config update writes only the fields it changes, so a Swarm tab write stored between its read and
-      its write survives. Only RedisStore.create writes the whole config mapping, because it writes a new hash.
+      its write survives. Only a create that first claims a new config hash with hsetnx writes the whole mapping.
       Everywhere else, write the changed fields through RedisStore.update.
     patterns:
       - pattern-either:
@@ -19,10 +19,11 @@ rules:
               ...
               $R.hset($S.key($SLUG, "config"), mapping=$M)
       - pattern-not-inside: |
-          class RedisStore:
+          def create(...):
             ...
-            def create(...):
+            if not $NEW.hsetnx($S.key($C.slug, "config"), "slug", $C.slug):
               ...
+            ...
     paths:
       include:
         - /scripts/
