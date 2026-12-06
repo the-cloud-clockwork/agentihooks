@@ -76,10 +76,9 @@ LEGACY_HELD = "the legacy master login {path} is held by {owner}, still running"
 LEGACY = "master-claude"
 PUBLISH_FAILED = "master login recovery copy not stored: {error}"
 RECOVERY_FAILED = "master login recovery copy not read: {error}"
-ALL_HELD = (
-    "every stored master claude ai login is held by a live master ({held}): "
-    "add one with agentihooks claude login --master"
-)
+ALL_HELD_PREFIX = "every stored master claude ai login is held by a live master"
+ALL_HELD = f"{ALL_HELD_PREFIX} ({{held}}): add one with agentihooks claude login --master"
+RESERVED_MARKER = " reserved at "
 FULL = "all {cap} master login slots hold a login: remove one with agentihooks claude login --remove SLOT"
 EMPTY = "master login slot {number} holds no login"
 RECORD_KEYS = ("grant", "account", "epoch", "generation")
@@ -518,6 +517,11 @@ def preferred() -> dict[str, int]:
     return ranks
 
 
+def drained_or_held(exc: LoginRefused) -> bool:
+    text = str(exc)
+    return text.startswith(ALL_HELD_PREFIX) and RESERVED_MARKER not in text
+
+
 def _take(
     name: str, bao: openbao_kv.OpenBao | None, skip: frozenset[int] = frozenset()
 ) -> tuple[int, int, dict[str, str]]:
@@ -552,7 +556,7 @@ def _take(
         found = named[number]
         week_left = master_logins.week_left(found, now)
         if reservation.primary_reserved(found, week_left, os.environ):
-            held.append(f"{found or number} reserved at {week_left:.0f}% of the week left")
+            held.append(f"{found or number}{RESERVED_MARKER}{week_left:.0f}% of the week left")
             continue
         if week_left <= 100.0 - leaves:
             held.append(f"{found} drained")
@@ -715,7 +719,7 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str] | 
 
     target, reported = None, None
 
-    def current():
+    def current() -> tuple[Path, str] | None:
         nonlocal target
         try:
             if target is None:
@@ -728,7 +732,7 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str] | 
                 epoch = int(_read(target.parent / OWNER)["epoch"])
                 keep(openbao_kv.from_env(environ), target, epoch, number)
         except LoginRefused as exc:
-            if str(exc) == NO_LOGIN or str(exc).startswith("every stored master claude ai login is held"):
+            if str(exc) == NO_LOGIN or str(exc).startswith(ALL_HELD_PREFIX):
                 target = target or claimed_home(environ)
                 return None
             raise

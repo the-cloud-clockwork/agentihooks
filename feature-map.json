@@ -3690,6 +3690,19 @@
       ]
     },
     {
+      "id": "front-door-drained-token-fallback",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-drain-route",
+      "behaviour": "An unforced front door launch (a quota handoff successor or the tick front door launch and refill) whose every stored master claude ai login is refused only because it is drained or held by a live master takes the same token fallback the forced mode takes, reported as route token-fallback, instead of exiting 3. A refusal that includes the primary login's worker quota reservation (tests/test_claude_ai_route.py::test_an_unforced_front_door_launch_at_the_master_floor_still_fails_the_route, feature forced-master-start) still fails the route unforced, and a backend master or worker launch is unaffected.",
+      "seam": "master_claude_login.drained_or_held and routing.claude_ai.launch_claude's LoginRefused handling",
+      "tests": [
+        "tests/test_claude_ai_route.py::test_an_unforced_front_door_launch_with_every_login_drained_takes_the_token_fallback",
+        "tests/test_claude_ai_route.py::test_a_drained_login_refusal_outside_the_front_door_still_fails_the_route",
+        "tests/test_master_claude_login.py::test_drained_or_held_excludes_only_a_reserved_refusal",
+        "tests/test_master_claude_login.py::test_drained_or_held_rejects_the_no_login_refusal"
+      ]
+    },
+    {
       "id": "master-login-launch-folder-trust",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-master-folder-trust",
