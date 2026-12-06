@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import promotion_watch, release_wait
+from scripts.swarm import promotion_owner, promotion_watch, release_wait
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import PREFIX, RedisStore, SwarmConfig
@@ -1945,7 +1945,11 @@ def test_the_untaken_pass_keeps_its_own_window_and_skips_a_tick_where_a_red_run_
     refresh(store, Ledger(), lanes([], {}, calls), NOW + UNTAKEN_CHECK_MS - 1)
     assert calls.count(UNTAKEN_RUNS) == 1
     fresh: list[tuple[list[str], dict[str, Any]]] = []
-    store.redis.delete(promotion_watch.key(SLUG, "seen"), promotion_watch.key(SLUG, "untaken-checked"))
+    store.redis.delete(
+        promotion_watch.key(SLUG, "seen"),
+        promotion_watch.key(SLUG, "untaken-checked"),
+        promotion_owner.key("/repo"),
+    )
     ledger: Any = Ledger()
     refresh(store, ledger, gh([RED], JOBS, fresh), NOW * 2)
     assert ledger.added and all(argv[2] != UNTAKEN_RUNS for argv, _ in fresh)
