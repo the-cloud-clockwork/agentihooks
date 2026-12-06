@@ -20,7 +20,7 @@ from scripts.swarm_ledger.api import mutations, resources, schemas
 from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.events import Hub, patch
 from scripts.swarm_ledger.events.publishing import Publishing
-from scripts.swarm_ledger.repository import fragments
+from scripts.swarm_ledger.repository import fragments, rows
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 from tests.swarm_ledger import operations_relay
 
@@ -50,8 +50,8 @@ def timed(method, name, phases):
 def serializing(
     write: Callable[..., Any], serialized: dict[str, int], monkeypatch: pytest.MonkeyPatch
 ) -> Callable[..., Any]:
-    """``write`` counting into ``serialized`` the values the ledger fragments serialize, and the bytes they encode them
-    to, while it runs on the calling thread."""
+    """``write`` counting into ``serialized`` the values the ledger row encoder and orjson serialize, and the bytes
+    they encode them to, while it runs on the calling thread."""
     writing: set[int] = set()
 
     def counted(serialize: Callable[..., Any]) -> Callable[..., Any]:
@@ -72,7 +72,7 @@ def serializing(
             writing.discard(threading.get_ident())
 
     monkeypatch.setattr(fragments.orjson, "dumps", counted(fragments.orjson.dumps))
-    monkeypatch.setattr(fragments, "encode", counted(fragments.encode))
+    monkeypatch.setattr(rows.ENCODER, "encode", counted(rows.ENCODER.encode))
     return invoke
 
 
