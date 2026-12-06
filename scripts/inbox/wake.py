@@ -184,11 +184,7 @@ def _wake_world(
         since = reads.clocks[item.address]
         step = decide(item, statuses.get(receiver), reads.histories[item.id], now_ms, window, slug, since)
         if step == WOKEN and _still_held(inbox, held):
-            why = _wake(inbox.redis, slug, herdr, agent, prompted)
-            if why is not None:
-                actions += _outcome(inbox, item, (WAKE_FAILED, receiver, why), now_ms)
-            elif inbox.note(item.id, WOKEN, BY, f"prompted {receiver} to read its inbox", now_ms, held):
-                actions.append(f"woke {receiver} for message {item.id}")
+            actions += _woken(inbox, item, (receiver, held), _wake(inbox.redis, slug, herdr, agent, prompted), now_ms)
         elif (
             step == TO_MASTER
             and master not in ("", item.address)
@@ -211,6 +207,18 @@ def _wake_world(
             reason = f"no hook beat from {receiver}, read as working"
             actions += _outcome(inbox, item, (WAKE_SKIPPED, receiver, reason), now_ms)
     return actions
+
+
+def _woken(
+    inbox: InboxStore, item: Item, target: tuple[str, tuple[str, int] | None], why: str | None, now_ms: int
+) -> list[str]:
+    """Note the wake on the item's history, or why it did nothing."""
+    receiver, held = target
+    if why is not None:
+        return _outcome(inbox, item, (WAKE_FAILED, receiver, why), now_ms)
+    if inbox.note(item.id, WOKEN, BY, f"prompted {receiver} to read its inbox", now_ms, held):
+        return [f"woke {receiver} for message {item.id}"]
+    return []
 
 
 def _outcome(inbox: InboxStore, item: Item, outcome: tuple[str, str, str], now_ms: int) -> list[str]:
