@@ -1,5 +1,6 @@
 import hashlib
 import os
+import sys
 from dataclasses import replace
 
 from scripts.events import deadlines
@@ -120,7 +121,8 @@ class InboxWake:
             and not outage.shared_open(self.store, event.swarm, now)
         ):
             clock = wake._Clock(now, window, wake.quiet_ms(self.environ))
-            wake.wake_item(inbox, event.swarm, agents, self.herdr, self.ledger, item, clock)
+            for action in wake.wake_item(inbox, event.swarm, agents, self.herdr, self.ledger, item, clock):
+                print(f"hub: inbox wake swarm={event.swarm}: {action}", file=sys.stderr)
         inbox, item = self._mail(event.data["key"])
         due = self._due(inbox, event.swarm, agents, item, now, window)
         source = replace(
@@ -149,6 +151,6 @@ class InboxWake:
         records = outage.shared(self.store, slug, now)
         if since is None or any(record["ended_at"] is None for record in records.values()):
             return now + window
-        last = max(since, *(row["at"] for row in history))
+        last = wake.last_step(since, history)
         due = last + window + outage.paused_in(records, last, now)
         return due if due > now else now + window
