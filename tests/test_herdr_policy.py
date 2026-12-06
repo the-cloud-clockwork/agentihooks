@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import subprocess
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import herdr_setup
+from scripts import herdr_policy, herdr_setup
 
 
 @pytest.mark.feature("herdr-host-policy")
@@ -348,3 +349,207 @@ def test_image_rejection_fixtures_mutate_the_shared_policy(tmp_path: Path, rejec
         message = "invalid artifact lock: herdr" if rejection == "missing-checksum" else "unsupported architecture"
         with pytest.raises(ValueError, match=message):
             worker_image.load_lock(path, "amd64")
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_the_version_probe_captures_text_with_a_bounded_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert command == ["/opt/herdr", "--version"]
+        assert kwargs == {"capture_output": True, "text": True, "timeout": 15}
+        return subprocess.CompletedProcess(command, 0, "  herdr 0.9.1\n", "")
+
+    monkeypatch.setattr(herdr_policy.subprocess, "run", run)
+    assert herdr_policy.installed_version("/opt/herdr") == "herdr 0.9.1"
+
+
+@pytest.mark.feature("herdr-host-policy")
+@pytest.mark.parametrize("resume", [True, False])
+def test_the_policy_report_has_canonical_shared_and_full_fingerprints(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], resume: bool
+) -> None:
+    contents = (
+        "[update]\nversion_check = false\nmanifest_check = false\n"
+        "[ui]\ncopy_on_select = false\n"
+        f"[session]\nresume_agents_on_restore = {str(resume).lower()}\n"
+    )
+    config = tmp_path / "herdr.toml"
+    config.write_text(contents)
+    monkeypatch.setattr(herdr_policy, "installed_version", lambda exe: "herdr 0.9.1")
+    assert herdr_policy.check("/bin/herdr", config) == 0
+    report = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
+    full = tomllib.loads(contents)
+    expected_full = hashlib.sha256(json.dumps(full, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    del full["session"]
+    expected_shared = hashlib.sha256(json.dumps(full, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert report == {
+        "expected.version": "herdr 0.9.1",
+        "expected.config": expected_shared,
+        "version": "herdr 0.9.1",
+        "config.full": expected_full,
+        "override.session.resume_agents_on_restore": "preserved",
+        "config": expected_shared,
+    }
+    assert config.read_text() == contents
+
+
+@pytest.mark.feature("herdr-host-policy")
+@pytest.mark.parametrize("contents", [None, "invalid toml"])
+def test_the_policy_reports_an_unavailable_probe_and_invalid_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    contents: str | None,
+) -> None:
+    config = tmp_path / "herdr.toml"
+    if contents is not None:
+        config.write_text(contents)
+    monkeypatch.setattr(herdr_policy, "installed_version", lambda exe: None)
+    assert herdr_policy.check("/bin/herdr", config) == 1
+    output = capsys.readouterr().out.splitlines()
+    assert output[-2:] == ["version=unavailable", "config=missing-or-invalid"]
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_a_later_changed_setting_cannot_clear_an_earlier_drift(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "herdr.toml"
+    config.write_text("[ui]\ncopy_on_select = true\n[update]\nversion_check = true\nmanifest_check = true\n")
+    monkeypatch.setattr(herdr_policy, "installed_version", lambda exe: "herdr 0.9.1")
+    assert herdr_policy.check("/bin/herdr", config) == 1
+    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("difference.")] == [
+        "difference.ui.copy_on_select=changed",
+        "difference.update.manifest_check=changed",
+        "difference.update.version_check=changed",
+    ]
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_recorded_choices_use_the_default_home_when_no_home_override_exists(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    home = tmp_path / ".agentihooks"
+    home.mkdir()
+    (home / "state.json").write_text('{"herdr":{"enabled":false}}')
+    assert herdr_setup.choice({}) is False
+
+
+@pytest.mark.feature("herdr-host-policy")
+@pytest.mark.parametrize(("system", "machine"), [("Darwin", "x86_64"), ("Linux", "aarch64")])
+def test_native_install_reports_unsupported_platforms_without_downloading(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], system: str, machine: str
+) -> None:
+    import platform
+
+    from scripts.swarm_v2 import worker_image
+
+    monkeypatch.setattr(platform, "system", lambda: system)
+    monkeypatch.setattr(platform, "machine", lambda: machine)
+
+    def unexpected_install(lock: object, destination: Path) -> None:
+        pytest.fail("unsupported platforms must not download an artifact")
+
+    monkeypatch.setattr(worker_image, "install_tools", unexpected_install)
+    assert herdr_setup.install() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "[herdr] the shared artifact requires Linux amd64\n"
+
+
+@pytest.mark.feature("herdr-host-policy")
+@pytest.mark.parametrize("existing", [True, False])
+def test_native_install_stages_on_the_destination_filesystem_and_creates_the_fallback_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, existing: bool
+) -> None:
+    import platform
+
+    from scripts.swarm_v2 import worker_image
+
+    home = tmp_path / "new-home"
+    destination = home / ".local" / "bin"
+    selected = tmp_path / "readonly" / "herdr"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    monkeypatch.setattr(platform, "machine", lambda: "amd64")
+    monkeypatch.setattr(herdr_setup, "binary", lambda: str(selected) if existing else None)
+    monkeypatch.setattr(herdr_setup.os, "access", lambda path, mode: False)
+    staged_paths: list[Path] = []
+
+    def install_tools(lock: object, staged: Path) -> None:
+        assert staged.parent == destination
+        assert staged.is_dir()
+        staged_paths.append(staged)
+        (staged / "herdr").write_bytes(b"verified-artifact")
+
+    monkeypatch.setattr(worker_image, "install_tools", install_tools)
+    assert herdr_setup.install() == 0
+    assert (destination / "herdr").read_bytes() == b"verified-artifact"
+    assert not selected.exists()
+    assert len(staged_paths) == 1
+    assert not staged_paths[0].exists()
+    assert list(destination.iterdir()) == [destination / "herdr"]
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_native_install_reports_failures_on_standard_error_and_cleans_the_stage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm_v2 import worker_image
+
+    target = tmp_path / "herdr"
+    target.write_bytes(b"old")
+    monkeypatch.setattr(herdr_setup, "binary", lambda: str(target))
+
+    def fail_install(lock: object, staged: Path) -> None:
+        raise ValueError("artifact-rejected")
+
+    monkeypatch.setattr(worker_image, "install_tools", fail_install)
+    assert herdr_setup.install() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "[herdr] installation failed: artifact-rejected\n"
+    assert target.read_bytes() == b"old"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_pinned_initialization_keeps_the_existing_binary_without_reinstalling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    herdr_setup.record(True)
+    monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
+
+    def version(exe: str | None) -> str:
+        assert exe == "/bin/herdr"
+        return "herdr 0.9.1"
+
+    monkeypatch.setattr(herdr_policy, "installed_version", version)
+    actions: list[str] = []
+    monkeypatch.setattr(herdr_setup, "install", lambda: actions.append("install") or 0)
+    monkeypatch.setattr(herdr_setup, "configure", lambda: actions.append("configure") or 0)
+    herdr_setup.init_step("", interactive=False)
+    assert actions == ["configure"]
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_enable_persists_the_recorded_choice_and_configures_the_existing_binary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    herdr_setup.record(False)
+    monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
+    actions: list[str] = []
+    monkeypatch.setattr(herdr_setup, "configure", lambda: actions.append("configure") or 0)
+    assert herdr_setup.main(["enable"]) == 0
+    assert herdr_setup.choice() is True
+    assert actions == ["configure"]
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_unknown_actions_are_rejected_before_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    actions: list[str] = []
+    monkeypatch.setattr(herdr_setup, "configure", lambda: actions.append("configure") or 0)
+    with pytest.raises(SystemExit) as stopped:
+        herdr_setup.main(["unknown"])
+    assert stopped.value.code == 2
+    assert actions == []

@@ -5,7 +5,12 @@
   "ordered_at": "2026-12-06",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-herdr-one-config",
   "semgrep_rule": "feature-herdr-shared-policy",
-  "live_check": ["python", "-m", "scripts.herdr_setup", "check"],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.herdr_setup",
+    "check"
+  ],
   "behaviour": "One git owned herdr version and configuration is shared by native setup and hive images; a read only check fails when installed version or shared settings drift.",
   "seam": "scripts.herdr_setup main check, apply_config and install; scripts.swarm_v2.worker_image load_lock",
   "tests": [
@@ -27,6 +32,17 @@
     "tests/test_herdr_policy.py::test_native_install_can_replace_a_running_binary",
     "tests/test_herdr_policy.py::test_the_check_rejects_a_non_boolean_resume_override",
     "tests/test_herdr_policy.py::test_a_failed_version_probe_is_rejected_even_with_matching_output",
-    "tests/test_herdr_policy.py::test_image_rejection_fixtures_mutate_the_shared_policy"
+    "tests/test_herdr_policy.py::test_image_rejection_fixtures_mutate_the_shared_policy",
+    "tests/test_herdr_policy.py::test_the_version_probe_captures_text_with_a_bounded_wait",
+    "tests/test_herdr_policy.py::test_the_policy_report_has_canonical_shared_and_full_fingerprints",
+    "tests/test_herdr_policy.py::test_the_policy_reports_an_unavailable_probe_and_invalid_configuration",
+    "tests/test_herdr_policy.py::test_a_later_changed_setting_cannot_clear_an_earlier_drift",
+    "tests/test_herdr_policy.py::test_recorded_choices_use_the_default_home_when_no_home_override_exists",
+    "tests/test_herdr_policy.py::test_native_install_reports_unsupported_platforms_without_downloading",
+    "tests/test_herdr_policy.py::test_native_install_stages_on_the_destination_filesystem_and_creates_the_fallback_home",
+    "tests/test_herdr_policy.py::test_native_install_reports_failures_on_standard_error_and_cleans_the_stage",
+    "tests/test_herdr_policy.py::test_pinned_initialization_keeps_the_existing_binary_without_reinstalling",
+    "tests/test_herdr_policy.py::test_enable_persists_the_recorded_choice_and_configures_the_existing_binary",
+    "tests/test_herdr_policy.py::test_unknown_actions_are_rejected_before_configuration"
   ]
 }
