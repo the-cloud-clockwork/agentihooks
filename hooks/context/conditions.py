@@ -22,7 +22,7 @@ import time
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from hooks.context import gate_import, injection_trace, profile_chain, quarantine, tool_matcher
 
@@ -1142,25 +1142,22 @@ def inventory(cwd: str | Path | None = None) -> dict:
     return {"layers": described, "conditions": entries, "invalid": invalid, "synthetic_tools": list(SYNTHETIC_TOOLS)}
 
 
-_NEVER_ON_A_HIVE = {"runtime": "runtime store", "user-bundle": "user bundle"}
+_NEVER_ON_A_HIVE = {"runtime": "runtime store", "user-bundle": "user bundle", "shared-bundle": "shared bundle"}
 _HIVE_ENV_NAMES = ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL", "SWARM_HIVE_ID")
 
 
 def hive_configured() -> bool:
-    """Whether a hive is configured here: a hive id or URL in the environment, a saved hive env file, or a seeded hive id."""
+    """Whether a hive is configured: a hive id or URL in the environment, a saved hive env file, or a seeded hive id."""
     from hooks.config import AGENTIHOOKS_HOME
+    from scripts.hive import registry
 
     if any(os.environ.get(name) for name in _HIVE_ENV_NAMES) or (AGENTIHOOKS_HOME / "hive.env").exists():
         return True
-    try:
-        record: object = json.loads((AGENTIHOOKS_HOME / "installation.json").read_text())
-    except (OSError, ValueError):
-        return False
-    return isinstance(record, dict) and bool(cast(dict[str, object], record).get("hive_id"))
+    return bool(registry.seeded_id())
 
 
 def _git_reason(path: Path) -> str:
-    """Why a hive cannot load *path* from git, or an empty string when it is committed and pushed."""
+    """Why a hive cannot load *path* from git, or an empty string when the hive branch on origin holds it as is."""
     directory, name = path.parent, path.name
     if _git_out(directory, "rev-parse", "--is-inside-work-tree") != "true":
         return "not in a git checkout"
@@ -1168,19 +1165,27 @@ def _git_reason(path: Path) -> str:
         return "not committed"
     if _git_out(directory, "status", "--porcelain", "--", name):
         return "uncommitted changes"
-    if _git_out(directory, "rev-list", "-n1", "HEAD", "--not", "--remotes", "--", name):
-        return "not pushed"
+    ref = f"origin/{os.environ.get('HIVE_BUNDLE_REF') or 'dev'}"
+    if _git_out(directory, "rev-parse", "--verify", "--quiet", f"{ref}:./{name}") != _git_out(
+        directory, "hash-object", "--", name
+    ):
+        return f"not on {ref}"
     return ""
 
 
 def local_only(found: dict[str, Any]) -> list[dict[str, Any]]:
     """Active conditions of an ``inventory()`` that a hive never loads, each with the ``reason``."""
+    bundle = profile_chain.bundle_path(profile_chain.read_state())
+    root = profile_chain.layer_root(bundle).resolve() if bundle is not None else None
+    built_in = profile_chain.BUILT_IN_PROFILES.resolve()
     entries: list[dict[str, Any]] = found["conditions"]
     listed: list[dict[str, Any]] = []
     for entry in entries:
-        if entry["source"] == "package":
+        path = Path(entry["path"])
+        if entry["source"] == "package" or path.resolve().is_relative_to(built_in):
             continue
-        reason = _NEVER_ON_A_HIVE.get(entry["source"]) or _git_reason(Path(entry["path"]))
+        in_git = entry["source"] == "directory" or (root is not None and path.resolve().is_relative_to(root))
+        reason = _git_reason(path) if in_git else _NEVER_ON_A_HIVE.get(entry["source"], "outside the root bundle")
         if reason:
             listed.append({**entry, "reason": reason})
     return listed

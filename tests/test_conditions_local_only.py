@@ -1,12 +1,13 @@
 """Conditions a hive never loads: the local only listing and the hive refusal of runtime store writes."""
 
 import argparse
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from hooks.context import conditions
+from hooks.context import conditions, profile_chain
 from scripts import conditions_cli, install
 from tests.test_condition_tools import SID, _create, _state
 
@@ -123,6 +124,14 @@ class TestHiveRefusal:
         assert not conditions.hive_configured()
 
     @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_malformed_seeded_hive_id_is_not_a_hive(self, home: Path) -> None:
+        from hooks.config import AGENTIHOOKS_HOME
+
+        AGENTIHOOKS_HOME.mkdir(parents=True, exist_ok=True)
+        (AGENTIHOOKS_HOME / "installation.json").write_text('{"installation_id": "i", "hive_id": "/bad id"}')
+        assert not conditions.hive_configured()
+
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_a_swarm_hive_id_counts_as_a_configured_hive(self, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SWARM_HIVE_ID", "hive-002")
         assert conditions.hive_configured()
@@ -184,7 +193,48 @@ class TestLocalOnlyListing:
         path = _write(pushed_bundle / ".claude" / "conditions", "pre-bash-later.sh")
         _commit(pushed_bundle, "later")
         listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
-        assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not pushed")]
+        assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not on origin/dev")]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_condition_pushed_only_to_a_feature_branch_is_listed(self, pushed_bundle: Path) -> None:
+        _git(pushed_bundle, "checkout", "-q", "-b", "feature")
+        path = _write(pushed_bundle / ".claude" / "conditions", "pre-bash-feature.sh")
+        _commit(pushed_bundle, "feature")
+        _git(pushed_bundle, "push", "-q", "origin", "feature")
+        listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
+        assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not on origin/dev")]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_pushed_shared_bundle_condition_is_listed(self, pushed_bundle: Path) -> None:
+        shared = pushed_bundle.parent / "shared"
+        shared.mkdir()
+        _git(pushed_bundle.parent, "init", "-q", "--bare", str(pushed_bundle.parent / "shared.git"))
+        _git(shared, "init", "-q", "-b", "dev")
+        _git(shared, "remote", "add", "origin", str(pushed_bundle.parent / "shared.git"))
+        path = _write(shared / ".claude" / "conditions", "pre-bash-shared.sh")
+        _commit(shared, "shared")
+        _git(shared, "push", "-q", "origin", "dev")
+        state = profile_chain.state_path()
+        data = json.loads(state.read_text())
+        state.write_text(json.dumps({**data, "shared_bundle": {"path": str(shared)}}))
+        listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
+        assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "shared bundle")]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_the_step_filter_narrows_the_listing(self, home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        _state(None)
+        _write(conditions.runtime_dir(), "pre-bash-local.sh")
+        args = argparse.Namespace(action="list", step="stop", tool="", bash_command="", local_only=True)
+        with pytest.raises(SystemExit) as exit_:
+            install._cmd_conditions(args)
+        assert exit_.value.code == 0
+        assert "No local only conditions" in capsys.readouterr().out
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_tool_filter_with_local_only_is_refused(self) -> None:
+        args = argparse.Namespace(step=None, tool="Bash", bash_command="")
+        with pytest.raises(SystemExit, match="--local-only takes --step"):
+            conditions_cli.scoped([], args)
 
 
 class TestCommand:

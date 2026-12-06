@@ -19,6 +19,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def scoped(listed: list[dict[str, Any]], args: argparse.Namespace) -> list[dict[str, Any]]:
+    """The local only entries of the step *args* names; a tool or command filter is refused."""
+    if getattr(args, "tool", "") or getattr(args, "bash_command", ""):
+        raise SystemExit("agentihooks conditions: --local-only takes --step but not --tool or --command")
+    step = getattr(args, "step", None)
+    return [entry for entry in listed if step is None or entry["step"] == step]
+
+
 def report(listed: list[dict[str, Any]]) -> int:
     """Print the conditions a hive never loads and return the exit code: 1 when there is any, else 0."""
     if not listed:
