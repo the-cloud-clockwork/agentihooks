@@ -1,0 +1,15 @@
+{
+  "id": "protected-grader-inherited-baseline-cancel",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-grader-inherited-decl-bypass",
+  "behaviour": "The protected grader revalidates an inherited mutation baseline cancel non gate declaration against the head producers. Unsupported or absent needs and a mutation plan or mutation stats producer outside the required gate are refused even when both revisions declare the same key. Supported producer sets, unrelated job fields, declaration dates and other inherited exemptions stay accepted.",
+  "seam": "scripts.gate_protected.grade inventory comparison for inherited declarations",
+  "tests": [
+    "tests/test_gate_protected_inherited_cancel.py::test_inherited_cancel_declaration_rejects_changed_unsupported_producers",
+    "tests/test_gate_protected_inherited_cancel.py::test_inherited_cancel_declaration_rejects_an_ungated_stats_producer",
+    "tests/test_gate_protected_inherited_cancel.py::test_inherited_cancel_declaration_preserves_supported_producers",
+    "tests/test_gate_protected_inherited_cancel.py::test_inherited_cancel_declaration_requires_a_gated_plan_in_both_revisions",
+    "tests/test_gate_protected_inherited_cancel.py::test_inherited_cancel_declaration_preserves_other_job_fields_and_declaration_dates",
+    "tests/test_gate_protected_inherited_cancel.py::test_other_inherited_non_gate_declarations_keep_their_exemptions"
+  ]
+}
