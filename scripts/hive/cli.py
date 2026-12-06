@@ -258,6 +258,9 @@ def _retire(args: argparse.Namespace) -> str:
         return _drain(args.wait)
     if args.command == "holders":
         return auth.backfill_holders(redis_client())
+    if args.command == "masters":
+        auth.flag_masters(redis_client(), args.ids)
+        return f"flagged {', '.join(args.ids)} as master hosts and regranted every member"
     return "\n".join(_remove(args))
 
 
@@ -680,10 +683,7 @@ def _run(args: argparse.Namespace) -> int:
                 member_id = join.enroll(args.invite, os.environ) if args.command == "join" else refresh_env(os.environ)
             action = "joined" if args.command == "join" else "refreshed the Redis credential of"
             print(f"{action} hive member {member_id}; it is in {registry.home() / auth.ENV_FILE}")
-        elif args.command == "masters":
-            auth.flag_masters(redis_client(), args.ids)
-            print(f"flagged {', '.join(args.ids)} as master hosts and regranted every member")
-        elif args.command in ("revoke", "remove", "drain", "holders"):
+        elif args.command in ("revoke", "remove", "drain", "holders", "masters"):
             print(_retire(args))
         elif args.command in ("run", "install"):
             return _daemon(args.command)
