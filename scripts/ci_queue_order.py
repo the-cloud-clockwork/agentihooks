@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import subprocess
 import time
 import zipfile
 from collections.abc import Callable
@@ -96,7 +97,13 @@ def planned(
 def admitted(repository: str, base: str, ref: str, head: str, plans: dict[tuple[int, int], set[str] | None]) -> bool:
     if not ref.startswith("refs/heads/gh-readonly-queue/dev/"):
         raise ValueError("Admission requires a development merge queue group")
-    current = record(f"repos/{repository}/git/ref/{ref.removeprefix('refs/')}")
+    try:
+        current = record(f"repos/{repository}/git/ref/{ref.removeprefix('refs/')}")
+    except subprocess.CalledProcessError as error:
+        if "(HTTP 404)" not in str(error.stderr):
+            raise
+        print("The queue group has been removed; waiting for workflow cancellation")
+        return False
     if current["ref"] != ref or current["object"]["sha"] != head:
         raise ValueError("The queue group is no longer current")
     comparison = record(f"repos/{repository}/compare/{base}...dev")

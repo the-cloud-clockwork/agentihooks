@@ -403,6 +403,19 @@ def test_discovery_over_the_real_workflow_lists_every_gate_the_lint_job_runs() -
     assert any("semgrep" in gate.tools for gate in semgrep)
 
 
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_discovery_over_the_real_workflow_keeps_the_outage_rules_step_a_semgrep_gate() -> None:
+    registry = json.loads((ROOT / static_gates.REGISTRY).read_text())
+    gates = static_gates.discover((ROOT / static_gates.WORKFLOW).read_text(), registry, ci_wiring.load(ROOT))
+    outage = [
+        gate.tools
+        for gate in gates
+        if gate.name == "semgrep/feature-tests/outage-rules-fire-on-their-planted-faults-and-pass-their-clean-cases"
+    ]
+    assert len(outage) == 1
+    assert "semgrep" in outage[0]
+
+
 @pytest.mark.feature("lab-static-jobs-hold-lab-steps")
 def test_the_real_lint_type_gate_and_test_count_jobs_hold_no_excluded_step() -> None:
     registry = json.loads((ROOT / static_gates.REGISTRY).read_text())

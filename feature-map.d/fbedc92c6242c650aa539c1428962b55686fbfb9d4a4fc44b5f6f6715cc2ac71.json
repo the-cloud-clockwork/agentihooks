@@ -1,0 +1,11 @@
+{
+  "id": "adopted-stack-update-recreates-every-swarm-image-service",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-timer-kv-timeout",
+  "behaviour": "An update of the adopted workstation stack pulls every stack service that runs the agentihooks-swarm image and has no compose profile, today swarm, api and controller, brings swarm up, then brings api and controller up in a second call, so the pulled release tag recreates each of them instead of leaving api and controller on the image they were created from; a failure of that second call is reported on standard error and never fails the ledger start, a failed swarm up skips it, profiled services such as hive stay out, and the adopted stop still stops only the swarm service.",
+  "seam": "server_compose.start and stop, the docker compose commands they run for an adopted stack, checked against the services of the bundled stack compose file",
+  "tests": [
+    "tests/swarm_ledger/test_server_compose.py::test_an_adopted_stack_update_pulls_and_recreates_every_swarm_image_service",
+    "tests/swarm_ledger/test_server_compose.py::test_an_adopted_stack_update_never_fails_the_ledger_start_on_api_or_controller"
+  ]
+}

@@ -220,6 +220,9 @@ jobs:
           fi
           test "$(semgrep --version)" = "$SEMGREP_VERSION"
 
+      - name: Install PyYAML
+        run: python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2
+
       - name: Operator feature regressions and passing fixtures
         run: semgrep --metrics off --test --strict .semgrep/features
 
@@ -229,7 +232,58 @@ jobs:
           copy="$(mktemp -d -p "$RUNNER_TEMP")"
           cp -r .semgrep-incidents "$copy/rules"
           : > "$copy/.semgrepignore"
-          (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
+          cd "$copy"
+          code=0
+          semgrep test --json --strict rules > report.json || code=$?
+          python - "$code" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          import yaml
+
+          text = Path("report.json").read_text()
+          report = json.loads(text) if text.strip() else {}
+          files = sorted(path for path in Path("rules").rglob("*") if path.is_file())
+          configs = [
+              path
+              for path in files
+              if path.suffix in {".yml", ".yaml"} and not path.name.endswith((".test.yml", ".test.yaml"))
+          ]
+          checks = {
+              (Path(name).resolve(), rule): check
+              for name, result in report.get("results", {}).items()
+              for rule, check in result.get("checks", {}).items()
+          }
+          problems = [] if sys.argv[1] == "0" else [f"semgrep exited {sys.argv[1]}"]
+          declared = []
+          for path in configs:
+              try:
+                  declared += [(path, rule["id"]) for rule in yaml.safe_load(path.read_text())["rules"]]
+              except (yaml.YAMLError, KeyError, TypeError) as error:
+                  problems.append(f"{path}: declares no readable rule ids: {error!r}")
+          if not declared:
+              problems.append("rules: no outage rule ids to grade")
+          for path, rule in declared:
+              check = checks.get((path.resolve(), rule))
+              if check is None:
+                  problems.append(f"{path}: {rule} has no test result")
+              elif not check["passed"]:
+                  problems.append(f"{path}: {rule} failed: {json.dumps(check['matches'])}")
+          for key in ("config_missing_tests", "config_missing_fixtests", "config_with_errors"):
+              problems += [f"{key}: {json.dumps(item)}" for item in report.get(key, [])]
+          stems = {(path.parent, path.name.rsplit(".", 1)[0]) for path in configs}
+          problems += [
+              f"{path}: pairs with no rule file"
+              for path in files
+              if path not in configs and (path.parent, path.name.split(".")[0]) not in stems
+          ]
+          passed = sum(checks.get((path.resolve(), rule), {}).get("passed") is True for path, rule in declared)
+          print(f"{passed}/{len(declared)} outage rule tests passed in {len(configs)} rule files")
+          for problem in problems:
+              print(problem)
+          sys.exit(1 if problems else 0)
+          PY
 
   charts:
     concurrency:
