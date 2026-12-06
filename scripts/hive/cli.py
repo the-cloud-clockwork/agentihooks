@@ -1,4 +1,4 @@
-"""agentihooks hive add|invite|scope|create|refresh|revoke|remove|controller|serve|set|show|list|run|install|bundle-origin|setup."""
+"""agentihooks hive add|invite|scope|create|refresh|revoke|remove|controller|serve|set|master|show|list|run|install|bundle-origin|setup."""
 
 import argparse
 import contextlib
@@ -142,6 +142,7 @@ def _invite(args: argparse.Namespace) -> str:
         args.swarm_url,
         ledger_ca.served(),
         bus_url=args.bus_url,
+        master=args.master,
     )
     redis = redis_client()
     if signer_path := member_swarms.signer_path(os.environ):
@@ -392,6 +393,11 @@ def _parser() -> argparse.ArgumentParser:
     invited.add_argument(
         "--swarm", action="append", default=[], help="swarm the member's bus credential reaches; every swarm if omitted"
     )
+    invited.add_argument(
+        "--master",
+        action="store_true",
+        help="let the member host master seats: its Redis user gets the master command keys",
+    )
     scoped = sub.add_parser("scope", help="List member swarms in the hub NATS signer record for every unlisted member")
     scoped.add_argument("--swarm", action="append", default=[], help="swarm to list; every swarm if omitted")
     created = sub.add_parser("create", help="Create a Kubernetes hive from nothing and add it to herdr")
@@ -409,6 +415,12 @@ def _parser() -> argparse.ArgumentParser:
     joined.add_argument("invite", type=Path, help="private member invite file shared with Kubernetes workers")
     sub.add_parser("refresh", help="Mint a new Redis credential for this hive through its hive endpoint")
     sub.add_parser("revoke", help="Delete a member's ledger credential and Redis user").add_argument("id")
+    mastered = sub.add_parser(
+        "master",
+        help="Let a hive member host master seats, or stop it, in the hub credential store, and regrant its Redis user",
+    )
+    mastered.add_argument("id")
+    mastered.add_argument("setting", choices=["on", "off"])
     sub.add_parser("holders", help="Write the holder record of every member minted before holder records")
     removed = sub.add_parser(
         "remove", help="Drain a hive, then delete it from Redis, herdr, known hosts, OpenBao and antoncore"
@@ -684,6 +696,8 @@ def _run(args: argparse.Namespace) -> int:
         elif args.command == "controller":
             path = auth.write_controller_env(registry.home(), _issued_controller(args.holder))
             print(f"issued a controller credential; it is in {path}")
+        elif args.command == "master":
+            print(auth.settle_master(redis_client(), args.id, args.setting == "on"))
         elif args.command in ("set", "show", "list"):
             _registry(args)
         elif args.command == "bundle-origin":

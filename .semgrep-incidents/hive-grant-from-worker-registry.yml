@@ -1,0 +1,32 @@
+rules:
+  - id: hive-grant-from-worker-registry
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A rejected master key grant design read the hive registry's worker-writable excluded and master_swarms fields
+      to decide a member's Redis grants, so a worker could mint itself master keys by rewriting its own registry
+      record before a refresh. scripts.hive.auth decides a grant only from its own credential store member record:
+      never import scripts.hive.registry or scripts.hive.placement, call one of their functions, or read excluded or
+      master_swarms off any record.
+    paths:
+      include:
+        - /scripts/hive/auth.py
+        - hive-grant-from-worker-registry.py
+    patterns:
+      - pattern-either:
+          - pattern: import scripts.hive.registry
+          - pattern: import scripts.hive.registry as $ALIAS
+          - pattern: import scripts.hive.placement
+          - pattern: import scripts.hive.placement as $ALIAS
+          - pattern: from scripts.hive import registry
+          - pattern: from scripts.hive import registry as $ALIAS
+          - pattern: from scripts.hive import placement
+          - pattern: from scripts.hive import placement as $ALIAS
+          - pattern: registry.$F(...)
+          - pattern: placement.$F(...)
+          - pattern: $X["excluded"]
+          - pattern: $X["master_swarms"]
+          - pattern: $X.get("excluded")
+          - pattern: $X.get("excluded", ...)
+          - pattern: $X.get("master_swarms")
+          - pattern: $X.get("master_swarms", ...)

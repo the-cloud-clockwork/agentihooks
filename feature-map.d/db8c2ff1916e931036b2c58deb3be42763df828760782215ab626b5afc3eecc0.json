@@ -2,16 +2,24 @@
   "id": "hive-master-key-grants",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-master-key-grants",
-  "behaviour": "Master capable hive members receive the master command and recovery Redis write grants during member setup, refresh and regrant. Worker only and unknown members keep their narrow grants, and regrant removes master access after demotion without changing passwords.",
-  "seam": "scripts.hive.auth member grant builder and regrant through authenticated member writes",
+  "behaviour": "A hive member's master capability comes only from its own record in the hive credential store, set by hive invite --master or hive master ID on|off; never from the worker-writable hive registry. A member minted, refreshed, regranted or settled as master gets the master command and snapshot recovery Redis keys on top of the worker keys; a worker only or unknown member keeps the narrow worker keys unchanged. Capability settles at mint time, so the first refresh through the join endpoint already carries it with no separate reconciliation, and settle_master updates an already joined member's grants without a password change.",
+  "seam": "scripts.hive.auth._acl_keys, hosts_masters, _granted, mint, regrant, settle_master and scripts.hive.invite.invite through authenticated member writes; scripts.hive.cli invite --master and the master subcommand",
   "tests": [
     "tests/hive/test_master_key_grants.py::test_a_worker_only_member_keeps_master_keys_unwritable",
+    "tests/hive/test_master_key_grants.py::test_worker_grant_is_the_default_acl_keys_call",
     "tests/hive/test_master_key_grants.py::test_a_master_capable_member_can_append_and_read_the_masters_channel",
     "tests/hive/test_master_key_grants.py::test_a_master_capable_member_writes_the_traced_master_keys_only",
-    "tests/hive/test_master_key_grants.py::test_regrant_updates_master_capability_without_widening_worker_members",
-    "tests/hive/test_master_key_grants.py::test_regrant_removes_master_grants_after_role_demotion",
-    "tests/hive/test_master_key_grants.py::test_refresh_preserves_the_members_role_grants",
+    "tests/hive/test_master_key_grants.py::test_regrant_preserves_the_trusted_flag_without_widening_worker_members",
+    "tests/hive/test_master_key_grants.py::test_refresh_preserves_the_members_trusted_flag",
     "tests/hive/test_master_key_grants.py::test_worker_owned_registry_cannot_authorize_master_grants",
-    "tests/hive/test_master_key_grants.py::test_first_startup_reconciles_grants_after_master_capability_settles"
+    "tests/hive/test_master_key_grants.py::test_first_startup_posts_with_no_regrant_through_the_join_path",
+    "tests/hive/test_master_key_grants.py::test_settle_master_grants_and_revokes_an_already_joined_member",
+    "tests/hive/test_master_key_grants.py::test_member_cannot_change_its_own_capability",
+    "tests/hive/test_master_key_grants.py::test_invite_master_flag_reaches_mint",
+    "tests/hive/test_master_on_hive_smoke.py::test_a_master_capable_member_runs_swarm_set_on_the_hive_login",
+    "tests/hive/test_master_on_hive_smoke.py::test_a_worker_member_cannot_run_swarm_set"
+  ],
+  "rules": [
+    "hive-grant-from-worker-registry"
   ]
 }

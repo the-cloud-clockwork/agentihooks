@@ -74,6 +74,17 @@ WORKER_KEYS = (
     "seat-of:*:exit",
     "instruction-register:*",
 )
+MASTER_KEYS = (
+    "swarm:*",
+    "seat:*",
+    "seat-of:*",
+    "seat-legacy:*",
+    "seat-learned:*",
+    "culture:*",
+    "names:*",
+    "inbox:*",
+)
+MASTER = "master"
 INDEX = hive_state.LEGACY_INDEX
 ENV_FILE = "hive.env"
 NATS_CREDS_FILE = "hive.creds"
@@ -165,14 +176,18 @@ def members(client) -> dict[str, dict]:
     return {member_id: found for member_id in hive_state.index(client) if (found := member(client, member_id))}
 
 
-def mint(redis, name: str, redis_url: str) -> dict:
+def mint(redis, name: str, redis_url: str, master: bool = False) -> dict:
     member_id = secrets.token_hex(8)
     password = secrets.token_urlsafe()
     ledger = secrets.token_urlsafe()
     digest = _digest(ledger)
     store = _store(redis)
     try:
-        hive_state.amend(store, f"member.{member_id}", lambda _: {"name": name, "ledger": digest, "agents": {}})
+        hive_state.amend(
+            store,
+            f"member.{member_id}",
+            lambda _: {"name": name, "ledger": digest, "agents": {}, **({MASTER: True} if master else {})},
+        )
         hive_state.amend(store, f"ledger.{digest}", lambda _: member_id)
         hive_state.amend(store, f"holder.{member_id}", lambda _: digest)
         hive_state.indexed(redis, member_id, True)
@@ -217,27 +232,38 @@ def refresh(redis, credential: str, redis_url: str) -> dict:
 
 def _set_user(client, member_id: str, password: str) -> None:
     redis_acl.set_user(
-        client, f"hive-{member_id}", _digest(password), ACL_CATEGORIES, _acl_keys(member_id), ACL_PATTERNS
+        client, f"hive-{member_id}", _digest(password), ACL_CATEGORIES, _granted(client, member_id), ACL_PATTERNS
     )
 
 
-def _acl_keys(member_id: str) -> tuple[str, ...]:
+def _acl_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
     own = f"{ROOT}:hive:{member_id}"
     record = f"{ROOT}:swarm:state:hive-{member_id}:*"
     scheduler = f"~{ROOT}:swarm:state:scheduler-{member_id}:*"
+    families = (*WORKER_KEYS, *MASTER_KEYS) if master else WORKER_KEYS
     return (
         f"%R~{ROOT}:*",
         f"~{own}",
         f"~{own}:*",
         f"~{record}",
         scheduler,
-        *(f"~{ROOT}:{key}" for key in WORKER_KEYS),
+        *(f"~{ROOT}:{key}" for key in families),
     )
+
+
+def hosts_masters(client: object, member_id: str) -> bool:
+    """True once the credential store carries the master grant for member_id."""
+    found = member(client, member_id)
+    return bool(found and found.get(MASTER))
+
+
+def _granted(client: object, member_id: str) -> tuple[str, ...]:
+    return _acl_keys(member_id, hosts_masters(client, member_id))
 
 
 def regrant(redis) -> None:
     for member_id in hive_state.index(redis):
-        redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, _acl_keys(member_id), ACL_PATTERNS)
+        redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, _granted(redis, member_id), ACL_PATTERNS)
     redis_acl.save(redis)
 
 
@@ -391,6 +417,25 @@ def controller(redis, credential: str) -> bool:
     holder, dot, _ = credential.rpartition(".")
     expected = _expected(redis, holder, dot)
     return bool(expected) and hmac.compare_digest(expected, _digest(credential))
+
+
+def settle_master(redis: object, member_id: str, master: bool) -> str:
+    found = member(redis, member_id)
+    if not found:
+        raise HiveError(f"no hive member {member_id}")
+    store = _store(redis)
+    try:
+        hive_state.amend(
+            store,
+            f"member.{member_id}",
+            lambda _: {**found, MASTER: master},
+            _legacy(redis, _legacy_member(member_id)),
+        )
+        redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, _granted(redis, member_id), ACL_PATTERNS)
+        redis_acl.save(redis)
+    except _refusals() as exc:
+        raise _refused(exc, "the master setting") from exc
+    return f"{member_id} now hosts master seats" if master else f"{member_id} no longer hosts master seats"
 
 
 def revoke(redis, member_id: str) -> None:

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import secrets
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
@@ -10,7 +9,8 @@ import pytest
 if TYPE_CHECKING:
     import fakeredis
 
-from scripts.hive import auth, registry
+from scripts.hive import auth, invite, registry
+from scripts.hive import server as hive_server
 from scripts.inbox.seats import SeatRegistry
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm_v2.masters_channel import MastersChannel
@@ -62,12 +62,6 @@ def _login(server: fakeredis.FakeServer, member_id: str, pw: str) -> fakeredis.F
     return member
 
 
-def _grant(server: fakeredis.FakeServer, admin: fakeredis.FakeRedis, member_id: str) -> fakeredis.FakeRedis:
-    pw = secrets.token_urlsafe()
-    auth._set_user(admin, member_id, pw)
-    return _login(server, member_id, pw)
-
-
 def _writes(admin: fakeredis.FakeRedis, member_id: str, suffix: str) -> bool:
     granted = admin.acl_getuser(f"hive-{member_id}")
     assert isinstance(granted, dict)
@@ -86,19 +80,28 @@ def test_a_worker_only_member_keeps_master_keys_unwritable(
     from redis.exceptions import NoPermissionError
 
     server, admin = clients
+    minted = auth.mint(admin, "laptop", "redis://example.test/0")
+    member_id = minted["id"]
     if registered:
-        registry.update(admin, "m1", ["excluded=master"])
-    member = _grant(server, admin, "m1")
+        registry.update(admin, member_id, ["excluded=master"])
+    member = _login(server, member_id, urlsplit(minted["redis_url"]).password or "")
 
     for suffix in MASTER_SUFFIXES:
-        assert not _writes(admin, "m1", suffix), suffix
+        assert not _writes(admin, member_id, suffix), suffix
         with pytest.raises(NoPermissionError):
             member.set(f"{ROOT}:{suffix}", "write")
     with pytest.raises(NoPermissionError):
         member.rpush(f"{ROOT}:swarm:proof:masters-channel", "post")
     with pytest.raises(NoPermissionError):
         member.hset(f"{ROOT}:swarm:proof:masters-channel:read", "master@proof", 1)
-    assert member.hset(f"{ROOT}:hive:m1:readings", "worker", "kept") == 1
+    assert member.hset(f"{ROOT}:hive:{member_id}:readings", "worker", "kept") == 1
+
+
+@pytest.mark.feature("hive-master-key-grants")
+def test_worker_grant_is_the_default_acl_keys_call() -> None:
+    assert auth._acl_keys("m1") == auth._acl_keys("m1", False)
+    granted = auth._acl_keys("m1")
+    assert not any(f"~{ROOT}:{key}" in granted for key in auth.MASTER_KEYS)
 
 
 @pytest.mark.feature("hive-master-key-grants")
@@ -106,12 +109,13 @@ def test_a_master_capable_member_can_append_and_read_the_masters_channel(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
 ) -> None:
     server, admin = clients
-    registry.update(admin, "m1", ["excluded="])
+    minted = auth.mint(admin, "proof-master", "redis://example.test/0", master=True)
+    member_id = minted["id"]
     SeatRegistry(admin).occupy("master@proof", "proof-master", 1)
-    member = _grant(server, admin, "m1")
+    member = _login(server, member_id, urlsplit(minted["redis_url"]).password or "")
     channel = MastersChannel(member)
 
-    assert member.acl_whoami() == "hive-m1"
+    assert member.acl_whoami() == f"hive-{member_id}"
     posted = channel.post("proof", "proof-master", "master on hive", 1)
     assert posted.number == 1
     assert channel.unread("proof", "proof-master") == [posted]
@@ -127,11 +131,12 @@ def test_a_master_capable_member_writes_the_traced_master_keys_only(
     from redis.exceptions import NoPermissionError
 
     server, admin = clients
-    registry.update(admin, "m1", ["excluded=eng"])
-    member = _grant(server, admin, "m1")
+    minted = auth.mint(admin, "candidate", "redis://example.test/0", master=True)
+    member_id = minted["id"]
+    member = _login(server, member_id, urlsplit(minted["redis_url"]).password or "")
 
     for suffix in MASTER_SUFFIXES:
-        assert _writes(admin, "m1", suffix), suffix
+        assert _writes(admin, member_id, suffix), suffix
         assert member.set(f"{ROOT}:{suffix}", "write")
     for suffix in ("hive:m2:inbox:item:private", "hive:members", "unrelated:private"):
         with pytest.raises(NoPermissionError):
@@ -144,17 +149,15 @@ def test_a_master_capable_member_writes_the_traced_master_keys_only(
 
 @pytest.mark.parametrize("capable", [False, True])
 @pytest.mark.feature("hive-master-key-grants")
-def test_regrant_updates_master_capability_without_widening_worker_members(
+def test_regrant_preserves_the_trusted_flag_without_widening_worker_members(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], capable: bool
 ) -> None:
     from redis.exceptions import NoPermissionError
 
     server, admin = clients
-    master = auth.mint(admin, "candidate", "redis://example.test/0")
+    candidate = auth.mint(admin, "candidate", "redis://example.test/0", master=capable)
     worker = auth.mint(admin, "worker", "redis://example.test/0")
-    member_id = master["id"]
-    registry.update(admin, member_id, [f"excluded={'' if capable else 'master'}"])
-    registry.update(admin, worker["id"], ["excluded=master"])
+    member_id = candidate["id"]
     before = admin.acl_getuser(f"hive-{member_id}")
     worker_before = admin.acl_getuser(f"hive-{worker['id']}")
 
@@ -166,7 +169,7 @@ def test_regrant_updates_master_capability_without_widening_worker_members(
     for field in ("passwords", "flags", "channels", "categories"):
         assert after[field] == before[field], field
     assert admin.acl_getuser(f"hive-{worker['id']}") == worker_before
-    member = _login(server, member_id, urlsplit(master["redis_url"]).password or "")
+    member = _login(server, member_id, urlsplit(candidate["redis_url"]).password or "")
     for suffix in MASTER_SUFFIXES:
         assert _writes(admin, member_id, suffix) is capable, suffix
     if capable:
@@ -179,41 +182,16 @@ def test_regrant_updates_master_capability_without_widening_worker_members(
         worker_member.rpush(f"{ROOT}:swarm:proof:masters-channel", "post")
 
 
-@pytest.mark.feature("hive-master-key-grants")
-def test_regrant_removes_master_grants_after_role_demotion(
-    clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
-) -> None:
-    from redis.exceptions import NoPermissionError
-
-    server, admin = clients
-    minted = auth.mint(admin, "candidate", "redis://example.test/0")
-    member_id = minted["id"]
-    registry.update(admin, member_id, ["excluded="])
-    auth.regrant(admin)
-    member = _login(server, member_id, urlsplit(minted["redis_url"]).password or "")
-    assert member.rpush(f"{ROOT}:swarm:proof:masters-channel", "before") == 1
-
-    registry.update(admin, member_id, ["excluded=master"])
-    auth.regrant(admin)
-
-    for suffix in MASTER_SUFFIXES:
-        assert not _writes(admin, member_id, suffix), suffix
-    with pytest.raises(NoPermissionError):
-        member.rpush(f"{ROOT}:swarm:proof:masters-channel", "after")
-    assert member.hset(f"{ROOT}:hive:{member_id}:readings", "worker", "kept") == 1
-
-
 @pytest.mark.parametrize("capable", [False, True])
 @pytest.mark.feature("hive-master-key-grants")
-def test_refresh_preserves_the_members_role_grants(
+def test_refresh_preserves_the_members_trusted_flag(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], capable: bool
 ) -> None:
     from redis.exceptions import NoPermissionError
 
     server, admin = clients
-    minted = auth.mint(admin, "candidate", "redis://example.test/0")
+    minted = auth.mint(admin, "candidate", "redis://example.test/0", master=capable)
     member_id = minted["id"]
-    registry.update(admin, member_id, [f"excluded={'' if capable else 'master'}"])
 
     refreshed = auth.refresh(admin, minted["ledger_credential"], "redis://example.test/0")
 
@@ -238,7 +216,6 @@ def test_worker_owned_registry_cannot_authorize_master_grants(
     server, admin = clients
     minted = auth.mint(admin, "worker", "redis://example.test/0")
     member_id = minted["id"]
-    registry.update(admin, member_id, ["excluded=master"])
     member = _login(server, member_id, urlsplit(minted["redis_url"]).password or "")
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", member_id)
@@ -250,25 +227,116 @@ def test_worker_owned_registry_cannot_authorize_master_grants(
         refreshed = auth.refresh(admin, minted["ledger_credential"], "redis://example.test/0")
         member = _login(server, member_id, urlsplit(refreshed["redis_url"]).password or "")
 
+    for suffix in MASTER_SUFFIXES:
+        assert not _writes(admin, member_id, suffix), suffix
     with pytest.raises(NoPermissionError):
         member.rpush(f"{ROOT}:swarm:proof:masters-channel", "worker post")
     with pytest.raises(NoPermissionError):
         member.hset(f"{ROOT}:swarm:proof:masters-channel:read", "master@proof", 1)
+    assert member.hset(f"{ROOT}:hive:{member_id}:readings", "worker", "kept") == 1
 
 
+@pytest.mark.parametrize("excluded", ["master", ""])
 @pytest.mark.feature("hive-master-key-grants")
-def test_first_startup_reconciles_grants_after_master_capability_settles(
-    clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
+def test_first_startup_posts_with_no_regrant_through_the_join_path(
+    clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch, excluded: str
 ) -> None:
     server, admin = clients
-    minted = auth.mint(admin, "new hive", "redis://example.test/0")
+    minted = auth.mint(admin, "new hive", "redis://example.test/0", master=True)
     member_id = minted["id"]
-    refreshed = auth.refresh(admin, minted["ledger_credential"], "redis://example.test/0")
+    refreshed = hive_server._grant("refresh", admin, minted["ledger_credential"], "redis://example.test/0", None)
     member = _login(server, member_id, urlsplit(refreshed["redis_url"]).password or "")
-    registry.update(admin, member_id, ["excluded="])
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", member_id)
+    registry.update(
+        member,
+        member_id,
+        ["ui=no", "ephemeral=yes", "draining=no", f"excluded={excluded}", "master-swarms="],
+        keep=True,
+    )
     SeatRegistry(admin).occupy("master@proof", "proof-master", 1)
 
     posted = MastersChannel(member).post("proof", "proof-master", "master after first startup", 1)
 
     assert posted.number == 1
     assert admin.llen(f"{ROOT}:swarm:proof:masters-channel") == 1
+    assert MastersChannel(member).unread("proof", "proof-master") == [posted]
+    assert admin.hget(f"{ROOT}:swarm:proof:masters-channel:read", "master@proof") == "1"
+
+
+@pytest.mark.feature("hive-master-key-grants")
+def test_settle_master_grants_and_revokes_an_already_joined_member(
+    clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
+) -> None:
+    from redis.exceptions import NoPermissionError
+
+    server, admin = clients
+    minted = auth.mint(admin, "worker", "redis://example.test/0")
+    other = auth.mint(admin, "other", "redis://example.test/0")
+    member_id = minted["id"]
+    member = _login(server, member_id, urlsplit(minted["redis_url"]).password or "")
+    before = admin.acl_getuser(f"hive-{member_id}")
+    other_before = admin.acl_getuser(f"hive-{other['id']}")
+    SeatRegistry(admin).occupy("master@proof", "proof-master", 1)
+
+    message = auth.settle_master(admin, member_id, True)
+
+    assert message
+    after = admin.acl_getuser(f"hive-{member_id}")
+    assert isinstance(before, dict)
+    assert isinstance(after, dict)
+    for field in ("passwords", "flags", "channels", "categories"):
+        assert after[field] == before[field], field
+    posted = MastersChannel(member).post("proof", "proof-master", "promoted without refresh", 1)
+    assert posted.number == 1
+
+    auth.settle_master(admin, member_id, False)
+
+    with pytest.raises(NoPermissionError):
+        member.rpush(f"{ROOT}:swarm:proof:masters-channel", "demoted")
+    demoted = admin.acl_getuser(f"hive-{member_id}")
+    assert isinstance(demoted, dict)
+    for field in ("passwords", "flags", "channels", "categories"):
+        assert demoted[field] == before[field], field
+    assert admin.acl_getuser(f"hive-{other['id']}") == other_before
+
+    with pytest.raises(auth.HiveError):
+        auth.settle_master(admin, "unknown-member", True)
+
+
+@pytest.mark.feature("hive-master-key-grants")
+def test_member_cannot_change_its_own_capability(
+    clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
+) -> None:
+    from redis.exceptions import NoPermissionError
+
+    server, admin = clients
+    minted = auth.mint(admin, "candidate", "redis://example.test/0")
+    member_id = minted["id"]
+    member = _login(server, member_id, urlsplit(minted["redis_url"]).password or "")
+    [record_key] = [key for key in admin.keys("agentihooks-hive*") if key.endswith(":current")]
+
+    with pytest.raises(NoPermissionError):
+        member.hset(record_key, f"member.{member_id}", "{}")
+
+
+@pytest.mark.feature("hive-master-key-grants")
+def test_invite_master_flag_reaches_mint(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
+    from tests.hive.test_invite import LIKE, URL, Bao, _bao, _sample
+
+    admin = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    fake = Bao({LIKE: _sample()})
+    captured: dict[str, bool] = {}
+    original_mint = auth.mint
+
+    def spy(redis: object, name: str, redis_url: str, master: bool = False) -> dict:
+        captured["master"] = master
+        return original_mint(redis, name, redis_url, master=master)
+
+    monkeypatch.setattr(auth, "mint", spy)
+
+    invite.invite(admin, _bao(fake), invite.Request("lab", invite.default_path("lab"), like=LIKE, master=True), URL)
+
+    assert captured["master"] is True
