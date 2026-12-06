@@ -1004,6 +1004,19 @@ The first line is the base with a count per section; every other live hive follo
 `<section> missing|extra <name>` line per difference, or `no configuration published`. The command exits 1 when
 any hive differs or published nothing.
 
+The snapshot also carries a `required` section: `OPENBAO_URL`, `OPENBAO_TOKEN` and the hive join keys
+(`AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`, `AGENTIHOOKS_HIVE_REDIS_URL`),
+each `set` or `missing` in the hive process environment. The controller hive never joins itself, so only a member
+hive, one with a `hive.env` or a hive id, lists the join keys. An empty value counts as missing, and no value is ever
+published. Plain compare ignores this section.
+
+```bash
+agentihooks hive compare --required
+```
+
+Each live hive prints one line: `complete`, `missing <names>`, `no required report published` for a hive on an older
+release, or `no configuration published`. The command exits 1 when any live hive is not complete.
+
 ## Placement
 
 Every launch places its agent on one hive. For a worker role, placement keeps the live hives that are not draining
