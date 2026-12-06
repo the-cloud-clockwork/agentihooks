@@ -1796,6 +1796,7 @@ def test_a_green_promotion_with_no_red_before_it_still_tells_the_master_of_its_r
 
 UNTAKEN_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=push&per_page=30"
 MINUTE = 60_000
+UNTAKEN_CHECK_MS = 10 * MINUTE
 
 
 def stamp(ms: int) -> str:
@@ -1897,7 +1898,7 @@ def test_an_unfinished_run_with_a_job_queued_past_the_window_files_once_while_it
         ("promo-960-8001", "Promotion red: refresh-durations")
     ]
     assert "no runner with the label anton-oss took it in 90 minutes" in ledger.added[0][1]["description"]
-    later = NOW + promotion_watch.UNTAKEN_CHECK_MS
+    later = NOW + UNTAKEN_CHECK_MS
     assert refresh(store, ledger, lanes(runs, jobs, []), later) == []
     assert len(ledger.added) == 1 and len(ledger.raised) == 1
 
@@ -1929,7 +1930,7 @@ def test_a_cancelled_run_already_inspected_is_not_read_again(store: RedisStore) 
     runs = [lane_run(980, "completed", "cancelled", 400)]
     calls: list[str] = []
     refresh(store, Ledger(), lanes(runs, {980: []}, calls))
-    refresh(store, Ledger(), lanes(runs, {980: []}, calls), NOW + promotion_watch.UNTAKEN_CHECK_MS)
+    refresh(store, Ledger(), lanes(runs, {980: []}, calls), NOW + UNTAKEN_CHECK_MS)
     assert [endpoint for endpoint in calls if "/jobs" in endpoint] == [
         "repos/{owner}/{repo}/actions/runs/980/jobs?per_page=100"
     ]
@@ -1941,7 +1942,7 @@ def test_the_untaken_pass_keeps_its_own_window_and_skips_a_tick_where_a_red_run_
     store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
     calls: list[str] = []
     refresh(store, Ledger(), lanes([], {}, calls))
-    refresh(store, Ledger(), lanes([], {}, calls), NOW + promotion_watch.UNTAKEN_CHECK_MS - 1)
+    refresh(store, Ledger(), lanes([], {}, calls), NOW + UNTAKEN_CHECK_MS - 1)
     assert calls.count(UNTAKEN_RUNS) == 1
     fresh: list[tuple[list[str], dict[str, Any]]] = []
     store.redis.delete(promotion_watch.key(SLUG, "seen"), promotion_watch.key(SLUG, "untaken-checked"))
