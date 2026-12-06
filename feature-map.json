@@ -18333,6 +18333,18 @@
         "tests/hive/test_master_login_recovery.py::test_recovery_refresh_retries_only_after_its_interval",
         "tests/hive/test_master_login_recovery.py::test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_reader"
       ]
+    },
+    {
+      "id": "hive-worker-profile-chain",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-worker-profile-chain",
+      "behaviour": "Cluster workers install the profile chain provided by the hive environment on bundled and package fallback paths, clear session install variables for global init, and refuse startup when the installed profile query fails or reports another chain. Declared desktop and browser MCP servers remain available to hive comparison.",
+      "seam": "deploy/worker/start.sh init arguments and agentihooks --query before worker configuration",
+      "tests": [
+        "tests/deployment/test_worker_hive.py::test_the_hive_environment_profile_is_installed_and_verified_before_run",
+        "tests/deployment/test_worker_hive.py::test_a_mismatched_installed_profile_refuses_hive_start",
+        "tests/deployment/test_worker_hive.py::test_a_failed_profile_query_refuses_hive_start"
+      ]
     }
   ],
   "unmapped_rules": [

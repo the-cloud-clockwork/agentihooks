@@ -83,7 +83,11 @@ def startup(
         '  [[ "$*" != "init --bundle "* ]] || printf %s "$3" > "$AGENTIHOOKS_HOME/linked-bundle"\n'
         '  [[ "$*" != "init --bundle "* ]] || git -C "$3" rev-parse HEAD > "$AGENTIHOOKS_HOME/bundle-head-at-init"\n'
         '  [[ "$REFUSE" != init ]] || exit 7\n'
-        '  [[ "$REFUSE" != bundle-init || "$*" == init ]] || exit 7\nfi\n'
+        '  [[ "$REFUSE" != bundle-init || "$*" != *" --bundle "* ]] || exit 7\n'
+        '  printf %s "${AGENTIHOOKS_PROFILE:-}" > "$AGENTIHOOKS_HOME/profile-env-at-init"\nfi\n'
+        'if [[ "$*" == --query ]]; then\n'
+        '  [[ "$REFUSE" != query ]] || exit 6\n'
+        '  printf "%s\\n" "${WORKER_QUERY_OUTPUT-default (global)}"\nfi\n'
         'if [[ "$1 ${2:-}" == "hive join" ]]; then\n'
         '  printf %s "${LEDGER_CA_PEM:+set}" > "$AGENTIHOOKS_HOME/hive-join-ca-pem"\n'
         '  [[ ! -f "$AGENTIHOOKS_HOME/ledger-ca.pem" ]] || cp "$AGENTIHOOKS_HOME/ledger-ca.pem" "$AGENTIHOOKS_HOME/hive-join-ca-file"\n'
@@ -509,6 +513,52 @@ def test_an_sshd_that_dies_at_start_never_runs_the_worker(tmp_path):
     result, commands, _, _ = startup(tmp_path, ssh=True, sshd_dies=True)
     assert result.returncode != 0
     assert "init" not in commands.splitlines()
+
+
+@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.parametrize("profile", ["coding,memory", "custom"])
+@pytest.mark.parametrize(("bundle", "refuse"), [(False, ""), (True, ""), (True, "bundle-init")])
+def test_the_hive_environment_profile_is_installed_and_verified_before_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str, bundle: bool, refuse: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", profile)
+    names = profile.split(",")
+    installed = f"chain: [{', '.join(names)}]" if len(names) > 1 else profile
+    monkeypatch.setenv("WORKER_QUERY_OUTPUT", f"{installed} (global)\ncodex: {installed} (global)")
+    result, commands, home, _ = startup(tmp_path, bundle=bundle, refuse=refuse)
+    assert result.returncode == 0, result.stderr
+    lines = commands.splitlines()
+    installs = [line for line in lines if line.startswith("init")]
+    assert len(installs) == (2 if refuse else 1)
+    assert all(line.endswith(f"--profile {profile}") for line in installs)
+    assert (home / "profile-env-at-init").read_text() == ""
+    assert lines.index(installs[-1]) < lines.index("--query") < lines.index("herdr configure")
+    assert commands.endswith("hive run\n")
+
+
+@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.parametrize("reported", ["default (global)", "chain: [memory, coding] (global)", "not installed", ""])
+def test_a_mismatched_installed_profile_refuses_hive_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reported: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", "coding,memory")
+    monkeypatch.setenv("WORKER_QUERY_OUTPUT", reported)
+    result, commands, _, _ = startup(tmp_path)
+    assert result.returncode != 0
+    assert "installed profile" in result.stderr
+    assert "--query" in commands.splitlines()
+    assert "herdr configure" not in commands
+    assert "hive set" not in commands
+    assert "hive run" not in commands
+
+
+@pytest.mark.feature("hive-worker-profile-chain")
+def test_a_failed_profile_query_refuses_hive_start(tmp_path: Path) -> None:
+    result, commands, _, _ = startup(tmp_path, refuse="query")
+    assert result.returncode == 6
+    assert commands.splitlines()[-1] == "--query"
+    assert "herdr configure" not in commands
+    assert "hive run" not in commands
 
 
 def test_failed_profile_init_never_runs_the_worker(tmp_path):
