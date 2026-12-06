@@ -3,7 +3,7 @@ that starts a new master for a swarm that has had no live master for AGENTIHOOKS
 whether or not the main tick runs. Each pass first runs the critical no master watch of master_critical over every
 watched swarm, each in its own try, which forces master up for a running swarm whose front door seat has had no bound
 master for thirty minutes; the twenty minute start leaves a critical swarm to it. It reads the swarm's master records,
-the local live agent names and, for a swarm whose master retired, its ledger tasks, and acts only through agentihooks
+the local live agent names plus names in live hive reports and, for a swarm whose master retired, its ledger tasks, and acts only through agentihooks
 swarm master up, run through this interpreter with the user's bin folder on PATH so the systemd service finds every
 command a launch runs."""
 
@@ -44,7 +44,7 @@ def swarms(environ: Mapping[str, str]) -> list[str]:
 
 
 def master_live(store: Any, slug: str, live: set[str]) -> bool:
-    """Whether any master of the swarm is a live agent on this host."""
+    """Whether any master of the swarm is live locally or named in a live hive report."""
     return any(agent.lane == "master" and agent.name in live for agent in store.agents(slug))
 
 
