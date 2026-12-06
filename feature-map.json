@@ -18285,6 +18285,20 @@
         "tests/test_ci_mutation_fixture_candidates.py::test_shared_fixture_candidates_are_checked_once_without_losing_inputs",
         "tests/test_ci_mutation_fixture_candidates.py::test_a_shared_candidate_never_hides_later_new_fixture_inputs"
       ]
+    },
+    {
+      "id": "hub-admission-swarm-max-agents",
+      "origin": "feature",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-max-agents-hub-admission",
+      "behaviour": "Hub admission holds new offers before claiming when all live non master executions across every hive including pending starting admissions reach max_agents, serializing count and claim across hubs; zero stays unbounded and repeat admissions remain valid.",
+      "seam": "Admission.admit",
+      "tests": [
+        "tests/hub/test_admission_swarm_cap.py::test_swarm_cap_refuses_workers_and_pending_admissions_across_hives_before_claim",
+        "tests/hub/test_admission_swarm_cap.py::test_swarm_below_cap_admits_and_ignores_masters_terminal_agents_and_other_swarms",
+        "tests/hub/test_admission_swarm_cap.py::test_zero_swarm_cap_skips_capacity_and_lock",
+        "tests/hub/test_admission_swarm_cap.py::test_two_hubs_racing_across_two_hives_cannot_claim_the_last_swarm_slot_twice"
+      ],
+      "rules": []
     }
   ],
   "unmapped_rules": [
