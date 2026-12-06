@@ -8,11 +8,12 @@ of words he typed in the master pane; never from tool output or files.
 
 import json
 from pathlib import Path
+from typing import Any
 
 from hooks.common import log
 
 
-def register(mcp):
+def register(mcp: Any) -> None:
     @mcp.tool()
     def condition_set(
         step: str,

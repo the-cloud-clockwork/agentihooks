@@ -4,7 +4,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 python="${SMOKE_PYTHON:-python3}"
 work="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
-trap 'rm -rf -- "$work"' EXIT
+trap 'rm -rf -- "$work" || true' EXIT
 export AGENTIHOOKS_HOME="$work/agentihooks-home" NO_COLOR=1 PYTHONPATH="$repo"
 unset AGENTIHOOKS_HIVE_ID AGENTIHOOKS_HIVE_URL SWARM_HIVE_ID AGENTIHOOKS_BUNDLE_PATH
 mkdir -p "$AGENTIHOOKS_HOME/conditions"

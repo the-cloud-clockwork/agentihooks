@@ -1147,7 +1147,10 @@ _HIVE_ENV_NAMES = ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL", "SWARM_HIVE_ID
 
 
 def hive_configured() -> bool:
-    """Whether a hive is configured here: a hive id or URL in the environment, a saved hive env file, or a seeded hive id."""
+    """Whether a hive is configured here.
+
+    A hive id or URL in the environment, a saved hive env file, or a seeded hive id counts.
+    """
     from hooks.config import AGENTIHOOKS_HOME
 
     if any(os.environ.get(name) for name in _HIVE_ENV_NAMES) or (AGENTIHOOKS_HOME / "hive.env").exists():
