@@ -195,9 +195,9 @@ def _protection_nodes(entry: Any, name: str, field: str) -> list[str]:
     if field not in entry:
         return []
     listed: Any = entry[field]
-    if not isinstance(listed, list) or not listed or not all(isinstance(n, str) and n.strip() for n in entry[field]):
+    if not isinstance(listed, list) or not listed or not all(isinstance(n, str) and n.strip() for n in listed):
         raise ValueError(f"{name}: {field} must be a nonempty list of test node ids")
-    return entry[field]
+    return listed
 
 
 def _behaviour_test(node_id: str, name: str, tests: dict[str, str | None]) -> None:

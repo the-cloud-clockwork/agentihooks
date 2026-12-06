@@ -2,7 +2,7 @@
   "id": "regression-task-four-protections",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/rg-fix-contract",
-  "behaviour": "A swarm task carrying the regression contract, set by code when it is added in a phase whose title or description names regressions and by task add --regression, closes on swarm done only when its feature map entry on dev or the merged pull request head lists tests and names a Semgrep rule, a smoke test list and a regression test list; the feature map validator holds smoke and regression to test node ids present in the tree carrying the entry's feature marker, and tasks without the flag close on tests alone.",
+  "behaviour": "A swarm task carrying the regression contract, set by code when it is added in a phase whose title names regressions and by task add --regression, closes on swarm done only when its feature map entry on dev or the merged pull request head lists tests and names a Semgrep rule, a smoke test list and a regression test list; the feature map validator holds smoke and regression to test node ids present in the tree carrying the entry's feature marker, and tasks without the flag close on tests alone.",
   "seam": "scripts.gates.feature.required and refusal through agentihooks swarm done, scripts.swarm_ledger.ledger_kinds.phase_contract in the ledger task add op, agentihooks ledger task add --regression, scripts.feature_map.validate",
   "tests": [
     "tests/swarm_ledger/test_task_add_regression.py::test_a_task_added_in_a_phase_naming_regressions_carries_the_regression_contract",
