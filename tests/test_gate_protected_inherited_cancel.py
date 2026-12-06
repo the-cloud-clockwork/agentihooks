@@ -53,7 +53,7 @@ def test_inherited_cancel_declaration_preserves_other_job_fields_and_declaration
     base, head, config = _inherited(["mutation-plan"])
     head["jobs"]["mutation-baseline-cancel"]["timeout-minutes"] = 2
     head_config = deepcopy(config)
-    head_config["not_gates"]["test.yml/mutation-baseline-cancel"]["expires"] = "2027-01-01"
+    head_config.get("not_gates", {})["test.yml/mutation-baseline-cancel"]["expires"] = "2027-01-01"
     assert gate_protected.grade({"test.yml": base}, config, {"test.yml": head}, head_config) == []
 
 
@@ -62,6 +62,6 @@ def test_other_inherited_non_gate_declarations_keep_their_exemptions() -> None:
     base, head, config = _inherited(["mutation-plan"])
     for workflow in (base, head):
         workflow["jobs"]["report"] = {"runs-on": "ubuntu-latest", "needs": ["unit"]}
-    config["not_gates"]["test.yml/report"] = _entry()
+    config.get("not_gates", {})["test.yml/report"] = _entry()
     head["jobs"]["report"]["needs"] = ["lint"]
     assert gate_protected.grade({"test.yml": base}, config, {"test.yml": head}, deepcopy(config)) == []
