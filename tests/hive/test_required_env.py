@@ -1,5 +1,7 @@
 import json
+from pathlib import Path
 
+import fakeredis
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -16,13 +18,11 @@ NAMES = (
 
 
 @pytest.fixture
-def redis():
-    import fakeredis
-
+def redis() -> fakeredis.FakeRedis:
     return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
 
 
-def live(redis, hive_id: str, snapshot: dict | None) -> None:
+def live(redis: fakeredis.FakeRedis, hive_id: str, snapshot: dict | None) -> None:
     import time
 
     from scripts.hive import registry
@@ -52,7 +52,9 @@ def test_the_required_names_are_the_openbao_address_and_token_and_the_hive_join_
 
 
 @pytest.mark.feature("hive-required-env-report")
-def test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values(tmp_path, monkeypatch) -> None:
+def test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts import deps_preflight
     from scripts.hive import config
 
@@ -72,7 +74,7 @@ def test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values
 
 
 @pytest.mark.feature("hive-required-env-report")
-def test_the_controller_hive_requires_only_the_openbao_keys(tmp_path, monkeypatch) -> None:
+def test_the_controller_hive_requires_only_the_openbao_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import deps_preflight
     from scripts.hive import config
 
@@ -90,7 +92,7 @@ def test_the_controller_hive_requires_only_the_openbao_keys(tmp_path, monkeypatc
 
 @pytest.mark.feature("hive-required-env-report")
 def test_compare_required_exits_zero_for_a_controller_hive_without_join_keys(
-    redis, tmp_path, monkeypatch, capsys
+    redis: fakeredis.FakeRedis, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts import deps_preflight
     from scripts.hive import cli, config
@@ -107,7 +109,9 @@ def test_compare_required_exits_zero_for_a_controller_hive_without_join_keys(
 
 
 @pytest.mark.feature("hive-required-env-report")
-def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(redis, monkeypatch, capsys) -> None:
+def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(
+    redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scripts.hive import cli, registry
 
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
@@ -127,7 +131,9 @@ def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(redis
 
 
 @pytest.mark.feature("hive-required-env-report")
-def test_compare_required_exits_zero_when_every_live_hive_has_every_key(redis, monkeypatch, capsys) -> None:
+def test_compare_required_exits_zero_when_every_live_hive_has_every_key(
+    redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scripts.hive import cli
 
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
@@ -138,7 +144,9 @@ def test_compare_required_exits_zero_when_every_live_hive_has_every_key(redis, m
 
 
 @pytest.mark.feature("hive-required-env-report")
-def test_plain_compare_ignores_the_required_section(redis, monkeypatch, capsys) -> None:
+def test_plain_compare_ignores_the_required_section(
+    redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scripts.hive import cli
 
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
