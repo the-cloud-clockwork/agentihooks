@@ -1,6 +1,11 @@
 {
   "id": "herdr-host-policy",
   "origin": "operator",
+  "operator_words": "one herdr config for the whole ecosystem",
+  "ordered_at": "2026-12-06",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-herdr-one-config",
+  "semgrep_rule": "feature-herdr-shared-policy",
+  "live_check": ["python", "-m", "scripts.herdr_setup", "check"],
   "behaviour": "One git owned herdr version and configuration is shared by native setup and hive images; a read only check fails when installed version or shared settings drift.",
   "seam": "scripts.herdr_setup main check, apply_config and install; scripts.swarm_v2.worker_image load_lock",
   "tests": [
