@@ -126,3 +126,19 @@ def test_native_trace_probe_keeps_child_ownership_and_original_launch_options(
     row = json.loads(recorder.line(node, set(), include_commands=True))
     assert row["native_traces"] == [str(trace)]
     assert "native_traces" not in json.loads(recorder.line(node, set()))
+
+
+@pytest.mark.feature("mutation-stats-subprocess-reads")
+def test_native_trace_probe_leaves_descendants_under_the_outer_tracer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    monkeypatch.setenv("DEP_INPUTS_NATIVE_TRACE_REPORT", str(tmp_path / "native"))
+    monkeypatch.setenv("DEP_INPUTS_NATIVE_TRACED", "1")
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/strace")
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    options = {"args": ["cat", "input.json"], "env": {}}
+    recorder.native_probe(options, recorder.child_log)
+    assert options == {"args": ["cat", "input.json"], "env": {}}
+    assert not recorder.native_traces
