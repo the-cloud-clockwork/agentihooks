@@ -11,6 +11,11 @@
     "tests/tick/steps/test_quota_pace_sample.py::test_passed_reset_clears_the_account_samples",
     "tests/tick/steps/test_quota_pace_sample.py::test_passed_reset_without_a_new_reading_clears",
     "tests/tick/steps/test_quota_pace_sample.py::test_list_never_exceeds_its_bound",
-    "tests/tick/steps/test_quota_pace_sample.py::test_no_stored_decision_writes_nothing"
+    "tests/tick/steps/test_quota_pace_sample.py::test_no_stored_decision_writes_nothing",
+    "tests/tick/steps/test_quota_pace_sample.py::test_only_named_subscription_rows_are_sampled",
+    "tests/tick/steps/test_quota_pace_sample.py::test_row_without_week_left_gives_no_sample",
+    "tests/tick/steps/test_quota_pace_sample.py::test_stored_form_sorts_its_keys",
+    "tests/tick/steps/test_quota_pace_sample.py::test_reset_at_the_current_second_counts_as_passed",
+    "tests/tick/steps/test_quota_pace_sample.py::test_older_reading_inside_the_window_changes_nothing"
   ]
 }
