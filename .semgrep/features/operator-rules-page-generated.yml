@@ -1,0 +1,12 @@
+rules:
+  - id: operator-rules-page-generated
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      The operator rules page is written only by python -m scripts.instruction_register.operator_rules render from the
+      bundle register, which renders each rule as a heading and a quote; a list or table line is a hand edit.
+    paths:
+      include:
+        - /docs/reference/operator-rules.md
+        - operator-rules-page-generated.test.yaml
+    pattern-regex: '(?m)^[ \t]*(?:[-*+][ \t]|\d+\.[ \t]|\|)[^\n]*'

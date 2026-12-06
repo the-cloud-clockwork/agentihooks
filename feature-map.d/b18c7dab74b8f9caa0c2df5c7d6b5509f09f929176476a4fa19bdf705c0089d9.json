@@ -1,0 +1,29 @@
+{
+  "id": "operator-rules-docs-culture",
+  "origin": "operator",
+  "operator_words": "Operator order 6 December: every regression is top priority before anything else. Operator rules reach docs, culture and seat notes from the register.",
+  "ordered_at": "2026-12-06",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/rg-rule-docs",
+  "behaviour": "Every rule of the bundle operator register is listed on a generated reference page, and agentihooks swarm <slug> culture check names each rule recorded from swarm culture or seat canon that neither the live culture nor a live canon note holds, without writing anything.",
+  "seam": "scripts.instruction_register.operator_rules page, parse, recorded, missing and main; the culture check action of scripts.swarm.instruction_cli.culture",
+  "semgrep_rule": "operator-rules-page-generated",
+  "live_check": ["python", "-m", "scripts.instruction_register.operator_rules"],
+  "tests": [
+    "tests/instruction_register/test_operator_rules.py::test_the_page_lists_every_register_rule_once",
+    "tests/instruction_register/test_operator_rules.py::test_the_page_has_no_bullet_or_table_lines",
+    "tests/instruction_register/test_operator_rules.py::test_check_names_a_rule_missing_from_the_culture",
+    "tests/instruction_register/test_operator_rules.py::test_check_finds_rules_kept_as_canon_notes",
+    "tests/instruction_register/test_operator_rules.py::test_only_rules_recorded_from_culture_or_canon_are_checked",
+    "tests/instruction_register/test_operator_rules.py::test_the_report_prints_ids_kinds_and_words",
+    "tests/instruction_register/test_operator_rules.py::test_render_writes_the_page_and_check_refuses_drift",
+    "tests/instruction_register/test_operator_rules.py::test_a_bundle_without_a_register_is_refused",
+    "tests/swarm/test_culture_check_smoke.py::test_smoke_culture_check_reports_and_writes_nothing",
+    "tests/swarm/test_culture_check_smoke.py::test_smoke_culture_check_names_a_rule_missing_from_culture_and_canon",
+    "tests/swarm/test_culture_check_smoke.py::test_smoke_culture_check_finds_the_linked_bundle",
+    "tests/swarm/test_culture_check_smoke.py::test_smoke_culture_check_without_a_register_is_a_swarm_error",
+    "tests/swarm/test_culture_dispatch.py::test_culture_show_still_prints_the_stored_culture",
+    "tests/swarm/test_culture_dispatch.py::test_culture_show_on_an_empty_culture_points_at_culture_set",
+    "tests/test_docs_operator_rules.py::test_the_committed_page_is_exactly_what_the_generator_writes",
+    "tests/test_docs_operator_rules.py::test_a_hand_edited_rule_block_no_longer_round_trips"
+  ]
+}
