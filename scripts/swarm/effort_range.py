@@ -49,6 +49,12 @@ def bounds(config: Any, lane: str, front: bool = True) -> tuple[str, ...]:
     return tuple(max(edge, MASTER_FLOOR, key=rank) for edge in found)
 
 
+def child(config: Any, lane: str) -> tuple[str, ...]:
+    """The range a launched child re-clamps into: a master's spans every master seat, already clamped at spawn."""
+    found = bounds(config, lane)
+    return (OTHER_MASTER, found[-1]) if lane == "master" else found
+
+
 def clamp(harness, effort, bounds):
     found = rank(effort)
     if found is None:

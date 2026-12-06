@@ -119,6 +119,7 @@ class Stage:
     effort: str
 
 
+@dataclass(frozen=True)
 class Crew:
     """The crew layout: every stage at high unless the operator's words raise one."""
 

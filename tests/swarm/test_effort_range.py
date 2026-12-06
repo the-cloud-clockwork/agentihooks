@@ -48,9 +48,9 @@ def test_a_lane_or_environment_effort_outside_the_range_launches_at_its_edge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lane: str, edge: str
 ) -> None:
     lanes = {lane: {"agent": "claude", "model": "auto", "effort": "max"}}
-    task = {"id": "master", "peer": ""} if lane == "master" else TASK
+    task = {"id": "master", "peer": "", "seat": "master@sw"} if lane == "master" else TASK
     launch_env = {"AGENTIHOOKS_CLAUDE_EFFORT": "max"}
-    assert _launched(tmp_path, monkeypatch, lane, task, lanes, env=launch_env, seat="master@sw")[-2:] == [
+    assert _launched(tmp_path, monkeypatch, lane, task, lanes, env=launch_env)[-2:] == [
         "--effort",
         edge,
     ]

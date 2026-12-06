@@ -1049,7 +1049,7 @@ class HerdrRuntime:
         kind = "interactive" if login else agent.route_kind
         rc = remote_control.decision(agent.lane, agent.harness, kind, config.slug, login) if front else {}
         argv += ["--resume", agent.conversation_id, "--", *route, *remote_control.arguments(rc), *model]
-        placed = timing.call(self._launch, config, agent.lane, agent.task, agent.name, argv, front=front)
+        placed = timing.call(self._launch, config, agent.lane, agent.task, agent.name, argv)
         if not self._holds(placed.pane_id, agent.conversation_id):
             self.retire(
                 replace(agent, pane_id=placed.pane_id, profile_decision=placed.profile_decision),
@@ -1118,7 +1118,6 @@ class HerdrRuntime:
             argv,
             predecessor=_predecessor(task),
             controller_epoch=task.get("controller_epoch"),
-            front=front_door.holds(config.slug, task.get("seat", "")),
         )
 
     def _holds(self, pane_id, conversation_id):
@@ -1159,7 +1158,7 @@ class HerdrRuntime:
         argv += [arg for overlay in worn for arg in ("--overlay", overlay)]
         return [*argv, "--profile", profile, "--prompt-file", str(path)]
 
-    def _launch(self, config, lane, task_id, name, argv, predecessor=None, controller_epoch=None, front=True):
+    def _launch(self, config, lane, task_id, name, argv, predecessor=None, controller_epoch=None):
         if controller_epoch is not None:
             from scripts.swarm import lease
 
@@ -1195,7 +1194,7 @@ class HerdrRuntime:
                     "AGENTIHOOKS_SWARM_AUTONOMY": config.autonomy,
                     "AGENTIHOOKS_SWARM_SPAWN": "1",
                     "AGENTIHOOKS_AGENT_NAME": name,
-                    effort_range.VARIABLE: ":".join(effort_range.bounds(config, lane, front)),
+                    effort_range.VARIABLE: ":".join(effort_range.child(config, lane)),
                     **({"AGENTIHOOKS_COMPACT_LIMIT": str(config.compact_limit)} if config.compact_limit else {}),
                 },
             )

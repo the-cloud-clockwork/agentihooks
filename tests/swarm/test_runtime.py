@@ -1046,13 +1046,13 @@ def test_a_successor_never_launches_a_saved_model_of_the_other_harness(
     assert _launched(tmp_path, monkeypatch, "eng", task, harness=harness) == launch
 
 
-def _launched(tmp_path, monkeypatch, lane, task, lanes=None, harness="claude", env=None, seat="master-2@sw"):
+def _launched(tmp_path, monkeypatch, lane, task, lanes=None, harness="claude", env=None):
     for key in ("MODEL", "EFFORT"):
         for agent in ("CLAUDE", "CODEX"):
             monkeypatch.delenv(f"AGENTIHOOKS_{agent}_{key}", raising=False)
     for key, value in (env or {}).items():
         monkeypatch.setenv(key, value)
-    task = {**task, **({"seat": seat} if lane == "master" else {})}
+    task = {**task, **({"seat": task.get("seat", "master-2@sw")} if lane == "master" else {})}
     seen = {}
 
     def run(argv, **kwargs):
@@ -1245,7 +1245,11 @@ def test_a_master_launches_on_the_frontier_model_at_high_effort_whatever_the_lan
     assert _launched(tmp_path, monkeypatch, "master", task, lanes, harness=harness, env=env) == launch
 
 
-MASTER_RANGES = [(("medium", "xhigh"), "high:high"), (("low", "medium"), "high:high")]
+MASTER_RANGES = [
+    (("medium", "xhigh"), "high:xhigh"),
+    (("low", "medium"), "high:xhigh"),
+    (("medium", "max"), "high:max"),
+]
 
 
 @pytest.mark.parametrize("bounds,handed", MASTER_RANGES)
