@@ -90,6 +90,7 @@ DEFAULT_FOCUS_PUSH_MINUTES = 60
 MIN_FOCUS_PUSH_MINUTES = 30
 DEFAULT_MERGE_GROUPS = 2
 MAX_AGENTS = 50
+DEFAULT_MAX_AGENTS = 0
 EVENTS_ENGINE = "events"
 MAX_LOAD = 10.0
 CODEX_TRANSPORTS = ("legacy", "app_server")
@@ -163,7 +164,7 @@ class SwarmConfig:
     review_share: int = DEFAULT_REVIEW_SHARE
     focus_push_minutes: int = DEFAULT_FOCUS_PUSH_MINUTES
     merge_groups: int = DEFAULT_MERGE_GROUPS
-    max_agents: int = 0
+    max_agents: int = DEFAULT_MAX_AGENTS
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -363,7 +364,7 @@ class RedisStore:
             int(raw.get("review_share", DEFAULT_REVIEW_SHARE)),
             int(raw.get("focus_push_minutes", DEFAULT_FOCUS_PUSH_MINUTES)),
             int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
-            int(raw.get("max_agents", 0)),
+            int(raw.get("max_agents", DEFAULT_MAX_AGENTS)),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:
