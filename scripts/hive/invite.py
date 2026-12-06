@@ -63,6 +63,7 @@ def invite(
     }
     entries = {key: value for key, value in entries.items() if value}
     signer = _scoped_signer(bao, request.signer_path)
+    hive_token = _read(bao, HIVE_TOKEN_PATH).get(HIVE_TOKEN_FIELD)
     grant = auth.mint(redis, request.label, request.redis_url or sample.get(REDIS_URL) or local_redis_url)
     if request.minted is not None:
         request.minted(f"{grant['id']}")
@@ -70,6 +71,8 @@ def invite(
     bus_url = request.bus_url or sample.get("AGENTIHOOKS_BUS_URL") or signer.get(SIGNER_URL)
     if bus_url:
         member_settings.update(AGENTIHOOKS_BUS="nats", AGENTIHOOKS_BUS_URL=bus_url)
+    if hive_token:
+        member_settings.update({openbao_kv.URL_ENV: bao.url, openbao_kv.TOKEN_ENV: hive_token})
     try:
         scoped = member_swarms.FIELD in signer
         if scoped:
