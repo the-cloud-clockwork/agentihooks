@@ -3,10 +3,11 @@
 import json
 from typing import Any
 
+import fakeredis
 import pytest
 
 from scripts.swarm import autoscale, capacity
-from scripts.swarm.store import AUTO_SCALING, MANUAL_SCALING, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import AUTO_SCALING, MANUAL_SCALING, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import api_service
 from tests.swarm import test_cli
 from tests.swarm.test_capacity import account
@@ -97,7 +98,8 @@ def test_auto_scaling_caps_the_lane_ceilings_at_max_agents() -> None:
     assert lanes(config) == (2, 1, 0, 0)
     assert decision is not None
     assert decision["ceilings"] == {"plan": 0, "ci": 1, "eng": 2}
-    assert decision["reason"].endswith("; swarm max agents 3.")
+    assert open_decision["reason"].endswith(".")
+    assert decision["reason"] == f"{open_decision['reason'][:-1]}; swarm max agents 3."
     assert (placed["eng"], placed["ci"], placed["plan"]) == (2, 1, 0)
 
 
@@ -107,6 +109,39 @@ def test_manual_scaling_trims_the_stored_caps_to_max_agents_by_demand() -> None:
     assert lanes(config) == (3, 2, 0, 0)
     assert decision is None
     assert (placed["eng"], placed["ci"], placed["plan"]) == (3, 2, 0)
+
+
+@pytest.mark.feature("swarm-max-agents-setting")
+def test_the_store_reads_max_agents_back_and_zero_for_a_swarm_stored_without_it() -> None:
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig(SLUG, "/repo", max_agents=7))
+    assert store.config(SLUG).max_agents == 7
+    store.redis.hdel(store.key(SLUG, "config"), "max_agents")
+    assert store.config(SLUG).max_agents == 0
+
+
+@pytest.mark.feature("swarm-max-agents-setting")
+@pytest.mark.parametrize("value", [0, 50])
+def test_a_config_takes_max_agents_from_zero_to_fifty(value: int) -> None:
+    assert SwarmConfig(SLUG, "/repo", max_agents=value).max_agents == value
+
+
+@pytest.mark.feature("swarm-max-agents-setting")
+@pytest.mark.parametrize("value", [-1, 51, True, "3", 2.0])
+def test_a_config_refuses_max_agents_outside_whole_numbers_from_zero_to_fifty(value: object) -> None:
+    with pytest.raises(SwarmError) as refused:
+        SwarmConfig(SLUG, "/repo", max_agents=value)  # type: ignore[arg-type]
+    assert str(refused.value) == "max agents must be a whole number from 0 to 50, 0 for no cap"
+
+
+@pytest.mark.feature("swarm-max-agents-setting")
+@pytest.mark.parametrize("scaling", SCALINGS)
+def test_max_agents_trims_the_plan_and_review_caps_with_the_rest(scaling: str) -> None:
+    config = SwarmConfig(SLUG, "/repo", max_eng=6, max_ci=4, max_plan=2, max_review=2, scaling=scaling, max_agents=1)
+    inputs = capacity.ScaleInputs([account(cap=12, sessions=0)], [], BACKLOG, lambda: None, {}, now_ms=NOW)
+    config, _ = capacity.autoscaled(config, inputs, ROOM)
+    assert sum(lanes(config)) == 1
+    assert (config.max_plan, config.max_review) == (0, 0)
 
 
 @pytest.mark.feature("swarm-max-agents-setting")
@@ -153,6 +188,7 @@ def test_zero_or_a_cap_at_the_total_leaves_the_manual_caps_as_they_are(max_agent
         (CAPS, {}, {"eng": 5}, 1, {"eng": 1, "ci": 0, "plan": 0, "review": 0}),
         (CAPS, {"eng": 1}, {}, 0, CAPS),
         ({**NO_PLAN, "eng": 0, "ci": 4}, {"eng": 3}, {"ci": 9}, 4, {"eng": 0, "ci": 1, "plan": 0, "review": 0}),
+        (CAPS, {"eng": 2}, {"eng": 1, "ci": 1}, 4, {"eng": 3, "ci": 1, "plan": 0, "review": 0}),
     ],
     ids=[
         "ready work first",
@@ -164,6 +200,7 @@ def test_zero_or_a_cap_at_the_total_leaves_the_manual_caps_as_they_are(max_agent
         "no plan seat without plan work",
         "zero is no cap",
         "live agents above a lowered lane cap still count",
+        "a lane's ready work sits on top of its live agents",
     ],
 )
 def test_the_trim_keeps_live_seats_then_the_plan_seat_then_splits_the_room(
