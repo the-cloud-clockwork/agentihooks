@@ -19,6 +19,7 @@
     "tests/test_gws_credentials.py::test_main_install_reports_the_folder_and_never_prints_a_value",
     "tests/test_gws_credentials.py::test_main_install_fails_with_the_reason",
     "tests/test_gws_credentials.py::test_main_check_exits_on_the_signed_in_state",
+    "tests/test_gws_credentials.py::test_main_names_the_command_and_its_two_actions",
     "tests/deployment/test_worker_hive.py::test_every_start_delivers_and_checks_gws_after_deps_ensure",
     "tests/deployment/test_worker_hive.py::test_a_failed_gws_delivery_and_check_still_run_the_hive",
     "tests/deployment/test_worker_hive_image.py::test_hive_image_carries_the_pinned_gws_release_checked_by_its_digest"

@@ -126,8 +126,11 @@ def test_install_names_every_missing_field(tmp_path: Path, monkeypatch: pytest.M
 
 
 @pytest.mark.feature("gws-hive-signed-in")
-def test_install_refuses_credentials_that_are_not_base64(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _bao(monkeypatch, {**RECORD, "credentials_enc_b64": "not base64!"})
+@pytest.mark.parametrize("encoded", ["not base64!", "ZmFrZQ==!"])
+def test_install_refuses_credentials_that_are_not_base64(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encoded: str
+) -> None:
+    _bao(monkeypatch, {**RECORD, "credentials_enc_b64": encoded})
     assert (
         gws_credentials.install({"OPENBAO_URL": "set"}, tmp_path)
         == "gws: the OpenBao record gws holds a credentials_enc_b64 that is not base64"
@@ -241,6 +244,24 @@ def test_main_check_exits_on_the_signed_in_state(
     monkeypatch.setattr(gws_credentials, "status", lambda argv: output)
     assert gws_credentials.main(["check"]) == code
     assert capsys.readouterr() == (out, err)
+
+
+@pytest.mark.feature("gws-hive-signed-in")
+def test_main_names_the_command_and_its_two_actions(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
+    with pytest.raises(SystemExit) as shown:
+        gws_credentials.main(["--help"])
+    assert shown.value.code == 0
+    out = capsys.readouterr().out
+    assert out.startswith("usage: agentihooks gws [-h] {install,check}\n\n")
+    assert f"\n\n{gws_credentials.__doc__}\n\n" in out
+    assert "\npositional arguments:\n  {install,check}\n" in out
+    with pytest.raises(SystemExit) as refused:
+        gws_credentials.main(["login"])
+    assert refused.value.code == 2
+    assert "argument action: invalid choice: 'login'" in capsys.readouterr().err
 
 
 def test_the_gws_command_is_delegated_to_the_module() -> None:
