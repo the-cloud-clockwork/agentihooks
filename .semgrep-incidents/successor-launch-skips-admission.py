@@ -1,4 +1,4 @@
-def _launch():
+def main():
     # ruleid: successor-launch-skips-admission
     _write_launcher()
 
@@ -9,7 +9,7 @@ def relaunch():
     launch_admission.check()
 
 
-def _launch():
+def main():
     _check_successor()
     # ok: successor-launch-skips-admission
     _write_launcher()

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from scripts import agent_choice, claude_trust, gh_config, herdr_host, herdr_panes, operator_env
+from scripts import agent_choice, claude_trust, gh_config, herdr_host, herdr_panes, launch_admission, operator_env
 from scripts.swarm import brain_binding, effort_range
 from scripts.targets.codex_target import codex_home, restore_hook_order
 
@@ -1180,7 +1180,8 @@ def _check_successor(args: argparse.Namespace, environ: dict[str, str], name: st
             environ["AGENTIHOOKS_SLOT_EXECUTION"] = args.execution
 
 
-def _launch(
+@launch_admission.attempt
+def main(
     argv: list[str] | None = None,
     environ: dict[str, str] | None = None,
     *,
@@ -1381,23 +1382,6 @@ def _launch(
     marked = _mark_handoff(route["account"], args.resume)
     print("\n".join([*report, "handoff=done", f"handed_off_sessions={','.join(marked) or 'none'}"]))
     return 0
-
-
-def main(
-    argv: list[str] | None = None,
-    environ: dict[str, str] | None = None,
-    *,
-    start: Start = _open_terminal,
-    canary: Canary = _wait_binding,
-) -> int:
-    from scripts import launch_admission
-
-    result = 2
-    try:
-        result = _launch(argv, environ, start=start, canary=canary)
-        return result
-    finally:
-        launch_admission.finish(result == 0)
 
 
 if __name__ == "__main__":

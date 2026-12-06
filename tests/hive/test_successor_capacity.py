@@ -176,3 +176,74 @@ def test_account_swap_moves_the_reservation_and_failure_restores_the_predecessor
         assert slots.take("other", "claude", "a") is None
     finally:
         bus.close()
+
+
+def full_host(setup: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(guard, "connect", lambda env: setup.store)
+    monkeypatch.setattr(guard, "hive_id", lambda: "workstation")
+    monkeypatch.setattr(local_slots, "live", lambda: {"old", "peer"})
+    monkeypatch.setattr(guard.registry, "show", lambda *args: {"max_agents": 2})
+    monkeypatch.setattr(guard.headroom, "read", lambda *args: None)
+    monkeypatch.setattr(
+        guard.headroom,
+        "measure",
+        lambda *args, **kwargs: {"cpus": 2, "load5": 2.0, "available_mb": 0, "total_mb": 1024},
+    )
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("replacement", [False, True])
+def test_quick_relaunch_checks_a_full_host_and_credits_only_its_registered_seat(
+    setup: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any, replacement: bool
+) -> None:
+    from scripts.quick import launch, registry
+
+    full_host(setup, monkeypatch)
+    name = "old" if replacement else "new"
+    seat = registry.Seat(2, "eng-1", "%2", "claude", name, "old-session", registry.PENDING)
+    swarm = registry.Swarm("quick", str(tmp_path), (seat,))
+    monkeypatch.setattr(guard, "sessions", lambda: [])
+    monkeypatch.setattr(registry, "take", lambda *args: seat)
+    monkeypatch.setattr(registry, "load", lambda *args: swarm)
+    monkeypatch.setattr(registry, "set_state", Mock())
+    monkeypatch.setattr(launch, "exited", lambda *args, **kwargs: [])
+    monkeypatch.setattr(launch, "ready", lambda *args, **kwargs: True)
+    start = Mock(return_value=0)
+    result = launch.relaunch(tmp_path, seat.seat, {}, bare=lambda pane: True, start=start)
+    if replacement:
+        assert result == "started"
+        start.assert_called_once()
+    else:
+        assert "cap:" in result
+        start.assert_not_called()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("replacement", [False, True])
+def test_handoff_dry_run_checks_a_full_host_and_credits_only_a_live_predecessor(
+    setup: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any, replacement: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pathlib import Path
+
+    from scripts import init_agent
+
+    full_host(setup, monkeypatch)
+    monkeypatch.setattr(guard, "sessions", lambda: [SimpleNamespace(session_id="old-session", name="old")])
+    monkeypatch.setattr(init_agent, "_handoff_agent", lambda *args: "claude")
+    monkeypatch.setattr(init_agent, "_handoff_exclude", lambda *args: "a")
+    monkeypatch.setattr(init_agent, "_bind_brain", lambda *args: None)
+    monkeypatch.setattr(init_agent, "_prepare_profile", lambda args, agent, extra, env: extra)
+    launcher = Mock(return_value=(Path(tmp_path / "launcher.sh"), None))
+    monkeypatch.setattr(init_agent, "_write_launcher", launcher)
+    monkeypatch.setattr(init_agent, "_select_host", lambda *args: ("linux", True))
+    monkeypatch.setattr(init_agent, "_launch_command", lambda *args: ("linux", ["terminal"]))
+    env = {"HOME": str(tmp_path), "CLAUDE_CODE_SESSION_ID": "old-session" if replacement else "absent"}
+    result = init_agent.main(["--handoff", "--dry-run", "--dir", str(tmp_path), "--prompt", "handoff"], env)
+    if replacement:
+        assert result == 0
+        assert "status=dry-run" in capsys.readouterr().out
+        launcher.assert_called_once()
+    else:
+        assert result == 2
+        assert "cap:" in capsys.readouterr().err
+        launcher.assert_not_called()

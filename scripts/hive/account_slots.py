@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, cast
 
 from scripts.events import subjects
 from scripts.events.bus import Bus, StateConflict
@@ -127,7 +127,7 @@ class Slots:
     def take(
         self, execution: str, harness: str, preferred: str = "", *, master: bool = False, previous: str = ""
     ) -> str | None:
-        report = self.read()
+        report = cast(dict[str, Any], self.read())
         self.heartbeat(report, {})
         for slot in report["slots"]:
             if slot["harness"] != harness or (preferred and slot["account"] != preferred):
@@ -149,7 +149,11 @@ class Slots:
                 if credit:
                     row["previous"] = previous
                     if old:
-                        row["previous_holder"] = holders.pop(previous)
+                        row["previous_holder"] = {
+                            key: value
+                            for key, value in holders.pop(previous).items()
+                            if key in ("hive", "expires_ms", "master")
+                        }
                 if master:
                     row["master"] = True
                 holders[execution] = row

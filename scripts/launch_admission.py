@@ -1,8 +1,9 @@
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, ParamSpec, cast
 from uuid import uuid4
 
 from scripts import session_bands, terminate_agent
@@ -186,6 +187,22 @@ def _budgets(store: RedisStore, scope: Scope, records: list[tuple[str, AgentReco
             local_slots.Budget(f"{prefix}:total", "swarm max agents", total, frozenset(row.name for row in workers))
         )
     return tuple(budgets)
+
+
+P = ParamSpec("P")
+
+
+def attempt(run: Callable[P, int]) -> Callable[P, int]:
+    @wraps(run)
+    def guarded(*args: P.args, **kwargs: P.kwargs) -> int:
+        result = 2
+        try:
+            result = run(*args, **kwargs)
+            return result
+        finally:
+            finish(result == 0)
+
+    return guarded
 
 
 def finish(success: bool) -> None:

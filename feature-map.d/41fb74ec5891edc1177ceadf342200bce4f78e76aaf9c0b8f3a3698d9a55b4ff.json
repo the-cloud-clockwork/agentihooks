@@ -21,6 +21,8 @@
     "tests/hive/test_successor_capacity.py::test_concurrent_pending_successors_share_the_last_lane_or_swarm_slot",
     "tests/hive/test_successor_capacity.py::test_failed_launch_releases_only_its_host_lane_and_swarm_reservations",
     "tests/hive/test_successor_capacity.py::test_an_unplaced_workstation_record_is_not_a_hive_occupant",
-    "tests/hive/test_successor_capacity.py::test_account_swap_moves_the_reservation_and_failure_restores_the_predecessor"
+    "tests/hive/test_successor_capacity.py::test_account_swap_moves_the_reservation_and_failure_restores_the_predecessor",
+    "tests/hive/test_successor_capacity.py::test_quick_relaunch_checks_a_full_host_and_credits_only_its_registered_seat",
+    "tests/hive/test_successor_capacity.py::test_handoff_dry_run_checks_a_full_host_and_credits_only_a_live_predecessor"
   ]
 }

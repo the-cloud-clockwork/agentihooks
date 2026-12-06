@@ -17,7 +17,7 @@ rules:
               ...
       - metavariable-regex:
           metavariable: $FUNC
-          regex: ^(_launch|relaunch)$
+          regex: ^(main|relaunch)$
       - pattern-not-inside: |
           _check_successor(...)
           ...
