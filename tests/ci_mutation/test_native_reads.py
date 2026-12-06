@@ -60,7 +60,7 @@ def test_native_git_evidence_reuses_after_a_map_edit_but_an_unknown_child_recoll
     root = tmp_path / "repo"
     files = {
         "scripts/sample.py": "def value():\n    return 1\n",
-        "tests/test_sample.py": "from scripts.sample import value\n",
+        "tests/test_sample.py": "from scripts.sample import value\nRESOURCE = 'feature-map.json'\n",
         "feature-map.json": '{"features": []}\n',
         "payload.json": "{}",
     }
@@ -103,6 +103,8 @@ def test_native_git_evidence_reuses_after_a_map_edit_but_an_unknown_child_recoll
     folder.mkdir(exist_ok=True)
     (folder / "rows.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
     reads, _ = measured_resource_reads(folder, nodes, set(files))
+    assert reads[nodes[0]] == ["payload.json"]
+    assert reads[nodes[1]] is None
     calls = []
 
     def collect(chosen: list[str]) -> list[dict]:
