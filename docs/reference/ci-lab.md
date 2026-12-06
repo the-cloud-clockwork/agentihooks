@@ -4192,6 +4192,7 @@ redis-cli -u "$CI_LAB_REDIS_URL" SMEMBERS agentihooks-ci:disabled
 | `lab/grades/<run>/grade.json` | `evidence.record`, write once, called by the scheduler when it closes a grade | One grade run's evidence: its inputs and the units it used |
 | `lab/heads/<head>/<run>` | `evidence.record`, write once | An empty marker naming each grade run of a head commit |
 | `lab/uploads/<job>/report.json` and `log.txt` | A worker, through an [upload URL](#worker-uploads) | A leased job's report and log |
+| `lab/uploads/<job>/failed.jsonl` | The scheduler, before a failed test job goes back to pending, replacing earlier rows; removed when the job ends with a result or the scheduler drops it | The failed run's flake rows a [pass on the rerun](#a-pass-on-a-scheduler-rerun) writes |
 
 `<digest>` is the 64 hex digest at the end of the key, so `test-v1-<digest>` lands in
 `lab/test/<digest>/`. The schema version stays out of the path because the digest already covers
@@ -4818,7 +4819,8 @@ Run the `python` step from the root of a checkout of this repository. With `KIND
 `scripts.ci_lab.retry` decides whether a unit runs again after a result. Under the default counts a
 unit whose worker was lost gets one more run, and a test failure, a static gate failure or a
 survived mutant is final at once. The one rerun of a failed test is the
-[flake rule](#the-flake-rule) in the run tests engine. `decide` returns `retry` or `final`, and
+[flake rule](#the-flake-rule) in the run tests engine; a test unit that passes on a rerun this policy
+allows is [graded flaky too](#a-pass-on-a-scheduler-rerun). `decide` returns `retry` or `final`, and
 `red` says whether a final result makes its unit's grade red. `retry.policy` reads the counts from `lab.retry` in
 `delivery.yaml`.
 
@@ -4964,7 +4966,32 @@ unit run:
 
 `lab.retry.failed` does not control that rerun. `run_tests.Verdict.attempts` counts attempts inside
 the run, `1` or `2`, while `UnitResult.attempts` counts reruns of the unit; with the default
-`failed: 0` every failure is final whichever number is passed.
+`failed: 0` every failure is final whichever number is passed. A failure that stays red after the in run
+retry and then passes on a rerun `lab.retry.failed` allows is flaky too; see
+[A pass on a scheduler rerun](#a-pass-on-a-scheduler-rerun).
+
+### A pass on a scheduler rerun
+
+With `lab.retry.failed` above `0` the scheduler also reruns a failed unit as the same job. Before a
+failed test unit goes back to pending, the scheduler stores that run's flake rows in
+`lab/uploads/<job>/failed.jsonl`, in place of any rows an earlier failed run kept: one row per batch
+test with the error `lab attempt <n> failed`, because the report of a red run names no failing test
+and the rerun's worker replaces the job's `report.json`. The job is runnable again only once the rows
+are stored: a write the store refuses, or a scheduler that stops in between, leaves the failed job for
+the next pass, which stores the rows again. A move the queue refuses removes them.
+
+- A pass on the rerun is stored with `flaky` set, and the unit's flakes object gets the kept rows
+  with `outcome` `flaky`, `run` the unit key, and `attempts` and `run_attempt` the number of runs. A
+  rerun report that carries flake rows of its own, from the in run retry, writes those rows instead.
+- A rerun that fails again is final and red, and writes no flake rows.
+- A lease that runs out, or a worker that crashes, keeps no rows of its own: a pass after a lost
+  lease or a crash is flaky only when an earlier run of the job failed, and then writes that failed
+  run's rows.
+- A job that ran again removes its kept rows when it ends with a result, and the scheduler removes
+  them for every pending test job that ran again when it drops the jobs of a head, for a newer head
+  or a retired grade, so a fresh job under the same `<head>:<kind>:<key>` id never reads them.
+
+Static gate and mutant units keep no rows: a pass on their rerun is stored as a plain pass.
 
 ### Export the lab flake rows
 

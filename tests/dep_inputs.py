@@ -3,6 +3,7 @@
 Loaded with `-p tests.dep_inputs`; idle unless DEP_INPUTS_DIR names the folder for one JSON line per test.
 """
 
+import ast
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ from types import FrameType
 import pytest
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
-SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/")
+SKIPPED = (".git/", ".venv/", ".playwright/", ".pytest_cache/", "pytest-cache-files-", "node_modules/")
 HELPERS = (f"{os.sep}pathlib.py", f"{os.sep}tokenize.py")
 LOADERS = (
     "<frozen importlib",
@@ -44,10 +45,40 @@ def digesting(frame: FrameType | None) -> bool:
     return frame is not None and frame.f_code.co_filename.endswith(DIGEST)
 
 
+def dynamic_importer(text: str) -> bool:
+    if "__import__" not in text:
+        return False
+    return any(
+        isinstance(node, ast.Name)
+        and node.id in {"__import__", "builtins", "__builtins__"}
+        or isinstance(node, ast.Attribute)
+        and node.attr == "__import__"
+        or isinstance(node, ast.alias)
+        and node.name in {"__import__", "builtins"}
+        or isinstance(node, (ast.Call, ast.Subscript))
+        and any(
+            isinstance(part, ast.Constant) and isinstance(part.value, str) and "__import__" in part.value
+            for part in ast.walk(node)
+        )
+        for node in ast.walk(ast.parse(text))
+    )
+
+
+def read_path(path: str | bytes) -> str | None:
+    decoded = os.fsdecode(path)
+    if os.path.basename(decoded).startswith("<frozen ") and decoded.endswith(">"):
+        return None
+    try:
+        return os.path.abspath(decoded)
+    except OSError:
+        return None
+
+
 class DepInputs:
     def __init__(self, folder: Path, root: Path) -> None:
         self.folder = folder
         self.root = str(root) + os.sep
+        self.stat = os.stat
         extra = os.environ.get("DEP_INPUTS_ROOT")
         self.roots = (self.root,) + ((str(Path(extra).resolve()) + os.sep,) if extra else ())
         self.fixture_reads = {}
@@ -80,6 +111,13 @@ class DepInputs:
         for name in ("stat", "lstat", "access"):
             self.metadata_patches.setattr(os, name, partial(self.metadata, getattr(os, name)))
 
+    def exists(self, path: str) -> bool:
+        try:
+            self.stat(path)
+        except (OSError, ValueError):
+            return False
+        return True
+
     def observe_children(self) -> None:
         import inspect
         import subprocess
@@ -106,14 +144,18 @@ class DepInputs:
         self.metadata_patches.setattr(subprocess.Popen, "__init__", start)
 
     def metadata(self, operation: Callable[..., object], path: object, *args: object, **options: object) -> object:
-        if isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith((".py", ".pyc")):
-            return operation(path, *args, **options)
+        source = isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith((".py", ".pyc"))
         result = None
         try:
             result = operation(path, *args, **options)
         finally:
             if not (
-                isinstance(result, os.stat_result) and stat.S_ISDIR(result.st_mode) and options.get("dir_fd") is None
+                source
+                and result is not None
+                and result is not False
+                or isinstance(result, os.stat_result)
+                and stat.S_ISDIR(result.st_mode)
+                and options.get("dir_fd") is None
             ):
                 frame = sys._getframe(1)
                 while frame is not None and frame.f_code.co_filename.endswith(
@@ -128,7 +170,7 @@ class DepInputs:
                     if options.get("dir_fd") is not None:
                         self.escape(self.current[1], "metadata.dir_fd", frame)
                     else:
-                        self.read(path, None, frame)
+                        self.read(path, None, frame, result is not None and result is not False)
         return result
 
     def site_file(self) -> Path:
@@ -193,20 +235,25 @@ class DepInputs:
         elif event in ESCAPES and (self.current is not self.shared or self.collecting):
             self.escape(self.current[1], event, sys._getframe(1), args)
 
-    def read(self, path: object, mode: object, frame: FrameType | None) -> None:
+    def read(self, path: object, mode: object, frame: FrameType | None, available: bool | None = None) -> None:
         test = self.current
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
         if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
-            try:
-                opened = os.path.abspath(os.fsdecode(path))
-            except OSError:
+            opened = read_path(path)
+            if opened is None or opened.startswith(self.own) or digesting(frame):
                 return
-            if opened.startswith(self.own):
+            if (
+                opened.endswith((".py", ".pyc")) or os.path.basename(opened).startswith("<") and opened.endswith(">")
+            ) and loading(frame):
                 return
-            if digesting(frame):
-                return
-            if opened.endswith(".py") and (test is self.shared or loading(frame)):
+            if (
+                opened.startswith(self.roots)
+                and (available is False or available is None and not self.exists(opened))
+                and (missing := self.kept({opened}))
+            ):
+                self.escape(test[1], f"read.failed:{next(iter(missing.values()))}", frame)
+            if opened.endswith(".py") and test is self.shared:
                 return
             owner = None
             if self.collecting and opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
@@ -316,7 +363,7 @@ class DepInputs:
             text = (Path(self.root) / path).read_text()
             names = imported_names(text, Path(path).parent.parts)
             kinds = {
-                "__import__": "__import__" in text,
+                "__import__": dynamic_importer(text),
                 "importlib": any(name == "importlib" or name.startswith("importlib.") for name in names),
             }
             parts = [name.split(".") for name in names]
