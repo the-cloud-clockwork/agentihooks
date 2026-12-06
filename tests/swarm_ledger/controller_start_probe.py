@@ -15,6 +15,8 @@ def test_recreated_controller_starts_while_swarm_is_unhealthy(tmp_path: Path, mo
     folder = tmp_path / "ledger"
     folder.mkdir()
     config = tmp_path / "compose.yaml"
+    reports = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path)))
+    reports.mkdir(parents=True, exist_ok=True)
     prefix = ["docker", "compose", "--project-name", f"controller-probe-{uuid.uuid4().hex}", "--file", str(config)]
     services: dict[str, Any] = {
         name: {"image": "busybox:1.37", "command": ["sleep", "3600"]} for name in ("swarm", "api", "controller")
@@ -64,6 +66,11 @@ def test_recreated_controller_starts_while_swarm_is_unhealthy(tmp_path: Path, mo
                 f"before={before} recreated={current != old} controller={state} compose_exit={outcomes[0].returncode}"
             )
             print(outcomes[0].stderr)
+            with (reports / "controller-recreation.txt").open("a") as report:
+                report.write(
+                    f"before={before} recreated={current != old} controller={state} "
+                    f"compose_exit={outcomes[0].returncode}\n{outcomes[0].stderr}\n"
+                )
             assert current != old
             assert state == ("created" if before else "running")
             assert outcomes[0].returncode == (1 if before else 0)

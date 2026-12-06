@@ -54,3 +54,25 @@ def test_watchdog_relaunch_keeps_auxiliary_failure_in_the_server_log(
     assert lines[0] == "previous record"
     assert lines[1].endswith(f"Z api and controller were not brought up: {error}")
     assert len(lines) == 2
+
+
+@pytest.mark.feature("adopted-controller-start-keeps-unattended-failures")
+def test_a_warning_log_failure_does_not_fail_the_adopted_ledger_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(server_compose, "adopted", lambda folder, environ: True)
+    (tmp_path / ".server.log").mkdir()
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        code = int("controller" in argv and "up" in argv)
+        return subprocess.CompletedProcess(
+            argv, code, stdout="", stderr="auxiliary container start failed" if code else ""
+        )
+
+    def ensure(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        error = server_compose.start(tmp_path, {"HOME": str(tmp_path)}, run)
+        return subprocess.CompletedProcess(argv, int(bool(error)), stdout="", stderr=error)
+
+    host = ledger_watchdog.Host(tmp_path, tmp_path, lambda *_: None, ensure, lambda _: None, lambda: 0.0)
+    assert ledger_watchdog.relaunch(host, ["ledger"], "--ensure") == ""
+    assert "auxiliary container start failed" in capsys.readouterr().err
