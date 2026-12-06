@@ -4,6 +4,7 @@ import importlib
 import inspect
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -170,7 +171,10 @@ def test_an_adopted_stack_update_never_fails_the_ledger_start_on_api_or_controll
     assert server_compose.start(folder, environ, run) == ""
     assert calls[-1] == side
     assert "dependency failed to start" in capsys.readouterr().err
-    assert "api and controller were not brought up: dependency failed to start" in (folder / ".server.log").read_text()
+    logged = (folder / ".server.log").read_text()
+    assert re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ api and controller were not brought up: dependency failed to start\n", logged
+    )
     calls.clear()
     failing[:] = [stack_init.compose(stack, "up", "-d", "swarm")]
     assert server_compose.start(folder, environ, run) == "dependency failed to start"
