@@ -190,3 +190,14 @@ def test_launch_respects_opt_out_and_keeps_explicit_host_selection(
     assert init_agent._select_host("", environ) == ("native", False)
     assert init_agent._select_host("herdr", environ) == ("herdr", True)
     assert init_agent._select_host("", {**environ, "AGENTIHOOKS_TERMINAL_HOST": "herdr"}) == ("herdr", True)
+
+
+@pytest.mark.feature("herdr-host-policy")
+@pytest.mark.parametrize("action", ["install", "configure"])
+def test_policy_maintenance_preserves_a_recorded_opt_out(monkeypatch: pytest.MonkeyPatch, action: str) -> None:
+    herdr_setup.record(False)
+    monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
+    monkeypatch.setattr(herdr_setup, "install", lambda: 0)
+    monkeypatch.setattr(herdr_setup, "configure", lambda: 0)
+    assert herdr_setup.main([action]) == 0
+    assert herdr_setup.choice() is False

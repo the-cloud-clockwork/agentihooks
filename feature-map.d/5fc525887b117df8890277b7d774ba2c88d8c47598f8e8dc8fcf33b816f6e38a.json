@@ -13,6 +13,8 @@
     "tests/test_herdr_policy.py::test_image_install_resolves_the_same_policy_as_native_setup",
     "tests/test_herdr_policy.py::test_an_installed_binary_does_not_override_a_recorded_opt_out",
     "tests/test_herdr_policy.py::test_disable_remembers_the_choice_without_configuring",
-    "tests/test_herdr_policy.py::test_launch_respects_opt_out_and_keeps_explicit_host_selection"
+    "tests/test_herdr_policy.py::test_launch_respects_opt_out_and_keeps_explicit_host_selection",
+    "tests/test_herdr_policy.py::test_policy_maintenance_preserves_a_recorded_opt_out",
+    "tests/test_swarm_node_entrypoint.py::test_entrypoint_refuses_work_when_the_shared_herdr_policy_drifts"
   ]
 }
