@@ -394,7 +394,7 @@ def _statistics_reader_files(child: bool, metadata: bool, fixture: bool) -> tupl
     return nodes, files
 
 
-@pytest.mark.feature("mutation-stats-per-node-dependencies")
+@pytest.mark.feature("mutation-stats-resource-reads")
 @pytest.mark.parametrize("inherited", ["before", None])
 @pytest.mark.parametrize("audited", [False, True])
 @pytest.mark.parametrize(

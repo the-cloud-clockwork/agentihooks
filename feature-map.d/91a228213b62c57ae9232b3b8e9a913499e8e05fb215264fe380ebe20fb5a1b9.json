@@ -1,0 +1,12 @@
+{
+  "id": "inbox-wake-unconfirmed-redelivery",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "A delivered message that is never confirmed stays delivered until the redelivery window read from the reactor's environment passes, then returns to pending as never confirmed and keeps its timer retries without the tick.",
+  "seam": "scripts.hub.inbox_wake.InboxWake handle with the AGENTIHOOKS_INBOX_REDELIVER_S window from its environ, on the in memory event bus with a fakeredis inbox store and fake herdr and ledger",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_unconfirmed_delivery_requeues_and_keeps_timer_retries_without_tick",
+    "tests/hub/test_inbox_wake.py::test_redelivery_window_uses_the_reactors_environment",
+    "tests/hub/test_inbox_wake.py::test_late_first_expiry_keeps_a_delivery_inside_its_custom_confirmation_window"
+  ]
+}

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -23,6 +24,7 @@ FEATURE_GRADER = "scripts/feature_map.py"
 FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
 FRAGMENT_STEP = "changelog fragments"
+PULL_READ_TIMEOUT = 3
 
 
 def _git(root: Path, *args: str) -> str:
@@ -104,6 +106,28 @@ def _fragment_branch(root: Path, base: str) -> str:
     if _git(root, "rev-parse", "--symbolic-full-name", base) in (upstream, tracked):
         return branch
     return tracked.removeprefix("refs/heads/")
+
+
+def _pull_request_open(root: Path, branch: str) -> bool:
+    """Return whether the origin remote's GitHub repository holds an open pull request from branch.
+
+    A remote outside GitHub holds none. A read GitHub cannot answer prints why and counts as none, so the push grades as
+    it did before its pull request opened.
+    """
+    from scripts.swarm import merge_queue, publish_queue
+    from scripts.swarm.store import SwarmError
+
+    repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
+    if repository is None:
+        return False
+    owner, name = repository
+    variables = {"owner": owner, "name": name, "branch": branch}
+    try:
+        data = merge_queue.graphql(publish_queue.QUERY, variables, timeout=PULL_READ_TIMEOUT)
+    except SwarmError as exc:
+        print(f"ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: {exc}")
+        return False
+    return bool(data["repository"]["pullRequests"]["nodes"])
 
 
 def _dependency_fragments(root: Path, base: str, branch: str, folder: Path) -> None:
@@ -260,6 +284,10 @@ def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str
     return steps
 
 
+def _took(label: str, since: float) -> None:
+    print(f"ci_prepush: {label} took {time.monotonic() - since:.2f}s")
+
+
 def run(
     root: Path,
     base: str,
@@ -267,6 +295,7 @@ def run(
     branch: str = "",
     required: bool = False,
 ) -> int:
+    began = time.monotonic()
     stamp = stamp_path(root)
     head = _git(root, "rev-parse", "HEAD")
     expected = os.environ.get("AGENTIHOOKS_PREPUSH_HEAD")
@@ -280,17 +309,21 @@ def run(
     if base == BASE:
         _git(root, "fetch", "--no-tags", "origin", "dev")
     env = {name: value for name, value in os.environ.items() if "REDIS" not in name and name != "GITHUB_EVENT_NAME"}
-    pull_request = {**env, "GITHUB_EVENT_NAME": "pull_request"} if required else env
+    pull_request = {**env, "GITHUB_EVENT_NAME": "pull_request"}
     failed = []
     with tempfile.TemporaryDirectory() as grade:
         for name, command in plan(root, base, Path(grade), branch):
+            started = time.monotonic()
+            requires = name == FRAGMENT_STEP and (required or _pull_request_open(root, command[-1]))
             print(f"ci_prepush: {name}")
             sys.stdout.flush()
             if command[1] == "-m" and importlib.util.find_spec(command[2]) is None:
                 print(f"ci_prepush: missing gate tool {command[2]}; interpreter: {command[0]}")
                 failed.append(name)
-            elif execute(command, cwd=root, env=pull_request if name == FRAGMENT_STEP else env).returncode != 0:
+            elif execute(command, cwd=root, env=pull_request if requires else env).returncode != 0:
                 failed.append(name)
+            _took(name, started)
+    _took("the gate", began)
     if _git(root, "status", "--porcelain", "--untracked-files=no"):
         print("ci_prepush: tracked files changed during the run; commit or set them aside and run again.")
         return 1

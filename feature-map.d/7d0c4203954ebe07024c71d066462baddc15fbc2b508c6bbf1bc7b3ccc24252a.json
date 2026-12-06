@@ -1,0 +1,11 @@
+{
+  "id": "seat-feed-follows-receiver-seat",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "A seat feed receives the mail of the seat its receiver holds, read from the seat store when no seat reader is given, binding each seat's consumer once and rebinding when the receiver moves to another seat.",
+  "seam": "scripts.inbox.bus SeatFeed.wait binding SeatInbox.consumer over the in memory event bus of scripts.events.memory, with the receiver's seat read from a fakeredis seat store or a seat reader",
+  "tests": [
+    "tests/inbox/test_seat_feed.py::test_a_feed_without_a_seat_reader_follows_the_receivers_seat",
+    "tests/inbox/test_seat_feed.py::test_a_feed_binds_each_seat_once_and_rebinds_when_its_receiver_changes_seat"
+  ]
+}

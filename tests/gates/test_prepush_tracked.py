@@ -1,5 +1,6 @@
 import fcntl
 import os
+import re
 import subprocess
 import sys
 import time
@@ -14,6 +15,8 @@ from scripts.ci_prepush import tracked
 from scripts.gates import push_stop
 from tests.gates.test_push_stop import FLOOR_S, RESERVE_S, git, install_gate
 from tests.gates.test_push_stop import rig as rig
+
+TIMED = re.compile(r"ci_prepush: .+ took \d+\.\d\ds")
 
 
 def until_exists(path: Path) -> None:
@@ -392,6 +395,10 @@ def passing(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(command, 0)
 
 
+def untimed(text: str) -> str:
+    return "".join(line for line in text.splitlines(keepends=True) if not TIMED.fullmatch(line.rstrip("\n")))
+
+
 @pytest.mark.feature("prepush-stop-tracked-run")
 def test_run_grades_nothing_when_the_tracked_run_started_on_another_commit(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, rig: Any
@@ -436,7 +443,7 @@ def test_run_leaves_no_stamp_when_head_moves_during_the_gates(
     assert ci_prepush.run(rig.tree, "base", commit_during) == 1
 
     assert not ci_prepush.stamp_path(rig.tree).exists()
-    assert capsys.readouterr().out == (
+    assert untimed(capsys.readouterr().out) == (
         "ci_prepush: controlled\nci_prepush: HEAD changed during the run; run again on the current commit.\n"
     )
 
@@ -455,7 +462,7 @@ def test_run_leaves_no_stamp_when_tracked_files_change_during_the_gates(
     assert ci_prepush.run(rig.tree, "base", edit_during) == 1
 
     assert not ci_prepush.stamp_path(rig.tree).exists()
-    assert capsys.readouterr().out == (
+    assert untimed(capsys.readouterr().out) == (
         "ci_prepush: controlled\n"
         "ci_prepush: tracked files changed during the run; commit or set them aside and run again.\n"
     )

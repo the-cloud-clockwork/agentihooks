@@ -2022,7 +2022,7 @@
       "id": "compose-ledger-start-pulls-image",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2576",
-      "behaviour": "Starting the compose ledger service pulls its image before compose up, for the adopted stack swarm service and the legacy ledger service, so up recreates the container on a newer image instead of rerunning mounted code on a stale local one; a failed pull still runs up on the local image.",
+      "behaviour": "Starting the compose ledger service pulls its image before compose up, for every adopted stack service on the swarm image (swarm, then api and controller in a call that cannot fail the start) and the legacy ledger service, so up recreates the container on a newer image instead of rerunning mounted code on a stale local one; a failed pull still runs up on the local image.",
       "seam": "server_compose.start, the docker compose commands it runs",
       "tests": [
         "tests/swarm_ledger/test_server_compose.py::test_adoption_sends_start_and_stop_to_the_bundle_swarm_service",
@@ -2033,7 +2033,7 @@
       "id": "compose-ledger-ensure-starts-front-and-api",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2695",
-      "behaviour": "Legacy local Compose ledger ensure pulls and starts the ledger, write API and front together, so the published front port can answer. Stopping the legacy ledger stops all three services. Adopted stacks keep their swarm service commands.",
+      "behaviour": "Legacy local Compose ledger ensure pulls and starts the ledger, write API and front together, so the published front port can answer. Stopping the legacy ledger stops all three services.",
       "seam": "server_compose.start and stop, the docker compose command list",
       "tests": [
         "tests/swarm_ledger/test_server_compose.py::test_compose_runs_with_the_folder_the_code_and_this_user"
@@ -4033,7 +4033,7 @@
         "tests/hive/test_lanes.py::test_offers_other_lanes_hold_never_refuse_the_first_late_admission_at_launch",
         "tests/hive/test_lanes.py::test_two_swarms_polling_in_one_beat_with_room_for_one_admit_exactly_one",
         "tests/hive/test_lanes.py::test_an_offer_held_by_a_swarm_the_hive_no_longer_serves_never_cuts_another_take",
-        "tests/hive/test_spoke.py::test_a_hive_count_keeps_only_the_launches_some_spoke_has_not_read_since",
+        "tests/hive/test_spoke.py::test_a_hive_count_keeps_the_launches_some_spoke_has_not_read_since_or_the_trailing_minute_holds",
         "tests/hive/test_spoke.py::test_a_spoke_counts_offers_only_other_spokes_hold_and_only_before_a_take",
         "tests/hive/test_spoke.py::test_an_offer_another_spoke_holds_never_refuses_this_spokes_launch",
         "tests/hive/test_spoke.py::test_a_spoke_that_never_read_counts_every_launch_its_hive_recorded",
@@ -14103,7 +14103,7 @@
       "id": "lab-scheduler-mutation-units",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-mutation-expansion",
-      "behaviour": "The CI lab scheduler expands the mutation units of a promotion or backfill head beside its test units, so a surviving mutant can turn a lab grade red. In a temporary checkout of the head it finds the lines the head changes against its base in measured Python files, builds one mutant unit per changed function under the mutation job, keyed with the fingerprint of every dependency manifest test that ran the function or a function nested in it and the hash of each test module the head changes, and one stats unit per test file its mutant units trace under the mutation-stats job: each file present at the head that holds such a test, each test module the manifest lists no test of and each test module the head changes. It removes the checkout after expansion. A head that changes no measured Python line gets neither job. A hotfix or ordinary pull request head gets both from the commit the lab grades, the resolved test merge when the grade has one, diffed against that merge's first parent, else the head against its base; when its dependency manifest cannot be read without waiting, or building its mutation units raises an error that leaves any other head unexpanded, it expands its other gates with no mutation units. A plant pull request or merge group head never gets them.",
+      "behaviour": "The CI lab scheduler expands the mutation units of a promotion or backfill head beside its test units, so a surviving mutant can turn a lab grade red. In a temporary checkout of the head it finds the lines the head changes against its base in measured Python files, builds one mutant unit per changed function under the mutation job, keyed with the fingerprint of every dependency manifest test that ran the function or a function nested in it and the hash of each test module the head changes, and one stats unit per test file its mutant units trace under the mutation-stats job: each file present at the head that holds such a test, each test module the manifest lists no test of and each test module the head changes. It removes the checkout after expansion. A head that changes no measured Python line gets neither job. A hotfix or ordinary pull request head gets both from the commit the lab grades, the resolved test merge when the grade has one, diffed against that merge's first parent, else the head against its base; when its dependency manifest cannot be read without waiting, or building its mutation units raises an error that leaves any other head unexpanded, it expands its other gates with no mutation units. A plant pull request head gets them beside its test units, diffed against the dev merge base the plant is graded on and from the manifest and files its test units read, so it waits for that manifest as its test units do, and keeps its test units when building them raises such an error. A merge group head never gets them.",
       "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture and scripts.ci_lab.expand_mutation.covering over a fixture repository",
       "tests": [
         "tests/ci_lab/test_expand_mutation.py::test_covering_maps_each_function_of_the_changed_files_to_the_tests_that_ran_it_or_a_function_nested_in_it",
@@ -14111,7 +14111,9 @@
         "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_hotfix_or_pull_request_head_names_the_mutants_of_each_changed_function",
         "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_pull_request_head_with_a_test_merge_names_its_mutants_from_the_merge_against_its_first_parent",
         "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_hotfix_or_pull_request_head_whose_manifest_needs_a_wait_expands_its_gates_without_mutation_units",
-        "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_plant_pull_request_head_runs_its_test_units_and_no_mutation_unit",
+        "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_plant_pull_request_head_runs_its_test_units_and_names_the_mutants_of_each_changed_function",
+        "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_plant_pull_request_head_whose_mutation_units_fail_to_build_keeps_its_test_units",
+        "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_plant_pull_request_head_whose_manifest_needs_a_wait_raises_it_for_its_test_units",
         "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_pull_request_head_whose_mutation_units_fail_to_build_expands_its_gates_without_them",
         "tests/ci_lab/test_scheduler.py::test_a_promotion_or_backfill_head_names_the_mutants_of_each_changed_function_in_a_checkout_it_removes",
         "tests/ci_lab/test_scheduler.py::test_a_promotion_head_keys_a_mutant_unit_by_the_tests_that_ran_its_function",
@@ -15403,6 +15405,8 @@
         "tests/hub/test_outage_hold_events_path.py::test_an_open_outage_never_pins_a_deliberate_exit",
         "tests/hub/test_outage_hold_events_path.py::test_the_outage_probes_step_shares_the_tick_outages",
         "tests/hub/test_inbox_wake.py::test_the_hub_wake_reads_the_outage_the_tick_shared_from_another_home",
+        "tests/hub/test_inbox_wake.py::test_outage_time_is_excluded_before_timer_retry",
+        "tests/hub/test_inbox_wake.py::test_partial_outage_keeps_the_remaining_window_instead_of_restarting_it",
         "tests/hub/test_outage_hold_events_path.py::test_an_open_outage_never_pins_a_handoff_exit",
         "tests/hub/test_outage_hold_events_path.py::test_a_stale_share_of_an_open_outage_still_holds_and_is_logged",
         "tests/tick/test_observe.py::test_a_stopped_swarm_clears_its_shared_outages",
@@ -17006,12 +17010,11 @@
       "id": "mutation-stats-per-node-dependencies",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-bucket-no-deps",
-      "behaviour": "A mutation stats bucket records each test's dependencies from its own setup, run and teardown coverage contexts plus the modules the bucket loads and covers outside any test, keeps test modules only for the tests that run them, and records no dependencies when none of its tests has a coverage context. Explicit resource opens and metadata reads, including dynamically requested cached fixtures and their Python child reads, remain cache inputs.",
+      "behaviour": "A mutation stats bucket records each test's dependencies from its own setup, run and teardown coverage contexts plus the modules the bucket loads and covers outside any test, keeps test modules only for the tests that run them, and records no dependencies when none of its tests has a coverage context.",
       "seam": "scripts.ci_mutation.stats_dependencies.measured_dependencies and scripts.ci_mutation.selection.collect_shard_stats",
       "tests": [
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_include_collection_phases_and_preloaded_modules",
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_keep_only_the_test_modules_a_node_runs",
-        "tests/test_ci_mutation_stats.py::test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled",
         "tests/test_ci_mutation_stats.py::test_measured_dependencies_give_a_node_without_a_context_the_shared_modules",
         "tests/test_ci_mutation_stats.py::test_a_stats_bucket_with_a_test_skipped_by_a_mark_records_dependencies_for_every_test"
       ]
@@ -18151,7 +18154,7 @@
       "id": "mutation-stats-resource-reads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stats-lookup-feature-map-key",
-      "behaviour": "Mutation statistics use complete observed resource reads for each node, so a feature map edit reuses a nonreader and recollects a reader while source, collection and cached fixture dependencies remain protected. Missing or escaping audit evidence keeps conservative inputs.",
+      "behaviour": "Mutation statistics use complete observed resource reads for each node, so a feature map edit reuses a nonreader and recollects a reader while source, collection and cached fixture dependencies remain protected. Explicit resource opens and metadata reads, including dynamically requested cached fixtures and their Python child reads, remain cache inputs. Missing or escaping audit evidence keeps conservative inputs. The statistics bucket passes its coverage data file through a part config, never the environment, so an inherited COVERAGE_FILE neither redirects its contexts nor reaches test subprocesses.",
       "seam": "scripts.ci_mutation.stats_cache.collect_cached_stats and scripts.ci_mutation.selection.collect_shard_stats with tests.dep_inputs.DepInputs",
       "tests": [
         "tests/test_ci_mutation_stats_cache.py::test_a_feature_map_edit_reuses_only_an_audited_nonreader",
@@ -18171,7 +18174,8 @@
         "tests/test_dep_manifest.py::test_file_metadata_preserves_its_result_and_attribution",
         "tests/test_dep_manifest.py::test_failed_metadata_keeps_attribution_and_the_original_exception",
         "tests/test_dep_manifest.py::test_directory_descriptor_metadata_keeps_its_escape",
-        "tests/test_dep_manifest.py::test_directory_symlink_metadata_preserves_operation_semantics"
+        "tests/test_dep_manifest.py::test_directory_symlink_metadata_preserves_operation_semantics",
+        "tests/test_ci_mutation_stats.py::test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled"
       ]
     },
     {

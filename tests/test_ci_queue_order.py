@@ -1,5 +1,6 @@
 import io
 import json
+import subprocess
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -279,6 +280,50 @@ def test_the_admission_entrypoint_waits_without_holding_a_queue_runner(
     monkeypatch.setattr(order.time, "sleep", sleep)
     order.main()
     assert sleeps == [15]
+
+
+@pytest.mark.feature("queue-removed-group-awaits-cancellation")
+def test_a_removed_group_waits_for_cancellation_without_failing_or_admitting(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    event = tmp_path / "event.json"
+    ref = "refs/heads/gh-readonly-queue/dev/pr-2-base"
+    endpoint = f"repos/owner/repo/git/ref/{ref.removeprefix('refs/')}"
+    event.write_text(json.dumps({"merge_group": {"base_sha": "base", "head_sha": "head", "head_ref": ref}}))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "merge_group")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    sleeps = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 1:
+            queue[endpoint] = subprocess.CalledProcessError(
+                1, ["gh", "api", endpoint], stderr=b"gh: Reference does not exist (HTTP 404)\n"
+            )
+            queue["calls"].clear()
+        else:
+            raise KeyboardInterrupt("workflow cancelled")
+
+    monkeypatch.setattr(order.time, "sleep", sleep)
+    with pytest.raises(KeyboardInterrupt, match="workflow cancelled"):
+        order.main()
+    assert sleeps == [15, 15]
+    assert queue["calls"] == [endpoint]
+    output = capsys.readouterr().out
+    assert "The queue group has been removed; waiting for workflow cancellation" in output.splitlines()
+    assert "admitting this group" not in output
+
+
+@pytest.mark.feature("queue-removed-group-awaits-cancellation")
+@pytest.mark.parametrize("stderr", [b"gh: Forbidden (HTTP 403)", b"gh: API unavailable (HTTP 500)", None])
+def test_unclassified_own_ref_errors_still_fail_admission(queue: dict[str, Any], stderr: bytes | None) -> None:
+    endpoint = "repos/owner/repo/git/ref/heads/gh-readonly-queue/dev/pr-2-base"
+    failure = subprocess.CalledProcessError(1, ["gh", "api", endpoint], stderr=stderr)
+    queue[endpoint] = failure
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        _admitted(queue)
+    assert caught.value is failure
 
 
 @pytest.mark.feature("queue-head-runner-admission")
