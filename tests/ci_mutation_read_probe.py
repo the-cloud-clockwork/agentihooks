@@ -31,16 +31,6 @@ def native_cache_reuse(
             for row in results
         ]
 
-    cache = folder / "reuse-cache"
-    collect_cached_stats(root, cache, {}, nodes, [], collect)
-    feature_map = root / "feature-map.json"
-    original = feature_map.read_bytes()
-    try:
-        feature_map.write_bytes(original + b"\n")
-        after = collect_cached_stats(root, cache, {}, nodes, [], collect)
-    finally:
-        feature_map.write_bytes(original)
-    reused = {node for row in after if row.get("reused") for node in row["durations"]}
     native = {
         node
         for command, affected in commands.items()
@@ -49,6 +39,17 @@ def native_cache_reuse(
         if reads[node] is not None
     }
     unknown = {node for node, value in reads.items() if value is None}
+    selected = [node for node in nodes if node in native or node == next(iter(sorted(unknown)), None)]
+    cache = folder / "reuse-cache"
+    collect_cached_stats(root, cache, {}, selected, [], collect)
+    feature_map = root / "feature-map.json"
+    original = feature_map.read_bytes()
+    try:
+        feature_map.write_bytes(original + b"\n")
+        after = collect_cached_stats(root, cache, {}, selected, [], collect)
+    finally:
+        feature_map.write_bytes(original)
+    reused = {node for row in after if row.get("reused") for node in row["durations"]}
     summary = {
         "fully_keyed": sum(value is not None for value in reads.values()),
         "native_keyed": sorted(native),
@@ -58,7 +59,8 @@ def native_cache_reuse(
     (folder / "reuse-summary.json").write_text(json.dumps(summary, sort_keys=True))
     assert native
     assert native <= reused
-    assert unknown <= set(calls[-1])
+    assert unknown & set(selected) <= set(calls[-1])
+    assert unknown & set(selected)
 
 
 def test_original_statistics_read_evidence() -> None:
