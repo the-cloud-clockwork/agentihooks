@@ -10,7 +10,6 @@ import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -86,8 +85,7 @@ def test_the_member_user_reads_every_root_key_and_writes_only_its_granted_patter
         def acl_setuser(self, *args, **kwargs):
             calls.append((args, kwargs))
 
-    with patch("scripts.hive.registry.show", return_value=None):
-        auth._set_user(Recorder(), "m1", "pw")
+    auth._set_user(Recorder(), "m1", "pw")
 
     assert calls == [
         (

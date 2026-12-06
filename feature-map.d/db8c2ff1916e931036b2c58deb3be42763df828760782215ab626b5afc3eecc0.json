@@ -10,6 +10,8 @@
     "tests/hive/test_master_key_grants.py::test_a_master_capable_member_writes_the_traced_master_keys_only",
     "tests/hive/test_master_key_grants.py::test_regrant_updates_master_capability_without_widening_worker_members",
     "tests/hive/test_master_key_grants.py::test_regrant_removes_master_grants_after_role_demotion",
-    "tests/hive/test_master_key_grants.py::test_refresh_preserves_the_members_role_grants"
+    "tests/hive/test_master_key_grants.py::test_refresh_preserves_the_members_role_grants",
+    "tests/hive/test_master_key_grants.py::test_worker_owned_registry_cannot_authorize_master_grants",
+    "tests/hive/test_master_key_grants.py::test_first_startup_reconciles_grants_after_master_capability_settles"
   ]
 }

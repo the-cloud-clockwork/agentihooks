@@ -226,3 +226,49 @@ def test_refresh_preserves_the_members_role_grants(
     else:
         with pytest.raises(NoPermissionError):
             member.rpush(f"{ROOT}:swarm:proof:masters-channel", "post")
+
+
+@pytest.mark.feature("hive-master-key-grants")
+@pytest.mark.parametrize("operation", ["regrant", "refresh"])
+def test_worker_owned_registry_cannot_authorize_master_grants(
+    clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    from redis.exceptions import NoPermissionError
+
+    server, admin = clients
+    minted = auth.mint(admin, "worker", "redis://example.test/0")
+    member_id = minted["id"]
+    registry.update(admin, member_id, ["excluded=master"])
+    member = _login(server, member_id, urlsplit(minted["redis_url"]).password or "")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", member_id)
+    registry.update(member, member_id, ["excluded="])
+
+    if operation == "regrant":
+        auth.regrant(admin)
+    else:
+        refreshed = auth.refresh(admin, minted["ledger_credential"], "redis://example.test/0")
+        member = _login(server, member_id, urlsplit(refreshed["redis_url"]).password or "")
+
+    with pytest.raises(NoPermissionError):
+        member.rpush(f"{ROOT}:swarm:proof:masters-channel", "worker post")
+    with pytest.raises(NoPermissionError):
+        member.hset(f"{ROOT}:swarm:proof:masters-channel:read", "master@proof", 1)
+
+
+@pytest.mark.feature("hive-master-key-grants")
+def test_first_startup_reconciles_grants_after_master_capability_settles(
+    clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
+) -> None:
+    server, admin = clients
+    minted = auth.mint(admin, "new hive", "redis://example.test/0")
+    member_id = minted["id"]
+    refreshed = auth.refresh(admin, minted["ledger_credential"], "redis://example.test/0")
+    member = _login(server, member_id, urlsplit(refreshed["redis_url"]).password or "")
+    registry.update(admin, member_id, ["excluded="])
+    SeatRegistry(admin).occupy("master@proof", "proof-master", 1)
+
+    posted = MastersChannel(member).post("proof", "proof-master", "master after first startup", 1)
+
+    assert posted.number == 1
+    assert admin.llen(f"{ROOT}:swarm:proof:masters-channel") == 1

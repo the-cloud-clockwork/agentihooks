@@ -215,9 +215,9 @@ def refresh(redis, credential: str, redis_url: str) -> dict:
     return {"id": member_id, "redis_url": _with_user(redis_url, f"hive-{member_id}", password)}
 
 
-def _set_user(client: Any, member_id: str, password: str) -> None:
+def _set_user(client, member_id: str, password: str) -> None:
     redis_acl.set_user(
-        client, f"hive-{member_id}", _digest(password), ACL_CATEGORIES, _member_keys(client, member_id), ACL_PATTERNS
+        client, f"hive-{member_id}", _digest(password), ACL_CATEGORIES, _acl_keys(member_id), ACL_PATTERNS
     )
 
 
@@ -235,20 +235,9 @@ def _acl_keys(member_id: str) -> tuple[str, ...]:
     )
 
 
-def _member_keys(client: Any, member_id: str) -> tuple[str, ...]:
-    from scripts.hive import registry
-
-    keys = _acl_keys(member_id)
-    hive = registry.show(client, member_id)
-    if hive is None or "master" in hive["excluded"]:
-        return keys
-    families = ("swarm", "seat", "seat-of", "seat-legacy", "seat-learned", "culture", "names", "inbox")
-    return (*keys, *(f"~{ROOT}:{family}:*" for family in families))
-
-
-def regrant(redis: Any) -> None:
+def regrant(redis) -> None:
     for member_id in hive_state.index(redis):
-        redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, _member_keys(redis, member_id), ACL_PATTERNS)
+        redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, _acl_keys(member_id), ACL_PATTERNS)
     redis_acl.save(redis)
 
 
