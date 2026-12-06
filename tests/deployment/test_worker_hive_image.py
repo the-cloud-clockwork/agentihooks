@@ -817,3 +817,65 @@ def test_kind_proof_sets_up_redis_and_tls_while_the_cluster_starts_and_posts_the
 def test_every_release_hive_job_queues_behind_the_last_one_in_one_group() -> None:
     hive = yaml.safe_load((ROOT / ".github/workflows/swarm-node-image.yml").read_text())["jobs"]["hive"]
     assert hive["concurrency"] == {"group": "hive-worker-release", "queue": "max", "cancel-in-progress": False}
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_the_worker_image_locks_cluster_clients_and_their_version_arguments() -> None:
+    lock = json.loads((ROOT / "docker/swarm-node/versions.lock").read_text())
+    assert lock["tools"]["kubectl"]["version_args"] == ["version", "--client", "-o", "json"]
+    assert lock["tools"]["argocd"]["version_args"] == ["version", "--client", "--short"]
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_cluster_clients_report_versions_without_connecting_to_a_server(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.swarm_v2.worker_image import tool_versions
+
+    calls = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout="client-version\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    lock = {"tools": {"kubectl": {"version_args": ["version", "--client"], "version_output": "client-version"}}}
+    assert tool_versions(lock, tmp_path) == {"kubectl": "client-version"}
+    assert calls == [[str(tmp_path / "kubectl"), "version", "--client"]]
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_the_committed_lock_accepts_a_client_whose_output_names_bundled_versions_after_its_own() -> None:
+    from scripts.swarm_v2.worker_image import load_lock
+
+    lock = load_lock(ROOT / "docker/swarm-node/versions.lock", "amd64")
+    assert lock["tools"]["kubectl"]["version"] == "1.34.3"
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_a_client_whose_output_names_another_version_first_is_refused() -> None:
+    from scripts.swarm_v2.worker_image import validate_artifact
+
+    artifact = {
+        "version": "1.34.3",
+        "url": "https://dl.k8s.io/release/v1.34.3/bin/linux/amd64/kubectl",
+        "sha256": "a" * 64,
+        "version_args": ["version", "--client"],
+        "version_output": "go1.24.11 v1.34.3",
+    }
+    with pytest.raises(ValueError, match="invalid artifact lock: kubectl"):
+        validate_artifact("kubectl", artifact, {})
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_a_tool_without_version_arguments_must_name_only_its_locked_version() -> None:
+    from scripts.swarm_v2.worker_image import validate_artifact
+
+    artifact = {
+        "version": "1.2.3",
+        "url": "https://example.test/1.2.3/herdr",
+        "sha256": "a" * 64,
+        "version_output": "herdr 1.2.3 go1.24.11",
+    }
+    with pytest.raises(ValueError, match="invalid artifact lock: herdr"):
+        validate_artifact("herdr", artifact, {})

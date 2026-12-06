@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import cast
 
 TOOLS = ("herdr", "claude", "codex")
 
@@ -32,7 +33,10 @@ def validate_artifact(name: str, artifact: dict, tools: dict) -> None:
         or not re.fullmatch(r"[a-f0-9]{64}", artifact.get("sha256") or "")
         or not artifact.get("url", "").startswith("https://")
         or version not in re.findall(r"[0-9]+\.[0-9]+\.[0-9]+", artifact["url"])
-        or re.findall(r"[0-9]+\.[0-9]+\.[0-9]+", str(source.get("version_output"))) != [version]
+        or re.findall(r"[0-9]+\.[0-9]+\.[0-9]+", str(source.get("version_output")))[
+            : 1 if "version_args" in source else None
+        ]
+        != [version]
     ):
         raise ValueError(f"invalid artifact lock: {name}")
 
@@ -128,7 +132,15 @@ def tool_versions(lock: dict, destination: Path) -> dict:
                 raise ValueError(f"binary usage mismatch: {name}")
             versions[name] = f"{name} {artifact['version']} sha256:{checksum(destination / name)}"
         else:
-            result = subprocess.run([str(destination / name), "--version"], check=True, capture_output=True, text=True)
+            result = subprocess.run(
+                [
+                    str(destination / name),
+                    *cast(list[str], cast(dict[str, object], artifact).get("version_args", ["--version"])),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
             if result.stdout.strip() != artifact["version_output"]:
                 raise ValueError(f"binary version mismatch: {name}")
             versions[name] = result.stdout.strip()
