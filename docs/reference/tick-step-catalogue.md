@@ -84,14 +84,14 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | findings pass | wrapper events | slow | 2 | 60 | health findings | none | none |
 | health findings | wrapper events | slow | 8 | 60 | tick view | none | none |
 | ledger event pass | wrapper events | slow | 2 | 60 | tick view | none | none |
-| master loop | wrapper events | tick | 2 | 120 | stall watch | coordination, inbox | master-loop-seat-inbox |
+| master loop | wrapper events | tick | 2 | 120 | live agents, tick view | coordination, inbox | master-loop-seat-inbox |
 | merge pass | wrapper events | tick | 2 | 60 | tick view | none | none |
-| overrun pass | wrapper events | tick | 2 | 60 | stall watch | none | none |
+| overrun pass | wrapper events | tick | 2 | 60 | live agents | none | none |
 | priorities sweep | wrapper events | slow | 2 | 60 | tick view | none | none |
 | progress checks | wrapper events | slow | 2 | 60 | tick view | none | none |
 | progress heads | wrapper events | slow | 2 | 60 | tick view | source_control | tick-progress-heads |
 | quiet pass | wrapper events | tick | 2 | 60 | none | none | none |
-| stall watch | wrapper events | tick | 18 | 60 | page relay, tick view | none | none |
+| stall watch | wrapper events | tick | 18 | 60 | live agents, tick view | none | none |
 | waits end | wrapper events | tick | 3 | 60 | tick view | none | none |
 | hive drain notice | wrapper health | slow | 2 | 120 | none | coordination | hive-stop-drain-notice |
 | hive sweep | wrapper health | slow | 2 | 600 | none | coordination | hive-quiet-sweep |
@@ -119,6 +119,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | outage probes | wrapper probes | tick | 2 | 60 | none | none | none |
 | reboot pass | wrapper reboot | tick | 2 | 60 | none | none | none |
 | refresh job | wrapper refresh | tick | 2 | 600 | none | none | none |
+| live agents | wrapper relay | tick | 10 | 60 | page relay | none | tick-live-set-step |
 | outbox migration | wrapper relay | tick | 2 | 60 | none | none | none |
 | page relay | wrapper relay | tick | 2 | 60 | none | none | swarm-tick-host-page-relay |
 | view wait | wrapper relay | tick | 60 | 60 | intent check | none | tick-view-wait-off-scheduler |
