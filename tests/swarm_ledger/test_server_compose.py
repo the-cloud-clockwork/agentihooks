@@ -172,7 +172,7 @@ def test_an_adopted_stack_update_never_fails_the_ledger_start_on_api_or_controll
     environ = {"HOME": str(tmp_path)}
     assert server_compose.start(folder, environ, run) == ""
     assert calls[-1] == side
-    assert "dependency failed to start" in capsys.readouterr().err
+    assert capsys.readouterr().err == "api and controller were not brought up: dependency failed to start\n"
     calls.clear()
     failing[:] = [stack_init.compose(stack, "up", "-d", "swarm")]
     assert server_compose.start(folder, environ, run) == "dependency failed to start"
@@ -186,18 +186,41 @@ def test_an_adopted_stack_update_recreates_the_hive_endpoint_when_compose_lists_
     folder = shared(tmp_path, monkeypatch)
     stack = adopt(tmp_path, folder)
     listing = stack_init.compose(stack, *HIVE_LISTING)
+    calls: list[tuple[list[str], object]] = []
+
+    def run(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        calls.append((argv, kw["timeout"]))
+        return subprocess.CompletedProcess(argv, 0, stdout="hive\n" if argv == listing else "", stderr="")
+
+    assert server_compose.start(folder, {"HOME": str(tmp_path)}, run) == ""
+    assert calls == [
+        (listing, 10),
+        (stack_init.compose(stack, "pull", "swarm", "api", "controller", "hive"), 120),
+        (stack_init.compose(stack, "up", "-d", "swarm"), 120),
+        (stack_init.compose(stack, "up", "-d", "api", "controller"), 120),
+        (stack_init.compose(stack, "up", "-d", "hive"), 120),
+    ]
+
+
+@pytest.mark.feature("adopted-stack-update-recreates-a-running-hive-endpoint")
+def test_a_failed_hive_endpoint_up_never_holds_back_api_and_controller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = shared(tmp_path, monkeypatch)
+    stack = adopt(tmp_path, folder)
+    listing = stack_init.compose(stack, *HIVE_LISTING)
+    hive_up = stack_init.compose(stack, "up", "-d", "hive")
     calls: list[list[str]] = []
 
     def run(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
         calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0, stdout="hive\n" if argv == listing else "", stderr="")
+        stdout = "hive\n" if argv == listing else ""
+        stderr = "bind: address already in use" if argv == hive_up else ""
+        return subprocess.CompletedProcess(argv, int(argv == hive_up), stdout=stdout, stderr=stderr)
 
     assert server_compose.start(folder, {"HOME": str(tmp_path)}, run) == ""
-    assert [argv for argv in calls if argv != listing] == [
-        stack_init.compose(stack, "pull", "swarm", "api", "controller", "hive"),
-        stack_init.compose(stack, "up", "-d", "swarm"),
-        stack_init.compose(stack, "up", "-d", "api", "controller", "hive"),
-    ]
+    assert calls[-2:] == [stack_init.compose(stack, "up", "-d", "api", "controller"), hive_up]
+    assert capsys.readouterr().err == "hive was not brought up: bind: address already in use\n"
 
 
 @pytest.mark.feature("adopted-stack-update-recreates-a-running-hive-endpoint")
