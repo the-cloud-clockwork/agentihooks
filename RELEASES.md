@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1402 · 2026-12-06
+
+### 2026-12-05 · e72ac416e7d7 · #15093 · @agenticore-app
+
+**Restore and reconcile drill in the chaos harness**
+
+This adds a second "restore" job to the Chaos workflow that pauses the fleet, captures a JetStream backup of the chaos bus, restores it, and confirms the reconciler's next scheduled pass settles all claims with zero lost or duplicated work. It builds on the already-merged JetStream backup fix and chaos harness stand-ins, runs isolated on a standard GitHub runner with no cluster or secrets, and fulfills the resilience phase's disaster recovery requirement by proving the backup path works end to end on a live, loaded bus, with restore duration, capture age, and reconcile latency recorded for verification.
+
 ## v2.17.1400 · 2026-12-05
 
 ### 2026-12-05 · 4c3698a6546a · #15050 · @nestorcolt
