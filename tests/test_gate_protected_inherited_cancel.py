@@ -11,11 +11,14 @@ pytestmark = pytest.mark.unit
 
 def _inherited(needs: list[str]) -> tuple[dict[str, Any], dict[str, Any], ci_wiring.Wiring]:
     base = _workflow()
+    base["jobs"]["mutation-stats"] = {"runs-on": "ubuntu-latest"}
     for producer in needs:
         base["jobs"][producer] = {"runs-on": "ubuntu-latest"}
         base["jobs"]["gate"]["needs"].append(producer)
     base["jobs"]["mutation-baseline-cancel"] = {"runs-on": "ubuntu-latest", "needs": needs}
     config: ci_wiring.Wiring = {"not_gates": {"test.yml/mutation-baseline-cancel": _entry()}}
+    if "mutation-stats" not in needs:
+        config.get("not_gates", {})["test.yml/mutation-stats"] = _entry()
     return base, deepcopy(base), config
 
 
@@ -27,6 +30,14 @@ def test_inherited_cancel_declaration_rejects_changed_unsupported_producers(need
         head["jobs"]["mutation-baseline-cancel"].pop("needs")
     else:
         head["jobs"]["mutation-baseline-cancel"]["needs"] = needs
+    problems = gate_protected.grade({"test.yml": base}, config, {"test.yml": head}, deepcopy(config))
+    assert problems == ["test.yml/mutation-baseline-cancel runs on pull requests but is not a need of Gate — Required."]
+
+
+@pytest.mark.feature("protected-grader-inherited-baseline-cancel")
+def test_inherited_cancel_declaration_rejects_an_ungated_stats_producer() -> None:
+    base, head, config = _inherited(["mutation-plan"])
+    head["jobs"]["mutation-baseline-cancel"]["needs"] = ["mutation-plan", "mutation-stats"]
     problems = gate_protected.grade({"test.yml": base}, config, {"test.yml": head}, deepcopy(config))
     assert problems == ["test.yml/mutation-baseline-cancel runs on pull requests but is not a need of Gate — Required."]
 
