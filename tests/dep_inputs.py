@@ -96,6 +96,7 @@ class DepInputs:
         self.registered_log: Path | None = None
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
+        self.commands = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
         self.shared_key = None
@@ -298,10 +299,75 @@ class DepInputs:
         path = Path(os.fsdecode(hint))
         return path if path.parent == self.children else self.child_log
 
+    def command(self, event: str, args: tuple) -> tuple[str, str, tuple[str, ...], str]:
+        known = {"git", "cat", "sh", "bash", "env", "uname", "which", "true", "false", "echo", "date"}
+        words = {
+            "ls-files",
+            "rev-parse",
+            "show",
+            "diff",
+            "status",
+            "config",
+            "log",
+            "init",
+            "add",
+            "commit",
+            "HEAD",
+            "dev",
+            "main",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "-z",
+            "-c",
+            "-m",
+            "--name-only",
+            "--show-toplevel",
+            "--git-dir",
+            "--is-inside-work-tree",
+            "--verify",
+            "--quiet",
+            "--short",
+            "--version",
+            "--local",
+            "--global",
+            "--get",
+            "--get-regexp",
+            "--porcelain",
+            "--untracked-files=no",
+            "--no-ext-diff",
+            "--no-renames",
+            "--exit-code",
+            "--stat",
+            "--list",
+        }
+        executable, arguments, cwd = "<unknown>", (), "<unknown>"
+        if event in {"subprocess.Popen", "os.posix_spawn"} and len(args) >= 3:
+            raw = args[0]
+            name = os.path.basename(os.fsdecode(raw)) if isinstance(raw, (str, bytes, os.PathLike)) else ""
+            executable = "python" if name.startswith("python") else name if name in known else "<unknown>"
+            argv = args[1]
+            if isinstance(argv, (list, tuple)):
+                arguments = tuple(
+                    os.fsdecode(value)
+                    if isinstance(value, (str, bytes)) and os.fsdecode(value) in words
+                    else "<argument>"
+                    for value in argv[1:25]
+                ) + (("<truncated>",) if len(argv) > 25 else ())
+            else:
+                arguments = ("<opaque>",)
+            directory = args[2] if event == "subprocess.Popen" else None
+            if directory is None or isinstance(directory, (str, bytes, os.PathLike)):
+                path = os.path.abspath(os.fsdecode(directory) if directory is not None else os.getcwd())
+                cwd = "." if path + os.sep == self.root else "<outside>"
+        return event, executable, arguments, cwd
+
     def escape(self, reasons: set[Reason], event: str, frame: FrameType | None, args: tuple = ()) -> None:
         owners = self.fixture_owners(frame)
         if event.startswith(("subprocess.", "os.")):
             log = self.child_destination(event, args)
+            self.commands.setdefault(log, set()).add(self.command(event, args))
             for fixture in owners:
                 self.fixture_reads[fixture][2].add(log)
         reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
@@ -468,6 +534,16 @@ class DepInputs:
             *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()),
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": bool(reasons)}
+        logs = {self.children / f"{os.getpid()}-shared"}
+        if test in self.logs:
+            logs.add(self.logs[test])
+        logs.update(log for fixture in fixtures for log in fixture[2])
+        commands = set().union(*(self.commands.get(log, set()) for log in logs))
+        if commands:
+            found["commands"] = [
+                {"event": event, "executable": executable, "arguments": arguments, "cwd": cwd}
+                for event, executable, arguments, cwd in sorted(commands)
+            ]
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
     def shared_relative(self) -> set[str]:
@@ -488,7 +564,7 @@ class DepInputs:
         with self.finished.open("a") as finished:
             finished.write(self.line(test, self.shared_relative()) + "\n")
 
-    def pytest_sessionfinish(self, session):
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
         if not self.tests:
             return
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -497,6 +573,10 @@ class DepInputs:
             self.tests[test][0].update(self.child_reads(log))
         lines = [self.line(test, shared) for test in self.tests]
         (self.folder / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
+        if report := os.environ.get("DEP_INPUTS_COMMAND_REPORT"):
+            destination = Path(report)
+            destination.mkdir(parents=True, exist_ok=True)
+            (destination / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
 
 
 def pytest_configure(config: pytest.Config) -> None:

@@ -30,6 +30,7 @@ def test_original_statistics_read_evidence() -> None:
             "MUTATION_STATS_ROOT": str(root),
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
+            "DEP_INPUTS_COMMAND_REPORT": str(folder / "commands"),
         },
     ):
         report = runner.run_gate(
@@ -44,5 +45,33 @@ def test_original_statistics_read_evidence() -> None:
     reads = {node: value for row in part["results"] for node, value in row["reads"].items()}
     assert set(reads) == set(nodes)
     summary = {"complete": sum(isinstance(value, list) for value in reads.values()), "total": len(reads)}
+    commands = {}
+    evidence = {}
+    for path in (folder / "commands").glob("*.jsonl"):
+        for line in path.read_text().splitlines():
+            row = json.loads(line)
+            node = row["test"]
+            if node not in reads:
+                continue
+            evidence.setdefault(node, set()).update(tuple(reason) for reason in row.get("reasons", []))
+            for command in row.get("commands", []):
+                key = json.dumps(command, sort_keys=True)
+                commands.setdefault(key, set()).add(node)
+    (folder / "command-summary.json").write_text(
+        json.dumps(
+            {
+                "commands": [
+                    {
+                        "command": json.loads(command),
+                        "nodes": sorted(affected),
+                        "incomplete": sorted(node for node in affected if reads[node] is None),
+                    }
+                    for command, affected in sorted(commands.items())
+                ],
+                "reasons": {node: sorted(reasons) for node, reasons in sorted(evidence.items())},
+            },
+            sort_keys=True,
+        )
+    )
     (folder / "summary.json").write_text(json.dumps(summary))
     print(json.dumps(summary))
