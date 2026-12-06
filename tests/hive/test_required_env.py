@@ -184,8 +184,10 @@ def test_compare_help_describes_the_required_flag(
     monkeypatch.setenv("COLUMNS", "400")
     with pytest.raises(SystemExit):
         cli.main(["compare", "--help"])
-    out = capsys.readouterr().out
-    assert "List each live hive missing a required environment key by name, and exit 1 if any is" in out
+    lines = [line.split(None, 1) for line in capsys.readouterr().out.splitlines()]
+    assert ["--required", "List each live hive missing a required environment key by name, and exit 1 if any is"] in [
+        [words[0], words[1].strip()] for words in lines if len(words) == 2
+    ]
 
 
 @pytest.mark.feature("hive-required-env-report")
