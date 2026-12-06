@@ -128,6 +128,17 @@ def test_passed_reset_without_a_new_reading_clears(store: RedisStore, monkeypatc
 
 
 @pytest.mark.feature("quota-pace-samples")
+def test_rebuilt_row_after_a_reset_writes_no_reading(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Once the probed reset passed, capacity rebuilds the row with a full week left and no reset; that row clears
+    the old window and writes no sample dated before the reset."""
+    _decide(store, [CLAUDE])
+    _pass(store, monkeypatch)
+    _decide(store, [{**CLAUDE, "week_left": 100.0, "week_resets_at": None}])
+    _pass(store, monkeypatch, RESET_S + 60)
+    assert _samples(store, "claude", "one") == []
+
+
+@pytest.mark.feature("quota-pace-samples")
 def test_list_never_exceeds_its_bound(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     """Past its bound the list keeps only the newest samples."""
     total = quota_samples.BOUND + 5

@@ -45,13 +45,11 @@ def subscription(row: dict[str, Any]) -> bool:
 
 
 def sample(row: dict[str, Any]) -> Sample | None:
-    """Return the sample of a stored decision row, or None when it holds no week reading."""
-    if row.get("observed_at") is None or row.get("week_left") is None:
+    """Return the sample of a stored decision row, or None when it holds no week reading or no upcoming weekly reset,
+    the shape capacity rebuilds once the probed reset passed."""
+    if row.get("observed_at") is None or row.get("week_left") is None or row.get("week_resets_at") is None:
         return None
-    reset = row.get("week_resets_at")
-    return Sample(
-        float(row["observed_at"]), float(row["week_left"]), None if reset is None else int(reset), int(row["sessions"])
-    )
+    return Sample(float(row["observed_at"]), float(row["week_left"]), int(row["week_resets_at"]), int(row["sessions"]))
 
 
 def encode(found: Sample) -> str:
