@@ -126,6 +126,7 @@ def test_the_streamed_ledger_view_carries_the_marks_and_the_server_limits():
             "masters_step": cap,
             "compact_limit": compact,
             "focus_weight": [0, 100],
+            "max_agents": cap,
         },
         "efforts": list(ledger_server.EFFORTS),
         "sync_cooldown_ms": ledger_core.SYNC_COOLDOWN_MS,

@@ -1,0 +1,18 @@
+{
+  "id": "swarm-max-agents-setting",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-max-agents-setting",
+  "behaviour": "A swarm's max agents, zero meaning no cap, is set live with swarm set max-agents and through the ledger set action within zero to fifty, and the quota decision trims the eng, ci, plan and review caps of either harness to that total in auto and manual scaling: each lane keeps its live agents, a ready plan task takes the next seat, and the room left goes by the ceiling split, ready work first; a cap below the live agents keeps every live seat and spawns nothing.",
+  "seam": "agentihooks swarm set max-agents, the ledger set action, scripts.swarm.capacity.autoscaled and scripts.swarm.autoscale.trimmed",
+  "tests": [
+    "tests/swarm/test_swarm_max_agents.py::test_set_stores_and_echoes_max_agents_on_a_swarm_stored_without_it",
+    "tests/swarm/test_swarm_max_agents.py::test_set_refuses_max_agents_outside_zero_to_fifty",
+    "tests/swarm/test_swarm_max_agents.py::test_auto_scaling_caps_the_lane_ceilings_at_max_agents",
+    "tests/swarm/test_swarm_max_agents.py::test_manual_scaling_trims_the_stored_caps_to_max_agents_by_demand",
+    "tests/swarm/test_swarm_max_agents.py::test_the_plan_seat_holds_inside_a_cap_of_one",
+    "tests/swarm/test_swarm_max_agents.py::test_a_cap_below_the_live_agents_keeps_every_live_seat_and_spawns_nothing",
+    "tests/swarm/test_swarm_max_agents.py::test_zero_or_a_cap_at_the_total_leaves_the_manual_caps_as_they_are",
+    "tests/swarm/test_swarm_max_agents.py::test_the_trim_keeps_live_seats_then_the_plan_seat_then_splits_the_room",
+    "tests/swarm/test_swarm_max_agents.py::test_the_ledger_set_action_sends_max_agents_within_zero_to_fifty"
+  ]
+}

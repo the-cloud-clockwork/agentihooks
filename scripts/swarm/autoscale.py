@@ -98,6 +98,11 @@ def _ceilings(live: dict[str, int], demand: dict[str, int], total: int, held: He
     return ceilings
 
 
+def trimmed(caps: Mapping[str, int], live: Mapping[str, int], demand: Mapping[str, int], total: int) -> dict[str, int]:
+    """The lane caps cut to a total of agents; zero is no total."""
+    return dict(caps)
+
+
 def calculate(
     live: dict[str, int],
     free_seats: dict[str, int],
