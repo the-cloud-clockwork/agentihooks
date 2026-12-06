@@ -102,7 +102,7 @@ def test_an_uninstalled_machine_reports_empty_sections(tmp_path, monkeypatch):
 
     monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
     assert config.snapshot({}, tmp_path, tmp_path / "state", []) == {section: [] for section in config.SECTIONS} | {
-        "required": dict.fromkeys(config.required_names(), "missing")
+        "required": dict.fromkeys(config.required_names(member=False), "missing")
     }
 
 
