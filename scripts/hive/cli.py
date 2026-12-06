@@ -461,6 +461,11 @@ def _parser() -> argparse.ArgumentParser:
     root_bus.add_argument("--swarm", action="append", default=[], help="swarm to list root for; every swarm if omitted")
     compare = sub.add_parser("compare", help="List each live hive's configuration against a base hive's")
     compare.add_argument("--base", help="The base hive id; defaults to this machine's hive")
+    compare.add_argument(
+        "--required",
+        action="store_true",
+        help="List each live hive missing a required environment key by name, and exit 1 if any is",
+    )
     origin = sub.add_parser(
         "bundle-origin", help="Write the linked bundle's git address and branch into the hive settings record"
     )
@@ -610,21 +615,37 @@ def _daemon(command: str) -> int:
     return 1 if result is False else 0
 
 
-def _compare(base_id: str | None) -> int:
+def _compare(base_id: str | None, required: bool) -> int:
     from scripts.hive import config
     from scripts.swarm import commands
 
     redis, now = redis_client(), now_ms()
-    base_id = base_id or commands.hive_id()
     found = {
         record["id"]: config.read(redis, record["id"]) for record in registry.hives(redis) if registry.live(record, now)
     }
+    if required:
+        incomplete = [hive_id for hive_id, other in sorted(found.items()) if _required_report(hive_id, other)]
+        return 1 if incomplete else 0
+    base_id = base_id or commands.hive_id()
     base = found.pop(base_id, None)
     if base is None:
         raise auth.HiveError(f"live hive {base_id} published no configuration")
     print(f"{base_id}\tbase\t{config.summary(base)}")
     differing = [hive_id for hive_id, other in sorted(found.items()) if _report(hive_id, base, other)]
     return 1 if differing else 0
+
+
+def _required_report(hive_id: str, found: dict[str, Any] | None) -> bool:
+    if found is None:
+        print(f"{hive_id}\tno configuration published")
+        return True
+    report: dict[str, object] | None = found.get("required")
+    if not isinstance(report, dict):
+        print(f"{hive_id}\tno required report published")
+        return True
+    missing = [name for name, state in report.items() if state != "set"]
+    print(f"{hive_id}\tmissing {' '.join(missing)}" if missing else f"{hive_id}\tcomplete")
+    return bool(missing)
 
 
 def _report(hive_id: str, base: dict, other: dict | None) -> bool:
@@ -680,7 +701,7 @@ def _run(args: argparse.Namespace) -> int:
         elif args.command in ("run", "install"):
             return _daemon(args.command)
         elif args.command == "compare":
-            return _compare(args.base)
+            return _compare(args.base, args.required)
         elif args.command == "controller":
             path = auth.write_controller_env(registry.home(), _issued_controller(args.holder))
             print(f"issued a controller credential; it is in {path}")

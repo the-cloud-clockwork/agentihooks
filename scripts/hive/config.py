@@ -13,12 +13,15 @@ if TYPE_CHECKING:
 
 TOKEN_PREFIXES = ("AH_CC_TOKEN_", "AH_CX_TOKEN_")
 HIVE_ENV = "hive.env"
+REDIS_URL_ENV = "AGENTIHOOKS_HIVE_REDIS_URL"
 SECTIONS = ("accounts", "settings", "bundle", "profiles", "rules", "skills", "mcp", "deps", "repos")
 TTL_SECONDS = 900
 REFRESH_SECONDS = 60
 
 
-def snapshot(environ: Mapping[str, str], home: Path, state: Path, repos: list[str]) -> dict[str, list[str]]:
+def snapshot(
+    environ: Mapping[str, str], home: Path, state: Path, repos: list[str]
+) -> dict[str, list[str] | dict[str, str]]:
     from scripts.hive.daemon import origin
 
     installed = _installed(state / "state.json")
@@ -37,7 +40,21 @@ def snapshot(environ: Mapping[str, str], home: Path, state: Path, repos: list[st
         "mcp": sorted(installed.get("managed_mcp_servers", [])),
         "deps": _deps(),
         "repos": sorted(repo for repo in repos if not repo.startswith("/")),
+        "required": required(environ, (state / HIVE_ENV).is_file() or bool(environ.get("AGENTIHOOKS_HIVE_ID"))),
     }
+
+
+def required_names(member: bool = True) -> tuple[str, ...]:
+    """The controller hive never joins itself, so only a member hive requires the join keys."""
+    from scripts import openbao_kv
+    from scripts.hive import join
+
+    openbao = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
+    return (*openbao, *join.REQUIRED, REDIS_URL_ENV) if member else openbao
+
+
+def required(environ: Mapping[str, str], member: bool) -> dict[str, str]:
+    return {name: "set" if environ.get(name) else "missing" for name in required_names(member)}
 
 
 def _installed(path: Path) -> dict:
