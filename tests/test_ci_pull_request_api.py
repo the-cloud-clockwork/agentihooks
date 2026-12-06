@@ -294,7 +294,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/packaging/hive-launch-attestation-proof.sh",
         "scripts/packaging/hive-launch-smoke.sh",
         "scripts/packaging/master-reservation-smoke.sh",
-        "scripts/packaging/master_reservation_probe.py",
+        "tests/swarm/master_reservation_probe.py",
         "scripts/packaging/pull-runtime-image.sh",
         "scripts/packaging/scheduler-cache-smoke.sh",
         "tests/ci_lab/scheduler_cache_probe.py",

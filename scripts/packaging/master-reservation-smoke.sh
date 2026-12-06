@@ -17,5 +17,5 @@ docker run --rm -i --network "$name" --entrypoint python \
   -e AGENTIHOOKS_SWARM_REDIS_URL="redis://$name-redis:6379/0" \
   -e AGENTIHOOKS_HOME=/tmp/master-reservation-home \
   -e AGENTIHOOKS_RUNTIME_BACKEND=local \
-  "$image" - < scripts/packaging/master_reservation_probe.py
+  "$image" - < tests/swarm/master_reservation_probe.py
 printf 'Master login reservation refused the worker, kept the master and latched the closure\n'
