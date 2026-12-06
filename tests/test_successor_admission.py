@@ -41,6 +41,7 @@ def test_handoff_dry_run_smoke_refuses_a_full_fake_host(
     monkeypatch.setattr(admission, "check", Mock(side_effect=RuntimeError("local slots cap: 2 of 2 agents")))
     monkeypatch.setattr(init_agent, "_handoff_agent", lambda *args: "claude")
     monkeypatch.setattr(init_agent, "_handoff_exclude", lambda *args: "alpha")
+    monkeypatch.setattr(init_agent, "_prepare_profile", lambda args, agent, flags, environ: flags)
     launcher = Mock()
     retired = Mock()
     monkeypatch.setattr(init_agent, "_write_launcher", launcher)
