@@ -10,9 +10,19 @@ rules:
       - pattern-either:
           - pattern: $R.hset($S.key($SLUG, "config"), mapping=_fields(...))
           - pattern: $R.hset($S.key($SLUG, "config"), mapping=asdict(...))
+          - pattern: |
+              $M = _fields(...)
+              ...
+              $R.hset($S.key($SLUG, "config"), mapping=$M)
+          - pattern: |
+              $M = asdict(...)
+              ...
+              $R.hset($S.key($SLUG, "config"), mapping=$M)
       - pattern-not-inside: |
-          def create(...):
+          class RedisStore:
             ...
+            def create(...):
+              ...
     paths:
       include:
         - /scripts/

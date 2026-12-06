@@ -4,7 +4,7 @@ from typing import Any
 from scripts.swarm.store import _fields
 
 
-class Store:
+class RedisStore:
     def create(self, config: Any) -> None:
         # ok: feature-swarm-config-field-writes
         self.redis.hset(self.key(config.slug, "config"), mapping=_fields(config))
@@ -16,8 +16,20 @@ class Store:
         self.redis.hset(self.key(slug, "config"), mapping=written)
 
 
+class Snapshot:
+    def create(self, config: Any) -> None:
+        # ruleid: feature-swarm-config-field-writes
+        self.redis.hset(self.key(config.slug, "config"), mapping=_fields(config))
+
+
 def restore(store: Any, slug: str, config: Any) -> None:
     # ruleid: feature-swarm-config-field-writes
     store.redis.hset(store.key(slug, "config"), mapping=asdict(config))
     # ok: feature-swarm-config-field-writes
-    store.update(slug, max_eng=config.max_eng)
+    store.redis.hset(store.key(slug, "config"), mapping={"max_eng": str(config.max_eng)})
+
+
+def through_a_name(store: Any, slug: str, config: Any) -> None:
+    # ruleid: feature-swarm-config-field-writes
+    fields = _fields(config)
+    store.redis.hset(store.key(slug, "config"), mapping=fields)

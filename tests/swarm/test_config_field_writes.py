@@ -22,17 +22,16 @@ def store() -> RedisStore:
 
 
 def interleaved(store: RedisStore, monkeypatch: pytest.MonkeyPatch, write: Callable[[], Any]) -> None:
-    """Runs ``write`` once, right after the next config read, as a writer racing that read's update would."""
-    read = store.config
+    """Runs ``write`` once, just before the next config hash write, as a writer racing that write's read would."""
+    hset = store.redis.hset
     pending = [write]
 
-    def racing(slug: str) -> SwarmConfig:
-        found = read(slug)
-        while pending:
+    def racing(name: str, *args: Any, **kwargs: Any) -> Any:
+        if pending and name == store.key("sw", "config"):
             pending.pop()()
-        return found
+        return hset(name, *args, **kwargs)
 
-    monkeypatch.setattr(store, "config", racing)
+    monkeypatch.setattr(store.redis, "hset", racing)
 
 
 @pytest.mark.feature("swarm-settings-survive-concurrent-writes")
@@ -65,9 +64,12 @@ def test_an_update_writes_only_the_fields_it_changes(store: RedisStore, monkeypa
 
 
 @pytest.mark.feature("swarm-settings-survive-concurrent-writes")
-def test_smoke_swarm_set_then_a_tick_reads_the_set_value_back(env: tuple[RedisStore, Any, Any]) -> None:
+def test_smoke_a_swarm_tab_write_during_swarm_set_survives_a_tick(
+    env: tuple[RedisStore, Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, ledger, rt = env
     run("sw", "create", "--repo", "/repo")
-    assert run("sw", "set", "autonomy=assist") == 0
+    interleaved(store, monkeypatch, lambda: store.redis.hset(store.key("sw", "config"), "autonomy", "assist"))
+    assert run("sw", "set", "max-eng-agents=5") == 0
     cli.run_tick(store, "sw", ledger, rt, FakeHerdr({}))
     assert store.config("sw").autonomy == "assist"
