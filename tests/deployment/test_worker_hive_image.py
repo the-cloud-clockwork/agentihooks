@@ -280,6 +280,14 @@ def test_kind_proof_checks_the_bundle_system_tools_install_into_the_worker_home(
     assert spec == {"containers": [{"name": "tools", "image": "registry/hive:dev", "command": ["bash", "-c", "true"]}]}
 
 
+@pytest.mark.feature("hive-worker-runs-its-image-release")
+def test_the_hive_image_resolves_its_release_cli_before_the_persistent_home() -> None:
+    final = (ROOT / "deploy/worker/Dockerfile").read_text().rsplit("FROM ${WORKER_IMAGE}", 1)[1]
+    path = re.search(r"^\s*PATH=(\S+)", final, re.MULTILINE)
+    assert path is not None
+    assert path.group(1).split(":")[:2] == ["/opt/venv/bin", "/home/worker/.local/bin"]
+
+
 def test_hive_image_links_the_headless_browser_libraries_onto_the_base() -> None:
     libraries = worker_stage("browser-libs")
     for package in ("libglib2.0-0", "libnss3", "libnspr4", "libgbm1", "libxkbcommon0", "libasound2", "libatspi2.0-0"):
