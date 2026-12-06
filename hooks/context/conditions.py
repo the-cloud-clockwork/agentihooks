@@ -1175,8 +1175,8 @@ def _git_reason(path: Path) -> str:
 
 def local_only(found: dict[str, Any]) -> list[dict[str, Any]]:
     """Active conditions of an ``inventory()`` that a hive never loads, each with the ``reason``."""
-    bundle = profile_chain.bundle_path(profile_chain.read_state())
-    root = profile_chain.layer_root(bundle).resolve() if bundle is not None else None
+    layers: list[dict[str, Any]] = found["layers"]
+    root = next((Path(lay["path"]).parents[1].resolve() for lay in layers if lay["source"] == "bundle"), None)
     built_in = profile_chain.BUILT_IN_PROFILES.resolve()
     entries: list[dict[str, Any]] = found["conditions"]
     listed: list[dict[str, Any]] = []
