@@ -14,7 +14,7 @@
     "tests/swarm/test_quota_scaling_mode.py::test_paced_caps_leave_api_accounts_untouched",
     "tests/swarm/test_quota_scaling_mode.py::test_pace_estimates_read_each_subscription_accounts_stored_samples",
     "tests/swarm/test_quota_view.py::test_a_quota_swarm_names_its_paced_budget_burn_and_hours_to_reset",
-    "tests/swarm/test_cli.py::test_set_accepts_quota_scaling",
-    "tests/swarm_ledger/test_scaling_controls.py::test_page_sets_quota_scaling"
+    "tests/swarm_ledger/test_scaling_controls.py::test_page_sets_quota_scaling",
+    "tests/swarm/test_quota_scaling_mode.py::test_the_store_accepts_quota_scaling"
   ]
 }

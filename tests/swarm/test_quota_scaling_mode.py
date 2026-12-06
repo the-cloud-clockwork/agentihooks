@@ -7,7 +7,7 @@ import pytest
 
 from scripts.routing.slots import API
 from scripts.swarm import capacity, quota_pace, quota_samples
-from scripts.swarm.store import AgentRecord, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, scaling_refusal
 
 NOW_MS = 1_000_000_000
 NOW = NOW_MS / 1000
@@ -150,3 +150,13 @@ def test_auto_scaling_never_reads_the_pace(monkeypatch: pytest.MonkeyPatch) -> N
     _, plain = capacity.autoscaled(replace(CONFIG, scaling="auto"), _inputs(rows))
     assert read == plain
     assert read is not None and "pace" not in read
+
+
+@pytest.mark.feature("swarm-quota-scaling-mode")
+def test_the_store_accepts_quota_scaling() -> None:
+    import fakeredis
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(replace(CONFIG, scaling="quota"))
+    assert scaling_refusal(store.config("sw")) is None
+    assert store.config("sw").scaling == "quota"

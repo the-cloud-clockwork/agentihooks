@@ -2951,14 +2951,6 @@ def test_set_stores_the_scaling_settings_and_reports_them(env, capsys):
     assert store.config("sw").scaling == "auto"
 
 
-@pytest.mark.feature("swarm-quota-scaling-mode")
-def test_set_accepts_quota_scaling(env):
-    store, _, _ = env
-    run("sw", "create", "--repo", "/repo")
-    assert run("sw", "set", "scaling=quota") == 0
-    assert store.config("sw").scaling == "quota"
-
-
 @pytest.mark.parametrize(
     ("pair", "reason"),
     [
