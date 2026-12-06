@@ -402,7 +402,7 @@ def claim(name: str, pid: int, alive: Callable[[object], bool] = _alive, floor: 
 
 
 @contextmanager
-def holding(name: str, pid: int, alone: bool = False) -> Iterator[int]:
+def holding(name: str, pid: int, *, alone: bool) -> Iterator[int]:
     """Hold the current slot's claim for ``name`` while the block runs and drop that holder when it ends."""
     with _locked(root()) as folder:
         epoch = _claim(folder, name, pid, _alive, 0, alone)[0]
