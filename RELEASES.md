@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1415 · 2026-12-06
+
+### 2026-12-06 · e73a3f2d06c3 · #15380 · @agenticore-app
+
+**Take the token fallback when the front door's master login is only drained or held**
+
+When an unforced front door launch's only stored master claude ai logins are refused because they're drained or held by another live master, the route now falls back to a token-based login instead of exiting with code 3. This closes a gap where a successor launch would die outright on `ALL_HELD` refusals, even though a usable token fallback existed. Refusals still tied to the worker quota reservation ("reserved at") keep failing as before, and the change only widens an existing exception branch, reusing the already-present token fallback call, so no new launch paths or account selection logic are introduced.
+
 ## v2.17.1414 · 2026-12-06
 
 ### 2026-12-06 · abb61016303c · #15378 · @agenticore-app
