@@ -1,6 +1,10 @@
 """The tick step that groups small open tasks so one agent delivers them in one pull request."""
 
 import math
+from collections import defaultdict
+from collections.abc import Iterator
+from dataclasses import dataclass
+from itertools import chain, islice
 from typing import Any
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
@@ -8,6 +12,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import difficulty
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import Mail
+from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_groups, ledger_rank
 
 PER_TICK = 3
@@ -25,9 +30,10 @@ RELEASE_REOPENED = "was reopened"
 TOLD = "For your information: the swarm grouped tasks {members} under task {lead}, whose agent delivers all of them in one pull request."
 
 
-def group_pass(slug, config, store, ledger, doc):
+def group_pass(slug: str, config: SwarmConfig, store: RedisStore, ledger: Any, doc: dict[str, Any]) -> list[str]:
     seen = store.key(slug, SEEN)
-    fresh = [g for g in candidates(doc) if not store.redis.hexists(seen, key(g))][:PER_TICK]
+    asked = set(store.redis.hkeys(seen))
+    fresh = list(islice((g for g in candidates(doc) if key(g) not in asked), PER_TICK))
     if not fresh:
         return []
     verdicts = confirm(fresh, doc)
@@ -83,25 +89,25 @@ def _reopened(lead, doc):
     return bool(grouped_at and changed_at) and changed_at["rev"] > grouped_at["rev"]
 
 
-def candidates(doc: dict) -> list[list[dict]]:
+def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
+    """Yield the groups of open tasks one pull request can deliver, highest ranked lead first, pairing each lead only
+    with the pool tasks near it, so a caller that stops reading stops the pairing."""
     known = {t["id"]: t for t in doc["tasks"]}
     pool = sorted((t for t in known.values() if _eligible(t, known)), key=ledger_rank.order)
-    used, groups = set(), []
-    for lead in pool:
+    index = _index(pool)
+    used: set[str] = set()
+    for at, lead in enumerate(pool):
         if lead["id"] in used:
             continue
         group = [lead]
-        for other in pool:
+        for other in (pool[i] for i in _near_at(index, pool, at)):
             if len(group) == ledger_groups.MAX_TASKS:
                 break
-            if other["id"] in used or other is lead or not _near(lead, other):
-                continue
-            if not ledger_groups.refusal([*group, other], known):
+            if other["id"] not in used and not ledger_groups.refusal([*group, other], known):
                 group.append(other)
         if len(group) > 1:
-            groups.append(group)
             used.update(t["id"] for t in group)
-    return groups
+            yield group
 
 
 def confirm(groups, doc):
@@ -158,17 +164,64 @@ def _propose(slug, ledger, mail, group):
     return [f"proposed grouping tasks {', '.join(members)} under {lead}"]
 
 
-def _eligible(task, known):
-    return not task.get("out_of_scope") and not ledger_groups.refusal([task], known)
+def _eligible(task: dict[str, Any], known: dict[str, dict[str, Any]]) -> bool:
+    """Whether ``task`` can be in a group: in scope, groupable alone, and within the ceiling beside the smallest task,
+    so a task that every group would refuse never enters the pool."""
+    room = ledger_groups.CEILING - ledger_groups.MINUTES["S"]
+    return not task.get("out_of_scope") and not ledger_groups.refusal([task], known, room)
 
 
-def _near(lead, other):
-    from scripts.swarm.tick import _overlaps
+@dataclass(frozen=True)
+class _Index:
+    """The pool positions of each normalised area, of each area's ancestors, of tasks wholly on the page and of tasks
+    without a territory by phase, with each pool task's areas and their ancestors."""
 
-    mine, theirs = lead.get("territory") or [], other.get("territory") or []
-    if not mine and not theirs:
-        return lead.get("phase") and lead.get("phase") == other.get("phase")
-    return _overlaps(mine, theirs) or (_on_page(mine) and _on_page(theirs))
+    areas: list[set[str]]
+    ancestors: list[set[str]]
+    exact: dict[str, set[int]]
+    under: dict[str, set[int]]
+    page: set[int]
+    phases: dict[Any, set[int]]
+
+
+def _index(pool: list[dict[str, Any]]) -> _Index:
+    """Return the index of ``pool`` that ``_near_at`` reads, normalising each territory entry once."""
+    from scripts.swarm.tick import _area
+
+    areas = [{_area(entry) for entry in task.get("territory") or []} for task in pool]
+    ancestors = [set(chain.from_iterable(map(_ancestors, found))) for found in areas]
+    index = _Index(areas, ancestors, defaultdict(set), defaultdict(set), set(), defaultdict(set))
+    for at, task in enumerate(pool):
+        for area in areas[at]:
+            index.exact[area].add(at)
+        for folder in ancestors[at]:
+            index.under[folder].add(at)
+        territory = task.get("territory") or []
+        if _on_page(territory):
+            index.page.add(at)
+        elif not territory and task.get("phase"):
+            index.phases[task["phase"]].add(at)
+    return index
+
+
+def _ancestors(area: str) -> list[str]:
+    """Return ``area`` and every folder path above it, the outer areas ``_nested`` finds it in."""
+    parts = area.split("/")
+    return ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
+
+
+def _near_at(index: _Index, pool: list[dict[str, Any]], at: int) -> list[int]:
+    """Return, in pool order, the positions of the other pool tasks near the task at ``at``: an area of one equal to or
+    nested in an area of the other, both wholly on the page, or both without a territory in its phase."""
+    task = pool[at]
+    if task.get("territory"):
+        outer = [index.exact.get(line, set()) for line in index.ancestors[at]]
+        inner = [index.under[area] for area in index.areas[at]]
+        found = set(chain.from_iterable([*outer, *inner, index.page if at in index.page else set()]))
+    else:
+        found = set(index.phases.get(task.get("phase"), set()))
+    found.discard(at)
+    return sorted(found)
 
 
 def _on_page(territory):
