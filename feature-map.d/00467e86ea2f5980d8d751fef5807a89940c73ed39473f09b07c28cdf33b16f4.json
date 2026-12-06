@@ -1,0 +1,11 @@
+{
+  "id": "swarm-restack-keeps-pull-request-branch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-park-branch-identity",
+  "behaviour": "Restacking a continued parked task whose open pull request delivers its recorded branch keeps that branch on the task, as the worktree upstream and as an ancestor of the restacked head, so publish fast forwards the pull request; without an open pull request restack records the successor branch and drops the upstream.",
+  "seam": "swarm restack through the command line on a worktree cut from the parked branch, reading the open pull request head through the GitHub lookup or the source control port",
+  "tests": [
+    "tests/swarm/test_stack.py::test_restack_keeps_the_open_pull_request_branch",
+    "tests/swarm/test_stack.py::test_restack_without_an_open_pull_request_records_the_successor_branch"
+  ]
+}

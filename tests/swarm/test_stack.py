@@ -14,7 +14,7 @@ from scripts.gates.verdicts import Verdicts
 from scripts.handoff import check as handoff_check
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry
-from scripts.swarm import cli, dispatcher, stack
+from scripts.swarm import cli, dispatcher, publish_queue, stack
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_comments, ledger_kinds, task_dependencies
 from scripts.tick.adapters.fakes import FakeSourceControl
@@ -1322,6 +1322,54 @@ def test_restack_registers_the_successor_branch_before_returning(stacked_repo):
     assert task["branch_repo"] == str(repo.parent / "origin.git")
     assert task["repository_branches"] == {"/other/repository": "keep-other", str(repo): "finisher"}
     assert task["parked_on"] == []
+
+
+def _descends(repo: Path, ancestor: str) -> bool:
+    done = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, "HEAD"], timeout=10)
+    return done.returncode == 0
+
+
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+@pytest.mark.parametrize("lookup", ["github", "port"])
+def test_restack_keeps_the_open_pull_request_branch(
+    stacked_repo: Parked, monkeypatch: pytest.MonkeyPatch, lookup: str
+) -> None:
+    _, ledger, repo, _ = stacked_repo
+    url = "https://github.com/org/repo/pull/7"
+    ledger.rows["t1"].update({"pr_url": url, "repository_branches": {str(repo): "parked"}})
+    _git(repo, "fetch", "origin")
+    _git(repo, "branch", "--set-upstream-to=origin/parked")
+    if lookup == "github":
+        monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked" if pull == url else "")
+    else:
+        pull = ChangeState(ChangeRef("org/repo", 7), "open", "", "", False, url, "parked", head_repository="org/repo")
+        monkeypatch.setattr(stack, "change", lambda found, refused: pull if found == url else None)
+    assert restack() == 0
+    task = ledger.rows["t1"]
+    assert task["branch"] == "parked"
+    assert task["branch_repo"] == str(repo.parent / "origin.git")
+    assert task["repository_branches"] == {str(repo): "parked"}
+    assert task["parked_on"] == []
+    assert _git(repo, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/parked"
+    assert _descends(repo, "origin/parked")
+    assert _descends(repo, "origin/dev")
+    assert _git(repo, "diff", "--name-only", "origin/dev", "HEAD") == "shared.txt"
+    assert (repo / "blocker.txt").read_text() == "second\n"
+    assert (repo / "shared.txt").read_text() == "task work\n"
+
+
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+def test_restack_without_an_open_pull_request_records_the_successor_branch(stacked_repo: Parked) -> None:
+    _, ledger, repo, _ = stacked_repo
+    _git(repo, "fetch", "origin")
+    _git(repo, "branch", "--set-upstream-to=origin/parked")
+    assert restack() == 0
+    task = ledger.rows["t1"]
+    assert task["branch"] == "finisher"
+    assert task["repository_branches"] == {str(repo): "finisher"}
+    assert subprocess.run(["git", "-C", str(repo), "rev-parse", "@{upstream}"], capture_output=True).returncode != 0
+    assert not _descends(repo, "origin/parked")
+    assert _git(repo, "rev-parse", "HEAD^") == _git(repo, "rev-parse", "origin/dev")
 
 
 def test_restack_finds_a_parked_branch_kept_only_in_the_local_checkout(stacked_repo):
