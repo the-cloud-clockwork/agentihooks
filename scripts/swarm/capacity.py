@@ -2,6 +2,7 @@ import json
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any
 
 from hooks.context import account_sessions
@@ -9,9 +10,9 @@ from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, quota_state, session_bands
 from scripts.routing import claude_api, codex_api, master_account, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, account_key
-from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt
+from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt, quota_pace, quota_samples
 from scripts.swarm.ledger_client import pass_state
-from scripts.swarm.store import AUTO_SCALING, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import AUTOMATIC, QUOTA_SCALING, AgentRecord, RedisStore, SwarmConfig
 
 LANES = ("eng", "ci", "plan", "review")
 SCALED_LANES = ("eng", "ci", "plan")
@@ -448,6 +449,49 @@ def no_spawns(since_ms: int) -> int:
     return 0
 
 
+Pace = Mapping[tuple[str, str], float | None]
+
+
+def no_pace() -> Pace:
+    """No burn estimate for any account, so every paced cap stays the band cap."""
+    return {}
+
+
+def pace_estimates(redis: Any, observations: Iterable[Account]) -> dict[tuple[str, str], float | None]:
+    """The burn estimate of each subscription account from the quota samples stored for it."""
+    return {
+        (row.harness, row.name): quota_pace.estimate(
+            [quota_samples.decode(raw) for raw in redis.lrange(quota_samples.key(row.harness, row.name), 0, -1)]
+        )
+        for row in observations
+        if row.kind != API
+    }
+
+
+def paced(rows: list[Account], pace: Pace, now: float) -> list[Account]:
+    """Each subscription account with its cap taken from its paced budget; api accounts keep theirs."""
+    return [
+        row if row.kind == API else replace(row, cap=quota_pace.paced_cap(row, pace.get((row.harness, row.name)), now))
+        for row in rows
+    ]
+
+
+def pace_view(rows: list[Account], pace: Pace, now: float) -> dict[str, dict[str, Any]]:
+    """Per harness: the paced session budget, the mean burn of the accounts with an estimate and the hours to the
+    nearest weekly reset still ahead."""
+    view: dict[str, dict[str, Any]] = {}
+    for harness in ("claude", "codex"):
+        own = [row for row in rows if row.harness == harness and row.kind != API]
+        burns = [b for b in (pace.get((row.harness, row.name)) for row in own) if b is not None]
+        resets = [row.week_resets_at for row in own if row.week_resets_at is not None and row.week_resets_at > now]
+        view[harness] = {
+            "budget": sum(row.cap or 0 for row in own),
+            "burn": round(sum(burns) / len(burns), 2) if burns else None,
+            "hours": round((min(resets) - now) / 3600, 1) if resets else None,
+        }
+    return view
+
+
 @dataclass(frozen=True)
 class ScaleInputs:
     observations: list[Account]
@@ -459,6 +503,7 @@ class ScaleInputs:
     spent: Callable[[int], int] = no_spawns
     now_ms: int = 0
     reserved: frozenset[str] = frozenset()
+    pace: Callable[[], Pace] = no_pace
 
 
 def host_room(config: SwarmConfig, inputs: ScaleInputs) -> dict:
@@ -502,12 +547,28 @@ def warned_accounts(observations: list[Account], environ: dict[str, str]) -> dic
     }
 
 
+def _capped(config: SwarmConfig, live: dict[str, int], demand: dict[str, int]) -> SwarmConfig:
+    """The config with its eng, ci, plan and review caps trimmed to the swarm's max agents."""
+    caps = autoscale.trimmed(_configured(config), live, demand, config.max_agents)
+    return replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=caps["review"])
+
+
+def _quota_rows(config: SwarmConfig, inputs: ScaleInputs) -> tuple[list[Account], dict[str, dict[str, Any]] | None]:
+    rows = _open(inputs.observations, inputs.warned)
+    if config.scaling != QUOTA_SCALING:
+        return rows, None
+    now, estimates = inputs.now_ms / 1000, inputs.pace()
+    rows = paced(rows, estimates, now)
+    return rows, pace_view(rows, estimates, now)
+
+
 def autoscaled(
     config: SwarmConfig, inputs: ScaleInputs, host: dict | None = None
 ) -> tuple[SwarmConfig, dict[str, Any] | None]:
     demand: dict[str, int] = inputs.demand or dict.fromkeys(LANES, 0)
-    if config.scaling != AUTO_SCALING:
-        return plan_cap_floor.manual(config, demand), None
+    busy = _busy(inputs.agents)
+    if config.scaling not in AUTOMATIC:
+        return _capped(plan_cap_floor.manual(config, demand), busy, demand), None
     host = host or granted(host_room(config, inputs), inputs.previous, inputs.now_ms)
     stored = inputs.previous.get("autoscale") or {}
     previous = {
@@ -517,9 +578,10 @@ def autoscaled(
     demand = autoscale.Demand(
         {lane: demand.get(lane, 0) for lane in LANES}, autoscale.urgent_counts(demand), inputs.reserved
     )
-    free = _placeable(_open(inputs.observations, inputs.warned))
+    rows, pace = _quota_rows(config, inputs)
+    free = _placeable(rows)
     decision = autoscale.calculate(
-        _busy(inputs.agents),
+        busy,
         free,
         unspent(host, inputs.spent),
         demand,
@@ -530,7 +592,12 @@ def autoscaled(
     caps = decision["ceilings"] = plan_cap_floor.ceilings(decision["ceilings"], demand)
     reviewers = caps.get(autoscale.REVIEW, config.max_review)
     scaled = replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=reviewers)
-    return scaled, {**decision, "host": host}
+    capped = _capped(scaled, busy, demand)
+    if capped != scaled:
+        trimmed = _configured(capped)
+        decision["ceilings"] = {lane: trimmed[lane] for lane in caps}
+        decision["reason"] = f"{decision['reason'][:-1]}; swarm max agents {config.max_agents}."
+    return capped, {**decision, "host": host, **({"pace": pace} if pace else {})}
 
 
 def ready_work(
@@ -569,7 +636,8 @@ def live_inputs(slug: str, store: RedisStore, ledger: Any, environ: dict[str, st
         from scripts.swarm_v2 import deployed
 
         host = deployed.worker_host(environ, slug)
-    return ScaleInputs(observations, agents, demand, host, read(store, slug), warned, spent, now_ms, reserved)
+    pace = partial(pace_estimates, store.redis, observations)
+    return ScaleInputs(observations, agents, demand, host, read(store, slug), warned, spent, now_ms, reserved, pace)
 
 
 def tick_host(inputs: ScaleInputs) -> dict[str, Any] | None:

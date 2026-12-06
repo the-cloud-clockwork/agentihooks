@@ -76,8 +76,9 @@ DUMP_BATCH = 1000
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
 MANUAL, ASSIST, DELEGATE, FULL = AUTONOMY
-SCALING = ("auto", "manual")
-AUTO_SCALING, MANUAL_SCALING = SCALING
+SCALING = ("auto", "manual", "quota")
+AUTO_SCALING, MANUAL_SCALING, QUOTA_SCALING = SCALING
+AUTOMATIC = (AUTO_SCALING, QUOTA_SCALING)
 DEFAULT_LOAD_HIGH, DEFAULT_LOAD_LOW = 1.5, 1.0
 DEFAULT_MEMORY_PER_AGENT_MB = 700
 DEFAULT_SWAP_FULL_SHARE = 0.9
@@ -89,6 +90,8 @@ DEFAULT_REVIEW_SHARE = 20
 DEFAULT_FOCUS_PUSH_MINUTES = 60
 MIN_FOCUS_PUSH_MINUTES = 30
 DEFAULT_MERGE_GROUPS = 2
+MAX_AGENTS = 50
+DEFAULT_MAX_AGENTS = 0
 EVENTS_ENGINE = "events"
 MAX_LOAD = 10.0
 CODEX_TRANSPORTS = ("legacy", "app_server")
@@ -162,12 +165,15 @@ class SwarmConfig:
     review_share: int = DEFAULT_REVIEW_SHARE
     focus_push_minutes: int = DEFAULT_FOCUS_PUSH_MINUTES
     merge_groups: int = DEFAULT_MERGE_GROUPS
+    max_agents: int = DEFAULT_MAX_AGENTS
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
             raise SwarmError(f"tick mode must be one of {', '.join(TICK_MODES)}")
         if type(self.focus_weight) is not int or not 0 <= self.focus_weight <= 100:
             raise SwarmError("focus weight must be a whole number from 0 to 100")
+        if type(self.max_agents) is not int or not 0 <= self.max_agents <= MAX_AGENTS:
+            raise SwarmError(f"max agents must be a whole number from 0 to {MAX_AGENTS}, 0 for no cap")
         if type(self.review_share) is not int or self.review_share not in range(101):
             raise SwarmError("review share must be a whole number from 0 to 100")
         if type(self.focus_push_minutes) is not int or (
@@ -359,6 +365,7 @@ class RedisStore:
             int(raw.get("review_share", DEFAULT_REVIEW_SHARE)),
             int(raw.get("focus_push_minutes", DEFAULT_FOCUS_PUSH_MINUTES)),
             int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
+            int(raw.get("max_agents", DEFAULT_MAX_AGENTS)),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:

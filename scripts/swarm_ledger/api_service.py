@@ -70,7 +70,7 @@ CONTROLS = {
 DOCTOR = {"doctor_start": ["start"], "doctor_stop": ["stop"]}
 DOCTOR_PHRASE = "rig doctor stop"
 AUTONOMY = ("manual", "assist", "delegate", "full")
-SCALING = ("auto", "manual")
+SCALING = ("auto", "manual", "quota")
 MAX_LOAD = 10.0
 MASTER_AGENTS = ("claude", "codex")
 MAX_NOTE = 500
@@ -145,8 +145,8 @@ def control_argv(body: Any) -> list[str]:
         pairs += overlay_pairs(asked["overlays"])
     if not pairs:
         raise ValueError(
-            "set needs max_eng, max_ci, max_plan, masters_step, compact_limit, effort_min, effort_max, autonomy, "
-            "scaling, load_high, load_low, memory_per_agent_mb, claude_model, codex_model, master_agent, overlays or gates"
+            "set needs max_eng, max_ci, max_plan, max_agents, masters_step, compact_limit, effort_min, effort_max, "
+            "autonomy, scaling, load_high, load_low, memory_per_agent_mb, claude_model, codex_model, master_agent, overlays or gates"
         )
     return ["set", *pairs]
 

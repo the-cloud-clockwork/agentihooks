@@ -2957,7 +2957,7 @@ def test_set_stores_the_scaling_settings_and_reports_them(env, capsys):
         ("load-low=3", "load low must be above 0 and at most load high, and load high at most 10"),
         ("load-high=x", "load-high takes a number, the one minute load per CPU"),
         ("memory-per-agent=-1", "memory-per-agent takes a whole number of MB"),
-        ("scaling=sometimes", "scaling must be one of auto, manual"),
+        ("scaling=sometimes", "scaling must be one of auto, manual, quota"),
     ],
 )
 def test_set_refuses_bad_scaling_settings(env, capsys, pair, reason):

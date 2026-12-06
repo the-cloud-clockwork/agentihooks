@@ -910,4 +910,4 @@ def test_scaling_update_explains_the_allowed_modes(store):
     store.create(config())
     with pytest.raises(SwarmError) as caught:
         store.update("smoke", scaling="sometimes")
-    assert str(caught.value) == "scaling must be one of auto, manual"
+    assert str(caught.value) == "scaling must be one of auto, manual, quota"

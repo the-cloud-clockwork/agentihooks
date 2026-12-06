@@ -8,7 +8,7 @@ from scripts.routing.slots import API
 from scripts.swarm import capacity
 from scripts.swarm.health import harness_pin
 from scripts.swarm.health.findings import MINUTE_MS
-from scripts.swarm.store import AUTO_SCALING
+from scripts.swarm.store import AUTOMATIC
 
 
 def routing_left(account: dict) -> float | None:
@@ -53,7 +53,7 @@ def live(agents: list) -> dict[str, int]:
 
 
 def scaling_line(decision: dict, counts: dict[str, int], scaling: str) -> str:
-    scaled = decision.get("autoscale") if scaling == AUTO_SCALING else None
+    scaled = decision.get("autoscale") if scaling in AUTOMATIC else None
     ceilings = {**decision["configured"], **scaled["ceilings"]} if scaled else decision["configured"]
     lanes = ", ".join(
         f"{lane} {counts.get(lane, 0)} of {ceilings[lane]}" for lane in capacity.LANES if lane in ceilings
@@ -62,7 +62,24 @@ def scaling_line(decision: dict, counts: dict[str, int], scaling: str) -> str:
     line = f"scaling {scaling}, live of ceiling {lanes}"
     if seats:
         line += f", free quota seats claude {seats['claude']} and codex {seats['codex']}"
+    if scaled and scaled.get("pace"):
+        line += f", {pace_words(scaled['pace'])}"
     return line + (f", because {scaled['reason'].removesuffix('.')}" if scaled else "")
+
+
+def pace_words(pace: Mapping[str, Mapping[str, Any]]) -> str:
+    """The paced session budget, the burn in percent of the week per session hour and the hours to the nearest
+    weekly reset of each harness, in plain words."""
+
+    def each(field: str) -> str:
+        return " and ".join(
+            f"{harness} {'unknown' if row[field] is None else row[field]}" for harness, row in pace.items()
+        )
+
+    return (
+        f"paced budget {each('budget')}, burn per session hour {each('burn')} percent of the week, "
+        f"hours to reset {each('hours')}"
+    )
 
 
 def lines(decision: dict[str, Any], now_ms: int, counts: dict[str, int], scaling: str) -> list[str]:
