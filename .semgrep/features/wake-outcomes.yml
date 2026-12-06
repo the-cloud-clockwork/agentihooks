@@ -3,9 +3,8 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Ordered 2026-12-06, every hive wake that does nothing records why: _wake and _hive_wake return a reason string
-      for each failure, never a bare False, so the wake pass can write it to the item's history and
-      the tick log.
+      Every hive wake that does nothing records why: _wake and _hive_wake return a reason string for each failure,
+      never a bare False, so the wake pass can write it to the item's history and the tick log.
     patterns:
       - pattern-either:
           - pattern-inside: |

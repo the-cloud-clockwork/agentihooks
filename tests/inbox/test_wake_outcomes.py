@@ -113,7 +113,7 @@ def test_a_foreign_hive_answer_is_recorded_and_no_order_is_repeated_until_it_is_
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
-def test_an_unanswered_hive_wake_order_is_recorded_and_not_sent_twice(
+def test_an_unanswered_hive_wake_order_is_recorded_and_held_for_one_pass(
     redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
 ) -> None:
     member, item = mail
@@ -123,6 +123,9 @@ def test_an_unanswered_hive_wake_order_is_recorded_and_not_sent_twice(
     assert outcomes(member, item) == [(wake.WAKE_FAILED, "hive m1 has not answered the last wake order")]
     assert len(hive_wakes(redis)) == 1
     assert woken(member, item) == 1
+    run(redis, [remote], item.created_at + 1 + W + 60_000)
+    assert len(hive_wakes(redis)) == 2
+    assert woken(member, item) == 2
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
