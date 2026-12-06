@@ -2617,7 +2617,7 @@ key; the builders are pure and read no file, clock or network.
    from the git mirror with `git ls-tree` and `git show`, never a checkout, and keys one static
    unit per gate step, described in [Static units](#static-units). A merge group, promotion or
    backfill head also gets the `unit` job's test units, described in [Test units](#test-units),
-   and a hotfix, ordinary pull request, promotion or backfill head its mutation units, described in
+   and a hotfix, ordinary or plant pull request, promotion or backfill head its mutation units, described in
    [Mutation units](#mutation-units).
 4. The verdict store answers what it can. A newer head of the lane drops the older head's pending
    units, carries its leased and finished jobs and cancels its check runs. A push grade of a tree a
@@ -3565,7 +3565,7 @@ of `feature-map.json`.
 
 ### Mutation units
 
-A hotfix, ordinary pull request, promotion or backfill head gets two more jobs, built by
+A hotfix, ordinary or plant pull request, promotion or backfill head gets two more jobs, built by
 `scripts.ci_lab.expand_mutation` in a temporary worktree of the commit the lab grades: the resolved
 test merge when the grade has one, diffed against that merge's first parent, else the head against
 its base, the commit and base the worker's mutation executor runs them on. `MirrorExpander._mutation` cuts it with `tempfile.mkdtemp` under
@@ -3613,7 +3613,8 @@ fixture it reads rekeys the mutant units as well.
 | Head | Mutation jobs |
 |---|---|
 | Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, its dependency manifest cannot be read without waiting (none stored on the base's first parent chain, a fetch still running, GitHub unanswered), or building them raises an error that would leave any other head unexpanded; the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
-| Plant pull request, merge group | None. A plant grades its test units only; the merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
+| Plant pull request | Both, beside its test units, unless the head changes no Python line under `hooks/` or `scripts/` or building them raises an error that would leave any other head unexpanded. They diff against the dev merge base the plant is graded on and reuse the manifest and files its test units read, so a plant waits for its manifest as its test units already do and has no mutation skip of its own for it. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`. The [mutation gate's both ways plants](mutation-gate.md#required-gate-proof), pushed under `diffcheck/lab-plant-`, grade on the lab this way |
+| Merge group | None. The merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
 
 A mutant unit passes only when every mutant is killed, so a surviving mutant fails the `mutation`
@@ -3859,7 +3860,7 @@ completes when every part is final and fails when any part fails.
 | Symptom | Cause | Check |
 |---|---|---|
 | A promotion grade has no `mutation` check | The head changes no kept line: only tests, docs, files outside `hooks/` and `scripts/`, docstrings, annotations or moved code | `git diff <base>...<head> -- hooks/ scripts/` |
-| A pull request or hotfix grade has no `mutation` check | The head changes no kept line, its dependency manifest could not be read without waiting, or building its mutation units failed; the lab then expands its other gates without them | `git diff <base>...<head> -- hooks/ scripts/`, and the manifest paragraph of [Test units](#test-units) |
+| A pull request, plant or hotfix grade has no `mutation` check | The head changes no kept line, its dependency manifest could not be read without waiting, or building its mutation units failed; the lab then expands its other gates without them. A plant waits for its manifest instead, since its test units need it | `git diff <base>...<head> -- hooks/ scripts/`, and the manifest paragraph of [Test units](#test-units) |
 | A merge group grade has no `mutation` check | Merge group grades hold no mutation gate, and the test workflow runs no mutation on `merge_group` | Nothing to fix |
 | `cannot expand <head>: <checkout>/pyproject.toml pins no mutmut version` | The head's `pyproject.toml` holds no quoted `mutmut==<version>` | Pin mutmut in the head's `pyproject.toml` |
 | `cannot expand <head>: no dependency manifest at or before <base>` | No manifest is stored or fetchable on the base's first parent chain | Read [Test units](#test-units) for how the lab fetches manifests |
@@ -3999,7 +4000,7 @@ its details link. It prints `posted lab/<gate> skipped on <head>`. A red grade r
 named by `AGENTIHOOKS_LAB_APP` on the head, `lab/<gate>` with the base's `check_prefix: lab`.
 `success` and `skipped` publish as posted (`PASSED`); any other completed conclusion publishes
 `failure`. A check run that is absent, from another App or still
-running is polled every 15 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
+running is polled every 60 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
 publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
 
 On a `pull_request` run `Gate — Required` replaces the result of each authoritative job with its

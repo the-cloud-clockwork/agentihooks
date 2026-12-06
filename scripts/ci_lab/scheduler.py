@@ -164,6 +164,7 @@ MUTANT_JOB = "mutation"
 PULL_MUTATION = ("mutation-plan", STATS_JOB, MUTANT_JOB)
 MUTATION_KINDS = frozenset({"stats", "mutant"})
 MANIFEST_KINDS = (expand_tests.KIND, "mutant")
+MUTATION_BUILD_ERRORS = (subprocess.CalledProcessError, ValueError, KeyError, SyntaxError)
 ALWAYS_SKIPPABLE = frozenset({"unit-lost", "unit-rerun", "queue-baseline", "unit-selected"})
 PUSH_SKIPPABLE = frozenset({"type-gate", "lint", "lint-actions", "semgrep", "test-count", "collect"})
 HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
@@ -2434,9 +2435,9 @@ class MirrorExpander:
         """Return one unit per supported static gate outside the protected exclusion catalog, with Actions retaining
         authority for jobs with exclusions, keyed by the files each gate reads at head and at the merge base of head
         and base, the unit job's test units of a plant pull request, merge group, promotion or backfill head and the
-        mutation stats and mutant units of a hotfix, ordinary pull request, promotion or backfill head, framed by the
-        request's tier with the authoritative gates of the grader's delivery.yaml for a hotfix or pull request head,
-        with the dev commit of the manifest its test units are keyed on. The plan names
+        mutation stats and mutant units of a hotfix, ordinary or plant pull request, promotion or backfill head,
+        framed by the request's tier with the authoritative gates of the grader's delivery.yaml for a hotfix or pull
+        request head, with the dev commit of the manifest its test units are keyed on. The plan names
         the merge base when it is not the base itself. A request that carries a resolved test merge reads the files,
         tree and unit keys from that commit instead of the bare head, and its static units diff against the merge's
         first parent instead of the merge base of head and base.
@@ -2476,6 +2477,8 @@ class MirrorExpander:
             )
             if request.tier >= Priority.PROMOTION:
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
+            elif request.plant:
+                gates.update(self._plant_mutation(mirror, request, manifest, contents, merge_base or request.base))
         elif request.tier < Priority.QUEUE:
             gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
         listed = frozenset[str]()
@@ -2652,7 +2655,23 @@ class MirrorExpander:
         try:
             manifest = self._manifest(mirror, request)
             return self._mutation(mirror, request, manifest, self._contents(mirror, head), since)
-        except (subprocess.CalledProcessError, ValueError, KeyError, SyntaxError):
+        except MUTATION_BUILD_ERRORS:
+            return {}
+
+    def _plant_mutation(
+        self,
+        mirror: Mirror,
+        request: GradeRequest,
+        manifest: dict[str, Any],
+        contents: Mapping[str, bytes],
+        since: str,
+    ) -> dict[str, list[Unit]]:
+        """Return the mutation units of a plant pull request head from the manifest and file contents its test units
+        read, or none when building them raises an error that would leave any other head unexpanded, so the plant
+        keeps its test units."""
+        try:
+            return self._mutation(mirror, request, manifest, contents, since)
+        except MUTATION_BUILD_ERRORS:
             return {}
 
     @contextmanager
