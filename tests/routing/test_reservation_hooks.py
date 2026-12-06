@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts import claude_quota_balancer as balancer
@@ -11,7 +13,7 @@ ONE = reservation.Reservation("claude", "main", 1)
 REASON = "reserved for 1 live master: workers stop at 70% of the week"
 
 
-def _row(name="main", week_left=30.0, harness="claude", **extra):
+def _row(name: str = "main", week_left: float | None = 30.0, harness: str = "claude", **extra: Any) -> capacity.Account:
     return capacity.Account(harness, name, "OPEN", 1, 80.0, week_left, 6, **extra)
 
 
@@ -121,6 +123,7 @@ def test_claude_routing_skips_the_master_account_for_workers_only(monkeypatch, t
         decision = balancer.select_credential(
             {**tokens, **environ}, cache_file=tmp_path / "cache.json", sessions=sessions, now=0
         )
+        assert decision.credential is not None
         return decision.credential.env_name
 
     assert chosen(WORKER_ENV, {"MAIN": 0}) == "AH_CC_TOKEN_SPARE"

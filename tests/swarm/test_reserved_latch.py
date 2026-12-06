@@ -31,7 +31,13 @@ def world(monkeypatch):
     return store, rows, masters
 
 
-def _row(name="main", week_left=39.0, harness="claude", kind=capacity.SUBSCRIPTION, reset=RESET):
+def _row(
+    name: str = "main",
+    week_left: float = 39.0,
+    harness: str = "claude",
+    kind: str = capacity.SUBSCRIPTION,
+    reset: int | None = RESET,
+) -> capacity.Account:
     return capacity.Account(harness, name, "OPEN", 1, 90.0, week_left, 6, reset, kind=kind)
 
 

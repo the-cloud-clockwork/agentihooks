@@ -13,7 +13,7 @@ from scripts.routing import place, reservation
 from scripts.routing.settings import open_store
 from scripts.swarm import capacity
 from scripts.swarm.keyspace import ROOT
-from scripts.swarm.store import redis_client
+from scripts.swarm.store import redis_client  # pyright: ignore[reportUnknownVariableType]
 
 ACCOUNT = "shared"
 WEEK_USED = 72.0
@@ -21,8 +21,8 @@ DAY = 86_400
 
 
 def _reading(now: float) -> balancer.ProbeResult:
-    five = balancer.QuotaWindow(10.0, now + 600)
-    week = balancer.QuotaWindow(WEEK_USED, now + DAY)
+    five = balancer.QuotaWindow(10.0, int(now) + 600)
+    week = balancer.QuotaWindow(WEEK_USED, int(now) + DAY)
     return balancer.ProbeResult(ACCOUNT, "allowed", "NORMAL", 90.0, five, week)
 
 
@@ -52,7 +52,11 @@ def main() -> int:
     environ = dict(os.environ)
     client = place._client(environ)  # pyright: ignore[reportPrivateUsage]
     open_store(client, environ).set("master-account-claude", ACCOUNT, "smoke", now)
-    setattr(balancer, "collect_results", lambda *args, **kwargs: ([_reading(now)], "live"))
+
+    def collect(*args: object, **kwargs: object) -> tuple[list[balancer.ProbeResult], str]:
+        return [_reading(now)], "live"
+
+    setattr(balancer, "collect_results", collect)
     master = _live_master(environ)
     try:
         held = reservation.current("claude", environ)
