@@ -82,8 +82,9 @@ def _read(path: Path) -> str:
 def load(bundle: Path) -> tuple[Rule, ...]:
     """Every rule of the register in ``bundle``, in register order; a malformed register is a ``RegisterError``."""
     path = bundle / REGISTER
+    text = _read(path)
     try:
-        data: dict[str, Any] = json.loads(_read(path))
+        data: dict[str, Any] = json.loads(text)
         return tuple(
             Rule(
                 rule["id"],

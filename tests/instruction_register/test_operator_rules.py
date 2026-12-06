@@ -145,7 +145,7 @@ def test_render_writes_the_page_and_check_refuses_drift(bundle: Path, tmp_path: 
 
 @pytest.mark.feature("operator-rules-docs-culture")
 def test_a_bundle_without_a_register_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(operator_rules.RegisterError, match="operator-rules.json"):
+    with pytest.raises(operator_rules.RegisterError, match="operator-rules.json is missing from the bundle"):
         operator_rules.load(tmp_path)
 
 
