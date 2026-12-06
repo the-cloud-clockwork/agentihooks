@@ -18,7 +18,8 @@ from typing import Any, cast
 
 from redis.exceptions import RedisError
 
-from scripts.hive.reports import Reports
+from scripts.hive import registry
+from scripts.hive.reports import Reports, key
 from scripts.swarm import master_critical
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
@@ -133,23 +134,42 @@ def halted(store: Any, environ: Mapping[str, str], now_ms: int, error: str) -> l
     """Stamp the watch beat of every watched swarm with a hive report error, so status names it as a master watch
     finding, and return one line per swarm."""
     lines: list[str] = []
-    for slug in swarms(environ):
+    watched = swarms(environ)
+    for slug in watched:
         master_critical.beat(store, slug, now_ms, error)
         lines.append(json.dumps({"swarm": slug, "error": error}))
+    master_critical.unwatch(store, watched)
     return lines
 
 
+class HiveReportError(ValueError):
+    """A stored hive report the master fallback cannot read as an object listing its names as strings."""
+
+
+def report_names(hive: str, raw: bytes | str) -> list[str]:
+    """The names one stored hive report lists, raising HiveReportError for invalid JSON, a report that is not an
+    object, or names that are not a list of strings."""
+    try:
+        report: object = json.loads(raw)
+    except ValueError as failure:
+        raise HiveReportError(f"hive {hive} report is not JSON: {type(failure).__name__}: {failure}") from failure
+    listed = cast("dict[str, object]", report).get("names") if isinstance(report, dict) else None
+    if not isinstance(listed, list) or not all(isinstance(name, str) for name in cast("list[object]", listed)):
+        raise HiveReportError(f"hive {hive} reported names that are not a list of strings: {listed!r}")
+    return cast("list[str]", listed)
+
+
 class CheckedReports(Reports):
-    """Live hive reports whose names refuse a report that does not list its names as strings, naming the hive."""
+    """Live hive reports whose names read every stored report in the hive index and refuse a malformed one, naming
+    the hive."""
 
     def names(self) -> set[str]:
         found: set[str] = set()
-        reports = cast("dict[str, object]", self.live())  # pyright: ignore[reportUnknownMemberType]
-        for hive, report in reports.items():
-            listed = cast("dict[str, object]", report).get("names") if isinstance(report, dict) else None
-            if not isinstance(listed, list) or not all(isinstance(name, str) for name in cast("list[object]", listed)):
-                raise ValueError(f"hive {hive} reported names that are not a list of strings: {listed!r}")
-            found.update(cast("list[str]", listed))
+        hives: list[str] = registry.hive_state.index(self.redis)  # pyright: ignore[reportUnknownMemberType]
+        for hive in hives:
+            raw = self.redis.get(key(hive))
+            if raw:
+                found.update(report_names(hive, raw))
         return found
 
 
@@ -203,8 +223,8 @@ def pass_once(environ: Mapping[str, str], state: Path = STATE) -> None:
         now_ms = int(time.time() * 1000)
         try:
             live = runtime.live_names()
-        except ValueError as failure:
-            for line in halted(store, environ, now_ms, f"hive reports unreadable: {type(failure).__name__}: {failure}"):
+        except HiveReportError as failure:
+            for line in halted(store, environ, now_ms, f"hive reports unreadable: {failure}"):
                 print(line, flush=True)
             return
         for line in critical(store, LedgerClient(), environ, live, now_ms):

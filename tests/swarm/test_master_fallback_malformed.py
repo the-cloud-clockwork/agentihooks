@@ -25,6 +25,13 @@ def watch_errors(held: Watched) -> list[str]:
     [
         ("{not json", "JSONDecodeError"),
         (json.dumps({"names": "master@a1b2c3-0009"}), f"hive {HIVE}"),
+        ("[]", f"hive {HIVE}"),
+        ("0", f"hive {HIVE}"),
+        ("null", f"hive {HIVE}"),
+        ("[1]", f"hive {HIVE}"),
+        ("{}", f"hive {HIVE}"),
+        (json.dumps({"names": None}), f"hive {HIVE}"),
+        (json.dumps({"names": [1]}), f"hive {HIVE}"),
     ],
 )
 def test_a_malformed_hive_report_records_a_watch_error_and_forces_no_start(
