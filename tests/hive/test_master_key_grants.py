@@ -284,6 +284,30 @@ def test_a_malformed_master_member_list_is_refused_before_any_write(
     assert auth.masters(admin) == frozenset()
 
 
+@pytest.mark.feature("hive-master-key-grants")
+def test_listed_masters_names_each_comma_separated_member_id() -> None:
+    assert auth.listed_masters({auth.MASTERS_ENV: "m2,m1"}) == ("m1", "m2")
+
+
+@pytest.mark.feature("hive-master-key-grants")
+def test_a_refused_master_member_write_names_the_underlying_refusal(
+    clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import RedisError
+
+    _, admin = clients
+
+    def _amend(*_args: object, **_kwargs: object) -> None:
+        raise RedisError("down")
+
+    monkeypatch.setattr(hive_state, "amend", _amend)
+
+    with pytest.raises(auth.StoreRefused, match=r"^Redis refused the master capable members \(down\)$"):
+        auth.settle_masters(admin, {auth.MASTERS_ENV: "m1"})
+
+    assert auth.masters(admin) == frozenset()
+
+
 @pytest.mark.parametrize("capable", [False, True])
 @pytest.mark.feature("hive-master-key-grants")
 def test_refresh_preserves_the_members_role_grants(
