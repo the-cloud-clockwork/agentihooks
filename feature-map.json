@@ -7356,7 +7356,7 @@
       "id": "inbox-wake-outcomes-recorded",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/rg-wake-observe",
-      "behaviour": "A wake that does nothing records why on the item's history and the tick or hub log: a hive that stopped reporting, a failed pane prompt, a missing hook beat, a hive that answered the last wake order with a refusal such as FOREIGN or has not answered it, which holds that pass's order and lets the next pass order again, once per reason in a row and outside the window clock; a nudge to a backend that is not local returns its reason.",
+      "behaviour": "A wake that does nothing records why on the item's history and the tick or hub log: a hive that stopped reporting, a failed pane prompt, a missing hook beat, a hive that answered the last wake order with a refusal such as FOREIGN or has not answered it, which holds that pass's order and lets the next pass order again, once per reason in a row and outside the window clock; a nudge to a backend that is not local returns its reason, so outage resume records it as refused and the automated activity question delivery counts it as not delivered.",
       "seam": "The wake outcome records in scripts.inbox.wake, Orders.command_ack in scripts.hive.orders and Runtime.nudge in scripts.swarm.runtime",
       "semgrep_rule": "feature-wake-outcomes-recorded",
       "tests": [
