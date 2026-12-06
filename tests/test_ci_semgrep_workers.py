@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / ".github/scripts/semgrep-parallel.sh"
 FAKE = r"""#!/usr/bin/env bash
 set -u
+if [[ "${FAKE_IGNORE_TERM:-0}" == 1 ]]; then trap '' TERM; fi
 role=own
 report=""
 for arg in "$@"; do
@@ -303,6 +304,21 @@ def test_cancelling_the_coordinator_reaps_both_workers_and_removes_the_private_t
     assert [pid for pid in pids if _alive(pid)] == []
     assert _private_trees(repo) == []
     assert [path.name for path in (repo.parent / "runner").glob("*/tree")] == []
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("semgrep-strict-worker-cleanup")
+def test_cancelling_the_coordinator_kills_descendants_that_ignore_the_terminate_signal(repo: Path) -> None:
+    process = _start(repo, FAKE_CHILD="1", FAKE_IGNORE_TERM="1", WORKER_SECONDS="60")
+    _wait_for(repo.parent / "fake" / "pids", 4)
+    started = time.monotonic()
+    process.send_signal(signal.SIGTERM)
+    code, output = _finish(process)
+    pids = [int(pid) for pid in (repo.parent / "fake" / "pids").read_text().split()]
+    assert code == 128 + signal.SIGTERM.value, output
+    assert time.monotonic() - started < 20
+    assert [pid for pid in pids if _alive(pid)] == []
+    assert _private_trees(repo) == []
 
 
 @pytest.mark.feature("semgrep-strict-worker-cleanup")
