@@ -78,6 +78,7 @@ class DepInputs:
     def __init__(self, folder: Path, root: Path) -> None:
         self.folder = folder
         self.root = str(root) + os.sep
+        self.stat = os.stat
         extra = os.environ.get("DEP_INPUTS_ROOT")
         self.roots = (self.root,) + ((str(Path(extra).resolve()) + os.sep,) if extra else ())
         self.fixture_reads = {}
@@ -109,6 +110,13 @@ class DepInputs:
 
         for name in ("stat", "lstat", "access"):
             self.metadata_patches.setattr(os, name, partial(self.metadata, getattr(os, name)))
+
+    def exists(self, path: str) -> bool:
+        try:
+            self.stat(path)
+        except (OSError, ValueError):
+            return False
+        return True
 
     def observe_children(self) -> None:
         import inspect
@@ -241,7 +249,7 @@ class DepInputs:
                 return
             if (
                 opened.startswith(self.roots)
-                and (available is False or available is None and not os.path.exists(opened))
+                and (available is False or available is None and not self.exists(opened))
                 and (missing := self.kept({opened}))
             ):
                 self.escape(test[1], f"read.failed:{next(iter(missing.values()))}", frame)
