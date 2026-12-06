@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1413 · 2026-12-06
+
+### 2026-12-06 · 7954084b1589 · #15387 · @agenticore-app
+
+**Let the front door token rule accept extra fallback conditions**
+
+This change broadens the semgrep exception for the front-door-no-token rule so that the fallback clause `if forced or (front and ...)` still passes even when extra conditions are added alongside the expired-login check. No Python code changes; it only loosens the pattern match by one shape, keeping existing fixtures and exception counts intact. This unblocks PR #15380, whose drained-or-held master login fallback was being wrongly flagged by the stricter merge-base rule, and must land first since masters are currently failing live on that refusal.
+
 ## v2.17.1411 · 2026-12-06
 
 ### 2026-12-06 · 88d5b8894791 · #15336 · @agenticore-app
