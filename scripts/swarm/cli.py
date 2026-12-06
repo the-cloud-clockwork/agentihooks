@@ -1465,11 +1465,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             {
                 "swarm": args.slug,
                 "applies": "next tick",
-                "max_eng": config.max_eng,
-                "max_ci": config.max_ci,
-                "max_plan": config.max_plan,
-                "max_review": config.max_review,
-                "max_agents": config.max_agents,
+                **{key: getattr(config, key) for key in ("max_eng", "max_ci", "max_plan", "max_review", "max_agents")},
                 "masters_step": config.masters_step,
                 "compact_limit": config.compact_limit,
                 "focus_weight": config.focus_weight,

@@ -126,6 +126,14 @@ def test_a_cap_below_the_live_agents_keeps_every_live_seat_and_spawns_nothing(sc
 
 
 @pytest.mark.feature("swarm-max-agents-setting")
+@pytest.mark.parametrize(("max_agents", "ci"), [(2, 0), (4, 1)])
+def test_live_agents_above_a_lowered_lane_cap_count_against_max_agents(max_agents: int, ci: int) -> None:
+    config, _, placed = scaled(live(eng=3), BACKLOG, MANUAL_SCALING, (0, 4, 0), max_agents)
+    assert lanes(config) == (0, ci, 0, 0)
+    assert (placed["eng"], placed["ci"], placed["plan"]) == (0, ci, 0)
+
+
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("max_agents", [0, 10])
 def test_zero_or_a_cap_at_the_total_leaves_the_manual_caps_as_they_are(max_agents: int) -> None:
     config, _, _ = scaled([], BACKLOG, MANUAL_SCALING, (6, 4, 0), max_agents)
@@ -144,6 +152,7 @@ def test_zero_or_a_cap_at_the_total_leaves_the_manual_caps_as_they_are(max_agent
         (CAPS, {"eng": 2}, {"plan": 1}, 2, {"eng": 2, "ci": 0, "plan": 0, "review": 0}),
         (CAPS, {}, {"eng": 5}, 1, {"eng": 1, "ci": 0, "plan": 0, "review": 0}),
         (CAPS, {"eng": 1}, {}, 0, CAPS),
+        ({**NO_PLAN, "eng": 0, "ci": 4}, {"eng": 3}, {"ci": 9}, 4, {"eng": 0, "ci": 1, "plan": 0, "review": 0}),
     ],
     ids=[
         "ready work first",
@@ -154,6 +163,7 @@ def test_zero_or_a_cap_at_the_total_leaves_the_manual_caps_as_they_are(max_agent
         "live agents filling the cap hold the plan seat",
         "no plan seat without plan work",
         "zero is no cap",
+        "live agents above a lowered lane cap still count",
     ],
 )
 def test_the_trim_keeps_live_seats_then_the_plan_seat_then_splits_the_room(

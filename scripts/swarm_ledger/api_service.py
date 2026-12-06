@@ -146,8 +146,7 @@ def control_argv(body: Any) -> list[str]:
     if not pairs:
         raise ValueError(
             "set needs max_eng, max_ci, max_plan, max_agents, masters_step, compact_limit, effort_min, effort_max, "
-            "autonomy, "
-            "scaling, load_high, load_low, memory_per_agent_mb, claude_model, codex_model, master_agent, overlays or gates"
+            "autonomy, scaling, load_high, load_low, memory_per_agent_mb, claude_model, codex_model, master_agent, overlays or gates"
         )
     return ["set", *pairs]
 
