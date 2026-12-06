@@ -192,7 +192,7 @@ class Slots:
         except Exception as exc:
             raise Unavailable("Account slot admission failed") from exc
         if account is None:
-            raise Unavailable("session ceiling cap: no account slot available")
+            raise Unavailable("No account slot available")
         try:
             return invoke(account)
         except Exception as exc:
@@ -259,7 +259,7 @@ def _slots(bus: Bus, backend: str, hive: str, read: Callable[[], dict], environ:
     return Remote(asker(bus, _swarm(environ), hive), hive, read)
 
 
-def _reading(hive: str) -> dict[str, Any]:
+def _reading(hive: str, previous: str = "") -> dict[str, Any]:
     from hooks.context import account_sessions
     from scripts.hive import daemon
     from scripts.swarm.store import connect
@@ -269,7 +269,8 @@ def _reading(hive: str) -> dict[str, Any]:
     observed = daemon._executions(connect().redis, hive, processes)
     for harness, found in processes.items():
         for pid, account in found.items():
-            observed.setdefault(f"{harness}:{account}", []).append(f"pid:{hive}:{pid}")
+            if previous == f"pid:{hive}:{pid}":
+                observed.setdefault(f"{harness}:{account}", []).append(previous)
     report["sessions"]["_executions"] = observed
     return report
 
@@ -284,18 +285,22 @@ def execute(
 ) -> Any:
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
-    from scripts.launch_admission import check_account
+    from scripts.launch_admission import MARK, check_account
 
     check_account(harness, account, environ)
-    child = {name: value for name, value in environ.items() if name not in (HIVE_ENV, EXECUTION_ENV)}
+    child = {name: value for name, value in environ.items() if name not in (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)}
     hive = environ.get(HIVE_ENV)
     if not hive:
         return invoke(child)
     config = BusConfig.from_environ()
     bus = open_bus(config)
     try:
-        slots = _slots(bus, config.backend, hive, lambda: _reading(hive), environ)
-        child.update({ADMITTED_HIVE: hive, ADMITTED_EXECUTION: environ[EXECUTION_ENV]})
+        previous = environ.get(PREVIOUS_ENV, "")
+        slots = _slots(
+            bus, config.backend, hive, lambda: _reading(hive, previous) if previous else _reading(hive), environ
+        )
+        if environ.get(MARK):
+            child.update({ADMITTED_HIVE: hive, ADMITTED_EXECUTION: environ[EXECUTION_ENV]})
         return slots.launch(
             environ[EXECUTION_ENV],
             harness,
@@ -304,6 +309,10 @@ def execute(
             master=master or environ.get("AGENTIHOOKS_SUCCESSOR_MASTER") == "1",
             **({"previous": environ[PREVIOUS_ENV]} if environ.get(PREVIOUS_ENV) else {}),
         )
+    except Unavailable as exc:
+        if environ.get(MARK):
+            raise Unavailable(f"session ceiling cap: {exc}") from exc
+        raise
     finally:
         bus.close()
 

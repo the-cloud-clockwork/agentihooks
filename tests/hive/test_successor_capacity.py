@@ -247,3 +247,67 @@ def test_handoff_dry_run_checks_a_full_host_and_credits_only_a_live_predecessor(
         assert result == 2
         assert "cap:" in capsys.readouterr().err
         launcher.assert_not_called()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("admitted_hive", ["workstation", "foreign", ""])
+@pytest.mark.parametrize("success", [False, True])
+def test_real_successor_admission_sets_a_fresh_account_identity_and_owns_failure_cleanup(
+    setup: Any, monkeypatch: pytest.MonkeyPatch, admitted_hive: str, success: bool
+) -> None:
+    full_host(setup, monkeypatch)
+    old = SimpleNamespace(session_id="old-session", name="old", process=SimpleNamespace(pid=7))
+    monkeypatch.setattr(guard, "sessions", lambda: [old])
+    monkeypatch.setattr(guard, "agent_environ", lambda *args: (admitted_hive, "old-execution"))
+    env = {guard.SESSION: "old-session"}
+    try:
+        guard.check(env, "next", "claude")
+        assert env[account_slots.HIVE_ENV] == "workstation"
+        assert env[account_slots.EXECUTION_ENV] not in ("", "old-execution")
+        expected = "old-execution" if admitted_hive == "workstation" else "pid:workstation:7"
+        assert env[account_slots.PREVIOUS_ENV] == expected
+        assert env[guard.MARK] == "1"
+        assert env[guard.MASTER] == "0"
+        guard.finish(success)
+        assert bool(setup.store.redis.hget(local_slots.key("workstation"), "/next")) == success
+        assert guard.CURRENT.get() is None
+    finally:
+        guard.finish(False)
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_successor_exec_exposes_its_reservation_without_leaking_the_launch_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bus, slots = Mock(), Mock()
+    monkeypatch.setattr(BusConfig, "from_environ", lambda: BusConfig())
+    monkeypatch.setattr("scripts.events.factory.open_bus", lambda config: bus)
+    monkeypatch.setattr(account_slots, "_slots", lambda *args: slots)
+    monkeypatch.setattr(guard, "check_account", lambda *args: None)
+    slots.launch.side_effect = lambda execution, harness, account, invoke, **kwargs: invoke(account)
+    env = {
+        guard.MARK: "1",
+        account_slots.HIVE_ENV: "host",
+        account_slots.EXECUTION_ENV: "next",
+        account_slots.PREVIOUS_ENV: "old",
+    }
+    child = account_slots.execute("claude", "a", env, lambda selected: selected)
+    assert child == {guard.MARK: "1", account_slots.ADMITTED_HIVE: "host", account_slots.ADMITTED_EXECUTION: "next"}
+    bus.close.assert_called_once()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_a_refused_successor_account_names_the_session_cap_without_invoking_the_harness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bus, slots, invoke = Mock(), Mock(), Mock()
+    monkeypatch.setattr(BusConfig, "from_environ", lambda: BusConfig())
+    monkeypatch.setattr("scripts.events.factory.open_bus", lambda config: bus)
+    monkeypatch.setattr(account_slots, "_slots", lambda *args: slots)
+    monkeypatch.setattr(guard, "check_account", lambda *args: None)
+    slots.launch.side_effect = account_slots.Unavailable("No account slot available")
+    env = {guard.MARK: "1", account_slots.HIVE_ENV: "host", account_slots.EXECUTION_ENV: "next"}
+    with pytest.raises(account_slots.Unavailable, match="session ceiling cap"):
+        account_slots.execute("claude", "a", env, invoke)
+    invoke.assert_not_called()
+    bus.close.assert_called_once()
