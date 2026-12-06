@@ -6,7 +6,7 @@ run="hive-proof-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 image="$run:local"
 tls="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
 cleanup() {
-  docker rm -f "$run-redis" "$run-hive" "$run-member" >/dev/null 2>&1 || true
+  docker rm -f "$run-redis" "$run-hive" "$run-member" "$run-master" >/dev/null 2>&1 || true
   docker network rm "$run" >/dev/null 2>&1 || true
   docker image rm "$image" >/dev/null 2>&1 || true
   rm -r -- "$tls" || true
@@ -26,24 +26,33 @@ else
 fi
 docker network create "$run" >/dev/null
 docker run --pull never -d --name "$run-redis" --network "$run" mirror.gcr.io/library/redis:7-alpine >/dev/null
-docker run -d --name "$run-hive" --network "$run" --user "$(id -u):$(id -g)" -v "$tls:/tls:ro" \
-  -e AGENTIHOOKS_SWARM_REDIS_URL="redis://$run-redis:6379/0" \
-  "$image" "${hive[@]}" serve --host 0.0.0.0 --port 8770 --tls-cert /tls/cert.pem --tls-key /tls/key.pem >/dev/null
-docker run -d --name "$run-member" --network "$run" -v "$tls/cert.pem:/tls/cert.pem:ro" \
-  -e AGENTIHOOKS_DEPLOYMENT=compose -e SSL_CERT_FILE=/tls/cert.pem "$image" sleep infinity >/dev/null
-ready=""
-for _ in {1..60}; do
-  logs="$(docker logs "$run-hive" 2>&1)"
-  if [[ $logs == *"hive endpoint on https://"* ]]; then
-    ready=1
-    break
+start_hive() {
+  docker run -d --name "$run-hive" --network "$run" --user "$(id -u):$(id -g)" -v "$tls:/tls:ro" \
+    -e AGENTIHOOKS_SWARM_REDIS_URL="redis://$run-redis:6379/0" "$@" \
+    "$image" "${hive[@]}" serve --host 0.0.0.0 --port 8770 --tls-cert /tls/cert.pem --tls-key /tls/key.pem >/dev/null
+  local ready="" logs=""
+  for _ in {1..60}; do
+    logs="$(docker logs "$run-hive" 2>&1)"
+    if [[ $logs == *"hive endpoint on https://"* ]]; then
+      ready=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ -z $ready ]]; then
+    printf 'the hive endpoint never started:\n%s\n' "$logs" >&2
+    exit 1
   fi
-  sleep 1
-done
-if [[ -z $ready ]]; then
-  printf 'the hive endpoint never started:\n%s\n' "$logs" >&2
-  exit 1
-fi
+}
+start_member() {
+  docker run -d --name "$1" --network "$run" -v "$tls/cert.pem:/tls/cert.pem:ro" \
+    -e AGENTIHOOKS_DEPLOYMENT=compose -e SSL_CERT_FILE=/tls/cert.pem "$image" sleep infinity >/dev/null
+}
+save_env() {
+  docker exec -i "$1" sh -c 'home="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}"; umask 077; mkdir -p "$home"; cat > "$home/hive.env"'
+}
+start_hive
+start_member "$run-member"
 
 docker exec "$run-member" python -c '
 import urllib.error, urllib.request
@@ -65,7 +74,7 @@ print(g["id"])
 print(auth.env_text("https://'"$run-hive"':8770", g), end="")
 ')"
 member_id="$(head -n1 <<< "$member_env")"
-tail -n +2 <<< "$member_env" | docker exec -i "$run-member" sh -c 'home="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}"; umask 077; mkdir -p "$home"; cat > "$home/hive.env"'
+tail -n +2 <<< "$member_env" | save_env "$run-member"
 unset member_env
 printf 'member container: minted member %s\n' "$member_id"
 
@@ -216,5 +225,55 @@ except redis.exceptions.AuthenticationError as refused:
     print(f"after revoke: Redis refused ({refused})")
 else:
     raise SystemExit("the revoked Redis user still connects")
+PY
+master_env="$(docker exec "$run-hive" python -c '
+import os
+from scripts.hive import auth
+from scripts.swarm.store import RedisStore, SwarmConfig, redis_client, redis_url
+client = redis_client()
+RedisStore(client).create(SwarmConfig("proof", "/repo", 1, 1, state="running"))
+g = auth.mint(client, "master", redis_url(os.environ))
+print(g["id"])
+print(auth.env_text("https://'"$run-hive"':8770", g), end="")
+')"
+master_id="$(head -n1 <<< "$master_env")"
+docker rm -f "$run-hive" >/dev/null
+start_hive -e AGENTIHOOKS_HIVE_MASTER_MEMBERS="$master_id"
+start_member "$run-master"
+tail -n +2 <<< "$master_env" | save_env "$run-master"
+unset master_env
+printf 'master container: minted member %s; the restarted hive endpoint lists it as a master\n' "$master_id"
+docker exec "$run-master" "${hive[@]}" refresh
+docker exec "$run-master" python -c 'import sys; from scripts.swarm.cli import typed; sys.exit(typed(sys.argv[1:]))' \
+  proof set effort-min=low effort-max=max
+docker exec -i "$run-master" python - <<'PY'
+import redis
+
+from scripts.hive import auth
+from scripts.inbox.seats import SeatRegistry
+from scripts.swarm.store import RedisStore, redis_client
+from scripts.swarm_v2.masters_channel import MastersChannel
+
+client = redis_client()
+assert client.acl_whoami().startswith("hive-")
+config = RedisStore(client).config("proof")
+assert (config.effort_min, config.effort_max) == ("low", "max"), (config.effort_min, config.effort_max)
+print(f"Redis as {client.acl_whoami()}: swarm set effort-min=low effort-max=max landed")
+SeatRegistry(client).occupy("master@proof", "proof-master", 1)
+posted = MastersChannel(client).post("proof", "proof-master", "master on a hive", 1)
+assert posted.number == 1
+assert MastersChannel(client).unread("proof", "proof-master") == [posted]
+print("masters channel: the listed master member posts and reads")
+for command in (
+    ("ACL", "LIST"),
+    ("SET", "outside", "1"),
+    ("SET", f"{auth.PREFIX}:state:credentials:current", "[]"),
+):
+    try:
+        client.execute_command(*command)
+    except redis.exceptions.NoPermissionError as refused:
+        print(f"{command[0]}: refused for the master member ({refused})")
+    else:
+        raise SystemExit(f"{command[0]} was allowed for a master member")
 PY
 printf 'Hive two-container join smoke passed\n'

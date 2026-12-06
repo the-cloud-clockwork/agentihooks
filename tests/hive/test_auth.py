@@ -85,6 +85,9 @@ def test_the_member_user_reads_every_root_key_and_writes_only_its_granted_patter
         def acl_setuser(self, *args, **kwargs):
             calls.append((args, kwargs))
 
+        def hget(self, *args):
+            return None
+
     auth._set_user(Recorder(), "m1", "pw")
 
     assert calls == [

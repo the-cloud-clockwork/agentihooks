@@ -706,6 +706,28 @@ redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" HSET agentihooks:swarm:<slug>:config 
 - A worker command that writes a key outside the list still fails with `NOPERM`. The list grows only by a change to
   `WORKER_KEYS` that names the command writing the key.
 
+#### Master members
+
+A member that hosts master seats needs the keys master commands write: the masters channel, the swarm settings
+record, seats, culture, names and the inbox. The hive endpoint grants them, on top of the worker keys, to the member
+ids its deployment lists:
+
+```yaml
+hive:
+  join:
+    masterMembers: ["3f2a9c41d07b6e15"]
+```
+
+The chart passes the list to the hive-join Deployment as `AGENTIHOOKS_HIVE_MASTER_MEMBERS`. At start `hive serve`
+stores it in the hive credential store under `<root>-hive`, which no member user can read or write, then rewrites
+every member's user from it; `hive join` and `hive refresh` read the stored list too. A master member gets
+`~<root>:<family>:*` for each family in `scripts.hive.auth.MASTER_FAMILIES`. The `swarm` family includes the
+`swarm:state:` buckets, so a master member can write other hives' registry, scheduler and fencing state, as the
+controller can; list only hives you trust with that. Every other member keeps the worker
+keys, whatever its own registry record says about exclusions, master swarms or capabilities. An endpoint started
+without the variable keeps the stored list; an empty list removes every master grant. A member id is the
+`AGENTIHOOKS_HIVE_ID` in its `hive.env`, or the id column of `agentihooks hive list`.
+
 ### Mail across members
 
 - **Into a member.** A controller send to an address that a member runs, by name or by the seat it occupies, is

@@ -4,9 +4,11 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import time
+from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -75,6 +77,20 @@ WORKER_KEYS = (
     "instruction-register:*",
 )
 INDEX = hive_state.LEGACY_INDEX
+MASTERS = "masters"
+MASTERS_ENV = "AGENTIHOOKS_HIVE_MASTER_MEMBERS"
+MEMBER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
+MASTER_FAMILIES = (
+    "swarm",
+    "seat",
+    "seat-of",
+    "seat-index",
+    "seat-legacy",
+    "seat-learned",
+    "culture",
+    "names",
+    "inbox",
+)
 ENV_FILE = "hive.env"
 NATS_CREDS_FILE = "hive.creds"
 # Below the home, where the hooks' *.env autoload never puts it into other processes.
@@ -215,16 +231,16 @@ def refresh(redis, credential: str, redis_url: str) -> dict:
     return {"id": member_id, "redis_url": _with_user(redis_url, f"hive-{member_id}", password)}
 
 
-def _set_user(client, member_id: str, password: str) -> None:
-    redis_acl.set_user(
-        client, f"hive-{member_id}", _digest(password), ACL_CATEGORIES, _acl_keys(member_id), ACL_PATTERNS
-    )
+def _set_user(client: Any, member_id: str, password: str) -> None:
+    keys = _acl_keys(member_id, member_id in masters(client))
+    redis_acl.set_user(client, f"hive-{member_id}", _digest(password), ACL_CATEGORIES, keys, ACL_PATTERNS)
 
 
-def _acl_keys(member_id: str) -> tuple[str, ...]:
+def _acl_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
     own = f"{ROOT}:hive:{member_id}"
     record = f"{ROOT}:swarm:state:hive-{member_id}:*"
     scheduler = f"~{ROOT}:swarm:state:scheduler-{member_id}:*"
+    granted = tuple(f"{family}:*" for family in MASTER_FAMILIES) if master else ()
     return (
         f"%R~{ROOT}:*",
         f"~{own}",
@@ -232,13 +248,44 @@ def _acl_keys(member_id: str) -> tuple[str, ...]:
         f"~{record}",
         scheduler,
         *(f"~{ROOT}:{key}" for key in WORKER_KEYS),
+        *(f"~{ROOT}:{key}" for key in granted),
     )
 
 
-def regrant(redis) -> None:
+def regrant(redis: Any) -> None:
+    capable = masters(redis)
     for member_id in hive_state.index(redis):
-        redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, _acl_keys(member_id), ACL_PATTERNS)
+        keys = _acl_keys(member_id, member_id in capable)
+        redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, keys, ACL_PATTERNS)
     redis_acl.save(redis)
+
+
+def masters(client: Any) -> frozenset[str]:
+    """The member ids the hive endpoint last settled as master capable, read from the credential store."""
+    return frozenset(hive_state.read(_store(client), MASTERS) or ())
+
+
+def listed_masters(environ: Mapping[str, str]) -> tuple[str, ...] | None:
+    """The master capable member ids the deployment names, or None when it names no list at all."""
+    listed = environ.get(MASTERS_ENV)
+    if listed is None:
+        return None
+    named = tuple(sorted({name.strip() for name in listed.split(",") if name.strip()}))
+    for name in named:
+        if not MEMBER_ID.fullmatch(name):
+            raise HiveError(f"{MASTERS_ENV} takes hive member ids, not {name!r}")
+    return named
+
+
+def settle_masters(redis: Any, environ: Mapping[str, str]) -> None:
+    """Store the deployment's master capable members when it names them, then regrant every member from the store."""
+    named = listed_masters(environ)
+    if named is not None:
+        try:
+            hive_state.amend(_store(redis), MASTERS, lambda _: list(named))
+        except _refusals() as exc:
+            raise _refused(exc, "the master capable members") from exc
+    regrant(redis)
 
 
 def _forget(redis, member_id: str, digest: str) -> None:
