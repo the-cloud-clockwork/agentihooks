@@ -415,7 +415,7 @@ def test_the_raw_target_command_is_operator_only(monkeypatch, capsys, variable):
 
 def test_the_fixture_is_the_pinned_capture() -> None:
     fx = cases.fixture()
-    lock = worker_image.load_lock(Path(__file__).parents[1] / "docker" / "swarm-node" / "versions.lock")
+    lock = worker_image.load_lock(Path(__file__).parents[1] / "docker" / "swarm-node" / "versions.lock", "amd64")
     assert fx["client"]["version"] == fx["server"]["version"] == lock["tools"]["herdr"]["version"]
     assert lock["tools"]["herdr"]["sha256"] in fx["source"]
     assert fx["schema_protocol"] == capabilities.PROTOCOL

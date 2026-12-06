@@ -1,6 +1,7 @@
 import io
 import json
 import subprocess
+import sys
 import tomllib
 import urllib.request
 from pathlib import Path
@@ -208,8 +209,6 @@ def test_policy_maintenance_preserves_a_recorded_opt_out(monkeypatch: pytest.Mon
 def test_configure_then_check_preserves_the_native_resume_choice(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], resume: bool
 ) -> None:
-    from scripts import herdr_policy
-
     config = tmp_path / "herdr.toml"
     config.write_text(f"[session]\nresume_agents_on_restore = {str(resume).lower()}\n")
     monkeypatch.setenv("HERDR_CONFIG_PATH", str(config))
@@ -326,3 +325,26 @@ def test_a_failed_version_probe_is_rejected_even_with_matching_output(
         lambda *args, **kwargs: subprocess.CompletedProcess([], 1, "herdr 0.9.1", ""),
     )
     assert herdr_setup.main(["check"]) == 1
+
+
+@pytest.mark.feature("herdr-host-policy")
+@pytest.mark.parametrize("rejection", ["missing-checksum", "unsupported-architecture", "mismatched-binary"])
+def test_image_rejection_fixtures_mutate_the_shared_policy(tmp_path: Path, rejection: str) -> None:
+    from scripts.swarm_v2 import worker_image
+
+    root = Path(__file__).parents[1]
+    path = tmp_path / "versions.lock"
+    for name in ("versions.lock", "requirements.lock"):
+        (tmp_path / name).write_bytes((root / "docker/swarm-node" / name).read_bytes())
+    (tmp_path / "herdr.json").write_bytes((root / "scripts/packaging/herdr.json").read_bytes())
+    source = (root / "docker/swarm-node/smoke.sh").read_text()
+    mutation = source.split("for rejection in missing-checksum unsupported-architecture mismatched-binary; do\n", 1)[1]
+    mutation = mutation.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    result = subprocess.run([sys.executable, "-c", mutation, str(path), rejection], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    if rejection == "mismatched-binary":
+        assert worker_image.load_lock(path, "amd64")["tools"]["herdr"]["sha256"] == "0" * 64
+    else:
+        message = "invalid artifact lock: herdr" if rejection == "missing-checksum" else "unsupported architecture"
+        with pytest.raises(ValueError, match=message):
+            worker_image.load_lock(path, "amd64")
