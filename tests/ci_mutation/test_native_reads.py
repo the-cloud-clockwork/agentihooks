@@ -1,3 +1,4 @@
+import importlib
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ import pytest
     ],
 )
 def test_native_git_reads_require_a_finished_known_child(tmp_path: Path, unknown: str) -> None:
-    from scripts.ci_mutation.native_reads import native_reads
+    native_reads = importlib.import_module("scripts.ci_mutation.native_reads").native_reads
 
     root = tmp_path / "repo"
     root.mkdir()
@@ -35,7 +36,7 @@ def test_native_git_reads_require_a_finished_known_child(tmp_path: Path, unknown
     "ending", ["", '7 openat(AT_FDCWD, "missing.json", O_RDONLY) = -1 ENOENT (No such file)\n7 exit_group(0) = ?\n']
 )
 def test_unknown_or_missing_native_inputs_stay_incomplete(tmp_path: Path, ending: str) -> None:
-    from scripts.ci_mutation.native_reads import native_reads
+    native_reads = importlib.import_module("scripts.ci_mutation.native_reads").native_reads
 
     trace = tmp_path / "child.trace"
     trace.write_text(ending)
