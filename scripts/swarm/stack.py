@@ -455,11 +455,11 @@ def _rebase(base: str) -> None:
         )
 
 
-def _pull_branch(root: Path, row: dict[str, Any]) -> str:
+def _pull_request_branch(root: Path, row: dict[str, Any]) -> str:
     from . import publish
 
     branch = str(row.get("branch", ""))
-    remote = _out(["git", "remote", "get-url", "origin"], "cannot read the origin remote")
+    remote = _origin_url(["git"])
     head = publish.publish_queue.open_head(remote, str(row.get("pr_url", ""))) or publish.continued(root, row, branch)
     return branch if head == branch else ""
 
@@ -485,7 +485,7 @@ def restack(slug: str, agent: AgentRecord, ledger: LedgerClient) -> dict:
     from . import publish
 
     root = Path(_out(["git", "rev-parse", "--show-toplevel"], "cannot locate the worktree"))
-    pull = _pull_branch(root, row)
+    pull = _pull_request_branch(root, row)
     _rebase(base)
     _keep_pull_branch(pull)
     fields = {"parked_on": []}
