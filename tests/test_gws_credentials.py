@@ -77,6 +77,22 @@ def test_install_replaces_an_earlier_delivery_and_keeps_the_token_cache(
 
 
 @pytest.mark.feature("gws-hive-signed-in")
+def test_install_over_a_stale_temp_file_still_leaves_owner_only_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _bao(monkeypatch, RECORD)
+    folder = tmp_path / ".config/gws"
+    folder.mkdir(parents=True)
+    stale = folder / "credentials.enc.next"
+    stale.write_text("half written")
+    stale.chmod(0o644)
+    assert gws_credentials.install({"OPENBAO_URL": "set"}, tmp_path) == ""
+    assert not stale.exists()
+    assert (folder / "credentials.enc").read_bytes() == ENCRYPTED
+    assert _mode(folder / "credentials.enc") == 0o600
+
+
+@pytest.mark.feature("gws-hive-signed-in")
 def test_install_without_openbao_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     paths = _bao(monkeypatch, RECORD)
     assert gws_credentials.install({}, tmp_path) == "gws: OpenBao is not configured, so no credentials were delivered"
