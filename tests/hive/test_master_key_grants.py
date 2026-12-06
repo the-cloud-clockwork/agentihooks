@@ -11,8 +11,6 @@ from scripts.inbox.seats import SeatRegistry
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm_v2.masters_channel import MastersChannel
 
-pytestmark = pytest.mark.feature("hive-master-key-grants")
-
 MASTER_SUFFIXES = (
     "swarm:proof:masters-channel",
     "swarm:proof:masters-channel:read",
@@ -69,6 +67,7 @@ def _writes(admin: fakeredis.FakeRedis, member_id: str, suffix: str) -> bool:
 
 
 @pytest.mark.parametrize("registered", [False, True])
+@pytest.mark.feature("hive-master-key-grants")
 def test_a_worker_only_member_keeps_master_keys_unwritable(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], registered: bool
 ) -> None:
@@ -88,6 +87,7 @@ def test_a_worker_only_member_keeps_master_keys_unwritable(
     assert member.hset(f"{ROOT}:hive:m1:readings", "worker", "kept") == 1
 
 
+@pytest.mark.feature("hive-master-key-grants")
 def test_a_master_capable_member_can_append_and_read_the_masters_channel(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
 ) -> None:
@@ -106,6 +106,7 @@ def test_a_master_capable_member_can_append_and_read_the_masters_channel(
     assert channel.unread("proof", "proof-master") == []
 
 
+@pytest.mark.feature("hive-master-key-grants")
 def test_a_master_capable_member_writes_the_traced_master_keys_only(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
 ) -> None:
@@ -126,6 +127,7 @@ def test_a_master_capable_member_writes_the_traced_master_keys_only(
 
 
 @pytest.mark.parametrize("capable", [False, True])
+@pytest.mark.feature("hive-master-key-grants")
 def test_regrant_updates_master_capability_without_widening_worker_members(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], capable: bool
 ) -> None:
@@ -157,6 +159,7 @@ def test_regrant_updates_master_capability_without_widening_worker_members(
         worker_member.rpush(f"{ROOT}:swarm:proof:masters-channel", "post")
 
 
+@pytest.mark.feature("hive-master-key-grants")
 def test_regrant_removes_master_grants_after_role_demotion(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
 ) -> None:
@@ -179,6 +182,7 @@ def test_regrant_removes_master_grants_after_role_demotion(
 
 
 @pytest.mark.parametrize("capable", [False, True])
+@pytest.mark.feature("hive-master-key-grants")
 def test_refresh_preserves_the_members_role_grants(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], capable: bool
 ) -> None:
