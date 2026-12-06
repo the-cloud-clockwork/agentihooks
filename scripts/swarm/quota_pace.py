@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import pairwise
 from math import floor
 from typing import TYPE_CHECKING, Protocol
 
@@ -9,6 +10,8 @@ from scripts.session_bands import WEEK_FLOOR
 
 if TYPE_CHECKING:
     from scripts.swarm.capacity import Account
+
+__all__ = ["Sample", "estimate", "paced_cap"]
 
 
 class Sample(Protocol):
@@ -36,7 +39,7 @@ def estimate(samples: Sequence[Sample]) -> float | None:
     if len(window) < 2 or window[-1].observed_at - window[0].observed_at < 7200:
         return None
     session_hours = 0.0
-    for before, after in zip(window, window[1:], strict=False):
+    for before, after in pairwise(window):
         elapsed = after.observed_at - before.observed_at
         if elapsed <= 0 or after.week_left > before.week_left:
             return None

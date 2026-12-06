@@ -34,6 +34,8 @@ class Sample:
         ([(0, 80, 100000, 2), (3600, 82, 100000, 2), (7200, 72, 100000, 2)], None),
         ([(0, 80, 7200, 2), (7200, 72, 7200, 2)], None),
         ([(0, 80, 100000, 1), (3600, 78, 100000, 0), (7200, 78, 100000, 9)], 2.0),
+        ([(0, 80, 100000, 2), (0.5, 80, 100000, 2), (7200, 72, 100000, 2)], 2.0),
+        ([(0, 80, 100000, 1), (7200, 79, 100000, 1)], 0.5),
     ],
 )
 def test_estimate_uses_one_reset_window_and_session_hours(
@@ -66,6 +68,9 @@ def test_estimate_uses_one_reset_window_and_session_hours(
         (65, 10, 0, 8, "subscription", 8),
         (65, 10, -2, 8, "subscription", 8),
         (65, 10, 2, None, "subscription", None),
+        (25, 10, 0.5, 8, "subscription", 4),
+        (6, 0.5, 2, 8, "subscription", 1),
+        (64.99, 10, 2, 8, "subscription", 2),
         (6, 10, 2, 7, "api", 7),
         (None, None, None, 7, "api", 7),
     ],
