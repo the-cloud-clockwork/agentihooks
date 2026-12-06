@@ -62,6 +62,7 @@ class SpokeConfig:
     accounts: Callable[..., list[capacity.Account]] | None = None
     room_at_launch: bool = True
     committed: "Committed | None" = None
+    swarm_room: Callable[[str], tuple[int, int]] | None = None
 
 
 def claim_key(event: Envelope) -> str:
@@ -174,7 +175,7 @@ class Spoke:
         entry = self.bus.state("spoke-pending").get(self._pending_key)
         return entry is not None and bool(json.loads(entry.value))
 
-    def _room(self, take: bool) -> admission.Room:
+    def _room(self, take: bool, exclude: str = "") -> admission.Room:
         """The room this spoke's reading allows less, for a spoke sharing its hive's count, the launches still starting
         and before a take also the offers the hive's other spokes hold, with the pod load judged over the hive's
         trailing minute; that spoke's reading right before a spawn is logged."""
@@ -184,7 +185,8 @@ class Spoke:
             measured = self.committed.trailing(measured)
             pending = self.committed.pending(self, take, measured.get("pod_load_since") if measured else None)
         self.checked = self.clock()
-        found = admission.room(measured, pending=pending)
+        running, ceiling = self.config.swarm_room(exclude) if self.config.swarm_room else (0, 0)
+        found = admission.room(measured, pending=pending, swarm_running=running, swarm_max_agents=ceiling)
         if self.committed and not take:
             swarm, lane = self.config.swarm.slug, self.config.lane
             print(
@@ -449,7 +451,7 @@ class Spoke:
         if request is None:
             claims.update(key, json.dumps({"state": "withdrawn"}).encode(), revision)
             return None
-        if self.config.room_at_launch and (refused := admission.refusal(self._room(take=False))):
+        if self.config.room_at_launch and (refused := admission.refusal(self._room(take=False, exclude=request.name))):
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
             raise SpawnUnavailable(f"spawn refused: {refused}", "")
         intent = json.dumps({"state": "launching", "owner": self.config.hive, "name": request.name}).encode()

@@ -241,7 +241,11 @@ def room(
     pending: int = 0,
     max_agents: int | None = None,
     first: bool = False,
+    swarm_running: int = 0,
+    swarm_max_agents: int = 0,
 ) -> Room:
+    if swarm_max_agents > 0 and swarm_running >= swarm_max_agents:
+        return Room(0, MAX_AGENTS, f"{swarm_running} of {swarm_max_agents} agents in the swarm")
     if measured is None or any(field not in measured for field in CORE_FIELDS):
         return Room(0, MISSING, NO_READING)
     free, floor = measured.get("disk_free_gb"), measured.get("disk_floor_gb")

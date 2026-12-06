@@ -16,6 +16,7 @@ from scripts.hive import account_slots, admission, execution_stop, presence, reg
 from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
+from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm_v2.runtime.base import SpawnRequest
 
 LANES = ("eng", "ci", "review", "plan")
@@ -98,6 +99,17 @@ def fit(store: Any, hive: str) -> Callable[[Envelope], bool]:
     return lambda event: readiness.fits(event, hive, capabilities)
 
 
+def _swarm_room(store: Any, slug: str, exclude: str) -> tuple[int, int]:
+    ceiling = store.config(slug).max_agents
+    if not ceiling:
+        return 0, 0
+    running = sum(
+        agent.name != exclude and agent.lane != "master" and agent.state not in TERMINAL_STATES
+        for agent in store.agents(slug)
+    )
+    return running, ceiling
+
+
 def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
     current = []
     committed = next((built.committed for built in held.values() if built.committed), None) or Committed()
@@ -106,7 +118,14 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
         for lane in taken:
             if (slug, lane) not in held:
                 tasks = LaneTasks(bus, hive, store.config)
-                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive), committed=committed)
+                spoke_config = SpokeConfig(
+                    config,
+                    lane,
+                    hive,
+                    fit=fit(store, hive),
+                    committed=committed,
+                    swarm_room=lambda exclude, slug=slug: _swarm_room(store, slug, exclude),
+                )
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
                 print(f"hive spoke for swarm {slug} lane {lane} takes {queue}", file=sys.stderr)
