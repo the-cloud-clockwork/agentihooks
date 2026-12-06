@@ -19,12 +19,7 @@ def check_address(inbox: InboxStore, sender: str, address: str) -> None:
     if slug:
         valid.update(row["name"] for row in inbox.names.names(slug))
         valid.update(name for name in live if of_swarm(name, slug, inbox.names))
-        prefix = inbox.seats.key("")
-        valid.update(
-            key[len(prefix) :]
-            for key in inbox.redis.scan_iter(match=f"{prefix}*@{slug}")
-            if inbox.redis.type(key) == "hash"
-        )
+        valid.update(inbox.seats.swarm_seats(slug))
     else:
         valid.update(live)
     raise InboxError(f"unknown inbox address {address}; valid addresses: {', '.join(sorted(valid))}")
