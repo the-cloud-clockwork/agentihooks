@@ -88,16 +88,21 @@ def test_the_controller_hive_requires_only_the_openbao_keys(tmp_path, monkeypatc
     }
 
 
-@pytest.mark.feature("hive-required-env-report")
-def test_compare_required_exits_zero_for_a_controller_hive_without_join_keys(redis, monkeypatch, capsys) -> None:
-    from scripts.hive import cli
+def test_compare_required_exits_zero_for_a_controller_hive_without_join_keys(
+    redis, tmp_path, monkeypatch, capsys
+) -> None:
+    from scripts import deps_preflight
+    from scripts.hive import cli, config
 
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
-    root: dict = published() | {"required": {"OPENBAO_URL": "set", "OPENBAO_TOKEN": "set"}}
-    live(redis, "root", root)
+    monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
+    environ: dict[str, str] = {"OPENBAO_URL": SENTINEL, "OPENBAO_TOKEN": SENTINEL}
+    live(redis, "root", config.snapshot(environ, tmp_path, tmp_path / "state", []))
     live(redis, "pod", published())
     assert cli.main(["compare", "--required"]) == 0
-    assert "root\tcomplete" in capsys.readouterr().out.splitlines()
+    out = capsys.readouterr().out
+    assert "root\tcomplete" in out.splitlines()
+    assert SENTINEL not in out
 
 
 @pytest.mark.feature("hive-required-env-report")
