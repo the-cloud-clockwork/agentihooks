@@ -70,10 +70,10 @@ def test_master_mode_refuses_while_any_master_holds_the_login(ah, monkeypatch, c
 
 
 @pytest.mark.feature("master-login-slot-free-at-store-prompt")
-def test_a_second_login_and_a_master_launch_are_refused_while_the_native_login_runs(ah):
+def test_a_second_login_and_a_master_launch_are_refused_while_the_native_login_runs(ah: Path) -> None:
     refused = []
 
-    def run(argv, env):
+    def run(argv: list[str], env: dict[str, str]) -> SimpleNamespace:
         for name, alone in (("agentihooks claude login", True), ("master@rig-1", False)):
             with pytest.raises(login.LoginRefused, match=f"held by {claude_login.PROG}, still running"):
                 login.claim(name, os.getppid(), alone=alone)
@@ -86,10 +86,10 @@ def test_a_second_login_and_a_master_launch_are_refused_while_the_native_login_r
 
 
 @pytest.mark.feature("master-login-slot-free-at-store-prompt")
-def test_the_login_slot_is_free_while_the_openbao_store_prompt_waits(ah, monkeypatch):
-    seen = []
+def test_the_login_slot_is_free_while_the_openbao_store_prompt_waits(ah: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
 
-    def prompt(choice, environ, console, opener):
+    def prompt(choice: bool | None, environ: dict[str, str], console: openbao_step.Console, opener: object) -> None:
         seen.append(dict(login.holders(login.root())))
         seen.append(login.claim("master@rig-1", os.getppid()))
         return None
