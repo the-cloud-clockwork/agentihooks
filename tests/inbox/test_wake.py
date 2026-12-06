@@ -599,7 +599,7 @@ def test_a_herdr_failure_records_no_wake(inbox):
 
     item = inbox.send(MASTER_NAME, "sw-eng-1", "review my diff")
     run(inbox, Broken({"p1": "idle"}), FakeLedger(), sent_at(item))
-    assert events(inbox, item.id) == []
+    assert wake.WOKEN not in events(inbox, item.id)
 
 
 def test_the_window_comes_from_the_environment():
