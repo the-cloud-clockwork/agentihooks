@@ -14,8 +14,7 @@ def findings(store: RedisStore, slug: str, config: SwarmConfig, now: int) -> lis
     """One finding for the longest master wait while the master hive list is set."""
     if not config.master_hives:
         return []
-    rows: dict[str, dict[str, Any]] = placement_waits.read(store, slug)
-    waits = [row for row in rows.values() if row["lane"] == MASTER and row["reason"]]
+    waits = [row for row in placement_waits.read(store, slug).values() if row["lane"] == MASTER and row["reason"]]
     if not waits:
         return []
     row = min(waits, key=_started)

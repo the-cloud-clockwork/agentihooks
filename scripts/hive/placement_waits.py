@@ -28,7 +28,7 @@ def _category(reason: str) -> str:
     return admission.category(reason)
 
 
-def read(store: RedisStore, slug: str) -> dict:
+def read(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:
     return {task: json.loads(raw) for task, raw in store.redis.hgetall(store.key(slug, WAITS)).items()}
 
 
