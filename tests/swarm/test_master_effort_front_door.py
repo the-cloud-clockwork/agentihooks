@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.handoff import envelope
-from scripts.swarm import effort_range, master_launch
+from scripts.swarm import effort_range, master_launch, successor_fill
 from scripts.swarm.store import AgentRecord, SwarmConfig
 from tests.swarm.test_runtime import SEAT_TASKS, _launched, _passed, _resuming
 
@@ -83,3 +83,11 @@ def test_the_handoff_envelope_carries_high_for_a_second_master_and_xhigh_at_the_
         "master@sw-0002", "master", "master", harness="claude", profile="master", model="opus", effort="max", seat=seat
     )
     assert envelope._launch(store, "sw", agent)["effort"] == expected
+
+
+@pytest.mark.feature("master-effort-front-door")
+@pytest.mark.parametrize("seat,expected", [("master-2@sw", "high"), ("master@sw", "xhigh")])
+def test_a_master_successor_fill_names_its_own_seat_effort(seat: str, expected: str) -> None:
+    config = SwarmConfig("sw", "/repo", 0, 0, effort_min="medium", effort_max="high")
+    primed = {"seat": seat, "handoff_envelope": {"launch": {"harness": "claude", "model": "opus"}}}
+    assert successor_fill.task(primed, config, "master")["handoff_envelope"]["launch"]["effort"] == expected
