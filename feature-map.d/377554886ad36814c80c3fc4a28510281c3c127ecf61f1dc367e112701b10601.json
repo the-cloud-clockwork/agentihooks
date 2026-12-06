@@ -1,0 +1,12 @@
+{
+  "id": "stage-budget-waits-out-the-app-rate-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2977",
+  "behaviour": "The promotion stage budget job reads its run and its jobs through the shared GitHub rate limit helper, so a GitHub App rate limit answer makes it wait for the reset within the helper's budget, name the wait in its log and finish the report instead of failing the promotion run, and its cap holds the full wait budget of every read.",
+  "seam": "The Tests workflow stage-budget job: its step Read this attempt's jobs run under bash with a fake gh, and its timeout-minutes against scripts.ci_budget.rate_limit.MAX_WAIT for each read in that step",
+  "tests": [
+    "tests/test_ci_budget_jobs.py::test_workflow_reader_writes_the_run_document",
+    "tests/test_ci_budget_jobs.py::test_a_rate_limited_read_waits_for_the_reset_and_succeeds",
+    "tests/test_ci_budget_jobs.py::test_the_stage_budget_cap_holds_the_wait_budget_of_every_read"
+  ]
+}

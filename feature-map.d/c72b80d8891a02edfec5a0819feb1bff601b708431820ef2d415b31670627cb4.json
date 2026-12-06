@@ -1,0 +1,11 @@
+{
+  "id": "inbox-wake-arrival-outbox",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "An arrival stays in the durable wake outbox until a flush publishes it to the seat inbox, even after a failed publish, and the published arrival then starts its wake or escalation ladder.",
+  "seam": "scripts.hub.inbox_wake.InboxWake.flush, the inbox wake reactor's poll, reading the fakeredis wake outbox and sending through scripts.inbox.bus SeatInbox.send on the in memory event bus with fake herdr and ledger",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_failed_arrival_publication_stays_in_the_durable_outbox",
+    "tests/hub/test_inbox_wake.py::test_pooled_master_arrival_is_recovered_by_the_outbox_and_escalates"
+  ]
+}
