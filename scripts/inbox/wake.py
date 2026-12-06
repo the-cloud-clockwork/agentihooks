@@ -59,7 +59,9 @@ def typed_wake(inbox, agent):
     )
 
 
-def decide(item, pane, history, now_ms, window, slug, since=0):
+def decide(
+    item: Item, pane: str | None, history: list[dict], now_ms: int, window: int, slug: str, since: int | None = 0
+) -> str | None:
     """pane is the receiver's herdr status, None when it sits outside herdr, FROZEN for a master waiting on an input
     prompt while another master is live; the window clock skips the swarm's outage time since the item's last step,
     and starts no earlier than since. since None holds the item."""
@@ -164,7 +166,7 @@ def _wake_world(
     boss = next((a for a in agents if a.lane == MASTER), None)
     master = _escalation_seat(inbox, slug, agents, boss)
     marks = SeenMarks(inbox.redis)
-    statuses, prompted = {}, set()
+    statuses, tried = {}, dict[str, str | None]()
     reads, actions = _pass_frozen(inbox, slug, agents, _wake_inputs(inbox, slug, items, names, config, marks), clock)
     doc = None
     for item in reads.items:
@@ -184,7 +186,7 @@ def _wake_world(
         since = reads.clocks[item.address]
         step = decide(item, statuses.get(receiver), reads.histories[item.id], now_ms, window, slug, since)
         if step == WOKEN and _still_held(inbox, held):
-            actions += _woken(inbox, item, (receiver, held), _wake(inbox.redis, slug, herdr, agent, prompted), now_ms)
+            actions += _woken(inbox, item, (receiver, held), _wake(inbox.redis, slug, herdr, agent, tried), now_ms)
         elif (
             step == TO_MASTER
             and master not in ("", item.address)
@@ -271,7 +273,15 @@ def _pass(inbox, item, receiver, seat):
     return [f"passed message {item.id} from {receiver} to {seat}"]
 
 
-def wake_now(inbox, slug, agents, herdr, now_ms, window, quiet=DEFAULT_QUIET_S * 1000):
+def wake_now(
+    inbox: InboxStore,
+    slug: str,
+    agents: list[Any],
+    herdr: Any,
+    now_ms: int,
+    window: int,
+    quiet: int = DEFAULT_QUIET_S * 1000,
+) -> list[str]:
     """The wake step alone, for Codex panes the moment an item lands; Claude sessions take items through the inbox
     channel, and escalation stays with the tick's wake pass."""
     actions, names, config = [], {a.name for a in agents}, _swarm_config(inbox, slug)
@@ -289,7 +299,7 @@ def wake_now(inbox, slug, agents, herdr, now_ms, window, quiet=DEFAULT_QUIET_S *
         ]
         if not due:
             continue
-        why = _wake(inbox.redis, slug, herdr, agent, set())
+        why = _wake(inbox.redis, slug, herdr, agent, {})
         if why is not None:
             actions += [a for world, item in due for a in _outcome(world, item, (WAKE_FAILED, agent.name, why), now_ms)]
             continue
@@ -395,10 +405,15 @@ def _typing(herdr, agent):
         return ""
 
 
-def _wake(redis: Any, slug: str, herdr: Any, agent: Any, prompted: set[str]) -> str | None:
-    """None once the pane was prompted or its hive took the wake order, else why the wake did nothing."""
-    if agent.name in prompted:
-        return None
+def _wake(redis: Any, slug: str, herdr: Any, agent: Any, tried: dict[str, str | None]) -> str | None:
+    """None once the pane was prompted or its hive took the wake order, else why the wake did nothing; one try per
+    agent a pass, so every due item of that agent shares its outcome."""
+    if agent.name not in tried:
+        tried[agent.name] = _try_wake(redis, slug, herdr, agent)
+    return tried[agent.name]
+
+
+def _try_wake(redis: Any, slug: str, herdr: Any, agent: Any) -> str | None:
     host = ""
     try:
         if host := reports.host(agent) or reports.admitted(agent):
@@ -415,7 +430,6 @@ def _wake(redis: Any, slug: str, herdr: Any, agent: Any, prompted: set[str]) -> 
             if host
             else f"herdr could not prompt {agent.name}: {detail}"
         )
-    prompted.add(agent.name)
     return None
 
 

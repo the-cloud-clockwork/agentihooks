@@ -3,17 +3,39 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Every hive wake that does nothing records why: _wake and _hive_wake return a reason string for each failure,
-      never a bare False, so the wake pass can write it to the item's history and the tick log.
-    patterns:
-      - pattern-either:
-          - pattern-inside: |
-              def _wake(...):
-                ...
-          - pattern-inside: |
+      Every hive wake that does nothing records why: _wake, _try_wake and _hive_wake return a reason string for each
+      failure, never False and never None from a failure branch, and _hive_wake reads the hive's answer to its last
+      order through command_ack before it sends another.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  def _wake(...):
+                    ...
+              - pattern-inside: |
+                  def _try_wake(...):
+                    ...
+              - pattern-inside: |
+                  def _hive_wake(...):
+                    ...
+          - pattern-either:
+              - pattern: return False
+              - patterns:
+                  - pattern-inside: |
+                      try:
+                        ...
+                      except $E:
+                        ...
+                  - pattern: return None
+      - patterns:
+          - pattern: |
               def _hive_wake(...):
                 ...
-      - pattern: return False
+          - pattern-not: |
+              def _hive_wake(...):
+                ...
+                <... $ORDERS.command_ack(...) ...>
+                ...
     paths:
       include:
         - /scripts/inbox/wake.py

@@ -1,4 +1,4 @@
-def _wake(redis, slug, herdr, agent, prompted):
+def _try_wake(redis, slug, herdr, agent):
     try:
         if host := reports.host(agent):
             if reports.Reports(redis).read(host) is None:
@@ -6,18 +6,17 @@ def _wake(redis, slug, herdr, agent, prompted):
                 return False
     except Exception:
         # ruleid: feature-wake-outcomes-recorded
-        return False
-    return True
+        return None
+    return None
 
 
+# ruleid: feature-wake-outcomes-recorded
 def _hive_wake(redis, host, slug, agent):
-    if redis.get(host) is None:
-        # ruleid: feature-wake-outcomes-recorded
-        return False
-    orders.command(host, order)
+    order = CommandOrder(order_id, "nudge", slug, agent.name, agent.execution_id, agent.generation, WAKE_TEXT)
+    Orders(redis).command(host, order)
 
 
-def _wake(redis, slug, herdr, agent, prompted):
+def _try_wake(redis, slug, herdr, agent):
     try:
         if host := reports.host(agent):
             if reports.Reports(redis).read(host) is None:
@@ -27,4 +26,15 @@ def _wake(redis, slug, herdr, agent, prompted):
         # ok: feature-wake-outcomes-recorded
         return f"herdr could not prompt {agent.name}: {exc}"
     # ok: feature-wake-outcomes-recorded
+    return None
+
+
+# ok: feature-wake-outcomes-recorded
+def _hive_wake(redis, host, slug, agent):
+    last = redis.get(key) or ""
+    if last.startswith(prefix):
+        ack = orders.command_ack(host, last)
+        if ack is None:
+            return f"hive {host} has not answered the last wake order"
+    orders.command(host, order)
     return None

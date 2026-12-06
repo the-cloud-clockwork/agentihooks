@@ -113,6 +113,23 @@ def test_a_foreign_hive_answer_is_recorded_and_no_order_is_repeated_until_it_is_
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_two_due_items_share_one_refused_hive_answer_in_a_pass(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    member, item = mail
+    second = InboxStore(redis).send("sender", agent.name, "second contract")
+    remote = idle_remote(redis, agent, item.created_at)
+    run(redis, [remote], second.created_at + 1)
+    [order] = hive_wakes(redis)
+    answer(redis, Orders(redis).command_receipt("m1", order.id), FOREIGN)
+    run(redis, [remote], second.created_at + 1 + W)
+    reason = "hive m1 refused the last wake order: identity"
+    assert len(hive_wakes(redis)) == 1
+    assert outcomes(member, item) == [(wake.WAKE_FAILED, reason)]
+    assert outcomes(member, second) == [(wake.WAKE_FAILED, reason)]
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
 def test_an_unanswered_hive_wake_order_is_recorded_and_held_for_one_pass(
     redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
 ) -> None:
@@ -154,9 +171,10 @@ def test_the_command_answer_reads_none_until_the_hive_answers(redis: Any) -> Non
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
-def test_a_nudge_to_a_backend_that_is_not_local_returns_its_reason() -> None:
+def test_a_nudge_to_a_backend_that_is_not_local_logs_its_reason(capsys: pytest.CaptureFixture[str]) -> None:
     worker = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1", runtime_backend="app-server")
     sent: list[str] = []
     why = HerdrRuntime(herdr=lambda argv: sent.append(argv[-1]) or {}).nudge(worker, "check your task")
-    assert why == "sw-eng-1 runs on the app-server backend, which takes no nudge"
+    assert why is None
     assert sent == []
+    assert "swarm: no nudge for sw-eng-1: the app-server backend takes none" in capsys.readouterr().err
