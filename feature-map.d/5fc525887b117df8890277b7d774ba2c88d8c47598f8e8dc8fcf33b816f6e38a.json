@@ -1,0 +1,9 @@
+{
+  "id": "herdr-host-policy",
+  "origin": "t-herdr-one-config",
+  "behaviour": "One git owned herdr version and configuration is shared by native setup and hive images; a read only check fails when installed version or shared settings drift.",
+  "seam": "scripts.herdr_setup main check, apply_config and install; scripts.swarm_v2.worker_image load_lock",
+  "tests": [
+    "tests/test_herdr_policy.py::test_a_matching_host_passes_the_read_only_check"
+  ]
+}
