@@ -272,7 +272,7 @@ def member_claims(user: str, swarms: tuple[str, ...] | None = None, member: str 
     }
 
 
-def granted_swarms(claims: dict) -> frozenset[str] | None:
+def granted_swarms(claims: Mapping[str, Mapping[str, list[str]]]) -> frozenset[str] | None:
     """The swarms a member grant is scoped to, read back from its claims; None for a grant that names no scope."""
     sub = claims.get("sub", {})
     if "deny" not in sub:

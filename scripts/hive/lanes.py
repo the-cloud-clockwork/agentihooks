@@ -116,7 +116,8 @@ def scoped(store: Any, credentials: str | None) -> Any:
     """The store the hive serves: every swarm without a credential or with an unscoped one, else only its swarms."""
     if credentials is None:
         return store
-    swarms = nats_grant.granted_swarms(nkey.claims(nkey.parse_creds(credentials)[0])["nats"])
+    claims: Mapping[str, Mapping[str, list[str]]] = nkey.claims(nkey.parse_creds(credentials)[0])["nats"]
+    swarms = nats_grant.granted_swarms(claims)
     return store if swarms is None else InScope(store, swarms)
 
 
