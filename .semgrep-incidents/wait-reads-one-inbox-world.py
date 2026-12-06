@@ -12,9 +12,9 @@ def reply_resolution(target: str, tick_inbox: InboxStore) -> str:
     return tick_inbox.get(target).state
 
 
-def located_resolution(held: dict, rows: dict, inbox: InboxStore) -> tuple:
+def received_resolution(held: dict, rows: dict, inbox: InboxStore) -> tuple:
     # ok: wait-reads-one-inbox-world
-    item = inbox.locate(held["target"])
+    item = inbox.receiving(held["target"])
     return rows.get(held["task"]), item.state
 
 

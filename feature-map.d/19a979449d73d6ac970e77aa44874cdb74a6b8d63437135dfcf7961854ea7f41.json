@@ -1,0 +1,11 @@
+{
+  "id": "semgrep-strict-worker-deadline",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-semgrep-scans-parallel",
+  "behaviour": "Each Semgrep worker runs under its own wall clock deadline with a kill grace, 180 seconds and 5 seconds in the workflow; a worker past its deadline fails the coordinator beside a passing sibling, and the findings scan's second attempt counts against the same deadline.",
+  "seam": "the parallel mode of .github/scripts/semgrep-parallel.sh with WORKER_SECONDS and WORKER_GRACE",
+  "tests": [
+    "tests/test_ci_semgrep_workers.py::test_one_worker_past_its_deadline_fails_beside_a_passing_sibling",
+    "tests/test_ci_semgrep_workers.py::test_the_baseline_retry_shares_its_worker_deadline"
+  ]
+}

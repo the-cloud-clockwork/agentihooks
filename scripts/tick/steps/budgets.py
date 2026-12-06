@@ -161,6 +161,7 @@ FLOORS: dict[str, Timing] = {
     "hive drain notice": Timing(LIGHT_S, WIDE_S),
     "focus id push": Timing(LIGHT_S, CRITICAL_S),
     "master loop": Timing(LIGHT_S, WIDE_S),
+    "quota pace sample": Timing(LIGHT_S, SLOW_S),
     "live agents": Timing(10.0, CRITICAL_S),
 }
 
