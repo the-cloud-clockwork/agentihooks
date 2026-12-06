@@ -201,3 +201,46 @@ def test_policy_maintenance_preserves_a_recorded_opt_out(monkeypatch: pytest.Mon
     monkeypatch.setattr(herdr_setup, "configure", lambda: 0)
     assert herdr_setup.main([action]) == 0
     assert herdr_setup.choice() is False
+
+
+@pytest.mark.feature("herdr-host-policy")
+@pytest.mark.parametrize("resume", [True, False])
+def test_configure_then_check_preserves_the_native_resume_choice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], resume: bool
+) -> None:
+    from scripts import herdr_policy
+
+    config = tmp_path / "herdr.toml"
+    config.write_text(f"[session]\\nresume_agents_on_restore = {str(resume).lower()}\\n".replace("\\n", "\n"))
+    monkeypatch.setenv("HERDR_CONFIG_PATH", str(config))
+    monkeypatch.setenv(herdr_setup.RESUME_ENV, "on" if resume else "off")
+    monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
+    monkeypatch.setattr(
+        herdr_setup.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess([], 0, "herdr 0.9.1", ""),
+    )
+    herdr_setup.apply_config(config)
+    assert tomllib.loads(config.read_text())["session"]["resume_agents_on_restore"] is resume
+    assert herdr_setup.main(["check"]) == 0
+    output = capsys.readouterr().out
+    assert "override.session.resume_agents_on_restore=preserved" in output
+    assert f"config={herdr_policy.fingerprint(herdr_policy.load()['config'])}" in output
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_enabled_initialization_replaces_an_existing_version_outside_the_pin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    herdr_setup.record(True)
+    monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
+    monkeypatch.setattr(
+        herdr_setup.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess([], 0, "herdr 0.9.0", ""),
+    )
+    actions: list[str] = []
+    monkeypatch.setattr(herdr_setup, "install", lambda: actions.append("install") or 0)
+    monkeypatch.setattr(herdr_setup, "configure", lambda: actions.append("configure") or 0)
+    herdr_setup.init_step("", interactive=False)
+    assert actions == ["install", "configure"]
