@@ -1,0 +1,20 @@
+rules:
+  - id: wait-reads-relay-copy
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A reply wait reader reads its inbox item with locate, which returns the first world holding the id. On 6 December
+      a reply wait on a message an engineer on hive three sent to the master two seat on hive one ended at once as
+      cancelled: the controller relay leaves the sender's cancelled copy in hive three's world, which sorts before hive
+      one's. Read the item with InboxStore.receiving, which passes over that relay copy.
+    patterns:
+      - pattern-inside: |
+          def $READ(...):
+              ...
+      - metavariable-regex:
+          metavariable: $READ
+          regex: .*(resolution|resolve|still_open).*
+      - pattern: $INBOX.locate($ID)
+      - metavariable-regex:
+          metavariable: $INBOX
+          regex: (?i).*inbox.*

@@ -286,6 +286,20 @@ class InboxStore:
                 continue
         raise Gone(f"no message {item_id}")
 
+    def receiving(self, item_id: str) -> Item:
+        """The item with this id from the first of worlds() that holds it at its address, passing over the cancelled
+        copy a hive member keeps once the relay sent that item on to its address's inbox; Gone when none does."""
+        from scripts.inbox.relay import RELAYED
+
+        for world in self.worlds():
+            try:
+                item = world.get(item_id)
+            except Gone:
+                continue
+            if item.reason != RELAYED:
+                return item
+        raise Gone(f"no message {item_id}")
+
     def find(self, item_id, by):
         """The item a tick pass stored the id of, or None once its record is gone; by names the pass in the log."""
         raw = self.redis.hgetall(self.key("item", item_id))

@@ -31,6 +31,9 @@
   "lab capacity": [
    "running"
   ],
+  "live agents": [
+   "running"
+  ],
   "master loop": [
    "running"
   ],
@@ -47,6 +50,9 @@
    "running"
   ],
   "progress heads": [
+   "running"
+  ],
+  "quota pace sample": [
    "running"
   ],
   "rank pass": [

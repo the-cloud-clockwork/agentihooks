@@ -1,0 +1,12 @@
+{
+  "id": "hive-worker-runs-its-image-release",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stable-hive-pin-proof",
+  "behaviour": "A hive worker runs the agentihooks release baked into its image: the image and every SSH session resolve the image venv's commands before the persistent home's local bin, so an editable tool install of the dev clone left in that home never shadows the release, and the start script's agentihooks init, now run from the image wheel, replaces the home's stale agentihooks link with the image command, so the scheduler and the timer units that list the home local bin first resolve the release too.",
+  "seam": "the PATH of the hive worker image's final stage, the sshd SetEnv PATH the worker start script writes, and install._install_cli_tool from a wheel install replacing a stale home CLI link",
+  "tests": [
+    "tests/deployment/test_worker_hive.py::test_ssh_sessions_resolve_the_image_release_cli_before_the_persistent_home",
+    "tests/deployment/test_worker_hive_image.py::test_the_hive_image_resolves_its_release_cli_before_the_persistent_home",
+    "tests/test_cli_link.py::test_a_stale_cli_link_is_replaced"
+  ]
+}

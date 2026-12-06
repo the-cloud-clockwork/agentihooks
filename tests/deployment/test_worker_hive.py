@@ -89,6 +89,7 @@ def startup(
         '  [[ ! -f "$AGENTIHOOKS_HOME/ledger-ca.pem" ]] || cp "$AGENTIHOOKS_HOME/ledger-ca.pem" "$AGENTIHOOKS_HOME/hive-join-ca-file"\n'
         '  [[ "$REFUSE" != join ]] || exit 9\nfi\n'
         'if [[ "$*" == "deps ensure" ]]; then [[ "$REFUSE" != deps ]] || exit 4; fi\n'
+        'if [[ "$1" == gws ]]; then [[ "$REFUSE" != gws ]] || exit 1; fi\n'
         'if [[ "$*" == "hive run" ]]; then printf %s "${LEDGER_CA_PEM:+set}" > "$AGENTIHOOKS_HOME/hive-run-ca-pem"; fi\n'
         'if [[ "$*" == "hive run" && "${GH_TOKEN:-}" == "$GITHUB_PERSONAL_ACCESS_TOKEN" ]]; then\n'
         '  touch "$AGENTIHOOKS_HOME/gh-token-matches"\nfi\n'
@@ -238,6 +239,8 @@ RUN = [
     "herdr configure",
     "herdr check",
     "deps ensure",
+    "gws install",
+    "gws check",
     "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= prefer=",
     "hive set --reason the chart sets the agent cap worker-member max-agents=auto",
     "hive run",
@@ -492,6 +495,16 @@ def test_ssh_checks_its_config_then_serves_the_mounted_keys_before_init(tmp_path
     assert "PasswordAuthentication no\n" in config
 
 
+@pytest.mark.feature("hive-worker-runs-its-image-release")
+def test_ssh_sessions_resolve_the_image_release_cli_before_the_persistent_home(tmp_path: Path) -> None:
+    result, _, home, _ = startup(tmp_path, ssh=True)
+    assert result.returncode == 0, result.stderr
+    config = (home / "ssh" / "sshd_config").read_text()
+    path = next(word for word in config.split() if word.startswith("PATH="))
+    folders = path.removeprefix("PATH=").split(":")
+    assert folders[:2] == ["/opt/venv/bin", f"{tmp_path / 'home'}/.local/bin"]
+
+
 def test_an_sshd_that_dies_at_start_never_runs_the_worker(tmp_path):
     result, commands, _, _ = startup(tmp_path, ssh=True, sshd_dies=True)
     assert result.returncode != 0
@@ -679,6 +692,24 @@ def test_failed_deps_ensure_still_runs_the_hive(tmp_path):
     result, commands, _, _ = startup(tmp_path, bundle=True, refuse="deps")
     assert result.returncode == 0, result.stderr
     assert "worker-hive: agentihooks deps ensure failed" in result.stderr
+    assert commands.endswith("hive run\n")
+
+
+@pytest.mark.feature("gws-hive-signed-in")
+def test_every_start_delivers_and_checks_gws_after_deps_ensure(tmp_path: Path) -> None:
+    result, commands, _, _ = startup(tmp_path, bundle=True)
+    assert result.returncode == 0, result.stderr
+    lines = commands.splitlines()
+    assert lines[lines.index("deps ensure") + 1 : lines.index("deps ensure") + 3] == ["gws install", "gws check"]
+    assert "worker-hive: gws" not in result.stderr
+
+
+@pytest.mark.feature("gws-hive-signed-in")
+def test_a_failed_gws_delivery_and_check_still_run_the_hive(tmp_path: Path) -> None:
+    result, commands, _, _ = startup(tmp_path, bundle=True, refuse="gws")
+    assert result.returncode == 0, result.stderr
+    assert "worker-hive: agentihooks gws install failed; gws keeps the credentials it has\n" in result.stderr
+    assert "worker-hive: gws is not signed in; agents cannot read Google documents\n" in result.stderr
     assert commands.endswith("hive run\n")
 
 

@@ -25,6 +25,7 @@ TODAY = {
         "track outages",
         "verify",
         "lab capacity",
+        "quota pace sample",
     ],
     "agents": ["reap", "recover outages", "strays", "failed panes"],
     "drained resume": ["sleeping", "drained resume"],
@@ -64,7 +65,10 @@ TODAY = {
 }
 EDGES = (
     ("reap", "orphans"),
-    ("stall watch", "overrun pass"),
+    ("page relay", "live agents"),
+    ("live agents", "stall watch"),
+    ("live agents", "overrun pass"),
+    ("live agents", "master loop"),
     ("health findings", "findings pass"),
     ("health findings", "metrics record"),
     ("sleeping", "drained resume"),
