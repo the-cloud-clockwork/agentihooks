@@ -169,7 +169,7 @@ jobs:
           TIMEOUT: "30"
           WORKER_SECONDS: "180"
           WORKER_GRACE: "5"
-        run: exec bash .github/ci-tools/semgrep-parallel.sh parallel
+        run: exec bash .github/scripts/semgrep-parallel.sh parallel
 
   feature-tests:
     concurrency:

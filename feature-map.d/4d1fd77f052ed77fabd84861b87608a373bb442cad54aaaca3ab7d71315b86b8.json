@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-semgrep-scans-parallel",
   "behaviour": "The Semgrep scan job runs its own rules strict scan and its findings against the base strict scan as two workers on one runner: its last step runs the coordinator in parallel mode under a four minute step bound, which starts both workers before waiting for either, scans the own rules on the checkout while the baseline worker scans a private worktree of the head, gives both the protected grader rules beside the head rules, and runs each mode alone when called with own or baseline.",
-  "seam": "the last step of job scan in .github/workflows/semgrep.yml and the own, baseline and parallel modes of .github/ci-tools/semgrep-parallel.sh",
+  "seam": "the last step of job scan in .github/workflows/semgrep.yml and the own, baseline and parallel modes of .github/scripts/semgrep-parallel.sh",
   "tests": [
     "tests/test_ci_semgrep.py::test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_step",
     "tests/test_ci_semgrep_workers.py::test_both_workers_start_before_either_ends_and_both_passing_pass",

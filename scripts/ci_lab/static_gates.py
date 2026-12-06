@@ -167,7 +167,7 @@ class Worker:
 
 
 WORKERS: dict[str, tuple[Worker, ...]] = {
-    ".github/ci-tools/semgrep-parallel.sh": (
+    ".github/scripts/semgrep-parallel.sh": (
         Worker("own", "Own rules hold on their fixtures and the code", ("RULES",), ("semgrep",)),
         Worker(
             "baseline",

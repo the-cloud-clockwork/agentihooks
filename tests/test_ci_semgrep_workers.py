@@ -10,7 +10,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKER = ROOT / ".github/ci-tools/semgrep-parallel.sh"
+WORKER = ROOT / ".github/scripts/semgrep-parallel.sh"
 FAKE = r"""#!/usr/bin/env bash
 set -u
 role=own
@@ -250,6 +250,7 @@ def test_a_malformed_baseline_report_fails_the_coordinator_without_a_second_scan
     assert len(_calls(repo, "baseline")) == 1
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("semgrep-strict-worker-deadline")
 def test_one_worker_past_its_deadline_fails_beside_a_passing_sibling(repo: Path) -> None:
     started = time.monotonic()

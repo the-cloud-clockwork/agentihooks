@@ -64,7 +64,7 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
 
 
 PARALLEL = "Scan own rules and new findings in parallel"
-WORKER = _ROOT / ".github/ci-tools/semgrep-parallel.sh"
+WORKER = _ROOT / ".github/scripts/semgrep-parallel.sh"
 
 
 def _mode(name: str) -> str:
@@ -83,7 +83,7 @@ def test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_ste
     scan = _jobs()["scan"]
     coordinator = scan["steps"][-1]
     assert coordinator["name"] == PARALLEL
-    assert coordinator["run"] == "exec bash .github/ci-tools/semgrep-parallel.sh parallel"
+    assert coordinator["run"] == "exec bash .github/scripts/semgrep-parallel.sh parallel"
     assert coordinator["timeout-minutes"] == 4 < scan["timeout-minutes"]
     assert {name: coordinator["env"][name] for name in ("RULES", "TIMEOUT", "WORKER_SECONDS", "WORKER_GRACE")} == {
         "RULES": ".semgrep",

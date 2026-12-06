@@ -450,7 +450,7 @@ def test_the_own_rules_gate_runs_offline_from_the_grader_and_fails_on_a_planted_
     (venv / "bin" / "semgrep").chmod(0o755)
     rules = {".semgrep/rule.yml": "rules: []\n"}
     head = _tree(tmp_path / "head", {**rules, ".semgrep/rule.py": fixture})
-    tools = {path.relative_to(ROOT).as_posix(): path.read_text() for path in (ROOT / ".github/ci-tools").glob("*.sh")}
+    tools = {path.relative_to(ROOT).as_posix(): path.read_text() for path in (ROOT / ".github/scripts").glob("*.sh")}
     grader = _tree(tmp_path / "grader", {**rules, **tools})
     base = _tree(tmp_path / "base", rules)
     result = run_static.run(own, head, base, grader, dataclasses.replace(settings, venv=venv))
