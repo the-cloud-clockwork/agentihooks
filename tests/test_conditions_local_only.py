@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from hooks.context import conditions
-from scripts import install
+from scripts import conditions_cli, install
 from tests.test_condition_tools import SID, _create, _state
 
 pytestmark = pytest.mark.unit
@@ -164,3 +164,25 @@ class TestLocalOnlyListing:
         _commit(pushed_bundle, "later")
         listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
         assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not pushed")]
+
+
+class TestCommand:
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_the_local_only_option_parses_and_defaults_off(self) -> None:
+        parser = argparse.ArgumentParser()
+        conditions_cli.add_arguments(parser)
+        assert parser.parse_args(["list", "--local-only"]).local_only is True
+        assert parser.parse_args(["list"]).local_only is False
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_the_report_names_each_condition_and_returns_one(self, capsys: pytest.CaptureFixture[str]) -> None:
+        listed = [{"source": "runtime", "reason": "runtime store", "path": "/home/x/conditions/pre-bash-a.sh"}]
+        assert conditions_cli.report(listed) == 1
+        lines = capsys.readouterr().out.splitlines()
+        assert lines[0].startswith("Local only conditions: 1 ")
+        assert lines[1].split() == ["runtime", "runtime", "store", "/home/x/conditions/pre-bash-a.sh"]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_an_empty_report_returns_zero(self, capsys: pytest.CaptureFixture[str]) -> None:
+        assert conditions_cli.report([]) == 0
+        assert capsys.readouterr().out.startswith("No local only conditions")

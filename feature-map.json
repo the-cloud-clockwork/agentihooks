@@ -1902,6 +1902,9 @@
         "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_an_uncommitted_bundle_condition_is_listed",
         "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_modified_bundle_condition_is_listed",
         "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_an_unpushed_bundle_condition_is_listed",
+        "tests/test_conditions_local_only.py::TestCommand::test_the_local_only_option_parses_and_defaults_off",
+        "tests/test_conditions_local_only.py::TestCommand::test_the_report_names_each_condition_and_returns_one",
+        "tests/test_conditions_local_only.py::TestCommand::test_an_empty_report_returns_zero",
         "tests/test_conditions_local_only_smoke.py::test_the_smoke_lists_a_runtime_condition_then_passes_once_it_is_gone"
       ]
     },
