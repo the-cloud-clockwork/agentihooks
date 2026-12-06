@@ -18,6 +18,7 @@ from scripts.tick.steps import CallStep, budgets
 pytestmark = pytest.mark.unit
 
 SLUG = "sw"
+OTHER = "sw2"
 NOW_S = 1_800_000_000
 RESET_S = NOW_S + 3 * 86_400
 CLAUDE = capacity.record(
@@ -43,15 +44,15 @@ def _step() -> CallStep:
     return found
 
 
-def _decide(store: RedisStore, rows: list[dict[str, Any]]) -> None:
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"accounts": rows}))
+def _decide(store: RedisStore, rows: list[dict[str, Any]], slug: str = SLUG) -> None:
+    store.redis.set(store.key(slug, "quota-capacity"), json.dumps({"accounts": rows}))
 
 
-def _pass(store: RedisStore, monkeypatch: pytest.MonkeyPatch, now_s: float = NOW_S) -> list[str]:
+def _pass(store: RedisStore, monkeypatch: pytest.MonkeyPatch, now_s: float = NOW_S, slug: str = SLUG) -> list[str]:
     tick = import_module("scripts.swarm.tick")
     monkeypatch.setattr(quota_samples, "now_s", lambda: now_s)
-    tools = replace(fake_tools(), coordination=StoreCoordination(store, SLUG, "test"))
-    state = {"slug": SLUG, "tools": tools.for_effects(frozenset({"coordination"})), "deadline": Deadline.after(5)}
+    tools = replace(fake_tools(), coordination=StoreCoordination(store, slug, "test"))
+    state = {"slug": slug, "tools": tools.for_effects(frozenset({"coordination"})), "deadline": Deadline.after(5)}
     found: list[str] = _step().call(tick, state.__getitem__)
     return found
 
@@ -154,3 +155,46 @@ def test_no_stored_decision_writes_nothing(store: RedisStore, monkeypatch: pytes
     """A swarm with no stored quota decision yet samples nothing."""
     assert _pass(store, monkeypatch) == []
     assert store.redis.keys(quota_samples.key("*", "*")) == []
+
+
+def _interleaved(store: RedisStore, monkeypatch: pytest.MonkeyPatch, now_s: float) -> None:
+    real = quota_samples.change
+
+    def other_swarm_first(*args: Any) -> quota_samples.Change:
+        monkeypatch.setattr(quota_samples, "change", real)
+        decided = real(*args)
+        _pass(store, monkeypatch, now_s, OTHER)
+        return decided
+
+    monkeypatch.setattr(quota_samples, "change", other_swarm_first)
+    _pass(store, monkeypatch, now_s)
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_two_swarms_reading_the_same_tail_keep_one_ordered_sample(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A swarm that read the tail before another swarm appended a newer reading neither duplicates it nor appends
+    its own older reading after it."""
+    _decide(store, [CLAUDE])
+    _pass(store, monkeypatch)
+    _decide(store, [{**CLAUDE, "observed_at": NOW_S + 500.0, "week_left": 71.0}])
+    _decide(store, [{**CLAUDE, "observed_at": NOW_S + 570.0, "week_left": 70.0}], OTHER)
+    _interleaved(store, monkeypatch, NOW_S + 600)
+    assert [sample["observed_at"] for sample in _samples(store, "claude", "one")] == [NOW_S - 30.0, NOW_S + 570.0]
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_reset_clear_keeps_fresh_history_another_swarm_wrote(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A swarm that decided to clear a passed window before another swarm cleared it and appended the new
+    window's reading keeps that fresh reading."""
+    _decide(store, [CLAUDE])
+    _pass(store, monkeypatch)
+    after = RESET_S + 60
+    window = RESET_S + 7 * 86_400
+    _decide(store, [{**CLAUDE, "observed_at": after - 20.0, "week_left": 100.0, "week_resets_at": window}])
+    _decide(store, [{**CLAUDE, "observed_at": after - 10.0, "week_left": 99.0, "week_resets_at": window}], OTHER)
+    _interleaved(store, monkeypatch, after)
+    assert [sample["observed_at"] for sample in _samples(store, "claude", "one")] == [after - 10.0]
