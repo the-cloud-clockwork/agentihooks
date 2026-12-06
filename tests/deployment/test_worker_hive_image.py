@@ -274,6 +274,7 @@ def test_kind_proof_checks_the_bundle_system_tools_install_into_the_worker_home(
         "gh --version",
         'test "$(npm config get prefix)" = "$HOME/.local"',
         '[[ ":$PATH:" == *":$HOME/.local/bin:"* ]]',
+        'test "$(command -v agentihooks)" = /opt/venv/bin/agentihooks',
     ):
         assert f"&& {check} " in tools[0], check
     _, spec = in_pod(tmp_path, "tools", "true")
