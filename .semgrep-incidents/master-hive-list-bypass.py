@@ -1,0 +1,29 @@
+from scripts.hive import placement
+
+
+class Launch:
+    # ruleid: master-hive-list-bypass
+    def _select(self, config, lane, task, excluded=None):
+        hives = [hive for hive in self.hives() if hive["id"] not in (excluded or ())]
+        return placement.place_master("claude", "", config.repo, hives, 0)
+
+
+class ListedLaunch:
+    # ok: master-hive-list-bypass
+    def _select(self, config, lane, task, excluded=None):
+        hives = self.hives()
+        hosts = placement.master_hosts(hives, config.master_hives, 0) if lane == placement.MASTER else hives
+        hives = [hive for hive in hosts if hive["id"] not in (excluded or ())]
+        return placement.place_master("claude", "", config.repo, hives, 0)
+
+
+# ruleid: master-hive-list-bypass
+def target(store, config, master, now_ms, to=""):
+    hives = placement.for_swarm(store.hives(), config.slug)
+    return placement.place("master", master.harness, master.account, "", config.repo, hives, now_ms)
+
+
+# ok: master-hive-list-bypass
+def target(store, config, master, now_ms, to=""):
+    hives = placement.master_hosts(placement.for_swarm(store.hives(), config.slug), config.master_hives, now_ms)
+    return placement.place("master", master.harness, master.account, "", config.repo, hives, now_ms)

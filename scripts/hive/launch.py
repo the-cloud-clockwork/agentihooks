@@ -428,7 +428,10 @@ class HiveLaunch:
         chosen = config.lanes.get(lane, {})
         saved = task.get("launch_assignment") or profile_choice.transfer(task)
         hives, now = self.hives(), lease.now_ms(self.store)
-        hives = [hive for hive in hives if hive["id"] not in (excluded or ())]
+        hosts = placement.master_hosts(hives, config.master_hives, now) if lane == placement.MASTER else hives
+        if isinstance(hosts, placement.Wait):
+            return self._record_wait(lane, task, hosts)
+        hives = [hive for hive in hosts if hive["id"] not in (excluded or ())]
         advertised = hosted_profiles(self.store.redis, hives)
         hosted: frozenset[str] = frozenset().union(*advertised.values())
         decision = self.herdr._profile_decision(config, lane, task, saved, saved, dict(os.environ), hosted)
