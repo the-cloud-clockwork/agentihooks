@@ -19,5 +19,5 @@ def test_the_committed_page_is_exactly_what_the_generator_writes() -> None:
 @pytest.mark.feature("operator-rules-docs-culture")
 def test_a_hand_edited_rule_block_no_longer_round_trips() -> None:
     text = (ROOT / operator_rules.PAGE).read_text()
-    edited = text.replace("\n> ", "\n- ", 1)
+    edited = text + "- a hand written rule\n"
     assert operator_rules.page(operator_rules.parse(edited)) != edited

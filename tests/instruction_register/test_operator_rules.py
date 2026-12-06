@@ -59,7 +59,8 @@ def test_the_page_lists_every_register_rule_once(bundle: Path) -> None:
     text = operator_rules.page(operator_rules.load(bundle))
     for number in range(1, 6):
         assert text.count(f"## operator-000{number}\n") == 1
-    assert "> Workers run at medium by default.\n> Nobody runs at max.\n" in text
+    assert "Workers run at medium" not in text
+    assert "Source: `.claude/rules/protections.md`. Places: `.claude/rules/protections.md`.\n" in text
     assert "Date: 2026-11-30" in text
     assert "Date: unknown" in text
     assert "parent: Reference" in text
@@ -70,6 +71,15 @@ def test_the_page_has_no_bullet_or_table_lines(bundle: Path) -> None:
     text = operator_rules.page(operator_rules.load(bundle))
     body = text.split(operator_rules.RULES_HEADING, 1)[1]
     assert not [line for line in body.splitlines() if line.lstrip().startswith(("- ", "* ", "|"))]
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_the_page_masks_the_home_lab_name_in_paths() -> None:
+    lab = operator_rules.Rule("operator-0009", "words", None, "manifestos/ANTON-CORE.md", ("profiles/anton-base/x.md",))
+    text = operator_rules.page((lab,))
+    assert "Source: `manifestos/<lab>-CORE.md`. Places: `profiles/<lab>-base/x.md`." in text
+    assert "anton" not in text.casefold()
+    assert operator_rules.page(operator_rules.parse(text)) == text
 
 
 @pytest.mark.feature("operator-rules-docs-culture")

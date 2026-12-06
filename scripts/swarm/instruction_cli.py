@@ -2,17 +2,23 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Iterable
+from pathlib import Path
 
 from hooks.context import quarantine
-from scripts.inbox.seats import SeatError
+from scripts.inbox.seats import CANON, SeatError, seat_address
+from scripts.instruction_register import operator_rules
 from scripts.instruction_register.cli import safe_reason
 from scripts.instruction_register.model import Outcome
+from scripts.instruction_register.operator_rules import linked_bundle
 from scripts.instruction_register.swarm import fail_fast, reindex_culture
-from scripts.swarm.store import RedisStore, SwarmError
+from scripts.swarm.store import MASTER, RedisStore, SwarmError
 
 
 def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, str], str]) -> None:
     store.config(args.slug)
+    if args.action == "check":
+        print(json.dumps({"swarm": args.slug, **operator_rules.as_json(culture_check(store, args.slug, args.bundle))}))
+        return
     if args.action == "set":
         text = read(args.file, "culture file")
         if refused := quarantine.patch_refusal(text):
@@ -36,6 +42,29 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
     if not text:
         print(f"swarm {args.slug} has no culture yet; write one with culture set FILE", file=sys.stderr)
     print(text, end="")
+
+
+def culture_check(store: RedisStore, slug: str, bundle: str) -> operator_rules.Report:
+    """The register rules recorded from culture or canon that the live culture and the master seats' canon notes no
+    longer hold; it reads the culture, the swarm's learned seat index and each master seat's notes and writes nothing."""
+    folder = Path(bundle) if bundle else linked_bundle()
+    if folder is None:
+        raise SwarmError("culture check needs the linked bundle; install with a bundle or pass --bundle PATH")
+    try:
+        scoped = operator_rules.recorded(folder)
+    except operator_rules.RegisterError as error:
+        raise SwarmError(str(error)) from error
+    indexed: set[str] = store.memory.redis.smembers(store.memory.learned_index(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    masters = sorted(
+        seat for seat in indexed | {seat_address(slug, MASTER)} if seat.partition("@")[0].partition("-")[0] == MASTER
+    )
+    canon = tuple(
+        note["text"]
+        for seat in masters
+        for note in store.memory.learned(seat)
+        if note["maturity"] == CANON and "retired" not in note
+    )
+    return operator_rules.missing(scoped, store.culture.get(slug), canon)
 
 
 def reindex(store: RedisStore, args: argparse.Namespace) -> None:

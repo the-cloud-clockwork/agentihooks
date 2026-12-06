@@ -207,6 +207,7 @@ def build_parser() -> argparse.ArgumentParser:
     culture.add_parser("set").add_argument("file")
     culture.add_parser("add").add_argument("text")
     culture.add_parser("show")
+    culture.add_parser("check").add_argument("--bundle", default="")
     sub.add_parser("reindex").set_defaults(handler=cmd_reindex)
     expert_commands.register(sub)
     say = sub.add_parser("say")

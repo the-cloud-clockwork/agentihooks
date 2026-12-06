@@ -412,6 +412,28 @@ the instruction register environment settings; `REDIS_URL` selects the vector st
 
 ---
 
+## `agentihooks swarm <slug> culture`
+
+Read and write a swarm's shared culture text.
+
+```bash
+agentihooks swarm my-swarm culture show                  # print the culture
+agentihooks swarm my-swarm culture add "One instruction line"
+agentihooks swarm my-swarm culture set culture.md        # replace it from a file
+agentihooks swarm my-swarm culture check                 # operator rules the culture and canon no longer hold
+agentihooks swarm my-swarm culture check --bundle ~/dev/agentihooks-bundle
+```
+
+`check` only reads. It loads the [operator rule register](operator-rules.md) from
+the linked bundle, or the folder `--bundle` names, takes the rules the register
+recorded from swarm culture or seat canon, and prints JSON: `swarm`, `checked`,
+`present` (the ids the culture or a live canon note on any master seat still holds) and
+`missing` (each other rule's `id`, `kind` and `words`). A missing rule is added
+back by the master with `culture add` or a canon note. With no linked bundle or
+no register the command fails and names what is missing.
+
+---
+
 ## `agentihooks claude` / `agenti`
 
 Launch Claude Code on one of the `AH_CC_TOKEN_<slug>` accounts, with

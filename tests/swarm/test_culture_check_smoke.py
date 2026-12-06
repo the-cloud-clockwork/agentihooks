@@ -85,6 +85,20 @@ def test_smoke_culture_check_names_a_rule_missing_from_culture_and_canon(
 
 
 @pytest.mark.feature("operator-rules-docs-culture")
+def test_smoke_culture_check_reads_canon_from_every_master_seat_only(
+    store: Any, client: Any, bundle: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    note = {"occupant": "master", "text": "Never create a new GitHub App", "at": 1, "maturity": "canon"}
+    pane = {**note, "text": "Close every probe pane you open."}
+    client.rpush(store.memory.key("master-2@probe", "learned"), json.dumps(note))
+    client.rpush(store.memory.key("eng-1@probe", "learned"), json.dumps(pane))
+    client.sadd(store.memory.learned_index("probe"), "master-2@probe", "eng-1@probe")
+    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check", "--bundle", str(bundle)]))
+    report = json.loads(capsys.readouterr().out)
+    assert (report["present"], [rule["id"] for rule in report["missing"]]) == (["operator-a"], ["operator-b"])
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
 def test_smoke_culture_check_finds_the_linked_bundle(
     store: Any, client: Any, bundle: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
