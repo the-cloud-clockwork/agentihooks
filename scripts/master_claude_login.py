@@ -534,14 +534,14 @@ def _take(
     if not offered:
         raise LoginRefused(NO_LOGIN)
     named = {number: login_account(number, copy) for number, copy in offered.items()}
-    now, held = time.time(), list[str]()
+    now, held, leaves = time.time(), list[str](), reservation.master_leaves()
     order = list(offered)
     if len(offered) > 1:
         ranks = preferred()
         order.sort(
             key=lambda number: (
                 failed(number),
-                master_logins.usage(named[number], now)[1] >= reservation.MASTER_LEAVES,
+                master_logins.usage(named[number], now)[1] >= leaves,
                 ranks.get(named[number], len(ranks)),
                 -master_logins.left(named[number], now),
                 number != slot(),
@@ -554,7 +554,7 @@ def _take(
         if reservation.primary_reserved(found, week_left, os.environ):
             held.append(f"{found or number} reserved at {week_left:.0f}% of the week left")
             continue
-        if week_left <= 100.0 - reservation.MASTER_LEAVES:
+        if week_left <= 100.0 - leaves:
             held.append(f"{found} drained")
             continue
         with _locked(root(number)) as folder:
