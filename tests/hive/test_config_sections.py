@@ -9,7 +9,6 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-FEATURE = "hive-config-parity-sections"
 SENTINEL = "never-published-value"
 PARITY = ("herdr", "gws", "openbao", "conditions", "crons")
 OLD_SECTIONS = ("accounts", "settings", "bundle", "profiles", "rules", "skills", "mcp", "deps", "repos")
@@ -27,7 +26,7 @@ def completed(stdout: str, code: int = 0) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess([], code, stdout, "")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_herdr_reports_its_version_and_whether_the_server_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import herdr_host
     from scripts.hive import config_probes
@@ -46,7 +45,7 @@ def test_herdr_reports_its_version_and_whether_the_server_answers(monkeypatch: p
     assert config_probes.herdr({}) == ["server=answers", "version=0.5.2"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_herdr_records_missing_and_unknown_without_raising(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import herdr_host
     from scripts.hive import config_probes
@@ -62,7 +61,7 @@ def test_herdr_records_missing_and_unknown_without_raising(monkeypatch: pytest.M
     assert config_probes.herdr({}) == ["server=silent", "version=unknown"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 @pytest.mark.parametrize(
     ("installed", "output", "expected"),
     [
@@ -105,7 +104,7 @@ def opener_answering(code: int, seen: list[Any]) -> Any:
     return opener
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 @pytest.mark.parametrize(("code", "lookup"), [(200, "ok"), (403, "refused"), (500, "unknown")])
 def test_openbao_reports_address_token_and_lookup_state_without_values(code: int, lookup: str) -> None:
     from scripts.hive import config_probes
@@ -120,7 +119,7 @@ def test_openbao_reports_address_token_and_lookup_state_without_values(code: int
     assert timeout <= config_probes.TIMEOUT_S
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_openbao_without_address_or_token_skips_the_lookup() -> None:
     from scripts.hive import config_probes
 
@@ -138,7 +137,7 @@ def test_openbao_without_address_or_token_skips_the_lookup() -> None:
     assert seen == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_openbao_unreachable_reads_as_unknown() -> None:
     from scripts.hive import config_probes
 
@@ -149,7 +148,7 @@ def test_openbao_unreachable_reads_as_unknown() -> None:
     assert found == ["address=set", "lookup=unknown", "token=present"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_conditions_name_each_installed_condition_file(monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import conditions
     from scripts.hive import config_probes
@@ -171,7 +170,7 @@ class Records:
         return self._records
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_crons_name_each_open_cron_by_owner_and_schedule_without_its_prompt() -> None:
     from scripts.hive import config_probes
 
@@ -187,7 +186,7 @@ def test_crons_name_each_open_cron_by_owner_and_schedule_without_its_prompt() ->
     assert SENTINEL not in json.dumps(found)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_a_failing_probe_records_unknown_and_the_snapshot_still_publishes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -204,7 +203,7 @@ def test_a_failing_probe_records_unknown_and_the_snapshot_still_publishes(
     assert {name: found[name] for name in PARITY} == dict.fromkeys(PARITY, ["unknown"])
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_the_snapshot_publishes_every_parity_section(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import deps_preflight
     from scripts.hive import config, config_probes
@@ -234,7 +233,7 @@ def full(**sections: list[str]) -> dict[str, list[str]]:
     return {section: [] for section in config.SECTIONS} | sections
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_compare_prints_a_missing_cron_as_differs_and_exits_one(
     redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -249,7 +248,7 @@ def test_compare_prints_a_missing_cron_as_differs_and_exits_one(
     assert f"  crons missing {CRON}" in out
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_compare_sections_filter_ignores_accounts_and_grades_only_the_named_sections(
     redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -266,7 +265,7 @@ def test_compare_sections_filter_ignores_accounts_and_grades_only_the_named_sect
     assert "  accounts missing AH_CC_TOKEN_a" in capsys.readouterr().out.splitlines()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_compare_refuses_an_unknown_section(capsys: pytest.CaptureFixture[str]) -> None:
     from scripts.hive import cli
 
@@ -276,7 +275,7 @@ def test_compare_refuses_an_unknown_section(capsys: pytest.CaptureFixture[str]) 
     assert "bogus" in capsys.readouterr().err
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_compare_reads_a_hive_on_an_older_release_as_missing_the_new_sections(
     redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -291,7 +290,7 @@ def test_compare_reads_a_hive_on_an_older_release_as_missing_the_new_sections(
     assert any(line.startswith("pod\tdiffers\t") for line in out)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-config-parity-sections")
 def test_smoke_the_real_snapshot_runs_every_probe_and_publishes_names_and_states(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
