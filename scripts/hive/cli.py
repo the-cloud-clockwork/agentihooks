@@ -375,6 +375,8 @@ def _sections(text: str) -> tuple[str, ...]:
     from scripts.hive import config
 
     chosen = tuple(name.strip() for name in text.split(",") if name.strip())
+    if not chosen:
+        raise argparse.ArgumentTypeError(f"name at least one section from {','.join(config.SECTIONS)}")
     if unknown := [name for name in chosen if name not in config.SECTIONS]:
         raise argparse.ArgumentTypeError(
             f"unknown section {', '.join(unknown)}; choose from {','.join(config.SECTIONS)}"

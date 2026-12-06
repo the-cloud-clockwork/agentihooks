@@ -332,11 +332,14 @@ def test_compare_sections_filter_ignores_accounts_and_exits_zero(redis, monkeypa
 
 
 @pytest.mark.feature("hive-config-parity-sections")
-def test_compare_refuses_an_unknown_section(redis, monkeypatch, capsys) -> None:
+@pytest.mark.parametrize(
+    ("chosen", "refusal"), [("crons,nope", "unknown section nope"), (" , ", "name at least one section")]
+)
+def test_compare_refuses_an_unknown_section(redis, monkeypatch, capsys, chosen: str, refusal: str) -> None:
     from scripts.hive import cli
 
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     with pytest.raises(SystemExit) as exit_info:
-        cli.main(["compare", "--sections", "crons,nope"])
+        cli.main(["compare", "--sections", chosen])
     assert exit_info.value.code == 2
-    assert "unknown section nope" in capsys.readouterr().err
+    assert refusal in capsys.readouterr().err

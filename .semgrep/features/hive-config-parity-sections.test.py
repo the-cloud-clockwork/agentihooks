@@ -23,6 +23,18 @@ def record(bao):
     return sorted(openbao_kv.read(bao, "gws")[0])
 
 
+def leaked(environ):
+    url, token = environ.get("OPENBAO_URL", ""), environ.get("OPENBAO_TOKEN", "")
+    # ruleid: feature-hive-config-parity-sections
+    return [f"token={token}"]
+
+
+def assigned(environ):
+    token = environ["OPENBAO_TOKEN"]
+    # ruleid: feature-hive-config-parity-sections
+    return [f"token={token}"]
+
+
 def states(environ):
     url, token = environ.get("OPENBAO_URL", ""), environ.get("OPENBAO_TOKEN", "")
     # ok: feature-hive-config-parity-sections

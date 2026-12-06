@@ -15,6 +15,7 @@ SECTIONS_TIMEOUT_S = 10.0
 UNKNOWN = "unknown"
 LIVE_CRONS = ("ready", "active", "pending")
 LOOKUP_PATH = "/v1/auth/token/lookup-self"
+RUNNING: dict[str, threading.Thread] = {}
 
 Opener = Callable[..., AbstractContextManager[Any]]
 
@@ -104,15 +105,18 @@ def _probe(
 
 
 def sections(environ: Mapping[str, str]) -> dict[str, list[str]]:
-    """Every probe runs in a daemon thread under one deadline, so a hung probe reads unknown and the beat goes on."""
+    """Every probe runs in a daemon thread under one deadline; a probe still hung from an earlier pass is not started
+    again, so hung probes read unknown, the beat goes on and threads never pile up."""
     found: dict[str, list[str]] = {}
-    threads = [
-        threading.Thread(target=_probe, args=(name, probe, environ, found), daemon=True)
-        for name, probe in PROBES.items()
-    ]
-    for thread in threads:
+    started: list[threading.Thread] = []
+    for name, probe in PROBES.items():
+        if (running := RUNNING.get(name)) is not None and running.is_alive():
+            continue
+        thread = threading.Thread(target=_probe, args=(name, probe, environ, found), daemon=True)
+        RUNNING[name] = thread
         thread.start()
+        started.append(thread)
     deadline = time.monotonic() + SECTIONS_TIMEOUT_S
-    for thread in threads:
+    for thread in started:
         thread.join(max(0.0, deadline - time.monotonic()))
     return {name: list(found.get(name, [UNKNOWN])) for name in PROBES}

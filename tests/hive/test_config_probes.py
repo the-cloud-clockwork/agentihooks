@@ -162,29 +162,44 @@ def test_crons_name_each_open_cron_by_owner_and_expression(monkeypatch: pytest.M
 
 @pytest.mark.feature("hive-config-parity-sections")
 def test_a_failing_or_hung_probe_reads_unknown_within_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
     from scripts.hive import config_probes
+
+    release, calls = threading.Event(), []
 
     def broken(environ: object) -> list[str]:
         raise RuntimeError("probe failed")
 
     def hung(environ: object) -> list[str]:
-        time.sleep(30)
+        calls.append("hung")
+        release.wait(30)
         return ["late"]
 
     monkeypatch.setattr(config_probes, "SECTIONS_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(config_probes, "RUNNING", {})
     monkeypatch.setattr(
         config_probes,
         "PROBES",
         {"herdr": broken, "gws": hung, "openbao": lambda environ: ["address=missing"], "conditions": broken},
     )
-    started = time.monotonic()
-    assert config_probes.sections({}) == {
+    expected = {
         "herdr": [config_probes.UNKNOWN],
         "gws": [config_probes.UNKNOWN],
         "openbao": ["address=missing"],
         "conditions": [config_probes.UNKNOWN],
     }
-    assert time.monotonic() - started < 5
+    try:
+        started = time.monotonic()
+        assert config_probes.sections({}) == expected
+        assert time.monotonic() - started < 5
+        assert config_probes.sections({}) == expected
+        assert calls == ["hung"]
+    finally:
+        release.set()
+    config_probes.RUNNING["gws"].join(5)
+    assert config_probes.sections({})["gws"] == ["late"]
+    assert calls == ["hung", "hung"]
 
 
 @pytest.mark.feature("hive-config-parity-sections")
