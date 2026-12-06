@@ -394,8 +394,12 @@ class Admission:
         try:
             yield ""
         finally:
-            if self.store.redis.get(key) == token:
-                self.store.redis.delete(key)
+            self.store.redis.eval(
+                "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end",
+                1,
+                key,
+                token,
+            )
 
     def _swarm_full(self, slug: str) -> str:
         cap = self.store.config(slug).max_agents

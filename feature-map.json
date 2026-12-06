@@ -18316,7 +18316,8 @@
         "tests/hub/test_admission_swarm_cap.py::test_zero_swarm_cap_skips_capacity_and_lock",
         "tests/hub/test_admission_swarm_cap.py::test_two_hubs_racing_across_two_hives_cannot_claim_the_last_swarm_slot_twice",
         "tests/hub/test_admission_swarm_cap.py::test_two_hives_count_the_first_pending_admission_once_its_swarm_lock_expires",
-        "tests/hub/test_admission_swarm_cap.py::test_swarm_lock_releases_after_claim_failure_and_preserves_a_new_owner"
+        "tests/hub/test_admission_swarm_cap.py::test_swarm_lock_releases_after_claim_failure_and_preserves_a_new_owner",
+        "tests/hub/test_admission_swarm_cap.py::test_swarm_cleanup_does_not_delete_a_successor_between_ownership_read_and_release"
       ],
       "rules": [
         "admission-skips-swarm-max-agents"

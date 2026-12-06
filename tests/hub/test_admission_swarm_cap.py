@@ -148,3 +148,36 @@ def test_swarm_lock_releases_after_claim_failure_and_preserves_a_new_owner(
     admitted = rig.admitter.admit(SLUG, ask())
     assert admitted is not None and admitted["hive"] == "hive-a"
     assert rig.store.redis.get(f"swarm:{SLUG}:admitting") == "new owner"
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_swarm_cleanup_does_not_delete_a_successor_between_ownership_read_and_release(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure(rig, monkeypatch, 1)
+    redis = rig.store.redis
+    key = f"swarm:{SLUG}:admitting"
+    get, evaluate, claim = redis.get, redis.eval, rig.admitter._claim
+
+    def replaced_get(name: str, *args: Any, **kwargs: Any) -> Any:
+        value = get(name, *args, **kwargs)
+        if name == key:
+            redis.set(key, "successor")
+        return value
+
+    def replaced_eval(script: str, keys: int, *args: Any) -> Any:
+        if args[0] == key:
+            redis.set(key, "successor")
+        return evaluate(script, keys, *args)
+
+    def admitted(*args: Any) -> dict[str, Any] | None:
+        result = claim(*args)
+        monkeypatch.setattr(redis, "get", replaced_get)
+        monkeypatch.setattr(redis, "eval", replaced_eval)
+        return result
+
+    monkeypatch.setattr(rig.admitter, "_claim", admitted)
+    result = rig.admitter.admit(SLUG, ask())
+
+    assert result is not None and result["hive"] == "hive-a"
+    assert get(key) == "successor"
