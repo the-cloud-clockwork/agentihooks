@@ -49,11 +49,12 @@ def regression(task: dict[str, Any]) -> bool:
     return contract.get("regression") == "yes"
 
 
-def phase_contract(contract: dict[str, str], phase: dict[str, Any]) -> dict[str, str]:
-    """The task contract with the regression flag set when its phase names regressions and the add left it unset."""
+def phase_contract(contract: dict[str, str], phase: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """The task's contract field, flagged regression when its phase names regressions and the add left it unset."""
     text: Any = f"{phase.get('title', '')} {phase.get('description', '')}"
     named = REGRESSION_PHASE.search(text)
-    return {**contract, "regression": "yes"} if named and "regression" not in contract else contract
+    flagged = {**contract, "regression": "yes"} if named and "regression" not in contract else contract
+    return {"contract": flagged} if flagged else {}
 
 
 def read_only(task):
