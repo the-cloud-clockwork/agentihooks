@@ -517,6 +517,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         task["rank"] = ledger_rank.canonical(op["rank"])
     task.update({k: v for k, v in sized(op).items() if k in DIFFICULTY_FIELDS})
     phase = next((p for p in doc.get("phases", []) if p["id"] == task["phase"]), {})
+    task.update(ledger_kinds.phase_contract(task.get("contract", {}), phase))
     if plan_url := op.get("plan_url") or phase.get("plan_url"):
         task["plan_url"] = plan_url
     if "plan_slice" in op:

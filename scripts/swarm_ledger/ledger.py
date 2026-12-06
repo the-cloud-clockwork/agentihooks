@@ -180,6 +180,7 @@ ADD_ONLY_FLAGS: tuple[tuple[str, object, str], ...] = (
     ("workflow", "", "only task add sets it"),
     ("case", None, "only task add sets it"),
     ("push", "", "use contract.push=yes"),
+    ("regression", "", "use contract.regression=yes"),
     ("artifact", False, "use artifact=yes"),
     ("critical", False, "only task add sets it"),
     ("workstation", False, "use workstation=yes"),
@@ -984,7 +985,7 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
     }
     if args.gain is not None:
         lists["gain"] = args.gain
-    contract = {k: getattr(args, k) for k in ("must", "check", "judge", "push") if getattr(args, k)}
+    contract = {k: getattr(args, k) for k in ("must", "check", "judge", "push", "regression") if getattr(args, k)}
     if contract:
         lists["contract"] = contract
     lists.update((key, True) for key in ("artifact", "follow_up", "critical", "workstation") if getattr(args, key))
@@ -1270,6 +1271,13 @@ def build_parser() -> argparse.ArgumentParser:
         const="yes",
         default="",
         help="contract: the proof needs a pushed branch and a CI run, so never qa",
+    )
+    task.add_argument(
+        "--regression",
+        action="store_const",
+        const="yes",
+        default="",
+        help="contract: done needs a feature map entry naming a Semgrep rule, a smoke test and a regression test",
     )
     task.add_argument(
         "--scaffold", action="store_true", help="create the task's work folder now and store it as its workspace"
