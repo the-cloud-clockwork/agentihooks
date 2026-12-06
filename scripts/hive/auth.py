@@ -80,7 +80,17 @@ INDEX = hive_state.LEGACY_INDEX
 MASTERS = "masters"
 MASTERS_ENV = "AGENTIHOOKS_HIVE_MASTER_MEMBERS"
 MEMBER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
-MASTER_FAMILIES = ("swarm", "seat", "seat-of", "seat-legacy", "seat-learned", "culture", "names", "inbox")
+MASTER_FAMILIES = (
+    "swarm",
+    "seat",
+    "seat-of",
+    "seat-index",
+    "seat-legacy",
+    "seat-learned",
+    "culture",
+    "names",
+    "inbox",
+)
 ENV_FILE = "hive.env"
 NATS_CREDS_FILE = "hive.creds"
 # Below the home, where the hooks' *.env autoload never puts it into other processes.

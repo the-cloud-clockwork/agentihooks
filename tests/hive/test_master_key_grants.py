@@ -44,6 +44,7 @@ MASTER_SUFFIXES = (
     "seat:master@proof",
     "seat:master@proof:history",
     "seat-of:proof-master",
+    "seat-index:proof",
     "seat-legacy:proof",
     "culture:proof",
     "names:proof",
