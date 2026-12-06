@@ -433,3 +433,23 @@ registry.register(
         feature="lab-capacity-reader",
     )
 )
+
+
+def _quota_pace_sample(tick: Any, get: Callable[[str], Any]) -> list[str]:
+    """Return the actions of the quota pace sample step, given the tick module and a reader of the pass state."""
+    return []
+
+
+registry.register(
+    CallStep(
+        "quota pace sample",
+        "observe",
+        _quota_pace_sample,
+        needs=frozenset(),
+        reads=frozenset(),
+        writes=frozenset(),
+        lane=Lane("slow"),
+        effects=frozenset({"coordination"}),
+        feature="quota-pace-samples",
+    )
+)
