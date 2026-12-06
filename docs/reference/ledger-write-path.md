@@ -373,6 +373,10 @@ so both services admit that value. Its upstreams are loopback addresses rather t
 `agentihooks swarm init --adopt` adds `deploy/compose/adopt.yaml` to the stack, and the overlay runs the same three
 services on the host network from the adopted checkout: `swarm` (the ledger server) on its read port 18765, `api` on
 8766 and `front` on 8765, the shared folder's fixed address, rendering `deploy/compose/ledger-local-front.conf.template`.
+The front reads that template from the stack folder, where swarm init writes it beside the overlay, never from the
+checkout: the template and the front command that fills it always come from the same copy, so a dev pull cannot hand
+the front a template variable its command does not set. Run `agentihooks swarm init --adopt` again to take a newer
+template.
 
 The adopted ledger serves the shared ledger folder, whose address is pinned to 8765 whatever `LEDGER_PORT` says. The
 ledger server therefore binds `LEDGER_READ_PORT` when it is set and keeps 8765 as its own address for links, the
@@ -397,6 +401,7 @@ The chart's `api` block deploys the API service. It renders only when `api.enabl
 | `api.publicRoute.serversTransportName` | `""` | A Traefik `ServersTransport`, for example one that trusts the ledger certificate |
 | `api.publicRoute.tls` | `{}` | The route's `tls` block |
 | `api.affinity`, `api.tolerations` | `{}`, `[]` | Pod scheduling |
+| `api.priorityClassName` | `""` | The pod's PriorityClass; empty renders none |
 | `api.resources` | requests cpu `50m`, memory `256Mi`, ephemeral storage `64Mi`; limits memory `1Gi`, ephemeral storage `256Mi` | Container resources |
 
 The API container runs `python -m scripts.swarm_ledger.api_service --serve` with `LEDGER_API_HOST=0.0.0.0`,

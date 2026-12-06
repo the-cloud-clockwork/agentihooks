@@ -249,13 +249,15 @@ def test_the_protected_grader_accepts_only_the_exact_tiered_aggregation_and_reus
         ci_reuse.duration_provenance_steps() + head["test.yml"]["jobs"][DURATION_JOB]["steps"]
     )
     head["test.yml"]["jobs"][DURATION_JOB]["if"] = (
-        "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}"
+        "${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && "
+        "(github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}"
     )
     head["test.yml"]["jobs"][DURATION_JOB]["runs-on"] = "ubuntu-latest"
+    head["test.yml"]["jobs"]["queue-order"]["runs-on"] = "ubuntu-latest"
     config = json.loads((ROOT / ".github/gate-wiring.json").read_text())
     policy = json.loads((ROOT / ".github/workflows/trusted-actors.json").read_text())
 
-    def grade():
+    def grade() -> list[str]:
         return gate_protected.grade(base, config, head, config, policy)
 
     assert grade() == []
@@ -321,7 +323,7 @@ def test_duration_provenance_keeps_the_global_execution_context(field, value):
 
 
 @pytest.mark.parametrize("missing", ["base-job", "head-job", "steps"])
-def test_missing_duration_definitions_are_reported_without_trusting_the_producer(missing):
+def test_missing_duration_definitions_are_reported_without_trusting_the_producer(missing: str) -> None:
     base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["reuse"]["if"] = (
@@ -330,6 +332,14 @@ def test_missing_duration_definitions_are_reported_without_trusting_the_producer
     head["test.yml"]["jobs"][DURATION_JOB]["steps"] = (
         ci_reuse.duration_provenance_steps() + head["test.yml"]["jobs"][DURATION_JOB]["steps"]
     )
+    for workflows in (base, head):
+        jobs = workflows["test.yml"]["jobs"]
+        jobs.pop("queue-order")
+        for name in ("select", "collect", "test-count", "split", "unit"):
+            jobs[name]["needs"].remove("queue-order")
+            jobs[name]["if"] = jobs[name]["if"].replace(
+                "(github.event_name != 'merge_group' || needs.queue-order.result == 'success') && ", "", 1
+            )
     if missing == "base-job":
         del base["test.yml"]["jobs"][DURATION_JOB]
     elif missing == "head-job":

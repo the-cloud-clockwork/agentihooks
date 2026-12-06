@@ -38,7 +38,7 @@ def test_a_pull_request_frame_grades_each_reusable_workflow_job_under_the_job_th
         framed = scheduler.frame(tier, TREE, BASE, gates, ("semgrep",))
         assert framed.gates["semgrep"] == (unit(2), unit(5), unit(3), unit(4))
         assert framed.gates["lint"] == (unit(1),)
-        assert set(framed.gates) == set(scheduler.PULL_REQUIRED)
+        assert set(framed.gates) == {*scheduler.PULL_REQUIRED, "mutation-plan", "mutation-stats", "mutation"}
         assert unit(6) not in {item for units in framed.gates.values() for item in units}
         assert framed.idle == frozenset()
     for tier in (Priority.PROMOTION, Priority.BACKFILL):

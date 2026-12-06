@@ -1,10 +1,12 @@
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
-from scripts import ci_prepush
+from scripts import ci_changelog_fragments, ci_prepush
 
 
 def _git(root, *args):
@@ -59,6 +61,23 @@ class _Runner:
         return subprocess.CompletedProcess(command, 1 if command[2] in self.failing else 0)
 
 
+class _SleepingRunner:
+    def __init__(self, seconds: list[float]) -> None:
+        self.seconds, self.calls = seconds, 0
+
+    def __call__(self, command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        time.sleep(self.seconds[self.calls])
+        self.calls += 1
+        return subprocess.CompletedProcess(command, 0)
+
+
+_TIMED = re.compile(r"ci_prepush: (.+) took (\d+\.\d\d)s")
+
+
+def _untimed(text: str) -> str:
+    return "".join(line for line in text.splitlines(keepends=True) if not _TIMED.fullmatch(line.rstrip("\n")))
+
+
 def test_tests_for_selects_changed_tests_and_importers_grouped_by_directory(repo):
     _commit(repo, {"tests/sub/test_gamma.py": "G = 2\n", "scripts/alpha.py": "A = 2\n", "README.md": "x\n"}, "change")
 
@@ -76,6 +95,101 @@ def test_a_changed_test_helper_selects_the_tests_beside_and_below_it(repo):
         "tests/sub/test_gamma.py",
         "tests/sub/deep/test_epsilon.py",
     ]
+
+
+LOGIN_TEST = "tests/test_login.py"
+QUOTED = 'import pytest\n\n\n@pytest.mark.feature("login")\ndef test_login():\n    assert True\n'
+LOGIN_MAP = (
+    '{"features": [{"id": "login", "origin": "inventory", "behaviour": "Login works.", "seam": "login",'
+    ' "tests": ["tests/test_login.py::test_login"]}]}\n'
+)
+
+
+@pytest.fixture
+def mapped(repo: Path) -> Path:
+    scripts = Path(ci_prepush.__file__).resolve().parents[1]
+    _commit(
+        repo,
+        {
+            "scripts/__init__.py": "",
+            "scripts/feature_map.py": (scripts / "feature_map.py").read_text(),
+            "scripts/locked_tests.py": (scripts / "locked_tests.py").read_text(),
+            "feature-map.json": LOGIN_MAP,
+            LOGIN_TEST: QUOTED,
+        },
+        "map",
+    )
+    _git(repo, "branch", "-f", "base")
+    return repo
+
+
+def _feature_step(root: Path, grade: Path) -> list[str]:
+    return dict(ci_prepush.plan(root, "base", grade))["feature markers"]
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_feature_marker_step_refuses_a_changed_test_whose_marker_names_a_constant(
+    mapped: Path, tmp_path: Path
+) -> None:
+    constant = 'import pytest\n\nLOGIN = "login"\n\n\n@pytest.mark.feature(LOGIN)\ndef test_login():\n    assert True\n'
+    _commit(mapped, {LOGIN_TEST: constant, "tests/helpers.py": "R = 2\n"}, "constant")
+
+    step = _feature_step(mapped, tmp_path / "grade")
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert step == [sys.executable, "-m", "scripts.feature_map", "--root", str(mapped), "--files", LOGIN_TEST]
+    assert result.returncode == 1
+    assert result.stderr.endswith(f"ValueError: {LOGIN_TEST}::test_login: feature marker requires an id\n")
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_feature_marker_step_passes_a_changed_test_with_a_quoted_known_id(mapped: Path, tmp_path: Path) -> None:
+    _commit(mapped, {LOGIN_TEST: QUOTED + "\n\ndef test_plain():\n    assert True\n"}, "quoted")
+
+    step = _feature_step(mapped, tmp_path / "grade")
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "Feature markers: 2 tests in 1 test files match the feature map\n"
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_feature_marker_step_runs_only_when_a_test_file_changed(mapped: Path, tmp_path: Path) -> None:
+    grade = tmp_path / "grade"
+    assert "feature markers" not in dict(ci_prepush.plan(mapped, "base", grade))
+    unchanged = {"scripts/beta.py": "B = 2\n", "tests/helpers.py": "R = 2\n", "scripts/test_tool.py": "T = 1\n"}
+    _commit(mapped, {**unchanged, "tests/test_data.json": "{}\n"}, "no test file")
+    assert "feature markers" not in dict(ci_prepush.plan(mapped, "base", grade))
+
+    _commit(mapped, {"tests/sub/test_gamma.py": "G = 2\n", "tests/sub/login_test.py": "L = 1\n"}, "tests")
+
+    assert _feature_step(mapped, grade)[-3:] == ["--files", "tests/sub/login_test.py", "tests/sub/test_gamma.py"]
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("move", [["rm", "-q", LOGIN_TEST], ["mv", LOGIN_TEST, "tests/test_signin.py"]])
+def test_the_feature_marker_step_refuses_a_deleted_or_renamed_test_file_an_entry_lists(
+    mapped: Path, tmp_path: Path, move: list[str]
+) -> None:
+    _git(mapped, *move)
+    _git(mapped, "commit", "-q", "-m", "move")
+
+    step = _feature_step(mapped, tmp_path / "grade")
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert LOGIN_TEST in step
+    assert result.returncode == 1
+    assert result.stderr.endswith(f"ValueError: login: missing behaviour test {LOGIN_TEST}::test_login\n")
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("held", ["feature-map.json", "scripts/feature_map.py"])
+def test_plan_adds_no_feature_marker_step_without_both_the_map_and_its_validator(
+    repo: Path, tmp_path: Path, held: str
+) -> None:
+    _commit(repo, {held: "{}\n", "tests/test_beta.py": "B = 3\n"}, "half")
+
+    assert "feature markers" not in dict(ci_prepush.plan(repo, "base", tmp_path / "grade"))
 
 
 def test_a_root_test_helper_selects_only_the_root_tests(repo):
@@ -265,7 +379,9 @@ def test_plan_grades_types_with_the_head_gate_when_the_base_has_none(repo: Path,
     assert steps["strict types"] == _type_command(repo, repo / "scripts/type_gate.py", grade / "types-base")
 
 
-def test_run_stamps_head_when_every_step_passes(repo, monkeypatch, capsys):
+def test_run_stamps_head_when_every_step_passes(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "change")
     (repo / "notes.txt").write_text("untracked\n")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://x")
@@ -276,7 +392,7 @@ def test_run_stamps_head_when_every_step_passes(repo, monkeypatch, capsys):
 
     assert ci_prepush.passed(repo)
     head = _git(repo, "rev-parse", "HEAD")
-    assert capsys.readouterr().out == (
+    assert _untimed(capsys.readouterr().out) == (
         "ci_prepush: ruff check\nci_prepush: ruff format\nci_prepush: size limits\nci_prepush: tests\n"
         f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
     )
@@ -285,6 +401,29 @@ def test_run_stamps_head_when_every_step_passes(repo, monkeypatch, capsys):
         assert cwd == repo
         assert not [name for name in env if "REDIS" in name]
         assert env["PATH"]
+
+
+@pytest.mark.feature("prepush-stage-times")
+def test_run_prints_each_stage_time_and_the_total(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "change")
+    stages, sleeps = ["ruff check", "ruff format", "size limits", "tests"], [0.05, 0.4, 0.05, 0.05]
+
+    assert ci_prepush.run(repo, "base", _SleepingRunner(sleeps)) == 0
+
+    head = _git(repo, "rev-parse", "HEAD")
+    lines = capsys.readouterr().out.splitlines()
+    timed = [(found[1], float(found[2])) for line in lines if (found := _TIMED.fullmatch(line))]
+    took = dict(timed)
+    assert [name for name, _ in timed] == [*stages, "the gate"]
+    for name, sleep in zip(stages, sleeps, strict=True):
+        assert lines[lines.index(f"ci_prepush: {name}") + 1] == f"ci_prepush: {name} took {took[name]:.2f}s"
+        assert took[name] >= sleep
+    assert max(stages, key=took.__getitem__) == "ruff format"
+    assert took["the gate"] >= sum(sleeps)
+    assert lines[-2:] == [
+        f"ci_prepush: the gate took {took['the gate']:.2f}s",
+        f"ci_prepush: every cheap gate passed on {head[:12]}; push it.",
+    ]
 
 
 @pytest.mark.feature("prepush-size-step-needs-base-allowlist")
@@ -301,7 +440,7 @@ def test_run_leaves_out_the_size_step_where_the_base_holds_no_allowlist(
 
     assert ci_prepush.passed(repo)
     merge_base, head = _git(repo, "rev-parse", "base"), _git(repo, "rev-parse", "HEAD")
-    assert capsys.readouterr().out == (
+    assert _untimed(capsys.readouterr().out) == (
         f"ci_prepush: size limits skipped; the merge base {merge_base[:12]} holds no tests/SIZE_ALLOWLIST.json "
         "to grade against.\n"
         "ci_prepush: ruff check\nci_prepush: ruff format\nci_prepush: tests\n"
@@ -324,7 +463,7 @@ def test_run_leaves_out_the_size_step_where_the_base_holds_the_allowlist_but_no_
 
     assert ci_prepush.passed(repo)
     merge_base, head = _git(repo, "rev-parse", "base"), _git(repo, "rev-parse", "HEAD")
-    assert capsys.readouterr().out == (
+    assert _untimed(capsys.readouterr().out) == (
         f"ci_prepush: size limits skipped; the merge base {merge_base[:12]} holds no scripts/size_limits.py "
         "to grade against.\n"
         "ci_prepush: ruff check\nci_prepush: ruff format\nci_prepush: tests\n"
@@ -423,15 +562,25 @@ def test_passed_is_false_outside_a_repository(tmp_path):
     assert not ci_prepush.passed(tmp_path)
 
 
-@pytest.mark.parametrize(("argv", "base"), [([], "origin/dev"), (["--base", "base"], "base")])
-def test_main_runs_in_the_repository_top_level(repo, monkeypatch, argv, base):
-    seen = []
+@pytest.mark.feature("prepush-changelog-fragments")
+@pytest.mark.parametrize(
+    ("argv", "base", "options"),
+    [
+        ([], "origin/dev", {"branch": "", "required": False}),
+        (["--base", "base"], "base", {"branch": "", "required": False}),
+        (["--branch", "eng/one", "--require-fragment"], "origin/dev", {"branch": "eng/one", "required": True}),
+    ],
+)
+def test_main_runs_in_the_repository_top_level(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str], base: str, options: dict[str, object]
+) -> None:
+    seen: list[tuple[Path, str, dict[str, object]]] = []
     monkeypatch.chdir(repo / "tests")
-    monkeypatch.setattr(ci_prepush, "run", lambda root, base, *_: seen.append((root, base)) or 0)
+    monkeypatch.setattr(ci_prepush, "run", lambda root, given, **chosen: seen.append((root, given, chosen)) or 0)
 
     assert ci_prepush.main(argv) == 0
 
-    assert seen == [(repo.resolve(), base)]
+    assert seen == [(repo.resolve(), base, options)]
 
 
 @pytest.mark.parametrize("missing", ["ruff", "pytest"])
@@ -450,3 +599,402 @@ def test_missing_gate_tool_names_the_module_and_interpreter(repo, monkeypatch, c
     assert f"missing gate tool {missing}; interpreter: {sys.executable}" in capsys.readouterr().out
     assert not ci_prepush.passed(repo)
     assert all(command[2] != missing for command, _, _ in runner.calls)
+
+
+CHECKER = Path(ci_changelog_fragments.__file__).read_text()
+
+
+def _fragments(repo: Path) -> None:
+    _commit(
+        repo,
+        {"scripts/ci_changelog_fragments.py": CHECKER, "changelog.d/README.md": "# Changelog fragments\n"},
+        "fragment check",
+    )
+    _git(repo, "branch", "-f", "base")
+    _git(repo, "checkout", "-q", "-b", "eng/one")
+
+
+def _check_fragments(command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+    if "--branch" in command:
+        return subprocess.run(command, cwd=cwd, env=env, check=False)
+    return subprocess.CompletedProcess(command, 0)
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+@pytest.mark.parametrize(
+    ("name", "text", "refusal"),
+    [
+        (
+            "changelog.d/other.md",
+            "### Fixed\n\n- Named off the branch.\n",
+            "changelog.d/other.md: a pull request from the branch eng/one adds its fragment as changelog.d/eng-one.md",
+        ),
+        (
+            "changelog.d/eng-one.md",
+            "- Opens without a section heading.\n",
+            "changelog.d/eng-one.md: its first line is no section heading, so the release notes file its entries under "
+            "Changed",
+        ),
+    ],
+)
+def test_run_refuses_a_fragment_named_off_the_branch_or_opening_without_a_section_heading(
+    repo: Path, capfd: pytest.CaptureFixture[str], name: str, text: str, refusal: str
+) -> None:
+    _fragments(repo)
+    _commit(repo, {name: text}, "fragment")
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 1
+
+    assert not ci_prepush.passed(repo)
+    out = capfd.readouterr().out
+    assert f"ci_prepush: changelog fragments\nChangelog fragments: 1 added, 1 problems\n::error::{refusal}\n" in out
+    assert out.endswith("ci_prepush: changelog fragments failed; fix them, commit and run again before pushing.\n")
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_run_passes_a_fragment_named_from_the_branch_under_a_section_heading(
+    repo: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Well formed.\n"}, "fragment")
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    assert ci_prepush.passed(repo)
+    head = _git(repo, "rev-parse", "HEAD")
+    assert _untimed(capfd.readouterr().out).endswith(
+        "ci_prepush: changelog fragments\nChangelog fragments: 1 added, 0 problems\n"
+        f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
+    )
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_run_ignores_an_inherited_pull_request_event_name(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    _fragments(repo)
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    environments: list[dict[str, str]] = []
+
+    def execute(command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+        environments.append(env)
+        return _check_fragments(command, cwd, env)
+
+    assert ci_prepush.run(repo, "base", execute) == 0
+
+    assert "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 0 problems\n" in capfd.readouterr().out
+    assert len(environments) == 4
+    assert all("GITHUB_EVENT_NAME" not in env for env in environments)
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_run_refuses_with_the_base_tip_checker_a_fragment_the_branch_point_checker_accepts(
+    repo: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _commit(
+        repo,
+        {"scripts/ci_changelog_fragments.py": "raise SystemExit(0)\n", "changelog.d/README.md": "# Fragments\n"},
+        "lenient fragment check",
+    )
+    _git(repo, "branch", "-f", "base")
+    _git(repo, "checkout", "-q", "-b", "eng/one")
+    _commit(repo, {"changelog.d/eng-one.md": "## Fixed\n\n- Two hash heading.\n"}, "fragment")
+    _git(repo, "checkout", "-q", "base")
+    _commit(repo, {"scripts/ci_changelog_fragments.py": CHECKER}, "fragment check requires section headings")
+    _git(repo, "checkout", "-q", "eng/one")
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 1
+
+    assert (
+        "::error::changelog.d/eng-one.md: its first line is no section heading, so the release notes file its entries "
+        "under Changed\n" in capfd.readouterr().out
+    )
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_plan_grades_fragments_with_the_base_tip_checker_over_the_merge_base_fragments(
+    repo: Path, tmp_path: Path
+) -> None:
+    _fragments(repo)
+    _commit(
+        repo,
+        {"changelog.d/eng-one.md": "### Fixed\n\n- Planned.\n", "scripts/ci_changelog_fragments.py": "HEAD = 1\n"},
+        "change",
+    )
+    _git(repo, "checkout", "-q", "base")
+    _commit(
+        repo,
+        {"changelog.d/later.md": "### Fixed\n\n- Later.\n", "scripts/ci_changelog_fragments.py": "TIP = 1\n"},
+        "base moves",
+    )
+    _git(repo, "checkout", "-q", "eng/one")
+    grade = tmp_path / "grade"
+    grade.mkdir()
+
+    steps = dict(ci_prepush.plan(repo, "base", grade))
+
+    base = grade / "fragments-base"
+    assert steps["changelog fragments"] == [
+        sys.executable,
+        "-I",
+        str(grade / "ci_changelog_fragments.py"),
+        "--base",
+        str(base),
+        "--head",
+        str(repo),
+        "--branch",
+        "eng/one",
+    ]
+    assert (grade / "ci_changelog_fragments.py").read_text() == "TIP = 1\n"
+    assert sorted(path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file()) == [
+        "changelog.d/README.md"
+    ]
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+@pytest.mark.parametrize(
+    ("tracked", "base", "branch"),
+    [
+        ("eng/pr", "origin/dev", "eng/pr"),
+        ("dev", "origin/dev", "eng/one"),
+        ("dev", "refs/remotes/origin/dev", "eng/one"),
+        ("dev", "dev", "eng/one"),
+    ],
+)
+def test_plan_names_the_fragment_from_the_remote_branch_the_checkout_tracks_unless_it_is_the_base(
+    repo: Path, tmp_path: Path, tracked: str, base: str, branch: str
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
+    _git(repo, "update-ref", "refs/remotes/origin/dev", "base")
+    _git(repo, "update-ref", f"refs/remotes/origin/{tracked}", "base")
+    _git(repo, "branch", "--set-upstream-to=origin/dev", "dev")
+    _git(repo, "branch", f"--set-upstream-to=origin/{tracked}")
+    grade = tmp_path / "grade"
+    grade.mkdir()
+
+    steps = dict(ci_prepush.plan(repo, base, grade))
+
+    assert steps["changelog fragments"][-2:] == ["--branch", branch]
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_plan_leaves_out_the_fragment_step_on_a_detached_head(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _commit(repo, {"changelog.d/other.md": "- Unheaded and named off the branch.\n"}, "fragment")
+    _git(repo, "checkout", "-q", "--detach")
+
+    assert [name for name, _ in ci_prepush.plan(repo, "base", tmp_path / "grade")] == [
+        "ruff check",
+        "ruff format",
+        "size limits",
+    ]
+    assert capsys.readouterr().out == (
+        "ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.\n"
+    )
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_plan_leaves_out_the_fragment_step_where_the_base_holds_no_checker(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(repo, {"changelog.d/README.md": "# Changelog fragments\n"}, "fragments without a check")
+    _git(repo, "branch", "-f", "base")
+    _commit(repo, {"changelog.d/other.md": "- Unheaded and named off the branch.\n"}, "fragment")
+
+    assert [name for name, _ in ci_prepush.plan(repo, "base", tmp_path / "grade")] == [
+        "ruff check",
+        "ruff format",
+        "size limits",
+    ]
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+@pytest.mark.parametrize(
+    ("text", "review", "code", "verdict"),
+    [
+        ("### Added\n\n- Builds on the dependency.\n", {}, 0, "Changelog fragments: 1 added, 0 problems\n"),
+        (
+            "- Builds on the dependency without a heading.\n",
+            {},
+            1,
+            "Changelog fragments: 1 added, 1 problems\n::error::changelog.d/eng-one.md: its first line is no section "
+            "heading, so the release notes file its entries under Changed\n",
+        ),
+        (
+            "### Added\n\n- Builds on the dependency.\n",
+            {"scripts/beta.py": "B = 2\n"},
+            0,
+            "Changelog fragments: 1 added, 0 problems\n",
+        ),
+    ],
+    ids=["well-formed", "unheaded", "dependency-moved"],
+)
+def test_run_counts_the_fragment_of_an_open_dependency_as_base(
+    repo: Path, capfd: pytest.CaptureFixture[str], text: str, review: dict[str, str], code: int, verdict: str
+) -> None:
+    _fragments(repo)
+    _git(repo, "checkout", "-q", "-b", "eng/dep", "base")
+    _commit(repo, {"changelog.d/eng-dep.md": "### Added\n\n- The dependency.\n"}, "dependency")
+    _git(repo, "update-ref", "refs/remotes/origin/eng/dep", "HEAD")
+    _git(repo, "checkout", "-q", "-B", "eng/one")
+    _commit(repo, {"changelog.d/eng-one.md": text}, "stacked on the dependency")
+    if review:
+        _git(repo, "checkout", "-q", "eng/dep")
+        _commit(repo, review, "review fix on the dependency")
+        _git(repo, "update-ref", "refs/remotes/origin/eng/dep", "HEAD")
+        _git(repo, "checkout", "-q", "eng/one")
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == code
+
+    assert f"ci_prepush: changelog fragments\n{verdict}" in capfd.readouterr().out
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_plan_writes_into_the_base_only_the_own_fragments_of_open_dependencies(repo: Path, tmp_path: Path) -> None:
+    _commit(repo, {"changelog.d/eng-old.md": "### Added\n\n- A dependency dev merged.\n"}, "eng/old")
+    _git(repo, "update-ref", "refs/remotes/origin/eng/old", "HEAD")
+    _git(repo, "rm", "-q", "changelog.d/eng-old.md")
+    _git(repo, "commit", "-q", "-m", "release")
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
+    _git(repo, "checkout", "-q", "-b", "eng/side", "base")
+    _commit(repo, {"changelog.d/eng-side.md": "### Added\n\n- Open work HEAD does not hold.\n"}, "eng/side")
+    _git(repo, "update-ref", "refs/remotes/origin/eng/side", "HEAD")
+    _git(repo, "checkout", "-q", "eng/one")
+    for name, files in (
+        ("eng/dep", {"changelog.d/eng-dep.md": "### Added\n\n- An open dependency.\n"}),
+        ("eng/bare", {"scripts/alpha.py": "A = 2\n"}),
+        ("eng/prior", {"changelog.d/eng-prior.md": "### Added\n\n- The branch the checkout continues.\n"}),
+        ("eng/one", {"changelog.d/eng-one.md": "### Added\n\n- The pushed branch's earlier push.\n"}),
+        ("eng/top", {"changelog.d/eng-top.md": "### Added\n\n- An open dependency listed after the pushed branch.\n"}),
+    ):
+        _commit(repo, files, name)
+        _git(repo, "update-ref", f"refs/remotes/origin/{name}", "HEAD")
+    _commit(repo, {"changelog.d/eng-old.md": "### Added\n\n- A dependency dev merged.\n"}, "brings back a released one")
+    _git(repo, "update-ref", "refs/remotes/origin/dev", "base")
+    _git(repo, "branch", "--set-upstream-to=origin/dev", "dev")
+    _git(repo, "branch", "--set-upstream-to=origin/eng/prior")
+    grade = tmp_path / "grade"
+    grade.mkdir()
+
+    steps = dict(ci_prepush.plan(repo, "base", grade, branch="eng/one"))
+
+    base = grade / "fragments-base"
+    assert steps["changelog fragments"][-2:] == ["--branch", "eng/one"]
+    assert sorted(path.relative_to(base).as_posix() for path in base.rglob("*") if path.is_file()) == [
+        "changelog.d/README.md",
+        "changelog.d/eng-dep.md",
+        "changelog.d/eng-top.md",
+    ]
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+@pytest.mark.parametrize(
+    ("inherited", "code", "verdict"),
+    [
+        ({}, 0, "Changelog fragments: 1 added, 0 problems\n"),
+        (
+            {"changelog.d/predecessor.md": "### Fixed\n\n- The predecessor's entry.\n"},
+            1,
+            "Changelog fragments: 2 added, 1 problems\n::error::changelog.d/predecessor.md: a pull request from the "
+            "branch engineer-test adds its fragment as changelog.d/engineer-test.md\n",
+        ),
+    ],
+    ids=["own-fragment", "inherited-fragment"],
+)
+def test_run_names_the_fragment_after_the_pushed_branch_over_the_one_the_checkout_continues(
+    repo: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str], inherited: dict[str, str], code: int, verdict: str
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
+    _commit(repo, {"scripts/alpha.py": "A = 2\n", **inherited}, "predecessor work")
+    _git(repo, "update-ref", "refs/remotes/origin/predecessor", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "engineer-test")
+    _git(repo, "branch", "--set-upstream-to=origin/predecessor")
+    _commit(repo, {"changelog.d/engineer-test.md": "### Fixed\n\n- The successor's entry.\n"}, "successor work")
+
+    assert ci_prepush.run(repo, "base", _check_fragments, branch="engineer-test") == code
+
+    assert f"ci_prepush: changelog fragments\n{verdict}" in capfd.readouterr().out
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_run_requires_the_fragment_of_the_named_branch_when_asked(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    _fragments(repo)
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    environments: list[dict[str, str]] = []
+
+    def execute(command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+        environments.append(env)
+        return _check_fragments(command, cwd, env)
+
+    assert ci_prepush.run(repo, "base", execute, branch="eng/one", required=True) == 1
+
+    assert (
+        "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 1 problems\n::error::changelog.d/eng-one.md: a "
+        "pull request from the branch eng/one adds no fragment at this path\n" in capfd.readouterr().out
+    )
+    assert [env.get("GITHUB_EVENT_NAME") for env in environments] == [None, None, None, "pull_request"]
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_run_leaves_out_the_fragment_step_where_the_merge_base_holds_no_changelog_folder(
+    repo: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    point = _git(repo, "rev-parse", "HEAD")
+    _fragments(repo)
+    _git(repo, "checkout", "-q", "-B", "eng/one", point)
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Cut before the folder.\n"}, "fragment")
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    out = capfd.readouterr().out
+    assert (
+        f"ci_prepush: changelog fragments skipped; the merge base {point[:12]} holds no changelog.d to grade against.\n"
+        in out
+    )
+    assert "ci_prepush: changelog fragments\n" not in out
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_the_reference_shows_every_stage_in_plan_order(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", "false")
+    _commit(repo, {"scripts/no_comments.py": "", "scripts/type_gate.py": ""}, "graders")
+    _fragments(repo)
+    page = (Path(__file__).resolve().parents[1] / "docs" / "reference" / "prepush-gate.md").read_text()
+    sample = page.split("```text\n", 1)[1].split("```", 1)[0]
+    shown = [
+        line.removeprefix("ci_prepush: ") for line in _untimed(sample).splitlines() if line.startswith("ci_prepush: ")
+    ]
+    grade = tmp_path / "grade"
+    grade.mkdir()
+
+    assert shown[:-1] == [name for name, _ in ci_prepush.plan(repo, "base", grade)]
+    assert shown[-1] == "every cheap gate passed on 1a2b3c4d5e6f; push it."
+
+
+def test_snapshot_stops_when_the_revision_cannot_be_read(repo: Path, tmp_path: Path) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        ci_prepush._snapshot(repo, "no-such-revision", tmp_path / "snapshot")
+
+    assert "read-tree" in raised.value.cmd
+
+
+def test_snapshot_stops_when_its_files_cannot_be_written(repo: Path, tmp_path: Path) -> None:
+    (tmp_path / "snapshot").write_text("")
+
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        ci_prepush._snapshot(repo, "base", tmp_path / "snapshot")
+
+    assert "checkout-index" in raised.value.cmd
