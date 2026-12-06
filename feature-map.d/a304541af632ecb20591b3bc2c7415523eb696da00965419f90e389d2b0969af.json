@@ -1,0 +1,25 @@
+{
+  "id": "hive-config-parity-sections",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-compare-sections",
+  "behaviour": "The hive configuration snapshot publishes herdr, gws, OpenBao, conditions and crons as names and states only: herdr version and whether its server answers, gws install and login state, OpenBao address set, token present and token lookup ok, refused or unknown, installed condition names, and the owner and schedule of each open cron in the host scheduler. A probe that fails or times out records unknown and the snapshot still publishes. Hive compare grades these sections like the others, reads a hive on an older release as missing them, and with a sections filter grades and summarises only the named sections, refusing an unknown one.",
+  "seam": "hive.config.snapshot, differences and summary over the hive.config_probes herdr, gws, openbao, conditions and crons probes; agentihooks hive compare output and exit code with and without --sections",
+  "semgrep_rule": "feature-hive-config-parity-sections",
+  "tests": [
+    "tests/hive/test_config_sections.py::test_herdr_reports_its_version_and_whether_the_server_answers",
+    "tests/hive/test_config_sections.py::test_herdr_records_missing_and_unknown_without_raising",
+    "tests/hive/test_config_sections.py::test_gws_reports_install_and_login_state_only",
+    "tests/hive/test_config_sections.py::test_openbao_reports_address_token_and_lookup_state_without_values",
+    "tests/hive/test_config_sections.py::test_openbao_without_address_or_token_skips_the_lookup",
+    "tests/hive/test_config_sections.py::test_openbao_unreachable_reads_as_unknown",
+    "tests/hive/test_config_sections.py::test_conditions_name_each_installed_condition_file",
+    "tests/hive/test_config_sections.py::test_crons_name_each_open_cron_by_owner_and_schedule_without_its_prompt",
+    "tests/hive/test_config_sections.py::test_a_failing_probe_records_unknown_and_the_snapshot_still_publishes",
+    "tests/hive/test_config_sections.py::test_the_snapshot_publishes_every_parity_section",
+    "tests/hive/test_config_sections.py::test_compare_prints_a_missing_cron_as_differs_and_exits_one",
+    "tests/hive/test_config_sections.py::test_compare_sections_filter_ignores_accounts_and_grades_only_the_named_sections",
+    "tests/hive/test_config_sections.py::test_compare_refuses_an_unknown_section",
+    "tests/hive/test_config_sections.py::test_compare_reads_a_hive_on_an_older_release_as_missing_the_new_sections",
+    "tests/hive/test_config_sections.py::test_smoke_the_real_snapshot_runs_every_probe_and_publishes_names_and_states"
+  ]
+}

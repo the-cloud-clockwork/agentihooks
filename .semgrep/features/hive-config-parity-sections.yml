@@ -1,0 +1,24 @@
+rules:
+  - id: feature-hive-config-parity-sections
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hive configuration snapshot publishes names and states only: an environment value is read only to test
+      whether it is set, and the OpenBao token is read only into the lookup request header.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: environ[$NAME]
+              - pattern: environ.get(...)
+              - pattern: os.environ[$NAME]
+              - pattern: os.environ.get(...)
+          - pattern-not-inside: $A if environ.get(...) else $B
+          - pattern-not-inside: bool(environ.get(...))
+      - patterns:
+          - pattern: $BAO.token
+          - pattern-not-inside: '{..., "X-Vault-Token": $BAO.token, ...}'
+    paths:
+      include:
+        - /scripts/hive/config.py
+        - /scripts/hive/config_probes.py
+        - '*.test.py'
