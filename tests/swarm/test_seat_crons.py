@@ -327,6 +327,7 @@ def test_the_progress_sheet_cron_follows_the_master_seat_script(env: Env, capsys
     assert payload(SHEET).startswith(
         f"Progress sheet (seat cron): cd {script.parent} and run {sys.executable} {script} run"
     )
+    assert payload(SHEET).endswith("Act on anything it shows stalled. Write nothing to the operator.")
     script.unlink()
     capsys.readouterr()
     run(SLUG, "start")
@@ -351,7 +352,7 @@ def test_the_progress_email_cron_follows_its_enabled_state(env: Env) -> None:
 
 
 @pytest.mark.feature("master-seat-durable-crons")
-@pytest.mark.parametrize("text", ["not json", "[]", "null", json.dumps({"enabled": "yes"})])
+@pytest.mark.parametrize("text", ["not json", "[]", "null", json.dumps({"enabled": "yes"}), json.dumps({"enabled": 1})])
 def test_an_unreadable_or_unset_email_state_wants_no_email_cron(env: Env, text: str) -> None:
     created()
     state = Path.home() / ".swarm-progress-notification-email" / "repo" / "state.json"
@@ -494,6 +495,7 @@ def test_a_fresh_home_keeps_every_carried_duty_cron_and_reports_what_it_lacks(
 ) -> None:
     created()
     kept = carried()
+    duties(env).stall.mkdir(parents=True)
     capsys.readouterr()
     if via == "start":
         assert run(SLUG, "start") == 0
@@ -567,8 +569,11 @@ def test_the_stall_drive_and_resource_check_follow_their_per_swarm_files(env: En
     assert schedules() == sorted([*ALWAYS, STALL, RESOURCES])
     assert payload(STALL).startswith(f"Progress stall drive (seat cron): read the stall plan {where.stall} ")
     assert str(where.readings) in payload(STALL)
+    assert "Never answer with an excuse" in payload(STALL)
     resource = payload(RESOURCES)
     assert resource.startswith("Resource check (seat cron): find CPU and memory leaks")
+    assert "above one core for ten minutes" in resource and "Never kill a shared ledger server" in resource
+    assert payload(STALL).endswith(seat_crons.QUIET) and resource.endswith(seat_crons.QUIET)
     assert "1) This host: top sampled" in resource and "2) Cluster: kubectl top pods" in resource
     assert str(where.resources) in resource
     where.stall.unlink()
@@ -610,7 +615,7 @@ def test_an_explicit_email_off_cancels_and_ensure_leaves_the_email_history_as_it
 
 
 @pytest.mark.feature("master-seat-duties-portable")
-@pytest.mark.parametrize("text", ["not json", json.dumps({"cadence_hours": 1})])
+@pytest.mark.parametrize("text", ["not json", json.dumps({"cadence_hours": 1}), json.dumps({"enabled": 0})])
 def test_an_email_state_without_an_explicit_off_keeps_the_live_email_cron(
     env: Env, capsys: pytest.CaptureFixture[str], text: str
 ) -> None:
