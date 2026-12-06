@@ -170,10 +170,10 @@ def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, spli
                                             ledger(
                                                 ci_reuse.gate_steps(
                                                     **form,
-                                                    summary=summary,
                                                     docs=docs,
                                                     watcher_loss=watcher_loss,
                                                 )
+                                                + (ci_reuse._summary_steps() if summary else [])
                                             )
                                         )
                                     )
