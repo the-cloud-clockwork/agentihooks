@@ -1913,7 +1913,11 @@
         "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_malformed_seeded_hive_id_is_not_a_hive",
         "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_shared_scope_write_with_a_hive_is_refused",
         "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_condition_pushed_only_to_a_feature_branch_is_listed",
-        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_pushed_shared_bundle_condition_is_listed"
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_pushed_shared_bundle_condition_is_listed",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_an_unpushed_commit_restoring_the_pushed_content_is_listed",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_profiles_count_only_inside_the_root_bundle_repo",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_repo_files_outside_git_or_without_origin_are_named",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_the_command_refuses_a_step_filter_with_local_only"
       ]
     },
     {
@@ -12286,7 +12290,7 @@
       "id": "launch-hotfix-promotion",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate — Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
+      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
       "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
       "tests": [
         "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",

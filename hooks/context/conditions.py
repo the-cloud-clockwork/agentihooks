@@ -1186,8 +1186,8 @@ def _layer_reason(source: str, path: Path) -> str:
 def _remote_default(directory: Path) -> str:
     """origin's default branch as a remote tracking ref, or an empty string when the checkout has none."""
     head = _git_out(directory, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    candidates = (head,) if head else tuple(f"origin/{branch}" for branch in _REMOTE_DEFAULTS)
-    return next((ref for ref in candidates if _git_out(directory, "rev-parse", "--verify", "--quiet", ref)), "")
+    candidates = (head, *(f"origin/{branch}" for branch in _REMOTE_DEFAULTS))
+    return next((ref for ref in candidates if ref and _git_out(directory, "rev-parse", "--verify", "--quiet", ref)), "")
 
 
 def _git_reason(path: Path) -> str:
@@ -1202,7 +1202,10 @@ def _git_reason(path: Path) -> str:
     remote = _remote_default(directory)
     if not remote:
         return "no default branch on origin"
-    if _git_out(directory, "diff", "--name-only", remote, "--", name):
+    last = _git_out(directory, "log", "-1", "--format=%H", "--", name)
+    if _git_out(directory, "diff", "--name-only", remote, "--", name) or _git_out(
+        directory, "rev-list", "-n1", last, "--not", remote
+    ):
         return "not pushed to the default branch"
     return ""
 
@@ -1213,7 +1216,7 @@ def local_only(found: dict[str, Any]) -> list[dict[str, Any]]:
     listed: list[dict[str, Any]] = []
     for entry in entries:
         path = Path(entry["path"])
-        if entry["source"] == "package" or path.resolve().is_relative_to(profile_chain.BUILT_IN_PROFILES.resolve()):
+        if path.resolve().is_relative_to(profile_chain.BUILT_IN_PROFILES.resolve()):
             continue
         reason = _layer_reason(entry["source"], path) or _git_reason(path)
         if reason:

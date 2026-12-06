@@ -33,8 +33,8 @@ def _write(folder: Path, name: str) -> Path:
     return path
 
 
-def _check(capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
-    args = argparse.Namespace(action="list", step=None, tool="", bash_command="", local_only=True)
+def _check(capsys: pytest.CaptureFixture[str], step: str | None = None) -> tuple[int, str]:
+    args = argparse.Namespace(action="list", step=step, tool="", bash_command="", local_only=True)
     try:
         install._cmd_conditions(args)
     except SystemExit as exit_:
@@ -193,6 +193,12 @@ class TestLocalOnlyListing:
         assert "No local only conditions" in out
 
     @pytest.mark.feature("conditions-local-only-detected")
+    def test_the_command_refuses_a_step_filter_with_local_only(
+        self, pushed_bundle: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert _check(capsys, step="pre")[0] == 2
+
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_an_uncommitted_bundle_condition_is_listed(
         self, pushed_bundle: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -223,6 +229,35 @@ class TestLocalOnlyListing:
         _git(pushed_bundle, "push", "-q", "origin", "feature")
         listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
         assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not pushed to the default branch")]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_an_unpushed_commit_restoring_the_pushed_content_is_listed(self, pushed_bundle: Path) -> None:
+        path = pushed_bundle / ".claude" / "conditions" / "pre-bash-pushed.sh"
+        path.write_text(CONDITION + "true\n")
+        _commit(pushed_bundle, "change")
+        path.write_text(CONDITION)
+        _commit(pushed_bundle, "restore")
+        listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
+        assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not pushed to the default branch")]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_profiles_count_only_inside_the_root_bundle_repo(self, pushed_bundle: Path) -> None:
+        inside = pushed_bundle / "profiles" / "alpha" / ".claude" / "conditions" / "pre-bash-a.sh"
+        outside = pushed_bundle.parent / "linked" / "beta" / ".claude" / "conditions" / "pre-bash-b.sh"
+        assert conditions._layer_reason("profile:alpha", inside) == ""
+        assert conditions._layer_reason("profile:beta", outside) == "linked profile"
+        assert conditions._layer_reason("directory", outside) == ""
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_repo_files_outside_git_or_without_origin_are_named(self, home: Path) -> None:
+        loose = _write(home / "loose", "pre-bash-loose.sh")
+        assert conditions._git_reason(loose) == "not in a git checkout"
+        repo = home / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "dev")
+        kept = _write(repo / ".agentihooks" / "conditions", "pre-bash-kept.sh")
+        _commit(repo, "seed")
+        assert conditions._git_reason(kept) == "no default branch on origin"
 
     @pytest.mark.feature("conditions-local-only-detected")
     def test_a_pushed_shared_bundle_condition_is_listed(self, pushed_bundle: Path) -> None:
