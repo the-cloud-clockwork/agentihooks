@@ -208,7 +208,9 @@ def test_main_install_reports_the_folder_and_never_prints_a_value(
     monkeypatch.setenv("HOME", str(tmp_path))
     assert gws_credentials.main(["install"]) == 0
     out, err = capsys.readouterr()
-    assert out == f"gws: installed client_secret.json, .encryption_key, credentials.enc in {tmp_path / '.config/gws'}\n"
+    home = Path.home()
+    assert out == f"gws: installed client_secret.json, .encryption_key, credentials.enc in {home / '.config/gws'}\n"
+    assert (home / ".config/gws/credentials.enc").read_bytes() == ENCRYPTED
     assert err == ""
     for value in RECORD.values():
         assert value not in out + err
