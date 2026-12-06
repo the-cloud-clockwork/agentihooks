@@ -152,3 +152,41 @@ def test_image_install_resolves_the_same_policy_as_native_setup(tmp_path: Path) 
     artifact = worker_image.load_lock(path, "amd64")["tools"]["herdr"]
     assert artifact["version"] == "0.9.1"
     assert artifact["sha256"] == "2a02fed16beb651ef006e1d43f048f652ca4dc58ad053cd2d44450563d5c54b7"
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_an_installed_binary_does_not_override_a_recorded_opt_out(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    herdr_setup.record(False)
+    monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
+    configured: list[bool] = []
+    monkeypatch.setattr(herdr_setup, "configure", lambda: configured.append(True) or 0)
+    monkeypatch.setattr(herdr_setup, "integration_status", lambda: {})
+    herdr_setup.init_step("", interactive=False)
+    assert configured == []
+    assert herdr_setup.status() == 0
+    assert "enabled=false" in capsys.readouterr().out
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_disable_remembers_the_choice_without_configuring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
+    assert herdr_setup.main(["disable"]) == 0
+    assert herdr_setup.choice() is False
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_launch_respects_opt_out_and_keeps_explicit_host_selection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts import herdr_host, init_agent
+
+    (tmp_path / "state.json").write_text(json.dumps({"herdr": {"enabled": False}}))
+    monkeypatch.setattr(herdr_host, "binary", lambda: "/bin/herdr")
+    environ = {"AGENTIHOOKS_HOME": str(tmp_path)}
+    assert init_agent._select_host("", environ) == ("native", False)
+    assert init_agent._select_host("herdr", environ) == ("herdr", True)
+    assert init_agent._select_host("", {**environ, "AGENTIHOOKS_TERMINAL_HOST": "herdr"}) == ("herdr", True)
