@@ -78,3 +78,25 @@ def test_original_statistics_read_evidence() -> None:
     )
     (folder / "summary.json").write_text(json.dumps(summary))
     print(json.dumps(summary))
+
+
+def test_native_read_trace_capability(tmp_path: Path) -> None:
+    import shutil
+
+    tracer = shutil.which("strace")
+    assert tracer is not None, "statistics proof runner has no native tracer"
+    root = Path(__file__).resolve().parents[1]
+    target = root / "pyproject.toml"
+    trace = tmp_path / "native-read.trace"
+    result = subprocess.run(
+        [tracer, "-f", "-qq", "-e", "trace=openat", "-o", str(trace), "cat", str(target)],
+        capture_output=True,
+        check=False,
+    )
+    observed = trace.read_text() if trace.is_file() else ""
+    evidence = {"tracer": tracer, "returncode": result.returncode, "repository_read": str(target) in observed}
+    folder = Path(os.environ["PROOF_REPORT_DIR"]) / "native-capability"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "summary.json").write_text(json.dumps(evidence))
+    assert result.returncode == 0, evidence
+    assert evidence["repository_read"], evidence
