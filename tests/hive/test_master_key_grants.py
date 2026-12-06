@@ -1,11 +1,14 @@
+from __future__ import annotations
+
 import secrets
 from fnmatch import fnmatchcase
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 
-import fakeredis
 import pytest
-from redis.exceptions import NoPermissionError
+
+if TYPE_CHECKING:
+    import fakeredis
 
 from scripts.hive import auth, registry
 from scripts.inbox.seats import SeatRegistry
@@ -45,12 +48,18 @@ MASTER_SUFFIXES = (
 
 @pytest.fixture
 def clients() -> tuple[fakeredis.FakeServer, fakeredis.FakeRedis]:
+    import fakeredis
+
     server = fakeredis.FakeServer()
     return server, fakeredis.FakeRedis(server=server, decode_responses=True)
 
 
 def _login(server: fakeredis.FakeServer, member_id: str, pw: str) -> fakeredis.FakeRedis:
-    return fakeredis.FakeRedis(server=server, decode_responses=True, username=f"hive-{member_id}", password=pw)
+    import fakeredis
+
+    member = fakeredis.FakeRedis(server=server, decode_responses=True, username=f"hive-{member_id}", password=pw)
+    member.auth(pw, username=f"hive-{member_id}")
+    return member
 
 
 def _grant(server: fakeredis.FakeServer, admin: fakeredis.FakeRedis, member_id: str) -> fakeredis.FakeRedis:
@@ -74,6 +83,8 @@ def _writes(admin: fakeredis.FakeRedis, member_id: str, suffix: str) -> bool:
 def test_a_worker_only_member_keeps_master_keys_unwritable(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], registered: bool
 ) -> None:
+    from redis.exceptions import NoPermissionError
+
     server, admin = clients
     if registered:
         registry.update(admin, "m1", ["excluded=master"])
@@ -113,6 +124,8 @@ def test_a_master_capable_member_can_append_and_read_the_masters_channel(
 def test_a_master_capable_member_writes_the_traced_master_keys_only(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
 ) -> None:
+    from redis.exceptions import NoPermissionError
+
     server, admin = clients
     registry.update(admin, "m1", ["excluded=eng"])
     member = _grant(server, admin, "m1")
@@ -134,6 +147,8 @@ def test_a_master_capable_member_writes_the_traced_master_keys_only(
 def test_regrant_updates_master_capability_without_widening_worker_members(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], capable: bool
 ) -> None:
+    from redis.exceptions import NoPermissionError
+
     server, admin = clients
     master = auth.mint(admin, "candidate", "redis://example.test/0")
     worker = auth.mint(admin, "worker", "redis://example.test/0")
@@ -168,6 +183,8 @@ def test_regrant_updates_master_capability_without_widening_worker_members(
 def test_regrant_removes_master_grants_after_role_demotion(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis],
 ) -> None:
+    from redis.exceptions import NoPermissionError
+
     server, admin = clients
     minted = auth.mint(admin, "candidate", "redis://example.test/0")
     member_id = minted["id"]
@@ -191,6 +208,8 @@ def test_regrant_removes_master_grants_after_role_demotion(
 def test_refresh_preserves_the_members_role_grants(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], capable: bool
 ) -> None:
+    from redis.exceptions import NoPermissionError
+
     server, admin = clients
     minted = auth.mint(admin, "candidate", "redis://example.test/0")
     member_id = minted["id"]
