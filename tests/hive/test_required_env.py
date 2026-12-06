@@ -4,7 +4,6 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-FEATURE = "hive-required-env-report"
 SENTINEL = "unpublished-sentinel"
 NAMES = (
     "OPENBAO_URL",
@@ -41,7 +40,7 @@ def published(missing: tuple[str, ...] = ()) -> dict:
     return sections | {"required": {name: "missing" if name in missing else "set" for name in NAMES}}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-required-env-report")
 def test_the_required_names_are_the_openbao_address_and_token_and_the_hive_join_keys() -> None:
     from scripts import openbao_kv
     from scripts.hive import config, join
@@ -52,7 +51,7 @@ def test_the_required_names_are_the_openbao_address_and_token_and_the_hive_join_
     assert names == NAMES
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-required-env-report")
 def test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values(tmp_path, monkeypatch) -> None:
     from scripts import deps_preflight
     from scripts.hive import config
@@ -72,7 +71,7 @@ def test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values
     assert SENTINEL not in json.dumps(snapshot)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-required-env-report")
 def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(redis, monkeypatch, capsys) -> None:
     from scripts.hive import cli, registry
 
@@ -92,7 +91,7 @@ def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(redis
     assert not any(line.startswith("gone") for line in out)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-required-env-report")
 def test_compare_required_exits_zero_when_every_live_hive_has_every_key(redis, monkeypatch, capsys) -> None:
     from scripts.hive import cli
 
@@ -103,7 +102,7 @@ def test_compare_required_exits_zero_when_every_live_hive_has_every_key(redis, m
     assert capsys.readouterr().out.splitlines() == ["pod\tcomplete", "root\tcomplete"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-required-env-report")
 def test_plain_compare_ignores_the_required_section(redis, monkeypatch, capsys) -> None:
     from scripts.hive import cli
 
