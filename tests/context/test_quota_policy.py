@@ -888,7 +888,7 @@ def test_a_spent_five_hour_window_at_the_ceiling_stops_on_the_week():
     assert (decision.action, decision.trigger, decision.week_used) == ("stop", "week", 75.0)
 
 
-def _evaluate(monkeypatch, five_used, week_used, held=None, agent=""):
+def _evaluate(monkeypatch, five_used, week_used, held=None, agent="", extra: tuple[Reservation, ...] = ()):
     from hooks.context import account_sessions
     from scripts.routing import reservation
     from scripts.swarm_v2 import quota
@@ -908,6 +908,7 @@ def _evaluate(monkeypatch, five_used, week_used, held=None, agent=""):
     monkeypatch.setattr(qp, "push_active", lambda session_id: False)
     reads, decided = [], []
     monkeypatch.setattr(reservation, "current", lambda harness, environ: reads.append(harness) or held)
+    monkeypatch.setattr(reservation, "other_logins_for_worker", lambda harness, environ: extra)
     monkeypatch.setattr(qp, "decide_reserved", lambda ceiling, **inputs: decided.append((ceiling, inputs)))
     assert qp.evaluate("s") is None
     return reads, decided
@@ -937,6 +938,19 @@ def test_evaluate_hands_a_worker_off_at_the_ceiling(monkeypatch, masters, line):
     assert (ceiling, inputs["account"], inputs["week_used"]) == (line, "main", line)
     assert [c.reserved for c in inputs["others"]] == [True]
     assert _evaluate(monkeypatch, 10.0, line - 0.1, held)[1] == []
+
+
+@pytest.mark.feature("worker-quota-handoff-at-master-reservation")
+@pytest.mark.parametrize(("masters", "line"), [(1, 70.0), (2, 60.0), (3, 50.0)])
+def test_evaluate_hands_a_worker_off_a_second_master_login_at_the_ceiling(
+    monkeypatch: pytest.MonkeyPatch, masters: int, line: float
+) -> None:
+    extra = (Reservation("claude", "main", masters),)
+    _, decided = _evaluate(monkeypatch, 10.0, line, extra=extra)
+    [(ceiling, inputs)] = decided
+    assert ceiling == line
+    assert [c.reserved for c in inputs["others"]] == [True]
+    assert _evaluate(monkeypatch, 10.0, line - 0.1, extra=extra)[1] == []
 
 
 @pytest.mark.feature("worker-quota-handoff-at-master-reservation")
