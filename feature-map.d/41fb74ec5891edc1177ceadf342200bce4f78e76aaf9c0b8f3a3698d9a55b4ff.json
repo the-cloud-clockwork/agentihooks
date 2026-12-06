@@ -1,0 +1,14 @@
+{
+  "id": "successor-launch-holds-agent-caps",
+  "origin": "operator",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/rg-cap-handoff",
+  "behaviour": "Handoff and quick successor launches check each capacity limit before launching or retiring the predecessor. Only a verified predecessor in the same scope provides replacement credit.",
+  "seam": "init agent handoff dry run, quick relaunch and successor admission limits",
+  "rules": [],
+  "tests": [
+    "tests/test_successor_admission.py::test_full_cap_admits_only_a_verified_replacement",
+    "tests/test_successor_admission.py::test_replacement_does_not_hide_an_already_exceeded_cap",
+    "tests/test_successor_admission.py::test_handoff_dry_run_smoke_refuses_a_full_fake_host",
+    "tests/test_successor_admission.py::test_quick_relaunch_refuses_a_full_fake_host_without_starting"
+  ]
+}

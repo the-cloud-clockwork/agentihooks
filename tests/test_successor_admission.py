@@ -8,14 +8,11 @@ import pytest
 from scripts import init_agent
 from scripts.quick import launch, registry
 
-FEATURE = "successor-launch-holds-agent-caps"
-
-
 def admission_module() -> ModuleType:
     return importlib.import_module("scripts.launch_admission")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("successor-launch-holds-agent-caps")
 @pytest.mark.parametrize("cap", ["local slots", "hive max agents", "session ceiling", "eng lane", "swarm max agents"])
 @pytest.mark.parametrize("replacement", [False, True])
 def test_full_cap_admits_only_a_verified_replacement(cap: str, replacement: bool) -> None:
@@ -28,14 +25,14 @@ def test_full_cap_admits_only_a_verified_replacement(cap: str, replacement: bool
             admission.require_room((limit,))
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("successor-launch-holds-agent-caps")
 def test_replacement_does_not_hide_an_already_exceeded_cap() -> None:
     admission = admission_module()
     with pytest.raises(RuntimeError, match="local slots"):
         admission.require_room((admission.Limit("local slots", 3, 2, 1),))
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("successor-launch-holds-agent-caps")
 def test_handoff_dry_run_smoke_refuses_a_full_fake_host(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -57,7 +54,7 @@ def test_handoff_dry_run_smoke_refuses_a_full_fake_host(
     retired.assert_not_called()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("successor-launch-holds-agent-caps")
 def test_quick_relaunch_refuses_a_full_fake_host_without_starting(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
