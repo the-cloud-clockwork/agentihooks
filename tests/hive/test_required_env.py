@@ -1,0 +1,114 @@
+import json
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+FEATURE = "hive-required-env-report"
+SENTINEL = "unpublished-sentinel"
+NAMES = (
+    "OPENBAO_URL",
+    "OPENBAO_TOKEN",
+    "AGENTIHOOKS_HIVE_ID",
+    "AGENTIHOOKS_HIVE_URL",
+    "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL",
+    "AGENTIHOOKS_HIVE_REDIS_URL",
+)
+
+
+@pytest.fixture
+def redis():
+    import fakeredis
+
+    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+
+
+def live(redis, hive_id: str, snapshot: dict | None) -> None:
+    import time
+
+    from scripts.hive import registry
+
+    registry.update(redis, hive_id, [f"name={hive_id}"])
+    registry.beat(redis, hive_id, {"heartbeat_at": int(time.time() * 1000)})
+    if snapshot is not None:
+        redis.set(f"{registry.key(hive_id)}:config", json.dumps(snapshot))
+
+
+def published(missing: tuple[str, ...] = ()) -> dict:
+    from scripts.hive import config
+
+    sections: dict = {section: [] for section in config.SECTIONS}
+    return sections | {"required": {name: "missing" if name in missing else "set" for name in NAMES}}
+
+
+@pytest.mark.feature(FEATURE)
+def test_the_required_names_are_the_openbao_address_and_token_and_the_hive_join_keys() -> None:
+    from scripts import openbao_kv
+    from scripts.hive import config, join
+
+    names = config.required_names()
+    assert names[:2] == (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
+    assert set(join.REQUIRED) <= set(names)
+    assert names == NAMES
+
+
+@pytest.mark.feature(FEATURE)
+def test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values(tmp_path, monkeypatch) -> None:
+    from scripts import deps_preflight
+    from scripts.hive import config
+
+    monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
+    environ = dict.fromkeys(("OPENBAO_URL", "AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL"), SENTINEL)
+    environ["OPENBAO_TOKEN"] = ""
+    snapshot = config.snapshot(environ, tmp_path, tmp_path / "state", [])
+    assert snapshot["required"] == {
+        "OPENBAO_URL": "set",
+        "OPENBAO_TOKEN": "missing",
+        "AGENTIHOOKS_HIVE_ID": "set",
+        "AGENTIHOOKS_HIVE_URL": "set",
+        "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": "missing",
+        "AGENTIHOOKS_HIVE_REDIS_URL": "missing",
+    }
+    assert SENTINEL not in json.dumps(snapshot)
+
+
+@pytest.mark.feature(FEATURE)
+def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(redis, monkeypatch, capsys) -> None:
+    from scripts.hive import cli, registry
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", published())
+    live(redis, "pod", published(("OPENBAO_URL", "OPENBAO_TOKEN")))
+    live(redis, "old", {"accounts": []})
+    live(redis, "silent", None)
+    registry.update(redis, "gone", ["name=gone"])
+    redis.set(f"{registry.key('gone')}:config", json.dumps(published(("OPENBAO_URL",))))
+    assert cli.main(["compare", "--required"]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert "root\tcomplete" in out
+    assert "pod\tmissing OPENBAO_URL OPENBAO_TOKEN" in out
+    assert "old\tno required report published" in out
+    assert "silent\tno configuration published" in out
+    assert not any(line.startswith("gone") for line in out)
+
+
+@pytest.mark.feature(FEATURE)
+def test_compare_required_exits_zero_when_every_live_hive_has_every_key(redis, monkeypatch, capsys) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", published())
+    live(redis, "pod", published())
+    assert cli.main(["compare", "--required"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["pod\tcomplete", "root\tcomplete"]
+
+
+@pytest.mark.feature(FEATURE)
+def test_plain_compare_ignores_the_required_section(redis, monkeypatch, capsys) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", published())
+    live(redis, "pod", published(("OPENBAO_TOKEN",)))
+    assert cli.main(["compare", "--base", "root"]) == 0
+    assert capsys.readouterr().out.splitlines()[1].startswith("pod\tequal\t")

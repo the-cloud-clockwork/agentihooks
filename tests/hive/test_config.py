@@ -78,6 +78,7 @@ def test_the_snapshot_names_the_configuration_without_values_or_host_paths(machi
         "mcp": ["agentihooks", "serena"],
         "deps": ["herdr"],
         "repos": ["github.com/owner/agentihooks"],
+        "required": dict.fromkeys(config.required_names(), "missing"),
     }
     assert SENTINEL not in json.dumps(snapshot)
     assert str(home) not in json.dumps(snapshot)
@@ -100,7 +101,9 @@ def test_an_uninstalled_machine_reports_empty_sections(tmp_path, monkeypatch):
     from scripts.hive import config
 
     monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
-    assert config.snapshot({}, tmp_path, tmp_path / "state", []) == {section: [] for section in config.SECTIONS}
+    assert config.snapshot({}, tmp_path, tmp_path / "state", []) == {section: [] for section in config.SECTIONS} | {
+        "required": dict.fromkeys(config.required_names(), "missing")
+    }
 
 
 @pytest.mark.parametrize(
