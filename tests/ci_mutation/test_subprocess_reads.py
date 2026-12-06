@@ -10,9 +10,8 @@ from tests.dep_inputs import DepInputs
 @pytest.mark.feature("mutation-stats-subprocess-reads")
 @pytest.mark.parametrize("fixture_owned", [False, True])
 def test_child_commands_keep_node_and_fixture_ownership_without_argument_values(
-    tmp_path: Path, fixture_owned: bool, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, fixture_owned: bool
 ) -> None:
-    monkeypatch.setenv("DEP_INPUTS_COMMAND_REPORT", str(tmp_path / "report"))
     root = tmp_path / "repo"
     root.mkdir()
     recorder = DepInputs(tmp_path / "inputs", root)
@@ -50,7 +49,7 @@ def test_child_commands_keep_node_and_fixture_ownership_without_argument_values(
         }
     ]
     for node in nodes:
-        row = json.loads(recorder.line(node, set()))
+        row = json.loads(recorder.line(node, set(), include_commands=True))
         selected = node == nodes[0] or fixture_owned and node == nodes[1]
         assert row.get("commands", []) == (expected if selected else [])
         assert row["escapes"] is selected
@@ -58,9 +57,7 @@ def test_child_commands_keep_node_and_fixture_ownership_without_argument_values(
 
 
 @pytest.mark.feature("mutation-stats-subprocess-reads")
-def test_collection_commands_follow_their_reason_owner_and_leave_normal_rows_unchanged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_collection_commands_follow_their_reason_owner_and_leave_normal_rows_unchanged(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
     recorder = DepInputs(tmp_path / "inputs", root)
@@ -85,8 +82,7 @@ def test_collection_commands_follow_their_reason_owner_and_leave_normal_rows_unc
         "escapes": True,
         "reasons": [["subprocess.Popen", "test_first.py", False]],
     }
-    monkeypatch.setenv("DEP_INPUTS_COMMAND_REPORT", str(tmp_path / "report"))
-    assert json.loads(recorder.line(first, set()))["commands"] == [
+    assert json.loads(recorder.line(first, set(), include_commands=True))["commands"] == [
         {"event": "subprocess.Popen", "executable": "git", "arguments": ["rev-parse", "HEAD"], "cwd": "."}
     ]
     assert json.loads(recorder.line(other, set())) == {"test": other, "files": [], "escapes": False}

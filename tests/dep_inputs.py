@@ -526,7 +526,7 @@ class DepInputs:
     def relative(self, opened: set[str]) -> list[str]:
         return sorted({relative for full, relative in self.kept(opened).items() if os.path.isfile(full)})
 
-    def line(self, test: str, shared: set[str]) -> str:
+    def line(self, test: str, shared: set[str], include_commands: bool = False) -> str:
         opened, reasons = self.tests[test]
         fixtures = self.fixture_inputs.get(test, ())
         opened = opened.union(
@@ -544,7 +544,7 @@ class DepInputs:
         logs.update(log for fixture in fixtures for log in fixture[2])
         commands = set().union(*(self.commands.get(log, set()) for log in logs))
         commands.update(*(self.collection_commands.get(reason, set()) for reason in reasons))
-        if commands and os.environ.get("DEP_INPUTS_COMMAND_REPORT"):
+        if commands and include_commands:
             found["commands"] = [
                 {"event": event, "executable": executable, "arguments": arguments, "cwd": cwd}
                 for event, executable, arguments, cwd in sorted(commands)
@@ -581,7 +581,9 @@ class DepInputs:
         if report := os.environ.get("DEP_INPUTS_COMMAND_REPORT"):
             destination = Path(report)
             destination.mkdir(parents=True, exist_ok=True)
-            (destination / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
+            (destination / f"{uuid.uuid4().hex}.jsonl").write_text(
+                "".join(self.line(test, shared, include_commands=True) + "\n" for test in self.tests)
+            )
 
 
 def pytest_configure(config: pytest.Config) -> None:
