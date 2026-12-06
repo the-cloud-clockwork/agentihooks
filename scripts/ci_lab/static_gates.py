@@ -70,7 +70,7 @@ TOOLS = {
     "basedpyright": re.compile(r"\bbasedpyright\b"),
     "ruff check": re.compile(r"\bruff\s+check\b"),
     "ruff format": re.compile(r"\bruff\s+format\b"),
-    "semgrep": re.compile(r"\bsemgrep\s+(?:scan|ci|-)"),
+    "semgrep": re.compile(r"\bsemgrep\s+(?:scan|ci|test|-)"),
 }
 UNGATED_MODULES = frozenset({"basedpyright", "ruff", "venv"})
 COMMAND = re.compile(r"&&|\|\||[;\n|()]")
