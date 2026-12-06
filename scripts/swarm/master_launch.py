@@ -176,7 +176,7 @@ def fill(saved: dict[str, Any], config: Any, front: bool = True) -> dict[str, An
     if harness not in effort_range.EFFORTS:
         return {**defaults, **kept}
     pick = model_pick.master(config, harness)
-    effort = effort_range.clamp(harness, pick.effort, effort_range.bounds(config, MASTER, front))
+    effort = effort_range.clamp(harness, pick.effort, effort_range.master(front))
     return {**defaults, "harness": harness, "model": pick.model, **kept, "effort": effort}
 
 

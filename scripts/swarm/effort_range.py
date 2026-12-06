@@ -9,6 +9,7 @@ DEFAULT = ("medium", "high")
 MASTER_FLOOR = "xhigh"
 OTHER_MASTER = "high"
 VARIABLE = "AGENTIHOOKS_SWARM_EFFORT_RANGE"
+CODEX_EFFORT = "model_reasoning_effort="
 
 
 def rank(effort):
@@ -43,6 +44,11 @@ def bounds(config: Any, lane: str, front: bool = False) -> tuple[str, ...]:
         return expert_launch.EFFORTS
     if lane != "master":
         return of(config)
+    return master(front)
+
+
+def master(front: bool) -> tuple[str, str]:
+    """A master's range, which no swarm setting moves: the front door seat at xhigh, every other master at high."""
     held = MASTER_FLOOR if front else OTHER_MASTER
     return held, held
 
@@ -51,10 +57,11 @@ def child(config: Any, lane: str, argv: list[str]) -> tuple[str, ...]:
     """The range a launched child re-clamps into: a master's is pinned to the effort its spawn chose for its seat."""
     if lane != "master":
         return bounds(config, lane)
-    given = [after for arg, after in zip(argv, [*argv[1:], ""]) if arg == "--effort"]
-    given += [arg.split("=", 1)[1].strip('"') for arg in argv if arg.startswith("model_reasoning_effort=")]
+    given = [after for arg, after in zip(argv, argv[1:]) if arg == "--effort"]
+    given += [arg.removeprefix(CODEX_EFFORT).replace('"', "") for arg in argv if arg.startswith(CODEX_EFFORT)]
     chosen = level(given[-1]) if given else None
-    return (chosen, chosen) if chosen else bounds(config, lane)
+    held = chosen or OTHER_MASTER
+    return held, held
 
 
 def clamp(harness, effort, bounds):

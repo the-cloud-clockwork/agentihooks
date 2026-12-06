@@ -55,6 +55,8 @@ def test_bounds_hold_a_second_master_at_high_and_lift_the_front_door_to_xhigh(co
         (["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"'], ("high", "high")),
         (["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="xhigh"'], ("xhigh", "xhigh")),
         (["--model", "opus"], ("high", "high")),
+        (["--model", "opus", "--effort"], ("high", "high")),
+        (["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="bogus"'], ("high", "high")),
     ],
 )
 def test_a_master_child_range_is_pinned_to_the_effort_its_seat_launched_at(

@@ -124,3 +124,19 @@ def test_the_operators_words_raise_a_crew_stage_and_the_range_and_are_recorded(
     assert words in printed["cron"]["prompt"]
     stage = troubleshooting_crew.Stage(5, "opus", "xhigh")
     assert "effort-max=xhigh" in troubleshooting_crew.lane_commands("sw", stage)[0]
+
+
+@pytest.mark.feature("worker-effort-ceiling")
+def test_the_crew_command_line_carries_no_operator_words_by_default() -> None:
+    assert troubleshooting_crew.parser().parse_args(["plan", "sw"]).effort_words == ""
+
+
+@pytest.mark.feature("worker-effort-ceiling")
+@pytest.mark.parametrize("words", ["", "run the scouts at max this time"])
+def test_a_running_crew_keeps_the_operators_words_it_saved(words: str) -> None:
+    stage = {"count": 5, "model": "opus", "effort": "max" if words else "high"}
+    saved: dict[str, Any] = {role: stage for role in troubleshooting_crew.ROLES} | {"harden": True}
+    if words:
+        saved["effort_words"] = words
+    args = troubleshooting_crew.parser().parse_args(["harden", "sw"])
+    assert troubleshooting_crew.crew_from(args, saved).effort_words == words

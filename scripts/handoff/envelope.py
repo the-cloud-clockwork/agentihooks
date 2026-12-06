@@ -88,7 +88,7 @@ def _launch(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
         launch["effort"] = effort_range.clamp(
             agent.harness,
             agent.effort,
-            effort_range.bounds(store.config(slug), MASTER, front_door.holds(slug, agent.seat)),
+            effort_range.master(front_door.holds(slug, agent.seat)),
         )
     return launch
 
