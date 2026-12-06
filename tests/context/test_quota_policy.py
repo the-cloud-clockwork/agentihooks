@@ -954,6 +954,14 @@ def test_evaluate_hands_a_worker_off_a_second_master_login_at_the_ceiling(
 
 
 @pytest.mark.feature("worker-quota-handoff-at-master-reservation")
+def test_second_master_logins_are_closed_handoff_targets() -> None:
+    second = Reservation("claude", "second", 1)
+    candidates = [qp.Candidate("second", 10.0, 70.0, 0, 0.0, 6), qp.Candidate("spare", 10.0, 70.0, 0, 0.0, 6)]
+    assert [c.reserved for c in qp.reserved(candidates, MASTER_HELD, (second,))] == [True, False]
+    assert [c.reserved for c in qp.reserved(candidates, None, (second,))] == [True, False]
+
+
+@pytest.mark.feature("worker-quota-handoff-at-master-reservation")
 def test_evaluate_leaves_a_master_on_its_account_at_the_ceiling(monkeypatch):
     assert _evaluate(monkeypatch, 10.0, 70.0, MASTER_HELD, agent="master@1")[1] == []
 

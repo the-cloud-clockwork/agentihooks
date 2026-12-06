@@ -239,6 +239,7 @@ def evaluate(session_id: str) -> Decision | None:
     from hooks.context.account_sessions import agent_pid, session_account, sessions_by_account
     from scripts.quick.member import explicit_authentication
     from scripts.routing import reservation
+    from scripts.routing.slots import account_key
     from scripts.swarm_v2.quota import fleet_observations
 
     if os.environ.get("AH_ROUTE_API") or explicit_authentication(session_id, os.environ):
@@ -257,7 +258,9 @@ def evaluate(session_id: str) -> Decision | None:
     if five_used < QUOTA_HANDOFF_5H_PCT and week_used < min(floors):
         return None
     held = reservation.current(harness, os.environ)
-    ceiling = _own_ceiling(held, account, reservation.is_master_session(os.environ), master_seat)
+    logins = reservation.other_logins_for_worker(harness, os.environ)
+    own = next((each for each in logins if account_key(each.slug) == account_key(account)), held)
+    ceiling = _own_ceiling(own, account, reservation.is_master_session(os.environ), master_seat)
     if primary_ceiling is not None:
         ceiling = primary_ceiling if ceiling is None else min(ceiling, primary_ceiling)
     week_pct = QUOTA_HANDOFF_WEEK_PCT if ceiling is None else min(QUOTA_HANDOFF_WEEK_PCT, ceiling)
@@ -267,7 +270,7 @@ def evaluate(session_id: str) -> Decision | None:
     subscriptions = (
         _codex_accounts() if harness == "codex" else _other_accounts(sessions, fleet_observations(os.environ))
     )
-    others = reserved(subscriptions, held) + _api_accounts(sessions) + _login_accounts(os.environ)
+    others = reserved(subscriptions, held, logins) + _api_accounts(sessions) + _login_accounts(os.environ)
     inputs = {
         "account": account,
         "five_used": five_used,
@@ -326,10 +329,16 @@ def _own_ceiling(held: "Reservation | None", account: str, master: bool, master_
     return held.ceiling
 
 
-def reserved(candidates: list[Candidate], held: "Reservation | None") -> list[Candidate]:
-    if held is None:
+def reserved(
+    candidates: list[Candidate], held: "Reservation | None", others: "tuple[Reservation, ...]" = ()
+) -> list[Candidate]:
+    closing = [each for each in (held, *others) if each is not None]
+    if not closing:
         return candidates
-    return [replace(c, reserved=True) if held.closes(c.account, c.week_used) else c for c in candidates]
+    return [
+        replace(c, reserved=True) if any(each.closes(c.account, c.week_used) for each in closing) else c
+        for c in candidates
+    ]
 
 
 def _push_path(session_id: str) -> Path:
