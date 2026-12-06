@@ -305,6 +305,8 @@ class Scheduler:
                 "id": uuid.uuid4().hex,
                 "scheduled_at": entry["due"],
                 "fired_at": now,
+                "owner": entry["owner"],
+                "payload": entry["payload"],
                 "slots": [slot for slot in entry["slots"] if slot["signal"] == entry["signal"]],
                 "delivered": [],
             }
@@ -321,6 +323,8 @@ class Scheduler:
             return
         event = {
             **entry,
+            "owner": pending.get("owner", entry["owner"]),
+            "payload": pending.get("payload", entry["payload"]),
             "scheduled_at": pending["scheduled_at"],
             "fired_at": pending["fired_at"],
         }

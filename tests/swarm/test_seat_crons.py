@@ -245,7 +245,7 @@ def test_a_seat_cron_the_code_owns_with_an_older_text_is_replaced_once(env: Env)
     old, hand = code_owned(LOOP, "Master loop (seat cron): an older text"), by_hand(NUDGE)
     run(SLUG, "start")
     first = ids()
-    assert old not in first and seat_crons.scheduler().get(old).state == "cancelled"
+    assert old in first and seat_crons.scheduler().get(old).state == "active"
     assert payload(LOOP).startswith("Master loop (seat cron): read agentihooks swarm sw status, read agentihooks api")
     assert hand in first and payload(NUDGE) == "by hand"
     assert schedules() == ALWAYS
@@ -526,6 +526,7 @@ def test_a_fresh_home_with_no_duty_cron_adds_none_and_reports_nothing(
 def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_code_owned_ones(env: Env) -> None:
     created()
     kept = carried()
+    before = {expression: seat_crons.scheduler().get(entry_id).record for expression, entry_id in kept.items()}
     migrated(duties(env))
     assert run(SLUG, "start") == 0
     views = {view["expression"]: view for view in aimed()}
@@ -533,7 +534,10 @@ def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_c
     for expression in DUTIES:
         text = views[expression]["payload"]
         assert views[expression]["owner"] == seat_crons.OWNER
-        assert seat_crons.scheduler().get(kept[expression]).state == "cancelled"
+        record = seat_crons.scheduler().get(kept[expression]).record
+        assert views[expression]["id"] == kept[expression]
+        for field in ("id", "due", "state", "slots", "started_at"):
+            assert record[field] == before[expression][field]
         assert str(Path.home()) in text
         workstation = ("/home/iamroot", "~/dev/", "tcc-ecosystem", "run python3 ", "scratchpad", "Workstation")
         assert [word for word in workstation if word in text] == []

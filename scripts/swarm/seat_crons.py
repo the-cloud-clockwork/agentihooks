@@ -229,30 +229,46 @@ def _text(cron: SeatCron, where: Place) -> str:
     )
 
 
+def _refresh(on: Scheduler, view: dict[str, Any], text: str) -> None:
+    source: Scheduler = view.get("_scheduler", on)
+
+    def refresh(entry: dict[str, Any]) -> None:
+        if entry["owner"] == OWNER and entry["payload"] == text:
+            return
+        pending = entry.get("pending")
+        if pending is not None:
+            pending.setdefault("owner", entry["owner"])
+            pending.setdefault("payload", entry["payload"])
+        entry["owner"], entry["payload"] = OWNER, text
+
+    source.update(view["id"], refresh)
+
+
 def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dict[str, Any]]) -> None:
     by_hand = [view for view in found if cron.adopts and view["owner"] != OWNER]
-    current = [view for view in found if view["owner"] == OWNER and view["payload"] == text]
     kept: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[str] = set()
     for view in by_hand:
-        intent = (view["owner"], view["payload"])
+        source: Scheduler = view.get("_scheduler", on)
+        record = source.get(view["id"]).record
+        intent = json.dumps(
+            {key: record.get(key) for key in ("owner", "payload", "expression", "timezone", "due", "pending")}
+            | {"slots": [{key: value for key, value in slot.items() if key != "id"} for slot in record["slots"]]},
+            sort_keys=True,
+        )
         if intent not in seen:
             kept.append(view)
             seen.add(intent)
-    if not kept and current:
-        kept.append(current[0])
+    if not kept and found:
+        kept.append(found[0])
+        _refresh(on, found[0], text)
     _drop(on, [view for view in found if not any(view is chosen for chosen in kept)])
     if not kept:
         commands.add_cron(on, OWNER, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
 
 
 def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
-    """Keep each seat cron the swarm wants on the scheduler and return the ones kept without what they need. A ready
-    cron keeps, on its schedule, the first live cron a master made by hand when it adopts those, else the first the
-    code owns whose text is still the code's; the rest are cancelled and a missing one is added. A cron this host
-    lacks a payload file or executable for keeps every live cron on its schedule and adds none. A cron the swarm does
-    not want, and every cron of a stopping or stopped swarm, is cancelled. A retired drift check cron aimed at the seat
-    is cancelled, because release, green promotion and hive drain seat items carry its rollout checks."""
+    """Retain adopted intent and refresh managed payloads without replacing their schedule or pending occurrence."""
     where = place(config, home)
     seat = front_door.seat(config.slug)
     kept: list[str] = []
