@@ -2951,13 +2951,21 @@ def test_set_stores_the_scaling_settings_and_reports_them(env, capsys):
     assert store.config("sw").scaling == "auto"
 
 
+@pytest.mark.feature("swarm-quota-scaling-mode")
+def test_set_accepts_quota_scaling(env):
+    store, _, _ = env
+    run("sw", "create", "--repo", "/repo")
+    assert run("sw", "set", "scaling=quota") == 0
+    assert store.config("sw").scaling == "quota"
+
+
 @pytest.mark.parametrize(
     ("pair", "reason"),
     [
         ("load-low=3", "load low must be above 0 and at most load high, and load high at most 10"),
         ("load-high=x", "load-high takes a number, the one minute load per CPU"),
         ("memory-per-agent=-1", "memory-per-agent takes a whole number of MB"),
-        ("scaling=sometimes", "scaling must be one of auto, manual"),
+        ("scaling=sometimes", "scaling must be one of auto, manual, quota"),
     ],
 )
 def test_set_refuses_bad_scaling_settings(env, capsys, pair, reason):

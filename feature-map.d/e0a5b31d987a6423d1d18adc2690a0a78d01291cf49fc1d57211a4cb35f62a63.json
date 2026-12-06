@@ -1,0 +1,20 @@
+{
+  "id": "swarm-quota-scaling-mode",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-quota-scaling-mode",
+  "behaviour": "Under scaling quota, accepted by swarm set and the ledger API, autoscale takes each subscription account's cap from its paced weekly budget over the stored quota samples before summing free seats, so the target follows the paced sum; with no estimates it targets what auto targets, raises keep the three tick delay, a lower budget applies at once without cutting below live agents, max agents still caps the total and the scaling status line names the paced budget, burn and hours to reset.",
+  "seam": "scripts.swarm.capacity.autoscaled with ScaleInputs.pace read by capacity.pace_estimates, scripts.swarm.quota_view.scaling_line, scripts.swarm.store.SCALING and scripts.swarm_ledger.api_service.scaling_pairs",
+  "tests": [
+    "tests/swarm/test_quota_scaling_mode.py::test_quota_targets_the_paced_sum_below_the_band_sum",
+    "tests/swarm/test_quota_scaling_mode.py::test_quota_with_no_estimates_targets_what_auto_targets",
+    "tests/swarm/test_quota_scaling_mode.py::test_a_lower_paced_budget_applies_at_once_and_keeps_every_live_agent",
+    "tests/swarm/test_quota_scaling_mode.py::test_a_paced_raise_keeps_the_three_tick_delay",
+    "tests/swarm/test_quota_scaling_mode.py::test_max_agents_still_caps_a_quota_swarm",
+    "tests/swarm/test_quota_scaling_mode.py::test_the_decision_names_the_paced_budget_burn_and_hours_to_reset",
+    "tests/swarm/test_quota_scaling_mode.py::test_paced_caps_leave_api_accounts_untouched",
+    "tests/swarm/test_quota_scaling_mode.py::test_pace_estimates_read_each_subscription_accounts_stored_samples",
+    "tests/swarm/test_quota_view.py::test_a_quota_swarm_names_its_paced_budget_burn_and_hours_to_reset",
+    "tests/swarm/test_cli.py::test_set_accepts_quota_scaling",
+    "tests/swarm_ledger/test_scaling_controls.py::test_page_sets_quota_scaling"
+  ]
+}

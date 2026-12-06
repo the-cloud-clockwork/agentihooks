@@ -477,6 +477,9 @@ class HerdrRuntime:
             self._host_spent,
             now_ms,
             reserved,
+            capacity.no_pace
+            if store is None
+            else functools.partial(capacity.pace_estimates, store.redis, self._quota_accounts),
         )
         host = capacity.granted(capacity.host_room(config, inputs), previous, inputs.now_ms)
         config, scaled = capacity.autoscaled(config, inputs, host)

@@ -187,7 +187,7 @@ CONTROL = {
                 "memory_per_agent_mb",
             )
         },
-        "scaling": {"enum": ["auto", "manual"]},
+        "scaling": {"enum": ["auto", "manual", "quota"]},
         "load_high": {"type": "number"},
         "load_low": {"type": "number"},
         **{

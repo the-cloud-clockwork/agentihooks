@@ -159,6 +159,7 @@ from scripts.swarm.store import (
     APP_SERVER_TRANSPORT,
     ASSIST,
     AUTO_SCALING,
+    AUTOMATIC,
     AUTONOMY,
     DEFAULT_MASTERS_STEP,
     DELEGATE,
@@ -1449,7 +1450,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             raise SwarmError(
                 f"set takes {', '.join(SETTABLE)}=<whole number>, masters=N, master-per=N|hive|off, "
                 f"{masters.HIVE_KEY}<hive id>=<master seat>, autonomy={'|'.join(AUTONOMY)}, "
-                f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
+                f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual|quota, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
                 f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel"
             )
         changes[SETTABLE[key]] = int(value)
@@ -1704,7 +1705,7 @@ def autoscale_lines(config, decision):
     caps = decision["ceilings"]
     pending = decision["pending_raise"]
     lines = [f"scaling {config.scaling}, ceilings eng {caps['eng']}, ci {caps['ci']}, plan {caps['plan']}"]
-    if config.scaling != AUTO_SCALING:
+    if config.scaling not in AUTOMATIC:
         lines.append(
             f"manual scaling keeps the configured caps eng {config.max_eng}, ci {config.max_ci}, plan {config.max_plan}"
         )
@@ -1724,7 +1725,8 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
         inputs = capacity.fixture_inputs(json.loads(Path(args.fixture).read_text()))
     else:
         inputs = capacity.live_inputs(args.slug, store, LedgerClient(), dict(os.environ), now_ms())
-    _, decision = capacity.autoscaled(replace(config, scaling=AUTO_SCALING), inputs, capacity.tick_host(inputs))
+    scaling = config.scaling if config.scaling in AUTOMATIC else AUTO_SCALING
+    _, decision = capacity.autoscaled(replace(config, scaling=scaling), inputs, capacity.tick_host(inputs))
     known = args.slug in store.slugs()
     slots = {"local_slots": local_slots.maximum(store, args.slug, config.local_max_agents)} if known else {}
     host: dict[str, Any] = (decision or {})["host"]
@@ -1740,7 +1742,7 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
             json.dumps(
                 {
                     "scaling": config.scaling,
-                    "applied": config.scaling == AUTO_SCALING,
+                    "applied": config.scaling in AUTOMATIC,
                     **(decision or {}),
                     **slots,
                     **shown | ({"admission_unreadable": refused} if refused else {}),
