@@ -33,7 +33,7 @@ class OpenBao:
     opener: Callable | None = None
 
 
-def from_env(environ: Mapping[str, str], opener: Callable | None = None) -> OpenBao | None:
+def from_env(environ: Mapping[str, str], opener: Callable[..., object] | None = None) -> OpenBao | None:
     url, token = environ.get(URL_ENV), environ.get(TOKEN_ENV)
     return OpenBao(url, token, opener) if url and token else None
 
