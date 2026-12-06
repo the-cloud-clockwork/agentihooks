@@ -15,6 +15,7 @@ SECTIONS_TIMEOUT_S = 10.0
 UNKNOWN = "unknown"
 LIVE_CRONS = ("ready", "active", "pending")
 LOOKUP_PATH = "/v1/auth/token/lookup-self"
+TOKEN_HEADER = "X-Vault-Token"
 RUNNING: dict[str, threading.Thread] = {}
 
 Opener = Callable[..., AbstractContextManager[Any]]
@@ -32,10 +33,10 @@ def herdr(environ: Mapping[str, str]) -> list[str]:
         return ["installed=no"]
     words = _run([exe, "--version"], dict(environ)).stdout.split()
     try:
-        answers = _run([exe, "workspace", "list"], dict(environ)).returncode == 0
+        server = "answers" if _run([exe, "workspace", "list"], dict(environ)).returncode == 0 else "silent"
     except subprocess.TimeoutExpired:
-        answers = False
-    return [f"server={'answers' if answers else 'silent'}", f"version={words[-1] if words else UNKNOWN}"]
+        server = "silent"
+    return [f"server={server}", f"version={words[-1] if words else UNKNOWN}"]
 
 
 def gws(environ: Mapping[str, str]) -> list[str]:
@@ -51,11 +52,11 @@ def gws(environ: Mapping[str, str]) -> list[str]:
 def openbao(environ: Mapping[str, str], opener: Opener = urllib.request.urlopen) -> list[str]:
     from scripts import openbao_kv
 
-    url, token = environ.get(openbao_kv.URL_ENV, ""), environ.get(openbao_kv.TOKEN_ENV, "")
+    url, token = environ.get(openbao_kv.URL_ENV), environ.get(openbao_kv.TOKEN_ENV)
     states = [f"address={'set' if url else 'missing'}", f"token={'present' if token else 'missing'}"]
     if not (url and token):
         return states
-    request = urllib.request.Request(url.rstrip("/") + LOOKUP_PATH, headers={"X-Vault-Token": token})
+    request = urllib.request.Request(url.removesuffix("/") + LOOKUP_PATH, headers={TOKEN_HEADER: token})
     try:
         with opener(request, timeout=PROBE_TIMEOUT_S):
             lookup = "ok"

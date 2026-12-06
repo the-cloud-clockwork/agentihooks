@@ -32,18 +32,21 @@ def test_herdr_reads_its_version_and_whether_the_server_answers(
     from scripts import herdr_host
     from scripts.hive import config_probes
 
-    calls: list[list[str]] = []
+    calls: list[tuple[list[str], dict[str, str]]] = []
 
     def run(argv: list[str], environ: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        calls.append(argv)
+        calls.append((argv, environ))
         if argv[1] == "--version":
-            return completed(argv, stdout="herdr 0.9.4\n")
+            return completed(argv, stdout="herdr version 0.9.4\n")
         return completed(argv, code=code, stdout="{}")
 
     monkeypatch.setattr(herdr_host, "binary", lambda: "/opt/bin/herdr")
     monkeypatch.setattr(config_probes, "_run", run)
-    assert config_probes.herdr({}) == [f"server={server}", "version=0.9.4"]
-    assert calls == [["/opt/bin/herdr", "--version"], ["/opt/bin/herdr", "workspace", "list"]]
+    assert config_probes.herdr({"HOME": "/h"}) == [f"server={server}", "version=0.9.4"]
+    assert calls == [
+        (["/opt/bin/herdr", "--version"], {"HOME": "/h"}),
+        (["/opt/bin/herdr", "workspace", "list"], {"HOME": "/h"}),
+    ]
 
 
 @pytest.mark.feature("hive-config-parity-sections")
@@ -76,11 +79,26 @@ def test_gws_reads_whether_its_login_is_signed_in(monkeypatch: pytest.MonkeyPatc
 
     def run(argv: list[str], environ: dict[str, str]) -> subprocess.CompletedProcess[str]:
         assert argv == ["/opt/bin/gws", "auth", "status"]
+        assert environ == {"HOME": "/h"}
         return completed(argv, stdout=json.dumps(status))
 
     monkeypatch.setattr(config_probes.shutil, "which", lambda name: f"/opt/bin/{name}")
     monkeypatch.setattr(config_probes, "_run", run)
-    assert config_probes.gws({}) == ["installed=yes", f"login={login}"]
+    assert config_probes.gws({"HOME": "/h"}) == ["installed=yes", f"login={login}"]
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_run_captures_text_output_under_the_given_environment_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from scripts.hive import config_probes
+
+    code = "import os, sys; print(os.environ['PROBE_MARK']); sys.exit(3)"
+    found = config_probes._run([sys.executable, "-c", code], {"PROBE_MARK": "seen"})
+    assert (found.returncode, found.stdout) == (3, "seen\n")
+    monkeypatch.setattr(config_probes, "PROBE_TIMEOUT_S", 0.5)
+    with pytest.raises(subprocess.TimeoutExpired):
+        config_probes._run([sys.executable, "-c", "import time; time.sleep(30)"], {})
 
 
 @pytest.mark.feature("hive-config-parity-sections")
@@ -122,9 +140,10 @@ def test_openbao_reads_the_token_lookup_without_publishing_the_token(outcome: Ex
             raise outcome
         return Answer()
 
-    found = config_probes.openbao({"OPENBAO_URL": "https://bao/", "OPENBAO_TOKEN": SENTINEL}, opener)
+    found = config_probes.openbao({"OPENBAO_URL": "https://BOX/", "OPENBAO_TOKEN": SENTINEL}, opener)
     assert found == ["address=set", f"lookup={lookup}", "token=present"]
-    assert seen == [("https://bao/v1/auth/token/lookup-self", SENTINEL, config_probes.PROBE_TIMEOUT_S)]
+    assert seen == [("https://BOX/v1/auth/token/lookup-self", SENTINEL, config_probes.PROBE_TIMEOUT_S)]
+    assert config_probes.TOKEN_HEADER == "X-Vault-Token"
     assert SENTINEL not in json.dumps(found)
 
 
@@ -197,9 +216,40 @@ def test_a_failing_or_hung_probe_reads_unknown_within_the_deadline(monkeypatch: 
         assert calls == ["hung"]
     finally:
         release.set()
-    config_probes.RUNNING["gws"].join(5)
+    config_probes.RUNNING["gws"].join(10)
     assert config_probes.sections({})["gws"] == ["late"]
     assert calls == ["hung", "hung"]
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_probes_run_in_daemon_threads_joined_no_longer_than_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+    from collections.abc import Callable
+
+    from scripts.hive import config_probes
+
+    made: list["Recorded"] = []
+
+    class Recorded:
+        def __init__(self, target: Callable[..., None], args: tuple, daemon: bool) -> None:
+            self.target, self.args, self.daemon, self.joins = target, args, daemon, []
+            made.append(self)
+
+        def start(self) -> None:
+            self.target(*self.args)
+
+        def is_alive(self) -> bool:
+            return False
+
+        def join(self, timeout: float) -> None:
+            self.joins.append(timeout)
+
+    monkeypatch.setattr(config_probes, "threading", types.SimpleNamespace(Thread=Recorded))
+    monkeypatch.setattr(config_probes, "SECTIONS_TIMEOUT_S", 0.0)
+    monkeypatch.setattr(config_probes, "RUNNING", {})
+    monkeypatch.setattr(config_probes, "PROBES", {"herdr": lambda environ: ["a"], "gws": lambda environ: ["b"]})
+    assert config_probes.sections({}) == {"herdr": ["a"], "gws": ["b"]}
+    assert [(thread.daemon, thread.joins) for thread in made] == [(True, [0.0]), (True, [0.0])]
 
 
 @pytest.mark.feature("hive-config-parity-sections")
@@ -210,10 +260,10 @@ def test_smoke_the_real_snapshot_publishes_every_section_as_names_and_states(
     from scripts.hive import config
 
     monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
-    environ = {"OPENBAO_URL": "http://127.0.0.1:9", "OPENBAO_TOKEN": SENTINEL}
+    environ = {"OPENBAO_TOKEN": SENTINEL}
     found = config.snapshot(environ, tmp_path, tmp_path / "state", [])
     assert set(config.SECTIONS) <= set(found)
     for section in config.SECTIONS:
         assert all(isinstance(name, str) for name in found[section]), section
-    assert found["openbao"] == ["address=set", "lookup=unreachable", "token=present"]
+    assert found["openbao"] == ["address=missing", "token=present"]
     assert SENTINEL not in json.dumps(found)

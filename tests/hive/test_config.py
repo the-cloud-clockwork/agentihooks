@@ -292,6 +292,7 @@ def test_differences_read_a_section_an_older_release_never_published_as_empty() 
     base = full(crons=["master@slug */30 * * * *"], accounts=["a"])
     older = {"accounts": ["a"], "settings": [], "bundle": [], "profiles": [], "rules": [], "skills": []}
     assert config.differences(base, older) == ["crons missing master@slug */30 * * * *"]
+    assert config.differences(older, base) == ["crons extra master@slug */30 * * * *"]
     assert config.summary(older).endswith("herdr=0 gws=0 openbao=0 conditions=0 crons=0")
 
 
@@ -333,13 +334,29 @@ def test_compare_sections_filter_ignores_accounts_and_exits_zero(redis, monkeypa
 
 @pytest.mark.feature("hive-config-parity-sections")
 @pytest.mark.parametrize(
-    ("chosen", "refusal"), [("crons,nope", "unknown section nope"), (" , ", "name at least one section")]
+    ("chosen", "refusal"),
+    [("crons,nope,bad", "unknown section nope, bad; choose from {}"), (" , ", "name at least one section from {}")],
 )
 def test_compare_refuses_an_unknown_section(redis, monkeypatch, capsys, chosen: str, refusal: str) -> None:
-    from scripts.hive import cli
+    from scripts.hive import cli, config
+
+    refusal = refusal.format(",".join(config.SECTIONS))
 
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["compare", "--sections", chosen])
     assert exit_info.value.code == 2
     assert refusal in capsys.readouterr().err
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_compare_help_describes_the_sections_filter(monkeypatch, capsys) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setenv("COLUMNS", "400")
+    with pytest.raises(SystemExit):
+        cli.main(["compare", "--help"])
+    assert (
+        "Comma separated sections to grade and summarise, such as herdr,gws,openbao,conditions,crons; "
+        "every one if omitted" in " ".join(capsys.readouterr().out.split())
+    )
