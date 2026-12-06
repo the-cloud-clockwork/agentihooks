@@ -908,7 +908,11 @@ def _evaluate(monkeypatch, five_used, week_used, held=None, agent="", extra: tup
     monkeypatch.setattr(qp, "push_active", lambda session_id: False)
     reads, decided = [], []
     monkeypatch.setattr(reservation, "current", lambda harness, environ: reads.append(harness) or held)
-    monkeypatch.setattr(reservation, "other_logins_for_worker", lambda harness, environ: extra)
+    monkeypatch.setattr(
+        reservation,
+        "other_logins_for_worker",
+        lambda harness, environ: tuple(each for each in extra if each.harness == harness),
+    )
     monkeypatch.setattr(qp, "decide_reserved", lambda ceiling, **inputs: decided.append((ceiling, inputs)))
     assert qp.evaluate("s") is None
     return reads, decided
