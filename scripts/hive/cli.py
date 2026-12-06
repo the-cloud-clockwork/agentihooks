@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping, MutableMapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from scripts.hive import auth, bundle_origin, registry, server
@@ -615,7 +615,7 @@ def _daemon(command: str) -> int:
     return 1 if result is False else 0
 
 
-def _compare(base_id: str | None, required: bool = False) -> int:
+def _compare(base_id: str | None, required: bool) -> int:
     from scripts.hive import config
     from scripts.swarm import commands
 
@@ -639,12 +639,11 @@ def _required_report(hive_id: str, found: dict[str, Any] | None) -> bool:
     if found is None:
         print(f"{hive_id}\tno configuration published")
         return True
-    report: object = found.get("required")
+    report: dict[str, object] | None = found.get("required")
     if not isinstance(report, dict):
         print(f"{hive_id}\tno required report published")
         return True
-    states = cast("dict[str, object]", report)
-    missing = [name for name, state in states.items() if state != "set"]
+    missing = [name for name, state in report.items() if state != "set"]
     print(f"{hive_id}\tmissing {' '.join(missing)}" if missing else f"{hive_id}\tcomplete")
     return bool(missing)
 

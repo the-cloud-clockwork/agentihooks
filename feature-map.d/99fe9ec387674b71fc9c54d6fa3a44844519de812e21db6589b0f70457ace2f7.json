@@ -8,6 +8,7 @@
     "tests/hive/test_required_env.py::test_the_required_names_are_the_openbao_address_and_token_and_the_hive_join_keys",
     "tests/hive/test_required_env.py::test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values",
     "tests/hive/test_required_env.py::test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one",
+    "tests/hive/test_required_env.py::test_compare_required_exits_one_when_a_single_live_hive_falls_short",
     "tests/hive/test_required_env.py::test_compare_required_exits_zero_when_every_live_hive_has_every_key",
     "tests/hive/test_required_env.py::test_plain_compare_ignores_the_required_section",
     "tests/hive/test_required_env.py::test_the_controller_hive_requires_only_the_openbao_keys",

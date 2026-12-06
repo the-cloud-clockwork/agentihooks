@@ -1,8 +1,13 @@
+from __future__ import annotations
+
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import fakeredis
 import pytest
+
+if TYPE_CHECKING:
+    import fakeredis
 
 pytestmark = pytest.mark.unit
 
@@ -19,6 +24,8 @@ NAMES = (
 
 @pytest.fixture
 def redis() -> fakeredis.FakeRedis:
+    import fakeredis
+
     return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
 
 
@@ -128,6 +135,31 @@ def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(
     assert "old\tno required report published" in out
     assert "silent\tno configuration published" in out
     assert not any(line.startswith("gone") for line in out)
+
+
+@pytest.mark.feature("hive-required-env-report")
+@pytest.mark.parametrize(
+    ("snapshot", "line"),
+    [
+        (None, "pod\tno configuration published"),
+        ({"accounts": []}, "pod\tno required report published"),
+        ({"required": {"OPENBAO_TOKEN": "missing"}}, "pod\tmissing OPENBAO_TOKEN"),
+    ],
+)
+def test_compare_required_exits_one_when_a_single_live_hive_falls_short(
+    redis: fakeredis.FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    snapshot: dict | None,
+    line: str,
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", published())
+    live(redis, "pod", snapshot)
+    assert cli.main(["compare", "--required"]) == 1
+    assert capsys.readouterr().out.splitlines() == [line, "root\tcomplete"]
 
 
 @pytest.mark.feature("hive-required-env-report")
