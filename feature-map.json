@@ -7095,13 +7095,16 @@
       "id": "reply-wait-reads-every-inbox-world",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2152",
-      "behaviour": "A swarm wait on a reply reads its item by id from every inbox world the tick reaches, holds while the item is pending in a hive member's world, holds on a member scoped tick that cannot see the item's world, and ends only when the item is replied, closed or gone from every world.",
-      "seam": "waits.end_pass resolving a reply wait through InboxStore.locate",
+      "behaviour": "A swarm wait on a reply reads its item by id from every inbox world the tick reaches, holds while the item is pending in a hive member's world, holds on a member scoped tick that cannot see the item's world, follows the receiving item past the cancelled copy a sending hive member keeps once the relay sent the item to a seat on another hive, and ends only when the item is replied, closed or gone from every world.",
+      "seam": "waits.end_pass and the hub reply wake resolving a reply wait through InboxStore.receiving",
       "tests": [
         "tests/swarm/test_waits.py::test_a_hive_members_reply_wait_holds_while_its_item_is_pending_and_ends_on_the_reply",
         "tests/swarm/test_waits.py::test_a_reply_wait_on_a_master_seat_holds_while_pending_there_and_ends_on_the_masters_reply",
         "tests/swarm/test_waits.py::test_a_reply_wait_ends_when_its_item_is_gone_from_the_inbox",
-        "tests/swarm/test_waits.py::test_a_member_scoped_tick_holds_a_reply_wait_on_an_item_its_world_cannot_see"
+        "tests/swarm/test_waits.py::test_a_member_scoped_tick_holds_a_reply_wait_on_an_item_its_world_cannot_see",
+        "tests/swarm/test_waits.py::test_a_reply_wait_on_an_ask_relayed_to_a_master_on_another_hive_holds_until_the_master_replies",
+        "tests/swarm/test_waits.py::test_a_member_scoped_waits_pass_holds_a_reply_wait_whose_only_copy_it_sees_was_relayed",
+        "tests/swarm/test_waits.py::test_a_reply_wake_on_an_ask_relayed_to_another_hive_is_redelivered_until_the_receiving_item_closes"
       ]
     },
     {
