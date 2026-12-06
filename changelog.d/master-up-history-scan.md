@@ -1,0 +1,1 @@
+Master up's previous-master lookup now reads each retired master's execution by its execution id with the single-record read instead of scanning every execution plus archive per history row, so a long swarm history no longer makes the forced relaunch miss its fallback time limit.
