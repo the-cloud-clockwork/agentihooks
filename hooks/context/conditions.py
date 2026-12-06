@@ -785,8 +785,8 @@ GATE_MESSAGE = (
 )
 HIVE_REFUSAL = (
     "a hive is configured and hives load conditions only from the root bundle in git, never from the runtime "
-    "store: link the root bundle with 'agentihooks init --bundle <bundle path>', set the condition again, then "
-    "commit and push it"
+    "store, a shared or user bundle or a linked profile: link the root bundle with 'agentihooks init --bundle "
+    "<bundle path>', set the condition again with scope global, then commit and push it"
 )
 
 
@@ -1142,16 +1142,18 @@ def inventory(cwd: str | Path | None = None) -> dict:
     return {"layers": described, "conditions": entries, "invalid": invalid, "synthetic_tools": list(SYNTHETIC_TOOLS)}
 
 
-_NEVER_ON_A_HIVE = {"runtime": "runtime store", "user-bundle": "user bundle"}
+_NEVER_ON_A_HIVE = {"runtime": "runtime store", "user-bundle": "user bundle", "shared-bundle": "shared bundle"}
 _HIVE_ENV_NAMES = ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL", "SWARM_HIVE_ID")
+_REMOTE_DEFAULTS = ("dev", "main", "master")
 
 
 def hive_configured() -> bool:
     """Whether a hive is configured here.
 
-    A hive id or URL in the environment, a saved hive env file, or a seeded hive id counts.
+    A hive id or URL in the environment, a saved hive env file, or a valid seeded hive id counts.
     """
     from hooks.config import AGENTIHOOKS_HOME
+    from scripts.hive.registry import HIVE_ID
 
     if any(os.environ.get(name) for name in _HIVE_ENV_NAMES) or (AGENTIHOOKS_HOME / "hive.env").exists():
         return True
@@ -1159,11 +1161,30 @@ def hive_configured() -> bool:
         record: object = json.loads((AGENTIHOOKS_HOME / "installation.json").read_text())
     except (OSError, ValueError):
         return False
-    return isinstance(record, dict) and bool(cast(dict[str, object], record).get("hive_id"))
+    seeded = cast(dict[str, object], record).get("hive_id") if isinstance(record, dict) else None
+    return isinstance(seeded, str) and bool(HIVE_ID.fullmatch(seeded))
+
+
+def _layer_reason(source: str, path: Path) -> str:
+    """Why a hive never loads the *source* layer at *path*, or an empty string when it clones that layer from git."""
+    if source in ("bundle", "directory"):
+        return ""
+    if source.startswith("profile:"):
+        bundle = profile_chain.bundle_path(profile_chain.read_state())
+        inside = bundle is not None and path.resolve().is_relative_to(Path(bundle).resolve())
+        return "" if inside else "linked profile"
+    return _NEVER_ON_A_HIVE.get(source, source)
+
+
+def _remote_default(directory: Path) -> str:
+    """origin's default branch as a remote tracking ref, or an empty string when the checkout has none."""
+    head = _git_out(directory, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    candidates = (head,) if head else tuple(f"origin/{branch}" for branch in _REMOTE_DEFAULTS)
+    return next((ref for ref in candidates if _git_out(directory, "rev-parse", "--verify", "--quiet", ref)), "")
 
 
 def _git_reason(path: Path) -> str:
-    """Why a hive cannot load *path* from git, or an empty string when it is committed and pushed."""
+    """Why a hive cannot load *path* from git, or an empty string when origin's default branch carries it."""
     directory, name = path.parent, path.name
     if _git_out(directory, "rev-parse", "--is-inside-work-tree") != "true":
         return "not in a git checkout"
@@ -1171,8 +1192,11 @@ def _git_reason(path: Path) -> str:
         return "not committed"
     if _git_out(directory, "status", "--porcelain", "--", name):
         return "uncommitted changes"
-    if _git_out(directory, "rev-list", "-n1", "HEAD", "--not", "--remotes", "--", name):
-        return "not pushed"
+    remote = _remote_default(directory)
+    if not remote:
+        return "no default branch on origin"
+    if _git_out(directory, "diff", "--name-only", remote, "--", name):
+        return "not pushed to the default branch"
     return ""
 
 
@@ -1181,9 +1205,10 @@ def local_only(found: dict[str, Any]) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = found["conditions"]
     listed: list[dict[str, Any]] = []
     for entry in entries:
-        if entry["source"] == "package":
+        path = Path(entry["path"])
+        if entry["source"] == "package" or path.resolve().is_relative_to(profile_chain.BUILT_IN_PROFILES.resolve()):
             continue
-        reason = _NEVER_ON_A_HIVE.get(entry["source"]) or _git_reason(Path(entry["path"]))
+        reason = _layer_reason(entry["source"], path) or _git_reason(path)
         if reason:
             listed.append({**entry, "reason": reason})
     return listed
@@ -1262,7 +1287,7 @@ def create_condition(
     except ValueError as e:
         raise ConditionError(str(e)) from e
     layer, directory = target_dir(scope, profile, cwd)
-    if layer == "runtime" and hive_configured():
+    if hive_configured() and _layer_reason(layer, directory):
         raise ConditionError(HIVE_REFUSAL)
     path = directory / filename
     if path.exists() and not replace:

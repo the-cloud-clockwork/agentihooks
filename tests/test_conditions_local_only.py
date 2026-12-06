@@ -1,12 +1,13 @@
 """Conditions a hive never loads: the local only listing and the hive refusal of runtime store writes."""
 
 import argparse
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from hooks.context import conditions
+from hooks.context import conditions, profile_chain
 from scripts import conditions_cli, install
 from tests.test_condition_tools import SID, _create, _state
 
@@ -39,6 +40,13 @@ def _check(capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
     except SystemExit as exit_:
         return int(exit_.code or 0), capsys.readouterr().out
     return 0, capsys.readouterr().out
+
+
+def _share(bundle: Path, shared: Path) -> None:
+    state = profile_chain.state_path()
+    data = json.loads(state.read_text())
+    data["shared_bundle"] = {"path": str(shared)}
+    state.write_text(json.dumps(data))
 
 
 @pytest.fixture
@@ -123,6 +131,27 @@ class TestHiveRefusal:
         assert not conditions.hive_configured()
 
     @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_malformed_seeded_hive_id_is_not_a_hive(self, home: Path) -> None:
+        from hooks.config import AGENTIHOOKS_HOME
+
+        AGENTIHOOKS_HOME.mkdir(parents=True, exist_ok=True)
+        (AGENTIHOOKS_HOME / "installation.json").write_text('{"installation_id": "i", "hive_id": "../bad id"}')
+        assert not conditions.hive_configured()
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_shared_scope_write_with_a_hive_is_refused(
+        self, pushed_bundle: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        shared = pushed_bundle.parent / "shared"
+        (shared / ".claude" / "conditions").mkdir(parents=True)
+        _share(pushed_bundle, shared)
+        conditions.arm_gate(SID)
+        monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "hive-001")
+        with pytest.raises(conditions.ConditionError, match="shared or user bundle"):
+            _create(scope="shared")
+        assert not list((shared / ".claude" / "conditions").iterdir())
+
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_a_swarm_hive_id_counts_as_a_configured_hive(self, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SWARM_HIVE_ID", "hive-002")
         assert conditions.hive_configured()
@@ -184,7 +213,24 @@ class TestLocalOnlyListing:
         path = _write(pushed_bundle / ".claude" / "conditions", "pre-bash-later.sh")
         _commit(pushed_bundle, "later")
         listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
-        assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not pushed")]
+        assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not pushed to the default branch")]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_condition_pushed_only_to_a_feature_branch_is_listed(self, pushed_bundle: Path) -> None:
+        _git(pushed_bundle, "checkout", "-q", "-b", "feature")
+        path = _write(pushed_bundle / ".claude" / "conditions", "pre-bash-feature.sh")
+        _commit(pushed_bundle, "feature")
+        _git(pushed_bundle, "push", "-q", "origin", "feature")
+        listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
+        assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not pushed to the default branch")]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_pushed_shared_bundle_condition_is_listed(self, pushed_bundle: Path) -> None:
+        shared = pushed_bundle.parent / "shared"
+        path = _write(shared / ".claude" / "conditions", "pre-bash-shared.sh")
+        _share(pushed_bundle, shared)
+        listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
+        assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "shared bundle")]
 
 
 class TestCommand:
@@ -203,6 +249,16 @@ class TestCommand:
         lines = capsys.readouterr().out.splitlines()
         assert lines[0].startswith("Local only conditions: 1 ")
         assert lines[1].split() == ["runtime", "runtime", "store", "/home/x/conditions/pre-bash-a.sh"]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_local_only_refuses_the_step_and_tool_filters(self, capsys: pytest.CaptureFixture[str]) -> None:
+        parser = argparse.ArgumentParser()
+        conditions_cli.add_arguments(parser)
+        for extra in (["--step", "pre"], ["--tool", "Bash"], ["--tool", "Bash", "--command", "ls"]):
+            args = parser.parse_args(["--local-only", *extra])
+            assert conditions_cli.run_local_only(args, []) == 2
+            assert "--local-only lists every step and tool" in capsys.readouterr().err
+        assert conditions_cli.run_local_only(parser.parse_args(["--local-only"]), []) == 0
 
     @pytest.mark.feature("conditions-local-only-detected")
     def test_an_empty_report_returns_zero(self, capsys: pytest.CaptureFixture[str]) -> None:

@@ -5952,7 +5952,7 @@ def _cmd_conditions(args: argparse.Namespace) -> None:
 
     found = conditions.inventory(Path.cwd())
     if args.local_only:
-        sys.exit(conditions_cli.report(conditions.local_only(found)))
+        sys.exit(conditions_cli.run_local_only(args, conditions.local_only(found)))
     entries = found["conditions"]
     step = getattr(args, "step", None)
 

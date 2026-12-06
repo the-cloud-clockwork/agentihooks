@@ -2,7 +2,7 @@
 def create_condition(*, name, script, scope="global", profile="", cwd=None):
     filename = f"pre-bash-{name}.sh"
     layer, directory = target_dir(scope, profile, cwd)
-    if layer == "runtime" and hive_configured():
+    if hive_configured() and _layer_reason(layer, directory):
         raise ConditionError(HIVE_REFUSAL)
     path = directory / filename
     tmp = path.with_name(f".{filename}.tmp")
@@ -26,7 +26,7 @@ def create_condition(*, name, script, scope="global", profile="", cwd=None):
 def create_condition(*, name, script, scope="global", profile="", cwd=None):
     filename = f"pre-bash-{name}.sh"
     layer, directory = target_dir(scope, profile, cwd)
-    if layer == "runtime" and hive_configured():
+    if hive_configured() and _layer_reason(layer, directory):
         raise ConditionError(HIVE_REFUSAL)
     path = runtime_dir() / filename
     tmp = path.with_name(f".{filename}.tmp")

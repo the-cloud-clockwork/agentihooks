@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from typing import Any
 
 
@@ -17,6 +18,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="List active conditions a hive never loads (outside a committed and pushed git path); exit 1 if any",
     )
+
+
+def run_local_only(args: argparse.Namespace, listed: list[dict[str, Any]]) -> int:
+    """Report *listed* for ``--local-only``; refuse the step, tool and command filters with exit 2."""
+    if args.step or args.tool or args.bash_command:
+        print("--local-only lists every step and tool; drop --step, --tool and --command", file=sys.stderr)
+        return 2
+    return report(listed)
 
 
 def report(listed: list[dict[str, Any]]) -> int:
