@@ -71,6 +71,15 @@ Local tests run only when
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; see
 [Local test guard](local-test-guard.md).
 
+The strict types stage runs `python -m scripts.type_env`, which hands the type
+gate `AGENTIHOOKS_TYPE_WORKERS`: the gate's own checker count, sized from the
+allowed CPUs minus the one minute load and capped at four, raised to at least
+two and never above the CPUs the process may use, its allowed CPUs bounded by
+the cgroup CPU quota. A loaded host checks two runs at once instead of one after
+another; a process allowed one CPU keeps one. Each checker holds about 1.1 GB at
+its peak. A caller that exports `AGENTIHOOKS_TYPE_WORKERS` keeps its own count,
+for example `1` on a host short of memory.
+
 ## Push spacing
 
 The push guard also refuses a passed `git push` to a branch whose last push
