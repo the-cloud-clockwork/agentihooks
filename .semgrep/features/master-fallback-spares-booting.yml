@@ -4,27 +4,8 @@ rules:
     severity: ERROR
     message: >-
       Ordered 2026-12-06, the master fallback never replaces a live front door master still starting inside its launch
-      ceiling: the forced start deadline of a live starting master is at least LAUNCH_CEILING_MS.
-    patterns:
-      - pattern: |
-          def _deadline_ms(...):
-            ...
-      - pattern-not: |
-          def _deadline_ms($AGENT, $LIVE):
-            ...
-            if $AGENT.name in $LIVE and $AGENT.state == "starting":
-              return max(..., LAUNCH_CEILING_MS)
-            ...
-    paths:
-      include:
-        - /scripts/swarm/master_critical.py
-        - '*.test.py'
-  - id: feature-master-fallback-spares-booting-guard
-    languages: [python]
-    severity: ERROR
-    message: >-
-      Ordered 2026-12-06, the forced master up waits on the live starting check: _critical passes the live agents to
-      _starting, and _starting measures each front door master against _deadline_ms with them.
+      ceiling: _critical passes the live agents to _starting, _starting measures each front door master against
+      _deadline_ms with them, and the deadline of a live starting master is at least LAUNCH_CEILING_MS.
     patterns:
       - pattern-either:
           - pattern: |
@@ -32,6 +13,9 @@ rules:
                 ...
           - pattern: |
               def _starting(...):
+                ...
+          - pattern: |
+              def _deadline_ms(...):
                 ...
       - pattern-not: |
           def _critical(..., $LIVE: set[str], ...):
@@ -43,6 +27,12 @@ rules:
           def _starting(..., $LIVE: set[str]):
             ...
             return any(<... _deadline_ms($AGENT, $LIVE) ...> for $AGENT in $AGENTS)
+      - pattern-not: |
+          def _deadline_ms($AGENT, $LIVE):
+            ...
+            if $AGENT.name in $LIVE and $AGENT.state == "starting":
+              return max(..., LAUNCH_CEILING_MS)
+            ...
     paths:
       include:
         - /scripts/swarm/master_critical.py
