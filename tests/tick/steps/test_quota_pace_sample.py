@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import quota_samples
+from scripts.swarm import capacity, quota_samples
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick import registry
 from scripts.tick.adapters.coordination import StoreCoordination
@@ -20,16 +20,9 @@ pytestmark = pytest.mark.unit
 SLUG = "sw"
 NOW_S = 1_800_000_000
 RESET_S = NOW_S + 3 * 86_400
-CLAUDE = {
-    "harness": "claude",
-    "name": "one",
-    "state": "OK",
-    "sessions": 3,
-    "five_left": 60.0,
-    "week_left": 72.5,
-    "week_resets_at": RESET_S,
-    "observed_at": NOW_S - 30.0,
-}
+CLAUDE = capacity.record(
+    capacity.Account("claude", "one", "OK", 3, 60.0, 72.5, week_resets_at=RESET_S, observed_at=NOW_S - 30.0)
+)
 CODEX = {**CLAUDE, "harness": "codex", "name": "two", "sessions": 1, "week_left": 40.0}
 API_ROW = {**CLAUDE, "name": "key", "kind": "api", "week_left": None, "week_resets_at": None, "observed_at": None}
 
@@ -103,7 +96,16 @@ def test_repeated_reading_writes_nothing(store: RedisStore, monkeypatch: pytest.
     """A pass over the reading already sampled writes nothing; a newer reading appends one sample."""
     _decide(store, [CLAUDE])
     _pass(store, monkeypatch)
+    writes: list[str] = []
+    real = StoreCoordination.store_write
+
+    def spy(self: StoreCoordination, operation: str, *rest: Any, **kwargs: Any) -> Any:
+        writes.append(operation)
+        return real(self, operation, *rest, **kwargs)
+
+    monkeypatch.setattr(StoreCoordination, "store_write", spy)
     _pass(store, monkeypatch, NOW_S + 600)
+    assert writes == []
     assert len(_samples(store, "claude", "one")) == 1
     _decide(store, [{**CLAUDE, "observed_at": NOW_S + 570.0, "week_left": 71.0}])
     _pass(store, monkeypatch, NOW_S + 600)
