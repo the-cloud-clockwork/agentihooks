@@ -69,13 +69,22 @@ def predecessor(environ: Mapping[str, str], live: Sequence[Session]) -> Session 
     return next((row for row in live if session and row.session_id == session), None)
 
 
-def _records(store: RedisStore) -> list[tuple[str, AgentRecord]]:
-    return [
+def _records(store: RedisStore, live: Sequence[Session]) -> list[tuple[str, AgentRecord]]:
+    records = [
         (slug, record)
         for slug in cast(list[str], store.slugs())
         for record in cast(list[AgentRecord], getattr(store, "agents")(slug))
         if record.state not in ("finished", "ended")
     ]
+    known = {record.name for _, record in records}
+    for row in live:
+        if row.name in known:
+            continue
+        slug, lane = agent_environ(row.process.pid, (SWARM, LANE))
+        if slug and lane in ("eng", "ci", "plan", "review"):
+            records.append((slug, AgentRecord(row.name, lane, "", harness=row.target, hive=hive_id())))
+            known.add(row.name)
+    return records
 
 
 def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> list[Limit]:
@@ -224,7 +233,7 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
             environ[SESSION] = old.session_id
     scope = _scope(environ, name, live)
     if scope.lane != "master":
-        records = _records(store)
+        records = _records(store, live)
         limits, maximum = _host_limits(store, scope, records)
         require_room([*limits, *_lane_limits(store, scope, records)])
         request = local_slots.Successor(

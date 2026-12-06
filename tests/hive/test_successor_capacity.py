@@ -180,6 +180,7 @@ def test_account_swap_moves_the_reservation_and_failure_restores_the_predecessor
 
 def full_host(setup: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(guard, "connect", lambda env: setup.store)
+    monkeypatch.setattr(guard, "agent_environ", lambda *args: ("", ""))
     monkeypatch.setattr(guard, "hive_id", lambda: "workstation")
     monkeypatch.setattr(local_slots, "live", lambda: {"old", "peer"})
     monkeypatch.setattr(guard.registry, "show", lambda *args: {"max_agents": 2})
@@ -228,7 +229,13 @@ def test_handoff_dry_run_checks_a_full_host_and_credits_only_a_live_predecessor(
     from scripts import init_agent
 
     full_host(setup, monkeypatch)
-    monkeypatch.setattr(guard, "sessions", lambda: [SimpleNamespace(session_id="old-session", name="old")])
+    monkeypatch.setattr(
+        guard,
+        "sessions",
+        lambda: [
+            SimpleNamespace(session_id="old-session", name="old", target="claude", process=SimpleNamespace(pid=7))
+        ],
+    )
     monkeypatch.setattr(init_agent, "_handoff_agent", lambda *args: "claude")
     monkeypatch.setattr(init_agent, "_handoff_exclude", lambda *args: "a")
     monkeypatch.setattr(init_agent, "_bind_brain", lambda *args: None)
