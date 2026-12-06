@@ -24,14 +24,6 @@ class Sample:
     sessions: int
 
 
-@dataclass(frozen=True)
-class Change:
-    """What one pass does to an account's list: clear it first, then append the reading when there is one."""
-
-    clear: bool
-    append: Sample | None
-
-
 def now_s() -> float:
     """Return the wall clock in seconds."""
     return time.time()
@@ -72,13 +64,39 @@ def decode(raw: str) -> Sample:
     return Sample(**json.loads(raw))
 
 
-def change(stored: list[Sample], reading: Sample | None, now: float) -> Change:
-    """Return the change one pass makes: clear the list once its weekly reset passed, append a reading newer than
-    the newest stored one and still inside its own window."""
-    newest = stored[-1] if stored else None
-    clear = newest is not None and newest.week_resets_at is not None and newest.week_resets_at <= now
-    if reading is None or (reading.week_resets_at is not None and reading.week_resets_at <= now):
-        return Change(clear, None)
-    if newest is not None and not clear and reading.observed_at <= newest.observed_at:
-        return Change(clear, None)
-    return Change(clear, reading)
+APPLY = """
+local function field(raw, name)
+    return tonumber(string.match(raw, '"' .. name .. '": ([^,}]+)'))
+end
+local now = tonumber(ARGV[2])
+local tail = redis.call('LINDEX', KEYS[1], -1)
+local newest = nil
+if tail then
+    local reset = field(tail, 'week_resets_at')
+    if reset and reset <= now then
+        redis.call('DEL', KEYS[1])
+    else
+        newest = field(tail, 'observed_at')
+    end
+end
+if ARGV[1] == '' then
+    return 0
+end
+local reset = field(ARGV[1], 'week_resets_at')
+if reset and reset <= now then
+    return 0
+end
+if newest and field(ARGV[1], 'observed_at') <= newest then
+    return 0
+end
+redis.call('RPUSH', KEYS[1], ARGV[1])
+redis.call('LTRIM', KEYS[1], -tonumber(ARGV[3]), -1)
+return 1
+"""
+
+
+def apply_args(name: str, reading: Sample | None, now: float) -> tuple[str, int, str, str, float, int]:
+    """Return the arguments of one atomic pass over an account's list: clear it once its newest sample's weekly reset
+    passed, then append the reading when it is newer than the newest kept sample and still inside its own window,
+    keeping at most ``BOUND`` samples."""
+    return (APPLY, 1, name, "" if reading is None else encode(reading), now, BOUND)

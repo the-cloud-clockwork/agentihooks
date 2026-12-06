@@ -43,15 +43,15 @@ def _step() -> CallStep:
     return found
 
 
-def _decide(store: RedisStore, rows: list[dict[str, Any]]) -> None:
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"accounts": rows}))
+def _decide(store: RedisStore, rows: list[dict[str, Any]], slug: str = SLUG) -> None:
+    store.redis.set(store.key(slug, "quota-capacity"), json.dumps({"accounts": rows}))
 
 
-def _pass(store: RedisStore, monkeypatch: pytest.MonkeyPatch, now_s: float = NOW_S) -> list[str]:
+def _pass(store: RedisStore, monkeypatch: pytest.MonkeyPatch, now_s: float = NOW_S, slug: str = SLUG) -> list[str]:
     tick = import_module("scripts.swarm.tick")
     monkeypatch.setattr(quota_samples, "now_s", lambda: now_s)
-    tools = replace(fake_tools(), coordination=StoreCoordination(store, SLUG, "test"))
-    state = {"slug": SLUG, "tools": tools.for_effects(frozenset({"coordination"})), "deadline": Deadline.after(5)}
+    tools = replace(fake_tools(), coordination=StoreCoordination(store, slug, "test"))
+    state = {"slug": slug, "tools": tools.for_effects(frozenset({"coordination"})), "deadline": Deadline.after(5)}
     found: list[str] = _step().call(tick, state.__getitem__)
     return found
 
@@ -93,19 +93,10 @@ def test_one_pass_writes_one_sample_per_subscription_account(
 
 @pytest.mark.feature("quota-pace-samples")
 def test_repeated_reading_writes_nothing(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A pass over the reading already sampled writes nothing; a newer reading appends one sample."""
+    """A pass over the reading already sampled adds nothing; a newer reading appends one sample."""
     _decide(store, [CLAUDE])
     _pass(store, monkeypatch)
-    writes: list[str] = []
-    real = StoreCoordination.store_write
-
-    def spy(self: StoreCoordination, operation: str, *rest: Any, **kwargs: Any) -> Any:
-        writes.append(operation)
-        return real(self, operation, *rest, **kwargs)
-
-    monkeypatch.setattr(StoreCoordination, "store_write", spy)
     _pass(store, monkeypatch, NOW_S + 600)
-    assert writes == []
     assert len(_samples(store, "claude", "one")) == 1
     _decide(store, [{**CLAUDE, "observed_at": NOW_S + 570.0, "week_left": 71.0}])
     _pass(store, monkeypatch, NOW_S + 600)
@@ -216,19 +207,93 @@ def test_stored_form_sorts_its_keys() -> None:
     assert quota_samples.encode(found) == ('{"observed_at": 1.0, "sessions": 4, "week_left": 2.0, "week_resets_at": 3}')
 
 
+def _apply(
+    store: RedisStore, stored: list[quota_samples.Sample], reading: quota_samples.Sample, now: float
+) -> list[quota_samples.Sample]:
+    key = quota_samples.key("claude", "one")
+    for found in stored:
+        store.redis.rpush(key, quota_samples.encode(found))
+    store.redis.eval(*quota_samples.apply_args(key, reading, now))
+    return [quota_samples.decode(raw) for raw in store.redis.lrange(key, 0, -1)]
+
+
 @pytest.mark.feature("quota-pace-samples")
-def test_reset_at_the_current_second_counts_as_passed() -> None:
+def test_reset_at_the_current_second_counts_as_passed(store: RedisStore) -> None:
     """A reset equal to the current time clears the stored list and keeps the reading out."""
-    now = 100.0
-    stored = [quota_samples.Sample(10.0, 50.0, 100, 1)]
     reading = quota_samples.Sample(90.0, 40.0, 100, 1)
-    assert quota_samples.change(stored, reading, now) == quota_samples.Change(True, None)
-    assert quota_samples.change([], reading, now) == quota_samples.Change(False, None)
+    assert _apply(store, [quota_samples.Sample(10.0, 50.0, 100, 1)], reading, 100.0) == []
+    assert _apply(store, [], reading, 100.0) == []
 
 
 @pytest.mark.feature("quota-pace-samples")
-def test_older_reading_inside_the_window_changes_nothing() -> None:
+def test_older_reading_inside_the_window_changes_nothing(store: RedisStore) -> None:
     """A reading no newer than the newest stored sample neither clears nor appends."""
     stored = [quota_samples.Sample(50.0, 50.0, 1000, 1)]
-    reading = quota_samples.Sample(40.0, 45.0, 1000, 1)
-    assert quota_samples.change(stored, reading, 60.0) == quota_samples.Change(False, None)
+    assert _apply(store, stored, quota_samples.Sample(40.0, 45.0, 1000, 1), 60.0) == stored
+    assert _apply(store, [], quota_samples.Sample(50.0, 44.0, 1000, 1), 60.0) == stored
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_subscription_row_without_a_reading_only_clears(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A subscription row that lost its week reading keeps the samples inside their window and clears them once the
+    weekly reset passed."""
+    _decide(store, [CLAUDE])
+    _pass(store, monkeypatch)
+    _decide(store, [{**CLAUDE, "observed_at": None, "week_left": None}])
+    _pass(store, monkeypatch, NOW_S + 600)
+    assert [sample["week_left"] for sample in _samples(store, "claude", "one")] == [72.5]
+    _pass(store, monkeypatch, RESET_S)
+    assert _samples(store, "claude", "one") == []
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_each_account_is_one_atomic_store_write(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pass reads only the stored decision and changes each account's list in one script, so no other writer
+    can act between its tail check, reset clear, append and trim."""
+    _decide(store, [CLAUDE, CODEX])
+    calls: list[tuple[str, str]] = []
+    read, write = StoreCoordination.store_read, StoreCoordination.store_write
+
+    def spy_read(self: StoreCoordination, operation: str, *rest: Any, **kwargs: Any) -> Any:
+        calls.append(("read", operation))
+        return read(self, operation, *rest, **kwargs)
+
+    def spy_write(self: StoreCoordination, operation: str, *rest: Any, **kwargs: Any) -> Any:
+        calls.append(("write", operation))
+        return write(self, operation, *rest, **kwargs)
+
+    monkeypatch.setattr(StoreCoordination, "store_read", spy_read)
+    monkeypatch.setattr(StoreCoordination, "store_write", spy_write)
+    _pass(store, monkeypatch)
+    assert calls == [("read", "redis.get"), ("write", "redis.eval"), ("write", "redis.eval")]
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_two_swarms_sharing_an_account_keep_unique_ordered_samples(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two swarms sampling the same account interleave without duplicating a reading or appending an older one
+    after a newer one."""
+    newer = {**CLAUDE, "observed_at": NOW_S + 60.0, "week_left": 70.0}
+    _decide(store, [CLAUDE], "other")
+    _decide(store, [newer])
+    _pass(store, monkeypatch, NOW_S, "other")
+    _pass(store, monkeypatch, NOW_S + 90)
+    _pass(store, monkeypatch, NOW_S + 90, "other")
+    _pass(store, monkeypatch, NOW_S + 120)
+    assert [sample["observed_at"] for sample in _samples(store, "claude", "one")] == [NOW_S - 30.0, NOW_S + 60.0]
+
+
+@pytest.mark.feature("quota-pace-samples")
+def test_stale_swarm_after_a_reset_keeps_the_fresh_history(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After one swarm starts the new weekly window, a swarm whose decision still holds the old window neither
+    clears nor appends to the fresh history."""
+    _decide(store, [CLAUDE])
+    _decide(store, [CLAUDE], "other")
+    _pass(store, monkeypatch)
+    after = RESET_S + 60
+    fresh = {**CLAUDE, "observed_at": after - 10.0, "week_left": 100.0, "week_resets_at": RESET_S + 7 * 86_400}
+    _decide(store, [fresh])
+    _pass(store, monkeypatch, after)
+    _pass(store, monkeypatch, after + 5, "other")
+    assert [sample["week_left"] for sample in _samples(store, "claude", "one")] == [100.0]

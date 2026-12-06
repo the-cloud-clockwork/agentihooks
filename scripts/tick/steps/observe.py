@@ -451,16 +451,8 @@ def _quota_pace_sample(tick: Any, get: Callable[[str], Any]) -> list[str]:
     now = quota_samples.now_s()
     for row in filter(quota_samples.subscription, rows):
         key = quota_samples.key(row["harness"], row["name"])
-        stored = [
-            quota_samples.decode(entry)
-            for entry in port.store_read("redis.lrange", (key, 0, -1), {}, deadline=deadline)
-        ]
-        change = quota_samples.change(stored, quota_samples.sample(row), now)
-        if change.clear:
-            port.store_write("redis.delete", (key,), {}, deadline=deadline)
-        if change.append is not None:
-            port.store_write("redis.rpush", (key, quota_samples.encode(change.append)), {}, deadline=deadline)
-            port.store_write("redis.ltrim", (key, -quota_samples.BOUND, -1), {}, deadline=deadline)
+        args = quota_samples.apply_args(key, quota_samples.sample(row), now)
+        port.store_write("redis.eval", args, {}, deadline=deadline)
     return []
 
 
