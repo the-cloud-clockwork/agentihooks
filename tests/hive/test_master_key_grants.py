@@ -1,5 +1,6 @@
 import secrets
 from fnmatch import fnmatchcase
+from typing import cast
 from urllib.parse import urlsplit
 
 import fakeredis
@@ -63,7 +64,7 @@ def _writes(admin: fakeredis.FakeRedis, member_id: str, suffix: str) -> bool:
     assert isinstance(granted, dict)
     return any(
         fnmatchcase(f"{ROOT}:{suffix}", pattern.removeprefix("~"))
-        for pattern in granted["keys"]
+        for pattern in cast(list[str], granted["keys"])
         if pattern.startswith("~")
     )
 
