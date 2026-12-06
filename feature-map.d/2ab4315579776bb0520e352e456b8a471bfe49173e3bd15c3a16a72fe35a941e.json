@@ -1,0 +1,27 @@
+{
+  "id": "gws-hive-signed-in",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gws-hive-hard-dependency",
+  "behaviour": "Every hive worker image carries gws 0.22.5 from its checksum verified release, and every hive start writes the gws sign in from the OpenBao record gws into the owner only gws config folder and reports whether gws auth status reads token_valid true, while a missing record or a failed check never stops the hive.",
+  "seam": "the agentihooks gws install and check commands the worker start script runs after deps ensure, and the gws stage of the hive worker image",
+  "tests": [
+    "tests/test_gws_credentials.py::test_install_writes_the_three_gws_files_owner_only_from_the_openbao_record",
+    "tests/test_gws_credentials.py::test_install_replaces_an_earlier_delivery_and_keeps_the_token_cache",
+    "tests/test_gws_credentials.py::test_install_over_a_stale_temp_file_still_leaves_owner_only_files",
+    "tests/test_gws_credentials.py::test_install_without_openbao_writes_nothing",
+    "tests/test_gws_credentials.py::test_install_with_a_missing_field_writes_nothing",
+    "tests/test_gws_credentials.py::test_install_names_every_missing_field",
+    "tests/test_gws_credentials.py::test_install_refuses_credentials_that_are_not_base64",
+    "tests/test_gws_credentials.py::test_install_reports_an_openbao_refusal_and_writes_nothing",
+    "tests/test_gws_credentials.py::test_check_needs_token_valid_true_from_gws_auth_status",
+    "tests/test_gws_credentials.py::test_check_reports_a_missing_or_hung_gws",
+    "tests/test_gws_credentials.py::test_status_runs_gws_auth_status_with_a_bound_and_returns_its_output",
+    "tests/test_gws_credentials.py::test_main_install_reports_the_folder_and_never_prints_a_value",
+    "tests/test_gws_credentials.py::test_main_install_fails_with_the_reason",
+    "tests/test_gws_credentials.py::test_main_check_exits_on_the_signed_in_state",
+    "tests/test_gws_credentials.py::test_main_names_the_command_and_its_two_actions",
+    "tests/deployment/test_worker_hive.py::test_every_start_delivers_and_checks_gws_after_deps_ensure",
+    "tests/deployment/test_worker_hive.py::test_a_failed_gws_delivery_and_check_still_run_the_hive",
+    "tests/deployment/test_worker_hive_image.py::test_hive_image_carries_the_pinned_gws_release_checked_by_its_digest"
+  ]
+}

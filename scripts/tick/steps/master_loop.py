@@ -19,7 +19,7 @@ def _hget(tools: Tools, deadline: Deadline, name: str, key: str) -> Any:
 
 def _master_loop(cli: Any, get: Get) -> list[str]:
     """Send the master seat this window's duties when the window is due, from the pass ledger, pull view, agents and
-    the stall watch's live set, and mark the window sent once the store holds its item."""
+    the live agents step's live set, and mark the window sent once the store holds its item."""
     tools: Tools | None = get("tools")
     if tools is None:
         return []
@@ -49,7 +49,7 @@ registry.register(
         "master loop",
         "wrapper events",
         held(viewed("master loop", _master_loop)),
-        needs=frozenset({"stall watch"}),
+        needs=frozenset({"tick view", "live agents"}),
         reads=pass_domains("agents", "live", "view") | hook_domains("doc"),
         writes=frozenset(),
         lane=Lane("tick"),
