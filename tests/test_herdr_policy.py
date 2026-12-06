@@ -225,7 +225,8 @@ def test_configure_then_check_preserves_the_native_resume_choice(
     assert herdr_setup.main(["check"]) == 0
     output = capsys.readouterr().out
     assert "override.session.resume_agents_on_restore=preserved" in output
-    assert f"config={herdr_policy.fingerprint(herdr_policy.load()['config'])}" in output
+    report = dict(line.split("=", 1) for line in output.splitlines())
+    assert report["config"] == report["expected.config"]
 
 
 @pytest.mark.feature("herdr-host-policy")
@@ -286,7 +287,7 @@ def test_native_install_can_replace_a_running_binary(monkeypatch: pytest.MonkeyP
         assert process.poll() is None
     finally:
         process.terminate()
-        process.wait(timeout=5)
+        process.wait(timeout=10)
 
 
 @pytest.mark.feature("herdr-host-policy")

@@ -235,6 +235,8 @@ def test_a_container_restart_clears_the_previous_readiness_marker(tmp_path, monk
 RUN = [
     "bundle unlink",
     "init",
+    "herdr configure",
+    "herdr check",
     "deps ensure",
     "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= prefer=",
     "hive set --reason the chart sets the agent cap worker-member max-agents=auto",
@@ -502,17 +504,19 @@ def test_failed_profile_init_never_runs_the_worker(tmp_path):
     assert commands.splitlines()[-1] == "init"
 
 
-def test_failed_init_with_the_bundle_runs_again_on_the_package_roles(tmp_path):
+def test_failed_init_with_the_bundle_runs_again_on_the_package_roles(tmp_path: Path) -> None:
     result, commands, home, repo = startup(tmp_path, refuse="bundle-init", bundle=True)
     assert result.returncode == 0, result.stderr
     assert (
         "worker-hive: agentihooks init with the bundle failed; init runs on the package roles alone\n" in result.stderr
     )
-    assert commands.splitlines()[0:5] == [
+    assert commands.splitlines()[0:7] == [
         f"hive join {home / 'hive.env'}",
         f"init --bundle {repo.parent / 'agentihooks-bundle'}",
         "bundle unlink",
         "init",
+        "herdr configure",
+        "herdr check",
         "deps ensure",
     ]
     assert not (home / "linked-bundle").exists()
@@ -526,14 +530,14 @@ def test_failed_init_with_the_bundle_and_on_the_package_roles_never_runs_the_wor
     assert "hive set" not in commands
 
 
-def test_bundle_is_cloned_beside_the_repos_and_linked_by_init(tmp_path):
+def test_bundle_is_cloned_beside_the_repos_and_linked_by_init(tmp_path: Path) -> None:
     result, commands, _, repo = startup(tmp_path, bundle=True)
     assert result.returncode == 0, result.stderr
     bundle = repo.parent / "agentihooks-bundle"
     assert (bundle / ".git").is_dir()
     branch = subprocess.run(["git", "-C", str(bundle), "branch", "--show-current"], capture_output=True, text=True)
     assert branch.stdout == "dev\n"
-    assert commands.splitlines()[1:3] == [f"init --bundle {bundle}", "deps ensure"]
+    assert commands.splitlines()[1:5] == [f"init --bundle {bundle}", "herdr configure", "herdr check", "deps ensure"]
     assert (repo.parent.parent / "state/linked-bundle").read_text() == str(bundle)
     assert commands.endswith("hive run\n")
 
@@ -574,7 +578,9 @@ def kept_bundle(tmp_path, ref="dev"):
     return origin, kept
 
 
-def test_a_kept_bundle_clone_is_fast_forwarded_to_its_origin_ref_before_init(tmp_path, monkeypatch):
+def test_a_kept_bundle_clone_is_fast_forwarded_to_its_origin_ref_before_init(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     origin, kept = kept_bundle(tmp_path, ref="release")
     new = commit(origin, "new doctrine")
     monkeypatch.setenv("HIVE_BUNDLE_REF", "release")
@@ -582,10 +588,10 @@ def test_a_kept_bundle_clone_is_fast_forwarded_to_its_origin_ref_before_init(tmp
     assert result.returncode == 0, result.stderr
     assert (home / "bundle-head-at-init").read_text() == new
     assert head(kept) == new
-    assert commands.splitlines()[1:3] == [f"init --bundle {kept}", "deps ensure"]
+    assert commands.splitlines()[1:5] == [f"init --bundle {kept}", "herdr configure", "herdr check", "deps ensure"]
 
 
-def test_a_kept_bundle_clone_that_cannot_fast_forward_is_logged_and_kept(tmp_path):
+def test_a_kept_bundle_clone_that_cannot_fast_forward_is_logged_and_kept(tmp_path: Path) -> None:
     origin, kept = kept_bundle(tmp_path)
     commit(origin, "new doctrine")
     local = commit(kept, "local only")
@@ -594,7 +600,7 @@ def test_a_kept_bundle_clone_that_cannot_fast_forward_is_logged_and_kept(tmp_pat
     assert "worker-hive: bundle fast forward failed; init runs on the kept clone\n" in result.stderr
     assert (home / "bundle-head-at-init").read_text() == local
     assert head(kept) == local
-    assert commands.splitlines()[1:3] == [f"init --bundle {kept}", "deps ensure"]
+    assert commands.splitlines()[1:5] == [f"init --bundle {kept}", "herdr configure", "herdr check", "deps ensure"]
 
 
 def test_linked_profiles_are_cloned_and_registered_before_init(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -676,22 +682,22 @@ def test_failed_deps_ensure_still_runs_the_hive(tmp_path):
     assert commands.endswith("hive run\n")
 
 
-def test_a_failed_bundle_clone_is_logged_and_the_hive_runs_on_the_package_roles(tmp_path):
+def test_a_failed_bundle_clone_is_logged_and_the_hive_runs_on_the_package_roles(tmp_path: Path) -> None:
     result, commands, _, repo = startup(tmp_path, bundle_url=str(tmp_path / "missing-bundle"))
     assert result.returncode == 0, result.stderr
     assert "worker-hive: bundle clone failed; init runs on the package roles alone\n" in result.stderr
     assert not (repo.parent / "agentihooks-bundle").exists()
-    assert commands.splitlines()[1:4] == ["bundle unlink", "init", "deps ensure"]
+    assert commands.splitlines()[1:6] == ["bundle unlink", "init", "herdr configure", "herdr check", "deps ensure"]
     assert commands.endswith("hive run\n")
 
 
-def test_an_emptied_origin_unlinks_the_bundle_a_persistent_home_kept(tmp_path):
+def test_an_emptied_origin_unlinks_the_bundle_a_persistent_home_kept(tmp_path: Path) -> None:
     kept = tmp_path / "repos/agentihooks-bundle"
     (kept / ".git").mkdir(parents=True)
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     assert f"init --bundle {kept}" not in commands
-    assert commands.splitlines()[1:4] == ["bundle unlink", "init", "deps ensure"]
+    assert commands.splitlines()[1:6] == ["bundle unlink", "init", "herdr configure", "herdr check", "deps ensure"]
 
 
 def test_the_mounted_ledger_ca_replaces_the_one_init_wrote_with_the_system_roots_kept(tmp_path, monkeypatch, cert):
