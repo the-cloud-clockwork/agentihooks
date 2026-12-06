@@ -9,6 +9,58 @@ from scripts.ci_mutation import runner
 from scripts.ci_mutation.stats import SharedStats
 
 
+def native_cache_reuse(
+    root: Path, folder: Path, nodes: list[str], results: list[dict], reads: dict, commands: dict
+) -> None:
+    from scripts.ci_mutation.stats_cache import collect_cached_stats
+
+    calls = []
+
+    def collect(chosen: list[str]) -> list[dict]:
+        calls.append(chosen)
+        return [
+            {
+                **row,
+                "durations": {node: value for node, value in row["durations"].items() if node in chosen},
+                "dependencies": {node: value for node, value in row["dependencies"].items() if node in chosen},
+                "reads": {node: value for node, value in row["reads"].items() if node in chosen},
+                "tests": {
+                    name: [node for node in selected if node in chosen] for name, selected in row["tests"].items()
+                },
+            }
+            for row in results
+        ]
+
+    cache = folder / "reuse-cache"
+    collect_cached_stats(root, cache, {}, nodes, [], collect)
+    feature_map = root / "feature-map.json"
+    original = feature_map.read_bytes()
+    try:
+        feature_map.write_bytes(original + b"\n")
+        after = collect_cached_stats(root, cache, {}, nodes, [], collect)
+    finally:
+        feature_map.write_bytes(original)
+    reused = {node for row in after if row.get("reused") for node in row["durations"]}
+    native = {
+        node
+        for command, affected in commands.items()
+        if json.loads(command)["executable"] == "git"
+        for node in affected
+        if reads[node] is not None
+    }
+    unknown = {node for node, value in reads.items() if value is None}
+    summary = {
+        "fully_keyed": sum(value is not None for value in reads.values()),
+        "native_keyed": sorted(native),
+        "native_reused": sorted(native & reused),
+        "unknown_recollected": sorted(unknown & set(calls[-1])),
+    }
+    (folder / "reuse-summary.json").write_text(json.dumps(summary, sort_keys=True))
+    assert native
+    assert native <= reused
+    assert unknown <= set(calls[-1])
+
+
 def test_original_statistics_read_evidence() -> None:
     root = Path(__file__).resolve().parents[1]
     nodes = json.loads(Path(__file__).with_name("ci_mutation_read_nodes.json").read_text())
@@ -79,6 +131,7 @@ def test_original_statistics_read_evidence() -> None:
     )
     (folder / "summary.json").write_text(json.dumps(summary))
     print(json.dumps(summary))
+    native_cache_reuse(root, folder, nodes, part["results"], reads, commands)
 
 
 def test_native_read_trace_capability(tmp_path: Path) -> None:
