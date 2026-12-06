@@ -179,6 +179,7 @@ def test_crons_name_each_open_cron_by_owner_and_expression(monkeypatch: pytest.M
     assert SENTINEL not in json.dumps(found)
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("hive-config-parity-sections")
 def test_a_failing_or_hung_probe_reads_unknown_within_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     import threading
