@@ -88,6 +88,7 @@ def test_the_controller_hive_requires_only_the_openbao_keys(tmp_path, monkeypatc
     }
 
 
+@pytest.mark.feature("hive-required-env-report")
 def test_compare_required_exits_zero_for_a_controller_hive_without_join_keys(
     redis, tmp_path, monkeypatch, capsys
 ) -> None:
