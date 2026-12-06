@@ -108,7 +108,7 @@ AllowAgentForwarding no
 GatewayPorts no
 PermitTunnel no
 PermitUserEnvironment no
-SetEnv PATH=$HOME/.local/bin:/opt/venv/bin:/usr/local/bin:/usr/bin:/bin NPM_CONFIG_PREFIX=$HOME/.local AGENTIHOOKS_HOME=$AGENTIHOOKS_HOME
+SetEnv PATH=/opt/venv/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin NPM_CONFIG_PREFIX=$HOME/.local AGENTIHOOKS_HOME=$AGENTIHOOKS_HOME
 LogLevel VERBOSE
 EOF
   "$sshd" -t -f "$ssh_state/sshd_config"

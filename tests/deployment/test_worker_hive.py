@@ -493,6 +493,16 @@ def test_ssh_checks_its_config_then_serves_the_mounted_keys_before_init(tmp_path
     assert "PasswordAuthentication no\n" in config
 
 
+@pytest.mark.feature("hive-worker-runs-its-image-release")
+def test_ssh_sessions_resolve_the_image_release_cli_before_the_persistent_home(tmp_path: Path) -> None:
+    result, _, home, _ = startup(tmp_path, ssh=True)
+    assert result.returncode == 0, result.stderr
+    config = (home / "ssh" / "sshd_config").read_text()
+    path = next(word for word in config.split() if word.startswith("PATH="))
+    folders = path.removeprefix("PATH=").split(":")
+    assert folders[:2] == ["/opt/venv/bin", f"{tmp_path / 'home'}/.local/bin"]
+
+
 def test_an_sshd_that_dies_at_start_never_runs_the_worker(tmp_path):
     result, commands, _, _ = startup(tmp_path, ssh=True, sshd_dies=True)
     assert result.returncode != 0
