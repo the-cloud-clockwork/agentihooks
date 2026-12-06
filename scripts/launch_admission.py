@@ -1,23 +1,42 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 from uuid import uuid4
 
-from scripts import session_bands
+from scripts import session_bands, terminate_agent
 from scripts.hive import account_slots, admission, ceiling, headroom, registry
+from scripts.hive import scope as hive_scope
 from scripts.quick import registry as quick_registry
 from scripts.quick.member import DIR_ENV, SEAT_ENV
 from scripts.swarm import lease, local_slots
+from scripts.swarm import store as swarm_store
 from scripts.swarm.commands import hive_id
-from scripts.swarm.store import DEFAULT_LOCAL_MAX_AGENTS, AgentRecord, RedisStore, connect
-from scripts.terminate_agent import Session, agent_environ, sessions
+from scripts.swarm.store import DEFAULT_LOCAL_MAX_AGENTS, AgentRecord, RedisStore
+from scripts.terminate_agent import Session, agent_environ
+
+connect: Callable[[Mapping[str, str]], RedisStore] = getattr(swarm_store, "connect")
+sessions: Callable[[], list[Session]] = getattr(terminate_agent, "sessions")
 
 SESSION = "AGENTIHOOKS_SUCCESSOR_SESSION"
 SWARM = "AGENTIHOOKS_SUCCESSOR_SWARM"
 LANE = "AGENTIHOOKS_SUCCESSOR_LANE"
 MARK = "AGENTIHOOKS_SUCCESSOR_ADMISSION"
 MASTER = "AGENTIHOOKS_SUCCESSOR_MASTER"
-EXPORTS = (SESSION, SWARM, LANE, MARK, MASTER, account_slots.HIVE_ENV, account_slots.EXECUTION_ENV)
+EXPORTS = (
+    SESSION,
+    SWARM,
+    LANE,
+    MARK,
+    MASTER,
+    account_slots.HIVE_ENV,
+    account_slots.EXECUTION_ENV,
+    account_slots.PREVIOUS_ENV,
+)
+
+
+CURRENT: ContextVar[tuple[RedisStore, local_slots.Successor] | None] = ContextVar("successor_admission", default=None)
 
 
 @dataclass(frozen=True)
@@ -52,8 +71,8 @@ def predecessor(environ: Mapping[str, str], live: Sequence[Session]) -> Session 
 def _records(store: RedisStore) -> list[tuple[str, AgentRecord]]:
     return [
         (slug, record)
-        for slug in store.slugs()
-        for record in store.agents(slug)
+        for slug in cast(list[str], store.slugs())
+        for record in cast(list[AgentRecord], getattr(store, "agents")(slug))
         if record.state not in ("finished", "ended")
     ]
 
@@ -80,22 +99,29 @@ def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
     return result
 
 
+def _host_member(row: AgentRecord, machine: str) -> bool:
+    placed = row.hive or getattr(row, "runtime_target").get("host_id")
+    return placed == machine or (not placed and not hive_scope.member())
+
+
 def _host_limits(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> tuple[list[Limit], int]:
     config = store.config(scope.slug) if scope.slug else None
     maximum = config.local_max_agents if config else DEFAULT_LOCAL_MAX_AGENTS
     running, held = local_slots.occupancy(store, scope.machine)
     credit = int(scope.predecessor in local_slots.occupants(store, scope.machine))
     result = [Limit("local slots", held, maximum, credit)]
-    hive = registry.show(store.redis, scope.machine)
+    redis: Any = getattr(store, "redis")
+    hive = registry.show(redis, scope.machine)
     now = lease.now_ms(store)
-    measured = headroom.measure(0, now, previous=headroom.read(store.redis, scope.machine, now))
+    previous = cast(dict[str, Any] | None, getattr(headroom, "read")(redis, scope.machine, now))
+    measured = headroom.measure(0, now, previous=previous)
     top = ceiling.ceiling(hive["max_agents"], measured) if hive else None
     found = admission.room(measured, running, max(0, held - running), top)
     if found.room + credit < 1:
         raise RuntimeError(f"hive room cap: {found.reason}: {found.detail}")
     if hive is not None:
         names = {
-            row.name for _, row in records if row.lane != "master" and (row.hive or scope.machine) == scope.machine
+            row.name for _, row in records if row.lane != "master" and _host_member(row, scope.machine)
         } | local_slots.live()
         cap = hive["max_agents"]
         if cap is not None:
@@ -123,7 +149,8 @@ def _account_identity(environ: dict[str, str], scope: Scope, live: Sequence[Sess
     if previous_hive != scope.machine:
         execution = ""
     environ[account_slots.HIVE_ENV] = scope.machine
-    environ[account_slots.EXECUTION_ENV] = execution or uuid4().hex
+    environ[account_slots.PREVIOUS_ENV] = execution or (f"pid:{scope.machine}:{old.process.pid}" if old else "")
+    environ[account_slots.EXECUTION_ENV] = uuid4().hex
     environ[MARK] = "1"
     environ[MASTER] = "1" if scope.lane == "master" else "0"
 
@@ -137,6 +164,35 @@ def _scope(environ: Mapping[str, str], name: str, live: Sequence[Session]) -> Sc
         name,
         old.name if old else _quick_predecessor(environ, name),
     )
+
+
+def _budgets(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> tuple[local_slots.Budget, ...]:
+    if not scope.slug:
+        return ()
+    config = store.config(scope.slug)
+    workers = [row for slug, row in records if slug == scope.slug and row.lane != "master"]
+    prefix = store.key(scope.slug, "successor-admission")
+    budgets = [
+        local_slots.Budget(
+            f"{prefix}:{scope.lane}",
+            f"{scope.lane} lane",
+            getattr(config, f"max_{scope.lane}"),
+            frozenset(row.name for row in workers if row.lane == scope.lane),
+        )
+    ]
+    total = int(getattr(config, "max_agents", 0))
+    if total:
+        budgets.append(
+            local_slots.Budget(f"{prefix}:total", "swarm max agents", total, frozenset(row.name for row in workers))
+        )
+    return tuple(budgets)
+
+
+def finish(success: bool) -> None:
+    receipt = CURRENT.get()
+    CURRENT.set(None)
+    if receipt is not None and not success:
+        local_slots.release_successor(*receipt)
 
 
 def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = False) -> None:
@@ -154,10 +210,13 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
         records = _records(store)
         limits, maximum = _host_limits(store, scope, records)
         require_room([*limits, *_lane_limits(store, scope, records)])
+        request = local_slots.Successor(
+            scope.machine, scope.slug, name, maximum, scope.predecessor, _budgets(store, scope, records)
+        )
+        taken = local_slots.claim_successor(store, request, dry_run=dry_run)
+        require_room((Limit("local slots", taken, maximum),))
         if not dry_run:
-            request = local_slots.Successor(scope.machine, scope.slug, name, maximum, scope.predecessor)
-            taken = local_slots.claim_successor(store, request)
-            require_room((Limit("local slots", taken, maximum),))
+            CURRENT.set((store, request))
     if not dry_run:
         _account_identity(environ, scope, live)
 

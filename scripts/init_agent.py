@@ -1170,7 +1170,17 @@ def _unrouted(args: argparse.Namespace, route: dict[str, str]) -> tuple[str, str
     return "routed_only=failed", "the agent was not routed to an account, so the launch failed"
 
 
-def main(
+def _check_successor(args: argparse.Namespace, environ: dict[str, str], name: str, agent: str) -> None:
+    if args.handoff or environ.get("AGENTIHOOKS_SUCCESSOR_ADMISSION"):
+        from scripts import launch_admission
+
+        launch_admission.check(environ, name, agent, dry_run=args.dry_run)
+        environ["AGENTIHOOKS_SUCCESSOR_ADMISSION"] = "1"
+        if args.execution:
+            environ["AGENTIHOOKS_SLOT_EXECUTION"] = args.execution
+
+
+def _launch(
     argv: list[str] | None = None,
     environ: dict[str, str] | None = None,
     *,
@@ -1204,11 +1214,7 @@ def main(
             exclude = _handoff_exclude(agent, active_env)
             if not prompt:
                 raise ValueError("--handoff needs the handoff document as --prompt-file")
-        if args.handoff or active_env.get("AGENTIHOOKS_SUCCESSOR_ADMISSION"):
-            from scripts import launch_admission
-
-            launch_admission.check(active_env, name, agent, dry_run=args.dry_run)
-            active_env["AGENTIHOOKS_SUCCESSOR_ADMISSION"] = "1"
+        _check_successor(args, active_env, name, agent)
         _bind_brain(active_env)
         claude_args = _prepare_profile(args, agent, claude_args, active_env)
         claude_args = effort_range.launch_args(agent, claude_args, active_env)
@@ -1375,6 +1381,23 @@ def main(
     marked = _mark_handoff(route["account"], args.resume)
     print("\n".join([*report, "handoff=done", f"handed_off_sessions={','.join(marked) or 'none'}"]))
     return 0
+
+
+def main(
+    argv: list[str] | None = None,
+    environ: dict[str, str] | None = None,
+    *,
+    start: Start = _open_terminal,
+    canary: Canary = _wait_binding,
+) -> int:
+    from scripts import launch_admission
+
+    result = 2
+    try:
+        result = _launch(argv, environ, start=start, canary=canary)
+        return result
+    finally:
+        launch_admission.finish(result == 0)
 
 
 if __name__ == "__main__":

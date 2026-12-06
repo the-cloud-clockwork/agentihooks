@@ -769,6 +769,12 @@ def _executions(redis: "Redis", local_id: str, processes: dict[str, dict[int, st
                 continue
             counted.add(identity)
             found.setdefault(f"{agent.harness}:{account}", []).append(agent.execution_id)
+    return _standalone_executions(processes, local_id, counted, found)
+
+
+def _standalone_executions(
+    processes: dict[str, dict[int, str]], local_id: str, counted: set[tuple[str, int]], found: dict[str, list[str]]
+) -> dict[str, list[str]]:
     from scripts.hive.account_slots import ADMITTED_EXECUTION, ADMITTED_HIVE
     from scripts.terminate_agent import agent_environ
 

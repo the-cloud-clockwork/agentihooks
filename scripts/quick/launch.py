@@ -191,7 +191,12 @@ def relaunch(
     from scripts import launch_admission
 
     try:
-        launch_admission.check(launch_admission.quick_environ(base, taken), taken.name, taken.harness, dry_run=True)
+        launch_admission.check(
+            launch_admission.quick_environ({**base, DIR_ENV: str(folder), SEAT_ENV: taken.seat}, taken),
+            taken.name,
+            taken.harness,
+            dry_run=True,
+        )
     except RuntimeError as exc:
         registry.set_state(folder, seat_name, registry.PENDING)
         return str(exc)

@@ -17,6 +17,10 @@
     "tests/hive/test_successor_capacity.py::test_session_credit_requires_the_same_harness_and_account",
     "tests/hive/test_successor_capacity.py::test_account_reservation_at_capacity_swaps_but_cannot_add_an_execution",
     "tests/hive/test_successor_capacity.py::test_standalone_reservation_is_observed_once_and_a_foreign_one_is_ignored",
-    "tests/hive/test_successor_capacity.py::test_refused_handoff_does_not_launch_or_retire_its_predecessor"
+    "tests/hive/test_successor_capacity.py::test_refused_handoff_does_not_launch_or_retire_its_predecessor",
+    "tests/hive/test_successor_capacity.py::test_concurrent_pending_successors_share_the_last_lane_or_swarm_slot",
+    "tests/hive/test_successor_capacity.py::test_failed_launch_releases_only_its_host_lane_and_swarm_reservations",
+    "tests/hive/test_successor_capacity.py::test_an_unplaced_workstation_record_is_not_a_hive_occupant",
+    "tests/hive/test_successor_capacity.py::test_account_swap_moves_the_reservation_and_failure_restores_the_predecessor"
   ]
 }

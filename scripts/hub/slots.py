@@ -17,10 +17,19 @@ BUCKETS = ("account-slots", "hive-slot-accounts")
 QUEUE = "hub-slots"
 OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
     "take": lambda slots, request: slots.take(
-        request["execution"], request["harness"], request.get("preferred", ""), master=request.get("master", False)
+        request["execution"],
+        request["harness"],
+        request.get("preferred", ""),
+        master=request.get("master", False),
+        **({"previous": request["previous"]} if request.get("previous") else {}),
     ),
     "heartbeat": lambda slots, request: slots.heartbeat(request["report"], request["executions"]),
-    "release": lambda slots, request: slots.release(request["execution"], request["harness"], request["account"]),
+    "release": lambda slots, request: slots.release(
+        request["execution"],
+        request["harness"],
+        request["account"],
+        **({"previous": request["previous"]} if request.get("previous") else {}),
+    ),
 }
 
 
