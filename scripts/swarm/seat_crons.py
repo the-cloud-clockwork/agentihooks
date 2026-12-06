@@ -27,11 +27,14 @@ EMAIL_ROOT = ".swarm-progress-notification-email"
 
 @dataclass(frozen=True)
 class Place:
-    """Where one swarm's seat crons point: its slug and the master seat files its optional crons follow."""
+    """Where one swarm's seat crons point: its slug and the payload files its duty crons need on this host."""
 
     slug: str
     sheet: Path
     email: Path
+    stall: Path
+    readings: Path
+    resources: Path
 
 
 @dataclass(frozen=True)
@@ -95,7 +98,15 @@ def place(config: SwarmConfig, home: Path) -> Place:
     """The master seat files a swarm's optional seat crons follow, under the user home and the swarm repo name."""
     repo = Path(config.repo).name
     sheet = home / "scratchpad" / repo / f"{config.slug}-master" / "progress-sheet" / "progress_sheet.py"
-    return Place(config.slug, sheet, home / EMAIL_ROOT / repo / "state.json")
+    duties = home / ".agentihooks" / "swarm" / config.slug / "master"
+    return Place(
+        config.slug,
+        sheet,
+        home / EMAIL_ROOT / repo / "state.json",
+        duties / "stall-plan.md",
+        duties / "stall-readings.log",
+        duties / "resource-check.log",
+    )
 
 
 def scheduler() -> Scheduler:
