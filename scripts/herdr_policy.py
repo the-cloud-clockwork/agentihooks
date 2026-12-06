@@ -10,6 +10,16 @@ def load() -> dict[str, Any]:
     return json.loads((Path(__file__).parent / "packaging" / "herdr.json").read_text())
 
 
+def installed_version(exe: str | None) -> str | None:
+    if exe is None:
+        return None
+    try:
+        probe = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return probe.stdout.strip() if probe.returncode == 0 else None
+
+
 def fingerprint(config: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -30,24 +40,21 @@ def check(exe: str | None, path: Path) -> int:
     expected = policy["artifact"]["version_output"]
     print(f"expected.version={expected}")
     print(f"expected.config={fingerprint(policy['config'])}")
-    failed = False
-    if exe is None:
-        print("version=missing")
-        failed = True
-    else:
-        try:
-            probe = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=15)
-            observed = probe.stdout.strip()
-            print(f"version={observed}")
-            failed = probe.returncode != 0 or observed != expected
-        except (OSError, subprocess.SubprocessError):
-            print("version=unavailable")
-            failed = True
+    observed = installed_version(exe)
+    print(f"version={observed if observed is not None else 'unavailable' if exe else 'missing'}")
+    failed = observed != expected
     try:
         config = tomllib.loads(path.read_text())
     except (OSError, tomllib.TOMLDecodeError):
         print("config=missing-or-invalid")
         return 1
+    session = config.get("session")
+    if isinstance(session, dict) and isinstance(session.get("resume_agents_on_restore"), bool):
+        print(f"config.full={fingerprint(config)}")
+        print("override.session.resume_agents_on_restore=preserved")
+        del session["resume_agents_on_restore"]
+        if not session:
+            del config["session"]
     print(f"config={fingerprint(config)}")
     wanted, actual = settings(policy["config"]), settings(config)
     for key in sorted(wanted.keys() | actual.keys()):

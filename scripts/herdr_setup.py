@@ -82,7 +82,8 @@ def install() -> int:
     if platform.system() != "Linux" or platform.machine() not in {"x86_64", "amd64"}:
         print("[herdr] the shared artifact requires Linux amd64", file=sys.stderr)
         return 1
-    destination = Path.home() / ".local" / "bin"
+    exe = binary()
+    destination = Path(exe).parent if exe and os.access(exe, os.W_OK) else Path.home() / ".local" / "bin"
     destination.mkdir(parents=True, exist_ok=True)
     try:
         install_tools({"tools": {"herdr": load()["artifact"]}}, destination)
@@ -196,6 +197,8 @@ def configure() -> int:
 
 
 def init_step(flag: str, interactive: bool) -> None:
+    from scripts.herdr_policy import installed_version, load
+
     if flag in ("yes", "no"):
         record(flag == "yes")
     elif binary() is None and choice() is None and interactive:
@@ -203,8 +206,10 @@ def init_step(flag: str, interactive: bool) -> None:
         record(answer not in ("n", "no"))
     if choice() is False:
         return
-    if binary() is None and (choice() is not True or install() != 0):
-        return
+    exe = binary()
+    if installed_version(exe) != load()["artifact"]["version_output"]:
+        if (exe is None and choice() is not True) or install() != 0:
+            return
     configure()
 
 

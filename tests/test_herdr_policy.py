@@ -211,7 +211,7 @@ def test_configure_then_check_preserves_the_native_resume_choice(
     from scripts import herdr_policy
 
     config = tmp_path / "herdr.toml"
-    config.write_text(f"[session]\\nresume_agents_on_restore = {str(resume).lower()}\\n".replace("\\n", "\n"))
+    config.write_text(f"[session]\nresume_agents_on_restore = {str(resume).lower()}\n")
     monkeypatch.setenv("HERDR_CONFIG_PATH", str(config))
     monkeypatch.setenv(herdr_setup.RESUME_ENV, "on" if resume else "off")
     monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
@@ -244,3 +244,22 @@ def test_enabled_initialization_replaces_an_existing_version_outside_the_pin(
     monkeypatch.setattr(herdr_setup, "configure", lambda: actions.append("configure") or 0)
     herdr_setup.init_step("", interactive=False)
     assert actions == ["install", "configure"]
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_native_install_replaces_the_writable_binary_selected_on_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.swarm_v2 import worker_image
+
+    target = tmp_path / "herdr"
+    target.write_bytes(b"old")
+    monkeypatch.setattr(herdr_setup, "binary", lambda: str(target))
+    monkeypatch.setattr(worker_image, "fetch", lambda name, artifact, cache: b"pinned")
+    monkeypatch.setattr(
+        herdr_setup.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess([], 0, "herdr 0.9.1", ""),
+    )
+    assert herdr_setup.install() == 0
+    assert target.read_bytes() == b"pinned"

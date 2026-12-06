@@ -19,13 +19,15 @@ class Runner:
         self.status = status
         self.writes = writes or {}
 
-    def __call__(self, command, **kwargs):
+    def __call__(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         self.calls.append(list(command))
         self.options[tuple(command)] = kwargs
         if command[1:3] == ["integration", "install"] and command[3] in self.writes:
             path, data = self.writes[command[3]]
             path.write_bytes(data)
         out = self.status if command[1:] == ["integration", "status"] else ""
+        if command[1:] == ["--version"]:
+            out = "herdr 0.9.1"
         return subprocess.CompletedProcess(command, 0, out, "")
 
 
