@@ -5,6 +5,7 @@ import json
 import shutil
 import sys
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -166,15 +167,44 @@ def swarms() -> RedisStore:
 
 
 def aimed(on: Scheduler, seat: str) -> list[dict[str, Any]]:
-    """The open crons aimed at the seat's inbox, the soonest due first."""
+    from scripts.events.redis_state import RedisStateStore
+    from scripts.events.scheduler_state import scheduler_documents
+
     target = {"kind": "inbox", "address": seat}
-    views: list[dict[str, Any]] = commands.entries(on, "cron")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return [view for view in views if target in view["targets"]]
+    sources: list[Scheduler] = [on]
+    if isinstance(on.state, RedisStateStore):
+        sources = []
+        for state, stored in scheduler_documents(on.state):
+            entries = json.loads(stored.value).get("entries", {}).values()
+            if any(
+                any(slot.get("kind") == "inbox" and slot.get("address") == seat for slot in entry.get("slots", []))
+                for entry in entries
+            ):
+                sources.append(Scheduler(state, namespace=stored.key.removesuffix(".entries")))
+    found: list[dict[str, Any]] = []
+    for source in sources:
+        views: list[dict[str, Any]] = commands.entries(source, "cron")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        for view in views:
+            if target in view["targets"]:
+                view["_scheduler"] = source
+                found.append(view)
+    return sorted(found, key=lambda view: view["due"])
+
+
+def _shared_guard(on: Scheduler) -> AbstractContextManager[object]:
+    from scripts.events.redis_state import RedisStateStore
+
+    state = on.state
+    if not isinstance(state, RedisStateStore):
+        return nullcontext()
+    prefix = state.watch_key.rsplit(":state:", 1)[0]
+    shared = RedisStateStore(state.redis, "scheduler", prefix=prefix)
+    return held(shared, f"agentihooks.scheduler.{LOCK}", WAIT_S)
 
 
 def _drop(on: Scheduler, views: list[dict[str, Any]]) -> None:
     for view in views:
-        commands.cancel(on, "cron", view["id"])  # pyright: ignore[reportUnknownMemberType]
+        commands.cancel(view.get("_scheduler", on), "cron", view["id"])  # pyright: ignore[reportUnknownMemberType]
 
 
 def lacking(cron: SeatCron, where: Place) -> list[str] | None:
@@ -202,10 +232,18 @@ def _text(cron: SeatCron, where: Place) -> str:
 def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dict[str, Any]]) -> None:
     by_hand = [view for view in found if cron.adopts and view["owner"] != OWNER]
     current = [view for view in found if view["owner"] == OWNER and view["payload"] == text]
-    adopted = next(iter(by_hand + current), None)
-    _drop(on, [view for view in found if view is not adopted])
-    if adopted is None:
-        commands.add_cron(on, OWNER, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
+    kept: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for view in by_hand:
+        intent = (view["owner"], view["payload"])
+        if intent not in seen:
+            kept.append(view)
+            seen.add(intent)
+    if not kept and current:
+        kept.append(current[0])
+    _drop(on, [view for view in found if not any(view is chosen for chosen in kept)])
+    if not kept:
+        commands.add_cron(on, OWNER, InboxSlot(seat), text, expression=cron.expression)
 
 
 def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
@@ -218,7 +256,7 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
     where = place(config, home)
     seat = front_door.seat(config.slug)
     kept: list[str] = []
-    with held(on.state, on.name(LOCK), WAIT_S):
+    with held(on.state, on.name(LOCK), WAIT_S), _shared_guard(on):
         live = aimed(on, seat)
         _drop(on, [view for view in live if view["expression"] in RETIRED])
         for cron in CRONS:
@@ -237,7 +275,7 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
 def cancel(on: Scheduler, slug: str) -> None:
     """Cancel every live cron aimed at the swarm's front door seat, the listed ones and any other a master added, so a
     stopped swarm keeps no seat cron."""
-    with held(on.state, on.name(LOCK), WAIT_S):
+    with held(on.state, on.name(LOCK), WAIT_S), _shared_guard(on):
         _drop(on, aimed(on, front_door.seat(slug)))
 
 

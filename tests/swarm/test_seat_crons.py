@@ -644,12 +644,13 @@ def test_a_master_join_on_another_host_keeps_the_existing_seat_schedule_records(
     run(SLUG, "start")
     first = ids()
     source = seat_crons.scheduler()
+    before = {entry_id: source.get(entry_id).record for entry_id in first}
     state = source.state
     assert isinstance(state, RedisStateStore)
     survivor = Scheduler(RedisStateStore(state.redis, "scheduler-survivor"), machine="survivor")
     monkeypatch.setattr(seat_crons, "scheduler", lambda: survivor)
     assert run(SLUG, "start") == 0
-    assert ids() == first
+    assert {entry_id: source.get(entry_id).record for entry_id in first} == before
     assert survivor.records() == []
     assert all(source.get(entry_id).state == "active" for entry_id in first)
 
@@ -665,3 +666,26 @@ def test_distinct_manual_reminders_sharing_an_expression_keep_both_payloads(env:
     assert source.get(fan["id"]).state == "active"
     assert source.get(safety["id"]).record["payload"] == "safety nudge"
     assert source.get(fan["id"]).record["payload"] == "fan reminder"
+
+
+@pytest.mark.feature("scheduler-seat-failover")
+def test_reconciliation_on_another_host_waits_for_the_common_seat_cron_lock(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events.redis_state import RedisStateStore
+    from scripts.scheduler.core import Scheduler
+
+    created()
+    source = seat_crons.scheduler()
+    state = source.state
+    assert isinstance(state, RedisStateStore)
+    survivor = Scheduler(RedisStateStore(state.redis, "scheduler-survivor"), machine="survivor")
+    monkeypatch.setattr(seat_crons, "WAIT_S", 0)
+    shared = RedisStateStore(state.redis, "scheduler")
+    with held(shared, "agentihooks.scheduler.seat-crons-lock", 0):
+        with pytest.raises(Busy):
+            seat_crons.ensure(survivor, env[0].config(SLUG), Path.home())
+        with pytest.raises(Busy):
+            seat_crons.cancel(survivor, SLUG)
+    assert source.records() == []
+    assert survivor.records() == []
