@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import cast
 
 TOOLS = ("herdr", "claude", "codex")
 
@@ -129,7 +130,7 @@ def tool_versions(lock: dict, destination: Path) -> dict:
             versions[name] = f"{name} {artifact['version']} sha256:{checksum(destination / name)}"
         else:
             result = subprocess.run(
-                [str(destination / name), *artifact.get("version_args", ["--version"])],
+                [str(destination / name), *cast(list[str], artifact.get("version_args", ["--version"]))],
                 check=True,
                 capture_output=True,
                 text=True,
