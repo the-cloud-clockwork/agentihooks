@@ -41,7 +41,26 @@ def test_a_resumed_master_runs_xhigh_only_in_the_front_door_seat(
 def test_bounds_hold_a_second_master_at_high_and_lift_the_front_door_to_xhigh(configured: tuple[str, str]) -> None:
     config = SwarmConfig("sw", "/repo", 0, 0, effort_min=configured[0], effort_max=configured[1])
     assert effort_range.bounds(config, "master", False) == ("high", "high")
-    assert effort_range.rank(effort_range.bounds(config, "master")[0]) == effort_range.rank("xhigh")
+    assert effort_range.bounds(config, "master") == ("high", "high")
+    assert effort_range.bounds(config, "master", True) == ("xhigh", "xhigh")
+
+
+@pytest.mark.feature("master-effort-front-door")
+@pytest.mark.parametrize(
+    "argv,expected",
+    [
+        (["--model", "opus", "--effort", "high"], ("high", "high")),
+        (["--model", "opus", "--effort", "xhigh"], ("xhigh", "xhigh")),
+        (["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"'], ("high", "high")),
+        (["--model", "opus"], ("high", "high")),
+    ],
+)
+def test_a_master_child_range_is_pinned_to_the_effort_its_seat_launched_at(
+    argv: list[str], expected: tuple[str, str]
+) -> None:
+    config = SwarmConfig("sw", "/repo", 0, 0, effort_min="medium", effort_max="max")
+    assert effort_range.child(config, "master", argv) == expected
+    assert effort_range.child(config, "eng", argv) == ("medium", "max")
 
 
 @pytest.mark.feature("master-effort-front-door")

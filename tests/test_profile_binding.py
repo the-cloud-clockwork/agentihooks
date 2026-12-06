@@ -403,12 +403,14 @@ def test_supported_quota_transfer_preserves_resolved_run_options(monkeypatch):
         binding.continuation([], "codex")
 
 
-def test_a_master_quota_transfer_keeps_its_effort_a_worker_transfer_is_lowered(monkeypatch):
+def test_a_quota_transfer_above_its_seat_range_is_lowered_for_masters_and_workers(monkeypatch):
     env = {"AGENTIHOOKS_RUN_MODEL": "opus", "AGENTIHOOKS_RUN_EFFORT": "max"}
     monkeypatch.setattr(binding, "process", lambda: (123, "claude", env, "original"))
     swarm = {"AGENTIHOOKS_SWARM_EFFORT_RANGE": "medium:high"}
-    master = binding.continuation([], "claude", {**swarm, "AGENTIHOOKS_SWARM_LANE": "master"})
-    assert master == ["--model", "opus", "--effort", "max"]
+    front = {"AGENTIHOOKS_SWARM_EFFORT_RANGE": "xhigh:xhigh", "AGENTIHOOKS_SWARM_LANE": "master"}
+    assert binding.continuation([], "claude", front) == ["--model", "opus", "--effort", "xhigh"]
+    second = {"AGENTIHOOKS_SWARM_EFFORT_RANGE": "high:high", "AGENTIHOOKS_SWARM_LANE": "master"}
+    assert binding.continuation([], "claude", second) == ["--model", "opus", "--effort", "high"]
     worker = binding.continuation([], "claude", {**swarm, "AGENTIHOOKS_SWARM_LANE": "eng"})
     assert worker == ["--model", "opus", "--effort", "high"]
 

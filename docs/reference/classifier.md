@@ -207,7 +207,8 @@ harness default model, which `AGENTIHOOKS_CLAUDE_MODEL` or `AGENTIHOOKS_CODEX_MO
 can name.
 Explicit lane efforts never consult the classifier, planners launch the medium
 default, and a master always launches on the frontier model, at xhigh effort in the
-front door seat and at high in every other master seat, for its harness, whatever its lane or the environment names, and records `frontier`.
+front door seat and at high in every other master seat, for its harness, whatever its
+lane or the environment names, and records `frontier`.
 Each decision it asks for uses purpose `model-pick` in the classifier log.
 
 The `model-pick` definition's `confidence` threshold defaults to 0.6;

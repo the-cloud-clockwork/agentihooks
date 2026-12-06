@@ -1246,9 +1246,9 @@ def test_a_master_launches_on_the_frontier_model_at_high_effort_whatever_the_lan
 
 
 MASTER_RANGES = [
-    (("medium", "xhigh"), "high:xhigh"),
-    (("low", "medium"), "high:xhigh"),
-    (("medium", "max"), "high:max"),
+    (("medium", "xhigh"), "high:high"),
+    (("low", "medium"), "high:high"),
+    (("medium", "max"), "high:high"),
 ]
 
 

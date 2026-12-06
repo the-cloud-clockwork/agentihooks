@@ -61,15 +61,15 @@ def test_a_lane_or_environment_effort_outside_the_range_launches_at_its_edge(
     [
         ("master", ("low", "medium"), ("xhigh", "xhigh")),
         ("master", ("medium", "xhigh"), ("xhigh", "xhigh")),
-        ("master", ("xhigh", "max"), ("xhigh", "max")),
+        ("master", ("xhigh", "max"), ("xhigh", "xhigh")),
         ("eng", ("low", "medium"), ("low", "medium")),
     ],
 )
-def test_a_master_launch_range_is_the_swarm_range_lifted_to_xhigh(
+def test_the_front_door_master_range_is_xhigh_whatever_the_swarm_range(
     lane: str, configured: tuple[str, str], launched: tuple[str, str]
 ) -> None:
     config = SwarmConfig("sw", "/repo", 0, 0, effort_min=configured[0], effort_max=configured[1])
-    assert effort_range.bounds(config, lane) == launched
+    assert effort_range.bounds(config, lane, True) == launched
 
 
 def test_spawn_hands_init_agent_the_swarm_effort_range(tmp_path):

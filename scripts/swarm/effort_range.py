@@ -37,22 +37,24 @@ def of(config):
     return getattr(config, "effort_min", DEFAULT[0]), getattr(config, "effort_max", DEFAULT[1])
 
 
-def bounds(config: Any, lane: str, front: bool = True) -> tuple[str, ...]:
-    """The swarm range; the front door master lifted to xhigh, every other master held at high; an expert's own."""
+def bounds(config: Any, lane: str, front: bool = False) -> tuple[str, ...]:
+    """The swarm range; the front door master held at xhigh, every other master at high; an expert's own range."""
     if lane == expert_launch.LANE:
         return expert_launch.EFFORTS
-    found = of(config)
     if lane != "master":
-        return found
-    if not front:
-        return OTHER_MASTER, OTHER_MASTER
-    return tuple(max(edge, MASTER_FLOOR, key=rank) for edge in found)
+        return of(config)
+    held = MASTER_FLOOR if front else OTHER_MASTER
+    return held, held
 
 
-def child(config: Any, lane: str) -> tuple[str, ...]:
-    """The range a launched child re-clamps into: a master's spans every master seat, already clamped at spawn."""
-    found = bounds(config, lane)
-    return (OTHER_MASTER, found[-1]) if lane == "master" else found
+def child(config: Any, lane: str, argv: list[str]) -> tuple[str, ...]:
+    """The range a launched child re-clamps into: a master's is pinned to the effort its spawn chose for its seat."""
+    if lane != "master":
+        return bounds(config, lane)
+    given = [after for arg, after in zip(argv, [*argv[1:], ""]) if arg == "--effort"]
+    given += [arg.split("=", 1)[1].strip('"') for arg in argv if arg.startswith("model_reasoning_effort=")]
+    chosen = level(given[-1]) if given else None
+    return (chosen, chosen) if chosen else bounds(config, lane)
 
 
 def clamp(harness, effort, bounds):

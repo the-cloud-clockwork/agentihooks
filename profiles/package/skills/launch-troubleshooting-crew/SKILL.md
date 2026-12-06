@@ -26,7 +26,8 @@ Every stage takes `--dry-run`, which prints each command and writes nothing. Ove
 `--no-harden`. Defaults follow the operator's effort rule: scouts 5 opus high, fixers 5 opus high, critics 3
 fable high, hardening on. A stage above high runs only with the operator's own words in `--effort-words`; the
 script refuses before any write without them, raises the swarm effort range to that stage's effort, and records
-the words in the crew state, the canon seat note and the intent cron. Later stages keep the layout saved at launch; flags given on a later call override it
+the words in the crew state, the canon seat note and the intent cron. Later stages keep the layout saved at
+launch; flags given on a later call override it
 for that call. Pass the operator's words with `--quote` when he asked for the crew; otherwise the
 script quotes his standing order for this skill.
 
