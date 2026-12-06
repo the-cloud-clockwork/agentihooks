@@ -160,6 +160,7 @@ def _wait_for(path: Path, count: int) -> None:
     raise AssertionError(f"{path} never held {count} entries")
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("semgrep-strict-workers-concurrent")
 def test_both_workers_start_before_either_ends_and_both_passing_pass(repo: Path) -> None:
     code, output = _run(repo, FAKE_BARRIER="1", FAKE_OWN_SLEEP="0.5")
@@ -285,6 +286,7 @@ def test_a_worker_deadline_reaps_every_worker_descendant(repo: Path) -> None:
     assert _private_trees(repo) == []
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("semgrep-strict-worker-cleanup")
 @pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM])
 def test_cancelling_the_coordinator_reaps_both_workers_and_removes_the_private_tree(
