@@ -1,5 +1,5 @@
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -10,6 +10,7 @@ import pytest
 from scripts.ci_lab import scheduler
 from scripts.ci_lab.manifests import FetchPending, FetchUnanswered
 from scripts.ci_lab.units import Priority
+from scripts.ci_lab.worktrees import Mirror
 from scripts.dep_manifest import _git
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, TREE, Run, plan, pull_plan, scrape, unit
@@ -52,12 +53,63 @@ def test_a_hotfix_or_pull_request_head_names_the_mutants_of_each_changed_functio
 
 @pytest.mark.feature("lab-scheduler-mutation-units")
 @pytest.mark.usefixtures("staticless")
-def test_a_plant_pull_request_head_runs_its_test_units_and_no_mutation_unit(tmp_path: Path) -> None:
+def test_a_plant_pull_request_head_runs_its_test_units_and_names_the_mutants_of_each_changed_function(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads: list[Mapping[str, str]] = []
+    contents = scheduler.MirrorExpander._contents
+
+    def counted(expander: scheduler.MirrorExpander, mirror: Mirror, files: Mapping[str, str]) -> dict[str, bytes]:
+        reads.append(files)
+        return contents(expander, mirror, files)
+
+    monkeypatch.setattr(scheduler.MirrorExpander, "_contents", counted)
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    port = fixtures.Port(fixtures.SUITE_MANIFEST)
+    found = port.expander(tmp_path).expand(replace(suite.request(Priority.PULL_REQUEST), plant=True))
+    mutation = fixtures._mutation_gates(suite, suite.head, {"scripts/alpha.py": [6]}, TRACED, COVERED)
+    assert mutation
+    assert {job: found.gates[job] for job in MUTATION_JOBS} == {job: mutation.get(job, ()) for job in MUTATION_JOBS}
+    assert "unit" in found.gates
+    assert port.asked == [(suite.remote, [suite.base, suite.seed])]
+    assert sum("scripts/alpha.py" in files for files in reads) == 1
+
+
+@pytest.mark.feature("lab-scheduler-mutation-units")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize(
+    "error",
+    [SyntaxError("cannot parse"), subprocess.CalledProcessError(128, ["git", "worktree", "add"]), KeyError("units")],
+    ids=["syntax", "checkout", "key"],
+)
+def test_a_plant_pull_request_head_whose_mutation_units_fail_to_build_keeps_its_test_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def failing(*args: object) -> dict[str, Any]:
+        raise error
+
+    monkeypatch.setattr(scheduler.MirrorExpander, "_mutation", failing)
     suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
     port = fixtures.Port(fixtures.SUITE_MANIFEST)
     found = port.expander(tmp_path).expand(replace(suite.request(Priority.PULL_REQUEST), plant=True))
     assert {job: found.gates[job] for job in MUTATION_JOBS} == dict.fromkeys(MUTATION_JOBS, ())
     assert "unit" in found.gates
+    assert port.asked == [(suite.remote, [suite.base, suite.seed])]
+
+
+@pytest.mark.feature("lab-scheduler-mutation-units")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize(
+    "error", [FetchPending("still fetching"), FetchUnanswered("no answer")], ids=["pending", "unanswered"]
+)
+def test_a_plant_pull_request_head_whose_manifest_needs_a_wait_raises_it_for_its_test_units(
+    tmp_path: Path, error: Exception
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    port = Waiting(error=error)
+    with pytest.raises(type(error)) as raised:
+        port.expander(tmp_path).expand(replace(suite.request(Priority.PULL_REQUEST), plant=True))
+    assert raised.value is error
     assert port.asked == [(suite.remote, [suite.base, suite.seed])]
 
 
