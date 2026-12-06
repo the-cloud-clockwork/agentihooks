@@ -1,0 +1,1 @@
+A swarm task carrying the regression contract, set for tasks added in a phase that names regressions or by task add --regression, closes on swarm done only when its feature map entry names a Semgrep rule, a smoke test and a regression test.

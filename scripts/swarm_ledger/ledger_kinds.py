@@ -8,7 +8,8 @@ WORKFLOW_FIELDS = ("workflow", "case")
 WORKFLOW_PROOF = {"workflow": "passed", "verdict": "pass"}
 CONTRACT_KEYS = ("must", "check", "judge")
 CONTRACT_TIMES = ("after_at",)
-CONTRACT_FLAGS = ("push", "after", "feature")
+CONTRACT_FLAGS = ("push", "after", "feature", "regression")
+REGRESSION_PHASE = re.compile(r"\bregressions?\b", re.IGNORECASE)
 FLAG_VALUES = ("yes", "no")
 PROOF_KEYS = (
     "command",
@@ -39,6 +40,17 @@ def kind(task):
 
 def after(task):
     return kind(task) in BRANCHED and (task.get("contract") or {}).get("after") == "yes"
+
+
+def regression(task: dict) -> bool:
+    """Whether the task carries the regression contract: it closes only with all four protections mapped."""
+    return (task.get("contract") or {}).get("regression") == "yes"
+
+
+def phase_contract(contract: dict, phase: dict) -> dict:
+    """The task contract with the regression flag set when its phase names regressions and the add left it unset."""
+    named = REGRESSION_PHASE.search(f"{phase.get('title', '')} {phase.get('description', '')}")
+    return {**contract, "regression": "yes"} if named and "regression" not in contract else contract
 
 
 def read_only(task):

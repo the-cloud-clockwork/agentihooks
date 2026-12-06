@@ -1,0 +1,65 @@
+from pathlib import Path
+
+import pytest
+
+from scripts.swarm_ledger import ledger, ledger_tasks, new_ledger
+from scripts.swarm_ledger import ledger_core as core
+from tests.swarm_ledger import legacy_page
+
+SLUG = "regression-2026-12-06"
+
+
+@pytest.fixture(autouse=True)
+def gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
+    monkeypatch.setitem(core.EXTENSION_OPS, "task_add", ledger_tasks)
+    monkeypatch.setitem(core.EXTENSION_OPS, "task_update", ledger_tasks)
+    content = {
+        "title": "Demo",
+        "overview": "o",
+        "sources": [],
+        "phases": [
+            {"title": "Regressions from the priorities doc", "description": "d"},
+            {"title": "Build", "description": "Fix every Regression the operator found"},
+            {"title": "Polish", "description": "d"},
+        ],
+    }
+    html_path, _ = legacy_page.paths(SLUG, core)
+    html_path.write_text(legacy_page.render(new_ledger.build_doc(content), SLUG, 8765), encoding="utf-8")
+    core.sync(SLUG)
+
+
+def added(phase: str, **fields: object) -> dict:
+    op = {"op": "task_add", "id": f"add-{phase}", "by": "master@abcdef-0001", "task": "t9", "title": "x"}
+    state, rejected = core.sync(SLUG, ops=[{**op, "lane": "eng", "phase": phase, **fields}])
+    assert rejected == []
+    return next(t for t in state["tasks"] if t["id"] == "t9")
+
+
+@pytest.mark.feature("regression-task-four-protections")
+@pytest.mark.parametrize("phase", ["p1", "p2"])
+def test_a_task_added_in_a_phase_naming_regressions_carries_the_regression_contract(phase: str) -> None:
+    assert added(phase)["contract"] == {"regression": "yes"}
+
+
+def test_a_task_added_elsewhere_carries_no_regression_contract() -> None:
+    assert "contract" not in added("p3")
+
+
+def test_an_explicit_regression_no_is_kept() -> None:
+    assert added("p1", contract={"regression": "no"})["contract"] == {"regression": "no"}
+
+
+def test_other_contract_keys_survive_the_phase_flag() -> None:
+    assert added("p1", contract={"push": "yes"})["contract"] == {"push": "yes", "regression": "yes"}
+
+
+def test_task_add_regression_option_sets_the_flag_and_task_set_refuses_it() -> None:
+    parser = ledger.build_parser()
+    args = parser.parse_args(["--slug", SLUG, "--as", "liaison", "task", "add", "t1", "Fix", "--regression"])
+    assert ledger._task_add_fields(args)["contract"] == {"regression": "yes"}
+    unset = parser.parse_args(["--slug", SLUG, "--as", "liaison", "task", "add", "t1", "Fix"])
+    assert "contract" not in ledger._task_add_fields(unset)
+    refused = parser.parse_args(["--slug", SLUG, "--as", "liaison", "task", "set", "t1", "title=y", "--regression"])
+    with pytest.raises(SystemExit, match="--regression: use contract.regression=yes"):
+        ledger.refuse_set_add_flags(refused)
