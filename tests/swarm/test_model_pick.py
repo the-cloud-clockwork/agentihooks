@@ -408,20 +408,20 @@ def test_a_codex_pick_launches_sol_with_the_picked_effort(tmp_path, monkeypatch)
     assert launched == ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"']
 
 
-def test_masters_keep_opus_xhigh_and_planners_take_the_medium_default(
+def test_a_master_off_the_front_door_runs_opus_high_and_planners_take_the_medium_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: pytest.fail("an unclassified lane asked"))
     master = _launched(tmp_path, monkeypatch, "master", {"id": "master", "peer": ""})
-    assert master == ["--model", "opus", "--effort", "xhigh"]
+    assert master == ["--model", "opus", "--effort", "high"]
     assert _launched(tmp_path, monkeypatch, "plan", TASK) == ["--model", "opus", "--effort", "medium"]
 
 
-def test_a_range_below_xhigh_launches_the_band_floor_instead_of_sonnet(tmp_path, monkeypatch):
+def test_a_range_below_the_sonnet_effort_launches_the_band_floor_instead_of_sonnet(tmp_path, monkeypatch):
     from scripts.swarm import effort_range
 
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: pytest.fail("a one option band asked the classifier"))
-    monkeypatch.setattr(effort_range, "DEFAULT", ("medium", "high"))
+    monkeypatch.setattr(effort_range, "DEFAULT", ("medium", "medium"))
     assert _launched(tmp_path, monkeypatch, "eng", TASK) == ["--model", "opus", "--effort", "medium"]
 
 

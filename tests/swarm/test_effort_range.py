@@ -229,7 +229,7 @@ def test_a_codex_effort_clamps_inside_its_own_levels(effort, clamped):
 
 @pytest.mark.parametrize(
     "effort,clamped",
-    [("low", "medium"), ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh"), ("max", "xhigh")],
+    [("low", "medium"), ("medium", "medium"), ("high", "high"), ("xhigh", "high"), ("max", "high")],
 )
 def test_every_claude_level_clamps_into_the_default_range(effort, clamped):
     assert effort_range.clamp("claude", effort, effort_range.DEFAULT) == clamped
