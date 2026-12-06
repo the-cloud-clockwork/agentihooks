@@ -862,6 +862,7 @@ def test_a_master_session_ignores_the_ceiling():
     assert qp._own_ceiling(MASTER_HELD, "main", master=True) is None
     assert qp._own_ceiling(MASTER_HELD, "main", master=False) == 70.0
     assert qp._own_ceiling(MASTER_HELD, "other", master=False) is None
+    assert qp._own_ceiling(Reservation("claude", "nestor_main", 1), "nestor-main", master=False) == 70.0
     assert qp._own_ceiling(None, "main", master=False) is None
     assert qp._own_ceiling(None, "other", master=True, master_seat=True) == 98.0
     assert qp._own_ceiling(MASTER_HELD, "main", master=False, master_seat=True) == 98.0

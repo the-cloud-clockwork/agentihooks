@@ -317,10 +317,11 @@ def decide_reserved(ceiling: float | None, *, week_used: float, **inputs) -> Dec
 
 def _own_ceiling(held: "Reservation | None", account: str, master: bool, master_seat: bool = False) -> float | None:
     from scripts.routing import reservation
+    from scripts.routing.slots import account_key
 
     if master_seat:
         return reservation.MASTER_LEAVES
-    if held is None or master or account != held.slug:
+    if held is None or master or account_key(account) != account_key(held.slug):
         return None
     return held.ceiling
 

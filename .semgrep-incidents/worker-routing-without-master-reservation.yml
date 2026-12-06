@@ -3,9 +3,8 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Worker routing offered a master login account without the master reservation check. On 2 December the
-      reservation was removed, workers drained every master login account to 3 percent of its week and every front
-      door master started on a spent login. Claude routing builds ClaudeTokenSource with the held and other login
+      Worker routing offered a master login account without the master reservation check, so workers drain every
+      master login account and every front door master starts on a spent login. Claude routing builds ClaudeTokenSource with the held and other login
       reservations, Codex routing builds CodexAccountSource with the held reservation, and capacity returns worker
       rows through reserved_accounts.
     paths:
