@@ -1,0 +1,16 @@
+{
+  "id": "semgrep-strict-worker-failure",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-semgrep-scans-parallel",
+  "behaviour": "The Semgrep coordinator fails when either worker fails in either completion order, when the own rule fixtures fail, when a worker cannot start its scanner, when it runs outside a git checkout and when the baseline report is malformed; the findings scan runs once more only when its report holds nothing but timeouts, and each mode alone returns its scan status.",
+  "seam": "the parallel, own and baseline modes of .github/scripts/semgrep-parallel.sh and the findings scan of job scan in .github/workflows/semgrep.yml",
+  "tests": [
+    "tests/test_ci_semgrep.py::test_findings_against_the_base_scan_once_more_only_when_the_report_holds_nothing_but_timeouts",
+    "tests/test_ci_semgrep_workers.py::test_either_worker_failing_in_either_order_fails_the_coordinator",
+    "tests/test_ci_semgrep_workers.py::test_a_fixture_failure_fails_the_own_worker_before_its_scan",
+    "tests/test_ci_semgrep_workers.py::test_workers_that_cannot_start_their_scanner_fail_the_coordinator",
+    "tests/test_ci_semgrep_workers.py::test_a_coordinator_outside_a_git_checkout_fails_before_starting_a_worker",
+    "tests/test_ci_semgrep_workers.py::test_a_malformed_baseline_report_fails_the_coordinator_without_a_second_scan",
+    "tests/test_ci_semgrep_workers.py::test_each_mode_alone_returns_its_scan_status"
+  ]
+}
