@@ -12,7 +12,6 @@ from tests.test_condition_tools import SID, _create, _state
 
 pytestmark = pytest.mark.unit
 
-FEATURE = "conditions-local-only-detected"
 CONDITION = "#!/usr/bin/env bash\nexit 0\n"
 
 
@@ -67,7 +66,7 @@ def pushed_bundle(home: Path) -> Path:
 
 
 class TestRuntimeFallbackWithoutAHive:
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_global_without_a_bundle_or_hive_lands_in_the_runtime_store(self, home: Path) -> None:
         _state(None)
         conditions.arm_gate(SID)
@@ -75,7 +74,7 @@ class TestRuntimeFallbackWithoutAHive:
         assert result["layer"] == "runtime"
         assert Path(result["path"]).parent == conditions.runtime_dir()
 
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_clearing_a_global_condition_works_with_a_hive_set(
         self, home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -88,7 +87,7 @@ class TestRuntimeFallbackWithoutAHive:
 
 
 class TestHiveRefusal:
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_a_global_write_with_a_hive_and_no_bundle_is_refused(
         self, home: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -99,7 +98,7 @@ class TestHiveRefusal:
             _create()
         assert not list(conditions.runtime_dir().glob("pre-*"))
 
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_a_saved_hive_env_counts_as_a_configured_hive(self, home: Path) -> None:
         from hooks.config import AGENTIHOOKS_HOME
 
@@ -107,11 +106,11 @@ class TestHiveRefusal:
         (AGENTIHOOKS_HOME / "hive.env").touch()
         assert conditions.hive_configured()
 
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_no_hive_settings_means_no_hive(self, home: Path) -> None:
         assert not conditions.hive_configured()
 
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_a_global_write_with_a_hive_and_a_bundle_goes_to_the_bundle(
         self, pushed_bundle: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -122,7 +121,7 @@ class TestHiveRefusal:
 
 
 class TestLocalOnlyListing:
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_a_runtime_condition_is_listed_and_fails_the_check(
         self, home: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -134,7 +133,7 @@ class TestLocalOnlyListing:
         assert code == 1
         assert str(path) in out
 
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_a_committed_and_pushed_bundle_condition_passes(
         self, pushed_bundle: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -143,7 +142,7 @@ class TestLocalOnlyListing:
         assert code == 0
         assert "No local only conditions" in out
 
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_an_uncommitted_bundle_condition_is_listed(
         self, pushed_bundle: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -152,14 +151,14 @@ class TestLocalOnlyListing:
         assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "not committed")]
         assert _check(capsys)[0] == 1
 
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_a_modified_bundle_condition_is_listed(self, pushed_bundle: Path) -> None:
         path = pushed_bundle / ".claude" / "conditions" / "pre-bash-pushed.sh"
         path.write_text(CONDITION + "true\n")
         listed = conditions.local_only(conditions.inventory(pushed_bundle.parent))
         assert [(e["path"], e["reason"]) for e in listed] == [(str(path), "uncommitted changes")]
 
-    @pytest.mark.feature(FEATURE)
+    @pytest.mark.feature("conditions-local-only-detected")
     def test_an_unpushed_bundle_condition_is_listed(self, pushed_bundle: Path) -> None:
         path = _write(pushed_bundle / ".claude" / "conditions", "pre-bash-later.sh")
         _commit(pushed_bundle, "later")
