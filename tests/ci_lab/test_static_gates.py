@@ -582,6 +582,77 @@ def test_the_real_workflow_s_only_gates_that_rewrite_their_tree_are_its_two_base
     ]
 
 
+COORDINATOR = ".github/scripts/semgrep-parallel.sh"
+COORDINATED = r"""
+on: pull_request
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve the merge base of the head and the base
+        id: baseline
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          sha="$(git merge-base "$BASE" HEAD)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Scan own rules and new findings in parallel
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        env:
+          RULES: .semgrep
+          BASE: ${{ steps.baseline.outputs.sha }}
+          CONFIGS: p/ci .semgrep-incidents
+          EXCLUDE_RULES: one.rule
+          TIMEOUT: "30"
+          WORKER_SECONDS: "180"
+          WORKER_GRACE: "5"
+        run: |
+          exec bash .github/scripts/semgrep-parallel.sh parallel
+      - name: Another script in parallel mode
+        run: exec bash .github/scripts/other.sh parallel
+"""
+
+
+@pytest.mark.feature("lab-static-coordinator-worker-gates")
+def test_a_step_running_the_semgrep_coordinator_yields_one_gate_per_worker_under_its_original_step() -> None:
+    gates = static_gates.discover(COORDINATED)
+    assert [(gate.name, gate.step, gate.tools, gate.run, gate.condition, gate.rewrites_tree) for gate in gates] == [
+        (
+            "semgrep/own-rules-hold-on-their-fixtures-and-the-code",
+            "Own rules hold on their fixtures and the code",
+            ("semgrep",),
+            f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" own',
+            "${{ !cancelled() }}",
+            False,
+        ),
+        (
+            "semgrep/fail-on-findings-new-against-the-base",
+            "Fail on findings new against the base",
+            ("semgrep",),
+            f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" baseline',
+            "${{ !cancelled() }}",
+            True,
+        ),
+    ]
+
+
+@pytest.mark.feature("lab-static-coordinator-worker-gates")
+def test_each_worker_gate_carries_only_the_env_its_mode_reads_and_the_steps_that_env_reads() -> None:
+    gates = {gate.name: gate for gate in static_gates.discover(COORDINATED)}
+    own = gates["semgrep/own-rules-hold-on-their-fixtures-and-the-code"]
+    baseline = gates["semgrep/fail-on-findings-new-against-the-base"]
+    assert (own.env, own.producers, own.reads, own.missing) == ((("RULES", ".semgrep"),), (), (), ())
+    assert baseline.env == (
+        ("BASE", "${{ steps.baseline.outputs.sha }}"),
+        ("CONFIGS", "p/ci .semgrep-incidents"),
+        ("EXCLUDE_RULES", "one.rule"),
+        ("TIMEOUT", "30"),
+    )
+    assert [producer.id for producer in baseline.producers] == ["baseline"]
+    assert (baseline.reads, baseline.missing) == (("inputs.base", "steps.baseline.outputs.sha"), ())
+
+
 PRODUCED = r"""
 on: pull_request
 jobs:
