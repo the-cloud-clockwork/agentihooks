@@ -10,7 +10,6 @@ import tomlkit
 from tomlkit import TOMLDocument
 from tomlkit.items import Table
 
-INSTALL_COMMAND = "curl -fsSL https://herdr.dev/install.sh | sh"
 INTEGRATIONS = ("claude", "codex")
 RESUME_ENV = "AGENTIHOOKS_HERDR_RESUME"
 
@@ -66,12 +65,22 @@ def integration_files() -> dict[str, bytes | None]:
 
 
 def install() -> int:
-    print(f"[herdr] installing: {INSTALL_COMMAND}")
-    rc = subprocess.run(["sh", "-c", INSTALL_COMMAND]).returncode
-    if rc == 0 and binary() is None:
-        print("[herdr] installed, but herdr is not on PATH; add ~/.local/bin to PATH", file=sys.stderr)
+    import platform
+
+    from scripts.herdr_policy import load
+    from scripts.swarm_v2.worker_image import install_tools
+
+    if platform.system() != "Linux" or platform.machine() not in {"x86_64", "amd64"}:
+        print("[herdr] the shared artifact requires Linux amd64", file=sys.stderr)
         return 1
-    return rc
+    destination = Path.home() / ".local" / "bin"
+    destination.mkdir(parents=True, exist_ok=True)
+    try:
+        install_tools({"tools": {"herdr": load()["artifact"]}}, destination)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"[herdr] installation failed: {error}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def config_path() -> Path:
@@ -133,12 +142,16 @@ def _resume(doc: TOMLDocument, changed: list[str]) -> None:
 
 
 def apply_config(path: Path) -> list[str]:
+    from scripts.herdr_policy import load
+
     doc = tomlkit.parse(path.read_bytes().decode()) if path.exists() else tomlkit.document()
     changed: list[str] = []
-    ui = _table(doc, "ui")
-    if "copy_on_select" not in ui:
-        ui["copy_on_select"] = False
-        changed.append("copy_on_select = false")
+    for section, values in load()["config"].items():
+        table = _table(doc, section)
+        for key, value in values.items():
+            if key not in table or table[key] != value:
+                table[key] = value
+                changed.append(f"{section}.{key} = {str(value).lower()}")
     _resume(doc, changed)
     if changed:
         path.parent.mkdir(parents=True, exist_ok=True)

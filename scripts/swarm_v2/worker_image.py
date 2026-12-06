@@ -50,6 +50,9 @@ def load_lock(path: Path, architecture: str) -> dict:
         raise ValueError("base image requires a sha256 digest")
     if checksum(path.with_name("requirements.lock")) != lock["requirements_sha256"]:
         raise ValueError("Python requirements checksum mismatch")
+    for name, artifact in lock["tools"].items():
+        if "policy" in artifact:
+            lock["tools"][name] = json.loads((path.parent / artifact["policy"]).read_text())["artifact"]
     for name in (*TOOLS, *sorted(set(lock["tools"]) - set(TOOLS))):
         validate_artifact(name, lock["tools"].get(name, {}), lock["tools"])
     return lock
