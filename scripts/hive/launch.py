@@ -417,6 +417,11 @@ class HiveLaunch:
                     hive.pop(placement.FIRST_ROOM, None)
         return waited
 
+    def _placeable(self, config: SwarmConfig, lane: str, now: int) -> list[dict] | placement.Wait:
+        """The hives a lane may place on: a master only on the first live hive of the swarm's master hive list."""
+        hives = self.hives()
+        return placement.master_hosts(hives, config.master_hives, now) if lane == placement.MASTER else hives
+
     def _select(
         self,
         config: SwarmConfig,
@@ -427,8 +432,8 @@ class HiveLaunch:
     ) -> Selection | placement.Wait:
         chosen = config.lanes.get(lane, {})
         saved = task.get("launch_assignment") or profile_choice.transfer(task)
-        hives, now = self.hives(), lease.now_ms(self.store)
-        hosts = placement.master_hosts(hives, config.master_hives, now) if lane == placement.MASTER else hives
+        now = lease.now_ms(self.store)
+        hosts = self._placeable(config, lane, now)
         if isinstance(hosts, placement.Wait):
             return self._record_wait(lane, task, hosts)
         hives = [hive for hive in hosts if hive["id"] not in (excluded or ())]

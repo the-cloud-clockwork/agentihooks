@@ -17,6 +17,14 @@ class ListedLaunch:
         return placement.place_master("claude", "", config.repo, hives, 0)
 
 
+class PlaceableLaunch:
+    # ok: master-hive-list-bypass
+    def _select(self, config, lane, task, excluded=None):
+        hosts = self._placeable(config, lane, 0)
+        hives = [hive for hive in hosts if hive["id"] not in (excluded or ())]
+        return placement.place_master("claude", "", config.repo, hives, 0)
+
+
 # ruleid: master-hive-list-bypass
 def target(store, config, master, now_ms, to=""):
     hives = placement.for_swarm(store.hives(), config.slug)
