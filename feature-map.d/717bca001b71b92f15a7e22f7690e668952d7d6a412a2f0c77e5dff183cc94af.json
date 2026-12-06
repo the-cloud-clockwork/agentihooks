@@ -1,0 +1,11 @@
+{
+  "id": "stall-watch-reads-every-inbox-world",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-watch-every-world",
+  "behaviour": "The controller stall watch keeps a pending or read alert unanswered while its receiving inbox item is open in any hive world, including behind a cancelled sender relay copy, escalates it once at its deadline, and clears it only when that receiving item closes or is absent from every world. Earlier open alerts remain visible through the same lookup.",
+  "seam": "scripts.swarm.stall_watch.stall_pass and _earlier through InboxStore.receiving over controller-visible worlds",
+  "tests": [
+    "tests/swarm/test_stall_watch_worlds.py::test_an_open_receiving_alert_stays_unanswered_and_escalates_once_until_it_closes",
+    "tests/swarm/test_stall_watch_worlds.py::test_a_closed_or_absent_receiving_alert_still_clears_without_escalating"
+  ]
+}
