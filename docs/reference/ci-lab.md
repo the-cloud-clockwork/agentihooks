@@ -4983,8 +4983,9 @@ the next pass, which stores the rows again. A move the queue refuses removes the
   with `outcome` `flaky`, `run` the unit key, and `attempts` and `run_attempt` the number of runs. A
   rerun report that carries flake rows of its own, from the in run retry, writes those rows instead.
 - A rerun that fails again is final and red, and writes no flake rows.
-- A lease that runs out keeps no rows of its own: a pass after a lost lease is flaky only when an
-  earlier run of the job failed, and then writes that failed run's rows.
+- A lease that runs out, or a worker that crashes, keeps no rows of its own: a pass after a lost
+  lease or a crash is flaky only when an earlier run of the job failed, and then writes that failed
+  run's rows.
 - A job that ran again removes its kept rows when it ends with a result, and the scheduler removes
   them for every pending test job that ran again when it drops the jobs of a head, for a newer head
   or a retired grade, so a fresh job under the same `<head>:<kind>:<key>` id never reads them.

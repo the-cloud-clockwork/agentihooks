@@ -11,6 +11,7 @@ import pytest
 
 from scripts.ci_lab import expand_tests, flakes, scheduler
 from scripts.ci_lab.objects import LocalObjects, flakes_path
+from scripts.ci_lab.outcomes import CRASH
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.store import Verdict
 from scripts.ci_lab.units import Priority, Unit
@@ -159,6 +160,24 @@ def test_a_test_unit_whose_lease_is_lost_before_it_passes_writes_no_flake_rows(l
     run.tick(1000)
     (first,) = run.lease(ttl_ms=100)
     assert f"reaped {first.job} pending" in run.tick(1100)
+    (second,) = run.lease()
+    assert second.job == first.job
+    run.finish(second, scheduler.PASSED, REPORT)
+    run.tick(1200)
+    assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, True, False, 3.0)
+    assert run.lab.objects.keys("lab/flakes/") == []
+    assert kept(run) == []
+
+
+@pytest.mark.feature("lab-rerun-flake-rows")
+def test_a_test_unit_whose_worker_crashed_before_it_passes_writes_no_flake_rows(lab: Callable[..., Run]) -> None:
+    item = batch()
+    run = lab({HEAD_A: plan({"unit": (item,)})}, retries=RERUN)
+    run.push(HEAD_A)
+    run.tick(1000)
+    (first,) = run.lease()
+    run.finish(first, CRASH)
+    run.tick(1100)
     (second,) = run.lease()
     assert second.job == first.job
     run.finish(second, scheduler.PASSED, REPORT)
