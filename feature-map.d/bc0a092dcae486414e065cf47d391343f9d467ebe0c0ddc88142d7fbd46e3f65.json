@@ -1,0 +1,14 @@
+{
+  "id": "master-effort-front-door",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-effort-rule-regression",
+  "behaviour": "Only the front door master runs at xhigh: a master in the front door seat, or one with no seat, keeps the xhigh floor on launch, handoff and resume, while every other master seat launches, hands off and resumes at high whatever its saved effort or the swarm range.",
+  "seam": "effort_range.bounds with the front door flag, HerdrRuntime.spawn and resume at the harness arguments, master_launch.fill and the handoff envelope master launch",
+  "tests": [
+    "tests/swarm/test_master_effort_front_door.py::test_a_second_master_seat_launches_at_high",
+    "tests/swarm/test_master_effort_front_door.py::test_a_resumed_master_runs_xhigh_only_in_the_front_door_seat"
+  ],
+  "rules": [
+    "worker-effort-above-high"
+  ]
+}
