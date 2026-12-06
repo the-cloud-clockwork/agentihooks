@@ -304,7 +304,7 @@ def test_a_start_or_join_on_a_swarm_holding_old_drift_check_crons_cancels_them(
 @pytest.mark.feature("master-seat-durable-crons")
 def test_a_fresh_swarm_gets_no_drift_check_cron(env: Env) -> None:
     created()
-    script = Path.home() / "scratchpad" / "repo" / "sw-master" / "progress-sheet" / "progress_sheet.py"
+    script = duties(env).sheet
     script.parent.mkdir(parents=True)
     script.write_text("")
     state = Path.home() / ".swarm-progress-notification-email" / "repo" / "state.json"
@@ -315,19 +315,23 @@ def test_a_fresh_swarm_gets_no_drift_check_cron(env: Env) -> None:
 
 
 @pytest.mark.feature("master-seat-durable-crons")
-def test_the_progress_sheet_cron_follows_the_master_seat_script(env: Env) -> None:
+def test_the_progress_sheet_cron_follows_the_master_seat_script(env: Env, capsys: pytest.CaptureFixture[str]) -> None:
     created()
     run(SLUG, "start")
     assert SHEET not in schedules()
-    script = Path.home() / "scratchpad" / "repo" / "sw-master" / "progress-sheet" / "progress_sheet.py"
+    script = duties(env).sheet
     script.parent.mkdir(parents=True)
     script.write_text("")
     run(SLUG, "start")
     assert schedules() == sorted([*ALWAYS, SHEET])
-    assert payload(SHEET).startswith(f"Progress sheet (seat cron): cd {script.parent} and run python3 {script} run")
+    assert payload(SHEET).startswith(
+        f"Progress sheet (seat cron): cd {script.parent} and run {sys.executable} {script} run"
+    )
     script.unlink()
+    capsys.readouterr()
     run(SLUG, "start")
-    assert schedules() == ALWAYS
+    assert schedules() == sorted([*ALWAYS, SHEET])
+    assert f"keep the {SHEET} cron without {script}" in capsys.readouterr().err
 
 
 @pytest.mark.feature("master-seat-durable-crons")
@@ -529,7 +533,7 @@ def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_c
         assert views[expression]["owner"] == seat_crons.OWNER
         assert seat_crons.scheduler().get(kept[expression]).state == "cancelled"
         assert str(Path.home()) in text
-        workstation = ("/home/iamroot", "tcc-ecosystem", "scratchpad", "Workstation", "python3 ")
+        workstation = ("/home/iamroot", "scratchpad", "Workstation")
         assert [word for word in workstation if word in text] == []
 
 
@@ -564,6 +568,7 @@ def test_the_stall_drive_and_resource_check_follow_their_per_swarm_files(env: En
     assert payload(STALL).startswith(f"Progress stall drive (seat cron): read the stall plan {where.stall} ")
     assert str(where.readings) in payload(STALL)
     resource = payload(RESOURCES)
+    assert resource.startswith("Resource check (seat cron): find CPU and memory leaks")
     assert "1) This host: top sampled" in resource and "2) Cluster: kubectl top pods" in resource
     assert str(where.resources) in resource
     where.stall.unlink()
