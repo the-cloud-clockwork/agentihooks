@@ -25,7 +25,7 @@ from urllib.request import url2pathname
 
 import yaml
 
-from scripts import balance_cli, platform_compat, runtime_env
+from scripts import balance_cli, conditions_cli, platform_compat, runtime_env
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import delegated_cli
@@ -5945,26 +5945,14 @@ def _cmd_enforcement(args: argparse.Namespace) -> None:
     sys.exit(1)
 
 
-def _print_local_only_conditions(listed: list[dict]) -> None:
-    """Print the conditions a hive never loads and exit 1 when there is any."""
-    if not listed:
-        print("No local only conditions: every active condition is in a committed and pushed git path.")
-        return
-    print(f"Local only conditions: {len(listed)} (hives load conditions only from the root bundle in git)")
-    for entry in listed:
-        print(f"  {entry['source']:<22} {entry['reason']:<22} {entry['path']}")
-    sys.exit(1)
-
-
 def _cmd_conditions(args: argparse.Namespace) -> None:
     """Handle the conditions CLI command."""
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
     from hooks.context import conditions
 
     found = conditions.inventory(Path.cwd())
-    if getattr(args, "local_only", False):
-        _print_local_only_conditions(conditions.local_only(found))
-        return
+    if args.local_only:
+        sys.exit(conditions_cli.report(conditions.local_only(found)))
     entries = found["conditions"]
     step = getattr(args, "step", None)
 
@@ -6559,15 +6547,7 @@ examples:
         "conditions",
         help="Inspect bundle and profile conditions (scripts run on matching tool calls)",
     )
-    cond_p.add_argument("action", choices=["list"], help="Conditions action")
-    cond_p.add_argument("--step", choices=["pre", "post", "stop", "start"], help="Only this step")
-    cond_p.add_argument("--tool", default="", help="Show which conditions fire for this tool name")
-    cond_p.add_argument("--command", dest="bash_command", default="", help="Bash command to match with --tool Bash")
-    cond_p.add_argument(
-        "--local-only",
-        action="store_true",
-        help="List active conditions a hive never loads (outside a committed and pushed git path); exit 1 if any",
-    )
+    conditions_cli.add_arguments(cond_p)
 
     # --- Rules refresh subcommand ---
     rr_p = sub.add_parser(

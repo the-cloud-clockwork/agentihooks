@@ -1,6 +1,6 @@
 # ok: feature-conditions-target-dir
-def create_condition(*, step, matcher, name, script, session_id, scope="global", profile="", cwd=None):
-    filename = f"{step}-{matcher}-{name}.sh"
+def create_condition(*, name, script, scope="global", profile="", cwd=None):
+    filename = f"pre-bash-{name}.sh"
     layer, directory = target_dir(scope, profile, cwd)
     if layer == "runtime" and hive_configured():
         raise ConditionError(HIVE_REFUSAL)
@@ -12,8 +12,8 @@ def create_condition(*, step, matcher, name, script, session_id, scope="global",
 
 
 # ruleid: feature-conditions-target-dir
-def create_condition(*, step, matcher, name, script, session_id, scope="global", profile="", cwd=None):
-    filename = f"{step}-{matcher}-{name}.sh"
+def create_condition(*, name, script, scope="global", profile="", cwd=None):
+    filename = f"pre-bash-{name}.sh"
     layer, directory = target_dir(scope, profile, cwd)
     path = directory / filename
     tmp = path.with_name(f".{filename}.tmp")
@@ -23,8 +23,8 @@ def create_condition(*, step, matcher, name, script, session_id, scope="global",
 
 
 # ruleid: feature-conditions-target-dir
-def create_condition(*, step, matcher, name, script, session_id, scope="global", profile="", cwd=None):
-    filename = f"{step}-{matcher}-{name}.sh"
+def create_condition(*, name, script, scope="global", profile="", cwd=None):
+    filename = f"pre-bash-{name}.sh"
     layer, directory = target_dir(scope, profile, cwd)
     if layer == "runtime" and hive_configured():
         raise ConditionError(HIVE_REFUSAL)

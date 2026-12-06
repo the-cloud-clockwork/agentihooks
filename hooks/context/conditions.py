@@ -1167,10 +1167,11 @@ def _git_reason(path: Path) -> str:
     return ""
 
 
-def local_only(found: dict) -> list[dict]:
+def local_only(found: dict[str, Any]) -> list[dict[str, Any]]:
     """Active conditions of an ``inventory()`` that a hive never loads, each with the ``reason``."""
-    listed = []
-    for entry in found["conditions"]:
+    entries: list[dict[str, Any]] = found["conditions"]
+    listed: list[dict[str, Any]] = []
+    for entry in entries:
         if entry["source"] == "package":
             continue
         reason = _NEVER_ON_A_HIVE.get(entry["source"]) or _git_reason(Path(entry["path"]))
