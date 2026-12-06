@@ -167,7 +167,7 @@ jobs:
           CONFIGS: p/ci p/secrets p/python .semgrep-incidents
           EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag
           TIMEOUT: "30"
-          WORKER_SECONDS: "180"
+          WORKER_SECONDS: "1"
           WORKER_GRACE: "5"
         run: exec bash .github/scripts/semgrep-parallel.sh parallel
 
