@@ -27,8 +27,17 @@ def binary() -> str | None:
     return herdr_host.binary()
 
 
-def choice() -> bool | None:
-    herdr = _install_module()._load_state().get("herdr")
+def choice(environ: dict[str, str] | None = None) -> bool | None:
+    if environ is None:
+        herdr = _install_module()._load_state().get("herdr")
+    else:
+        import json
+
+        home = Path(environ.get("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks")))
+        try:
+            herdr = json.loads((home / "state.json").read_text()).get("herdr")
+        except (OSError, ValueError):
+            return None
     return herdr.get("enabled") if isinstance(herdr, dict) else None
 
 
@@ -187,13 +196,13 @@ def configure() -> int:
 
 
 def init_step(flag: str, interactive: bool) -> None:
-    """Configure herdr wherever it is installed; a missing herdr is installed when the flag or the one-time answer
-    says so."""
     if flag in ("yes", "no"):
         record(flag == "yes")
     elif binary() is None and choice() is None and interactive:
         answer = input("Install herdr, the terminal runtime agentihooks opens agents in? [Y/n] ").strip().lower()
         record(answer not in ("n", "no"))
+    if choice() is False:
+        return
     if binary() is None and (choice() is not True or install() != 0):
         return
     configure()
@@ -202,7 +211,7 @@ def init_step(flag: str, interactive: bool) -> None:
 def status() -> int:
     exe = binary()
     print(f"binary={exe or 'missing'}")
-    print(f"enabled={str(exe is not None).lower()}")
+    print(f"enabled={str(exe is not None and choice() is not False).lower()}")
     for name, state in integration_status().items():
         if name in INTEGRATIONS:
             print(f"integration.{name}={state}")
@@ -211,13 +220,16 @@ def status() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks herdr", description="Install and configure herdr")
-    parser.add_argument("action", nargs="?", choices=("status", "install", "configure", "enable", "check"))
+    parser.add_argument("action", nargs="?", choices=("status", "install", "configure", "enable", "disable", "check"))
     args = parser.parse_args(argv)
     if args.action is None:
         if binary() is None and sys.stdin.isatty():
             answer = input("herdr is not installed. Install it now? [Y/n] ").strip().lower()
             init_step("no" if answer in ("n", "no") else "yes", interactive=False)
         return status()
+    if args.action == "disable":
+        record(False)
+        return 0
     if args.action == "check":
         from scripts.herdr_policy import check
 

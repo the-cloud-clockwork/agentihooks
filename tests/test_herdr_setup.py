@@ -99,18 +99,38 @@ def test_the_flag_decides_for_an_agent(monkeypatch, runner):
 
 @pytest.mark.feature("herdr-enabled-when-installed")
 @pytest.mark.parametrize(("flag", "recorded"), [("", False), ("no", None), ("", None), ("no", True)])
-def test_an_installed_herdr_is_configured_whatever_was_answered(monkeypatch, runner, flag, recorded):
+def test_an_installed_herdr_respects_the_recorded_choice(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, flag: str, recorded: bool | None
+) -> None:
     if recorded is not None:
         herdr_setup.record(recorded)
     monkeypatch.setattr("builtins.input", _no_input)
     herdr_setup.init_step(flag, interactive=True)
-    assert ["/bin/herdr", "integration", "install", "claude"] in runner.calls
+    configured = ["/bin/herdr", "integration", "install", "claude"] in runner.calls
+    assert configured is (herdr_setup.choice() is not False)
 
 
 @pytest.mark.feature("herdr-enabled-when-installed")
-@pytest.mark.parametrize(("exe", "line", "code"), [("/bin/herdr", "enabled=true", 0), (None, "enabled=false", 1)])
-def test_status_reports_herdr_enabled_while_it_is_installed(monkeypatch, runner, capsys, exe, line, code):
-    herdr_setup.record(exe is None)
+@pytest.mark.parametrize(
+    ("exe", "recorded", "line", "code"),
+    [
+        ("/bin/herdr", False, "enabled=false", 0),
+        ("/bin/herdr", True, "enabled=true", 0),
+        ("/bin/herdr", None, "enabled=true", 0),
+        (None, True, "enabled=false", 1),
+    ],
+)
+def test_status_respects_the_recorded_choice(
+    monkeypatch: pytest.MonkeyPatch,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
+    exe: str | None,
+    recorded: bool | None,
+    line: str,
+    code: int,
+) -> None:
+    if recorded is not None:
+        herdr_setup.record(recorded)
     monkeypatch.setattr(herdr_setup, "binary", lambda: exe)
     assert herdr_setup.status() == code
     assert line in capsys.readouterr().out.splitlines()
@@ -136,11 +156,10 @@ def test_every_herdr_action_still_runs(monkeypatch, runner, argv, calls):
 
 
 @pytest.mark.feature("herdr-enabled-when-installed")
-def test_an_installed_herdr_cannot_be_disabled(runner):
-    with pytest.raises(SystemExit) as refused:
-        herdr_setup.main(["disable"])
-    assert refused.value.code == 2
-    assert herdr_setup.choice() is None
+def test_an_installed_herdr_can_be_disabled(runner: Runner) -> None:
+    assert herdr_setup.main(["disable"]) == 0
+    assert herdr_setup.choice() is False
+    assert runner.calls == []
 
 
 @pytest.mark.feature("herdr-enabled-when-installed")
