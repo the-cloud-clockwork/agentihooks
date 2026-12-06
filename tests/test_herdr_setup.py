@@ -157,6 +157,21 @@ def test_every_herdr_action_still_runs(monkeypatch, runner, argv, calls):
     assert seen == calls
 
 
+@pytest.mark.feature("herdr-worker-entrypoint")
+def test_apply_writes_the_shared_config_without_the_binary_or_integrations(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installs = _missing(monkeypatch)
+    assert herdr_setup.main(["apply"]) == 0
+    assert tomllib.loads((tmp_path / "herdr-config.toml").read_text()) == {
+        "ui": {"copy_on_select": False},
+        "update": {"version_check": False, "manifest_check": False},
+    }
+    assert installs == []
+    assert runner.calls == []
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.feature("herdr-enabled-when-installed")
 def test_an_installed_herdr_can_be_disabled(runner: Runner) -> None:
     assert herdr_setup.main(["disable"]) == 0
