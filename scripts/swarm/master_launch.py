@@ -25,7 +25,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.resume import blocker
 from scripts.swarm.snapshot import ledger_source
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
+from scripts.swarm.store import MASTER, AgentRecord, IdentityConflict, RedisStore, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm.tick import SUSPECT, placed_record, primed
 from scripts.swarm_v2 import master_fill
@@ -94,8 +94,13 @@ def _ended(store: RedisStore, slug: str, row: dict[str, Any]) -> AgentRecord:
     """A retired master from its history row, as its recorded execution when the row names one, so its generation
     and runtime identity match the registry a resume writes to."""
     agent = AgentRecord(**{k: v for k, v in row.items() if k in RECORD_FIELDS})
-    executions = store.executions(slug, agent.seat) if agent.execution_id else []
-    return next((e for e in executions if e.execution_id == agent.execution_id), agent)
+    if not agent.execution_id:
+        return agent
+    try:
+        execution = store.execution(slug, agent.execution_id)
+    except IdentityConflict:
+        return agent
+    return execution if execution.seat == agent.seat else agent
 
 
 def describe(previous):
