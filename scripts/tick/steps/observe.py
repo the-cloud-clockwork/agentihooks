@@ -11,10 +11,13 @@ from inspect import signature
 from types import MappingProxyType
 from typing import Any
 
+from scripts.swarm import quota_samples
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import MASTER, SwarmConfig
 from scripts.tick import registry
+from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
+from scripts.tick.ports.tools import Tools
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, Left, budgets, hold, pass_domains
 
@@ -431,5 +434,46 @@ registry.register(
         lane=Lane("slow"),
         effects=frozenset({"metrics"}),
         feature="lab-capacity-reader",
+    )
+)
+
+
+def _quota_pace_sample(tick: Any, get: Callable[[str], Any]) -> list[str]:
+    """Append each subscription account's newest weekly quota reading from the stored decision to its sample list,
+    clearing the list once its weekly reset passed."""
+    tools: Tools | None = get("tools")
+    if tools is None:
+        return []
+    deadline: Deadline = get("deadline")
+    port = tools.coordination
+    raw = port.store_read("redis.get", (quota_samples.decision_key(get("slug")),), {}, deadline=deadline)
+    rows: list[dict[str, Any]] = json.loads(raw).get("accounts", []) if raw else []
+    now = quota_samples.now_s()
+    for row in filter(quota_samples.subscription, rows):
+        key = quota_samples.key(row["harness"], row["name"])
+        stored = [
+            quota_samples.decode(entry)
+            for entry in port.store_read("redis.lrange", (key, 0, -1), {}, deadline=deadline)
+        ]
+        change = quota_samples.change(stored, quota_samples.sample(row), now)
+        if change.clear:
+            port.store_write("redis.delete", (key,), {}, deadline=deadline)
+        if change.append is not None:
+            port.store_write("redis.rpush", (key, quota_samples.encode(change.append)), {}, deadline=deadline)
+            port.store_write("redis.ltrim", (key, -quota_samples.BOUND, -1), {}, deadline=deadline)
+    return []
+
+
+registry.register(
+    CallStep(
+        "quota pace sample",
+        "observe",
+        _quota_pace_sample,
+        needs=frozenset(),
+        reads=frozenset(),
+        writes=frozenset(),
+        lane=Lane("slow"),
+        effects=frozenset({"coordination"}),
+        feature="quota-pace-samples",
     )
 )
