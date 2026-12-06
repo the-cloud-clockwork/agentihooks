@@ -23,9 +23,6 @@ rules:
           if front and str($EXC) == native_login.EXPIRED:
             ...
       - pattern-not-inside: |
-          if forced or (front and str($EXC) == native_login.EXPIRED):
-            ...
-      - pattern-not-inside: |
           if forced or (front and (str($EXC) == native_login.EXPIRED or login.drained_or_held($EXC))):
             ...
       - pattern-either:
