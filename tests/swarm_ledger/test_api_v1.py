@@ -2526,6 +2526,7 @@ def test_cli_collection_consumers_read_all_pages(
         check="",
         judge="",
         push="",
+        regression=False,
         kind="",
         artifact=False,
         follow_up=False,
