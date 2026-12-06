@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -29,7 +30,15 @@ def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
     monkeypatch.setattr(daemon, "_keep_helpers", lambda helpers, args: None)
     monkeypatch.setattr(daemon, "hive_id", lambda: "machine")
     monkeypatch.setattr(daemon, "timer_state", lambda waiter: waiter)
-    monkeypatch.setattr(daemon, "scheduled_wait", Mock(side_effect=KeyboardInterrupt))
+    clock = [0.0]
+
+    def wait(*args: Any, **kwargs: Any) -> None:
+        if clock[0]:
+            raise KeyboardInterrupt
+        clock[0] = recovery.RETRY_SECONDS + 40.0
+
+    monkeypatch.setattr(daemon, "scheduled_wait", wait)
+    monkeypatch.setattr(recovery, "monotonic", lambda: clock[0])
     monkeypatch.setattr(daemon.quota_refresh, "refresh", lambda environ: None)
     monkeypatch.setattr(daemon.quota_refresh, "start", lambda environ, worker, attempted_at: (worker, attempted_at))
     monkeypatch.setattr(daemon.github_app_cli, "renew", lambda renewed, now: renewed)
@@ -45,7 +54,7 @@ def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
     monkeypatch.setattr(master_claude_login, "preferred", lambda: {})
     monkeypatch.setattr(master_claude_login, "slot", lambda: 1)
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 5.0, now))
-    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: connection)
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: connection if environ is os.environ else None)
     copy = {"grant": "synthetic-grant", "account": json.dumps({"emailAddress": "master@example.com"})}
     monkeypatch.setattr(master_claude_login, "stored", lambda bao, number: copy if number == 2 else {})
     restore = Mock(side_effect=AssertionError("inventory restored a login"))
@@ -53,15 +62,19 @@ def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
     monkeypatch.setattr(master_claude_login, "restore", restore)
     monkeypatch.setattr(master_claude_login, "_claim", claim)
 
+    readers: list[Callable[..., Any]] = []
+
     def thread(*, target: Callable[..., Any], args: tuple[Any, ...], daemon: bool) -> Mock:
+        readers.append(target)
         worker = Mock()
         worker.start.side_effect = lambda: target(*args)
-        worker.is_alive.return_value = False
+        worker.is_alive.return_value = True
         return worker
 
     monkeypatch.setattr(daemon.threading, "Thread", thread)
     with pytest.raises(KeyboardInterrupt):
         daemon.run(lambda: (redis, redis))
+    assert readers == [recovery.refresh]
     record = registry.show(redis, "machine")
     assert record is not None
     assert record["master_logins"] == [
@@ -93,6 +106,27 @@ def test_recovery_inventory_requires_a_grant_and_an_account(monkeypatch: pytest.
     assert recovery.logins(309.9) == {1: "oneatexample_com", 4: "fouratexample_com"}
     assert recovery.logins(310.0) == {}
     assert [call.args[1] for call in reader.call_args_list] == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.feature("hive-recovery-master-logins")
+def test_recovery_reads_through_the_hive_store_with_each_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    environ, bao, copy = {"OPENBAO": "configured"}, object(), {"grant": "synthetic"}
+    stored = Mock(return_value=copy)
+    account = Mock(return_value="remote")
+    factory = Mock()
+    monkeypatch.setattr(openbao_kv, "from_env", lambda given: bao if given is environ else None)
+    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
+    monkeypatch.setattr(master_claude_login, "numbers", lambda: [3])
+    monkeypatch.setattr(master_claude_login, "stored", stored)
+    monkeypatch.setattr(master_claude_login, "login_account", account)
+    monkeypatch.setattr(recovery.threading, "Thread", factory)
+    recovery.refresh(environ)
+    assert recovery.logins() == {3: "remote"}
+    stored.assert_called_once_with(bao, 3)
+    account.assert_called_once_with(3, copy)
+    assert recovery.start(environ, None, -60.0, 0.0) == (factory.return_value, 0.0)
+    factory.assert_called_once_with(target=recovery.refresh, args=(environ,), daemon=True)
+    assert recovery.start({}, None, -60.0, 0.0) == (None, -60.0)
 
 
 @pytest.mark.feature("hive-recovery-master-logins")

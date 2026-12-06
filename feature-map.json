@@ -18270,6 +18270,7 @@
       "tests": [
         "tests/hive/test_master_login_recovery.py::test_a_hive_offers_a_recovery_only_login_without_restoring_it",
         "tests/hive/test_master_login_recovery.py::test_recovery_inventory_requires_a_grant_and_an_account",
+        "tests/hive/test_master_login_recovery.py::test_recovery_reads_through_the_hive_store_with_each_slot",
         "tests/hive/test_master_login_recovery.py::test_unavailable_or_disabled_recovery_does_not_read_records",
         "tests/hive/test_master_login_recovery.py::test_recovery_identities_expire_and_callers_cannot_change_the_cache",
         "tests/hive/test_master_login_recovery.py::test_local_logins_override_recovery_metadata_and_disabled_inventory_stays_empty",
