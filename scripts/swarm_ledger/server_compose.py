@@ -21,10 +21,12 @@ SERVICE = "ledger"
 ADOPTED_SERVICE = "swarm"
 SIDE_SERVICES = ("api", "controller")
 IMAGE_SERVICES = (ADOPTED_SERVICE, *SIDE_SERVICES)
+HIVE_SERVICE = "hive"
+LISTING_TIMEOUT_S = 10
 TIMEOUT_S = 120
 ERROR_KEPT = 200
 
-Run = Callable[..., subprocess.CompletedProcess]
+Run = Callable[..., subprocess.CompletedProcess[str]]
 
 
 def adopted(folder: Path, environ: dict = os.environ) -> bool:
@@ -72,6 +74,18 @@ def _compose(
     return (done.stderr or "").strip()[-ERROR_KEPT:] or f"docker compose exit code {done.returncode}"
 
 
+def _running_hive(environ: dict[str, str], run: Run) -> tuple[str, ...]:
+    """Name the joined hive endpoint only when compose lists it running; a listing that fails, cannot run or hangs
+    leaves it out."""
+    stack_init = ports.swarm().stack_init
+    argv = stack_init.compose(stack_init.stack_home(environ), "ps", "--status", "running", "--services", HIVE_SERVICE)
+    try:
+        done = run(argv, env=environ, capture_output=True, text=True, check=False, timeout=LISTING_TIMEOUT_S)
+    except (subprocess.TimeoutExpired, OSError):
+        return ()
+    return (HIVE_SERVICE,) if done.returncode == 0 and HIVE_SERVICE in done.stdout.split() else ()
+
+
 def _legacy(action: list[str], folder: Path, environ: dict) -> tuple[list[str], dict]:
     env = {
         **environ,
@@ -85,13 +99,17 @@ def _legacy(action: list[str], folder: Path, environ: dict) -> tuple[list[str], 
 
 def start(folder: Path, environ: dict = os.environ, run: Run = subprocess.run) -> str:
     """Pull the service image, then bring the service up; a failed pull still starts the local image. An adopted stack
-    pulls every service on the shared swarm image, then brings api and controller up after swarm; their failure is
-    reported on standard error and never fails the ledger start."""
-    _compose(["pull"], folder, environ, run, IMAGE_SERVICES)
+    pulls every service on the shared swarm image, then brings api and controller up after swarm, and the joined hive
+    endpoint in a call of its own when compose lists it running, so none keeps the image it was created from; each
+    failure is reported on standard error and never fails the ledger start."""
+    hive = _running_hive(environ, run) if adopted(folder, environ) else ()
+    _compose(["pull"], folder, environ, run, (*IMAGE_SERVICES, *hive))
     if error := _compose(["up", "-d"], folder, environ, run):
         return error
     if adopted(folder, environ) and (error := _compose(["up", "-d"], folder, environ, run, SIDE_SERVICES)):
         print(f"api and controller were not brought up: {error}", file=sys.stderr)
+    if hive and (error := _compose(["up", "-d"], folder, environ, run, hive)):
+        print(f"hive was not brought up: {error}", file=sys.stderr)
     return ""
 
 

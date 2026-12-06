@@ -21,6 +21,7 @@ from scripts.swarm_ledger import api_service, server_compose
 from scripts.swarm_ledger import ledger_server as server
 
 ROOT = Path(__file__).resolve().parents[2]
+HIVE_LISTING = ("ps", "--status", "running", "--services", "hive")
 
 
 def test_the_compose_file_is_the_one_beside_the_code():
@@ -97,15 +98,16 @@ def test_adoption_sends_start_and_stop_to_the_bundle_swarm_service(tmp_path, mon
     assert server_compose.start(folder, environ, run) == ""
     assert server_compose.stop(folder, environ, run) == ""
     assert [argv for argv, _ in calls] == [
+        stack_init.compose(stack, *HIVE_LISTING),
         stack_init.compose(stack, "pull", "swarm", "api", "controller"),
         stack_init.compose(stack, "up", "-d", "swarm"),
         stack_init.compose(stack, "up", "-d", "api", "controller"),
         stack_init.compose(stack, "stop", "swarm"),
     ]
     assert "--file" in calls[0][0] and str(stack / "deploy" / "compose" / "adopt.yaml") in calls[0][0]
-    for _, kw in calls:
-        assert kw["env"] == environ
-        assert (kw["capture_output"], kw["text"], kw["check"], kw["timeout"]) == (True, True, False, 120)
+    assert [(kw["env"], kw["capture_output"], kw["text"], kw["check"], kw["timeout"]) for _, kw in calls] == [
+        (environ, True, True, False, timeout) for timeout in (10, 120, 120, 120, 120)
+    ]
 
 
 SWARM_IMAGE = "ghcr.io/the-cloud-clockwork/agentihooks-swarm:"
@@ -143,7 +145,8 @@ def test_an_adopted_stack_update_pulls_and_recreates_every_swarm_image_service(
     assert {"swarm", "api", "controller"} <= set(expected)
     assert "hive" in profiled
     prefix = len(stack_init.compose(stack))
-    pull, up, side, stop = calls
+    listing, pull, up, side, stop = calls
+    assert listing == stack_init.compose(stack, *HIVE_LISTING)
     assert pull[prefix] == "pull" and sorted(pull[prefix + 1 :]) == sorted(expected)
     assert up[prefix:] == ["up", "-d", "swarm"] and side[prefix : prefix + 2] == ["up", "-d"]
     assert sorted(["swarm", *side[prefix + 2 :]]) == sorted(expected)
@@ -169,11 +172,91 @@ def test_an_adopted_stack_update_never_fails_the_ledger_start_on_api_or_controll
     environ = {"HOME": str(tmp_path)}
     assert server_compose.start(folder, environ, run) == ""
     assert calls[-1] == side
-    assert "dependency failed to start" in capsys.readouterr().err
+    assert capsys.readouterr().err == "api and controller were not brought up: dependency failed to start\n"
     calls.clear()
     failing[:] = [stack_init.compose(stack, "up", "-d", "swarm")]
     assert server_compose.start(folder, environ, run) == "dependency failed to start"
     assert side not in calls
+
+
+@pytest.mark.feature("adopted-stack-update-recreates-a-running-hive-endpoint")
+def test_an_adopted_stack_update_recreates_the_hive_endpoint_when_compose_lists_it_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = shared(tmp_path, monkeypatch)
+    stack = adopt(tmp_path, folder)
+    listing = stack_init.compose(stack, *HIVE_LISTING)
+    calls: list[tuple[list[str], object]] = []
+
+    def run(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        calls.append((argv, kw["timeout"]))
+        return subprocess.CompletedProcess(argv, 0, stdout="hive\n" if argv == listing else "", stderr="")
+
+    assert server_compose.start(folder, {"HOME": str(tmp_path)}, run) == ""
+    assert calls == [
+        (listing, 10),
+        (stack_init.compose(stack, "pull", "swarm", "api", "controller", "hive"), 120),
+        (stack_init.compose(stack, "up", "-d", "swarm"), 120),
+        (stack_init.compose(stack, "up", "-d", "api", "controller"), 120),
+        (stack_init.compose(stack, "up", "-d", "hive"), 120),
+    ]
+
+
+@pytest.mark.feature("adopted-stack-update-recreates-a-running-hive-endpoint")
+def test_a_failed_hive_endpoint_up_never_holds_back_api_and_controller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = shared(tmp_path, monkeypatch)
+    stack = adopt(tmp_path, folder)
+    listing = stack_init.compose(stack, *HIVE_LISTING)
+    hive_up = stack_init.compose(stack, "up", "-d", "hive")
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        stdout = "hive\n" if argv == listing else ""
+        stderr = "bind: address already in use" if argv == hive_up else ""
+        return subprocess.CompletedProcess(argv, int(argv == hive_up), stdout=stdout, stderr=stderr)
+
+    assert server_compose.start(folder, {"HOME": str(tmp_path)}, run) == ""
+    assert calls[-2:] == [stack_init.compose(stack, "up", "-d", "api", "controller"), hive_up]
+    assert capsys.readouterr().err == "hive was not brought up: bind: address already in use\n"
+
+
+@pytest.mark.feature("adopted-stack-update-recreates-a-running-hive-endpoint")
+@pytest.mark.parametrize(
+    ("code", "stdout", "raised"),
+    [
+        (0, "", None),
+        (0, "hives\n", None),
+        (1, "hive\n", None),
+        (0, "hive\n", OSError("docker: not found")),
+        (0, "hive\n", subprocess.TimeoutExpired("docker", 10)),
+    ],
+    ids=["not_listed", "another_service_listed", "listing_failed", "docker_missing", "listing_hung"],
+)
+def test_an_adopted_stack_update_leaves_the_hive_endpoint_out_unless_compose_lists_it_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int, stdout: str, raised: BaseException | None
+) -> None:
+    folder = shared(tmp_path, monkeypatch)
+    stack = adopt(tmp_path, folder)
+    listing = stack_init.compose(stack, *HIVE_LISTING)
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        if argv != listing:
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+        if raised:
+            raise raised
+        return subprocess.CompletedProcess(argv, code, stdout=stdout, stderr="")
+
+    assert server_compose.start(folder, {"HOME": str(tmp_path)}, run) == ""
+    assert calls == [
+        stack_init.compose(stack, "pull", "swarm", "api", "controller"),
+        stack_init.compose(stack, "up", "-d", "swarm"),
+        stack_init.compose(stack, "up", "-d", "api", "controller"),
+    ]
 
 
 def test_an_adopted_folder_matches_through_a_symlink(tmp_path, monkeypatch):
@@ -204,6 +287,7 @@ def test_adoption_is_read_from_the_agentihooks_home_the_caller_names(tmp_path, m
 
     assert server_compose.start(folder, environ, run) == ""
     assert calls == [
+        stack_init.compose(stack, *HIVE_LISTING),
         stack_init.compose(stack, "pull", "swarm", "api", "controller"),
         stack_init.compose(stack, "up", "-d", "swarm"),
         stack_init.compose(stack, "up", "-d", "api", "controller"),
@@ -254,6 +338,7 @@ def test_an_adopted_ledger_restart_never_restores_the_old_service(tmp_path, monk
     spawn.assert_not_called()
     assert calls == [
         stack_init.compose(stack, "stop", "swarm"),
+        stack_init.compose(stack, *HIVE_LISTING),
         stack_init.compose(stack, "pull", "swarm", "api", "controller"),
         stack_init.compose(stack, "up", "-d", "swarm"),
         stack_init.compose(stack, "up", "-d", "api", "controller"),
