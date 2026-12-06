@@ -15,7 +15,12 @@ from tests.dep_inputs import DepInputs
 def test_read_evidence_reports_every_incomplete_reason_once_per_node(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    child = {"test": "child", "files": [], "escapes": True, "reasons": [["subprocess.Popen", "helper.py", False]]}
+    child = {
+        "test": "child",
+        "files": [],
+        "escapes": True,
+        "reasons": [["importlib", "helper.py", False], ["subprocess.Popen", "helper.py", False]],
+    }
     rows = [
         {"test": "complete", "files": [], "escapes": False},
         {"test": "dynamic", "files": [], "escapes": True, "reasons": [["importlib", "helper.py", False]]},
@@ -52,6 +57,40 @@ def test_read_evidence_reports_every_incomplete_reason_once_per_node(
             {"event": "unknown-escape", "source": "", "nodes": 1},
         ],
     }
+
+
+@pytest.mark.feature("mutation-stats-read-evidence")
+def test_read_evidence_reaches_a_buffered_consumer_in_canonical_form(tmp_path: Path) -> None:
+    from contextlib import redirect_stdout
+    from io import BytesIO, TextIOWrapper
+
+    row = {"test": "complete", "files": [], "escapes": False}
+    (tmp_path / "reads.jsonl").write_text(json.dumps(row) + "\n")
+    buffer = BytesIO()
+    with TextIOWrapper(buffer, encoding="utf-8") as output:
+        with redirect_stdout(output):
+            measured_resource_reads(tmp_path, ["complete"], set())
+        assert buffer.getvalue() == b'Mutation read evidence: {"complete": 1, "reasons": [], "total": 1}\n'
+
+
+@pytest.mark.feature("mutation-stats-read-evidence")
+@pytest.mark.parametrize("exists", [False, True])
+def test_read_audit_does_not_add_subject_metadata_probes(tmp_path: Path, exists: bool) -> None:
+    from unittest.mock import patch
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    resource = root / "settings.json"
+    if exists:
+        resource.write_text("{}")
+    recorder = DepInputs(folder, root)
+    recorder.current = [set(), set()]
+    with patch("os.stat", wraps=os.stat) as metadata:
+        recorder.audit("open", (str(resource), "r", 0))
+        assert metadata.call_count == 0
+    assert bool(recorder.current[1]) is not exists
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")

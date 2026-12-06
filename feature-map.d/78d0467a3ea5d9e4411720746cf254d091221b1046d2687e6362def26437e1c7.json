@@ -10,6 +10,8 @@
     "tests/test_ci_mutation_read_evidence.py::test_a_failed_python_metadata_probe_stays_incomplete_after_the_file_appears",
     "tests/test_ci_mutation_read_evidence.py::test_a_failed_read_recollects_when_the_absent_file_is_added",
     "tests/test_ci_mutation_read_evidence.py::test_importer_names_used_as_data_do_not_discard_observed_reads",
-    "tests/test_ci_mutation_read_evidence.py::test_failed_shared_reads_of_ignored_runtime_paths_keep_nodes_complete"
+    "tests/test_ci_mutation_read_evidence.py::test_failed_shared_reads_of_ignored_runtime_paths_keep_nodes_complete",
+    "tests/test_ci_mutation_read_evidence.py::test_read_evidence_reaches_a_buffered_consumer_in_canonical_form",
+    "tests/test_ci_mutation_read_evidence.py::test_read_audit_does_not_add_subject_metadata_probes"
   ]
 }
