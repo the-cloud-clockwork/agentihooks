@@ -388,10 +388,7 @@ class RedisStore:
             config = replace(config, effort_min=low, effort_max=high)
         if refused := scaling_refusal(config):
             raise SwarmError(refused)
-        named = set(changes)
-        if {"lanes", "effort_min", "effort_max"} & named:
-            named |= {"effort_min", "effort_max"}
-        if written := {k: v for k, v in _fields(config).items() if k in named}:
+        if written := _written(config, changes):
             self.redis.hset(self.key(slug, "config"), mapping=written)
         return config
 
@@ -974,6 +971,15 @@ def _fields(config):
         k: json.dumps(v) if isinstance(v, (dict, list)) else "" if v is None else str(v)
         for k, v in asdict(config).items()
     }
+
+
+def _written(config: SwarmConfig, changes: dict[str, Any]) -> dict[str, str]:
+    """The serialised config fields an update writes: the fields it names, plus the effort edges when lanes or
+    effort change."""
+    named = set(changes)
+    if {"lanes", "effort_min", "effort_max"} & named:
+        named |= {"effort_min", "effort_max"}
+    return {k: v for k, v in _fields(config).items() if k in named}
 
 
 def _whole(raw):
