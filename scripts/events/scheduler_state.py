@@ -2,7 +2,7 @@ import atexit
 import json
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import suppress
 from dataclasses import replace
 from functools import lru_cache
@@ -129,3 +129,25 @@ def wake(state: StateStore, key: str, delivery_id: str) -> None:
         state.create(key.replace(":", "."), delivery_id.encode())
     except StateConflict:
         pass
+
+
+def scheduler_documents(state: StateStore) -> Iterator[tuple[StateStore, StateEntry]]:
+    from itertools import islice
+
+    from .redis_state import RedisStateStore
+
+    if not isinstance(state, RedisStateStore):
+        return
+    prefix = state.watch_key.rsplit(":state:", 1)[0]
+    for raw_key in state.redis.scan_iter(match=f"{prefix}:state:scheduler*:current", count=256):
+        key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+        bucket = key.removeprefix(f"{prefix}:state:").removesuffix(":current")
+        source = RedisStateStore(state.redis, bucket, prefix=prefix)
+        names = (
+            raw_name.decode() if isinstance(raw_name, bytes) else raw_name
+            for raw_name, _ in state.redis.hscan_iter(key, match="*.entries", count=256)
+        )
+        while batch := list(islice(names, 128)):
+            for stored in source.get_many(batch):
+                if stored is not None:
+                    yield source, stored
