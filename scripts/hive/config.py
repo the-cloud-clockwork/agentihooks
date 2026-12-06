@@ -4,7 +4,7 @@ import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts.hive import registry
 
@@ -85,17 +85,18 @@ def _deps() -> list[str]:
     return sorted(dep.id for dep in declared if deps_preflight.satisfied(dep))
 
 
-def differences(base: dict, other: dict) -> list[str]:
+def differences(base: dict[str, Any], other: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> list[str]:
+    """A section a hive on an older release never published reads as empty."""
     lines = []
-    for section in SECTIONS:
-        mine, theirs = set(base[section]), set(other[section])
+    for section in sections:
+        mine, theirs = set(base.get(section, [])), set(other.get(section, []))
         lines += [f"{section} missing {name}" for name in sorted(mine - theirs)]
         lines += [f"{section} extra {name}" for name in sorted(theirs - mine)]
     return lines
 
 
-def summary(found: dict) -> str:
-    return " ".join(f"{section}={len(found.get(section, []))}" for section in SECTIONS)
+def summary(found: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> str:
+    return " ".join(f"{section}={len(found.get(section, []))}" for section in sections)
 
 
 def _key(hive_id: str) -> str:

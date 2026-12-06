@@ -1,0 +1,118 @@
+"""Hive parity probes: herdr, gws, OpenBao, conditions and crons, published as names and states only."""
+
+import shutil
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
+from typing import Any
+
+PROBE_TIMEOUT_S = 5
+SECTIONS_TIMEOUT_S = 10.0
+UNKNOWN = "unknown"
+LIVE_CRONS = ("ready", "active", "pending")
+LOOKUP_PATH = "/v1/auth/token/lookup-self"
+
+Opener = Callable[..., AbstractContextManager[Any]]
+
+
+def _run(argv: list[str], environ: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(argv, capture_output=True, text=True, env=environ, timeout=PROBE_TIMEOUT_S, check=False)
+
+
+def herdr(environ: Mapping[str, str]) -> list[str]:
+    from scripts import herdr_host
+
+    exe = herdr_host.binary()
+    if exe is None:
+        return ["installed=no"]
+    words = _run([exe, "--version"], dict(environ)).stdout.split()
+    try:
+        answers = _run([exe, "workspace", "list"], dict(environ)).returncode == 0
+    except subprocess.TimeoutExpired:
+        answers = False
+    return [f"server={'answers' if answers else 'silent'}", f"version={words[-1] if words else UNKNOWN}"]
+
+
+def gws(environ: Mapping[str, str]) -> list[str]:
+    from scripts import gws_credentials
+
+    exe = shutil.which("gws")
+    if exe is None:
+        return ["installed=no"]
+    problem = gws_credentials.check(lambda argv: _run([exe, *argv[1:]], dict(environ)).stdout)
+    return ["installed=yes", f"login={'signed out' if problem else 'ok'}"]
+
+
+def openbao(environ: Mapping[str, str], opener: Opener = urllib.request.urlopen) -> list[str]:
+    from scripts import openbao_kv
+
+    url, token = environ.get(openbao_kv.URL_ENV, ""), environ.get(openbao_kv.TOKEN_ENV, "")
+    states = [f"address={'set' if url else 'missing'}", f"token={'present' if token else 'missing'}"]
+    if not (url and token):
+        return states
+    request = urllib.request.Request(url.rstrip("/") + LOOKUP_PATH, headers={"X-Vault-Token": token})
+    try:
+        with opener(request, timeout=PROBE_TIMEOUT_S):
+            lookup = "ok"
+    except urllib.error.HTTPError:
+        lookup = "refused"
+    except (urllib.error.URLError, OSError, ValueError):
+        lookup = "unreachable"
+    return sorted([*states, f"lookup={lookup}"])
+
+
+def conditions(environ: Mapping[str, str]) -> list[str]:
+    from hooks.context import conditions as installed
+
+    found: dict[str, list[dict[str, Any]]] = installed.inventory()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return sorted({str(entry["key"]) for entry in found["conditions"]})
+
+
+def crons(environ: Mapping[str, str]) -> list[str]:
+    import scripts.scheduler
+
+    records: list[dict[str, Any]] = scripts.scheduler.Scheduler().records()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return sorted(
+        {
+            f"{record['owner']} {record['expression']}"
+            for record in records
+            if record["kind"] == "cron" and record["state"] in LIVE_CRONS
+        }
+    )
+
+
+PROBES: dict[str, Callable[[Mapping[str, str]], list[str]]] = {
+    "herdr": herdr,
+    "gws": gws,
+    "openbao": openbao,
+    "conditions": conditions,
+    "crons": crons,
+}
+
+
+def _probe(
+    name: str, probe: Callable[[Mapping[str, str]], list[str]], environ: Mapping[str, str], found: dict[str, list[str]]
+) -> None:
+    try:
+        found[name] = probe(environ)
+    except Exception:
+        found[name] = [UNKNOWN]
+
+
+def sections(environ: Mapping[str, str]) -> dict[str, list[str]]:
+    """Every probe runs in a daemon thread under one deadline, so a hung probe reads unknown and the beat goes on."""
+    found: dict[str, list[str]] = {}
+    threads = [
+        threading.Thread(target=_probe, args=(name, probe, environ, found), daemon=True)
+        for name, probe in PROBES.items()
+    ]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + SECTIONS_TIMEOUT_S
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    return {name: list(found.get(name, [UNKNOWN])) for name in PROBES}

@@ -1,0 +1,29 @@
+import os
+
+from scripts import openbao_kv
+
+
+def openbao(environ):
+    # ruleid: feature-hive-config-parity-sections
+    return [f"token={environ.get('OPENBAO_TOKEN')}"]
+
+
+def address(environ):
+    # ruleid: feature-hive-config-parity-sections
+    return [f"address={environ['OPENBAO_URL']}"]
+
+
+def settings():
+    # ruleid: feature-hive-config-parity-sections
+    return sorted(os.environ.values())
+
+
+def record(bao):
+    # ruleid: feature-hive-config-parity-sections
+    return sorted(openbao_kv.read(bao, "gws")[0])
+
+
+def states(environ):
+    url, token = environ.get("OPENBAO_URL", ""), environ.get("OPENBAO_TOKEN", "")
+    # ok: feature-hive-config-parity-sections
+    return [f"address={'set' if url else 'missing'}", f"token={'present' if token else 'missing'}"]
