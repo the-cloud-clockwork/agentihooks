@@ -286,3 +286,25 @@ def test_native_install_can_replace_a_running_binary(monkeypatch: pytest.MonkeyP
     finally:
         process.terminate()
         process.wait(timeout=5)
+
+
+@pytest.mark.feature("herdr-host-policy")
+def test_the_check_rejects_a_non_boolean_resume_override(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "herdr.toml"
+    config.write_text(
+        "[ui]\ncopy_on_select = false\n[update]\nversion_check = false\nmanifest_check = false\n"
+        "[session]\nresume_agents_on_restore = 'false'\n"
+    )
+    monkeypatch.setenv("HERDR_CONFIG_PATH", str(config))
+    monkeypatch.setattr(herdr_setup, "binary", lambda: "/bin/herdr")
+    monkeypatch.setattr(
+        herdr_setup.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess([], 0, "herdr 0.9.1", ""),
+    )
+    assert herdr_setup.main(["check"]) == 1
+    output = capsys.readouterr().out
+    assert "difference.session.resume_agents_on_restore=additional" in output
+    assert "override.session.resume_agents_on_restore=preserved" not in output

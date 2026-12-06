@@ -19,6 +19,7 @@
     "tests/test_herdr_policy.py::test_configure_then_check_preserves_the_native_resume_choice",
     "tests/test_herdr_policy.py::test_enabled_initialization_replaces_an_existing_version_outside_the_pin",
     "tests/test_herdr_policy.py::test_native_install_replaces_the_writable_binary_selected_on_path",
-    "tests/test_herdr_policy.py::test_native_install_can_replace_a_running_binary"
+    "tests/test_herdr_policy.py::test_native_install_can_replace_a_running_binary",
+    "tests/test_herdr_policy.py::test_the_check_rejects_a_non_boolean_resume_override"
   ]
 }
