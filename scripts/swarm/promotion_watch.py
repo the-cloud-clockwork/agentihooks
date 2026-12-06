@@ -465,7 +465,7 @@ def _untaken(
     redis.set(key(slug, "untaken-checked"), now_ms)
     repo = release_wait.repository(config) or config.repo
     read = key(slug, "untaken-read")
-    try:
+    with contextlib.suppress(*dev_red.READ_ERRORS):
         listed = _read(repo, UNTAKEN_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
         if stale := redis.smembers(read) - {str(r["id"]) for r in listed}:
             redis.srem(read, *stale)
@@ -493,9 +493,6 @@ def _untaken(
                 ids = [int(job["id"]) for job, _ in idle]
                 if actions := _red(slug, store, ledger, doc, {**last, UNTAKEN_IDS: ids}, causes, config.repo):
                     return actions
-    except dev_red.READ_ERRORS as exc:
-        error = getattr(exc, "stderr", None) or str(exc)
-        print(f"promotion watch skipped untaken jobs, reading dev push runs failed: {error}", file=sys.stderr)
     return []
 
 
