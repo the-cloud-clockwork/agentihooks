@@ -3,7 +3,6 @@
 from collections.abc import Callable
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import cli
@@ -16,6 +15,8 @@ _fixture = env
 
 @pytest.fixture
 def store() -> RedisStore:
+    import fakeredis
+
     found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     found.create(SwarmConfig("sw", "/repo", 2, 1, "running"))
     return found

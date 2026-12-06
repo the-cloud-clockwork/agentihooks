@@ -388,7 +388,11 @@ class RedisStore:
             config = replace(config, effort_min=low, effort_max=high)
         if refused := scaling_refusal(config):
             raise SwarmError(refused)
-        self.redis.hset(self.key(slug, "config"), mapping=_fields(config))
+        named = set(changes)
+        if {"lanes", "effort_min", "effort_max"} & named:
+            named |= {"effort_min", "effort_max"}
+        if written := {k: v for k, v in _fields(config).items() if k in named}:
+            self.redis.hset(self.key(slug, "config"), mapping=written)
         return config
 
     def claim(self, slug: str, task: str, agent: str, lease_ms: int) -> bool:
