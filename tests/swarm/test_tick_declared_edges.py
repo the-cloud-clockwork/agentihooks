@@ -25,6 +25,7 @@ TODAY = {
         "track outages",
         "verify",
         "lab capacity",
+        "quota pace sample",
     ],
     "agents": ["reap", "recover outages", "strays", "failed panes"],
     "drained resume": ["sleeping", "drained resume"],
