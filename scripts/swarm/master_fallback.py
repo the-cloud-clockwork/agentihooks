@@ -165,6 +165,7 @@ def run(environ: Mapping[str, str]) -> None:
 def pass_once(environ: Mapping[str, str], state: Path = STATE) -> None:
     """One fallback pass: run the critical no master watch first, then start a master where the window ran out and
     save the outage starts."""
+    from scripts.hive.reports import Reports
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.store import connect  # pyright: ignore[reportUnknownVariableType]
@@ -173,6 +174,7 @@ def pass_once(environ: Mapping[str, str], state: Path = STATE) -> None:
     try:
         runtime: Any = HerdrRuntime()
         store: Any = connect()
+        runtime.hive = Reports(store.redis)
         now_ms = int(time.time() * 1000)
         for line in critical(store, LedgerClient(), environ, runtime.live_names(), now_ms):
             print(line, flush=True)
