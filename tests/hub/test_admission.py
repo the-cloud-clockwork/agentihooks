@@ -1708,6 +1708,50 @@ def test_the_hub_admits_no_launch_for_a_hive_draining_for_a_release(
     ]
 
 
+@pytest.mark.feature("hub-admission-excluded-lane")
+@pytest.mark.parametrize("excluded, named", [("master,eng", "eng"), ("master,engineer", "engineer")])
+def test_the_hub_holds_an_offer_whose_lane_or_role_the_asking_hive_excludes(
+    rig: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    excluded: str,
+    named: str,
+) -> None:
+    from scripts.hive import registry
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000})
+    registry.update(rig.store.redis, "hive-a", [f"excluded={excluded}"])
+
+    admitted = rig.admitter.admit(SLUG, ask())
+
+    reason = f"the hive excludes the {named} lane"
+    assert admitted == {"held": reason}
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.store.agents(SLUG) == []
+    assert rig.ledger.writes == []
+    assert capsys.readouterr().err.splitlines() == [
+        f"hub: events placement swarm={SLUG} task=t1 hive=hive-a: refused, {reason}"
+    ]
+
+
+@pytest.mark.feature("hub-admission-excluded-lane")
+def test_the_hub_still_admits_a_lane_the_asking_hive_does_not_exclude(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import registry
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000})
+    registry.update(rig.store.redis, "hive-a", ["excluded=master,plan,planner,review"])
+
+    admitted = rig.admitter.admit(SLUG, ask())
+
+    assert admitted is not None
+    assert admitted["hive"] == "hive-a"
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+
+
 @pytest.mark.feature("hub-admission-hive-local-held")
 @pytest.mark.parametrize(
     "member, draining, fields",

@@ -3826,6 +3826,17 @@
       ]
     },
     {
+      "id": "hub-admission-excluded-lane",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hub-admission-excluded-lane",
+      "behaviour": "The hub holds an admission request from a hive whose registry record excludes the offer's lane or the role that lane runs, before any claim, execution, seat or ledger write, and still admits a lane the record does not exclude, so a hive's excluded roles stop its lane spokes whatever their environment says.",
+      "seam": "Admission.admit for a hive spoke request",
+      "tests": [
+        "tests/hub/test_admission.py::test_the_hub_holds_an_offer_whose_lane_or_role_the_asking_hive_excludes",
+        "tests/hub/test_admission.py::test_the_hub_still_admits_a_lane_the_asking_hive_does_not_exclude"
+      ]
+    },
+    {
       "id": "engine-config-migration",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-engine-config-migration",
