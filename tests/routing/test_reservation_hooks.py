@@ -79,7 +79,7 @@ def _result(name, week_used):
 def test_claude_token_source_caps_workers_on_the_master_account():
     source = balancer.ClaudeTokenSource(held=ONE)
     open_cap = balancer.ClaudeTokenSource().cap(_result("main", 70.0), 0.0)
-    assert open_cap > 0
+    assert open_cap is not None and open_cap > 0
     assert source.cap(_result("main", 70.0), 0.0) == 0
     assert source.cap(_result("main", 69.9), 0.0) == open_cap
     assert source.cap(_result("other", 90.0), 0.0) == open_cap
