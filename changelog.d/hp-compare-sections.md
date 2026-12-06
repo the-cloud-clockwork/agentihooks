@@ -1,1 +1,0 @@
-`agentihooks hive compare` also grades herdr, gws, OpenBao, conditions and crons, published in each hive's configuration snapshot as names and states only, and `--sections skills,crons,...` grades and summarises only the named sections.
