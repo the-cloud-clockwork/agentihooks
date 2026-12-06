@@ -117,5 +117,6 @@ def test_the_watch_reads_the_live_set_of_its_own_swarm_for_a_new_operator_task_w
 @pytest.mark.feature("operator-reply-rules-name-the-thread")
 def test_the_master_prompt_answers_the_operator_under_his_line() -> None:
     text = prompt.build_master("sw", "/repo", "m", {})
-    rule = 'answer each with agentihooks msg reply <id> "<text>", which shows the answer under his comment or chat line'
+    rule = 'agentihooks msg reply <id> "<text>", so the answer shows under his line.'
     assert rule in text
+    assert "A reply appears under the source comment or chat line." in text

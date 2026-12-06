@@ -61,6 +61,81 @@ attempt with a different report is refused. `accepted` is true while the latest 
 keeps it. `retention_allowed` is true only while the newest set is `verified`, so a
 newer unverified, partial or failed set stops destructive retention until coverage is restored.
 
+## JetStream
+
+`scripts.swarm_v2.backup_jetstream` is the JetStream part of the backup. It writes to the same content addressed
+archive and reports the same status words; a JetStream set has its own manifest digest.
+
+| Call | What it does |
+|---|---|
+| `capture(Server(url, credentials), store, now)` | reads every owned stream with read only calls and returns the manifest digest |
+| `restore(store, set_id, server, force=False)` | recreates the captured streams in an empty server at `server.replicas` and returns their names |
+| `verify(store, set_id, server)` | compares the server with the manifest and returns the status report |
+| `drill(store, set_id, server, force=False)` | restores, then verifies; a stopped restore reports `failed` with its error |
+
+Owned streams are named `AGENTIHOOKS-*` or `AGENTIHOOKS_*`; every `KV_*` stream is a KV bucket and is captured too.
+Other streams on the server are left out. Capture uses `streams_info`, `consumers_info` and `get_msg` only, so it
+creates no consumer and never drains a work queue. Stream and consumer listings are read page by page until a page
+adds no new name, and each stream is read for at most the message count its listing reported.
+
+The manifest holds `format`, `part`, `captured_at`, `streams` and `buckets`. Each stream records its config, its
+durable consumer configs, `first_seq`, `last_seq`, `messages`, a `digest` over the messages in sequence order and the
+archive digests of its `chunks` (at most 512 messages each, holding subject, sequence, headers and base64 data).
+KV streams also record `keys`, the live keys after delete and purge markers. `buckets` maps each bucket name to its
+stream, `keys` and `last_revision`. Chunks keep every header as stored, `Nats-Msg-Id` and `KV-Operation` included.
+Restore republishes them without the `Nats-Expected-*` publish conditions, and the digest leaves those out too,
+because the server would check them again against a history that the stream limits already trimmed.
+
+Restore refuses a server that already holds an owned stream unless `force` is set; a forced restore deletes the
+owned streams the manifest names and leaves the others. Each stream is created at `server.replicas` replicas, which
+defaults to the bus replica count in `AGENTIHOOKS_BUS_REPLICAS`, starting at its captured first sequence with a
+temporary filler subject and without its message and byte limits, so filler messages never evict or refuse a
+captured one. Every message is republished in order, and the sequences the source no longer holds are filled with
+filler messages that are purged once the stream is complete, so sequences and KV revisions match the source. Every
+acknowledgement is checked against the captured sequence; a mismatch stops the restore. The captured config is then
+applied unchanged at the created replica count, so the bus provisions a restored stream again exactly as it does the
+source. Durable consumers are recreated after the messages, except on an interest retention stream, where they are
+created before the first message so the server keeps what they had not acknowledged.
+
+| `status` | Meaning |
+|---|---|
+| `verified` | every stream matches the manifest in counts, sequences, digest, consumers and live keys |
+| `partial` | some streams match; `lost` names each stream that does not and the facts that differ |
+| `failed` | no stream matches, or the restore stopped (a missing or altered chunk, a shifted sequence, a server refusal) |
+
+## Restore drill in the chaos harness
+
+`python -m tests.chaos.restore --folder <new folder>` proves the JetStream part against a live loaded swarm bus. It
+is the `restore` job of the Chaos workflow, dispatched by hand beside the `chaos` job.
+
+1. Start a pinned `nats-server`, two chaos hubs with the hub reconciler and three chaos hives, and offer one task
+   every `--offer-s` seconds for the warmup.
+2. Once a hive is launching, pause every hub and hive (SIGSTOP), so nothing writes to the bus between the capture
+   and the restore and the capture is the recovery point.
+3. Capture the set into an archive under the run folder, kill NATS, wipe its storage, start an empty server on the
+   same port, restore the set and verify it against its manifest, then resume the fleet. A restore that raises is
+   journalled with its error and still verified, so the audit reports it, and the drill fails.
+4. Publish a `reconcile.requested` event for the swarm and wait until the hub reconciler's `completed` stamp in the
+   `hub-reconciler` bucket passes the request time. The request's handler does nothing itself: the reconciler's pass
+   runs on the hub loop at most once per `INTERVAL_MS` (five minutes), and the restore brings back the stamp from
+   before the capture, so the pass is observed up to 330 seconds after the request.
+5. Keep offering for `--window-s`, stop offering, drain, and audit the merged journals with
+   `tests.chaos.audit.restore_report`.
+
+The drill exits 0 only when every stage (capture, wipe, restore, verify, reconcile request, reconciler pass) was
+journalled in that order, the restore raised no error and verified, work was offered and launched, and no offered
+work was lost, still running when the drill ended, claimed by two hives at once, launched again after it completed,
+or left with an exit no hub handled. Work a hive was launching at the capture can be reaped by that hive after the
+restore and launched once more under the same claim; it exits and settles once, so the audit counts it as neither
+lost nor duplicated, and `launches` exceeds `offered` by one for each such task. `report.json` records the verify
+status, the restored stream count, any restore error, the restore duration from the wipe until the streams were
+restored (verify excluded), the capture age at that point and how long after the request a reconciler pass was
+observed.
+
+The chaos hubs keep a per process fakeredis store with no execution registry, so the drill's reconcile pass proves
+the request and the pass run on the restored bus, not a repair of executions; the live restore drill reconciles a
+scratch swarm with a real store.
+
 ## Limitations
 
 - The grant's corpus gates a restore and its projects gate the query and the rebuild; its principal is not checked
@@ -74,3 +149,11 @@ newer unverified, partial or failed set stops destructive retention until covera
   `retention_allowed` and `preserved` before deleting a backup set.
 - Capture records the exports it is given under one capture time; taking the ledger, coordination and brain exports
   under one fence is the caller's job.
+- A JetStream capture is a point in time per stream: it reads up to the last sequence listed when capture starts,
+  and messages removed from the source during the read are absent from the set as they are from the source.
+- A JetStream restore recreates durable consumers from their configs only: their delivered and acknowledged
+  positions cannot be set through the API, so a restored consumer redelivers the messages its stream retains.
+- A JetStream restore stops when two messages of one stream share a `Nats-Msg-Id` published more than a duplicate
+  window apart, because the server would drop the second inside the restore's window.
+- Filling a sequence gap costs one filler message per missing sequence, so a bucket with a short history and many
+  updates takes longer to restore than its size suggests.

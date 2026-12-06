@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__targeted:7849d31d4cd1fb1afacc1cbc2e68278e3330cdb6a20564d5d9471224c15dea71": {
+    "reader": "standards_reader",
+    "reason": "The default \"XXXX\" never starts with \"./.github/workflows/\", so the uses.startswith(...) conjunct is false under both defaults and _targeted adds nothing either way."
+  }
+}

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 from scripts.ci_mutation.scope import is_test_file
 
@@ -91,6 +92,58 @@ def measured_dependencies(
     return {node: sorted(found.get(node, set()) | (shared - test_modules)) for node in nodeids}
 
 
+def resource_reads(result: dict[str, Any]) -> list[str] | None:
+    nodes = result.get("durations", {})
+    reads = result.get("reads")
+    if not nodes or not isinstance(reads, dict):
+        return None
+    found = set[str]()
+    for node in nodes:
+        paths = cast(dict[str, Any], reads).get(node)
+        if not isinstance(paths, list) or any(not isinstance(path, str) for path in cast(list[Any], paths)):
+            return None
+        found.update(cast(list[str], paths))
+    return sorted(found)
+
+
+def measured_resource_reads(
+    folder: Path, nodeids: list[str], tracked: set[str]
+) -> tuple[dict[str, list[str] | None], dict[str, list[str]]]:
+    found = dict[str, set[str] | None]()
+    observed = dict[str, set[str]]()
+    nodes = set(nodeids)
+    for path in folder.glob("*.jsonl"):
+        for line in path.read_text().splitlines():
+            row = json.loads(line)
+            node = row["test"]
+            if node not in nodes:
+                continue
+            reasons = row.get("reasons")
+            followed = (
+                isinstance(reasons, list)
+                and bool(cast(list[Any], reasons))
+                and all(
+                    isinstance(reason, list)
+                    and len(cast(list[Any], reason)) == 3
+                    and cast(list[Any], reason)[0] == "importlib"
+                    for reason in cast(list[Any], reasons)
+                )
+            )
+            complete = row.get("escapes") is False or row.get("escapes") is True and followed
+            files = row.get("files")
+            valid = isinstance(files, list) and all(isinstance(name, str) for name in cast(list[Any], files))
+            paths = {name for name in cast(list[str], files) if name in tracked} if valid else set[str]()
+            observed.setdefault(node, set[str]()).update(paths)
+            if not complete or not valid:
+                found[node] = None
+            elif (known := found.setdefault(node, set[str]())) is not None:
+                known.update(paths)
+    return (
+        {node: sorted(paths) if paths is not None else None for node, paths in found.items()},
+        {node: sorted(paths) for node, paths in observed.items()},
+    )
+
+
 def digest(value: dict | list) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
@@ -115,7 +168,15 @@ class StoredStats:
     def scope(self, inputs: dict) -> dict:
         return {source: lines for source, lines in self.changes.items() if source in inputs}
 
-    def identity(self, path: str, inputs: dict, scope: dict, measured: bool, discovery: str = "") -> str:
+    def identity(
+        self,
+        path: str,
+        inputs: dict[str, str],
+        scope: dict,
+        measured: bool,
+        discovery: str = "",
+        reads: list[str] | None = None,
+    ) -> str:
         context = {name: value for name, value in self.context.items() if name != "inventory"}
         return digest(
             {
@@ -125,6 +186,7 @@ class StoredStats:
                 "scope": scope,
                 "measured": measured,
                 "discovery": discovery,
+                "reads": reads,
             }
         )
 
@@ -163,7 +225,7 @@ class StoredStats:
     def load(
         self,
         path: str,
-        check: Callable[[dict, bool, str], bool] | None = None,
+        check: Callable[[dict[str, str], bool, str, list[str] | None], bool] | None = None,
         digests: dict[str, str | None] | None = None,
     ) -> dict | None:
         pointer = self.pointer(path)
@@ -177,15 +239,18 @@ class StoredStats:
         if (record := self.read(record_file)) is None:
             self.misses["no record"] += 1
             return None
-        inputs, scope, measured = self.unshare(record["inputs"]), record["scope"], record["measured"]
+        record = cast(dict[str, Any], record)
+        inputs = cast(dict[str, str] | None, self.unshare(record["inputs"]))
+        scope, measured = record["scope"], record["measured"]
         if inputs is None:
             self.misses["no inputs"] += 1
             return None
         discovery = record.get("discovery", "")
+        reads = resource_reads(record)
         if (
             record["key"] != key
             or record["status"] != 0
-            or key != self.identity(path, inputs, scope, measured, discovery)
+            or key != self.identity(path, inputs, scope, measured, discovery, reads)
         ):
             self.misses["identity"] += 1
             return None
@@ -202,7 +267,7 @@ class StoredStats:
             self.misses["inputs"] += 1
             self.changed.update(changed)
             return None
-        if check is not None and not check(inputs, measured, discovery):
+        if check is not None and not check(inputs, measured, discovery, reads):
             self.misses["check"] += 1
             return None
         result = {
@@ -217,9 +282,11 @@ class StoredStats:
                 return None
         return {**result, "reused": True} if measured else result
 
-    def save(self, path: str, result: dict, inputs: dict, measured: bool, discovery: str = "") -> None:
+    def save(
+        self, path: str, result: dict[str, Any], inputs: dict[str, str], measured: bool, discovery: str = ""
+    ) -> None:
         scope = self.scope(inputs)
-        key = self.identity(path, inputs, scope, measured, discovery)
+        key = self.identity(path, inputs, scope, measured, discovery, resource_reads(result))
         if "dependencies" in result:
             result = {
                 **result,

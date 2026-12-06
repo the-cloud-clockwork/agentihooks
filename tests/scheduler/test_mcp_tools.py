@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import pytest
 
@@ -240,6 +241,17 @@ def test_a_named_target_that_does_not_fit_is_refused(tools):
         "success": False,
         "error": "no swarm nope",
     }
+
+
+@pytest.mark.feature("session-cron-block")
+def test_cron_add_refuses_a_named_session_and_saves_nothing(tools: dict[str, Any], scheduler: Any) -> None:
+    agent = {"target": "session", "name": "sid-2", "agent_name": "engineer@323133-1958"}
+    assert tools["cron_add"]("check in", "*/30 * * * *", **agent) == {
+        "success": False,
+        "error": "a cron cannot target a session, which ends with its agent: aim it at a seat with --seat SEAT@SLUG"
+        " or use a one shot timer",
+    }
+    assert list(scheduler.records()) == []
 
 
 @pytest.mark.parametrize(

@@ -12,6 +12,8 @@ from tests.ci_lab.test_intake import head
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler import staticless as staticless
 
+MUTATION = ("mutation-plan", "mutation-stats", "mutation")
+
 
 def plant_plan(gates: dict[str, tuple[Unit, ...]]) -> scheduler.Plan:
     return scheduler.frame(Priority.PULL_REQUEST, fixtures.TREE, fixtures.BASE, gates, plant=True)
@@ -79,7 +81,7 @@ def test_a_pull_request_plant_grades_only_its_added_and_changed_test_modules(
     assert found.manifest == "dev"
     assert found.grader == suite.base
     assert found.tree == fixtures._tree(suite, commit)
-    assert set(found.gates) == {*scheduler.PULL_REQUIRED, "split", "unit", "shard-check"}
+    assert set(found.gates) == {*scheduler.PULL_REQUIRED, "split", "unit", "shard-check", *MUTATION}
 
 
 @pytest.mark.feature("lab-plant-test-units")
@@ -186,5 +188,6 @@ def test_a_plant_frame_is_a_full_scope_run_with_exactly_the_jobs_that_scope_requ
         "split": (),
         "unit": tested,
         "shard-check": (),
+        **dict.fromkeys(MUTATION, ()),
     }
-    assert (found.skipped, found.idle, found.flags) == (frozenset(), frozenset(), scheduler.Flags())
+    assert (found.skipped, found.idle, found.flags) == (frozenset(), frozenset(), scheduler.Flags(mutation="true"))

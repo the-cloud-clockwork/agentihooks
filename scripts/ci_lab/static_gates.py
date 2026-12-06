@@ -7,7 +7,7 @@ import argparse
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +23,11 @@ __all__ = [
     "RUN_FOLDER",
     "STATIC_JOBS",
     "WHOLE_TREE",
+    "WORKERS",
     "CiOnly",
     "Producer",
     "StaticGate",
+    "Worker",
     "ci_only",
     "commit_ids",
     "discover",
@@ -68,7 +70,7 @@ TOOLS = {
     "basedpyright": re.compile(r"\bbasedpyright\b"),
     "ruff check": re.compile(r"\bruff\s+check\b"),
     "ruff format": re.compile(r"\bruff\s+format\b"),
-    "semgrep": re.compile(r"\bsemgrep\s+(?:scan|ci|-)"),
+    "semgrep": re.compile(r"\bsemgrep\s+(?:scan|ci|test|-)"),
 }
 UNGATED_MODULES = frozenset({"basedpyright", "ruff", "venv"})
 COMMAND = re.compile(r"&&|\|\||[;\n|()]")
@@ -81,6 +83,7 @@ CHECKOUT = re.compile(r"^\$RUNNER_TEMP/(?:grader|base)/")
 SCRIPT = re.compile(r"\w[\w/]*\.py")
 WORD = re.compile(r"[a-z0-9]+")
 BASELINE_SCAN = re.compile(r"--baseline-commit(?=[\s=])")
+COORDINATOR = re.compile(r"(?:exec\s+)?bash\s+(\S+)\s+parallel")
 
 
 @dataclass(frozen=True)
@@ -98,8 +101,9 @@ class Producer:
 class StaticGate:
     """One gate step of a static job: the repository modules it runs, the input paths that key it, its env values
     and if condition as the workflow writes them, an empty condition when the step has none, the earlier steps whose
-    outputs, outcome or conclusion it reads, the sorted context names it and those steps read, and each matrix name
-    among them that its job holds at one value, with that value."""
+    outputs, outcome or conclusion it reads, the sorted context names it and those steps read, each matrix name
+    among them that its job holds at one value, with that value, and whether it rewrites its tree though its run
+    text passes no baseline commit."""
 
     name: str
     job: str
@@ -114,6 +118,7 @@ class StaticGate:
     producers: tuple[Producer, ...] = ()
     reads: tuple[str, ...] = ()
     matrix: tuple[tuple[str, str], ...] = ()
+    rewrites: bool = False
 
     @property
     def missing(self) -> tuple[str, ...]:
@@ -135,8 +140,9 @@ class StaticGate:
     @property
     def rewrites_tree(self) -> bool:
         """Whether the step rewrites its working tree, so it needs a tree of its own: a Semgrep scan against a
-        baseline commit resets the tree to that commit and back."""
-        return BASELINE_SCAN.search(self.run) is not None
+        baseline commit resets the tree to that commit and back, whether the run text passes the commit or runs the
+        coordinator worker that does."""
+        return self.rewrites or BASELINE_SCAN.search(self.run) is not None
 
 
 @dataclass(frozen=True)
@@ -145,6 +151,33 @@ class CiOnly:
 
     job: str
     reason: str
+
+
+@dataclass(frozen=True)
+class Worker:
+    """One mode of a coordinator script that a single step runs at once with the script's other modes: the mode, the
+    name of the gate step the mode stands for, the step env names the mode reads, the gate tools it runs and whether
+    it rewrites its working tree."""
+
+    mode: str
+    step: str
+    env: tuple[str, ...]
+    tools: tuple[str, ...]
+    rewrites: bool = False
+
+
+WORKERS: dict[str, tuple[Worker, ...]] = {
+    ".github/scripts/semgrep-parallel.sh": (
+        Worker("own", "Own rules hold on their fixtures and the code", ("RULES",), ("semgrep",)),
+        Worker(
+            "baseline",
+            "Fail on findings new against the base",
+            ("BASE", "CONFIGS", "EXCLUDE_RULES", "TIMEOUT"),
+            ("semgrep",),
+            rewrites=True,
+        ),
+    )
+}
 
 
 def _module(value: str) -> str | None:
@@ -235,11 +268,13 @@ def _gate(
     registry: Mapping[str, Any],
     earlier: Sequence[Mapping[str, Any]],
     held: Mapping[str, str],
+    tools: tuple[str, ...] = (),
 ) -> StaticGate | None:
     if "run" not in step:
         return None
     run = str(step["run"])
-    tools, modules = _commands(run)
+    found, modules = _commands(run)
+    tools = tools or found
     if not tools:
         return None
     title = str(step.get("name") or run.splitlines()[0])
@@ -257,6 +292,34 @@ def _gate(
     return StaticGate(
         name, job, title, tools, modules, run, paths, base_paths, env, condition, producers, reads, matrix
     )
+
+
+def _workers(
+    job: str,
+    step: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    earlier: Sequence[Mapping[str, Any]],
+    held: Mapping[str, str],
+) -> tuple[StaticGate, ...]:
+    """The gates of a step that runs a coordinator of WORKERS in parallel mode, one per worker in the coordinator's
+    order: each named, keyed and rewriting its tree as the gate step its mode stands for, and running the grader's copy
+    of the coordinator in that mode with only the step env names the mode reads. None for any other step."""
+    found = COORDINATOR.fullmatch(_text(step.get("run")).strip())
+    if found is None or found.group(1) not in WORKERS:
+        return ()
+    script, env = found.group(1), dict(_env(step))
+    gates: list[StaticGate] = []
+    for worker in WORKERS[script]:
+        mode = {
+            "name": worker.step,
+            "run": f'bash "$RUNNER_TEMP/grader/{script}" {worker.mode}',
+            "env": {name: env[name] for name in worker.env},
+            "if": step.get("if"),
+        }
+        gate = _gate(job, mode, registry, earlier, held, worker.tools)
+        if gate is not None:
+            gates.append(replace(gate, rewrites=worker.rewrites))
+    return tuple(gates)
 
 
 def _jobs(job: str, body: Mapping[str, Any], reusable: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]]]:
@@ -287,12 +350,12 @@ def discover(
                 continue
             steps, held = body["steps"], _matrix(body)
             for index, step in enumerate(steps):
-                gate = _gate(label, step, registry or {}, steps[:index], held)
-                if gate is None:
-                    continue
-                if gate.name in gates:
-                    raise ValueError(f"{gate.name} names two gate steps")
-                gates[gate.name] = gate
+                found = _workers(label, step, registry or {}, steps[:index], held)
+                single = None if found else _gate(label, step, registry or {}, steps[:index], held)
+                for gate in found or ((single,) if single else ()):
+                    if gate.name in gates:
+                        raise ValueError(f"{gate.name} names two gate steps")
+                    gates[gate.name] = gate
     return tuple(gates.values())
 
 
@@ -344,7 +407,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     registry = json.loads((root / REGISTRY).read_text())
     for gate in discover(workflow, registry, ci_wiring.load(root)):
-        record: dict[str, object] = {field: value for field, value in asdict(gate).items() if field != "run"}
+        record: dict[str, object] = {
+            field: value for field, value in asdict(gate).items() if field not in ("run", "rewrites")
+        }
         record["env"] = dict(gate.env)
         record["producers"] = [producer.id for producer in gate.producers]
         record["matrix"] = dict(gate.matrix)
