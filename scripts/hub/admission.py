@@ -150,13 +150,15 @@ class Admission:
             return None
         timer.mark("cap")
         reserved = self._reserved(slug, view.rows[task_id], request["hive"])
-        with self._turn(request["hive"], offer) as busy:
+        with self._turn(request["hive"], offer) as busy, self._swarm_turn(slug) as swarm_busy:
             timer.mark("turn")
             if not busy and (kept := self._kept(slug, request, offer)):
                 return kept
             if (
                 full := busy
+                or swarm_busy
                 or self._full(request["hive"], reserved)
+                or self._swarm_full(slug)
                 or self._account_hold(slug, lane, view.rows[task_id])
             ):
                 refused(slug, request, full)
@@ -373,6 +375,42 @@ class Admission:
         """True while the hive's admission key is held by an admission of this same offer."""
         holder: object = self.store.redis.get(turn_key(hive))  # pyright: ignore[reportUnknownMemberType]
         return str(holder).startswith(f"{offer} ")
+
+    @contextmanager
+    def _swarm_turn(self, slug: str) -> Iterator[str]:
+        if not self.store.config(slug).max_agents:
+            yield ""
+            return
+        from scripts.swarm import tick
+
+        key, token = self.store.key(slug, "admitting"), uuid.uuid4().hex
+        for _ in range(TURN_TRIES):
+            if self.store.redis.set(key, token, nx=True, px=tick.LEASE_MS):
+                break
+            time.sleep(TURN_WAIT_S)
+        else:
+            yield BUSY
+            return
+        try:
+            yield ""
+        finally:
+            self.store.redis.eval(
+                "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end",
+                1,
+                key,
+                token,
+            )
+
+    def _swarm_full(self, slug: str) -> str:
+        cap = self.store.config(slug).max_agents
+        if not cap:
+            return ""
+        live = sum(
+            1
+            for agent in self.store.execution_registry.agents(slug)
+            if agent.lane != "master" and agent.state not in TERMINAL_STATES
+        )
+        return f"{live} of {cap} agents in the swarm" if live >= cap else ""
 
     def _full(self, hive: str, reserved: int) -> str:
         """The hive's live worker executions across every swarm, with the slots it keeps for waiting tasks only it

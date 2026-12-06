@@ -18303,6 +18303,25 @@
         "tests/hive/test_master_login_recovery.py::test_recovery_refresh_retries_only_after_its_interval",
         "tests/hive/test_master_login_recovery.py::test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_reader"
       ]
+    },
+    {
+      "id": "hub-admission-swarm-max-agents",
+      "origin": "feature",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-max-agents-hub-admission",
+      "behaviour": "Hub admission holds new offers before claiming when all live non master executions across every hive including pending starting admissions reach max_agents, serializing count and claim across hubs; zero stays unbounded and repeat admissions remain valid.",
+      "seam": "Admission.admit",
+      "tests": [
+        "tests/hub/test_admission_swarm_cap.py::test_swarm_cap_refuses_workers_and_pending_admissions_across_hives_before_claim",
+        "tests/hub/test_admission_swarm_cap.py::test_swarm_below_cap_admits_and_ignores_masters_terminal_agents_and_other_swarms",
+        "tests/hub/test_admission_swarm_cap.py::test_zero_swarm_cap_skips_capacity_and_lock",
+        "tests/hub/test_admission_swarm_cap.py::test_two_hubs_racing_across_two_hives_cannot_claim_the_last_swarm_slot_twice",
+        "tests/hub/test_admission_swarm_cap.py::test_two_hives_count_the_first_pending_admission_once_its_swarm_lock_expires",
+        "tests/hub/test_admission_swarm_cap.py::test_swarm_lock_releases_after_claim_failure_and_preserves_a_new_owner",
+        "tests/hub/test_admission_swarm_cap.py::test_swarm_cleanup_does_not_delete_a_successor_between_ownership_read_and_release"
+      ],
+      "rules": [
+        "admission-skips-swarm-max-agents"
+      ]
     }
   ],
   "unmapped_rules": [

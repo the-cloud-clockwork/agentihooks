@@ -502,12 +502,19 @@ def warned_accounts(observations: list[Account], environ: dict[str, str]) -> dic
     }
 
 
+def _capped(config: SwarmConfig, live: dict[str, int], demand: dict[str, int]) -> SwarmConfig:
+    """The config with its eng, ci, plan and review caps trimmed to the swarm's max agents."""
+    caps = autoscale.trimmed(_configured(config), live, demand, config.max_agents)
+    return replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=caps["review"])
+
+
 def autoscaled(
     config: SwarmConfig, inputs: ScaleInputs, host: dict | None = None
 ) -> tuple[SwarmConfig, dict[str, Any] | None]:
     demand: dict[str, int] = inputs.demand or dict.fromkeys(LANES, 0)
+    busy = _busy(inputs.agents)
     if config.scaling != AUTO_SCALING:
-        return plan_cap_floor.manual(config, demand), None
+        return _capped(plan_cap_floor.manual(config, demand), busy, demand), None
     host = host or granted(host_room(config, inputs), inputs.previous, inputs.now_ms)
     stored = inputs.previous.get("autoscale") or {}
     previous = {
@@ -519,7 +526,7 @@ def autoscaled(
     )
     free = _placeable(_open(inputs.observations, inputs.warned))
     decision = autoscale.calculate(
-        _busy(inputs.agents),
+        busy,
         free,
         unspent(host, inputs.spent),
         demand,
@@ -530,7 +537,12 @@ def autoscaled(
     caps = decision["ceilings"] = plan_cap_floor.ceilings(decision["ceilings"], demand)
     reviewers = caps.get(autoscale.REVIEW, config.max_review)
     scaled = replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=reviewers)
-    return scaled, {**decision, "host": host}
+    capped = _capped(scaled, busy, demand)
+    if capped != scaled:
+        trimmed = _configured(capped)
+        decision["ceilings"] = {lane: trimmed[lane] for lane in caps}
+        decision["reason"] = f"{decision['reason'][:-1]}; swarm max agents {config.max_agents}."
+    return capped, {**decision, "host": host}
 
 
 def ready_work(

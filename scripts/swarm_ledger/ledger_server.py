@@ -406,6 +406,7 @@ CAPS = {
     "masters_step": ("masters-step", 0, MAX_CAP),
     "compact_limit": ("compact-limit", MIN_COMPACT, MAX_COMPACT),
     "focus_weight": ("focus-weight", 0, 100),
+    "max_agents": ("max-agents", 0, MAX_CAP),
 }
 PAGE_LIMITS = {
     "capacity": {key: [low, high] for key, (_, low, high) in CAPS.items()},
