@@ -1,0 +1,38 @@
+rules:
+  - id: worker-routing-without-master-reservation
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Worker routing offered a master login account without the master reservation check. On 2 December the
+      reservation was removed, workers drained every master login account to 3 percent of its week and every front
+      door master started on a spent login. Claude routing builds ClaudeTokenSource with the held and other login
+      reservations, Codex routing builds CodexAccountSource with the held reservation, and capacity returns worker
+      rows through reserved_accounts.
+    paths:
+      include:
+        - /scripts/claude_quota_balancer.py
+        - /scripts/codex_router.py
+        - /scripts/swarm/capacity.py
+        - worker-routing-without-master-reservation.py
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              def select_credential(...):
+                  ...
+          - pattern: ClaudeTokenSource($OPTIONS, $LIVE, $EXCLUDED)
+      - patterns:
+          - pattern-inside: |
+              def select(...):
+                  ...
+          - pattern: CodexAccountSource(sessions=$SESSIONS)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  def accounts(...):
+                      ...
+              - pattern-inside: |
+                  def worker_accounts(...):
+                      ...
+          - pattern-either:
+              - pattern: return _claude(...) + _codex(...)
+              - pattern: return _global(...)
