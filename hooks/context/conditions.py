@@ -783,6 +783,11 @@ GATE_MESSAGE = (
     "task is done or cancelled. "
     "Never create one on your own initiative."
 )
+HIVE_REFUSAL = (
+    "a hive is configured and hives load conditions only from the root bundle in git, never from the runtime "
+    "store: link the root bundle with 'agentihooks init --bundle <bundle path>', set the condition again, then "
+    "commit and push it"
+)
 
 
 class ConditionError(ValueError):
@@ -1137,6 +1142,43 @@ def inventory(cwd: str | Path | None = None) -> dict:
     return {"layers": described, "conditions": entries, "invalid": invalid, "synthetic_tools": list(SYNTHETIC_TOOLS)}
 
 
+_NEVER_ON_A_HIVE = {"runtime": "runtime store", "user-bundle": "user bundle"}
+
+
+def hive_configured() -> bool:
+    """Whether a hive is configured here: a hive id or URL in the environment, or a saved hive env file."""
+    from hooks.config import AGENTIHOOKS_HOME
+
+    named = os.environ.get("AGENTIHOOKS_HIVE_ID") or os.environ.get("AGENTIHOOKS_HIVE_URL")
+    return bool(named) or (AGENTIHOOKS_HOME / "hive.env").exists()
+
+
+def _git_reason(path: Path) -> str:
+    """Why a hive cannot load *path* from git, or an empty string when it is committed and pushed."""
+    directory, name = path.parent, path.name
+    if _git_out(directory, "rev-parse", "--is-inside-work-tree") != "true":
+        return "not in a git checkout"
+    if not _git_out(directory, "ls-files", "--", name):
+        return "not committed"
+    if _git_out(directory, "status", "--porcelain", "--", name):
+        return "uncommitted changes"
+    if _git_out(directory, "rev-list", "-n1", "HEAD", "--not", "--remotes", "--", name):
+        return "not pushed"
+    return ""
+
+
+def local_only(found: dict) -> list[dict]:
+    """Active conditions of an ``inventory()`` that a hive never loads, each with the ``reason``."""
+    listed = []
+    for entry in found["conditions"]:
+        if entry["source"] == "package":
+            continue
+        reason = _NEVER_ON_A_HIVE.get(entry["source"]) or _git_reason(Path(entry["path"]))
+        if reason:
+            listed.append({**entry, "reason": reason})
+    return listed
+
+
 def target_dir(scope: str, profile: str = "", cwd: str | Path | None = None) -> tuple[str, Path]:
     state = profile_chain.read_state()
     if scope == "global":
@@ -1210,6 +1252,8 @@ def create_condition(
     except ValueError as e:
         raise ConditionError(str(e)) from e
     layer, directory = target_dir(scope, profile, cwd)
+    if layer == "runtime" and hive_configured():
+        raise ConditionError(HIVE_REFUSAL)
     path = directory / filename
     if path.exists() and not replace:
         raise ConditionError(f"{path} exists; pass replace=true to overwrite it")
