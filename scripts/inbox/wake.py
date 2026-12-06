@@ -60,7 +60,7 @@ def typed_wake(inbox, agent):
 
 
 def decide(
-    item: Item, pane: str | None, history: list[dict], now_ms: int, window: int, slug: str, since: int | None = 0
+    item: Any, pane: str | None, history: list[dict], now_ms: int, window: int, slug: str, since: int | None = 0
 ) -> str | None:
     """pane is the receiver's herdr status, None when it sits outside herdr, FROZEN for a master waiting on an input
     prompt while another master is live; the window clock skips the swarm's outage time since the item's last step,
