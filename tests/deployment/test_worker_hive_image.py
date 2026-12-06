@@ -825,3 +825,25 @@ def test_cluster_clients_report_versions_without_connecting_to_a_server(
     lock = {"tools": {"kubectl": {"version_args": ["version", "--client"], "version_output": "client-version"}}}
     assert tool_versions(lock, tmp_path) == {"kubectl": "client-version"}
     assert calls == [[str(tmp_path / "kubectl"), "version", "--client"]]
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_the_committed_lock_accepts_a_client_whose_output_names_bundled_versions_after_its_own() -> None:
+    from scripts.swarm_v2.worker_image import load_lock
+
+    lock = load_lock(ROOT / "docker/swarm-node/versions.lock", "amd64")
+    assert lock["tools"]["kubectl"]["version"] == "1.34.3"
+
+
+@pytest.mark.feature("hive-readonly-cluster-access")
+def test_a_client_whose_output_names_another_version_first_is_refused() -> None:
+    from scripts.swarm_v2.worker_image import validate_artifact
+
+    artifact = {
+        "version": "1.34.3",
+        "url": "https://dl.k8s.io/release/v1.34.3/bin/linux/amd64/kubectl",
+        "sha256": "a" * 64,
+        "version_output": "go1.24.11 v1.34.3",
+    }
+    with pytest.raises(ValueError, match="invalid artifact lock: kubectl"):
+        validate_artifact("kubectl", artifact, {})
