@@ -12,10 +12,11 @@ from scripts.events.config import BusConfig
 from scripts.events.nats_names import legacy_stream_name
 from scripts.hive import lanes, nats_grant
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-doctor-stream-info")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("swarm", ["rig-grade-swarm", "s" * 64])
+@pytest.mark.feature("hive-doctor-stream-info")
 def test_a_scoped_hive_can_read_only_its_doctor_stream_metadata(swarm: str) -> None:
     claims = nats_grant.member_claims("member", (swarm,), member="hive-one")
     allowed = claims["pub"]["allow"]
@@ -40,6 +41,7 @@ def test_a_scoped_hive_can_read_only_its_doctor_stream_metadata(swarm: str) -> N
 
 @pytest.mark.parametrize("include_doctor", [False, True])
 @pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.feature("hive-doctor-stream-info")
 def test_every_stream_opened_by_the_spokes_has_a_stream_info_grant(
     monkeypatch: pytest.MonkeyPatch, include_doctor: bool, legacy: bool
 ) -> None:
@@ -72,6 +74,7 @@ def test_every_stream_opened_by_the_spokes_has_a_stream_info_grant(
     assert set(requested) <= set(allowed)
 
 
+@pytest.mark.feature("hive-doctor-stream-info")
 def test_an_unscoped_or_unassigned_hive_gets_no_doctor_specific_grants() -> None:
     doctor = doctor_slug("rig-grade-swarm")
     stream = subjects.stream_name(doctor, "EVENTS")
