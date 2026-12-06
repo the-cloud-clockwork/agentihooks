@@ -138,6 +138,8 @@ class DepInputs:
             supplied = bound.arguments.get("env")
             environment: dict[Any, Any] = dict(os.environ) if supplied is None else dict(supplied)
             binary = any(isinstance(key, bytes) for key in environment)
+            if os.environ.get("DEP_INPUTS_NATIVE_TRACED"):
+                environment["DEP_INPUTS_NATIVE_TRACED"] = "1"
             environment.pop(self.hint, None)
             environment.pop(os.fsencode(self.hint), None)
             environment[os.fsencode(self.hint) if binary else self.hint] = os.fsencode(log) if binary else str(log)
@@ -154,6 +156,7 @@ class DepInputs:
         arguments = options.get("args")
         if (
             not folder
+            or os.environ.get("DEP_INPUTS_NATIVE_TRACED")
             or not isinstance(arguments, (list, tuple))
             or not arguments
             or options.get("shell")
@@ -161,6 +164,9 @@ class DepInputs:
             or not (tracer := shutil.which("strace"))
         ):
             return
+        environment = options.get("env")
+        if isinstance(environment, dict):
+            environment["DEP_INPUTS_NATIVE_TRACED"] = "1"
         destination = Path(folder)
         destination.mkdir(parents=True, exist_ok=True)
         trace = destination / f"{uuid.uuid4().hex}.trace"
