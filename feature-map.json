@@ -2,6 +2,21 @@
   "fragments": true,
   "features": [
     {
+      "id": "hive-spawn-swarm-max-agents",
+      "origin": "spec",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-max-agents-hive-spawn",
+      "behaviour": "Hive spokes retain capped swarm offers, recheck live worker counts and ceiling before launch, exclude the current admission, and preserve zero as unlimited.",
+      "seam": "admission.room, Spoke.poll and lanes.spokes",
+      "tests": [
+        "tests/hive/test_swarm_cap.py::test_swarm_ceiling_is_separate_from_the_hive_share",
+        "tests/hive/test_swarm_cap.py::test_a_capped_spoke_keeps_its_offer_queued_until_the_live_cap_changes",
+        "tests/hive/test_swarm_cap.py::test_a_spoke_below_its_cap_launches_the_last_admitted_slot",
+        "tests/hive/test_swarm_cap.py::test_a_worker_arriving_after_take_refuses_the_launch",
+        "tests/hive/test_swarm_cap.py::test_kept_lane_spokes_read_live_counts_and_settings_across_hives",
+        "tests/hive/test_swarm_cap.py::test_a_positive_ceiling_below_cap_preserves_the_spokes_resource_room"
+      ]
+    },
+    {
       "id": "master-reply-in-place",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-reply-in-place",
