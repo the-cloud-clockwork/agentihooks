@@ -384,9 +384,9 @@ def _unclaimed(
     return actions
 
 
-def _open(inbox, item_id):
+def _open(inbox: InboxStore, item_id: str) -> bool:
     try:
-        return inbox.get(item_id).state not in CLOSED
+        return inbox.receiving(item_id).state not in CLOSED
     except InboxError:
         return False
 
