@@ -28,9 +28,7 @@ def test_culture_show_still_prints_the_stored_culture(store: Any, capsys: pytest
 
 
 @pytest.mark.feature("operator-rules-docs-culture")
-def test_culture_show_on_an_empty_culture_points_at_culture_set(
-    store: Any, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_culture_show_on_an_empty_culture_points_at_culture_set(store: Any, capsys: pytest.CaptureFixture[str]) -> None:
     cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "show"]))
     captured = capsys.readouterr()
     assert (captured.out, "culture set FILE" in captured.err) == ("", True)
