@@ -96,17 +96,30 @@ def verdicts(
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, str]:
     """Poll each gate's check run until every verdict is complete or the wait ends; a missing verdict is a failure."""
+    import subprocess
+
+    from scripts.ci_budget import rate_limit
+
     deadline = clock() + wait
+    previous = rate_limit.deadline
+    rate_limit.deadline = deadline
     results: dict[str, str] = {}
-    while True:
-        for gate, check in checks.items():
-            if gate not in results:
-                found = conclusion(fetch(check), app)
-                if found is not None:
-                    results[gate] = found
-        if len(results) == len(checks) or clock() >= deadline:
-            return {gate: results.get(gate, FAILURE) for gate in checks}
-        sleep(POLL_S)
+    try:
+        while True:
+            try:
+                for gate, check in checks.items():
+                    if gate not in results:
+                        found = conclusion(fetch(check), app)
+                        if found is not None:
+                            results[gate] = found
+            except subprocess.CalledProcessError as error:
+                if clock() < deadline or not rate_limit.LIMITED.search(str(error.stderr)):
+                    raise
+            if len(results) == len(checks) or clock() >= deadline:
+                return {gate: results.get(gate, FAILURE) for gate in checks}
+            sleep(POLL_S)
+    finally:
+        rate_limit.deadline = previous
 
 
 def fetcher(repo: str, sha: str) -> Fetch:

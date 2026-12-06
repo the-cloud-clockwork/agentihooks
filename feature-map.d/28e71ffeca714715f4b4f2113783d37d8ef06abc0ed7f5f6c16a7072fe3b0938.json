@@ -1,0 +1,11 @@
+{
+  "id": "queue-removed-group-awaits-cancellation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2973",
+  "behaviour": "A removed merge group stays unadmitted until GitHub cancels its workflow without creating a failed admission job.",
+  "seam": "Queue admission entrypoint over a group reference removed between polls",
+  "tests": [
+    "tests/test_ci_queue_order.py::test_a_removed_group_waits_for_cancellation_without_failing_or_admitting",
+    "tests/test_ci_queue_order.py::test_unclassified_own_ref_errors_still_fail_admission"
+  ]
+}
