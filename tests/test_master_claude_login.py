@@ -1216,6 +1216,31 @@ def test_a_login_at_the_hooks_handoff_week_line_yields_to_a_login_with_room(
     assert login.holders(login.root(3 - number)) == {}
 
 
+@pytest.mark.feature("master-login-pick-agrees-with-handoff-week-line")
+def test_a_preferred_login_at_the_hooks_handoff_week_line_is_tried_after_a_login_with_room(
+    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks import config as hooks_config
+    from scripts import master_logins
+
+    _spare_slot(rendered, monkeypatch)
+    monkeypatch.setenv(login.ORDER_ENV, "master@example.com")
+    monkeypatch.setattr(hooks_config, "QUOTA_HANDOFF_WEEK_PCT", 97.0)
+    monkeypatch.setattr(
+        master_logins, "usage", lambda account, now: (0.0, 97.0 if account == "masteratexample_com" else 50.0, now)
+    )
+    monkeypatch.setattr(
+        master_logins, "week_left", lambda account, now: 3.0 if account == "masteratexample_com" else 50.0
+    )
+    with login._locked(login.root(2)) as folder:
+        login._claim(folder, "master@a-1", os.getppid(), lambda _: True, 0)
+    with pytest.raises(login.LoginRefused) as refused:
+        login.prepare(_environ(rendered), tmp_path)
+    assert str(refused.value) == login.ALL_HELD.format(
+        held="spareatexample_com by master@a-1; masteratexample_com drained"
+    )
+
+
 @pytest.mark.feature("master-login-limit-recovery")
 def test_launch_moves_to_the_next_stored_slot_when_the_taken_login_fails_its_check(
     ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
