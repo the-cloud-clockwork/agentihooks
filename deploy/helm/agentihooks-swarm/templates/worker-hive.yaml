@@ -155,6 +155,19 @@ spec:
                 command: ["sh", "-c", {{ printf "agentihooks hive drain --wait %d >>/proc/1/fd/1 2>&1" $drain | quote }}]
           {{- include "swarm.containerSecurity" $root | nindent 10 }}
           env:
+            {{- if $root.Values.clusterAccess.enabled }}
+            - name: KUBECONFIG
+              value: /run/hive-cluster/config
+            - name: ARGOCD_SERVER
+              value: {{ $root.Values.clusterAccess.argoServer | quote }}
+            - name: ARGOCD_PLAINTEXT
+              value: {{ $root.Values.clusterAccess.argoPlaintext | quote }}
+            - name: ARGOCD_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.clusterAccess.secretName }}
+                  key: argocd-token
+            {{- end }}
             {{- include "swarm.databaseEnv" (dict "root" $root "env" (dict) "secretEnv" (list) "skip" (gt (len ($workers.envFromSecrets | default list)) 0)) | nindent 12 }}
             {{- if $brain.secretName }}
             - name: HIVE_BRAIN_BINDING_FILE
@@ -242,6 +255,11 @@ spec:
                 name: {{ . }}
             {{- end }}
           volumeMounts:
+            {{- if $root.Values.clusterAccess.enabled }}
+            - name: cluster-access
+              mountPath: /run/hive-cluster
+              readOnly: true
+            {{- end }}
             {{- if $brain.secretName }}
             - name: swarm-brain
               mountPath: /run/swarm-brain
@@ -262,6 +280,19 @@ spec:
           resources:
             {{- toYaml (mergeOverwrite (deepCopy $workers.resources) $memory) | nindent 12 }}
       volumes:
+        {{- if $root.Values.clusterAccess.enabled }}
+        - name: cluster-access
+          secret:
+            secretName: {{ $root.Values.clusterAccess.secretName }}
+            defaultMode: 0440
+            items:
+              - key: config
+                path: config
+              - key: token
+                path: token
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
         {{- if $brain.secretName }}
         - name: swarm-brain
           secret:

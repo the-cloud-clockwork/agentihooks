@@ -128,7 +128,12 @@ def tool_versions(lock: dict, destination: Path) -> dict:
                 raise ValueError(f"binary usage mismatch: {name}")
             versions[name] = f"{name} {artifact['version']} sha256:{checksum(destination / name)}"
         else:
-            result = subprocess.run([str(destination / name), "--version"], check=True, capture_output=True, text=True)
+            result = subprocess.run(
+                [str(destination / name), *artifact.get("version_args", ["--version"])],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
             if result.stdout.strip() != artifact["version_output"]:
                 raise ValueError(f"binary version mismatch: {name}")
             versions[name] = result.stdout.strip()

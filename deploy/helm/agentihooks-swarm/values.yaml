@@ -342,6 +342,17 @@ nats:
   natsBox:
     enabled: false
 
+clusterAccess:
+  enabled: false
+  secretName: hive-cluster-access
+  remoteKey: k8s/agentihooks-hive-reader
+  server: https://kubernetes.default.svc
+  argoServer: argocd-server.argocd.svc.cluster.local:80
+  argoPlaintext: true
+  secretStoreRef:
+    name: openbao
+    kind: ClusterSecretStore
+
 workers:
   replicas: 0
   maxAgents: 20
