@@ -81,6 +81,7 @@ def test_native_git_evidence_reuses_after_a_map_edit_but_an_unknown_child_recoll
                 f'7 openat(AT_FDCWD<{root}>, "payload.json", O_RDONLY) = 3<{root}/payload.json>\n7 exit_group(0) = ?\n'
             )
 
+    original_initialize = subprocess.Popen.__init__
     monkeypatch.setattr(subprocess.Popen, "__init__", initialize)
     recorder.observe_children()
     try:
@@ -95,6 +96,7 @@ def test_native_git_evidence_reuses_after_a_map_edit_but_an_unknown_child_recoll
             rows.append(json.loads(recorder.line(node, set())))
     finally:
         recorder.metadata_patches.undo()
+        monkeypatch.setattr(subprocess.Popen, "__init__", original_initialize)
     assert rows[0]["escapes"] is False
     assert rows[0]["files"] == ["payload.json"]
     assert rows[1]["escapes"] is True
