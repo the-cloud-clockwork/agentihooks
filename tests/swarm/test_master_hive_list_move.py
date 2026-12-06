@@ -68,7 +68,7 @@ def test_fail_over_never_moves_the_master_to_an_unlisted_live_hive(store: RedisS
     store.update("sw", master_hives=["root"])
     actions = master_move.fail_over("sw", store.config("sw"), store, NoLivePanes(), NOW)
     assert actions == [f"moved master {master.name} off lost hive root"]
-    assert master_move.pending(store, "sw")["to"] == ""
+    assert (master_move.pending(store, "sw") or {})["to"] == ""
     assert store.redis.hget(master_move.fenced("root"), master.execution_id)
 
 
@@ -95,4 +95,4 @@ def test_an_empty_list_keeps_fail_over_to_any_live_hive(store: RedisStore) -> No
     hive(store, "vm", NOW)
     live_master(store, "root")
     master_move.fail_over("sw", store.config("sw"), store, NoLivePanes(), NOW)
-    assert master_move.pending(store, "sw")["to"] == "vm"
+    assert (master_move.pending(store, "sw") or {})["to"] == "vm"
