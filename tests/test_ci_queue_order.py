@@ -308,7 +308,7 @@ def test_a_removed_group_waits_for_cancellation_without_failing_or_admitting(
     monkeypatch.setattr(order.time, "sleep", sleep)
     with pytest.raises(KeyboardInterrupt, match="workflow cancelled"):
         order.main()
-    assert sleeps == [15, 15]
+    assert sleeps == [60, 60]
     assert queue["calls"] == [endpoint]
     output = capsys.readouterr().out
     assert "The queue group has been removed; waiting for workflow cancellation" in output.splitlines()

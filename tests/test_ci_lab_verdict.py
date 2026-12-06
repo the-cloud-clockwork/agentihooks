@@ -418,7 +418,7 @@ def test_main_bounds_rate_limit_wait_and_still_writes_verdicts(
     published = "lab_lint=success\nlab_unit=failure\n"
     assert output.read_text() == published
     assert capsys.readouterr().out == published
-    assert clock.slept == [15.0] * 60 + [300.0]
+    assert clock.slept == [60.0] * 15 + [300.0]
     assert clock.now == 1300.0
     assert rate_limit.deadline is None
 
