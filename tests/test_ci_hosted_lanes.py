@@ -54,6 +54,7 @@ LANE_USERS = {
     "lab-check.yml:post",
     *DIRECT,
 }
+CALLED_LANES = {"executor-recipes-proof.yml"}
 CALLED = {
     "semgrep.yml:feature-tests": "feature fixtures run in a called workflow and must not hold the caller lane",
     "semgrep.yml:charts": "a job added to a called workflow needs the called lane form for the branch lane grader",
@@ -122,8 +123,11 @@ def _compiled(value):
 
 
 @cache
-def _workflow(name):
-    return yaml.safe_load((_WORKFLOWS / name).read_text())
+def _workflow(name: str) -> dict[Any, Any]:
+    workflow = yaml.safe_load((_WORKFLOWS / name).read_text())
+    if "on" in workflow:
+        workflow[True] = workflow.pop("on")
+    return workflow
 
 
 @cache
@@ -170,10 +174,16 @@ def _required_context(event: str, ref: str, spec: Any) -> bool:
 
 
 def _contexts(where: str, required_only: bool = False) -> Iterator[dict[str, Any]]:
-    workflow = _workflow(where.split(":")[0])
+    filename = where.split(":")[0]
+    workflow = _workflow(filename)
     runners = [(workflow["name"], workflow[True])]
     if "workflow_call" in workflow[True]:
-        runners += [(_workflow(caller)["name"], _workflow(caller)[True]) for caller in CALLERS]
+        runners += [
+            (_workflow(caller)["name"], _workflow(caller)[True])
+            for caller in CALLERS
+            if filename not in CALLED_LANES
+            or any(job.get("uses") == f"./.github/workflows/{filename}" for job in _workflow(caller)["jobs"].values())
+        ]
     for title, events in runners:
         for (event, ref), run_id in product(_triggered(events), (1000, 1003, 1006)):
             if required_only and not _required_context(event, ref, events[event]):
@@ -191,13 +201,15 @@ def _open(events):
 
 
 @pytest.mark.feature("hosted-lane-users-pinned")
-def test_every_non_required_trigger_is_on_a_lane_or_excluded_with_a_reason():
-    open_triggers = {path.name for path in _WORKFLOWS.glob("*.yml") if _open(yaml.safe_load(path.read_text())[True])}
+def test_every_non_required_trigger_is_on_a_lane_or_excluded_with_a_reason() -> None:
+    open_triggers = {path.name for path in _WORKFLOWS.glob("*.yml") if _open(_workflow(path.name)[True])}
     users = {where.split(":")[0] for where in LANE_USERS}
     assert not users & set(EXCLUDED)
     assert set(EXCLUDED) <= open_triggers
     assert open_triggers <= users | set(EXCLUDED)
-    assert {where for where, block in _blocks() if "hosted-lane" in str(block["group"])} == LANE_USERS | set(CALLED)
+    assert {where for where, block in _blocks() if "hosted-lane" in str(block["group"])} == LANE_USERS | set(
+        CALLED
+    ) | CALLED_LANES
     assert not [where for where, block in _blocks() if "mutation-lane" in str(block["group"])]
 
 
@@ -238,7 +250,7 @@ def test_a_run_on_a_lane_queues_and_is_never_cancelled() -> None:
             else:
                 dev_push = (github["event_name"], github["ref"]) == ("push", "refs/heads/dev")
                 assert resolved["queue"] in (None, "single") or dev_push, (where, github)
-    assert seen == LANE_USERS
+    assert seen == LANE_USERS | CALLED_LANES
 
 
 def test_no_required_run_or_its_callee_ever_reaches_a_lane() -> None:
