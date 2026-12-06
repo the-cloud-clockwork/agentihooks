@@ -270,8 +270,8 @@ class Admission:
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         if record.get("draining") == placement.YES:
             return "the hive is draining"
-        lane: str = row.get("lane") or ""
-        excluded = set(cast(list[str], record.get("excluded") or []))
+        lane = row.get("lane")
+        excluded = set(record.get("excluded") or [])
         roles = [role for role, runs in ROLE_PROFILES.items() if runs == lane]
         if named := [name for name in (lane, *roles) if name in excluded]:
             return f"the hive excludes {named[0]}"
