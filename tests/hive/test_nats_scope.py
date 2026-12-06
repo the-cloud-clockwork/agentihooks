@@ -241,11 +241,6 @@ def test_scoped_claims_carry_the_canonical_per_resource_policy(signer: nats_gran
     for stream in ("AGENTIHOOKS_726967_STATE_scheduler-m1", stream_name("rig", "STATE_scheduler-m1")):
         expected.update(f"$JS.API.STREAM.{verb}.{stream}" for verb in ("INFO", "MSG.GET", "CREATE"))
     expected.update(nats_grant.stop_publish("rig", "m1"))
-    expected.update(
-        f"$JS.API.STREAM.INFO.AGENTIHOOKS{sep}7269672d646f63746f72{sep}{resource}"
-        for sep in ("-", "_")
-        for resource in ("EVENTS", "DEAD")
-    )
     claims = nkey.claims(jwt)["nats"]
     assert set(claims) == {"type", "version", "pub", "sub", "subs", "data", "payload"}
     assert claims["pub"]["deny"] == list(nats_grant.MEMBER_DENY)

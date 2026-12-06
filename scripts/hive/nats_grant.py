@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from scripts import openbao_kv
-from scripts.doctor.priming import doctor_slug
 from scripts.events import nkey, scope, subjects
 from scripts.events.dead import DEAD_STREAM
 from scripts.events.resource_names import legacy_stream_name
@@ -158,15 +157,6 @@ def swarm_publish(swarm: str) -> list[str]:
     ]
 
 
-def doctor_publish(swarm: str) -> list[str]:
-    doctor = doctor_slug(swarm)
-    return [
-        f"$JS.API.STREAM.INFO.{name}"
-        for resource in ("EVENTS", "DEAD")
-        for name in (subjects.stream_name(doctor, resource), legacy_stream_name(doctor, resource))
-    ]
-
-
 def stop_publish(swarm: str, member: str) -> list[str]:
     """The stop stream grants of one member in one swarm: stream info and its own stop consumer only."""
     stream, consumer = stop_names.stream(swarm), stop_names.consumer(swarm, member)
@@ -272,7 +262,6 @@ def member_claims(user: str, swarms: tuple[str, ...] | None = None, member: str 
     ]
     publish += own
     publish += [subject for swarm in swarms for subject in stop_publish(swarm, member)]
-    publish += [subject for swarm in swarms for subject in doctor_publish(swarm)]
     return {
         **user_claims(),
         "pub": {"allow": publish, "deny": list(MEMBER_DENY)} if publish else {"deny": [">"]},
@@ -281,6 +270,19 @@ def member_claims(user: str, swarms: tuple[str, ...] | None = None, member: str 
             "deny": list(MEMBER_SUB_DENY),
         },
     }
+
+
+def granted_swarms(claims: dict) -> frozenset[str] | None:
+    """The swarms a member grant is scoped to, read back from its claims; None for a grant that names no scope."""
+    sub = claims.get("sub", {})
+    if "deny" not in sub:
+        return None
+    prefix = f"{subjects.PREFIX}."
+    return frozenset(
+        allowed.removeprefix(prefix).removesuffix(".>")
+        for allowed in sub.get("allow", [])
+        if allowed.startswith(prefix) and allowed.endswith(".>")
+    )
 
 
 def controller_claims() -> dict:
