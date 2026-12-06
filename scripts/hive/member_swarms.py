@@ -151,4 +151,6 @@ def backfill(
 ) -> str:
     added = assign(bao, path, scope.members(redis), swarms(redis, named), create=True)
     listed = ", ".join(added) if added else "no member"
-    return "; ".join([f"OpenBao {openbao_kv.MOUNT}/{path}: wrote {FIELD} for {listed}", *sync(target, run)])
+    return "; ".join(
+        [f"OpenBao {openbao_kv.MOUNT}/{path}: wrote {FIELD} for {listed}", *(sync(target, run) if added else [])]
+    )

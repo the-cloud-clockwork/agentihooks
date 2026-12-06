@@ -11628,10 +11628,11 @@
       "id": "hive-scope-signer-sync",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/hp-scope-signer-sync",
-      "behaviour": "Hive scope lists the joined members in the hub signer record and requests the same signer secret sync invite requests, so a scoped member's refresh reads the new listing at once; invite still requests that sync exactly once.",
+      "behaviour": "Hive scope lists the joined members in the hub signer record and, when it adds a member, requests the same signer secret sync invite requests, so a scoped member's refresh reads the new listing at once; invite still requests that sync exactly once.",
       "seam": "hive scope and the member swarms backfill and sync helper",
       "tests": [
         "tests/hive/test_signer_sync.py::test_hive_scope_lists_the_members_and_requests_the_signer_sync",
+        "tests/hive/test_signer_sync.py::test_hive_scope_requests_no_sync_when_every_member_is_listed",
         "tests/hive/test_signer_sync.py::test_an_invite_requests_the_signer_sync_exactly_once"
       ]
     },

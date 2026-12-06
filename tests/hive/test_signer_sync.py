@@ -292,6 +292,24 @@ def test_hive_scope_lists_the_members_and_requests_the_signer_sync(
 
 
 @pytest.mark.feature("hive-scope-signer-sync")
+def test_hive_scope_requests_no_sync_when_every_member_is_listed(
+    admin: Any,
+    revoking: tuple[Bao, list[list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake, _ = revoking
+    auth.mint(admin, "h1", PUBLIC)
+    eso = Eso(fake, Path())
+    monkeypatch.setattr(member_swarms.subprocess, "run", eso)
+    assert cli.main(["scope", "--swarm", "rig"]) == 0
+    capsys.readouterr()
+    assert cli.main(["scope", "--swarm", "rig"]) == 0
+    assert len(eso.commands) == 1
+    assert capsys.readouterr().out.rstrip("\n").endswith("for no member")
+
+
+@pytest.mark.feature("hive-scope-signer-sync")
 def test_an_invite_requests_the_signer_sync_exactly_once(admin: Any, tmp_path: Path) -> None:
     record, _ = _record({"m0": ["old"]})
     fake = Bao({SIGNER: record})
