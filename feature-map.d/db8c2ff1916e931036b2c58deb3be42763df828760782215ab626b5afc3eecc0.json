@@ -12,6 +12,8 @@
     "tests/hive/test_master_key_grants.py::test_settling_without_the_member_removes_its_master_grants",
     "tests/hive/test_master_key_grants.py::test_an_endpoint_without_the_setting_keeps_the_stored_master_members",
     "tests/hive/test_master_key_grants.py::test_a_malformed_master_member_list_is_refused_before_any_write",
+    "tests/hive/test_master_key_grants.py::test_listed_masters_names_each_comma_separated_member_id",
+    "tests/hive/test_master_key_grants.py::test_a_refused_master_member_write_names_the_underlying_refusal",
     "tests/hive/test_master_key_grants.py::test_refresh_preserves_the_members_role_grants",
     "tests/hive/test_master_key_grants.py::test_worker_owned_records_cannot_authorize_master_grants"
   ],
