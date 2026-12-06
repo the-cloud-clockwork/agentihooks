@@ -37,13 +37,13 @@ def added(phase: str, **fields: object) -> dict:
 
 
 @pytest.mark.feature("regression-task-four-protections")
-@pytest.mark.parametrize("phase", ["p1", "p2"])
-def test_a_task_added_in_a_phase_naming_regressions_carries_the_regression_contract(phase: str) -> None:
-    assert added(phase)["contract"] == {"regression": "yes"}
+def test_a_task_added_in_a_phase_naming_regressions_carries_the_regression_contract() -> None:
+    assert added("p1")["contract"] == {"regression": "yes"}
 
 
-def test_a_task_added_elsewhere_carries_no_regression_contract() -> None:
-    assert "contract" not in added("p3")
+@pytest.mark.parametrize("phase", ["p2", "p3"])
+def test_a_task_added_elsewhere_carries_no_regression_contract(phase: str) -> None:
+    assert "contract" not in added(phase)
 
 
 def test_an_explicit_regression_no_is_kept() -> None:
