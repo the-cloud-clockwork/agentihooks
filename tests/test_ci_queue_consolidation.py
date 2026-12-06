@@ -40,7 +40,7 @@ def test_container_proofs_share_one_runner_without_losing_commands() -> None:
         " scripts/packaging/compose-task-smoke.sh scripts/packaging/compose-recovery-drill.sh"
         " scripts/packaging/compose-master-drill.sh scripts/packaging/compose-effort-drill.sh"
         " scripts/packaging/swarm-init-smoke.sh"
-        " scripts/packaging/stability-smoke.sh",
+        " scripts/packaging/stability-smoke.sh scripts/packaging/master-reservation-smoke.sh",
         "bash scripts/packaging/hive-launch-attestation-proof.sh",
         "bash scripts/packaging/swarm-image-clients.sh local/agentihooks-swarm:clients-check",
         "docker run --rm --network none --entrypoint python local/agentihooks-swarm:clients-check"
