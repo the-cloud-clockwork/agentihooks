@@ -161,6 +161,7 @@ def test_every_herdr_action_still_runs(monkeypatch, runner, argv, calls):
 def test_apply_writes_the_shared_config_without_the_binary_or_integrations(
     monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setattr(herdr_setup, "resume_off", lambda: False)
     installs = _missing(monkeypatch)
     assert herdr_setup.main(["apply"]) == 0
     assert tomllib.loads((tmp_path / "herdr-config.toml").read_text()) == {
