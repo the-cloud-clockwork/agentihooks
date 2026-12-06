@@ -3,12 +3,17 @@ import io
 import json
 import os
 import urllib.parse
+import urllib.request
+from typing import TYPE_CHECKING
 
 import pytest
 
 from scripts import openbao_kv
 from scripts.hive import auth, cli, invite
 from tests.codex_fakes import BAO_TOKEN, BAO_URL, http_error
+
+if TYPE_CHECKING:
+    from redis import Redis
 
 pytestmark = pytest.mark.unit
 
@@ -111,6 +116,52 @@ def test_like_copies_the_addresses_and_ca_of_another_hive_and_mints_a_new_member
         f"invited hive member {member} as lab; OpenBao secret/{RECORD}: wrote ca_pem, credential, swarm_url "
         "(3 keys total)"
     )
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
+def test_an_invite_carries_the_openbao_address_and_the_scoped_hive_token(admin: "Redis") -> None:
+    fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
+
+    invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL)
+
+    record = fake.records[RECORD]
+    env = _env(record["credential"])
+    assert env[openbao_kv.URL_ENV] == BAO_URL
+    assert env[openbao_kv.TOKEN_ENV] == "scoped-hive-token"
+    assert BAO_TOKEN not in json.dumps(record)
+    assert sorted(record) == ["ca_pem", "credential", "swarm_url"]
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
+def test_an_invite_without_a_scoped_hive_token_carries_no_openbao_access(admin: "Redis") -> None:
+    fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {"other": "value"}})
+
+    invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL)
+
+    record = fake.records[RECORD]
+    env = _env(record["credential"])
+    assert openbao_kv.URL_ENV not in env
+    assert openbao_kv.TOKEN_ENV not in env
+    assert BAO_TOKEN not in json.dumps(record)
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
+def test_an_unreadable_scoped_hive_token_refuses_the_invite_before_any_member_is_minted(admin: "Redis") -> None:
+    fake = Bao({LIKE: _sample()})
+    reads = fake.__call__
+
+    def sealed(request: urllib.request.Request, timeout: float | None = None) -> io.BytesIO:
+        if request.full_url.endswith(invite.HIVE_TOKEN_PATH):
+            raise http_error(request.full_url, 503, b'{"errors": ["sealed"]}')
+        return reads(request, timeout)
+
+    with pytest.raises(auth.HiveError, match="sealed"):
+        invite.invite(
+            admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, sealed), invite.Request("lab", RECORD, like=LIKE), LOCAL
+        )
+
+    assert _members(admin) == []
+    assert RECORD not in fake.records
 
 
 def test_flags_win_over_the_like_record_except_the_ca(admin):

@@ -18,6 +18,8 @@ HIVE_URL = "AGENTIHOOKS_HIVE_URL"
 REDIS_URL = "AGENTIHOOKS_HIVE_REDIS_URL"
 HIVE_ID = "AGENTIHOOKS_HIVE_ID"
 SIGNER_URL = "url"
+HIVE_TOKEN_PATH = "k8s/agentihooks-hive-openbao"
+HIVE_TOKEN_FIELD = "token"
 
 
 @dataclass(frozen=True)
