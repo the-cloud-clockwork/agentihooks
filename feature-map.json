@@ -4183,7 +4183,8 @@
         "tests/swarm/test_seat_crons.py::test_the_placed_sheet_command_runs_the_per_swarm_script_with_the_released_interpreter",
         "tests/swarm/test_seat_crons.py::test_the_stall_drive_and_resource_check_follow_their_per_swarm_files",
         "tests/swarm/test_seat_crons.py::test_a_host_missing_a_declared_executable_keeps_the_live_cron_and_names_it",
-        "tests/swarm/test_seat_crons.py::test_an_explicit_email_off_cancels_and_ensure_leaves_the_email_history_as_it_was"
+        "tests/swarm/test_seat_crons.py::test_an_explicit_email_off_cancels_and_ensure_leaves_the_email_history_as_it_was",
+        "tests/swarm/test_seat_crons.py::test_an_email_state_without_an_explicit_off_keeps_the_live_email_cron"
       ]
     },
     {

@@ -75,7 +75,9 @@ def _email(place: Place) -> list[str] | None:
         enabled = json.loads(place.email.read_text()).get("enabled")
     except (OSError, ValueError, AttributeError):
         return [str(place.email)]
-    return [] if enabled is True else None
+    if enabled is False:
+        return None
+    return [] if enabled is True else [f"{place.email} enabled"]
 
 
 RETIRED = ("7,37 * * * *",)

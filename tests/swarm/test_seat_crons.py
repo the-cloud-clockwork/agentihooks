@@ -533,7 +533,7 @@ def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_c
         assert views[expression]["owner"] == seat_crons.OWNER
         assert seat_crons.scheduler().get(kept[expression]).state == "cancelled"
         assert str(Path.home()) in text
-        workstation = ("/home/iamroot", "scratchpad", "Workstation")
+        workstation = ("/home/iamroot", "~/dev/", "tcc-ecosystem", "run python3 ", "scratchpad", "Workstation")
         assert [word for word in workstation if word in text] == []
 
 
@@ -607,3 +607,21 @@ def test_an_explicit_email_off_cancels_and_ensure_leaves_the_email_history_as_it
     assert EMAIL not in schedules()
     assert history.read_bytes() == sent
     assert sorted(path.name for path in where.email.parent.iterdir()) == ["history.json", "state.json"]
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+@pytest.mark.parametrize("text", ["not json", json.dumps({"cadence_hours": 1})])
+def test_an_email_state_without_an_explicit_off_keeps_the_live_email_cron(
+    env: Env, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    created()
+    where = duties(env)
+    where.email.parent.mkdir(parents=True)
+    where.email.write_text(text)
+    hand = by_hand(EMAIL)
+    capsys.readouterr()
+    assert run(SLUG, "start") == 0
+    assert [view["id"] for view in aimed() if view["expression"] == EMAIL] == [hand]
+    assert (
+        f"warning: the master seat crons of sw keep the {EMAIL} cron without {where.email}" in capsys.readouterr().err
+    )
