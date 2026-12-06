@@ -114,7 +114,7 @@ def test_manual_scaling_trims_the_stored_caps_to_max_agents_by_demand() -> None:
 @pytest.mark.feature("swarm-max-agents-setting")
 def test_the_store_reads_max_agents_back_and_zero_for_a_swarm_stored_without_it() -> None:
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
-    store.create(SwarmConfig(SLUG, "/repo", max_agents=7))
+    store.create(SwarmConfig(SLUG, "/repo", 2, 2, max_agents=7))
     assert store.config(SLUG).max_agents == 7
     store.redis.hdel(store.key(SLUG, "config"), "max_agents")
     assert store.config(SLUG).max_agents == 0
@@ -123,14 +123,14 @@ def test_the_store_reads_max_agents_back_and_zero_for_a_swarm_stored_without_it(
 @pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("value", [0, 50])
 def test_a_config_takes_max_agents_from_zero_to_fifty(value: int) -> None:
-    assert SwarmConfig(SLUG, "/repo", max_agents=value).max_agents == value
+    assert SwarmConfig(SLUG, "/repo", 2, 2, max_agents=value).max_agents == value
 
 
 @pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("value", [-1, 51, True, "3", 2.0])
 def test_a_config_refuses_max_agents_outside_whole_numbers_from_zero_to_fifty(value: object) -> None:
     with pytest.raises(SwarmError) as refused:
-        SwarmConfig(SLUG, "/repo", max_agents=value)  # type: ignore[arg-type]
+        SwarmConfig(SLUG, "/repo", 2, 2, max_agents=value)  # type: ignore[arg-type]
     assert str(refused.value) == "max agents must be a whole number from 0 to 50, 0 for no cap"
 
 
