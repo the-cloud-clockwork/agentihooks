@@ -9,6 +9,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import cast
 
 from scripts import openbao_kv
 
@@ -53,7 +54,7 @@ def write(target: Path, files: Mapping[str, bytes]) -> None:
 
 def install(environ: Mapping[str, str], home: Path) -> str:
     """Write the gws files from the OpenBao record gws; empty when delivered, otherwise why not."""
-    bao = openbao_kv.from_env(environ)
+    bao = openbao_kv.from_env(environ)  # pyright: ignore[reportUnknownMemberType]
     if bao is None:
         return "gws: OpenBao is not configured, so no credentials were delivered"
     try:
@@ -87,7 +88,7 @@ def check(run: Callable[[list[str]], str] = status) -> str:
         found = None
     if not isinstance(found, dict):
         return "gws: gws auth status printed no JSON object"
-    if found.get("token_valid") is not True:
+    if cast(dict[str, object], found).get("token_valid") is not True:
         return "gws: gws auth status does not read token_valid true"
     return ""
 
