@@ -245,8 +245,9 @@ def test_a_coordinator_outside_a_git_checkout_fails_before_starting_a_worker(rep
 
 
 @pytest.mark.feature("semgrep-strict-worker-failure")
-def test_a_malformed_baseline_report_fails_the_coordinator_without_a_second_scan(repo: Path) -> None:
-    code, output = _run(repo, FAKE_BASELINE_EXIT_1="1", FAKE_REPORT_1="not json")
+@pytest.mark.parametrize("exit_code", ["0", "1"])
+def test_a_malformed_baseline_report_fails_the_coordinator_without_a_second_scan(repo: Path, exit_code: str) -> None:
+    code, output = _run(repo, FAKE_BASELINE_EXIT_1=exit_code, FAKE_REPORT_1="not json")
     assert code != 0
     assert "baseline worker: failed with exit 1" in output
     assert len(_calls(repo, "baseline")) == 1
