@@ -143,7 +143,13 @@ def _prefer(profile, avoid):
     return tuple(harness for harness in (order or agent_choice.AGENTS) if harness != avoid)
 
 
-def _model_args(agent, chosen, environ, bounds, preserve=False):
+def _model_args(
+    agent: str,
+    chosen: Mapping[str, Any],
+    environ: dict[str, str],
+    bounds: tuple[str, ...],
+    preserve: bool = False,
+) -> list[str]:
     from scripts.init_agent import model_effort, model_flags
 
     model, effort = model_effort(agent, [], environ)
@@ -1158,7 +1164,16 @@ class HerdrRuntime:
         argv += [arg for overlay in worn for arg in ("--overlay", overlay)]
         return [*argv, "--profile", profile, "--prompt-file", str(path)]
 
-    def _launch(self, config, lane, task_id, name, argv, predecessor=None, controller_epoch=None):
+    def _launch(
+        self,
+        config: Any,
+        lane: str,
+        task_id: str,
+        name: str,
+        argv: list[str],
+        predecessor: str | None = None,
+        controller_epoch: Any = None,
+    ) -> Placed:
         if controller_epoch is not None:
             from scripts.swarm import lease
 

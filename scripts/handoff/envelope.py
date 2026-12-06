@@ -80,7 +80,7 @@ def with_orders(built: dict[str, Any], store: RedisStore, ledger: Any, agent: Ag
     return {**unread, "orders": [entry["line"] for entry in found]}
 
 
-def _launch(store, slug, agent):
+def _launch(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
     if agent.lane != MASTER and not (agent.profile and agent.harness):
         return {}
     launch = {key: getattr(agent, key) for key in LAUNCH}
