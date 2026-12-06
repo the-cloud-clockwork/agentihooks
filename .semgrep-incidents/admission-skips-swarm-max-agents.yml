@@ -1,0 +1,20 @@
+rules:
+  - id: admission-skips-swarm-max-agents
+    languages: [python]
+    severity: ERROR
+    message: Hub admission must hold the swarm turn and check its live worker cap before claiming.
+    paths:
+      include:
+        - /scripts/hub/
+        - admission-skips-swarm-max-agents.py
+    patterns:
+      - pattern-inside: |
+          def admit(self, ...):
+              ...
+      - pattern: self._claim(...)
+      - pattern-not-inside: |
+          with self._turn(...) as $HIVE_BUSY, self._swarm_turn(...) as $SWARM_BUSY:
+              ...
+              if <... self._swarm_full(...) ...>:
+                  ...
+              ...

@@ -18314,9 +18314,13 @@
         "tests/hub/test_admission_swarm_cap.py::test_swarm_cap_refuses_workers_and_pending_admissions_across_hives_before_claim",
         "tests/hub/test_admission_swarm_cap.py::test_swarm_below_cap_admits_and_ignores_masters_terminal_agents_and_other_swarms",
         "tests/hub/test_admission_swarm_cap.py::test_zero_swarm_cap_skips_capacity_and_lock",
-        "tests/hub/test_admission_swarm_cap.py::test_two_hubs_racing_across_two_hives_cannot_claim_the_last_swarm_slot_twice"
+        "tests/hub/test_admission_swarm_cap.py::test_two_hubs_racing_across_two_hives_cannot_claim_the_last_swarm_slot_twice",
+        "tests/hub/test_admission_swarm_cap.py::test_two_hives_count_the_first_pending_admission_once_its_swarm_lock_expires",
+        "tests/hub/test_admission_swarm_cap.py::test_swarm_lock_releases_after_claim_failure_and_preserves_a_new_owner"
       ],
-      "rules": []
+      "rules": [
+        "admission-skips-swarm-max-agents"
+      ]
     }
   ],
   "unmapped_rules": [

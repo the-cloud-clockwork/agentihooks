@@ -95,3 +95,56 @@ def test_two_hubs_racing_across_two_hives_cannot_claim_the_last_swarm_slot_twice
     assert rig.store.claimant(SLUG, "t2") is None
     assert other.admit(SLUG, ask(hive="hive-b", task="t2", lane="ci")) == {"held": "1 of 1 agents in the swarm"}
     assert rig.store.redis.get(f"swarm:{SLUG}:admitting") is None
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_two_hives_count_the_first_pending_admission_once_its_swarm_lock_expires(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure(rig, monkeypatch, 1)
+    other = admission.Admission(rig.store, rig.ledger, rig.admitter.source, clock=lambda: 7_000)
+    other.view = rig.admitter.view
+    claim = rig.admitter._claim
+    raced: list[dict[str, Any] | None] = []
+
+    def racing(*args: Any) -> dict[str, Any] | None:
+        result = claim(*args)
+        key = f"swarm:{SLUG}:admitting"
+        assert 0 < rig.store.redis.pttl(key) <= 600_000
+        rig.store.redis.delete(key)
+        raced.append(other.admit(SLUG, ask(hive="hive-b", task="t2", lane="ci")))
+        return result
+
+    monkeypatch.setattr(rig.admitter, "_claim", racing)
+
+    first = rig.admitter.admit(SLUG, ask())
+
+    assert first is not None and first["hive"] == "hive-a"
+    assert raced == [{"held": "1 of 1 agents in the swarm"}]
+    assert rig.store.claimant(SLUG, "t2") is None
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_swarm_lock_releases_after_claim_failure_and_preserves_a_new_owner(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure(rig, monkeypatch, 1)
+    claim = rig.admitter._claim
+
+    def broken(*args: Any) -> None:
+        raise RuntimeError("claim failed")
+
+    monkeypatch.setattr(rig.admitter, "_claim", broken)
+    with pytest.raises(RuntimeError, match="claim failed"):
+        rig.admitter.admit(SLUG, ask())
+    assert rig.store.redis.get(f"swarm:{SLUG}:admitting") is None
+
+    def replaced(*args: Any) -> dict[str, Any] | None:
+        result = claim(*args)
+        rig.store.redis.set(f"swarm:{SLUG}:admitting", "new owner")
+        return result
+
+    monkeypatch.setattr(rig.admitter, "_claim", replaced)
+    admitted = rig.admitter.admit(SLUG, ask())
+    assert admitted is not None and admitted["hive"] == "hive-a"
+    assert rig.store.redis.get(f"swarm:{SLUG}:admitting") == "new owner"
