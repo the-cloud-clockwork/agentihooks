@@ -18372,7 +18372,8 @@
       "tests": [
         "tests/hive/test_daemon_catalog_read.py::test_the_daemon_keeps_beating_and_publishes_nothing_while_the_catalog_read_fails",
         "tests/hive/test_daemon_catalog_read.py::test_the_snapshot_publishes_once_the_catalog_read_recovers"
-      ]
+      ],
+      "semgrep_rule": "feature-hive-daemon-survives-catalog-read"
     },
     {
       "id": "nats-loop-timeout",
