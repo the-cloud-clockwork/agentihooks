@@ -46,7 +46,7 @@ def start(slug: str, config: Any, store: Any, runtime: Any, at: int) -> list[str
         return []
     if result := store.redis.getdel(store.key(slug, "master-tick-result")):
         return json.loads(result)
-    if any(a.state != "finished" and master_seats.is_lead(slug, a) for a in store.agents(slug)):
+    if any(a.state != "finished" and master_seats.is_lead(slug, a) for a in store.agents(slug)):  # pyright: ignore[reportUnknownMemberType]
         return []
     if master_start.blocked(master_start.read(store, slug), at):  # pyright: ignore[reportUnknownMemberType]
         return []
