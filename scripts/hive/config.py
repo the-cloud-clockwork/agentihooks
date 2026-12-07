@@ -89,7 +89,7 @@ def _settings(environ: Mapping[str, str], home: Path, state: Path) -> list[str]:
     from scripts import openbao_kv
     from scripts.hive.bundle_origin import SETTINGS_PATH
 
-    files = [home / ".env", state / ".env", *sorted(state.glob("*.env"))]
+    files = [home / ".env", *sorted(state.glob("*.env"))]
     names = {key for path in files if path.name != "hive-container.env" for key in cast(list[str], dotenv_keys(path))}
     bao = openbao_kv.from_env(environ)
     if bao:

@@ -2,6 +2,7 @@ import json
 import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -88,12 +89,15 @@ def compare(redis: Any, monkeypatch: pytest.MonkeyPatch) -> int:
 def test_catalog_names_grade_only_present_process_settings(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
-    monkeypatch.setattr(
-        openbao_kv, "read", lambda bao, path: ({"SHARED_KEY": "fixture", "AGENTIHOOKS_HIVE_URL": "fixture"}, 1)
-    )
+    from scripts.hive.bundle_origin import SETTINGS_PATH
+
+    bao = object()
+    reader = Mock(return_value=({"SHARED_KEY": "fixture", "AGENTIHOOKS_HIVE_URL": "fixture"}, 1))
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: bao)
+    monkeypatch.setattr(openbao_kv, "read", reader)
     base = publish_host(redis, tmp_path, "root", monkeypatch, [], {}, {"SHARED_KEY": "fixture", "TERM": "fixture"})
     member = publish_host(redis, tmp_path, "member", monkeypatch, [], {}, {"AGENTIHOOKS_HIVE_URL": "fixture"})
+    reader.assert_called_with(bao, SETTINGS_PATH)
     assert base["settings"] == ["SHARED_KEY"]
     assert member["settings"] == []
     assert compare(redis, monkeypatch) == 1
@@ -106,7 +110,7 @@ def test_missing_catalog_never_publishes_an_equal_snapshot(
 ) -> None:
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
     monkeypatch.setattr(openbao_kv, "read", lambda bao, path: ({}, 0))
-    with pytest.raises(registry.HiveError, match="shared settings catalog"):
+    with pytest.raises(registry.HiveError, match="^the shared settings catalog is missing$"):
         publish_host(redis, tmp_path, "root", monkeypatch, [], {})
     assert config.read(redis, "root") is None
 
