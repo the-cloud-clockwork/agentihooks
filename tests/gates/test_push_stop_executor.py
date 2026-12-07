@@ -54,12 +54,14 @@ def git(path, *args):
     return done.stdout.strip()
 
 
-@pytest.fixture
-def rig(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int, request: pytest.FixtureRequest
-) -> Iterator[Any]:
+@pytest.fixture(autouse=True)
+def inherited_condition_budget(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     if hasattr(request, "param"):
         monkeypatch.setenv("CONDITIONS_TIMEOUT_SEC", str(request.param))
+
+
+@pytest.fixture
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> Iterator[Any]:
     import redis
     from fakeredis import TcpFakeServer
 
@@ -210,7 +212,7 @@ def test_unpushed_commits_reach_origin_and_the_task_until_the_agent_records_prog
 
 
 @pytest.mark.feature("push-stop-functional-budget")
-@pytest.mark.parametrize("rig", [0.1, 10], indirect=True)
+@pytest.mark.parametrize("inherited_condition_budget", [0.1, 10], indirect=True)
 def test_dirty_work_is_refused_and_a_clean_pushed_worktree_with_its_pull_request_stops_freely(rig: Any) -> None:
     rig.cli("task", "set", rig.task, f"pr_url={URL}")
     rig.commit()
