@@ -20,13 +20,14 @@ from mutmut.utils.format_utils import get_mutant_name
 
 from scripts.ci_cpu_quota import quota_cpus
 from scripts.ci_cpu_quota import worker_count as quota_workers
+from scripts.ci_mutation import STARTED as PROCESS_STARTED
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.mutant_shards import shard_names, shard_tests
 from scripts.ci_mutation.probe import SHARD_PLAN, read_probe_results, reuse_kills
 from scripts.ci_mutation.report import mutation_lines
 from scripts.ci_mutation.scope import selects, test_file
 from scripts.ci_mutation.stats import read_shared, split_key, write_part
-from scripts.ci_mutation.stats_cache import phase
+from scripts.ci_mutation.stats_cache import PHASE, phase, report
 from scripts.ci_mutation.stats_dependencies import records_within
 from scripts.ci_mutation.timeouts import retry_timeouts
 
@@ -595,6 +596,8 @@ def collect_stats_with_flake_ledger(
 def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode: str, stats: tuple[str, ...]) -> None:
     if mode not in ("", "collect", "reuse"):
         raise ValueError(f"unknown mutation stats mode {mode!r}")
+    if mode == "collect":
+        report(f"{PHASE} collector startup {STARTED - PROCESS_STARTED:.2f} s")
     for path in paths:
         data = runner.SourceFileMutationData(path=Path(path))
         data.load()

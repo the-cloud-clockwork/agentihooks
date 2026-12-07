@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts.ci_mutation.scope import imported_names, module_name, selected_name, selects, test_file
+from scripts.ci_mutation.scope import module_name, resolve_imports, selected_name, selects, test_file
 
 SCHEMA = 5
 CONTEXT_FIELDS = ("schema", "sources", "options", "runtime")
@@ -114,6 +114,18 @@ def conftest_candidates(start: str) -> tuple[str, ...]:
     return tuple(str(parent / "conftest.py") for parent in Path(start).parents)
 
 
+def parsed_source(text: str, package: tuple[str, ...]) -> tuple[list[ast.AST], set[str]]:
+    nodes = list(ast.walk(ast.parse(text)))
+    imports = (
+        (None, None, tuple(alias.name for alias in node.names))
+        if isinstance(node, ast.Import)
+        else (node.level, node.module, tuple(alias.name for alias in node.names))
+        for node in nodes
+        if isinstance(node, ast.Import | ast.ImportFrom)
+    )
+    return nodes, set(resolve_imports(imports, package))
+
+
 def test_inputs(
     root: Path,
     path: str | list[str],
@@ -138,8 +150,8 @@ def test_inputs(
             unresolved = []
             if Path(current).suffix == ".py":
                 text = content.decode()
-                nodes = list(ast.walk(ast.parse(text)))
-                names = set(imported_names(text, Path(current).parent.parts)) | plugin_names(nodes)
+                nodes, names = parsed_source(text, Path(current).parent.parts)
+                names.update(plugin_names(nodes))
                 if discovered is not None:
                     discovered[current] = discovery_inputs(nodes, names, resources)
                 loaders = {name: name for name in DYNAMIC_IMPORTS} | {
@@ -206,16 +218,16 @@ def loaded_inputs(
     static: dict[str, str],
     path: str,
     fresh: list[dict],
-    graph: tuple[dict, dict, dict],
+    graph: tuple[dict, dict, dict, dict[str, set[str]]],
     check: Callable[[str], list],
 ) -> dict[str, list]:
-    modules, records, resources = graph
+    modules, records, resources, discovered = graph
     chosen = [result for result in fresh if path in result.get("files", ())] or fresh
     names = set(modules.values())
     if all("modules" in result for result in chosen):
         collected = {test_file(item) for result in chosen for item in result.get("files", ())} - static.keys()
         names &= {name for result in chosen for name in result["modules"]} - collected
-    closure = test_inputs(root, sorted(names), modules, records, resources, False) if names else {}
+    closure = test_inputs(root, sorted(names), modules, records, resources, False, discovered) if names else {}
     return {name: check(name) for name in closure}
 
 
@@ -251,7 +263,12 @@ class StatsInputs:
         if covered == [] and fresh is not None and any(self.records[measured][name][2] for name in inputs):
             check = functools.partial(current_input, self.root, self.changes, {})
             loaded = loaded_inputs(
-                self.root, inputs, path, fresh, (self.modules, self.records[measured], self.resources), check
+                self.root,
+                inputs,
+                path,
+                fresh,
+                (self.modules, self.records[measured], self.resources, self.discovered),
+                check,
             )
             inputs.update({name: value[0] for name, value in loaded.items()})
         if covered:
@@ -265,7 +282,15 @@ class StatsInputs:
             changed := sorted(self.changes.keys() & self.resources)
         ):
             inputs.update(
-                test_inputs(self.root, changed, self.modules, self.records[measured], self.resources, not measured)
+                test_inputs(
+                    self.root,
+                    changed,
+                    self.modules,
+                    self.records[measured],
+                    self.resources,
+                    not measured,
+                    self.discovered,
+                )
             )
         if measured and reads is not None:
             observed = {source for source in reads if source in self.resources.get(source, ())}
@@ -293,8 +318,9 @@ class StatsInputs:
                 continue
             if source not in self.discovered:
                 text = (self.root / source).read_text()
-                names = set(imported_names(text, Path(source).parent.parts))
-                self.discovered[source] = discovery_inputs(list(ast.walk(ast.parse(text))), names, self.resources)
+                nodes, names = parsed_source(text, Path(source).parent.parts)
+                names.update(plugin_names(nodes))
+                self.discovered[source] = discovery_inputs(nodes, names, self.resources)
             paths.update(self.discovered[source])
         digest = hashlib.sha256(encode(sorted(paths)).encode()).hexdigest()
         self.digests[key] = digest
