@@ -9,6 +9,9 @@
     "tests/swarm/test_master_hive_list_up.py::test_master_up_waits_when_no_listed_hive_is_live",
     "tests/swarm/test_master_hive_list_up.py::test_the_master_home_refusal_follows_the_first_live_listed_hive",
     "tests/swarm/test_master_hive_list_up.py::test_a_local_controller_refuses_the_master_on_an_unlisted_host",
-    "tests/swarm/test_master_hive_list_up.py::test_the_tick_counts_the_list_wait_as_a_placement_wait"
+    "tests/swarm/test_master_hive_list_up.py::test_the_tick_counts_the_list_wait_as_a_placement_wait",
+    "tests/swarm/test_master_hive_list_up.py::test_a_distributed_controller_checks_the_list_only_for_a_master_bound_for_this_machine",
+    "tests/swarm/test_master_hive_list_up.py::test_a_distributed_controller_reads_the_workstation_herdr_from_the_pass_memo",
+    "tests/swarm/test_master_hive_list_up.py::test_the_list_refusal_records_a_master_placement_wait"
   ]
 }

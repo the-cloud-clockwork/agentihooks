@@ -8,6 +8,7 @@
     "tests/hive/test_master_hive_findings.py::test_a_master_waiting_on_its_listed_hive_raises_one_finding",
     "tests/hive/test_master_hive_findings.py::test_no_finding_without_a_list_or_without_a_master_wait",
     "tests/hive/test_master_hive_findings.py::test_swarm_status_lists_the_finding",
-    "tests/hive/test_master_hive_findings.py::test_the_finding_names_the_first_live_listed_hive_the_master_waits_on"
+    "tests/hive/test_master_hive_findings.py::test_the_finding_names_the_first_live_listed_hive_the_master_waits_on",
+    "tests/hive/test_master_hive_findings.py::test_the_finding_measures_the_longest_master_wait"
   ]
 }
