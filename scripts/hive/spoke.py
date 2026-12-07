@@ -20,7 +20,7 @@ TRAILING_MS = 60_000
 
 
 class SpawnUnavailable(RuntimeError):
-    """A spawn the runtime refused for want of room or a seat, or as unsupported; ``reason`` is the runtime's refusal."""
+    """A spawn refused for want of room or a seat, or as unsupported naming no harness; ``reason`` is the refusal."""
 
     def __init__(self, message: str, reason: str) -> None:
         super().__init__(message)
