@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from scripts.ci_mutation.branch_tests import branch_tests
 from scripts.ci_mutation.mutant_shards import function_name, holds
 from scripts.ci_mutation.stats import SharedStats
 
@@ -131,7 +132,9 @@ def merge_probes(plan: dict[str, Any], records: list[dict[str, Any]]) -> dict[st
     return merged
 
 
-def run_probe(root: Path, selected: dict, stats: SharedStats, shard: tuple[int, int], budget: float) -> dict:
+def run_probe(
+    root: Path, selected: dict, stats: SharedStats, shard: tuple[int, int], budget: float, first: tuple[str, ...] = ()
+) -> dict:
     from scripts.ci_mutation.runner import mutate_files
 
     started = time.monotonic()
@@ -157,7 +160,13 @@ def run_probe(root: Path, selected: dict, stats: SharedStats, shard: tuple[int, 
             work = output / f"group-{index}"
             work.mkdir(exist_ok=True)
             results, reason = mutate_files(
-                root, work, {path: selected[path] for path in group}, started + budget, shard, shared.group(index)
+                root,
+                work,
+                {path: selected[path] for path in group},
+                started + budget,
+                shard,
+                shared.group(index),
+                first,
             )
             if reason:
                 raise worker_failure(work, reason)
@@ -209,7 +218,8 @@ def main() -> int:
         )
     }
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    record = run_probe(root, selected, SharedStats(args.stats, head), (args.shard, args.shards), args.budget)
+    first = branch_tests(root, args.bases.split(",")[0], "HEAD") if changes else ()
+    record = run_probe(root, selected, SharedStats(args.stats, head), (args.shard, args.shards), args.budget, first)
     (args.stats / f"probe-{args.shard}.json").write_text(json.dumps(record))
     print(json.dumps(record))
     return 0

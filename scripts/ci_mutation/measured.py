@@ -10,6 +10,7 @@ from typing import Any
 
 from mutmut.utils.format_utils import get_mutant_name
 
+from scripts.ci_mutation.branch_tests import branch_tests
 from scripts.ci_mutation.killers import KillMemory, is_direct
 from scripts.ci_mutation.mutant_shards import function_name
 from scripts.ci_mutation.plan import (
@@ -89,11 +90,14 @@ def measured_costs(
 
 
 def split_tests(
-    nodes: set[str], seconds: dict[str, float], limit: int, direct: Collection[str] = ()
+    nodes: set[str], seconds: dict[str, float], limit: int, direct: Collection[str] = (), first: Collection[str] = ()
 ) -> dict[str, Any] | None:
     head: list[str] = []
     spent = 0.0
-    for node in sorted(nodes, key=lambda node: (not is_direct(node, direct), seconds[node], node)):
+    for node in sorted(
+        nodes,
+        key=lambda node: (0 if is_direct(node, first) else 1 if is_direct(node, direct) else 2, seconds[node], node),
+    ):
         if spent + seconds[node] <= HEAD_SECONDS:
             head.append(node)
             spent += seconds[node]
@@ -130,8 +134,16 @@ def measured_splits(
     for function in sorted({function_name(name) for name in names} & tests.keys()):
         seconds = {node: durations.get(node, missing) for node in tests[function]}
         first = (direct or {}).get(function.rpartition(".")[0] + ".", ())
-        split = split_tests(tests[function], seconds, limit, first)
-        wanted = {node for node in split["head"] if is_direct(node, first)} if split else set()
+        split = split_tests(tests[function], seconds, limit, first, memory.first if memory is not None else ())
+        wanted = (
+            {
+                node
+                for node in split["head"]
+                if is_direct(node, first) or memory is not None and is_direct(node, memory.first)
+            }
+            if split
+            else set()
+        )
         # Reusing the last run's slices keeps each unit's selection, so its recorded cost still matches.
         kept = memory.split(function, tests[function]) if memory is not None else None
         if kept and 2 <= len(kept["slices"]) <= limit and wanted <= set(kept["head"]):
@@ -284,7 +296,7 @@ def measured_plan(
     return {**plan, "probe_shards": probe_shard_count(plan)} if plan["splits"] else plan
 
 
-def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
+def refine_plan(root: Path, selected: dict, stats: SharedStats, first: Collection[str] = ()) -> dict:
     measured, keys = [], []
     selected = {
         path: value
@@ -314,7 +326,7 @@ def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
     found: dict[str, list[str]] = json.loads(planned.read_text()) if planned.is_file() else {}
     direct = {get_mutant_name(Path(path), ""): tests for path, tests in found.items()}
     return {
-        **measured_plan(measured, KillMemory(stats.folder / "killers"), direct=direct),
+        **measured_plan(measured, KillMemory(stats.folder / "killers", first=first), direct=direct),
         "keys": keys,
         "head": stats.head,
     }
@@ -379,7 +391,8 @@ def main() -> int:
         if (tests := selection[path] if selection is not None else select_tests(root, Path(path)))
     }
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    plan: dict[str, Any] = refine_plan(root, selected, SharedStats(args.stats, head))
+    first = branch_tests(root, args.bases.split(",")[0], "HEAD") if changes else ()
+    plan: dict[str, Any] = refine_plan(root, selected, SharedStats(args.stats, head), first)
     (args.stats / "plan.json").write_text(json.dumps(plan))
     print(f"Measured mutation worker seconds: {plan['estimated_worker_seconds']:.1f}")
     print(f"Measured mutation shards: {plan['shards']}; assigned mutants: {len(plan['assignments'])}")
