@@ -55,7 +55,8 @@ def test_the_swarm_image_final_stage_resolves_every_lock_policy(policy: str) -> 
 @pytest.mark.feature("swarm-image-lock-policy")
 @pytest.mark.parametrize("policy", lock_policies())
 def test_the_terminal_worker_package_stage_copies_every_lock_policy_beside_the_lock(policy: str) -> None:
-    packages = TERMINAL.read_text().split("\nFROM ")[0]
+    packages = TERMINAL.read_text().split("\nFROM ")[1]
+    assert packages.startswith("mirror.gcr.io/library/python:") and " AS packages\n" in packages
     source = policy_source(policy)
     assert f"COPY {source} /opt/swarm-node/{policy}" in packages
     assert source in allowed(TERMINAL.with_name(TERMINAL.name + ".dockerignore"))
@@ -69,5 +70,5 @@ def test_a_shell_package_list_that_cannot_load_fails_the_build(dockerfile: Path)
     assert runs
     for run in runs:
         assert not re.search(r"apt-get install[^\n]*\$\(", run)
-        assert re.search(r"&& packages=\$\(python [^)]*shell-packages[^)]*\) && ", run)
+        assert re.search(r"&& packages=\$\(python [^)]*shell-packages[^)]*\)\s+&& ", run)
         assert re.search(r"apt-get install [^\n]*\$packages", run)
