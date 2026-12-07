@@ -466,9 +466,9 @@ class Spoke:
         outcome = self.runtime.spawn(request)
         if not outcome.ok:
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
-            if outcome.status in (Status.UNAVAILABLE, Status.UNSUPPORTED):
-                raise SpawnUnavailable(f"spawn {outcome.status}: {outcome.detail}", outcome.detail)
             harness = outcome.value.get("harness", "") if isinstance(outcome.value, dict) else ""
+            if outcome.status is Status.UNAVAILABLE or (outcome.status is Status.UNSUPPORTED and not harness):
+                raise SpawnUnavailable(f"spawn {outcome.status}: {outcome.detail}", outcome.detail)
             self.tasks.failed(event, harness, outcome.detail)
             raise RuntimeError(f"spawn {outcome.status}: {outcome.detail}")
         if self.committed:
