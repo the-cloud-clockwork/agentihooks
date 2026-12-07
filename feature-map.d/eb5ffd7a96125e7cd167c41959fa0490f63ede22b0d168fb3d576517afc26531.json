@@ -1,0 +1,17 @@
+{
+  "id": "tick-cpu-measurement",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2992",
+  "behaviour": "Tick CPU measurement preserves complete pass windows and every placement outcome, rejects missing core coverage and separates thread CPU from process global child CPU.",
+  "seam": "scripts.tick.cpu_measure CLI on captured timing and scheduler records",
+  "tests": [
+    "tests/tick/test_cpu_measure.py::test_complete_window_is_deterministic",
+    "tests/tick/test_cpu_measure.py::test_short_windows_fail",
+    "tests/tick/test_cpu_measure.py::test_every_placement_outcome_is_required",
+    "tests/tick/test_cpu_measure.py::test_missing_required_measurement_fails",
+    "tests/tick/test_cpu_measure.py::test_missing_cpu_is_a_gap_and_child_cpu_is_not_attributed",
+    "tests/tick/test_cpu_measure.py::test_optional_telemetry_remains_gaps",
+    "tests/tick/test_cpu_measure.py::test_ambiguous_capture_fails",
+    "tests/tick/test_cpu_measure.py::test_cli_matches_fixture_and_preserves_input"
+  ]
+}
