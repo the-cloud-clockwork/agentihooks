@@ -92,7 +92,7 @@ class Transport(TypedDict, total=False):
 
 
 def transport(environ: Mapping[str, str] = os.environ) -> Transport:
-    pem = environ.get(CA_ENV, "").strip()
+    pem = str(environ.get(CA_ENV, "")).strip()
     if pem:
         return {"context": ssl.create_default_context(cadata=pem)}
     found = ca_file(environ)
