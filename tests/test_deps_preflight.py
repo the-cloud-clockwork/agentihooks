@@ -546,3 +546,52 @@ def test_session_start_kick_reaps_a_check_that_outlives_the_bounded_wait(tmp_pat
     assert check.waits == [deps_kick.WAIT_SECONDS, None]
     assert deps_kick.WAIT_SECONDS == 1.0
     assert killed == [(4242, signal.SIGKILL)]
+
+
+def _install_succeeds_next(env) -> None:
+    (env["manifest"].parent / "fail-install.sh").write_text(f"#!/bin/sh\ntouch {env['marker']}\n")
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_ensure_after_a_failed_install_on_the_same_manifest_retries(env) -> None:
+    env["write"]([_failing_tool(env)])
+    deps_preflight.ensure(quiet=True)
+    before = env["calls"].read_text().count("x")
+    _install_succeeds_next(env)
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert env["calls"].read_text().count("x") > before
+    assert env["marker"].exists()
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_ensure_skips_the_checks_once_the_retried_install_succeeded(env) -> None:
+    env["write"]([_failing_tool(env)])
+    deps_preflight.ensure(quiet=True)
+    _install_succeeds_next(env)
+    deps_preflight.ensure(quiet=True)
+    after = env["calls"].read_text().count("x")
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert env["calls"].read_text().count("x") == after
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_failed_ensure_still_records_ok_at_so_the_session_start_kick_waits(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env["write"]([_failing_tool(env)])
+    deps_preflight.ensure(quiet=True)
+    stamp = json.loads(deps_preflight._stamp().read_text())
+    assert stamp["failed"] == ["flaky-tool"]
+    assert time.time() - stamp["ok_at"] < 60
+    monkeypatch.setattr(deps_kick.subprocess, "Popen", Mock(side_effect=AssertionError("kick launched ensure")))
+    assert deps_kick.kick(deps_preflight._stamp().parent) is False
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_stamp_without_a_failed_list_stays_fresh(env) -> None:
+    env["write"]([_tool(env)])
+    deps_preflight._stamp().parent.mkdir(parents=True, exist_ok=True)
+    deps_preflight._stamp().write_text(
+        json.dumps({"manifest_sha": deps_preflight._sha(env["manifest"]), "ok_at": time.time()})
+    )
+    assert deps_preflight.stamp_fresh(env["manifest"]) is True
