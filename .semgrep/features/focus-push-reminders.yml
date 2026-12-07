@@ -3,8 +3,7 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Ordered 2026-12-07, the focus reminder carries its fixed heading over the ids and goes only to masters and agents
-      holding no claimed task: bare ids sent to every live agent left idle Codex and Claude seats with nothing to do.
+      The focus reminder sends its fixed heading over the ids, and only to masters and agents holding no claimed task.
     patterns:
       - pattern: |
           def push(...):
@@ -17,6 +16,8 @@ rules:
             for $AGENT in $AGENTS:
               if not recipient($AGENT):
                 continue
+              ...
+              $INBOX.send($AGENT.name, $TEXT, ...)
               ...
             ...
     paths:

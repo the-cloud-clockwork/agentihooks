@@ -487,6 +487,19 @@ def test_a_kept_push_stored_without_an_off_mark_resumes_while_the_push_was_never
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_a_resumed_push_skips_an_agent_that_claimed_a_task_since_the_push_began(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.redis.set(store.key(SLUG, "focus-push"), str(START))
+    kept = json.dumps({"at": START, "found": ["t1"], "recipients": list(LIVE)})
+    store.redis.set(store.key(SLUG, "focus-push-pending"), kept)
+    store.put_agent(SLUG, AgentRecord("engineer@one", "eng", "t4"))
+    assert run(store, focused_doc(), START + MINUTE, monkeypatch) == ["pushed the focus ids to engineer@two"]
+    assert [texts(store, name) for name in LIVE] == [[], [(body("t1"), True)]]
+    assert store.redis.get(store.key(SLUG, "focus-push-pending")) is None
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_a_kept_push_keeps_the_three_fields_the_release_before_reads_and_its_off_mark_beside_it(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

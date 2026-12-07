@@ -156,7 +156,9 @@ def test_a_push_is_due_once_the_push_is_on_and_a_whole_period_passed_since_the_k
 
 
 @pytest.mark.feature("swarm-focus-id-push")
-def test_push_gives_each_live_agent_one_information_only_item_of_the_ids_named_by_its_push_time() -> None:
+def test_push_gives_each_live_unclaimed_agent_one_information_only_item_of_the_headed_ids_named_by_its_push_time() -> (
+    None
+):
     import fakeredis
 
     inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
