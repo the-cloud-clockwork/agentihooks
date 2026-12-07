@@ -12,6 +12,8 @@
     "tests/scheduler/test_wake_reap.py::test_reap_rechecks_ownership_even_if_scan_returns_a_foreign_key",
     "tests/scheduler/test_wake_reap.py::test_idle_wake_maintenance_runs_at_the_hour_boundary",
     "tests/scheduler/test_wake_reap.py::test_lost_dispatch_lease_prevents_wake_deletion",
-    "tests/scheduler/test_wake_reap.py::test_member_grant_allows_only_its_own_scheduler_unlink"
+    "tests/scheduler/test_wake_reap.py::test_member_grant_allows_only_its_own_scheduler_unlink",
+    "tests/scheduler/test_wake_reap.py::test_wake_reap_retries_state_changes_before_unlink",
+    "tests/scheduler/test_wake_reap.py::test_wake_reap_batches_fact_reads_and_rechecks_list_type"
   ]
 }

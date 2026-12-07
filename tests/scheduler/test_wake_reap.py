@@ -99,7 +99,8 @@ def test_reap_preserves_lists_that_gain_expiry_before_unlink(
     def expiring(pipe: Any, name: str | bytes, *args: Any, **kwargs: Any) -> Any:
         if text(name) == key:
             checked.append(key)
-            client.expire(key, 600)
+            if len(checked) == 2:
+                client.expire(key, 600)
         return ttl(pipe, name, *args, **kwargs)
 
     monkeypatch.setattr(pipeline_type, "ttl", expiring)
@@ -209,3 +210,62 @@ def test_member_grant_allows_only_its_own_scheduler_unlink() -> None:
     with pytest.raises(NoPermissionError):
         member.unlink(foreign)
     assert admin.exists(foreign) == 1
+
+
+@pytest.mark.feature("hive-scheduler-orphan-wake-reap")
+@pytest.mark.parametrize("change", ["timer", "renew"])
+def test_wake_reap_retries_state_changes_before_unlink(
+    owner: tuple[Any, Scheduler], monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    client, scheduler = owner
+    key = PREFIX + "racing"
+    client.rpush(key, "wake")
+    client.rpush(PREFIX + "orphan", "wake")
+    pipeline_type = type(client.pipeline())
+    execute = pipeline_type.execute
+    changed = []
+
+    def racing(pipe: Any, *args: Any, **kwargs: Any) -> Any:
+        if not changed and any(text(command[0]) == "UNLINK" for command, _ in pipe.command_stack):
+            changed.append(True)
+            if change == "timer":
+                scheduler.timer(owner="process", payload=json.dumps({"key": key}), delay=60, now=100)
+            else:
+                token = scheduler.document()["lease"]["token"]
+                lease.renew(scheduler.state, lease.Lease(scheduler.name("entries"), token))
+        return execute(pipe, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline_type, "execute", racing)
+    assert scheduler.run_due(now=100) == 0
+    assert changed
+    assert client.exists(PREFIX + "orphan") == 0
+    assert client.exists(key) == (1 if change == "timer" else 0)
+
+
+@pytest.mark.feature("hive-scheduler-orphan-wake-reap")
+def test_wake_reap_batches_fact_reads_and_rechecks_list_type(
+    owner: tuple[Any, Scheduler], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, scheduler = owner
+    key = PREFIX + "changed-type"
+    client.rpush(key, "wake")
+    pipeline_type = type(client.pipeline())
+    watch = pipeline_type.watch
+    read_type = pipeline_type.type
+    changed = []
+
+    def replacing(pipe: Any, *args: Any, **kwargs: Any) -> Any:
+        if not changed:
+            changed.append(True)
+            client.set(key, "keep")
+        return watch(pipe, *args, **kwargs)
+
+    def batched(pipe: Any, *args: Any, **kwargs: Any) -> Any:
+        assert not pipe.watching
+        return read_type(pipe, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline_type, "watch", replacing)
+    monkeypatch.setattr(pipeline_type, "type", batched)
+    assert scheduler.run_due(now=100) == 0
+    assert changed
+    assert client.get(key) in ("keep", b"keep")

@@ -8,7 +8,7 @@ from dataclasses import replace
 from functools import lru_cache
 from itertools import islice
 from threading import Lock
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from . import state
 from .bus import StateConflict, StateEntry, StateStore
@@ -149,49 +149,49 @@ def has_wakes(state: StateStore, prefix: str) -> bool:
 
 
 def _wake_references(document: dict[str, Any]) -> set[str]:
-    references = set()
+    references = set[str]()
     for entry in document.get("entries", {}).values():
         if entry.get("owner") == "process":
             with suppress(ValueError, TypeError):
-                payload = json.loads(entry.get("payload", ""))
-                if isinstance(payload, dict) and isinstance(payload.get("key"), str):
-                    references.add(payload["key"])
+                payload: object = json.loads(entry.get("payload", ""))
+                if isinstance(payload, dict):
+                    key = cast(dict[str, Any], payload).get("key")
+                    if isinstance(key, str):
+                        references.add(key)
     return references
 
 
-def _unlink_wakes(state: "RedisStateStore", keys: list[str], held: "Lease") -> None:
-    from redis.exceptions import WatchError
-
-    from scripts.scheduler.lease import check
-
-    from .redis_state import WRITE_TRIES
-
+def _persistent_wakes(state: "RedisStateStore", keys: list[str]) -> list[str]:
     with state.redis.pipeline(transaction=False) as probe:
         for key in keys:
             probe.type(key)
             probe.ttl(key)
         facts = probe.execute()
-    candidates = [
-        key for key, kind, ttl in zip(keys, facts[::2], facts[1::2]) if kind in ("list", b"list") and ttl == -1
-    ]
+    return [key for key, kind, ttl in zip(keys, facts[::2], facts[1::2]) if kind in ("list", b"list") and ttl == -1]
+
+
+def _unlink_wakes(state: "RedisStateStore", keys: list[str], held: "Lease") -> None:
+    from redis.exceptions import WatchError
+
+    from scripts.scheduler.lease import verify_lease
+
+    from .redis_state import WRITE_TRIES
+
+    candidates = _persistent_wakes(state, keys)
     if not candidates:
         return
     for _ in range(WRITE_TRIES):
         with state.redis.pipeline() as pipe:
             try:
                 pipe.watch(state.watch_key, *candidates)
+                verify_lease(state, held)
                 stored = state.get(held.name)
-                document = json.loads(stored.value) if stored is not None else {}
-                check(document, held)
+                document: dict[str, Any] = json.loads(stored.value) if stored is not None else {}
                 referenced = _wake_references(document)
-                orphaned = [
-                    key
-                    for key in candidates
-                    if key not in referenced and pipe.type(key) in ("list", b"list") and pipe.ttl(key) == -1
-                ]
+                orphaned = [key for key in _persistent_wakes(state, candidates) if key not in referenced]
                 if not orphaned:
                     return
-                check(document, held)
+                verify_lease(state, held)
                 pipe.multi()
                 pipe.unlink(*orphaned)
                 pipe.execute()
