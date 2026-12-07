@@ -246,8 +246,7 @@ def queue_hold(
 def ahead(store: Any, slug: str, ledger: Any, task_id: str, now_ms: int) -> str | None:
     """The released task the merge pass holds for room in the merge queue whose turn comes before task ``task_id``'s,
     read with the merge pass's own turn order; None when no held task comes first."""
-    records = store.redis.hgetall(store.key(slug, RECORDS)) or {}
-    if not any(json.loads(raw).get("room") for raw in records.values()):
+    if not store.redis.hlen(store.key(slug, RECORDS)):
         return None
     run = Pass(store, slug, ledger, _unread, _unread, now_ms)
     rows = list(ledger.tasks(slug))
