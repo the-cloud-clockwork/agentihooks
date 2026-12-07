@@ -75,6 +75,33 @@ def compare(redis: Any, monkeypatch: pytest.MonkeyPatch) -> int:
 
 
 @pytest.mark.feature("hive-compare-like-for-like")
+def test_catalog_names_grade_only_present_process_settings(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
+    monkeypatch.setattr(
+        openbao_kv, "read", lambda bao, path: ({"SHARED_KEY": "fixture", "AGENTIHOOKS_HIVE_URL": "fixture"}, 1)
+    )
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [], {}, {"SHARED_KEY": "fixture", "TERM": "fixture"})
+    member = publish_host(redis, tmp_path, "member", monkeypatch, [], {}, {"AGENTIHOOKS_HIVE_URL": "fixture"})
+    assert base["settings"] == ["SHARED_KEY"]
+    assert member["settings"] == []
+    assert compare(redis, monkeypatch) == 1
+    assert "  settings missing SHARED_KEY\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_missing_catalog_never_publishes_an_equal_snapshot(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
+    monkeypatch.setattr(openbao_kv, "read", lambda bao, path: ({}, 0))
+    with pytest.raises(registry.HiveError, match="shared settings catalog"):
+        publish_host(redis, tmp_path, "root", monkeypatch, [], {})
+    assert config.read(redis, "root") is None
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
 def test_personal_clone_does_not_change_compare_output_or_exit(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -161,7 +188,7 @@ def test_missing_swarm_repository_stays_named_and_returns_one(
 def test_placement_named_repo_is_graded_without_a_swarm_config(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    registry.update(redis, "member", [f"repos={REPO}"])
+    registry.register(redis, "member", "member", [REPO])
     base = publish_host(redis, tmp_path, "root", monkeypatch, [REPO, PERSONAL], {})
     publish_host(redis, tmp_path, "member", monkeypatch, [], {})
     assert compare(redis, monkeypatch) == 1
