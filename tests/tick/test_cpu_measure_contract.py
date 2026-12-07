@@ -179,3 +179,16 @@ def test_main_returns_failed_acceptance_as_json(tmp_path: Path, capsys: pytest.C
     result = json.loads(capsys.readouterr().out)
     assert result["errors"] == ["too_few_passes"]
     assert result["schema_version"] == 1
+
+
+@pytest.mark.feature("tick-cpu-measurement")
+@pytest.mark.parametrize(("start", "end", "errors", "complete"), [(0, 0, [], 70), (1, 0, ["partial_pass"], 69)])
+def test_started_passes_survive_boundary_selection(start: int, end: int, errors: list[str], complete: int) -> None:
+    source = capture(70)
+    source["passes"][0].update(start_ms=start, end_ms=end)
+    result = measure(source, [{"name": "before", "start_ms": 0, "end_ms": 70000}], CONTROLLER)
+    window = result["windows"][0]
+    assert len(window["samples"]) == 70
+    assert window["complete_passes"] == complete
+    assert result["errors"] == errors
+    assert result["accepted"] is (not errors)

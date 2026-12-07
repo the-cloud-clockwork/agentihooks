@@ -22,7 +22,8 @@
     "tests/tick/test_cpu_measure_contract.py::test_invalid_windows_fail",
     "tests/tick/test_cpu_measure_contract.py::test_adjacent_windows_preserve_all_passes_and_optional_values",
     "tests/tick/test_cpu_measure_contract.py::test_boundary_passes_cannot_be_hidden",
-    "tests/tick/test_cpu_measure_contract.py::test_main_returns_failed_acceptance_as_json"
+    "tests/tick/test_cpu_measure_contract.py::test_main_returns_failed_acceptance_as_json",
+    "tests/tick/test_cpu_measure_contract.py::test_started_passes_survive_boundary_selection"
   ],
   "rules": [
     "feature-tick-cpu-measurement"
