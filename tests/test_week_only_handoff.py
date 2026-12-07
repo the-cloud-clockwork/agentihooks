@@ -5,8 +5,6 @@ import pytest
 from hooks.context import quota_policy as qp
 from scripts.swarm import capacity, quota_handoff
 
-FEATURE = pytest.mark.feature("week-only-quota-handoff")
-
 
 def _evaluate(monkeypatch: pytest.MonkeyPatch, five_used: float, week_used: float) -> list[dict]:
     from hooks.context import account_sessions
@@ -34,19 +32,19 @@ def _account(five_left: float | None, week_left: float | None) -> capacity.Accou
     return capacity.Account("claude", "a", "OPEN", 0, five_left, week_left, 3)
 
 
-@FEATURE
+@pytest.mark.feature("week-only-quota-handoff")
 def test_a_spent_five_hour_window_with_half_the_week_gets_no_decision(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _evaluate(monkeypatch, 99.0, 50.0) == []
 
 
-@FEATURE
+@pytest.mark.feature("week-only-quota-handoff")
 def test_the_week_line_still_reaches_the_decision(monkeypatch: pytest.MonkeyPatch) -> None:
     [inputs] = _evaluate(monkeypatch, 10.0, qp.QUOTA_HANDOFF_WEEK_PCT)
     assert inputs["week_used"] == qp.QUOTA_HANDOFF_WEEK_PCT
     assert "five_used" not in inputs and "five_reset" not in inputs
 
 
-@FEATURE
+@pytest.mark.feature("week-only-quota-handoff")
 def test_decide_reads_the_week_only() -> None:
     other = qp.Candidate("b", 99.0, 10.0, 0, time.time(), 6)
     assert qp.decide(account="a", week_used=97.9, week_reset=None, others=[other], push=False) is None
@@ -56,20 +54,20 @@ def test_decide_reads_the_week_only() -> None:
     assert other.routing_left == 90.0
 
 
-@FEATURE
+@pytest.mark.feature("week-only-quota-handoff")
 def test_a_spent_five_hour_window_neither_warns_nor_excludes_an_account() -> None:
     thresholds = quota_handoff.Thresholds()
     assert quota_handoff.windows(_account(1.0, 50.0), thresholds) == []
     assert quota_handoff.exclusion(_account(1.0, 50.0), thresholds) == ""
 
 
-@FEATURE
+@pytest.mark.feature("week-only-quota-handoff")
 def test_the_week_warning_still_fires_at_its_line() -> None:
     assert quota_handoff.windows(_account(100.0, 10.0), quota_handoff.Thresholds()) == ["week"]
     assert quota_handoff.windows(_account(1.0, 10.01), quota_handoff.Thresholds()) == []
 
 
-@FEATURE
+@pytest.mark.feature("week-only-quota-handoff")
 def test_the_handoff_thresholds_carry_no_five_hour_setting() -> None:
     environ = {"AGENTIHOOKS_HANDOFF_WARN_5H_PCT": "99", "AGENTIHOOKS_HANDOFF_5H_PCT": "1"}
     assert quota_handoff.Thresholds.from_env(environ) == quota_handoff.Thresholds(90)
