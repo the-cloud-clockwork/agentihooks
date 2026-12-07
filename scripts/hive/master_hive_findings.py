@@ -1,0 +1,44 @@
+"""The master hive unavailable finding: a master waits while the swarm keeps masters on a master hive list."""
+
+from typing import Any
+
+from scripts.hive import placement_waits
+from scripts.hive.placement import MASTER
+from scripts.swarm.health.findings import Finding
+from scripts.swarm.store import RedisStore, SwarmConfig
+
+KIND = "master hive unavailable"
+
+
+def findings(store: RedisStore, slug: str, config: SwarmConfig, now: int) -> list[Finding]:
+    """One finding for the longest master wait while the master hive list is set."""
+    if not config.master_hives:
+        return []
+    waits = [row for row in placement_waits.read(store, slug).values() if row["lane"] == MASTER and row["reason"]]
+    if not waits:
+        return []
+    row = min(waits, key=_started)
+    hive = _blocking(store, config.master_hives, now)
+    return [
+        Finding(
+            KIND,
+            hive,
+            f"The master waits for its listed hive {hive}",
+            (f"Master waiting since {row['started_at']}: {row['reason']}",),
+            "a master waiting on the master hive list",
+            now - _started(row),
+        )
+    ]
+
+
+def _blocking(store: RedisStore, listed: list[str], now: int) -> str:
+    """The listed hive the master waits on: the first live one, else every listed hive."""
+    from scripts.hive import placement
+    from scripts.hive.launch import loaded_hives
+
+    chosen = placement.master_hosts(loaded_hives(store), listed, now)
+    return ", ".join(listed) if isinstance(chosen, placement.Wait) else chosen[0]["id"]
+
+
+def _started(row: dict[str, Any]) -> int:
+    return int(row["started_at"])
