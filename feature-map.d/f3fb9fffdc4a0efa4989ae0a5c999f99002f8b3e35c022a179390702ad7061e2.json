@@ -1,0 +1,18 @@
+{
+  "id": "promotion-untaken-job-files-fixer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-promotion-starved-raises-fixer",
+  "behaviour": "A dev push Tests run that is still unfinished or ended cancelled counts as red for the promotion fixer rule when one of its jobs sat queued with no runner for sixty minutes or more: the promotion watch files one urgent ci task per such job, naming the job and its runner label, raises the promotion alert and tells the master, holds that cause while its task is open, and the next green promoted run closes it. A short wait, a job that got a runner and a run younger than the window file nothing; a cancelled run is inspected once; a newer run whose causes are already held does not hide an older one; the pass reads at most once per ten minutes and never in a tick where the finished run pass already acted.",
+  "seam": "promotion_watch.refresh through the untaken pass: the dev push runs listing of any status, the jobs of active or cancelled runs, and _red with job id task suffixes",
+  "tests": [
+    "tests/swarm/test_promotion_watch.py::test_a_cancelled_run_whose_job_no_runner_took_files_one_urgent_ci_task_naming_job_and_label",
+    "tests/swarm/test_promotion_watch.py::test_an_unfinished_run_with_a_job_queued_past_the_window_files_once_while_its_task_is_open",
+    "tests/swarm/test_promotion_watch.py::test_a_short_wait_a_job_with_a_runner_and_a_young_run_file_nothing_and_read_no_young_jobs",
+    "tests/swarm/test_promotion_watch.py::test_a_cancelled_run_already_inspected_is_not_read_again",
+    "tests/swarm/test_promotion_watch.py::test_a_covered_newer_run_does_not_hide_an_older_cancelled_run_no_runner_took",
+    "tests/swarm/test_promotion_watch.py::test_the_untaken_pass_keeps_its_own_window_and_skips_a_tick_where_a_red_run_filed",
+    "tests/swarm/test_promotion_watch.py::test_the_first_untaken_read_happens_once_ten_minutes_have_passed_since_zero",
+    "tests/swarm/test_promotion_watch.py::test_the_untaken_pass_reads_through_the_swarm_origin_prunes_stale_marks_and_files_a_run_one_window_old",
+    "tests/swarm/test_promotion_watch.py::test_a_cancelled_job_a_runner_had_taken_files_nothing"
+  ]
+}

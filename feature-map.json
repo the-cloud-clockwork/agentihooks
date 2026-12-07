@@ -11653,6 +11653,19 @@
       ]
     },
     {
+      "id": "hive-scope-signer-sync",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-scope-signer-sync",
+      "behaviour": "Hive scope lists the joined members in the hub signer record and, when it adds a member, requests the same signer secret sync invite requests, so a scoped member's refresh reads the new listing at once; invite still requests that sync exactly once.",
+      "seam": "hive scope and the member swarms backfill and sync helper",
+      "tests": [
+        "tests/hive/test_signer_sync.py::test_hive_scope_lists_the_members_and_requests_the_signer_sync",
+        "tests/hive/test_signer_sync.py::test_hive_scope_requests_no_sync_when_every_member_is_listed",
+        "tests/hive/test_signer_sync.py::test_an_invite_requests_the_signer_sync_exactly_once"
+      ],
+      "semgrep_rule": "feature-hive-scope-signer-sync"
+    },
+    {
       "id": "swarm-intent-check-budget",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-intent-check-budget",
@@ -18349,6 +18362,53 @@
         "tests/hive/test_master_login_recovery.py::test_recovery_refresh_retries_only_after_its_interval",
         "tests/hive/test_master_login_recovery.py::test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_reader"
       ]
+    },
+    {
+      "id": "nats-loop-timeout",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-loop-run-timeout",
+      "behaviour": "A NATS coroutine that never completes cannot hold the caller forever: the loop runner times out within thirty seconds, cancels its future and raises TimeoutError; inbox sends retain pending Redis delivery and defer to the Redis recheck. Healthy results and coroutine errors still propagate.",
+      "seam": "scripts.events.nats._Loop.run and InboxStore.send through SeatPublisher.publish",
+      "tests": [
+        "tests/events/test_nats_loop_timeout.py::test_the_default_runner_bound_preserves_ten_second_requests",
+        "tests/events/test_nats_loop_timeout.py::test_a_never_completing_coroutine_times_out_and_is_cancelled",
+        "tests/events/test_nats_loop_timeout.py::test_healthy_results_and_coroutine_errors_still_reach_the_caller",
+        "tests/events/test_nats_loop_timeout.py::test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout",
+        "tests/events/test_nats_loop_timeout.py::test_an_expired_future_is_bounded_cancelled_and_reraised"
+      ],
+      "semgrep_rule": "feature-nats-loop-timeout"
+    },
+    {
+      "id": "hive-spoke-scope",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-nats-doctor-stream",
+      "behaviour": "A hive builds lane spokes, execution stoppers and presence beats only for the swarms its NATS bus credential is scoped to; a hive with no credential or an unscoped one serves every events swarm. A swarm in Redis outside the scope, such as a doctor child swarm, gets nothing, so the spoke loop never times out on a denied request, and every stream the in scope spokes open has a stream info grant in the member claims.",
+      "seam": "lanes.scoped over a store and a member credential, then lanes.spokes, lanes.stop_once and lanes.beat; nats_grant.granted_swarms reading back member_claims",
+      "semgrep_rule": "feature-hive-spoke-scope",
+      "tests": [
+        "tests/hive/test_spoke_scope.py::test_a_member_grant_reads_back_the_swarms_it_is_scoped_to",
+        "tests/hive/test_spoke_scope.py::test_a_grant_missing_its_subscribe_section_or_allow_list_reads_back_safely",
+        "tests/hive/test_spoke_scope.py::test_the_lane_loop_serves_only_the_swarms_its_bus_credential_is_scoped_to",
+        "tests/hive/test_spoke_scope.py::test_a_swarm_outside_the_hive_scope_gets_no_spoke_no_stopper_and_no_beat",
+        "tests/hive/test_spoke_scope.py::test_a_hive_without_a_credential_or_with_an_unscoped_one_serves_every_swarm",
+        "tests/hive/test_spoke_scope.py::test_the_scoped_store_passes_every_other_read_to_the_store",
+        "tests/hive/test_spoke_scope.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant"
+      ]
+    },
+    {
+      "id": "hub-seat-inbox-provision",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-bus-consumer-missing",
+      "behaviour": "The privileged hub prepares each seat inbox durable before publication and recreates a missing durable so restricted hive members can bind without consumer creation grants.",
+      "seam": "InboxWake.flush through SeatInbox provisioning to a scoped member receiver",
+      "tests": [
+        "tests/inbox/test_hub_provision.py::test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss",
+        "tests/hub/test_inbox_provision.py::test_a_readdressed_item_prepares_its_new_seat_before_retrying",
+        "tests/hub/test_inbox_provision.py::test_failed_consumer_preparation_publishes_nothing_and_keeps_the_retry",
+        "tests/hub/test_inbox_provision.py::test_direct_agent_mail_publishes_without_preparing_a_seat",
+        "tests/inbox/test_hub_provision.py::test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor"
+      ],
+      "semgrep_rule": "hub-seat-inbox-provision"
     }
   ],
   "unmapped_rules": [
