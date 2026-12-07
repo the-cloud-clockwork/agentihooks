@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
@@ -43,7 +46,6 @@ def test_a_timer_registered_during_cleanup_keeps_its_wake_list(
             timer.start(now=100)
 
     scan = client.scan
-    evaluate = client.eval
     pipeline_type = type(client.pipeline())
     execute = pipeline_type.execute
 
@@ -52,11 +54,6 @@ def test_a_timer_registered_during_cleanup_keeps_its_wake_list(
         if registration == "scan":
             register()
         return result
-
-    def evaluating(*args: Any, **kwargs: Any) -> Any:
-        if registration == "delete":
-            register()
-        return evaluate(*args, **kwargs)
 
     def executing(pipe: Any, *args: Any, **kwargs: Any) -> Any:
         commands = {
@@ -67,7 +64,6 @@ def test_a_timer_registered_during_cleanup_keeps_its_wake_list(
         return execute(pipe, *args, **kwargs)
 
     monkeypatch.setattr(client, "scan", scanning)
-    monkeypatch.setattr(client, "eval", evaluating)
     monkeypatch.setattr(pipeline_type, "execute", executing)
     assert scheduler.run_due(now=100) == 0
     assert registered
@@ -83,30 +79,98 @@ def test_idle_wake_deletion_holds_the_dispatch_lease(
     scheduler, client = owner
     key = scheduler.key("wake:orphan")
     client.rpush(key, "wake")
-    evaluate = client.eval
     pipeline_type = type(client.pipeline())
     execute = pipeline_type.execute
-    leases: list[str] = []
+    acquire = lease.acquire
+    acquired = list[str]()
+    observed = list[str]()
 
-    def observe() -> None:
-        held = scheduler.document().get("lease", {})
-        assert held.get("token")
-        leases.append(held["token"])
-
-    def evaluating(*args: Any, **kwargs: Any) -> Any:
-        observe()
-        return evaluate(*args, **kwargs)
+    def acquiring(*args: Any, **kwargs: Any) -> lease.Lease:
+        held = acquire(*args, **kwargs)
+        acquired.append(held.token)
+        return held
 
     def executing(pipe: Any, *args: Any, **kwargs: Any) -> Any:
         commands = {
             command[0].decode() if isinstance(command[0], bytes) else command[0] for command, _ in pipe.command_stack
         }
         if commands & {"EVAL", "UNLINK"}:
-            observe()
+            token = scheduler.document()["lease"]["token"]
+            assert token == acquired[-1]
+            observed.append(token)
         return execute(pipe, *args, **kwargs)
 
-    monkeypatch.setattr(client, "eval", evaluating)
+    monkeypatch.setattr(lease, "acquire", acquiring)
     monkeypatch.setattr(pipeline_type, "execute", executing)
     assert scheduler.run_due(now=100) == 0
-    assert len(leases) == 1
+    assert len(acquired) == 1
+    assert observed == acquired
+    assert "lease" not in scheduler.document()
+    assert client.exists(key) == 0
+
+
+@pytest.mark.feature("scheduler-orphan-wake-reap")
+def test_idle_wakes_referenced_by_live_timers_write_no_lease(owner: tuple[Scheduler, Any]) -> None:
+    scheduler, client = owner
+    key = scheduler.key("wake:live")
+    timer = scheduler.timer(owner="process", payload=json.dumps({"key": key}), delay=60, now=100)
+    timer.start(now=100)
+    client.rpush(key, "wake")
+    before = scheduler.state.get(scheduler.name("entries"))
+    assert scheduler.run_due(now=100) == 0
+    assert scheduler.state.get(scheduler.name("entries")) == before
+    assert client.exists(key) == 1
+
+
+@pytest.mark.feature("scheduler-orphan-wake-reap")
+@pytest.mark.parametrize("failure", ["busy", "conflict"])
+async def test_busy_or_conflicted_idle_cleanup_still_collects_completed_runs(
+    owner: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+) -> None:
+    from redis.exceptions import WatchError
+
+    from scripts.events.redis_state import WRITE_TRIES
+    from scripts.scheduler import service
+
+    scheduler, client = owner
+    key = scheduler.key("wake:orphan")
+    client.rpush(key, "wake")
+    pipeline_type = type(client.pipeline())
+    execute = pipeline_type.execute
+    blocked = True
+    attempts = list[int]()
+    loop = asyncio.get_running_loop()
+    stop = asyncio.Event()
+    run_due = scheduler.run_due
+    collected = Mock()
+
+    def executing(pipe: Any, *args: Any, **kwargs: Any) -> Any:
+        deleting = any(command[0] in ("EVAL", b"EVAL", "UNLINK", b"UNLINK") for command, _ in pipe.command_stack)
+        if blocked and failure == "conflict" and deleting:
+            attempts.append(1)
+            raise WatchError("scheduler state changed")
+        return execute(pipe, *args, **kwargs)
+
+    def once() -> int:
+        try:
+            return run_due(now=100)
+        finally:
+            loop.call_soon_threadsafe(stop.set)
+
+    monkeypatch.setattr(pipeline_type, "execute", executing)
+    monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
+    monkeypatch.setattr(scheduler, "run_due", once)
+    monkeypatch.setattr(scheduler, "collect_runs", collected)
+    with (
+        lease.dispatch_lock(scheduler.state, scheduler.name("entries")) if failure == "busy" else nullcontext() as held
+    ):
+        assert await service.run(scheduler, stop) is False
+        collected.assert_called_once_with()
+        assert client.exists(key) == 1
+        if held is not None:
+            assert scheduler.document()["lease"]["token"] == held.token
+    if failure == "conflict":
+        assert len(attempts) == WRITE_TRIES
+    blocked = False
+    assert run_due(now=101) == 0
     assert client.exists(key) == 0
