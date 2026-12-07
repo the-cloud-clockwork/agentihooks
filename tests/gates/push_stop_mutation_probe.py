@@ -41,6 +41,7 @@ def test_mutation_planning_runs_the_dirty_then_clean_stop_executor(
     )
     assert not report["failed"], report
     part = json.loads((folder / "stats/group-0/part-0.json").read_text())
-    assert any(result["tests"] for result in part["results"])
-    assert all(result["status"] == 0 and result["durations"] for result in part["results"])
-    print(json.dumps(part))
+    durations = {test: seconds for result in part["results"] for test, seconds in result["durations"].items()}
+    assert set(durations) == {f"{node}[0.1]", f"{node}[10]"}
+    assert all(result["status"] == 0 for result in part["results"])
+    print(json.dumps({"durations": durations, "baseline": "passed"}))
