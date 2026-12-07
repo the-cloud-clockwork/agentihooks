@@ -1,6 +1,7 @@
 import os
 
 from scripts import openbao_kv
+from scripts.hive.bundle_origin import SETTINGS_PATH
 
 
 def openbao(environ):
@@ -39,3 +40,9 @@ def states(environ):
     url, token = environ.get("OPENBAO_URL", ""), environ.get("OPENBAO_TOKEN", "")
     # ok: feature-hive-config-parity-sections
     return [f"address={'set' if url else 'missing'}", f"token={'present' if token else 'missing'}"]
+
+
+def catalog_names(bao):
+    # ok: feature-hive-config-parity-sections
+    catalog, version = openbao_kv.read(bao, SETTINGS_PATH)
+    return sorted(catalog)
