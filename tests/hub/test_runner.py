@@ -467,6 +467,91 @@ def test_an_own_loop_on_standby_rests_the_idle_wait_and_ends_with_the_main_lane(
     assert rested.calls == 1
 
 
+MAIN_LANE = {
+    "inbox-wake": "swarm.*.inbox-wake.requested",
+    "claim-lives": "swarm.*.execution.started",
+    "hive-loss": "swarm.*.execution.started",
+    "lifecycle": "swarm.*.execution.exited",
+}
+MAIN_SUBJECTS = ("swarm.s.inbox-wake.requested", "swarm.s.execution.started", "swarm.s.execution.exited")
+
+
+def _held_reconciler(held: threading.Event, polling: threading.Event) -> registry.Reactor:
+    def poll(guard: Callable[[], bool]) -> None:
+        polling.set()
+        held.wait(60)
+
+    return registry.Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=poll)
+
+
+def _bounded_pass(hosted: runner.HubRunner) -> dict[str, list[str]]:
+    passes: list[dict[str, list[str]]] = []
+    serving = threading.Thread(target=lambda: passes.append(hosted.run_once(timeout_ms=50)), daemon=True)
+    serving.start()
+    serving.join(10)
+    assert not serving.is_alive()
+    return passes[0]
+
+
+def _detached_alive() -> bool:
+    return any(thread.name == runner.DETACHED_THREAD and thread.is_alive() for thread in threading.enumerate())
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_the_configured_hub_serves_the_reconciler_off_the_main_lane(bus: Bus) -> None:
+    reactors = registry.configured(bus)
+    main = {reactor.name for reactor in reactors} - reactors.own_loop - reactors.detached
+    assert reactors.detached == frozenset({"reconciler"})
+    assert {"inbox-wake", "inbox-wake-expiry", "claim-lives", "hive-loss", "lifecycle"} <= main
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_a_held_detached_poll_never_holds_a_main_lane_pass(bus: Bus) -> None:
+    held, polling = threading.Event(), threading.Event()
+    seen: dict[str, list[str]] = {name: [] for name in MAIN_LANE}
+    main = [
+        registry.Reactor(name, subject, lambda e, name=name: seen[name].append(e.id), singleton=True)
+        for name, subject in MAIN_LANE.items()
+    ]
+    reactors = registry.Registry(main, detached=[_held_reconciler(held, polling)])
+    hosted = runner.HubRunner(bus, reactors, "a", clock=Clock(), lease_ttl_ms=100)
+    try:
+        _bounded_pass(hosted)
+        assert polling.wait(10)
+        for n in range(1, 4):
+            for subject in MAIN_SUBJECTS:
+                bus.events.publish(subject, event(f"{subject}-{n}", n, key=f"k{n}"))
+            passes = _bounded_pass(hosted)
+            assert {name: passes[name] for name in MAIN_LANE} == {name: ["handled"] for name in MAIN_LANE}
+            assert "reconciler" not in passes
+        assert all(len(ids) == 3 for ids in seen.values())
+    finally:
+        held.set()
+        hosted.stop()
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_stop_ends_the_detached_loop_and_its_outcomes_reach_a_pass(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 60)
+    polled = threading.Event()
+    reconciler = registry.Reactor(
+        "reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=lambda _: polled.set()
+    )
+    hosted = runner.HubRunner(bus, registry.Registry(detached=[reconciler]), "a", clock=Clock(), lease_ttl_ms=100)
+    bus.events.publish("swarm.s.reconcile.requested", event("r1", 1))
+    reported: list[str] = []
+    deadline = time.monotonic() + 10
+    try:
+        while "handled" not in reported and time.monotonic() < deadline:
+            reported.extend(hosted.run_once(timeout_ms=50).get("reconciler", []))
+        assert polled.is_set()
+        assert reported[0] == "handled"
+        assert _detached_alive()
+    finally:
+        hosted.stop()
+    assert not _detached_alive()
+
+
 def test_a_running_hub_keeps_its_leases_on_a_scheduled_interval(monkeypatch, hive):
     kept = []
 
