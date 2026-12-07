@@ -93,3 +93,19 @@ rules:
       include:
         - scripts/swarm/runtime.py
         - '*.test.py'
+  - id: feature-front-door-slot-move
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-07, a front door master never runs on a pool token while another stored claude ai login passes its check; _front moves a refused claim to the next stored login with master_claude_login.move before it refuses.
+    patterns:
+      - pattern-inside: |
+          def _front(...):
+            ...
+      - pattern: raise $LOGIN.LoginRefused(...) from $EXC
+      - pattern-not-inside: |
+          $MOVED = $LOGIN.move(...)
+          ...
+    paths:
+      include:
+        - scripts/routing/claude_ai.py
+        - '*.test.py'
