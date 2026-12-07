@@ -200,7 +200,7 @@ def _other_accounts(sessions: dict[str, int], fleet: Iterable[tuple[float, "Prob
         if week is None or result.provider_status == "rejected":
             continue
         fresh = session_bands.fresh(observed_at, now)
-        cap = session_bands.cap(100.0 - five, 100.0 - week) if fresh else None
+        cap = session_bands.week_cap(100.0 - week) if fresh else None
         candidates.append(Candidate(result.account, five, week, sessions.get(result.account, 0), observed_at, cap))
     return candidates
 
