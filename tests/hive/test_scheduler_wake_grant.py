@@ -8,6 +8,7 @@ from scripts.swarm.keyspace import ROOT
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("scheduler-orphan-wake-reap")
 def test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes() -> None:
     server = fakeredis.FakeServer()
     admin = fakeredis.FakeRedis(server=server, decode_responses=True)

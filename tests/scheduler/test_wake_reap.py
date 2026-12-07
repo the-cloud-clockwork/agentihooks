@@ -20,6 +20,7 @@ def scheduler(monkeypatch: pytest.MonkeyPatch) -> tuple[Scheduler, fakeredis.Fak
     return Scheduler(RedisStateStore(redis, "scheduler-member"), machine="automation"), redis
 
 
+@pytest.mark.feature("scheduler-orphan-wake-reap")
 def test_reap_drains_only_persistent_orphan_lists_in_own_namespace(
     scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -58,6 +59,7 @@ def test_reap_drains_only_persistent_orphan_lists_in_own_namespace(
     assert owner.get(live.id).state == "active"
 
 
+@pytest.mark.feature("scheduler-orphan-wake-reap")
 def test_idle_scheduler_reaps_hourly_without_dispatch_work(scheduler: tuple[Scheduler, fakeredis.FakeRedis]) -> None:
     owner, redis = scheduler
     key = owner.key("wake:old")
@@ -71,6 +73,7 @@ def test_idle_scheduler_reaps_hourly_without_dispatch_work(scheduler: tuple[Sche
     assert redis.exists(key) == 0
 
 
+@pytest.mark.feature("scheduler-orphan-wake-reap")
 def test_a_wake_list_gaining_expiry_before_unlink_survives(
     scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
 ) -> None:
