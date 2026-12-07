@@ -8,6 +8,7 @@ import fakeredis
 import pytest
 from nats.js.errors import NotFoundError
 
+from scripts.events.bus import Bus
 from scripts.events.envelope import Envelope
 from scripts.events.nats import NatsBus
 from scripts.events.subjects import stream_name
@@ -31,8 +32,8 @@ def test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss(
     stream = stream_name("rig", "EVENTS")
     scoped = hub.for_swarm("rig")
     client = cast(NatsBus, member(signer))
-    receiver = bus.SeatInbox(client, "rig")
-    reactor = InboxWake(hub, store=SimpleNamespace(redis=inbox.redis), ledger=Mock(), herdr=Mock())
+    receiver = bus.SeatInbox(cast(Bus, client), "rig")
+    reactor = InboxWake(cast(Bus, hub), store=SimpleNamespace(redis=inbox.redis), ledger=Mock(), herdr=Mock())
     published = []
     original_publish = scoped.events.publish
 
