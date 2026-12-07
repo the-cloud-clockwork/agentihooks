@@ -617,3 +617,40 @@ def test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure(env
     assert counts[0] < counts[1] < counts[2]
     logged = [json.loads(line) for line in deps_preflight.installs_log().read_text().splitlines()]
     assert [entry["ok"] for entry in logged] == [False, False, False]
+
+
+def _write_stamp(env, **fields: object) -> None:
+    deps_preflight._stamp().parent.mkdir(parents=True, exist_ok=True)
+    deps_preflight._stamp().write_text(json.dumps({"manifest_sha": deps_preflight._sha(env["manifest"]), **fields}))
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_stamp_without_a_run_time_is_stale(env) -> None:
+    env["write"]([_tool(env)])
+    _write_stamp(env)
+    assert deps_preflight.stamp_fresh(env["manifest"]) is False
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+@pytest.mark.parametrize(
+    ("ok_at", "now", "fresh"),
+    [
+        (0, deps_preflight.STAMP_TTL_SECONDS + 0.5, False),
+        (0, deps_preflight.STAMP_TTL_SECONDS - 0.5, True),
+        (1000, 1000 + deps_preflight.STAMP_TTL_SECONDS, False),
+    ],
+)
+def test_a_stamp_is_fresh_only_strictly_inside_its_ttl(
+    env, monkeypatch: pytest.MonkeyPatch, ok_at: float, now: float, fresh: bool
+) -> None:
+    env["write"]([_tool(env)])
+    _write_stamp(env, ok_at=ok_at)
+    monkeypatch.setattr(deps_preflight.time, "time", lambda: now)
+    assert deps_preflight.stamp_fresh(env["manifest"]) is fresh
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_failed_install_report_names_the_action_and_the_dependency(env, capsys: pytest.CaptureFixture[str]) -> None:
+    env["write"]([_failing_tool(env)])
+    deps_preflight.ensure()
+    assert "[agentihooks] deps: installing flaky-tool failed (argv=" in capsys.readouterr().err

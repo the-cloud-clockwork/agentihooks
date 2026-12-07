@@ -10,7 +10,10 @@
     "tests/test_deps_preflight.py::test_a_failed_ensure_still_records_ok_at_so_the_session_start_kick_waits",
     "tests/test_deps_preflight.py::test_a_stamp_without_a_failed_list_stays_fresh",
     "tests/test_deps_preflight.py::test_a_stamp_with_a_failed_dependency_is_stale",
-    "tests/test_deps_preflight.py::test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure"
+    "tests/test_deps_preflight.py::test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure",
+    "tests/test_deps_preflight.py::test_a_stamp_without_a_run_time_is_stale",
+    "tests/test_deps_preflight.py::test_a_stamp_is_fresh_only_strictly_inside_its_ttl",
+    "tests/test_deps_preflight.py::test_a_failed_install_report_names_the_action_and_the_dependency"
   ],
   "rules": [
     "deps-stamp-records-failed"
