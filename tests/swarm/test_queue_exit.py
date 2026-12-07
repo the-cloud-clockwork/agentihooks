@@ -64,6 +64,81 @@ def runner(
     return run
 
 
+def infrastructure_runner(
+    conclusion: str,
+    jobs: list[dict[str, Any]],
+    logs: dict[int, str | None],
+) -> Any:
+    base = runner([run_of(7, conclusion, run_id=5)], jobs={5: [jobs]})
+
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if command[2].endswith("/logs"):
+            job_id = int(command[2].split("/jobs/")[1].split("/")[0])
+            log = logs.get(job_id)
+            return subprocess.CompletedProcess(command, int(log is None), log or "", "missing log" if log is None else "")
+        return base(command, **kwargs)
+
+    return run
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+@pytest.mark.parametrize(
+    "log",
+    [
+        "##[error]The action 'Run tests' has timed out after 12 minutes.",
+        "##[error]The runner has lost communication with the server.",
+    ],
+)
+def test_infrastructure_only_last_group_allows_unchanged_head(conclusion: str, log: str) -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}, gate_summary()]
+    run = infrastructure_runner(conclusion, jobs, {7: log})
+    assert queue_exit.require_fresh(URL, "abc", run) is None
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_timeout_with_derived_unit_lost_refusal_allows_unchanged_head() -> None:
+    jobs = [
+        {"id": 7, "name": UNIT, "conclusion": "failure"},
+        {"id": 8, "name": "unit-lost", "conclusion": "failure"},
+        gate_summary(),
+    ]
+    logs = {
+        7: "##[error]The action 'Run tests' has timed out after 12 minutes.",
+        8: '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}',
+    }
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs)) is None
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize(
+    "log",
+    [
+        None,
+        "",
+        "##[error]Process completed with exit code 1.",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\nFAILED tests/test_rule.py::test_rule",
+        "##[error]The runner has lost communication with the server.\nAssertionError: wrong",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\n1 failed, 40 passed",
+    ],
+)
+def test_unknown_or_assertion_failure_still_refuses_unchanged_head(log: str | None) -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}, gate_summary()]
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, {7: log}))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_timeout_does_not_hide_another_failed_job() -> None:
+    jobs = [
+        {"id": 7, "name": UNIT, "conclusion": "failure"},
+        {"id": 8, "name": "lint", "conclusion": "failure"},
+    ]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes.", 8: "FAILED lint"}
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs))
+
+
 @pytest.fixture
 def tokyo(monkeypatch):
     monkeypatch.setenv("TZ", "Asia/Tokyo")
