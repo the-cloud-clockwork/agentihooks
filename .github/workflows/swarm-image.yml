@@ -65,6 +65,8 @@ jobs:
           file: Dockerfile
           push: true
           tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            REVISION=${{ github.sha }}
           cache-from: type=gha,scope=swarm
           cache-to: type=gha,mode=max,scope=swarm
 

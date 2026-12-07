@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import fcntl
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from scripts.hive import auth, bundle_origin, registry, server
+from scripts.hive import auth, bundle_origin, grant_writes, registry, server
 from scripts.swarm_ledger import ledger_ca, ledger_link
 
 LOCK_FILE = "hive.lock"
@@ -354,6 +355,8 @@ def _serve(args: argparse.Namespace) -> int:
         raise auth.HiveError("--tls-cert and --tls-key go together")
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
     redis = redis_client()
+    logging.basicConfig(format="%(message)s")
+    grant_writes.LOG.setLevel(logging.INFO)
     auth.regrant(redis)
     _signer()
     httpd = server.make_server(
