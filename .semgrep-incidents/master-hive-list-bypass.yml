@@ -28,5 +28,5 @@ rules:
       - pattern-not: |
           def $FUNCTION(...):
               ...
-              $HIVES = <... self._placeable(...) ...>
+              $HIVES, $LISTED = self._placeable(...)
               ...
