@@ -1,0 +1,14 @@
+{
+  "id": "rank-compute-on-a-bounded-cpu-worker",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2995",
+  "behaviour": "The rank pass computes its claim queue heads, head moves and rank proposals away from the tick pass's one placement worker and its host placement lock, so quota notice and dispatch seat place agents while the rank computation runs. Its decided heads, steps and actions on the same inputs are those the in process rank decision gives.",
+  "seam": "scripts.swarm.dispatcher.rank_decision, scripts.tick.steps.tasks.rank_writes and the rank pass step through scripts.tick.engine.run_graph",
+  "tests": [
+    "tests/tick/test_rank_characterisation.py::test_a_delegated_rank_decision_puts_the_leading_tasks_at_the_head_of_their_lane",
+    "tests/tick/test_rank_characterisation.py::test_a_delegated_rank_decision_takes_a_left_head_off_its_lane_before_it_enters_the_new_one",
+    "tests/tick/test_rank_characterisation.py::test_a_proposing_rank_decision_proposes_only_tasks_the_operator_did_not_rank",
+    "tests/tick/test_rank_off_placer.py::test_quota_notice_and_dispatch_seat_place_agents_while_the_rank_pass_computes",
+    "tests/tick/test_rank_off_placer.py::test_a_synchronous_child_call_kept_on_the_placement_worker_still_holds_quota_notice_and_dispatch_seat"
+  ]
+}
