@@ -15,7 +15,8 @@
     "tests/swarm/test_direct_queue_turn.py::test_a_held_task_with_an_equal_turn_before_the_worker_in_ledger_order_goes_first",
     "tests/swarm/test_direct_queue_turn.py::test_a_room_record_of_a_task_no_longer_released_never_holds_a_direct_queue",
     "tests/swarm/test_direct_queue_turn.py::test_an_unread_or_closed_pull_request_keeps_the_direct_path",
-    "tests/swarm/test_direct_queue_turn.py::test_a_caller_without_a_task_never_waits_its_turn"
+    "tests/swarm/test_direct_queue_turn.py::test_a_caller_without_a_task_never_waits_its_turn",
+    "tests/swarm/test_direct_queue_turn.py::test_a_worker_whose_task_the_ledger_does_not_list_queues_directly"
   ],
   "semgrep_rule": "feature-direct-queue-waits-held-turn"
 }
