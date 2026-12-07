@@ -7,7 +7,7 @@ rules:
       include:
         - /deploy/worker/start.sh
         - hive-worker-profile-chain.test.sh
-    pattern-regex: '(?m)^[^\n#]*\bagentihooks[ \t]+init\b(?![^\n]*--profile(?:[ \t=]|$))[^\n]*'
+    pattern-regex: '(?m)^(?![ \t]*(?:echo|printf)\b)[^\n#]*\bagentihooks[ \t]+init\b(?![^\n]*--profile(?:[ \t=]|$))[^\n]*'
   - id: feature-global-profile-chain-complete
     languages: [python]
     severity: ERROR

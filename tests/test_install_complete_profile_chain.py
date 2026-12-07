@@ -28,7 +28,7 @@ def profile_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Pa
     return state, consumer
 
 
-@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.feature("hive-global-profile-chain-complete")
 @pytest.mark.parametrize("linked", [False, True])
 def test_global_install_refuses_a_partly_resolved_requested_chain(
     tmp_path: Path, profile_install: tuple[Path, Mock], capsys: pytest.CaptureFixture[str], linked: bool
@@ -48,7 +48,7 @@ def test_global_install_refuses_a_partly_resolved_requested_chain(
     assert state.read_text() == before
 
 
-@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.feature("hive-global-profile-chain-complete")
 @pytest.mark.parametrize("profile", ["coding", "coding,memory", " coding , memory "])
 def test_global_install_admits_a_complete_requested_chain(profile_install: tuple[Path, Mock], profile: str) -> None:
     state, consumer = profile_install
@@ -59,7 +59,7 @@ def test_global_install_admits_a_complete_requested_chain(profile_install: tuple
     assert state.read_text() == before
 
 
-@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.feature("hive-global-profile-chain-complete")
 def test_profile_resolution_remains_tolerant_for_other_callers(profile_install: tuple[Path, Mock]) -> None:
     resolved = install._resolve_profile_chain("coding,unavailable")
     assert [name for name, _ in resolved] == ["coding"]
