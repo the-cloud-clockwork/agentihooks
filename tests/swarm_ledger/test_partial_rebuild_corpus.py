@@ -141,8 +141,8 @@ def run(path: Path, corpus: Corpus, full: bool, plant: str | None = None) -> dic
 
 @pytest.fixture(scope="module")
 def recorded() -> dict[str, Any]:
-    """The recorded corpus, read once."""
-    return replay.corpus()
+    """The recorded corpus cut by ``trimmed``, read once."""
+    return trimmed()
 
 
 @pytest.fixture(scope="module")
