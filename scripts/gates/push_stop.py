@@ -8,7 +8,6 @@ import os
 import re
 import signal
 import subprocess
-import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,8 +47,8 @@ GATE_FAILED = (
     "Run python -m scripts.ci_prepush there, fix what fails and commit."
 )
 GATE_SLOW = (
-    "The pre push gate did not finish in {seconds:g} s in {path}, so the stop hook did not push it. "
-    "Run python -m scripts.ci_prepush there and commit."
+    "The pre push gate is still running in {path}, so the stop hook did not push it. "
+    "A later stop reads its result, or starts a run for a newer commit once it ends."
 )
 GATE_LATE = (
     "The stop hook had too little time left to run the pre push gate in {path}, so it did not push it. "
@@ -102,31 +101,23 @@ def trees(root, name):
     return [tree for tree in found if tree is not None]
 
 
-def gate_refusal(tree, budget):
-    """Why the pre push gate keeps HEAD off origin, or None: a repo without one passes, a stamped HEAD is not rerun."""
+def gate_refusal(tree: Tree, budget: "Callable[[], float]") -> str | None:
     if not (tree.path / PREPUSH).is_file():
         return None
     from scripts.ci_prepush import passed
+    from scripts.ci_prepush.tracked import observe
 
     if passed(tree.path):
         return None
     seconds = budget()
     if seconds < FLOOR_S:
         return GATE_LATE.format(path=tree.path)
-    gate = subprocess.Popen(
-        [sys.executable, "-m", "scripts.ci_prepush"],
-        cwd=tree.path,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    try:
-        code = gate.wait(seconds)
-    except subprocess.TimeoutExpired:
-        os.killpg(gate.pid, signal.SIGKILL)
-        gate.wait()
-        return GATE_SLOW.format(path=tree.path, seconds=round(seconds, 1))
-    return None if code == 0 else GATE_FAILED.format(path=tree.path)
+    status = observe(tree.path, seconds)
+    if passed(tree.path):
+        return None
+    if status == "running":
+        return GATE_SLOW.format(path=tree.path)
+    return GATE_FAILED.format(path=tree.path)
 
 
 def push(tree, branch, seconds):
