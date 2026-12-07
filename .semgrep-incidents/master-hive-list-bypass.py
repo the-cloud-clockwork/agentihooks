@@ -48,12 +48,12 @@ class LateLaunch:
         return placement.place_master("claude", "", config.repo, hosts, 0)
 
 
-class Runtime:
-    # ruleid: master-hive-list-bypass
-    def _master_home(self, lane: str, refused: str) -> str:
-        return refused
+# ruleid: master-hive-list-bypass
+def _master_home(lane: str, refused: str) -> str:
+    return refused
 
-    # ok: master-hive-list-bypass
-    def _on_master_hive(self, store: Any, listed: list[str], host: str, at: int) -> None:
-        if refused := placement.master_home_refusal(store.hives(), listed, host, at):
-            raise ValueError(refused)
+
+# ok: master-hive-list-bypass
+def _on_master_hive(store: Any, listed: list[str], host: str, at: int) -> None:
+    if refused := placement.master_home_refusal(store.hives(), listed, host, at):
+        raise ValueError(refused)

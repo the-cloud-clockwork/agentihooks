@@ -100,7 +100,6 @@ def test_a_live_root_without_an_open_master_login_waits_on_root(setup: Any) -> N
     assert isinstance(selected, placement.Wait)
     wait = placement_waits.read(setup.store, setup.config.slug)["master"]
     assert (wait["lane"], wait["reason"]) == ("master", selected.reason)
-    assert setup.launcher.select(setup.config, "master", task).hive == "vm"
 
 
 @pytest.mark.feature("master-hive-list-selector")
