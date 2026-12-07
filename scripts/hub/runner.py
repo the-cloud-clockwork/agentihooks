@@ -82,6 +82,7 @@ class HubRunner:
         self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
         self._detacher: threading.Thread | None = None
         self._detached_served: dict[str, list[str]] = {}
+        self._served_lock = threading.Lock()
         self._versions = bus.state(VERSIONS)
         self._consumers = {
             r.name: bus.events.consumer(registry.durable(r), r.subject, r.policy) for r in self._reactors
@@ -129,7 +130,7 @@ class HubRunner:
         """
         while True:
             passes = self._round(self._detached, batch, timeout_ms)
-            with self._lock:
+            with self._served_lock:
                 for name, outcomes in passes.items():
                     if name not in self._detached_served or outcomes != ["standby"]:
                         self._detached_served.setdefault(name, []).extend(outcomes)
@@ -137,7 +138,7 @@ class HubRunner:
                 return
 
     def _drain(self) -> dict[str, list[str]]:
-        with self._lock:
+        with self._served_lock:
             drained, self._detached_served = self._detached_served, {}
         return drained
 
