@@ -237,7 +237,7 @@ def test_a_report_misses_each_openbao_name_it_leaves_out(report: dict[str, str],
     from scripts.hive import config
 
     assert config.missing(report, False) == missing
-    assert config.missing(report | dict.fromkeys(NAMES[2:], "set"), True) == missing
+    assert config.missing(dict.fromkeys(NAMES[2:], "set") | report, True) == missing
 
 
 @pytest.mark.feature("hive-required-env-both-names")
