@@ -1,8 +1,8 @@
 {
   "id": "worker-refused-on-master-login-past-reservation",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/t-restore-master-worker-reservation",
-  "behaviour": "A Claude or Codex worker is refused a declared master login account, on each harness's first slot and on Claude slots two to five, once that account's week use reaches the line for its live masters (70 percent with one, 60 with two, 50 with three or more), and the quota hook hands a worker off at that line; a worker still routes just below the line, and a master still routes on that login and stays on it past the line.",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "Claude and Codex workers may use any configured master slot account at seventy one percent week left and are refused at seventy percent week left, with zero one or three live masters. Non slot accounts keep ordinary worker quotas.",
   "seam": "claude_quota_balancer.select_credential, codex_router.select and hooks.context.quota_policy.evaluate over a declared master login account",
   "rules": [
     "worker-routing-without-master-reservation"

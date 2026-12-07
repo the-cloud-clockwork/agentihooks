@@ -130,7 +130,7 @@ def test_load_logins_reads_the_store_the_routing_client_opens(tmp_path, monkeypa
 
 NOW = 1_000
 SLOTS = [("claude", 1), ("claude", 2), ("claude", 3), ("claude", 4), ("claude", 5), ("codex", 1)]
-LINES = [(1, 70.0), (2, 60.0), (3, 50.0)]
+LINES = [(0, 30.0), (1, 30.0), (3, 30.0)]
 
 
 def _unreachable_store(environ: Mapping[str, str]) -> None:
@@ -199,7 +199,7 @@ def test_a_worker_routes_on_a_master_login_just_below_its_reservation_line(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness: str, slot: int, masters: int, line: float
 ) -> None:
     environ = _shared_login(monkeypatch, tmp_path, harness, slot, masters, "engineer@1")
-    assert _select(monkeypatch, harness, environ, line - 0.1) == "shared"
+    assert _select(monkeypatch, harness, environ, line - 1.0) == "shared"
 
 
 @pytest.mark.feature("worker-refused-on-master-login-past-reservation")
