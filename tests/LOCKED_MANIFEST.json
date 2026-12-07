@@ -1037,6 +1037,14 @@
    "c8255937adffc2e6"
   ]
  },
+ "tests/test_credential_guard.py::test_a_double_quoted_multi_line_private_key_yields_only_real_keys": {
+  "assertions": 1,
+  "calls": 1,
+  "cases": 1,
+  "texts": [
+   "b6a9167abab4832e"
+  ]
+ },
  "tests/test_credential_guard.py::test_a_glob_shaped_unlike_a_proc_environ_path_passes": {
   "assertions": 1,
   "calls": 2,
@@ -1182,6 +1190,14 @@
    "f47e01a44b139db3"
   ]
  },
+ "tests/test_credential_guard.py::test_a_single_quoted_multi_line_private_key_yields_only_real_keys": {
+  "assertions": 1,
+  "calls": 1,
+  "cases": 1,
+  "texts": [
+   "0839cc68b95a6d90"
+  ]
+ },
  "tests/test_credential_guard.py::test_a_spelled_heredoc_token_hides_no_later_heredoc_body": {
   "assertions": 2,
   "calls": 4,
@@ -1250,6 +1266,14 @@
    "c4b74481ca248577"
   ]
  },
+ "tests/test_credential_guard.py::test_an_escaped_quote_does_not_end_a_multi_line_value": {
+  "assertions": 1,
+  "calls": 1,
+  "cases": 1,
+  "texts": [
+   "66a9a475d63b149c"
+  ]
+ },
  "tests/test_credential_guard.py::test_an_unbalanced_substitution_read_stays_refused": {
   "assertions": 1,
   "calls": 2,
@@ -1281,6 +1305,38 @@
   "cases": 7,
   "texts": [
    "a9c2abff226539e3"
+  ]
+ },
+ "tests/test_credential_guard.py::test_an_unterminated_quote_does_not_hide_the_next_key": {
+  "assertions": 1,
+  "calls": 1,
+  "cases": 1,
+  "texts": [
+   "1262cb925b76db79"
+  ]
+ },
+ "tests/test_credential_guard.py::test_dotenv_keys_of_a_missing_file_is_empty": {
+  "assertions": 1,
+  "calls": 2,
+  "cases": 1,
+  "texts": [
+   "3eba7cc08df2b777"
+  ]
+ },
+ "tests/test_credential_guard.py::test_dotenv_keys_reads_every_single_line_dialect": {
+  "assertions": 1,
+  "calls": 1,
+  "cases": 1,
+  "texts": [
+   "09a93181bb418223"
+  ]
+ },
+ "tests/test_credential_guard.py::test_dotenv_keys_stops_at_the_key_cap": {
+  "assertions": 1,
+  "calls": 4,
+  "cases": 1,
+  "texts": [
+   "c7b5ab3701d99c96"
   ]
  },
  "tests/test_credential_guard.py::test_get_secret_refusal_offers_the_key_listing_and_not_describe": {
@@ -1391,6 +1447,14 @@
   "cases": 2,
   "texts": [
    "97f13ce19c8e7d12"
+  ]
+ },
+ "tests/test_credential_guard.py::test_the_dotenv_block_lists_only_real_keys": {
+  "assertions": 1,
+  "calls": 3,
+  "cases": 1,
+  "texts": [
+   "ace07165d3b6115f"
   ]
  },
  "tests/test_kubectl_mutation_guard.py::test_allowed_commands_are_not_blocked": {
