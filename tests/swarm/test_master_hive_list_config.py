@@ -1,12 +1,15 @@
 """Master hive list: the swarm setting that orders the hives a master may run on."""
 
-import fakeredis
+from typing import Any
+
 import pytest
 
-from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 
+def store() -> Any:
+    import fakeredis
 
-def store() -> RedisStore:
+    from scripts.swarm.store import RedisStore, SwarmConfig
+
     found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     found.create(SwarmConfig("sw", "/repo", 1, 1))
     return found
@@ -30,6 +33,8 @@ def test_an_old_config_without_the_field_reads_an_empty_list() -> None:
 @pytest.mark.feature("master-hive-list-config")
 @pytest.mark.parametrize("listed", [["root", "root"], ["bad name"], [""]])
 def test_a_duplicate_or_malformed_hive_is_refused(listed: list[str]) -> None:
+    from scripts.swarm.store import SwarmConfig, SwarmError
+
     with pytest.raises(SwarmError, match="master hives"):
         SwarmConfig("sw", "/repo", 1, 1, master_hives=listed)
 
@@ -43,4 +48,4 @@ def test_the_set_command_reads_a_comma_list(value: str, listed: list[str]) -> No
     from scripts.swarm import cli
 
     assert cli.CONFIG_KEYS["master-hives"] == "master_hives"
-    assert cli.config_value("master-hives", value) == listed
+    assert store().update("sw", master_hives=cli.config_value("master-hives", value)).master_hives == listed

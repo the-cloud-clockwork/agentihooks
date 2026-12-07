@@ -240,7 +240,7 @@ TRANSPORT_KEYS = {"codex-inbox-transport": "codex_inbox_transport"}
 HIVE_PLACEMENT = "hive-placement"
 ON_OFF = {"on": True, "off": False}
 PLACEMENT_NODES = "placement-nodes"
-MASTER_HIVES = "master-hives"
+TEXT_KEYS = ("engine", "tick-mode", "watchdog-address", "placement-mode", "master-hives")
 WRAPPER_PREFIX = (
     "wrapper probes",
     "wrapper health",
@@ -282,7 +282,7 @@ CONFIG_KEYS = {
     "watchdog-address": "watchdog_address",
     "placement-mode": "placement_mode",
     PLACEMENT_NODES: "placement_nodes",
-    MASTER_HIVES: "master_hives",
+    "master-hives": "master_hives",
 }
 GATE_KEYS = {f"{name}-gate": name for name in catalog.defaults()}
 RETIRES_MASTER = frozenset({"stop now", "close ledger"})
@@ -1345,14 +1345,8 @@ def api_address(value: str, refusal: str) -> str:
     return value
 
 
-def config_value(key: str, value: str) -> str | bool | int | float | list[str]:
-    if key == MASTER_HIVES:
-        return [hive.strip() for hive in value.split(",") if hive.strip() and value.strip() != "none"]
-    if (
-        key in default_models.KEYS
-        or key in TRANSPORT_KEYS
-        or key in ("engine", "tick-mode", "watchdog-address", "placement-mode")
-    ):
+def config_value(key: str, value: str) -> str | bool | int | float:
+    if key in default_models.KEYS or key in TRANSPORT_KEYS or key in TEXT_KEYS:
         return value
     if key == HIVE_PLACEMENT:
         return on_off(value)
