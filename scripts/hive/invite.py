@@ -3,7 +3,9 @@
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
+
+import yaml
 
 from scripts import openbao_kv
 from scripts.hive import auth, member_swarms
@@ -23,6 +25,7 @@ HIVE_TOKEN_FIELD = "token"
 DEFINITION_REPO = "the-cloud-clockwork/antoncore"
 DEFINITION_PATH = "k8s/templates/hive-environment.yaml"
 DEFINITION_REF = "dev"
+Run = Callable[..., subprocess.CompletedProcess[str]]
 
 
 @dataclass(frozen=True)
@@ -66,7 +69,7 @@ def invite(
     }
     entries = {key: value for key, value in entries.items() if value}
     signer = _scoped_signer(bao, request.signer_path)
-    access = _openbao_access(bao)
+    access = _openbao_access(bao, run)
     grant = auth.mint(redis, request.label, request.redis_url or sample.get(REDIS_URL) or local_redis_url)
     if request.minted is not None:
         request.minted(f"{grant['id']}")
@@ -111,10 +114,30 @@ def _read(bao: openbao_kv.OpenBao, path: str) -> dict[str, str]:
         raise auth.HiveError(str(exc)) from None
 
 
-def _openbao_access(bao: openbao_kv.OpenBao) -> dict[str, str]:
-    """Return this OpenBao address and the scoped hive token for a member, or nothing when no token is stored."""
+def _openbao_access(bao: openbao_kv.OpenBao, run: Run | None) -> dict[str, str]:
+    """Return the shared hive OpenBao address and the scoped hive token for a member, or nothing when no token is stored."""
     token = _read(bao, HIVE_TOKEN_PATH).get(HIVE_TOKEN_FIELD)
-    return {openbao_kv.URL_ENV: bao.url, openbao_kv.TOKEN_ENV: token} if token else {}
+    return {openbao_kv.URL_ENV: shared_openbao_url(run or subprocess.run), openbao_kv.TOKEN_ENV: token} if token else {}
+
+
+def shared_openbao_url(run: Run) -> str:
+    """Return the OpenBao address the shared hive environment definition gives every hive, refusing one without it."""
+    from scripts.hive import create_github
+
+    text = create_github.read(run, DEFINITION_REPO, DEFINITION_PATH, DEFINITION_REF)
+    try:
+        definition = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise auth.HiveError(f"the shared hive definition {DEFINITION_PATH} is not YAML ({exc})") from None
+    url = _field(_field(definition, "literals"), openbao_kv.URL_ENV)
+    if not url:
+        raise auth.HiveError(f"the shared hive definition {DEFINITION_PATH} names no {openbao_kv.URL_ENV}")
+    return str(url)
+
+
+def _field(mapping: object, key: str) -> object:
+    """Return key of a parsed YAML mapping, or None when it is not a mapping."""
+    return cast("dict[str, object]", mapping).get(key) if isinstance(mapping, dict) else None
 
 
 def _scoped_signer(bao: openbao_kv.OpenBao, path: str | None) -> dict[str, str]:

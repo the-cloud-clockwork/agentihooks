@@ -154,13 +154,22 @@ def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(
 
 
 @pytest.mark.feature("hive-invite-openbao-access")
+@pytest.mark.parametrize(
+    ("definition", "refusal"),
+    [
+        ("literals: {}\n", f"names no {openbao_kv.URL_ENV}"),
+        (f"- {openbao_kv.URL_ENV}\n", f"names no {openbao_kv.URL_ENV}"),
+        (f"literals:\n- {openbao_kv.URL_ENV}\n", f"names no {openbao_kv.URL_ENV}"),
+        ("literals: [\n", "is not YAML"),
+    ],
+)
 def test_a_shared_definition_without_an_openbao_address_refuses_the_invite_before_any_member_is_minted(
-    admin: "Redis",
+    admin: "Redis", definition: str, refusal: str
 ) -> None:
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
 
-    with pytest.raises(auth.HiveError, match=openbao_kv.URL_ENV):
-        invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _definition("literals: {}\n"))
+    with pytest.raises(auth.HiveError, match=f"the shared hive definition {invite.DEFINITION_PATH} {refusal}"):
+        invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _definition(definition))
 
     assert _members(admin) == []
     assert RECORD not in fake.records
