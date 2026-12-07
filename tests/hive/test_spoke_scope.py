@@ -44,6 +44,42 @@ def test_a_member_grant_reads_back_the_swarms_it_is_scoped_to(
     assert nats_grant.granted_swarms(claims) == expected
 
 
+@pytest.mark.parametrize(
+    ("claims", "expected"),
+    [
+        ({}, None),
+        ({"pub": {"deny": [">"]}}, None),
+        ({"sub": {"deny": [">"]}}, frozenset()),
+    ],
+)
+@pytest.mark.feature("hive-spoke-scope")
+def test_a_grant_missing_its_subscribe_section_or_allow_list_reads_back_safely(
+    claims: dict[str, dict[str, list[str]]], expected: frozenset[str] | None
+) -> None:
+    assert nats_grant.granted_swarms(claims) == expected
+
+
+@pytest.mark.feature("hive-spoke-scope")
+def test_the_lane_loop_serves_only_the_swarms_its_bus_credential_is_scoped_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    creds = _creds((SWARM,))
+    bus = Mock()
+    served: list[list[str]] = []
+    monkeypatch.setattr(BusConfig, "from_environ", classmethod(lambda cls, environ: BusConfig(credentials=creds)))
+    monkeypatch.setattr("scripts.events.factory.open_bus", lambda config: bus)
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: _store([SWARM, doctor_slug(SWARM)]))
+    monkeypatch.setattr("scripts.swarm.runtime.worker_runtime", lambda: None)
+    monkeypatch.setattr("scripts.swarm_v2.runtime.local.LocalHerdrRuntime", lambda runtime: runtime)
+    monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "hive-one")
+    monkeypatch.setattr(lanes, "run", lambda store, *rest: served.append(store.slugs()))
+
+    lanes._loop({})
+
+    assert served == [[SWARM]]
+    bus.close.assert_called_once_with()
+
+
 @pytest.mark.feature("hive-spoke-scope")
 def test_a_swarm_outside_the_hive_scope_gets_no_spoke_no_stopper_and_no_beat(monkeypatch: pytest.MonkeyPatch) -> None:
     store = lanes.scoped(_store([SWARM, doctor_slug(SWARM), "foreign"]), _creds((SWARM,)))

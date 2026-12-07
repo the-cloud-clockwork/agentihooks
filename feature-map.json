@@ -18343,6 +18343,8 @@
       "semgrep_rule": "feature-hive-spoke-scope",
       "tests": [
         "tests/hive/test_spoke_scope.py::test_a_member_grant_reads_back_the_swarms_it_is_scoped_to",
+        "tests/hive/test_spoke_scope.py::test_a_grant_missing_its_subscribe_section_or_allow_list_reads_back_safely",
+        "tests/hive/test_spoke_scope.py::test_the_lane_loop_serves_only_the_swarms_its_bus_credential_is_scoped_to",
         "tests/hive/test_spoke_scope.py::test_a_swarm_outside_the_hive_scope_gets_no_spoke_no_stopper_and_no_beat",
         "tests/hive/test_spoke_scope.py::test_a_hive_without_a_credential_or_with_an_unscoped_one_serves_every_swarm",
         "tests/hive/test_spoke_scope.py::test_the_scoped_store_passes_every_other_read_to_the_store",
