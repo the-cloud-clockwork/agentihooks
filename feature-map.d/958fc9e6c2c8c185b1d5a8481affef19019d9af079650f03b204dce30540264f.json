@@ -1,0 +1,26 @@
+{
+  "id": "hive-member-openbao-token",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-revoke-ends-openbao",
+  "behaviour": "A hive invite mints an OpenBao token for that member alone, through the hive member token role with the hive policy, writes it to the member credential instead of the shared hive token and keeps its accessor in the member record. Revoking the member, by hive revoke, hive remove, a failed invite write or the rerun that replaces it, revokes that accessor before the ledger credential and Redis user go, so the revoked machine loses its OpenBao access while every other member keeps its own token. A refused member mint revokes the token minted for it. A member holding a token is never revoked without an OpenBao client, and a retried revoke does not revoke its token twice.",
+  "seam": "invite.invite member credential and auth.revoke OpenBao calls",
+  "tests": [
+    "tests/hive/test_invite.py::test_each_invite_carries_its_own_member_token_and_never_the_shared_hive_token",
+    "tests/hive/test_invite.py::test_a_rerun_revokes_the_previous_member_token_and_keeps_the_new_one",
+    "tests/hive/test_invite.py::test_a_failed_write_revokes_the_new_member_token",
+    "tests/hive/test_invite.py::test_a_refused_member_token_refuses_the_invite_before_any_member_is_minted",
+    "tests/hive/test_invite.py::test_a_refused_member_mint_revokes_the_new_member_token",
+    "tests/hive/test_invite.py::test_a_refused_member_mint_whose_token_revoke_fails_reports_both",
+    "tests/hive/test_invite.py::test_a_refused_mint_without_openbao_access_calls_no_token_api",
+    "tests/hive/test_auth.py::test_revoke_ends_the_member_openbao_token_while_other_members_keep_theirs",
+    "tests/hive/test_auth.py::test_a_member_holding_a_token_is_not_revoked_without_an_openbao_client",
+    "tests/hive/test_auth.py::test_a_refused_token_revoke_keeps_the_member_whole",
+    "tests/hive/test_auth.py::test_a_revoke_retried_after_its_token_ended_does_not_revoke_the_token_again",
+    "tests/hive/test_auth.py::test_cli_revoke_ends_the_member_openbao_token",
+    "tests/hive/test_remove.py::test_the_member_step_of_hive_remove_ends_the_member_openbao_token",
+    "tests/test_openbao_kv.py::test_a_token_is_created_through_its_role_on_the_auth_mount",
+    "tests/test_openbao_kv.py::test_a_token_create_reply_without_a_token_and_its_accessor_is_refused",
+    "tests/test_openbao_kv.py::test_a_token_is_revoked_by_its_accessor_on_the_auth_mount"
+  ],
+  "semgrep_rule": "feature-hive-member-openbao-token"
+}

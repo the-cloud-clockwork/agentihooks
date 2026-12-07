@@ -313,6 +313,19 @@ def _seat_occupant(store: Any, seat: str) -> str:
     return store.seats.occupant(seat).occupant
 
 
+def _on_master_hive(store: RedisStore, slug: str, at: int) -> None:
+    """Refuse to start a master on this host unless it is the first live hive of the swarm's master hive list."""
+    listed = store.config(slug).master_hives
+    if not listed:
+        return
+    from scripts.hive import placement
+    from scripts.hive.launch import loaded_hives
+    from scripts.swarm.commands import hive_id
+
+    if refused := placement.master_home_refusal(loaded_hives(store), listed, hive_id(), at):
+        raise SwarmError(refused)
+
+
 def up(
     store: RedisStore,
     slug: str,
@@ -325,6 +338,7 @@ def up(
     """Launch the chosen master; ask last or new when no choice is given. Refuses beside a live master only when
     every counted master seat is held: a new master takes a free counted seat beside a live front door, and a
     replacing one retires the front door first. A forced one replaces and launches where no quota floor refuses it."""
+    _on_master_hive(store, slug, at)
     replace_live = choice in (REPLACE, FORCED)
     forced = choice == FORCED
     choice = NEW if replace_live else choice
