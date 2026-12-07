@@ -1,4 +1,5 @@
 import copy
+import importlib
 import json
 import subprocess
 import sys
@@ -7,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from scripts.tick.cpu_measure import measure
+measure = importlib.import_module("scripts.tick.cpu_measure").measure
 
 FEATURE = "tick-cpu-measurement"
 FIXTURES = Path(__file__).parent / "fixtures" / "cpu_measure"
