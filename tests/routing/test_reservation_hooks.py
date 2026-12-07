@@ -11,11 +11,11 @@ from scripts.routing import reservation
 from scripts.routing.master_account import MasterAccount
 from scripts.swarm import capacity, quota_view
 
-ONE = reservation.Reservation("claude", "main", 1)
-REASON = "reserved for 1 live master: workers stop at 70% of the week"
+ONE = reservation.SlotGate("claude", frozenset({"main"}))
+REASON = reservation.WORKER_REASON
 
 
-def _row(name: str = "main", week_left: float | None = 30.0, harness: str = "claude", **extra: Any) -> capacity.Account:
+def _row(name: str = "main", week_left: float | None = 70.0, harness: str = "claude", **extra: Any) -> capacity.Account:
     return capacity.Account(harness, name, "OPEN", 1, 80.0, week_left, 6, **extra)
 
 
@@ -23,12 +23,16 @@ def _held_for(harness: str, slug: str) -> Callable[[str, Mapping[str, str]], res
     return lambda asked, environ: reservation.Reservation(harness, slug, 1) if asked == harness else None
 
 
+def _gate_for(harness: str, slug: str) -> Callable[[str, Mapping[str, str]], reservation.SlotGate]:
+    return lambda asked, environ: reservation.SlotGate(asked, frozenset({slug}) if asked == harness else frozenset())
+
+
 @pytest.mark.feature("worker-refused-on-master-login-past-reservation")
 def test_capacity_accounts_reserve_the_declared_account_per_harness(monkeypatch: pytest.MonkeyPatch) -> None:
     claude, codex = _row(), _row(harness="codex")
     monkeypatch.setattr(capacity, "_claude", lambda environ, now, refresh=True: [claude])
     monkeypatch.setattr(capacity, "_codex", lambda environ, now, refresh: [codex])
-    monkeypatch.setattr(reservation, "current", _held_for("claude", "main"))
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "main"))
     rows = capacity.accounts({}, 0.0, refresh=False)
     assert [(row.harness, row.cap, row.reserved) for row in rows] == [("claude", 0, REASON), ("codex", 6, "")]
 
@@ -45,7 +49,7 @@ def test_row_marks_carry_the_reservation_reason(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_capacity_closes_the_master_account_for_workers() -> None:
-    rows = capacity.reserve([_row(), _row(week_left=30.1), _row("other"), _row(harness="codex")], ONE)
+    rows = capacity.reserve([_row(), _row(week_left=71.0), _row("other"), _row(harness="codex")], ONE)
     assert [(row.cap, row.state, row.reserved) for row in rows] == [
         (0, "CLOSED", REASON),
         (6, "OPEN", ""),
@@ -67,7 +71,7 @@ def test_record_keeps_rows_without_a_reservation_unchanged() -> None:
 def test_quota_view_names_the_reservation() -> None:
     row = capacity.record(capacity.reserve([_row()], ONE)[0])
     line = quota_view._account_line(row, [row], 0)
-    assert line.endswith(f"routing 30% left, {REASON}  sessions 1")
+    assert line.endswith(f"routing 70% left, {REASON}  sessions 1")
     assert ", reserved" not in quota_view._account_line(capacity.record(_row()), [row], 0)
 
 
@@ -79,19 +83,19 @@ def _result(name: str, week_used: float) -> balancer.ProbeResult:
 
 @pytest.mark.feature("worker-refused-on-master-login-past-reservation")
 def test_claude_token_source_caps_workers_on_the_master_account() -> None:
-    source = balancer.ClaudeTokenSource(held=ONE)
-    open_cap = balancer.ClaudeTokenSource().cap(_result("main", 70.0), 0.0)
+    source = balancer.ClaudeTokenSource(gate=ONE)
+    open_cap = balancer.ClaudeTokenSource().cap(_result("main", 30.0), 0.0)
     assert open_cap is not None and open_cap > 0
-    assert source.cap(_result("main", 70.0), 0.0) == 0
-    assert source.cap(_result("main", 69.9), 0.0) == open_cap
+    assert source.cap(_result("main", 30.0), 0.0) == 0
+    assert source.cap(_result("main", 29.0), 0.0) == open_cap
     assert source.cap(_result("other", 90.0), 0.0) == open_cap
 
 
 @pytest.mark.feature("worker-refused-on-master-login-past-reservation")
 def test_codex_source_caps_workers_on_the_master_account() -> None:
-    held = reservation.Reservation("codex", "default", 2)
-    source = codex_router.CodexAccountSource(held=held)
-    week = balancer.QuotaWindow(used=60.0)
+    held = reservation.SlotGate("codex", frozenset({"default"}))
+    source = codex_router.CodexAccountSource(gate=held)
+    week = balancer.QuotaWindow(used=30.0)
     reading = CodexQuota(0.0, "pro", balancer.QuotaWindow(used=10.0), week)
     assert source._cap("default", reading, 0.0) == 0
     assert source._cap("spare", reading, 0.0) == codex_router.account_cap(reading, 0.0)
@@ -118,7 +122,7 @@ WORKER_ENV = {"AGENTIHOOKS_AGENT_NAME": "engineer@1"}
 def test_claude_routing_skips_the_master_account_for_workers_only(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(reservation, "current", _held_for("claude", "MAIN"))
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "main"))
     monkeypatch.setattr(
         balancer, "collect_results", lambda *a, **k: ([_result("MAIN", 75.0), _result("SPARE", 30.0)], "live")
     )
@@ -137,10 +141,44 @@ def test_claude_routing_skips_the_master_account_for_workers_only(
 
 @pytest.mark.feature("worker-refused-on-master-login-past-reservation")
 def test_codex_routing_skips_the_master_account_for_workers_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(reservation, "current", _held_for("codex", "default"))
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("codex", "default"))
     quotas = {"default": CodexQuota(0.0, "team", balancer.QuotaWindow(20.0), balancer.QuotaWindow(80.0))}
     pool = [codex_router.CodexAccount("default")]
     account, _, _ = codex_router.select(pool, quotas, {}, 0.0, environ=MASTER_ENV)
     assert account.name == "default"
     with pytest.raises(codex_router.RoutingError):
         codex_router.select(pool, quotas, {}, 0.0, environ=WORKER_ENV)
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_worker_sources_reopen_a_slot_after_its_week_resets(harness: str) -> None:
+    gate = reservation.SlotGate(harness, frozenset({"main"}))
+    five = balancer.QuotaWindow(10.0, 1000)
+    week = balancer.QuotaWindow(90.0, 100)
+    if harness == "claude":
+        source = balancer.ClaudeTokenSource(gate=gate)
+        reading = balancer.ProbeResult("main", "allowed", "NORMAL", 10.0, five, week)
+        assert source.cap(reading, 99.0) == 0
+        assert (source.cap(reading, 101.0) or 0) > 0
+    else:
+        source = codex_router.CodexAccountSource(gate=gate)
+        reading = CodexQuota(99.0, "team", five, week)
+        assert source._cap("main", reading, 99.0) == 0
+        assert (source._cap("main", reading, 101.0) or 0) > 0
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+@pytest.mark.parametrize(("used", "refused"), [(29.0, False), (30.0, True)])
+def test_forced_codex_worker_routes_obey_the_slot_gate(
+    monkeypatch: pytest.MonkeyPatch, used: float, refused: bool
+) -> None:
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("codex", "shared"))
+    pool = [codex_router.CodexAccount("shared")]
+    quotas = {"shared": CodexQuota(0.0, "team", balancer.QuotaWindow(10.0), balancer.QuotaWindow(used))}
+    if refused:
+        with pytest.raises(codex_router.RoutingError, match="reserved master slot"):
+            codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=WORKER_ENV)
+    else:
+        assert codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=WORKER_ENV)[0].name == "shared"
+    assert codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=MASTER_ENV)[0].name == "shared"

@@ -27,7 +27,7 @@ from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION,
 
 if TYPE_CHECKING:
     from scripts.routing.master_account import MasterAccount
-    from scripts.routing.reservation import Reservation
+    from scripts.routing.reservation import SlotGate
 
 TOKEN_PREFIX = "AH_CC_TOKEN_"
 HARNESS = "claude"
@@ -789,8 +789,7 @@ class ClaudeTokenSource:
     options: Mapping[str, Any] = field(default_factory=cast("Callable[[], dict[str, Any]]", dict))
     sessions: Mapping[str, int] = field(default_factory=cast("Callable[[], dict[str, int]]", dict))
     exclude: frozenset[str] = frozenset()
-    held: "Reservation | None" = None
-    others: "tuple[Reservation, ...]" = ()
+    gate: "SlotGate | None" = None
 
     def results(self, environ: Mapping[str, str], now: float | None = None) -> tuple[list[ProbeResult], str]:
         credentials = discover_credentials(environ)
@@ -802,8 +801,8 @@ class ClaudeTokenSource:
         )
 
     def cap(self, result: ProbeResult, now: float, environ: Mapping[str, str] | None = None) -> int | None:
-        held = (each for each in (self.held, *self.others) if each is not None)
-        if any(each.closes(result.account, result.seven_day.used) for each in held):
+        week_left = session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
+        if self.gate is not None and self.gate.closes(result.account, week_left):
             return 0
         return account_cap(result, now, bool(self.options.get("include_fable")), environ)
 
@@ -854,9 +853,8 @@ def select_credential(
     }
     from scripts.routing import reservation
 
-    held = reservation.for_worker(HARNESS, active_env)
-    others = reservation.other_logins_for_worker(HARNESS, active_env)
-    tokens = ClaudeTokenSource(options, live, frozenset(excluded), held, others)
+    gate = None if reservation.is_master_session(active_env) else reservation.slot_gate(HARNESS, active_env)
+    tokens = ClaudeTokenSource(options, live, frozenset(excluded), gate)
     results, source = tokens.results(active_env)
     seats = tokens.offer(results, timestamp)
     reserve = {
