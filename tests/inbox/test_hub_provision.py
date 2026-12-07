@@ -78,3 +78,36 @@ def test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss(
         assert [info.name for info in consumers] == [durable]
     finally:
         client.close()
+
+
+@pytest.mark.feature("hub-seat-inbox-provision")
+def test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor(
+    hub: NatsBus, signer: Signer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bus, "publish", Mock())
+    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    address = "eng-1@rig"
+    reactor = InboxWake(cast(Bus, hub), store=SimpleNamespace(redis=inbox.redis), ledger=Mock(), herdr=Mock())
+    item = inbox.send("alice", address, "unconfirmed work")
+    reactor.flush()
+    client = cast(NatsBus, member(signer))
+    try:
+        mail = bus.SeatInbox(cast(Bus, client), "rig")
+        predecessor = mail.consumer(address, "old")
+        [previous] = predecessor.fetch(1, 1000)
+        for _ in range(1, hub._config.queue.max_deliver):
+            previous.delivery.nak()
+            [previous] = predecessor.fetch(1, 1000)
+        assert previous.delivery.attempt == hub._config.queue.max_deliver
+        stream = stream_name("rig", "EVENTS")
+        assert hub._loop.run(hub._js.delete_consumer(stream, predecessor.durable))
+        followup = inbox.send("alice", address, "later work")
+        reactor.flush()
+        successor = mail.consumer(address, "new")
+        receipts = successor.fetch(10, 1000)
+        assert {receipt.event.id for receipt in receipts} == {item.id, followup.id}
+        assert not predecessor.confirm(previous)
+        assert all(successor.confirm(receipt) for receipt in receipts)
+        assert successor.fetch(10, 100) == []
+    finally:
+        client.close()
