@@ -255,7 +255,7 @@ def test_wake_reap_batches_fact_reads_and_rechecks_list_type(
     changed = []
 
     def replacing(pipe: Any, *args: Any, **kwargs: Any) -> Any:
-        if not changed:
+        if not changed and key in args:
             changed.append(True)
             client.set(key, "keep")
         return watch(pipe, *args, **kwargs)
