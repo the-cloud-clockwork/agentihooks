@@ -16,7 +16,7 @@ def _number(value: Any) -> bool:
 
 
 def _identity(source: dict[str, Any], controller: dict[str, Any]) -> list[str]:
-    errors = []
+    errors: list[str] = []
     captured = source.get("controller", {})
     for key in ("id", "version", "pid"):
         if not captured.get(key) or captured.get(key) != controller.get(key):
@@ -30,11 +30,11 @@ def _identity(source: dict[str, Any], controller: dict[str, Any]) -> list[str]:
 
 
 def _windows(windows: list[dict[str, Any]]) -> list[str]:
-    errors = []
+    errors: list[str] = []
     names = [window["name"] for window in windows]
     if not windows or len(set(names)) != len(names):
         errors.append("window_names")
-    valid = []
+    valid: list[tuple[float, float]] = []
     for window in windows:
         start, end = window["start_ms"], window["end_ms"]
         if not _number(start) or not _number(end) or start >= end:
@@ -96,7 +96,7 @@ def _sample(
     records: dict[str, dict[str, Any]],
     errors: list[str],
 ) -> dict[str, Any]:
-    steps = []
+    steps: list[dict[str, Any]] = []
     for name in sorted(set(timings) | set(records) | set(REQUIRED)):
         sample = _step(name, timings.get(name, {}), records.get(name, {}))
         _coverage(sample, errors)
@@ -147,8 +147,8 @@ def _window(
     records: dict[str, dict[str, dict[str, Any]]],
 ) -> dict[str, Any]:
     errors: list[str] = []
-    samples = []
-    child_cpu = []
+    samples: list[dict[str, Any]] = []
+    child_cpu: list[dict[str, Any]] = []
     complete = 0
     for row in sorted(source["passes"], key=lambda row: (row.get("start_ms", -1), row["pass_id"])):
         if not _selected(row, window):
