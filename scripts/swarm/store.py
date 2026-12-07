@@ -3,7 +3,7 @@
 import json
 import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from itertools import batched
@@ -1050,11 +1050,13 @@ def _inbox_group(mail: InboxStore, address: str) -> tuple[list[str], dict[str, l
     return keys, sets
 
 
-def redis_url(environ):
+def redis_url(environ: Mapping[str, str]) -> str:
+    from scripts.hive import cli
     from scripts.swarm_ledger import ledger_link
 
-    if not ledger_link.local_mode(environ) and environ.get("AGENTIHOOKS_HIVE_REDIS_URL"):
-        return environ["AGENTIHOOKS_HIVE_REDIS_URL"]
+    if not ledger_link.local_mode(environ):
+        if url := environ.get("AGENTIHOOKS_HIVE_REDIS_URL") or cli.saved_redis_url(environ):
+            return url
     return environ.get("AGENTIHOOKS_SWARM_REDIS_URL") or DEFAULT_URL
 
 
@@ -1076,7 +1078,7 @@ def redis_client(environ=None):
     return _hive_recovered(redis, environ, url)
 
 
-def _adopt_saved_member(environ):
+def _adopt_saved_member(environ: MutableMapping[str, str]) -> None:
     from urllib.parse import urlsplit
 
     from scripts.hive import cli
@@ -1086,8 +1088,7 @@ def _adopt_saved_member(environ):
         return
     saved = cli.saved_member(environ)
     url, current = saved.get("AGENTIHOOKS_HIVE_REDIS_URL"), environ.get("AGENTIHOOKS_HIVE_REDIS_URL")
-    # A rejoined hive keeps its old member in the process env, whose Redis user may still answer elsewhere.
-    if url and current and urlsplit(url).username != urlsplit(current).username:
+    if url and (not current or urlsplit(url).username != urlsplit(current).username):
         environ.update(saved)
 
 

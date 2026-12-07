@@ -14,5 +14,7 @@
     "tests/swarm/test_hive_host_store_mode.py::test_swarm_terminal_check_from_plain_login_uses_hive_redis",
     "tests/swarm/test_hive_host_store_mode.py::test_deps_check_reaches_hive_redis_through_terminal_check"
   ],
-  "rules": []
+  "rules": [
+    "feature-hive-host-store-mode"
+  ]
 }
