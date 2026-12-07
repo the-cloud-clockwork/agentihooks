@@ -1,0 +1,37 @@
+rules:
+  - id: feature-hive-scheduler-orphan-wake-reap
+    languages: [python]
+    severity: ERROR
+    message: Scheduler wake deletion requires watched state and keys, live timer references and an expiry recheck before the transaction.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: |
+                  def _unlink_wakes(...):
+                    ...
+              - pattern-not: |
+                  def _unlink_wakes(...):
+                    ...
+                    $PIPE.watch($STATE.watch_key, *$KEYS)
+                    ...
+                    verify_lease($STATE, $HELD)
+                    ...
+                    $REFERENCED = _wake_references($DOCUMENT)
+                    ...
+                    $ORPHANS = [ $KEY for $KEY in _persistent_wakes($STATE, $KEYS) if $KEY not in $REFERENCED ]
+                    ...
+                    $PIPE.multi()
+                    $PIPE.unlink(*$ORPHANS)
+                    ...
+          - patterns:
+              - pattern: |
+                  def _persistent_wakes(...):
+                    ...
+              - pattern-not: |
+                  def _persistent_wakes(...):
+                    ...
+                    return [ $KEY for $KEY, $KIND, $TTL in $FACTS if $KIND in ("list", b"list") and $TTL == -1 ]
+    paths:
+      include:
+        - /scripts/events/scheduler_state.py
+        - '*.test.py'
