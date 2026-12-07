@@ -149,6 +149,7 @@ def test_worker_lanes_ignore_the_master_hive_list(setup: Any) -> None:
     assert selected.hive in ("remote", "vm")
 
 
+@pytest.mark.feature("master-hive-list-selector")
 def test_an_empty_list_keeps_master_swarms_admission(setup: Any) -> None:
     task = front_door(setup)
     vm_with_master_swarms(setup)

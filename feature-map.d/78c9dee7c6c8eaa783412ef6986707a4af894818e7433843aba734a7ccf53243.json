@@ -15,7 +15,8 @@
     "tests/hive/test_master_hive_list.py::test_a_successor_pinned_to_an_unlisted_hive_waits",
     "tests/hive/test_master_hive_list.py::test_the_second_master_seat_also_stays_on_the_listed_hive",
     "tests/hive/test_master_hive_list.py::test_worker_lanes_ignore_the_master_hive_list",
-    "tests/hive/test_master_hive_list.py::test_master_hosts_returns_only_the_first_live_listed_hive_with_the_master_admitted"
+    "tests/hive/test_master_hive_list.py::test_master_hosts_returns_only_the_first_live_listed_hive_with_the_master_admitted",
+    "tests/hive/test_master_hive_list.py::test_an_empty_list_keeps_master_swarms_admission"
   ],
   "rules": [
     "master-hive-list-bypass",

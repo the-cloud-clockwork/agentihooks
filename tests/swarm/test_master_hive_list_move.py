@@ -88,6 +88,7 @@ def test_master_move_target_takes_the_first_live_listed_hive(store: RedisStore) 
     )
 
 
+@pytest.mark.feature("master-hive-list-move")
 def test_an_empty_list_keeps_fail_over_to_any_live_hive(store: RedisStore) -> None:  # noqa: F811
     from scripts.swarm import master_move
 
