@@ -19,10 +19,6 @@ def _row(name: str = "main", week_left: float | None = 70.0, harness: str = "cla
     return capacity.Account(harness, name, "OPEN", 1, 80.0, week_left, 6, **extra)
 
 
-def _held_for(harness: str, slug: str) -> Callable[[str, Mapping[str, str]], reservation.Reservation | None]:
-    return lambda asked, environ: reservation.Reservation(harness, slug, 1) if asked == harness else None
-
-
 def _gate_for(harness: str, slug: str) -> Callable[[str, Mapping[str, str]], reservation.SlotGate]:
     return lambda asked, environ: reservation.SlotGate(asked, frozenset({slug}) if asked == harness else frozenset())
 
@@ -42,10 +38,8 @@ def test_row_marks_carry_the_reservation_reason(monkeypatch: pytest.MonkeyPatch)
 
     declared = MasterAccount("claude", "main")
     monkeypatch.setattr(master_account, "load", lambda environ: {"claude": declared})
-    monkeypatch.setattr(reservation, "current", _held_for("claude", "main"))
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "main"))
     assert master_account.row_marks("now", {}) == balancer.RowMarks("now", declared, REASON)
-    monkeypatch.setattr(reservation, "current", lambda harness, environ: None)
-    assert master_account.row_marks("now", {}) == balancer.RowMarks("now", declared, "")
 
 
 def test_capacity_closes_the_master_account_for_workers() -> None:

@@ -113,22 +113,18 @@ def test_pending_refresh_and_cross_account_retry_do_not_take_new_room(redis, clo
     assert slots.counts() == {"codex:one": 1, "claude:one": 1}
 
 
-@pytest.mark.parametrize("reported", [None, {}, {"masters": 2}])
-def test_global_master_ceiling_combines_hive_and_durable_counts(
-    monkeypatch: pytest.MonkeyPatch, reported: dict[str, int] | None
-) -> None:
+def test_slot_gate_ignores_the_master_census(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
     from scripts.routing import aggregate
     from scripts.routing.master_account import MasterAccount
 
     environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
-    monkeypatch.setattr(reservation.master_account, "load", lambda env: {"codex": MasterAccount("codex", "one")})
+    monkeypatch.setattr(reservation.master_account, "load_logins", lambda env: (MasterAccount("codex", "one"),))
     census = Mock(side_effect=AssertionError("master census"))
     monkeypatch.setattr(aggregate, "current", census)
-    held = reservation.current("codex", environ, store_of=census)
-    assert held is not None
-    assert held == reservation.Reservation("codex", "one", 0)
-    assert held.closes("one", 30.0)
-    assert not held.closes("one", 29.0)
+    gate = reservation.slot_gate("codex", environ)
+    assert gate.accounts == frozenset({"one"})
+    assert gate.closes("one", 70.0)
+    assert not gate.closes("one", 70.1)
     census.assert_not_called()

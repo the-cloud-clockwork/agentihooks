@@ -87,36 +87,25 @@ def test_capacity_closes_a_slot_three_row_past_the_ceiling_beside_slot_one(envir
 
 
 @pytest.mark.feature("master-login-reservation-every-slot")
-def test_slot_one_readers_keep_the_single_declared_account(environ: dict[str, str]) -> None:
-    assert reservation.current("claude", environ) == reservation.Reservation("claude", "first", 0)
-    assert reservation.for_worker("claude", {**environ, **WORKER}) == reservation.Reservation("claude", "first", 0)
-    assert reservation.current("codex", environ) is None
+def test_slot_gate_lists_every_declared_master_login_account(environ: dict[str, str]) -> None:
+    assert reservation.slot_gate("claude", environ).accounts == frozenset({"first", "third"})
+    assert reservation.slot_gate("codex", environ).accounts == frozenset()
 
 
 @pytest.mark.feature("master-login-reservation-every-slot")
-def test_other_logins_leave_out_slot_one_and_master_sessions(environ: dict[str, str]) -> None:
-    third = reservation.Reservation("claude", "third", 0)
-    assert reservation.other_logins_for_worker("claude", {**environ, **WORKER}) == (third,)
-    assert reservation.other_logins_for_worker("claude", {**environ, **MASTER}) == ()
-    assert reservation.other_logins("codex", environ) == ()
-
-
-@pytest.mark.feature("master-login-reservation-every-slot")
-def test_other_logins_ignore_hive_master_counts(environ: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_slot_gate_ignores_hive_master_counts(environ: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
     census = Mock(side_effect=AssertionError("master census"))
     monkeypatch.setattr(aggregate, "current", census)
-    held = reservation.other_logins("claude", {**environ, "AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"})
-    assert held == (reservation.Reservation("claude", "third", 0),)
+    gate = reservation.slot_gate("claude", {**environ, "AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"})
+    assert gate.accounts == frozenset({"first", "third"})
     census.assert_not_called()
 
 
 @pytest.mark.feature("master-login-reservation-every-slot")
-def test_other_logins_ignore_the_process_table(
-    environ: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_slot_gate_ignores_the_process_table(environ: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
     census = Mock(side_effect=AssertionError("process census"))
     monkeypatch.setattr(reservation, "interactive_sessions", census)
-    assert reservation.other_logins("claude", environ, tmp_path) == (reservation.Reservation("claude", "third", 0),)
+    assert reservation.slot_gate("claude", environ).accounts == frozenset({"first", "third"})
     census.assert_not_called()
 
 

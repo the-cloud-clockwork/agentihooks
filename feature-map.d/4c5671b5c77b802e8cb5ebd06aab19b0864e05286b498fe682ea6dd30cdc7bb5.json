@@ -6,7 +6,6 @@
   "seam": "reservation.slot_gate, SlotGate.closes, SlotGate.closes_row and worker account sources",
   "semgrep_rule": "feature-worker-master-slot-gate",
   "tests": [
-    "tests/routing/test_reservation.py::test_reservation_uses_one_weekly_line",
     "tests/routing/test_reservation.py::test_slot_gate_matches_only_its_harness_subscription_and_normalized_account",
     "tests/routing/test_reservation.py::test_slot_gate_lists_all_login_slots_without_master_reads",
     "tests/routing/test_reservation.py::test_slot_gate_handles_an_unreadable_login_list",
