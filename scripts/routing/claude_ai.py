@@ -84,7 +84,7 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
         if native_login.rejected(child, found):
             raise native_login.LoginError(native_login.EXPIRED)
     except native_login.LoginError as exc:
-        moved = login.move(environ, cwd, target)
+        moved = login.move(environ, cwd, target) if str(exc) == native_login.EXPIRED else None
         if moved is None:
             login.release(target, environ)
             raise login.LoginRefused(str(exc)) from exc

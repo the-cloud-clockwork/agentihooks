@@ -217,6 +217,27 @@ def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
     release.assert_not_called()
 
 
+@pytest.mark.feature("front-door-expired-slot-moves-to-next-login")
+def test_front_login_keeps_an_unchecked_claim_off_the_failed_list_and_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
+    target = tmp_path / "one"
+    moved, release = Mock(return_value=(tmp_path / "two", "two")), Mock()
+    monkeypatch.setattr(login, "prepare", lambda *_: (target, "one"))
+    monkeypatch.setattr(login, "child", lambda *_: {"CLAUDE_CONFIG_DIR": str(target)})
+    monkeypatch.setattr(native_login, "check", Mock(side_effect=native_login.LoginError(native_login.UNAVAILABLE)))
+    monkeypatch.setattr(login, "move", moved)
+    monkeypatch.setattr(login, "release", release)
+    with pytest.raises(login.LoginRefused) as refused:
+        claude_ai._front(environ, tmp_path)
+    assert str(refused.value) == native_login.UNAVAILABLE
+    moved.assert_not_called()
+    release.assert_called_once_with(target, environ)
+
+
 @pytest.mark.parametrize("named", [False, True])
 def test_front_launch_classifies_the_title_after_other_flags(monkeypatch, named):
     from unittest.mock import Mock
