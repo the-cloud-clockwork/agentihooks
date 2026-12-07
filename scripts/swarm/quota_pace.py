@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import pairwise
 from math import floor
 from typing import TYPE_CHECKING, Protocol
 
@@ -9,6 +10,9 @@ from scripts.session_bands import WEEK_FLOOR
 
 if TYPE_CHECKING:
     from scripts.swarm.capacity import Account
+
+
+__all__ = ["estimate", "paced_cap"]
 
 
 class Sample(Protocol):
