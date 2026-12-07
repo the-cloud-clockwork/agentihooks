@@ -115,7 +115,7 @@ def _read(bao: openbao_kv.OpenBao, path: str) -> dict[str, str]:
 
 
 def _openbao_access(bao: openbao_kv.OpenBao, run: Run | None) -> dict[str, str]:
-    """Return the shared hive OpenBao address and the scoped hive token for a member, or nothing when no token is stored."""
+    """Return the shared hive OpenBao address and scoped hive token for a member, or nothing without a token."""
     token = _read(bao, HIVE_TOKEN_PATH).get(HIVE_TOKEN_FIELD)
     return {openbao_kv.URL_ENV: shared_openbao_url(run or subprocess.run), openbao_kv.TOKEN_ENV: token} if token else {}
 
