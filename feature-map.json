@@ -18364,6 +18364,21 @@
       ]
     },
     {
+      "id": "nats-loop-timeout",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-loop-run-timeout",
+      "behaviour": "A NATS coroutine that never completes cannot hold the caller forever: the loop runner times out within thirty seconds, cancels its future and raises TimeoutError; inbox sends retain pending Redis delivery and defer to the Redis recheck. Healthy results and coroutine errors still propagate.",
+      "seam": "scripts.events.nats._Loop.run and InboxStore.send through SeatPublisher.publish",
+      "tests": [
+        "tests/events/test_nats_loop_timeout.py::test_the_default_runner_bound_preserves_ten_second_requests",
+        "tests/events/test_nats_loop_timeout.py::test_a_never_completing_coroutine_times_out_and_is_cancelled",
+        "tests/events/test_nats_loop_timeout.py::test_healthy_results_and_coroutine_errors_still_reach_the_caller",
+        "tests/events/test_nats_loop_timeout.py::test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout",
+        "tests/events/test_nats_loop_timeout.py::test_an_expired_future_is_bounded_cancelled_and_reraised"
+      ],
+      "semgrep_rule": "feature-nats-loop-timeout"
+    },
+    {
       "id": "hive-spoke-scope",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/hp-nats-doctor-stream",
@@ -18406,6 +18421,21 @@
       "tests": [
         "tests/scheduler/test_wake_reap.py::test_a_sparse_namespace_reads_only_one_scan_page_per_pass"
       ]
+    },
+    {
+      "id": "hub-seat-inbox-provision",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-bus-consumer-missing",
+      "behaviour": "The privileged hub prepares each seat inbox durable before publication and recreates a missing durable so restricted hive members can bind without consumer creation grants.",
+      "seam": "InboxWake.flush through SeatInbox provisioning to a scoped member receiver",
+      "tests": [
+        "tests/inbox/test_hub_provision.py::test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss",
+        "tests/hub/test_inbox_provision.py::test_a_readdressed_item_prepares_its_new_seat_before_retrying",
+        "tests/hub/test_inbox_provision.py::test_failed_consumer_preparation_publishes_nothing_and_keeps_the_retry",
+        "tests/hub/test_inbox_provision.py::test_direct_agent_mail_publishes_without_preparing_a_seat",
+        "tests/inbox/test_hub_provision.py::test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor"
+      ],
+      "semgrep_rule": "hub-seat-inbox-provision"
     }
   ],
   "unmapped_rules": [

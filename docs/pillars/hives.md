@@ -995,10 +995,27 @@ named without values or host paths: account token names, agentihooks env setting
 profiles, installed Claude rules and skills, managed MCP servers, satisfied bundle dependencies and repo identities.
 The snapshot lives fifteen minutes and is rebuilt once under a minute is left, so dependency checks run rarely.
 
+Five more sections carry states, never values:
+
+| Section | Entries |
+|---|---|
+| `herdr` | `installed=no`, or `server=answers` or `server=silent` and `version=<version>` |
+| `gws` | `installed=no`, or `installed=yes` and `login=ok` or `login=signed out` |
+| `openbao` | `address=set` or `missing`, `token=present` or `missing`, and with both `lookup=ok`, `refused` or `unreachable` from the token lookup |
+| `conditions` | the installed condition keys, `<step>-<matcher>-<name>` |
+| `crons` | each open scheduler cron on this machine as `<owner> <expression>` |
+
+Each probe runs under one ten second deadline; a probe that fails or hangs publishes `unknown` and the beat goes on.
+A hive on an older release publishes none of these sections, and compare reads each as empty.
+
 ```bash
 agentihooks hive compare               # this machine's hive is the base
 agentihooks hive compare --base root
+agentihooks hive compare --sections herdr,gws,openbao,conditions,crons
 ```
+
+`--sections` grades and summarises only the named sections, so a parity check can leave out accounts and repos that
+differ by design; an unknown section name is refused.
 
 The first line is the base with a count per section; every other live hive follows as `equal`, `differs` with one
 `<section> missing|extra <name>` line per difference, or `no configuration published`. The command exits 1 when

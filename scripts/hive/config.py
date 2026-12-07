@@ -4,9 +4,9 @@ import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from scripts.hive import registry
+from scripts.hive import config_probes, registry
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -14,7 +14,8 @@ if TYPE_CHECKING:
 TOKEN_PREFIXES = ("AH_CC_TOKEN_", "AH_CX_TOKEN_")
 HIVE_ENV = "hive.env"
 REDIS_URL_ENV = "AGENTIHOOKS_HIVE_REDIS_URL"
-SECTIONS = ("accounts", "settings", "bundle", "profiles", "rules", "skills", "mcp", "deps", "repos")
+PROBED = ("herdr", "gws", "openbao", "conditions", "crons")
+SECTIONS = ("accounts", "settings", "bundle", "profiles", "rules", "skills", "mcp", "deps", "repos", *PROBED)
 TTL_SECONDS = 900
 REFRESH_SECONDS = 60
 PER_HIVE_SETTINGS = frozenset(
@@ -60,6 +61,7 @@ def snapshot(
         "mcp": sorted(installed.get("managed_mcp_servers", [])),
         "deps": _deps(),
         "repos": sorted(repo for repo in repos if not repo.startswith("/")),
+        **config_probes.sections(environ),
         "required": required(environ, (state / HIVE_ENV).is_file() or bool(environ.get("AGENTIHOOKS_HIVE_ID"))),
     }
 
@@ -120,17 +122,18 @@ def _deps() -> list[str]:
     return sorted(dep.id for dep in declared if deps_preflight.satisfied(dep))
 
 
-def differences(base: dict, other: dict) -> list[str]:
+def differences(base: dict[str, Any], other: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> list[str]:
+    """A section a hive on an older release never published reads as empty."""
     lines = []
-    for section in SECTIONS:
-        mine, theirs = set(base[section]), set(other[section])
+    for section in sections:
+        mine, theirs = set(base.get(section, [])), set(other.get(section, []))
         lines += [f"{section} missing {name}" for name in sorted(mine - theirs)]
         lines += [f"{section} extra {name}" for name in sorted(theirs - mine)]
     return lines
 
 
-def summary(found: dict) -> str:
-    return " ".join(f"{section}={len(found.get(section, []))}" for section in SECTIONS)
+def summary(found: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> str:
+    return " ".join(f"{section}={len(found.get(section, []))}" for section in sections)
 
 
 def _key(hive_id: str) -> str:
