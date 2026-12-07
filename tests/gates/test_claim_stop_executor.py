@@ -102,17 +102,36 @@ def rig(tmp_path, monkeypatch, ledger_port):
         mapping={"slug": SLUG, "repo": "/repo", "max_eng": 1, "max_ci": 0, "state": "running", "gates": "{}"},
     )
 
-    def stop(extra=None, via=()):
+    def stop(extra: dict[str, str] | None = None, via: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
         payload = {"hook_event_name": "Stop", "session_id": SID, "cwd": str(tmp_path), "stop_hook_active": False}
-        return subprocess.run(
+        hook_log = tmp_path / "stop-hooks.jsonl"
+        started = time.monotonic()
+        done = subprocess.run(
             [*via, sys.executable, "-m", "hooks"],
             input=json.dumps(payload),
             capture_output=True,
             text=True,
             cwd=ROOT,
-            env={**env, **(extra or {})},
+            env={
+                **env,
+                "CLAUDE_HOOK_LOG_FILE": str(hook_log),
+                "CLAUDE_HOOK_LOG_ENABLED": "true",
+                **(extra or {}),
+            },
             timeout=90,
         )
+        failures = (
+            [
+                row
+                for line in hook_log.read_text().splitlines()
+                if (row := json.loads(line)).get("message") == "condition failed"
+            ]
+            if hook_log.exists()
+            else []
+        )
+        failed_open = [row for row in rows() if row["kind"] == "fail-open"]
+        assert not failures and not failed_open, (time.monotonic() - started, failures, failed_open, done)
+        return done
 
     def ledger_task():
         from scripts.swarm_ledger.storage import default as default_repository
