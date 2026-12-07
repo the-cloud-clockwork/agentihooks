@@ -71,7 +71,7 @@ def test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss(
         recovered = receiver.consumer(address, "session")
         assert recovered.durable == consumer.durable
         receipts = recovered.fetch(10, 1000)
-        assert third.id in {entry.event.id for entry in receipts}
+        assert {entry.event.id for entry in receipts} == {third.id}
         assert all(recovered.confirm(entry) for entry in receipts)
         assert published == [first.id, second.id, third.id]
         consumers = hub._loop.run(hub._js.consumers_info(stream))
@@ -81,8 +81,9 @@ def test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss(
 
 
 @pytest.mark.feature("hub-seat-inbox-provision")
+@pytest.mark.parametrize("legacy", [False, True])
 def test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor(
-    hub: NatsBus, signer: Signer, monkeypatch: pytest.MonkeyPatch
+    hub: NatsBus, signer: Signer, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
     monkeypatch.setattr(bus, "publish", Mock())
     inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
@@ -99,6 +100,13 @@ def test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor(
             previous.delivery.nak()
             [previous] = predecessor.fetch(1, 1000)
         assert previous.delivery.attempt == hub._config.queue.max_deliver
+        if legacy:
+            key = predecessor._key(item.id)
+            entry = mail.state.get(key)
+            assert entry is not None
+            record = json.loads(entry.value)
+            record.pop("consumer_created", None)
+            mail.state.update(key, json.dumps(record).encode(), entry.revision)
         stream = stream_name("rig", "EVENTS")
         assert hub._loop.run(hub._js.delete_consumer(stream, predecessor.durable))
         followup = inbox.send("alice", address, "later work")
