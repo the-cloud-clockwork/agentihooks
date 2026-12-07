@@ -3,7 +3,6 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from redis.exceptions import RedisError
 
 from scripts import master_claude_login as login
 from scripts.inbox import store
@@ -81,6 +80,8 @@ def test_an_expired_non_slot_check_has_no_master_notice(monkeypatch: pytest.Monk
 
 @pytest.mark.feature("master-login-expiry-alert")
 def test_a_notice_outage_preserves_expiry_and_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    from redis.exceptions import RedisError
+
     inbox = Mock()
     connect = Mock(side_effect=[RedisError("offline"), inbox])
     monkeypatch.setattr(store, "connect", connect)
@@ -88,8 +89,9 @@ def test_a_notice_outage_preserves_expiry_and_retries(monkeypatch: pytest.Monkey
     for _ in range(2):
         with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
             native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
-    assert connect.call_count == 2
+    assert connect.call_args_list == [((env,), {}), ((env,), {})]
     inbox.send.assert_called_once()
+    assert inbox.send.call_args.kwargs["task"] == ""
 
 
 @pytest.mark.feature("master-login-expiry-alert")
@@ -123,9 +125,11 @@ def test_repeated_expiry_uses_one_inbox_item_until_a_fresh_login(monkeypatch: py
 
     from scripts.hive import scope
     from scripts.inbox import bus
+    from scripts.routing import login_expiry
 
     monkeypatch.setattr(scope, "member", lambda: False)
     monkeypatch.setattr(bus, "publish", Mock())
+    monkeypatch.setattr(login_expiry.socket, "gethostname", lambda: "workstation")
     inbox = store.InboxStore(FakeRedis(decode_responses=True))
     monkeypatch.setattr(store, "connect", Mock(return_value=inbox))
     env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, login.home(2))
@@ -144,6 +148,37 @@ def test_repeated_expiry_uses_one_inbox_item_until_a_fresh_login(monkeypatch: py
     assert len({message.id for message in messages}) == 2
     assert messages[0].sender == "engineer@proof"
     assert messages[0].address == "master@proof"
+    assert "on workstation reads expired" in messages[0].text
+    monkeypatch.setattr(login_expiry.socket, "gethostname", lambda: "another-host")
+    with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+        native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
+    assert len(inbox.inbox("master@proof")) == 3
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+def test_an_already_recorded_missing_login_alert_is_not_sent_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fakeredis import FakeRedis
+
+    from scripts.hive import scope
+    from scripts.inbox import bus
+    from scripts.routing import login_expiry
+
+    monkeypatch.setattr(scope, "member", lambda: False)
+    monkeypatch.setattr(bus, "publish", Mock())
+    monkeypatch.setattr(login_expiry.socket, "gethostname", lambda: "workstation")
+    inbox = store.InboxStore(FakeRedis(decode_responses=True))
+    monkeypatch.setattr(store, "connect", Mock(return_value=inbox))
+    item = inbox.send(
+        "engineer@proof",
+        "master@proof",
+        "Existing expiry alert",
+        item_id="login-expired-891f354055437c5580de01a0480289c2cef2b34dca519fc4149582825bbd8b97",
+    )
+    env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, login.home(2))
+    assert not (login.home(2) / login.CREDENTIALS).exists()
+    with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+        native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
+    assert inbox.inbox("master@proof") == [item]
 
 
 @pytest.mark.feature("master-login-expiry-alert")
