@@ -13,7 +13,7 @@ from scripts.tick import cpu_worker, engine
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
 from scripts.tick.step import Context, Domain, Write
-from scripts.tick.steps import PASS, place, tasks
+from scripts.tick.steps import PASS, RAISED, place, tasks
 from tests.tick import test_rank_characterisation as pinned
 
 pytestmark = pytest.mark.unit
@@ -158,7 +158,7 @@ class _Failing:
         cpu_worker.Expired("waited past its deadline"),
     ],
 )
-def test_a_rank_pass_whose_worker_job_fails_ends_failed_and_takes_no_write(
+def test_a_rank_pass_whose_worker_job_fails_holds_the_failure_and_takes_no_write(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, error: cpu_worker.WorkerError
 ) -> None:
     store.update(pinned.SLUG, autonomy="delegate", max_eng=2)
@@ -178,6 +178,7 @@ def test_a_rank_pass_whose_worker_job_fails_ends_failed_and_takes_no_write(
     ctx = Context(_State(state), Deadline.after(30.0))
     (record,) = engine.run_group(place.PLACEMENT, ctx, [step], apply={tasks.RANK: taken.append})
     assert failing.runs == 1
-    assert record.outcome == engine.FAILED
+    assert record.outcome == engine.OK
+    assert state["box"][RAISED] is error
     assert taken == []
     assert store.redis.get(store.key(pinned.SLUG, pinned.HEAD)) is None
