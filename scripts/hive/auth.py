@@ -167,7 +167,7 @@ def members(client) -> dict[str, dict]:
     return {member_id: found for member_id in hive_state.index(client) if (found := member(client, member_id))}
 
 
-def mint(redis, name: str, redis_url: str, openbao_accessor: str = "") -> dict:
+def mint(redis: object, name: str, redis_url: str, openbao_accessor: str = "") -> dict[str, str]:
     member_id = secrets.token_hex(8)
     password = secrets.token_urlsafe()
     ledger = secrets.token_urlsafe()
@@ -398,13 +398,13 @@ def controller(redis, credential: str) -> bool:
     return bool(expected) and hmac.compare_digest(expected, _digest(credential))
 
 
-def revoke(redis, member_id: str, bao: openbao_kv.OpenBao | None = None) -> None:
+def revoke(redis: object, member_id: str, bao: openbao_kv.OpenBao | None = None) -> None:
     found = member(redis, member_id)
     if not found:
         raise HiveError(f"no hive member {member_id}")
     store = _store(redis)
     digest = found["ledger"]
-    if accessor := found.get(OPENBAO_ACCESSOR):
+    if accessor := _accessor(found):
         _revoke_token(bao, member_id, accessor)
     try:
         if accessor:
@@ -424,6 +424,11 @@ def revoke(redis, member_id: str, bao: openbao_kv.OpenBao | None = None) -> None
         ) from exc
 
 
+def _accessor(record: dict[str, object]) -> str:
+    """The OpenBao token accessor a member record keeps, or nothing for a member minted without one."""
+    return str(record.get(OPENBAO_ACCESSOR) or "")
+
+
 def _revoke_token(bao: openbao_kv.OpenBao | None, member_id: str, accessor: str) -> None:
     """End the OpenBao token a member holds, refusing without a client so no member is revoked with a live token."""
     if bao is None:
@@ -434,7 +439,7 @@ def _revoke_token(bao: openbao_kv.OpenBao | None, member_id: str, accessor: str)
         raise HiveError(f"the OpenBao token of {member_id} was not revoked ({exc})") from None
 
 
-def _without_accessor(current: dict | None) -> object:
+def _without_accessor(current: dict[str, object] | None) -> object:
     """The member record without its OpenBao token accessor, so a retried revoke never ends the token twice."""
     if current is None:
         return hive_state.KEEP
