@@ -928,6 +928,15 @@ def _resolve_profile_chain(profile_input: str) -> list[tuple[str, Path]]:
     return [(name, _resolve_profile_dir(name)) for name in expand_profiles(list(resolved), _resolve_profile_dir)]
 
 
+def _resolve_complete_profile_chain(profile_input: str) -> list[tuple[str, Path]]:
+    resolved = _resolve_profile_chain(profile_input)
+    requested = {name.strip() for name in profile_input.split(",") if name.strip()}
+    missing = requested - {name for name, _ in resolved}
+    if missing:
+        raise ValueError(f"Unresolved profiles in requested chain: {', '.join(sorted(missing))}")
+    return resolved
+
+
 # ---------------------------------------------------------------------------
 # Linked profile helpers (external dirs added to the chain)
 # ---------------------------------------------------------------------------
@@ -2770,7 +2779,7 @@ def _install_global_inner(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     try:
-        profile_dirs = _resolve_profile_chain(profile_input)
+        profile_dirs = _resolve_complete_profile_chain(profile_input)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
