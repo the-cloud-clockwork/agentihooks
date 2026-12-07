@@ -24,6 +24,8 @@
     "tests/hive/test_config.py::test_compare_refuses_an_unknown_section",
     "tests/hive/test_config_probes.py::test_run_captures_text_output_under_the_given_environment_and_timeout",
     "tests/hive/test_config_probes.py::test_probes_run_in_daemon_threads_joined_no_longer_than_the_deadline",
+    "tests/hive/test_config_probes.py::test_a_probe_still_running_is_skipped_while_the_rest_start",
+    "tests/hive/test_config_probes.py::test_a_failing_probe_records_unknown",
     "tests/hive/test_config.py::test_compare_help_describes_the_sections_filter"
   ],
   "semgrep_rule": "feature-hive-config-parity-sections"

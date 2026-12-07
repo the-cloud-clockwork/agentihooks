@@ -87,7 +87,6 @@ def test_gws_reads_whether_its_login_is_signed_in(monkeypatch: pytest.MonkeyPatc
     assert config_probes.gws({"HOME": "/h"}) == ["installed=yes", f"login={login}"]
 
 
-@pytest.mark.feature("hive-config-parity-sections")
 def test_run_captures_text_output_under_the_given_environment_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
 
@@ -96,9 +95,16 @@ def test_run_captures_text_output_under_the_given_environment_and_timeout(monkey
     code = "import os, sys; print(os.environ['PROBE_MARK']); sys.exit(3)"
     found = config_probes._run([sys.executable, "-c", code], {"PROBE_MARK": "seen"})
     assert (found.returncode, found.stdout) == (3, "seen\n")
-    monkeypatch.setattr(config_probes, "PROBE_TIMEOUT_S", 0.5)
-    with pytest.raises(subprocess.TimeoutExpired):
-        config_probes._run([sys.executable, "-c", "import time; time.sleep(30)"], {})
+    seen: list[tuple[list[str], dict]] = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append((argv, kwargs))
+        return completed(argv)
+
+    monkeypatch.setattr(config_probes.subprocess, "run", run)
+    config_probes._run(["probe"], {"A": "b"})
+    assert seen == [(["probe"], {"capture_output": True, "text": True, "env": {"A": "b"}, "timeout": 5})]
+    assert config_probes.PROBE_TIMEOUT_S == 5
 
 
 @pytest.mark.feature("hive-config-parity-sections")
@@ -256,6 +262,58 @@ def test_probes_run_in_daemon_threads_joined_no_longer_than_the_deadline(monkeyp
     assert config_probes.sections({}) == {"herdr": ["a"], "gws": ["b"]}
     assert all(4.0 < timeout <= 5.0 for thread in made for timeout in thread.joins)
     assert [len(thread.joins) for thread in made] == [1, 1]
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_a_probe_still_running_is_skipped_while_the_rest_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+    from collections.abc import Callable
+
+    from scripts.hive import config_probes
+
+    made: list["Recorded"] = []
+
+    class Recorded:
+        def __init__(self, target: Callable[..., None], args: tuple, daemon: bool) -> None:
+            self.target, self.args, self.name = target, args, args[0]
+            made.append(self)
+
+        def start(self) -> None:
+            self.target(*self.args)
+
+        def is_alive(self) -> bool:
+            return False
+
+        def join(self, timeout: float) -> None:
+            return None
+
+    class Alive:
+        def is_alive(self) -> bool:
+            return True
+
+    hung = Alive()
+    monkeypatch.setattr(config_probes, "threading", types.SimpleNamespace(Thread=Recorded))
+    monkeypatch.setattr(config_probes, "RUNNING", {"herdr": hung})
+    monkeypatch.setattr(
+        config_probes,
+        "PROBES",
+        {"herdr": lambda environ: ["a"], "gws": lambda environ: ["b"], "openbao": lambda environ: ["c"]},
+    )
+    assert config_probes.sections({}) == {"herdr": [config_probes.UNKNOWN], "gws": ["b"], "openbao": ["c"]}
+    assert [thread.name for thread in made] == ["gws", "openbao"]
+    assert config_probes.RUNNING == {"herdr": hung, "gws": made[0], "openbao": made[1]}
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_a_failing_probe_records_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config_probes
+
+    def broken(environ: object) -> list[str]:
+        raise RuntimeError("probe failed")
+
+    found: dict[str, list[str]] = {}
+    config_probes._probe("gws", broken, {}, found)
+    assert found == {"gws": ["unknown"]}
 
 
 @pytest.mark.feature("hive-config-parity-sections")
