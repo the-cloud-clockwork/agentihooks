@@ -14,20 +14,19 @@ rules:
           - pattern-not: |
               def cmd_merge(...):
                 ...
-                $RESULT = _behind(...)
-                if $RESULT is None:
-                  ...
+                $RESULT = ready.behind(...) or merge_queue.operate(...)
                 ...
       - patterns:
           - pattern: |
-              def _behind(...):
+              def behind(...):
                 ...
           - pattern-not: |
-              def _behind(...):
+              def behind(...):
                 ...
-                $FIRST = ready.ahead(...)
+                $FIRST = ahead(...)
                 ...
     paths:
       include:
         - /scripts/swarm/cli.py
+        - /scripts/swarm/ready.py
         - '*.test.py'
