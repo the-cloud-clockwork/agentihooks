@@ -488,7 +488,7 @@ def _bounded_pass(hosted: runner.HubRunner) -> dict[str, list[str]]:
     passes: list[dict[str, list[str]]] = []
     serving = threading.Thread(target=lambda: passes.append(hosted.run_once(timeout_ms=50)), daemon=True)
     serving.start()
-    serving.join(10)
+    serving.join(5)
     assert not serving.is_alive()
     return passes[0]
 

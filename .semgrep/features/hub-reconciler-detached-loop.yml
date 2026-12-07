@@ -13,5 +13,5 @@ rules:
           Registry(..., own_loop=[..., Reconciler(...).reactor(), ...], ...)
     paths:
       include:
-        - /scripts/hub/registry.py
+        - /scripts/hub/
         - '*.test.py'
