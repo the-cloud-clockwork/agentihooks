@@ -90,11 +90,11 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
             Claims().reactor(),
             HiveLoss(bus, clock).reactor(),
             Lifecycle(bus).reactor(),
-            Reconciler(bus, clock=clock).reactor(),
             Readiness(bus, source=source, clock=clock).reactor(),
             Preemption(clock=clock, source=source).reactor(),
             Pulls(bus, clock=clock).reactor(),
             LaunchChecks(bus, clock=clock).reactor(),
         ],
         own_loop=WaitEnds(clock=clock).reactors(),
+        detached=[Reconciler(bus, clock=clock).reactor()],
     )

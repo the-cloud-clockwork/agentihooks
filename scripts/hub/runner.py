@@ -75,8 +75,13 @@ class HubRunner:
     ) -> None:
         self._bus = bus
         self._reactors = list(reactors)
-        self._main = [reactor for reactor in self._reactors if reactor.name not in reactors.own_loop]
+        self._main = [
+            reactor for reactor in self._reactors if reactor.name not in reactors.own_loop | reactors.detached
+        ]
         self._looped = [reactor for reactor in self._reactors if reactor.name in reactors.own_loop]
+        self._detached = [reactor for reactor in self._reactors if reactor.name in reactors.detached]
+        self._detacher: threading.Thread | None = None
+        self._detached_served: dict[str, list[str]] = {}
         self._versions = bus.state(VERSIONS)
         self._consumers = {
             r.name: bus.events.consumer(registry.durable(r), r.subject, r.policy) for r in self._reactors
@@ -92,6 +97,10 @@ class HubRunner:
         self.stopped = threading.Event()
 
     def run_once(self, batch: int = BATCH, timeout_ms: int = FETCH_TIMEOUT_MS) -> dict[str, list[str]]:
+        self._start_detached(batch, timeout_ms)
+        return {**self._lanes(batch, timeout_ms), **self._drain()}
+
+    def _lanes(self, batch: int, timeout_ms: int) -> dict[str, list[str]]:
         if not self._looped:
             return self._round(self._main, batch, timeout_ms)
         ended = threading.Event()
@@ -104,6 +113,33 @@ class HubRunner:
             ended.set()
             loop.join()
         return {**passes, **served}
+
+    def _start_detached(self, batch: int, timeout_ms: int) -> None:
+        if not self._detached or self._detacher is not None:
+            return
+        self._detacher = threading.Thread(
+            target=self._serve_detached, args=(batch, timeout_ms), name=DETACHED_THREAD, daemon=True
+        )
+        self._detacher.start()
+
+    def _serve_detached(self, batch: int, timeout_ms: int) -> None:
+        """Serve the detached reactors round after round until the hub stops, keeping their outcomes for the next pass.
+
+        A pass never joins this loop, so a slow poll here cannot hold the main lane; it rests like the own loop.
+        """
+        while True:
+            passes = self._round(self._detached, batch, timeout_ms)
+            with self._lock:
+                for name, outcomes in passes.items():
+                    if name not in self._detached_served or outcomes != ["standby"]:
+                        self._detached_served.setdefault(name, []).extend(outcomes)
+            if _rested(self.stopped, passes):
+                return
+
+    def _drain(self) -> dict[str, list[str]]:
+        with self._lock:
+            drained, self._detached_served = self._detached_served, {}
+        return drained
 
     def _serve(self, ended: threading.Event, served: dict[str, list[str]], batch: int, timeout_ms: int) -> None:
         """Serve the own loop reactors round after round until the main lane has ended.
@@ -153,6 +189,8 @@ class HubRunner:
         with self._lock:
             self.stopped.set()
             self._holding.clear()
+        if self._detacher is not None:
+            self._detacher.join(IDLE_S)
         for name, held in self._leases.items():
             try:
                 held.release()

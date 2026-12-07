@@ -547,9 +547,37 @@ def test_stop_ends_the_detached_loop_and_its_outcomes_reach_a_pass(bus: Bus, mon
         assert polled.is_set()
         assert reported[0] == "handled"
         assert _detached_alive()
+        assert all(thread.daemon for thread in threading.enumerate() if thread.name == runner.DETACHED_THREAD)
     finally:
         hosted.stop()
     assert not _detached_alive()
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_a_detached_reactor_on_standby_reports_standby_once_per_pass(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.001)
+    reconciler = registry.Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True)
+    leader = runner.HubRunner(bus, registry.Registry(detached=[reconciler]), "b", clock=Clock(), lease_ttl_ms=100)
+    standby = runner.HubRunner(bus, registry.Registry(detached=[reconciler]), "a", clock=Clock(), lease_ttl_ms=100)
+    try:
+        leader.run_once(timeout_ms=0)
+        reported: list[str] = []
+        deadline = time.monotonic() + 10
+        while not reported and time.monotonic() < deadline:
+            time.sleep(0.2)
+            reported = standby.run_once(timeout_ms=0).get("reconciler", [])
+        assert reported == ["standby"]
+    finally:
+        standby.stop()
+        leader.stop()
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_a_hub_without_detached_reactors_starts_no_detached_loop(bus: Bus) -> None:
+    hosted = hub(bus, [registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None)])
+    assert hosted.run_once(timeout_ms=0) == {"pulls": []}
+    assert not _detached_alive()
+    hosted.stop()
 
 
 def test_a_running_hub_keeps_its_leases_on_a_scheduled_interval(monkeypatch, hive):
