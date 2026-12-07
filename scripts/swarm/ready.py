@@ -76,6 +76,7 @@ PROOF = (
     "handoff its engineer left."
 )
 HELD = "{slug}: merge pass holds task {task} {url}: {reason}"
+BEHIND = "the merge pass holds task {task} for room and queues it first; this pull request waits its turn"
 ROOMLESS = (
     "The swarm holds {url} out of the merge queue while the queue holds {building} entries building or waiting, the "
     "most this swarm allows. It queues the pull request once an entry leaves the queue, so the task keeps its claim."
@@ -240,6 +241,24 @@ def queue_hold(
     previous = record(store, slug, agent.task)
     found = held_record(url, head, _checkout(url, head, previous), agent.name, clock())
     release(store, slug, agent.task, found, ledger(), agent.name, ledger_events.view)
+
+
+def ahead(store: Any, slug: str, ledger: Any, task_id: str, now_ms: int) -> str | None:
+    """The released task the merge pass holds for room in the merge queue whose turn comes before task ``task_id``'s,
+    read with the merge pass's own turn order; None when no held task comes first."""
+    run = Pass(store, slug, ledger, _unread, _unread, now_ms)
+    rows = {row["id"]: row for row in ledger.tasks(slug)}
+    mine = _turn(run, rows.get(task_id) or {"id": task_id})
+    for row in rows.values():
+        found = record(store, slug, row["id"]) if row["id"] != task_id and awaiting(row) else None
+        if found and found.get("room") and _turn(run, row) < mine:
+            return row["id"]
+    return None
+
+
+def _unread(url: str) -> None:
+    """The pull request reader of a turn order read, which reads no pull request."""
+    return None
 
 
 def withdraw(store, slug, task_id, ledger, by):

@@ -69,6 +69,7 @@ def direct(
     monkeypatch.setattr(cli, "LedgerClient", lambda: ledger)
     monkeypatch.setattr(ready, "_checkout", lambda *args: TOP)
     monkeypatch.setattr(merge_queue, "operate", operate)
+    monkeypatch.setattr(cli.ledger_events, "view", lambda url: SimpleNamespace(head=HEAD, queued=queued))
     return ledger, actions
 
 

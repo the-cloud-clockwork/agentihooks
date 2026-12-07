@@ -2209,21 +2209,43 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
             done_gate.require_local(store, args.slug, agent.task)
             _require_target(store, args, agent)
         if args.action == "queue":
-            with merge_queue.queue_admission.using(store.config(args.slug).merge_groups):
-                result = merge_queue.operate(
-                    args.action,
-                    args.url,
-                    admit=lambda head: review_gate.queue_admit(
-                        store, args, agent, _me(store, args), head, _queue_intent, stalled
-                    ),
-                    journal=queue_record.Journal(args.url, context=stalled or (agent and {"task": agent.task})),
-                    attempts=merge_queue.ATTEMPTS,
-                    priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
-                )
+            result = _behind(store, args, agent)
+            if result is None:
+                with merge_queue.queue_admission.using(store.config(args.slug).merge_groups):
+                    result = merge_queue.operate(
+                        args.action,
+                        args.url,
+                        admit=lambda head: review_gate.queue_admit(
+                            store, args, agent, _me(store, args), head, _queue_intent, stalled
+                        ),
+                        journal=queue_record.Journal(args.url, context=stalled or (agent and {"task": agent.task})),
+                        attempts=merge_queue.ATTEMPTS,
+                        priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
+                    )
             ready.queue_hold(store, args.slug, agent, args.url, result, LedgerClient, now_ms)
         else:
             result = merge_queue.operate(args.action, args.url, journal=queue_record.Journal(args.url))
     print(json.dumps(result))
+
+
+def _behind(store: Any, args: argparse.Namespace, agent: AgentRecord | None) -> dict[str, Any] | None:
+    """The waiting result of a task worker's queue call while a released task the merge pass holds for room comes
+    first in the merge pass turn order, so the merge pass queues both in turn; None when the call goes ahead."""
+    if agent is None or not store.config(args.slug).merge_groups:
+        return None
+    first = ready.ahead(store, args.slug, LedgerClient(), agent.task, now_ms())
+    if first is None:
+        return None
+    pull = ledger_events.view(args.url)
+    if pull is None or pull.queued:
+        return None
+    return {
+        "url": args.url,
+        "head": pull.head,
+        "queued": False,
+        "waiting": ready.BEHIND.format(task=first),
+        "ahead": first,
+    }
 
 
 def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
