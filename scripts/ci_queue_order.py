@@ -5,7 +5,6 @@ import subprocess
 import time
 import zipfile
 from collections.abc import Callable
-from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -147,21 +146,11 @@ def main() -> None:
         raise ValueError("Queue runner admission runs only on merge groups")
     group = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["merge_group"]
     repository = os.environ["GITHUB_REPOSITORY"]
-    created = record(f"repos/{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}")["created_at"]
-    deadline = datetime.fromisoformat(created).timestamp() + ADMISSION_BOUND_SECONDS
     plans: dict[tuple[int, int], set[str] | None] = {}
     bound = (repository, group["base_sha"], group["head_ref"], group["head_sha"], plans)
-    while not (admission := admitted(*bound)):
-        left = POLL_SECONDS if admission is None else deadline - time.time()
-        if left <= 0:
-            print(
-                f"The {ADMISSION_BOUND_SECONDS // 60} minute admission bound since the group was created has passed;"
-                " admitting this group",
-                flush=True,
-            )
-            return
+    while not admitted(*bound):
         print("Waiting for the predecessor queue group's runner allocation", flush=True)
-        time.sleep(min(POLL_SECONDS, left))
+        time.sleep(POLL_SECONDS)
     print("The predecessor has no unassigned queue demand; admitting this group", flush=True)
 
 
