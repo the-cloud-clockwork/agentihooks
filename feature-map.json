@@ -18350,7 +18350,10 @@
         "tests/deployment/test_worker_hive.py::test_an_absent_or_empty_hive_profile_installs_default",
         "tests/deployment/test_worker_hive.py::test_an_invalid_hive_profile_refuses_install_and_start",
         "tests/deployment/test_worker_hive.py::test_every_reported_target_must_have_a_matching_global_profile",
-        "tests/deployment/test_worker_hive.py::test_matching_target_queries_allow_whitespace_between_chain_names"
+        "tests/deployment/test_worker_hive.py::test_matching_target_queries_allow_whitespace_between_chain_names",
+        "tests/test_install_complete_profile_chain.py::test_global_install_refuses_a_partly_resolved_requested_chain",
+        "tests/test_install_complete_profile_chain.py::test_global_install_admits_a_complete_requested_chain",
+        "tests/test_install_complete_profile_chain.py::test_profile_resolution_remains_tolerant_for_other_callers"
       ]
     }
   ],
