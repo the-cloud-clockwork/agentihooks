@@ -143,18 +143,21 @@ def test_front_login_takes_the_slot_the_check_or_move_returns(tmp_path, monkeypa
     claimed, usable = tmp_path / "two", tmp_path / found
     child = {"CLAUDE_CONFIG_DIR": str(usable)}
     prepare = Mock(return_value=(claimed, "two"))
-    checked = Mock(return_value=(usable, found))
+    checked = Mock(return_value=not moved)
+    move = Mock(return_value=(usable, found))
     build = Mock(return_value=child)
     release = Mock()
     monkeypatch.setattr(login, "prepare", prepare)
-    monkeypatch.setattr(login, "_checked_or_moved", checked)
+    monkeypatch.setattr(login, "checked", checked)
+    monkeypatch.setattr(login, "move", move)
     monkeypatch.setattr(login, "child", build)
     monkeypatch.setattr(login, "release", release)
     monkeypatch.setattr(login, "numbers", lambda: [1, 2, 3])
     monkeypatch.setattr(login, "home", lambda number: tmp_path / {1: "one", 2: "two", 3: "three"}[number])
     assert claude_ai._front(environ, tmp_path) == (child, found, 3 if moved else 2)
     prepare.assert_called_once_with(environ, tmp_path)
-    checked.assert_called_once_with(environ, tmp_path, claimed, "two")
+    checked.assert_called_once_with(claimed, environ, "two")
+    assert move.call_args_list == ([((environ, tmp_path, claimed),)] if moved else [])
     build.assert_called_once_with(environ, usable, found)
     release.assert_not_called()
 
@@ -167,7 +170,8 @@ def test_front_login_releases_its_claim_and_refuses_when_every_slot_fails(tmp_pa
     claimed = tmp_path / "two"
     release = Mock()
     monkeypatch.setattr(login, "prepare", lambda *_: (claimed, "two"))
-    monkeypatch.setattr(login, "_checked_or_moved", lambda *_: None)
+    monkeypatch.setattr(login, "checked", lambda *_: False)
+    monkeypatch.setattr(login, "move", lambda *_: None)
     monkeypatch.setattr(login, "child", lambda *_: pytest.fail("a refused front door launch builds no child"))
     monkeypatch.setattr(login, "release", release)
     with pytest.raises(login.LoginRefused) as refused:

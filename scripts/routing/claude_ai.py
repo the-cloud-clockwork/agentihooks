@@ -77,17 +77,14 @@ def prepare(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str,
 
 
 def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, int]:
-    target, found = login.prepare(environ, cwd)
-    child = login.child(environ, target, found)
-    try:
-        native_login.check(child, found)
-        if native_login.rejected(child, found):
-            raise native_login.LoginError(native_login.EXPIRED)
-    except native_login.LoginError as exc:
-        login.release(target, environ)
-        raise login.LoginRefused(str(exc)) from exc
+    claimed, found = login.prepare(environ, cwd)
+    usable = (claimed, found) if login.checked(claimed, environ, found) else login.move(environ, cwd, claimed)
+    if usable is None:
+        login.release(claimed, environ)
+        raise login.LoginRefused(native_login.EXPIRED)
+    target, found = usable
     number = next(number for number in login.numbers() if login.home(number) == target)
-    return child, found, number
+    return login.child(environ, target, found), found, number
 
 
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:

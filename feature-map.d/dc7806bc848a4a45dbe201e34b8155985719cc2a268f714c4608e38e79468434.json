@@ -3,12 +3,15 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-door-next-slot",
   "behaviour": "The front door master launch on the claude ai route checks the stored master login slot it claimed and, when that login fails its check, marks the slot failed, releases it and claims the next stored slot through the same check or move path prepare launch uses, launching on the first slot whose login passes with no token variable and Remote Control on. Only when every stored slot fails its check does the launch release its claim and refuse with the expired login message, which takes the subscription token fallback; every failed slot stays marked so later launches try it last until its login is rewritten.",
-  "seam": "scripts.routing.claude_ai._front through master_claude_login._checked_or_moved, reached from routing.claude_ai.launch_claude",
+  "seam": "scripts.routing.claude_ai._front through master_claude_login.checked and move, reached from routing.claude_ai.launch_claude",
   "tests": [
     "tests/test_front_door_route.py::test_front_login_takes_the_slot_the_check_or_move_returns",
     "tests/test_front_door_route.py::test_front_login_releases_its_claim_and_refuses_when_every_slot_fails",
     "tests/test_front_door_route.py::test_front_door_moves_from_a_slot_failing_its_check_to_the_next_stored_login",
     "tests/test_front_door_route.py::test_front_door_takes_the_token_fallback_only_after_every_stored_login_fails_its_check",
     "tests/swarm/test_front_door_launch_chain.py::test_a_front_door_login_failing_its_check_hands_the_launch_to_the_next_stored_login"
+  ],
+  "rules": [
+    "front-door-check-skips-slots"
   ]
 }
