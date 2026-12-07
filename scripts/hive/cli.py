@@ -165,7 +165,7 @@ def _scope(args: argparse.Namespace) -> str:
             f"{openbao_kv.URL_ENV}, {openbao_kv.TOKEN_ENV} and {nats_grant.SIGNER_ENV} naming an OpenBao record "
             f"under {nats_grant.HUB_PATH} must all be set to list member swarms"
         )
-    return member_swarms.backfill(redis_client(), bao, path, args.swarm)
+    return member_swarms.backfill(redis_client(), bao, path, args.swarm, sync_to=member_swarms.sync_target(os.environ))
 
 
 def _create(args: argparse.Namespace) -> str:
