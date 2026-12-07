@@ -99,7 +99,9 @@ def planned(
     return expected
 
 
-def admitted(repository: str, base: str, ref: str, head: str, plans: dict[tuple[int, int], set[str] | None]) -> bool:
+def admitted(
+    repository: str, base: str, ref: str, head: str, plans: dict[tuple[int, int], set[str] | None]
+) -> bool | None:
     if not ref.startswith("refs/heads/gh-readonly-queue/dev/"):
         raise ValueError("Admission requires a development merge queue group")
     try:
@@ -108,7 +110,7 @@ def admitted(repository: str, base: str, ref: str, head: str, plans: dict[tuple[
         if "(HTTP 404)" not in str(error.stderr):
             raise
         print("The queue group has been removed; waiting for workflow cancellation")
-        return False
+        return None
     if current["ref"] != ref or current["object"]["sha"] != head:
         raise ValueError("The queue group is no longer current")
     comparison = record(f"repos/{repository}/compare/{base}...dev")
@@ -149,8 +151,8 @@ def main() -> None:
     deadline = datetime.fromisoformat(created).timestamp() + ADMISSION_BOUND_SECONDS
     plans: dict[tuple[int, int], set[str] | None] = {}
     bound = (repository, group["base_sha"], group["head_ref"], group["head_sha"], plans)
-    while not admitted(*bound):
-        left = deadline - time.time()
+    while not (admission := admitted(*bound)):
+        left = POLL_SECONDS if admission is None else deadline - time.time()
         if left <= 0:
             print(
                 f"The {ADMISSION_BOUND_SECONDS // 60} minute admission bound since the group was created has passed;"

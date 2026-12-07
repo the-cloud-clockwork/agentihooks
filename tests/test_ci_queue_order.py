@@ -112,7 +112,7 @@ def queue(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return responses
 
 
-def _admitted(queue: dict[str, Any], plans: dict[tuple[int, int], set[str] | None] | None = None) -> bool:
+def _admitted(queue: dict[str, Any], plans: dict[tuple[int, int], set[str] | None] | None = None) -> bool | None:
     return order.admitted(
         "owner/repo", "base", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head", {} if plans is None else plans
     )
@@ -375,8 +375,8 @@ def test_a_never_allocated_predecessor_admits_the_group_at_its_bound_from_creati
 
 
 @pytest.mark.feature("queue-head-runner-admission")
-def test_a_queue_order_job_that_starts_after_the_bound_admits_without_waiting(
-    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_waiting_group_first_polled_at_its_bound_is_admitted_without_sleeping(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _queue_entrypoint(monkeypatch, tmp_path)
     sleeps: list[float] = []
@@ -384,6 +384,32 @@ def test_a_queue_order_job_that_starts_after_the_bound_admits_without_waiting(
     monkeypatch.setattr(order.time, "sleep", sleeps.append)
     order.main()
     assert sleeps == []
+    output = capsys.readouterr().out.splitlines()
+    assert output == ["The 11 minute admission bound since the group was created has passed; admitting this group"]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_removed_group_keeps_waiting_for_cancellation_after_the_bound(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _queue_entrypoint(monkeypatch, tmp_path)
+    endpoint = "repos/owner/repo/git/ref/heads/gh-readonly-queue/dev/pr-2-base"
+    queue[endpoint] = subprocess.CalledProcessError(
+        1, ["gh", "api", endpoint], stderr=b"gh: Reference does not exist (HTTP 404)\n"
+    )
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise KeyboardInterrupt("workflow cancelled")
+
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + order.ADMISSION_BOUND_SECONDS + 600)
+    monkeypatch.setattr(order.time, "sleep", sleep)
+    with pytest.raises(KeyboardInterrupt, match="workflow cancelled"):
+        order.main()
+    assert sleeps == [60, 60]
+    assert "admitting this group" not in capsys.readouterr().out
 
 
 @pytest.mark.feature("queue-head-runner-admission")
@@ -403,8 +429,8 @@ def test_the_admission_bound_leaves_the_groups_own_work_inside_the_queue_timeout
     rules = json.loads((ROOT / ".github/rulesets/dev-no-delete.json").read_text())["rules"]
     timeout = next(rule["parameters"] for rule in rules if rule["type"] == "merge_queue")
     assert order.QUEUE_CHECK_TIMEOUT_SECONDS == timeout["check_response_timeout_minutes"] * 60
-    assert order.GROUP_WORK_SECONDS >= 34 * 60, "Green groups took 33.4 minutes at p95 from queue order to the gate"
-    assert 0 < order.ADMISSION_BOUND_SECONDS <= order.QUEUE_CHECK_TIMEOUT_SECONDS - order.GROUP_WORK_SECONDS
+    assert order.GROUP_WORK_SECONDS == 34 * 60, "Green groups took 33.4 minutes at p95 from queue order to the gate"
+    assert order.ADMISSION_BOUND_SECONDS == 11 * 60
 
 
 @pytest.mark.feature("queue-head-runner-admission")

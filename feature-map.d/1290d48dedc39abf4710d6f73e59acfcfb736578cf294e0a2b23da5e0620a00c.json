@@ -37,8 +37,9 @@
     "tests/test_ci_queue_order.py::test_failed_assigned_jobs_cannot_release_descendant_demand",
     "tests/test_ci_queue_order.py::test_a_completed_success_requires_the_same_fresh_success_snapshot",
     "tests/test_ci_queue_order.py::test_a_never_allocated_predecessor_admits_the_group_at_its_bound_from_creation",
-    "tests/test_ci_queue_order.py::test_a_queue_order_job_that_starts_after_the_bound_admits_without_waiting",
+    "tests/test_ci_queue_order.py::test_a_waiting_group_first_polled_at_its_bound_is_admitted_without_sleeping",
     "tests/test_ci_queue_order.py::test_a_failed_predecessor_still_fails_admission_after_the_bound",
-    "tests/test_ci_queue_order.py::test_the_admission_bound_leaves_the_groups_own_work_inside_the_queue_timeout"
+    "tests/test_ci_queue_order.py::test_the_admission_bound_leaves_the_groups_own_work_inside_the_queue_timeout",
+    "tests/test_ci_queue_order.py::test_a_removed_group_keeps_waiting_for_cancellation_after_the_bound"
   ]
 }
