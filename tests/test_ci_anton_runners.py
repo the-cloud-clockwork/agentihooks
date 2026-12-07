@@ -222,7 +222,7 @@ class Context:
         return Context(value) if isinstance(value, dict) else value
 
 
-def resolve(runs_on: str, needs: dict[str, object] | None = None, **github: object) -> str:
+def resolve(runs_on: str, needs: object = None, **github: object) -> str:
     body = re.fullmatch(r"\$\{\{(.*)\}\}", runs_on, re.S)
     if body is None:
         return runs_on
