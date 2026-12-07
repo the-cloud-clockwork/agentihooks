@@ -18379,6 +18379,16 @@
         "tests/hive/test_spoke_scope.py::test_the_scoped_store_passes_every_other_read_to_the_store",
         "tests/hive/test_spoke_scope.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant"
       ]
+    },
+    {
+      "id": "hub-seat-inbox-provision",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-bus-consumer-missing",
+      "behaviour": "The privileged hub prepares each seat inbox durable before publication and recreates a missing durable so restricted hive members can bind without consumer creation grants.",
+      "seam": "InboxWake.flush through SeatInbox provisioning to a scoped member receiver",
+      "tests": [
+        "tests/inbox/test_hub_provision.py::test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss"
+      ]
     }
   ],
   "unmapped_rules": [
