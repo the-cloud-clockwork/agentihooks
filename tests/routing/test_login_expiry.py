@@ -35,7 +35,7 @@ def test_an_expired_master_slot_notifies_its_master(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.feature("master-login-expiry-alert")
-@pytest.mark.parametrize("status", ["Login method: Claude account", "Login method: Claude subscription"])
+@pytest.mark.parametrize("status", ["Login method: Claude account", "Login method: Claude Ultra account"])
 def test_a_valid_slot_has_no_expiry_notice(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
     connect = Mock()
     monkeypatch.setattr(store, "connect", connect)
@@ -90,3 +90,69 @@ def test_a_notice_outage_preserves_expiry_and_retries(monkeypatch: pytest.Monkey
             native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
     assert connect.call_count == 2
     inbox.send.assert_called_once()
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+def test_secure_storage_identifies_the_slot_before_the_config_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    inbox = Mock()
+    monkeypatch.setattr(store, "connect", Mock(return_value=inbox))
+    env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, login.home(1))
+    env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = str(login.home(2))
+    with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+        native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
+    assert "slot 2" in inbox.send.call_args.args[2]
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+def test_the_config_home_identifies_a_slot_without_a_storage_selector(monkeypatch: pytest.MonkeyPatch) -> None:
+    inbox = Mock()
+    monkeypatch.setattr(store, "connect", Mock(return_value=inbox))
+    env = {
+        "AGENTIHOOKS_SWARM": "proof",
+        "AGENTIHOOKS_AGENT_NAME": "engineer@proof",
+        "CLAUDE_CONFIG_DIR": str(login.home(3)),
+    }
+    with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+        native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
+    assert "slot 3" in inbox.send.call_args.args[2]
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+def test_repeated_expiry_uses_one_inbox_item_until_a_fresh_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fakeredis import FakeRedis
+
+    from scripts.hive import scope
+    from scripts.inbox import bus
+
+    monkeypatch.setattr(scope, "member", lambda: False)
+    monkeypatch.setattr(bus, "publish", Mock())
+    inbox = store.InboxStore(FakeRedis(decode_responses=True))
+    monkeypatch.setattr(store, "connect", Mock(return_value=inbox))
+    env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, login.home(2))
+    for _ in range(2):
+        with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+            native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
+    first = inbox.inbox("master@proof")
+    assert len(first) == 1
+    target = login.home(2)
+    target.mkdir(parents=True, exist_ok=True)
+    (target / login.CREDENTIALS).touch()
+    with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+        native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
+    messages = inbox.inbox("master@proof")
+    assert len(messages) == 2
+    assert len({message.id for message in messages}) == 2
+    assert messages[0].sender == "engineer@proof"
+    assert messages[0].address == "master@proof"
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+@pytest.mark.parametrize("failure", [OSError("metadata unavailable"), store.InboxError("delivery refused")])
+def test_notice_failure_does_not_replace_the_login_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: Exception
+) -> None:
+    monkeypatch.setattr(store, "connect", Mock(side_effect=failure))
+    env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, login.home(2))
+    with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+        native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "private output")))
+    assert capsys.readouterr().err == "[agenti] master login expiry alert could not be delivered\n"

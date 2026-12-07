@@ -13,7 +13,15 @@
         "tests/routing/test_login_expiry.py::test_an_unavailable_check_has_no_expiry_notice",
         "tests/routing/test_login_expiry.py::test_an_expired_check_without_swarm_identity_keeps_its_refusal",
         "tests/routing/test_login_expiry.py::test_an_expired_non_slot_check_has_no_master_notice",
-        "tests/routing/test_login_expiry.py::test_a_notice_outage_preserves_expiry_and_retries"
+        "tests/routing/test_login_expiry.py::test_a_notice_outage_preserves_expiry_and_retries",
+        "tests/routing/test_login_expiry.py::test_secure_storage_identifies_the_slot_before_the_config_home",
+        "tests/routing/test_login_expiry.py::test_the_config_home_identifies_a_slot_without_a_storage_selector",
+        "tests/routing/test_login_expiry.py::test_repeated_expiry_uses_one_inbox_item_until_a_fresh_login",
+        "tests/routing/test_login_expiry.py::test_notice_failure_does_not_replace_the_login_refusal"
+      ],
+      "semgrep_rule": "feature-master-login-expiry-alert",
+      "rules": [
+        "feature-master-login-expiry-alert"
       ]
     },
     {
