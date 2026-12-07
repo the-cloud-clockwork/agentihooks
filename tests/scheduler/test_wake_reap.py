@@ -3,9 +3,7 @@ from collections.abc import Iterator
 from typing import Any
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
-from redis.exceptions import NoPermissionError
 
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth
@@ -19,6 +17,8 @@ PREFIX = f"{ROOT}:hive:m1:scheduler:automation-vm:wake:"
 
 @pytest.fixture(params=[True, False])
 def owner(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Scheduler]:
+    import fakeredis
+
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "cloud")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
     monkeypatch.setattr(lease, "Thread", Mock())
@@ -195,6 +195,9 @@ def test_lost_dispatch_lease_prevents_wake_deletion(
 
 @pytest.mark.feature("hive-scheduler-orphan-wake-reap")
 def test_member_grant_allows_only_its_own_scheduler_unlink() -> None:
+    import fakeredis
+    from redis.exceptions import NoPermissionError
+
     server = fakeredis.FakeServer()
     admin = fakeredis.FakeRedis(server=server, decode_responses=True)
     admin.acl_setuser(
