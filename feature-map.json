@@ -18337,11 +18337,12 @@
     {
       "id": "hive-worker-profile-chain",
       "rules": [
-        "feature-hive-worker-profile-chain"
+        "feature-hive-worker-profile-chain",
+        "feature-global-profile-chain-complete"
       ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/hp-worker-profile-chain",
-      "behaviour": "Cluster workers install the profile chain provided by the hive environment on bundled and package fallback paths, default an absent or empty chain, clear session install variables for global init and query, and refuse startup for invalid profile names or any failed, malformed or mismatched installed target profile query.",
+      "behaviour": "Cluster workers install the profile chain provided by the hive environment on bundled and package fallback paths, default an absent or empty chain, clear session install variables for global init and query, and refuse startup for invalid profile names or any failed, malformed or mismatched installed target profile query. Global install refuses unresolved requested chain members before any consumer or state write; other callers retain tolerant resolution.",
       "seam": "deploy/worker/start.sh init arguments and agentihooks --query before worker configuration",
       "tests": [
         "tests/deployment/test_worker_hive.py::test_the_hive_environment_profile_is_installed_and_verified_before_run",
