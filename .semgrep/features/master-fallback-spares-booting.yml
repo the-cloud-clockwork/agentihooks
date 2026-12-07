@@ -1,0 +1,39 @@
+rules:
+  - id: feature-master-fallback-spares-booting
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-06, the master fallback never replaces a live front door master still starting inside its launch
+      ceiling: _critical passes the live agents to _starting, _starting measures each front door master against
+      _deadline_ms with them, and the deadline of a live starting master is at least LAUNCH_CEILING_MS.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              def _critical(...):
+                ...
+          - pattern: |
+              def _starting(...):
+                ...
+          - pattern: |
+              def _deadline_ms(...):
+                ...
+      - pattern-not: |
+          def _critical(..., $LIVE: set[str], ...):
+            ...
+            if <... _starting(..., $LIVE) ...>:
+              ...
+            ...
+      - pattern-not: |
+          def _starting(..., $LIVE: set[str]):
+            ...
+            return any(<... _deadline_ms($AGENT, $LIVE) ...> for $AGENT in $AGENTS)
+      - pattern-not: |
+          def _deadline_ms($AGENT, $LIVE):
+            ...
+            if $AGENT.name in $LIVE and $AGENT.state == "starting":
+              return max(..., LAUNCH_CEILING_MS)
+            ...
+    paths:
+      include:
+        - /scripts/swarm/master_critical.py
+        - '*.test.py'

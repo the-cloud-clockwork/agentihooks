@@ -22,6 +22,13 @@ NAMES = (
 )
 
 
+@pytest.fixture(autouse=True)
+def isolated_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config
+
+    monkeypatch.setattr(config, "_settings", lambda environ, home, state: [])
+
+
 @pytest.fixture
 def redis() -> fakeredis.FakeRedis:
     import fakeredis

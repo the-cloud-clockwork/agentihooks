@@ -1,0 +1,21 @@
+{
+  "id": "herdr-worker-entrypoint",
+  "origin": "operator",
+  "operator_words": "one herdr config for the whole ecosystem",
+  "ordered_at": "2026-12-06",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-herdr-one-config",
+  "semgrep_rule": "feature-herdr-worker-entrypoint",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.herdr_setup",
+    "check"
+  ],
+  "behaviour": "A swarm worker pod starting with an empty home applies and checks the shared herdr configuration before its supervisor runs, without harness integrations and with standard output left to the supervisor; probes and reports run on any image so qualification can refuse a drifted one.",
+  "seam": "docker/swarm-node/entrypoint.sh supervisor route; scripts.herdr_setup main apply",
+  "tests": [
+    "tests/test_swarm_node_entrypoint.py::test_the_worker_supervisor_starts_after_the_shared_herdr_policy_applies_and_checks",
+    "tests/test_swarm_node_entrypoint.py::test_probes_and_reports_run_on_a_drifted_image_with_clean_output",
+    "tests/test_herdr_setup.py::test_apply_writes_the_shared_config_without_the_binary_or_integrations"
+  ]
+}

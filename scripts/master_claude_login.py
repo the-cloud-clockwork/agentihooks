@@ -401,6 +401,28 @@ def claim(name: str, pid: int, alive: Callable[[object], bool] = _alive, floor: 
         return _claim(folder, name, pid, alive, floor, alone)[0]
 
 
+@contextmanager
+def holding(name: str, pid: int, *, alone: bool) -> Iterator[int]:
+    """Hold the current slot's claim for ``name`` while the block runs and drop that holder when it ends."""
+    with _locked(root()) as folder:
+        epoch = _claim(folder, name, pid, _alive, 0, alone)[0]
+    try:
+        yield epoch
+    finally:
+        with _locked(folder):
+            _drop(folder, name, pid)
+
+
+def _drop(folder: Path, name: str, pid: int) -> None:
+    held = _read(folder / OWNER)
+    held["holders"] = {
+        owner: found for owner, found in (held.get("holders") or {}).items() if (owner, found) != (name, pid)
+    }
+    if held.get("alone") == name and name not in held["holders"]:
+        held.pop("alone")
+    _write(folder / OWNER, held)
+
+
 def _claim(
     folder: Path, name: str, pid: int, alive: Callable[[object], bool], floor: int, alone: bool = False
 ) -> tuple[int, bool]:
@@ -685,15 +707,8 @@ def browser_home(environ: Mapping[str, str]) -> Path:
 
 
 def release(target: Path, environ: Mapping[str, str]) -> None:
-    name = environ["AGENTIHOOKS_AGENT_NAME"]
     with _locked(target.parent) as folder:
-        held = _read(folder / OWNER)
-        held["holders"] = {
-            owner: pid for owner, pid in (held.get("holders") or {}).items() if (owner, pid) != (name, os.getpid())
-        }
-        if held.get("alone") == name and name not in held["holders"]:
-            held.pop("alone")
-        _write(folder / OWNER, held)
+        _drop(folder, environ["AGENTIHOOKS_AGENT_NAME"], os.getpid())
 
 
 def claimed_home(environ: Mapping[str, str]) -> Path | None:
