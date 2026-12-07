@@ -63,3 +63,17 @@ def test_global_install_admits_a_complete_requested_chain(profile_install: tuple
 def test_profile_resolution_remains_tolerant_for_other_callers(profile_install: tuple[Path, Mock]) -> None:
     resolved = install._resolve_profile_chain("coding,unavailable")
     assert [name for name, _ in resolved] == ["coding"]
+
+
+@pytest.mark.feature("hive-global-profile-chain-complete")
+def test_global_install_reports_every_missing_requested_profile(
+    profile_install: tuple[Path, Mock], capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, consumer = profile_install
+    before = state.read_text()
+    with pytest.raises(SystemExit) as stopped:
+        install._install_global_inner(argparse.Namespace(profile="coding,missing-z,missing-a", install_target="claude"))
+    assert stopped.value.code == 1
+    assert capsys.readouterr().err == "ERROR: Unresolved profiles in requested chain: missing-a, missing-z\n"
+    consumer.assert_not_called()
+    assert state.read_text() == before
