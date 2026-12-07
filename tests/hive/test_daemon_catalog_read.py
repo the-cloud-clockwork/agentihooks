@@ -8,6 +8,7 @@ import pytest
 from scripts import master_claude_login, openbao_kv
 from scripts.hive import config, daemon, registry
 from scripts.hive.bundle_origin import SETTINGS_PATH
+from scripts.hive.orders import Consumer
 
 CATALOG = {"SHARED_SETTING": "value"}
 
@@ -26,15 +27,19 @@ def _missing(bao: object, path: str) -> tuple[dict[str, str], int]:
 
 def _drive(
     monkeypatch: pytest.MonkeyPatch, read: Callable[[object, str], tuple[dict[str, str], int]], beats: int
-) -> tuple[Any, object, list[tuple[object, str]], list[int]]:
+) -> dict[str, Any]:
     import fakeredis
 
     redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
     bao = object()
     reads: list[tuple[object, str]] = []
     finished: list[int] = []
+    heartbeats: list[int] = []
+    polls: list[Any] = []
     waits = [0]
     real_finished = registry.finished
+    real_beat = registry.beat
+    real_poll = Consumer.poll_commands
 
     def record_read(client: object, path: str) -> tuple[dict[str, str], int]:
         reads.append((client, path))
@@ -43,6 +48,15 @@ def _drive(
     def record_finished(client: Any, hive_id: str, now_ms: int) -> None:
         finished.append(now_ms)
         real_finished(client, hive_id, now_ms)
+
+    def record_beat(client: Any, hive_id: str, fields: dict[str, Any]) -> None:
+        if "heartbeat_at" in fields:
+            heartbeats.append(fields["heartbeat_at"])
+        real_beat(client, hive_id, fields)
+
+    def record_poll(consumer: Consumer, *args: Any, **kwargs: Any) -> Any:
+        polls.append(consumer)
+        return real_poll(consumer, *args, **kwargs)
 
     def wait(*args: Any, **kwargs: Any) -> None:
         waits[0] += 1
@@ -73,10 +87,12 @@ def _drive(
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: bao)
     monkeypatch.setattr(openbao_kv, "read", record_read)
     monkeypatch.setattr(registry, "finished", record_finished)
+    monkeypatch.setattr(registry, "beat", record_beat)
+    monkeypatch.setattr(Consumer, "poll_commands", record_poll)
     monkeypatch.setenv("SHARED_SETTING", "value")
     with pytest.raises(KeyboardInterrupt):
         daemon.run(lambda: (redis, redis))
-    return redis, bao, reads, finished
+    return {"redis": redis, "bao": bao, "reads": reads, "finished": finished, "heartbeats": heartbeats, "polls": polls}
 
 
 @pytest.mark.feature("hive-daemon-survives-catalog-read")
@@ -95,11 +111,14 @@ def test_the_daemon_keeps_beating_and_publishes_nothing_while_the_catalog_read_f
     read: Callable[[object, str], tuple[dict[str, str], int]],
     error: str,
 ) -> None:
-    redis, bao, reads, finished = _drive(monkeypatch, read, beats=3)
-    assert len(finished) == 3
-    assert reads == [(bao, SETTINGS_PATH)] * 3
-    assert config.read(redis, "machine") is None
-    assert registry.show(redis, "machine") is not None
+    drive = _drive(monkeypatch, read, beats=3)
+    assert len(drive["finished"]) == 3
+    assert len(drive["heartbeats"]) == 3
+    assert drive["heartbeats"] == sorted(drive["heartbeats"])
+    assert len(drive["polls"]) == 3
+    assert drive["reads"] == [(drive["bao"], SETTINGS_PATH)] * 3
+    assert config.read(drive["redis"], "machine") is None
+    assert registry.show(drive["redis"], "machine") is not None
     line = f"hive config snapshot unpublished ({error}); retrying next beat\n"
     assert capsys.readouterr().err.count(line) == 3
 
@@ -111,9 +130,11 @@ def test_the_snapshot_publishes_once_the_catalog_read_recovers(monkeypatch: pyte
     def read(bao: object, path: str) -> tuple[dict[str, str], int]:
         return next(answers)(bao, path)
 
-    redis, bao, reads, finished = _drive(monkeypatch, read, beats=3)
-    assert len(finished) == 3
-    assert len(reads) == 3
-    published = config.read(redis, "machine")
+    drive = _drive(monkeypatch, read, beats=3)
+    assert len(drive["finished"]) == 3
+    assert len(drive["heartbeats"]) == 3
+    assert len(drive["polls"]) == 3
+    assert len(drive["reads"]) == 3
+    published = config.read(drive["redis"], "machine")
     assert published is not None
     assert "SHARED_SETTING" in published["settings"]
