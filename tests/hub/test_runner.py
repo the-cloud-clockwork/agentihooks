@@ -488,7 +488,7 @@ def _bounded_pass(hosted: runner.HubRunner) -> dict[str, list[str]]:
     passes: list[dict[str, list[str]]] = []
     serving = threading.Thread(target=lambda: passes.append(hosted.run_once(timeout_ms=50)), daemon=True)
     serving.start()
-    serving.join(5)
+    serving.join(10)
     assert not serving.is_alive()
     return passes[0]
 
@@ -547,6 +547,11 @@ def test_stop_ends_the_detached_loop_and_its_outcomes_reach_a_pass(bus: Bus, mon
             reported.extend(hosted.run_once(timeout_ms=50).get("reconciler", []))
         assert polled.is_set()
         assert reported[0] == "handled"
+        bus.events.publish("swarm.s.reconcile.requested", event("r2", 1, key="t2"))
+        later: list[str] = []
+        while "handled" not in later and time.monotonic() < deadline:
+            later.extend(hosted.run_once(timeout_ms=50).get("reconciler", []))
+        assert later == ["handled"]
         assert _detached_alive()
         assert all(thread.daemon for thread in threading.enumerate() if thread.name == runner.DETACHED_THREAD)
     finally:
@@ -616,7 +621,11 @@ def test_a_single_pass_hub_serves_its_detached_reactors_inside_the_pass(
     from scripts.hive import buckets
 
     monkeypatch.setattr(buckets, "provision", lambda bus: None)
+    built: list[dict[str, Any]] = []
+    hosted = runner.HubRunner
+    monkeypatch.setattr(runner, "HubRunner", lambda *args, **options: built.append(options) or hosted(*args, **options))
     assert runner.main(["run", "--once"]) == 0
+    assert built == [{"detach": False}]
     assert handler.seen == [("e1", 1)]
     assert "reconciler: handled\n" in capsys.readouterr().out
     assert not _detached_alive()

@@ -197,9 +197,7 @@ class HubRunner:
             self._detacher.join(IDLE_S)
             if self._detacher.is_alive():
                 lingering = {reactor.name for reactor in self._detached}
-        for name, held in self._leases.items():
-            if name in lingering:
-                continue
+        for name, held in [(name, held) for name, held in self._leases.items() if name not in lingering]:
             try:
                 held.release()
             except Exception:
