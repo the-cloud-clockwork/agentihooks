@@ -1,5 +1,7 @@
 import io
+import os
 import subprocess
+import sys
 from contextlib import redirect_stderr
 from pathlib import Path
 from typing import Any
@@ -76,3 +78,39 @@ def test_a_warning_log_failure_does_not_fail_the_adopted_ledger_start(
     host = ledger_watchdog.Host(tmp_path, tmp_path, lambda *_: None, ensure, lambda _: None, lambda: 0.0)
     assert ledger_watchdog.relaunch(host, ["ledger"], "--ensure") == ""
     assert "auxiliary container start failed" in capsys.readouterr().err
+
+
+@pytest.mark.feature("adopted-controller-start-keeps-unattended-failures")
+def test_startup_warning_is_utf8_and_uses_utc_time_in_an_ascii_locale(tmp_path: Path) -> None:
+    source = r"""
+import subprocess
+import sys
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+from scripts.swarm_ledger import server_compose
+
+folder = Path(sys.argv[1])
+error = "cr\u00e9ation refus\u00e9e"
+
+def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+    code = int("controller" in argv and "up" in argv)
+    return subprocess.CompletedProcess(argv, code, stdout="", stderr=error if code else "")
+
+utc = time.struct_time((2020, 1, 2, 3, 4, 5, 3, 2, 0))
+with patch.object(server_compose, "adopted", return_value=True), patch.object(time, "gmtime", return_value=utc):
+    assert server_compose.start(folder, {}, run) == ""
+assert (folder / ".server.log").read_text(encoding="utf-8") == (
+    f"2020-01-02T03:04:05Z api and controller were not brought up: {error}\n"
+)
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", source, str(tmp_path)],
+        env={**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert done.returncode == 0, done.stderr
