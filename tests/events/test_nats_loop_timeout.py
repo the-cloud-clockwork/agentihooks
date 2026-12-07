@@ -63,7 +63,8 @@ def test_the_default_runner_bound_preserves_ten_second_requests() -> None:
 def test_an_expired_future_is_bounded_cancelled_and_reraised(monkeypatch: pytest.MonkeyPatch) -> None:
     loop = nats._Loop()
     error = TimeoutError("expired")
-    future = Mock(spec=Future, **{"result.side_effect": error})
+    future = Mock(spec=Future)
+    future.result.side_effect = error
     submit = Mock(return_value=future)
     monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", submit)
     coro = asyncio.sleep(0)
