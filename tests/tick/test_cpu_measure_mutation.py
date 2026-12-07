@@ -49,9 +49,8 @@ def test_cli_describes_read_only_measurement(capsys: pytest.CaptureFixture[str])
     with pytest.raises(SystemExit) as exc:
         main(["--help"])
     assert exc.value.code == 0
-    assert "Measure captured tick CPU and placement outcomes without changing the controller." in " ".join(
-        capsys.readouterr().out.split()
-    )
+    paragraphs = [" ".join(block.split()) for block in capsys.readouterr().out.split("\n\n")]
+    assert "Measure captured tick CPU and placement outcomes without changing the controller." in paragraphs
 
 
 @pytest.mark.feature("tick-cpu-measurement")
