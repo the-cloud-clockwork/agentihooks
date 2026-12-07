@@ -18396,6 +18396,21 @@
       ]
     },
     {
+      "id": "hub-seat-inbox-provision",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-bus-consumer-missing",
+      "behaviour": "The privileged hub prepares each seat inbox durable before publication and recreates a missing durable so restricted hive members can bind without consumer creation grants.",
+      "seam": "InboxWake.flush through SeatInbox provisioning to a scoped member receiver",
+      "tests": [
+        "tests/inbox/test_hub_provision.py::test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss",
+        "tests/hub/test_inbox_provision.py::test_a_readdressed_item_prepares_its_new_seat_before_retrying",
+        "tests/hub/test_inbox_provision.py::test_failed_consumer_preparation_publishes_nothing_and_keeps_the_retry",
+        "tests/hub/test_inbox_provision.py::test_direct_agent_mail_publishes_without_preparing_a_seat",
+        "tests/inbox/test_hub_provision.py::test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor"
+      ],
+      "semgrep_rule": "hub-seat-inbox-provision"
+    },
+    {
       "id": "merge-queue-infrastructure-requeue",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-requeue-after-timeout",
@@ -18413,9 +18428,7 @@
         "tests/swarm/test_queue_exit.py::test_cancelled_job_without_execution_metadata_refuses_requeue",
         "tests/swarm/test_queue_exit.py::test_infrastructure_recovery_requires_all_job_pages"
       ],
-      "rules": [
-        "feature-queue-requeue-assertion-evidence"
-      ]
+      "semgrep_rule": "feature-queue-requeue-assertion-evidence"
     }
   ],
   "unmapped_rules": [
