@@ -4,7 +4,7 @@ import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from scripts.hive import registry
 
@@ -82,7 +82,7 @@ def _settings(environ: Mapping[str, str], home: Path, state: Path) -> list[str]:
     from scripts.hive.bundle_origin import SETTINGS_PATH
 
     files = [home / ".env", state / ".env", *sorted(state.glob("*.env"))]
-    names = {key for path in files if path.name != "hive-container.env" for key in dotenv_keys(path)}
+    names = {key for path in files if path.name != "hive-container.env" for key in cast(list[str], dotenv_keys(path))}
     bao = openbao_kv.from_env(environ)
     if bao:
         catalog, version = openbao_kv.read(bao, SETTINGS_PATH)
@@ -130,7 +130,7 @@ def _repositories(redis: "Redis", repos: list[str]) -> list[str]:
     store = RedisStore(redis)
     named = {
         record.repo_origin or (origin(Path(record.repo)) if Path(record.repo).is_absolute() else record.repo)
-        for slug in store.slugs()
+        for slug in cast(list[str], store.slugs())
         for record in [store.config(slug)]
     }
     named.update(repo for hive in registry.hives(redis) for repo in hive.get("registered_repos", []))
