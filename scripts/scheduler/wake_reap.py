@@ -6,7 +6,7 @@ from itertools import islice
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events.bus import StateConflict
-from scripts.scheduler.lease import Lease, dispatch_lock, verify_lease
+from scripts.scheduler.lease import Busy, Lease, dispatch_lock, verify_lease
 
 if TYPE_CHECKING:
     from scripts.events.redis_state import RedisStateStore
@@ -57,17 +57,30 @@ class WakeReaper:
             if key.startswith(self.prefix) and self.state.redis.ttl(key) == -1:
                 candidates.append(key)
         if candidates:
-            if held is None:
-                with dispatch_lock(self.state, self.name) as lease:
-                    self._unlink(candidates, lease)
-            else:
-                self._unlink(candidates, held)
+            referenced = self._references()
+            candidates = [key for key in candidates if key not in referenced]
+            if candidates and not self._delete(candidates, held):
+                return
         for _ in batch:
             self.pending.popleft()
         if not self.pending and self.cursor == 0:
             self.next_scan = now + INTERVAL_S
 
-    def _unlink(self, candidates: list[str], held: Lease) -> None:
+    def _references(self) -> set[str]:
+        stored = self.state.get(self.name)
+        document = json.loads(stored.value) if stored is not None else dict[str, Any]()
+        return live_keys(document.get("entries", {}), self.prefix)
+
+    def _delete(self, candidates: list[str], held: Lease | None) -> bool:
+        try:
+            if held is not None:
+                return self._unlink(candidates, held)
+            with dispatch_lock(self.state, self.name) as lease:
+                return self._unlink(candidates, lease)
+        except (Busy, StateConflict):
+            return False
+
+    def _unlink(self, candidates: list[str], held: Lease) -> bool:
         from redis.exceptions import WatchError
 
         from scripts.events.redis_state import WRITE_TRIES
@@ -77,18 +90,16 @@ class WakeReaper:
                 try:
                     pipe.watch(self.state.watch_key, *candidates)
                     verify_lease(self.state, held)
-                    stored = self.state.get(held.name)
-                    document = json.loads(stored.value) if stored is not None else dict[str, Any]()
-                    referenced = live_keys(document.get("entries", {}), self.prefix)
+                    referenced = self._references()
                     orphaned = [key for key in candidates if key not in referenced]
                     if not orphaned:
-                        return
+                        return True
                     pipe.multi()
                     for key in orphaned:
                         pipe.eval(UNLINK_PERSISTENT, 1, key)
                     verify_lease(self.state, held)
                     pipe.execute()
-                    return
+                    return True
                 except WatchError:
                     continue
-        raise StateConflict("scheduler wake lists kept changing")
+        return False
