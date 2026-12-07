@@ -22,7 +22,16 @@ MONITOR = {
     "cpu": {"used": 0, "cores": 0},
     "memory": {"used_mb": 0, "total_mb": 0},
 }
-ROW = {"slug": "sw", "title": "Ledger", "overview": "", "size": 1, "open": 0, "done": 0, "closed_at": 0, "updated_at": 0}
+ROW = {
+    "slug": "sw",
+    "title": "Ledger",
+    "overview": "",
+    "size": 1,
+    "open": 0,
+    "done": 0,
+    "closed_at": 0,
+    "updated_at": 0,
+}
 ROWS_JS = (
     "els => els.map(e => [e.querySelector('dt').textContent, e.querySelector('dd').textContent,"
     " e.querySelector('dd').title])"

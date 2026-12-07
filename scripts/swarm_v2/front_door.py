@@ -72,7 +72,9 @@ def quotas(store: "Swarms") -> list[dict[str, str]]:
     found: list[dict[str, str]] = []
     for slug in sorted(store.slugs()):
         held = held_seats(store, slug)
-        found += [{"swarm": slug, "quota": value} for agent in store.agents(slug) if (value := quota(slug, agent, held))]
+        found += [
+            {"swarm": slug, "quota": value} for agent in store.agents(slug) if (value := quota(slug, agent, held))
+        ]
     return found
 
 
