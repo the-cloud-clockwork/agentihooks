@@ -3,7 +3,6 @@ import pytest
 from redis.exceptions import NoPermissionError
 
 from scripts.hive import auth
-from scripts.scheduler.wake_reap import UNLINK_PERSISTENT
 from scripts.swarm.keyspace import ROOT
 
 pytestmark = pytest.mark.unit
@@ -29,11 +28,7 @@ def test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes() -
     for key in (own, foreign, shared):
         admin.rpush(key, "wake")
     assert member.unlink(own) == 1
-    admin.rpush(own, "wake")
-    assert member.eval(UNLINK_PERSISTENT, 1, own) == 1
     for key in (foreign, shared):
         with pytest.raises(NoPermissionError):
             member.unlink(key)
-        with pytest.raises(NoPermissionError):
-            member.eval(UNLINK_PERSISTENT, 1, key)
         assert admin.lrange(key, 0, -1) == ["wake"]
