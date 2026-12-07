@@ -423,7 +423,9 @@ def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monk
 
 
 @pytest.mark.feature("hive-container-env-mcp-keys")
-def test_the_container_env_carries_mcp_gateway_keys_to_sshd_sessions(tmp_path, monkeypatch):
+def test_the_container_env_carries_mcp_gateway_keys_to_sshd_sessions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from dotenv import dotenv_values
 
     keys = {"MCP_KEY_GATEWAY": "fixture-gateway", "MCP_KEY_GATEWAY_MASTER": "fixture-gateway-master"}
