@@ -3,7 +3,7 @@
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypeGuard
 
 import yaml
 
@@ -137,7 +137,12 @@ def shared_openbao_url(run: Run) -> str:
 
 def _field(mapping: object, key: str) -> object:
     """Return key of a parsed YAML mapping, or None when it is not a mapping."""
-    return cast("dict[str, object]", mapping).get(key) if isinstance(mapping, dict) else None
+    return mapping.get(key) if _is_mapping(mapping) else None
+
+
+def _is_mapping(value: object) -> TypeGuard[dict[str, object]]:
+    """Return whether a parsed YAML value is a mapping."""
+    return isinstance(value, dict)
 
 
 def _scoped_signer(bao: openbao_kv.OpenBao, path: str | None) -> dict[str, str]:
