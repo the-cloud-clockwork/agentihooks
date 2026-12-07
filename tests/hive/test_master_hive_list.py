@@ -37,7 +37,8 @@ def vm_with_master_swarms(setup: Any) -> None:
 
 
 def root(setup: Any, **fields: Any) -> None:
-    write_hive(setup, id="root", ui="yes", excluded=[], master_login={"claude": "login"}, slots=[LOGIN_SLOT], **fields)
+    hive = {"id": "root", "ui": "yes", "excluded": [], "master_login": {"claude": "login"}, "slots": [LOGIN_SLOT]}
+    write_hive(setup, **{**hive, **fields})
 
 
 def listed(setup: Any, *hives: str) -> Any:
