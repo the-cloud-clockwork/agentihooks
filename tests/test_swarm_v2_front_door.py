@@ -234,6 +234,20 @@ def test_the_master_quotas_list_every_swarms_front_door_by_swarm_name() -> None:
     ]
 
 
+@pytest.mark.feature("home-master-quota")
+def test_the_master_quotas_name_each_swarms_own_lead_seat_when_it_holds_no_master_seat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agents = {"sw": [DOOR], "other": [replace(DOOR, name="master@d4e5f6-0001", seat="master@other", account="beta")]}
+    store = SimpleNamespace(redis=None, slugs=lambda: list(agents), agents=lambda slug: agents[slug])
+    monkeypatch.setattr(front_door, "held_seats", lambda found, slug: [])
+
+    assert front_door.quotas(cast(front_door.Swarms, store)) == [
+        {"swarm": "other", "quota": "beta"},
+        {"swarm": "sw", "quota": "home"},
+    ]
+
+
 def test_the_refusal_names_the_inbox_route_to_the_front_door():
     assert front_door.refusal("sw", "master-2@sw") == (
         "page chat belongs to the front door master master@sw, so master-2@sw cannot write it; send it to the front "

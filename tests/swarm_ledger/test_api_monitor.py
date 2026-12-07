@@ -180,8 +180,6 @@ def test_the_monitor_carries_each_front_door_masters_quota_from_the_front_door_r
 
 @pytest.mark.feature("home-master-quota")
 def test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_record() -> None:
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord
     from scripts.swarm_v2 import front_door
 
@@ -197,15 +195,20 @@ def test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_
     token = replace(login, name="master@d4e5f6-0001", seat="master@other", account="beta", route_kind="subscription")
     agents = {"sw": [login], "other": [token]}
     store = SimpleNamespace(
-        redis=fakeredis.FakeRedis(decode_responses=True),
+        redis=Redis(),
         slugs=lambda: list(agents),
         config=lambda slug: SimpleNamespace(state="running"),
         agents=lambda slug: agents[slug],
     )
+    seats = {"sw": ["master@sw"], "other": ["master@other"]}
     hive, _ = ports_for([], {})
     swarm = SimpleNamespace(commands=SimpleNamespace(hive_id=lambda: "root"), front_door=front_door)
 
-    with hive, mock.patch.object(monitor.ports, "swarm", return_value=swarm):
+    with (
+        hive,
+        mock.patch.object(monitor.ports, "swarm", return_value=swarm),
+        mock.patch.object(front_door, "held_seats", lambda found, slug: seats[slug] if found is store else []),
+    ):
         assert monitor.view(store, NOW)["masters"] == [
             {"swarm": "other", "quota": "API"},
             {"swarm": "sw", "quota": "home"},
