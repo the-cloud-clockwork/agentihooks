@@ -27,7 +27,15 @@ class Tasks(Covered):
         assert slug == "sw" and self.listed
         return list(self.rows.values())
 
-    def update_task(self, slug: str, task_id: str, fields: dict[str, Any], by: str = "swarm", **guards: Any) -> dict:
+    def update_task(
+        self,
+        slug: str,
+        task_id: str,
+        fields: dict[str, Any],
+        by: str = "swarm",
+        if_state: Any = (),
+        if_match: Any = None,
+    ) -> dict[str, Any]:
         assert slug == "sw"
         self.rows[task_id].update(fields)
         return dict(self.rows[task_id])
