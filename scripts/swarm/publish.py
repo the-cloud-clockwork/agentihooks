@@ -31,6 +31,12 @@ class PublicationRefusal(SwarmError):
         self.branch = branch
 
 
+class LabPushRefusal(SwarmError):
+    def __init__(self, reason: str, detail: str = "") -> None:
+        super().__init__(detail or reason)
+        self.reason = reason
+
+
 LAB = "lab"
 GRADE_REFS = "refs/grade/"
 GRADE_URL = re.compile(r"lab grade: (\S+)")
@@ -47,11 +53,11 @@ class LabRoute:
     task: str
     direct: bool
     pushed: Callable[[str, str], None] | None = field(default=None, compare=False)
+    automatic: bool = False
 
 
 def route_flags(lab: LabRoute | None) -> list[str]:
-    """The publish flags that repeat a lab route, empty for a publish straight to origin."""
-    if lab is None:
+    if lab is None or lab.automatic:
         return []
     return ["--via", LAB, "--direct"] if lab.direct else ["--via", LAB]
 
@@ -81,10 +87,8 @@ def lab_conclusion(url: str) -> str:
 
 
 def lab_push(root: Path, task: str, branch: str) -> str:
-    """Push HEAD to the task's grade ref on the lab remote with the branch the relay writes, show the lab's answer and
-    return the grade url it names."""
     if not checkout.carry(checkout.at(root), os.environ):
-        raise SwarmError(f"publish --via {LAB} needs {checkout.URL_ENV} naming the lab remote of this repository")
+        raise LabPushRefusal(f"publish --via {LAB} needs {checkout.URL_ENV} naming the lab remote of this repository")
     done = git_https.run(
         ["git", "-c", "push.negotiate=true", "push", "-o", f"branch={branch}", LAB, f"HEAD:{GRADE_REFS}{task}"],
         cwd=root,
@@ -92,13 +96,22 @@ def lab_push(root: Path, task: str, branch: str) -> str:
     sys.stderr.write(done.stderr)
     found = GRADE_URL.search(done.stderr)
     if done.returncode or not found:
-        raise SwarmError(f"the lab push named no grade url; origin was not pushed: {done.stderr.strip()}")
+        raise LabPushRefusal(
+            "the lab push failed" if done.returncode else "the lab push named no grade url",
+            f"the lab push named no grade url; origin was not pushed: {done.stderr.strip()}",
+        )
     return found[1]
 
 
 def through_lab(root: Path, route: LabRoute, fields: dict[str, str], head: str) -> None:
-    """Grade HEAD on the lab before origin: push it there and, unless the route is direct, wait for a green grade."""
-    url = fields["lab_grade"] = lab_push(root, route.task, fields["branch"])
+    try:
+        url = lab_push(root, route.task, fields["branch"])
+    except LabPushRefusal as exc:
+        if not route.automatic:
+            raise
+        fields["lab_refused"] = exc.reason
+        return
+    fields["lab_grade"] = url
     if route.pushed is not None:
         route.pushed(head, url)
     verdict = GREEN if route.direct else lab_conclusion(url)
@@ -659,6 +672,8 @@ def publish(
         if root is None:
             raise SwarmError(f"task worktree missing; Next: agentihooks swarm {shlex.quote(slug)} prepare")
         fields = checkout_fields(root)
+        if lab is not None and lab.automatic and not checkout.carry(checkout.at(root), os.environ):
+            lab = None
         selected = selected_files(root, files)
         retry = shlex.join(
             ["agentihooks", "swarm", slug, "publish", "--message", message, *route_flags(lab), "--", *files]

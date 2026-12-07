@@ -9740,10 +9740,11 @@
       "origin": "regression",
       "ordered_at": "2026-11-19",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-publish-refusal-keeps-flags",
-      "behaviour": "When a swarm publish through the lab refuses, the command its refusal names to repeat keeps the lab route: --via lab, and --direct when the refused publish was direct, so repeating it never pushes origin without the lab.",
+      "behaviour": "When a swarm publish with explicit --via lab refuses, its retry keeps --via lab and --direct when requested. A default publication retry adds neither route flag, including when origin refuses after the lab accepted the head.",
       "seam": "the Next command at the end of a swarm publish refusal, read back through the swarm publish argument parser",
       "tests": [
-        "tests/swarm/test_publish.py::test_publish_via_lab_refusal_repeats_its_lab_route_in_the_next_command"
+        "tests/swarm/test_publish.py::test_publish_via_lab_refusal_repeats_its_lab_route_in_the_next_command",
+        "tests/swarm/test_publish_default.py::test_default_publish_retry_does_not_add_route_flags"
       ]
     },
     {
@@ -16621,7 +16622,7 @@
       "id": "lab-remote-in-workspaces",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/loop-remote-in-workspaces",
-      "behaviour": "Every workspace carries the lab remote: wt.sh new and tmp, swarm v2 workspace mirrors and hive checkouts at daemon start give a repository the lab remote at AGENTIHOOKS_LAB_REMOTE with a credential helper reading AGENTIHOOKS_LAB_REMOTE_TOKEN when the lab URL names the repository origin names; the Python check also requires an owner the lab URL names to be origin's owner (lab-remote-repository-owner). swarm publish --via lab pushes HEAD to refs/grade/<task> with the branch push option before origin and pushes origin on a green grade or at once with --direct, leaving origin untouched on a red one. A git push lab is a push: the prepush guard needs the gate, the one push gate holds one relaying the task branch while its checks run, panic spares one only for a registered fix, and the stop gate still counts only origin.",
+      "behaviour": "Every workspace carries the lab remote: wt.sh new and tmp, swarm v2 workspace mirrors and hive checkouts at daemon start give a repository the lab remote at AGENTIHOOKS_LAB_REMOTE with a credential helper reading AGENTIHOOKS_LAB_REMOTE_TOKEN when the lab URL names the repository origin names; the Python check also requires an owner the lab URL names to be origin's owner (lab-remote-repository-owner). swarm publish without route flags uses the selected worktree to match the lab, pushes HEAD to its grade ref with the delivery branch, records the accepted head and wait and pushes origin without polling; a failed default lab push records lab_refused and still pushes origin, while a nonmatching worktree pushes only origin. Default retry commands add no route flags and engineer prompts record an existing draft opened by the relay. Explicit swarm publish --via lab pushes HEAD to refs/grade/<task> with the branch push option before origin and pushes origin on a green grade or at once with --direct, leaving origin untouched on a red one. A git push lab is a push: the prepush guard needs the gate, the one push gate holds one relaying the task branch while its checks run, panic spares one only for a registered fix, and the stop gate still counts only origin.",
       "seam": "wt.sh new and tmp, swarm publish, swarm v2 workspace prepare, the hive daemon start, and the one push, panic, prepush and stop guards",
       "tests": [
         "tests/ci_lab/test_remote_checkout.py::test_name_is_the_lowercase_repository_a_remote_ends_in",
@@ -16656,7 +16657,13 @@
         "tests/hive/test_daemon.py::test_carry_lab_skips_a_checkout_whose_git_fails_and_says_so",
         "tests/gates/test_one_push.py::test_a_lab_push_writes_the_branch_its_push_option_hands_the_relay",
         "tests/gates/test_one_push.py::test_a_lab_push_relaying_the_task_branch_is_held_while_checks_run",
-        "tests/swarm/test_panic.py::test_panic_spares_a_lab_push_only_when_it_grades_or_relays_a_registered_fix"
+        "tests/swarm/test_panic.py::test_panic_spares_a_lab_push_only_when_it_grades_or_relays_a_registered_fix",
+        "tests/swarm/test_publish_default.py::test_default_publish_pushes_the_lab_grade_then_origin_without_polling",
+        "tests/swarm/test_publish_default.py::test_default_publish_without_a_matching_lab_pushes_only_origin",
+        "tests/swarm/test_publish_default.py::test_default_lab_refusal_is_recorded_and_origin_still_receives_the_head",
+        "tests/swarm/test_publish_default.py::test_explicit_lab_refusal_still_leaves_origin_untouched",
+        "tests/swarm/test_publish_default.py::test_engineer_instructions_record_a_draft_the_lab_relay_opened",
+        "tests/swarm/test_publish_default.py::test_default_route_uses_the_selected_worktree_instead_of_the_cli_repository"
       ]
     },
     {
