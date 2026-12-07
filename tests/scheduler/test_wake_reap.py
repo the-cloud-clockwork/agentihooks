@@ -1,5 +1,6 @@
 import json
 from collections.abc import Iterator
+from typing import Any
 from unittest.mock import Mock
 
 import fakeredis
@@ -36,7 +37,7 @@ def test_reap_drains_only_persistent_orphan_lists_in_own_namespace(
     redis.set(string, "keep")
     scan = redis.scan_iter
 
-    def candidates(**kwargs: object) -> Iterator[str]:
+    def candidates(**kwargs: Any) -> Iterator[Any]:
         yield from scan(**kwargs)
         yield foreign
         yield prefix + "missing"
