@@ -14,9 +14,6 @@ from scripts.events.config import BusConfig
 from scripts.inbox import bus
 from scripts.inbox.store import InboxStore
 
-pytestmark = pytest.mark.feature("nats-loop-timeout")
-
-
 async def _never_finishes(cancelled: threading.Event) -> None:
     try:
         await asyncio.Event().wait()
@@ -56,10 +53,12 @@ def stalled_loop(
         timer.join(10)
 
 
+@pytest.mark.feature("nats-loop-timeout")
 def test_the_default_runner_bound_preserves_ten_second_requests() -> None:
     assert 10 < getattr(nats, "LOOP_RUN_S", float("inf")) <= 30
 
 
+@pytest.mark.feature("nats-loop-timeout")
 def test_a_never_completing_coroutine_times_out_and_is_cancelled(
     stalled_loop: tuple[nats._Loop, list[Future[Any]], threading.Event],
 ) -> None:
@@ -73,6 +72,7 @@ def test_a_never_completing_coroutine_times_out_and_is_cancelled(
     assert loop.run(asyncio.sleep(0, result="ready")) == "ready"
 
 
+@pytest.mark.feature("nats-loop-timeout")
 def test_healthy_results_and_coroutine_errors_still_reach_the_caller() -> None:
     loop = nats._Loop()
 
@@ -87,6 +87,7 @@ def test_healthy_results_and_coroutine_errors_still_reach_the_caller() -> None:
         loop.close()
 
 
+@pytest.mark.feature("nats-loop-timeout")
 def test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
