@@ -18,7 +18,7 @@ def lock_policies() -> list[str]:
 
 
 def policy_source(policy: str) -> str:
-    return os.path.normpath(Path("docker/swarm-node") / os.readlink(NODE / policy))
+    return os.path.normpath(Path("docker/swarm-node") / (NODE / policy).readlink())
 
 
 def final_stage(dockerfile: str) -> str:
@@ -42,7 +42,7 @@ def test_the_swarm_image_final_stage_resolves_every_lock_policy(policy: str) -> 
     assert "--mount=type=bind,source=docker/swarm-node,target=/opt/swarm-node" in stage
     assert f"docker/swarm-node/{policy}" in allowed(ROOT / ".dockerignore")
     source = policy_source(policy)
-    resolved = os.path.normpath(Path("/opt/swarm-node") / os.readlink(NODE / policy))
+    resolved = os.path.normpath(Path("/opt/swarm-node") / (NODE / policy).readlink())
     mounts = re.findall(r"--mount=type=bind,source=(\S+),target=(\S+)", stage)
     assert resolved in {
         os.path.normpath(Path(target) / Path(source).relative_to(origin))
