@@ -11634,7 +11634,8 @@
         "tests/hive/test_signer_sync.py::test_hive_scope_lists_the_members_and_requests_the_signer_sync",
         "tests/hive/test_signer_sync.py::test_hive_scope_requests_no_sync_when_every_member_is_listed",
         "tests/hive/test_signer_sync.py::test_an_invite_requests_the_signer_sync_exactly_once"
-      ]
+      ],
+      "semgrep_rule": "feature-hive-scope-signer-sync"
     },
     {
       "id": "swarm-intent-check-budget",
