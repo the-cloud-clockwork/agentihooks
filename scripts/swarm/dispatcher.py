@@ -223,7 +223,7 @@ class Gathered:
 
 
 def rank_gather(
-    slug: str, config: SwarmConfig, store: Any, doc: dict[str, Any], now_ms: int, resolved: bool = False
+    slug: str, config: Any, store: Any, doc: dict[str, Any], now_ms: int, resolved: bool = False
 ) -> Gathered:
     """Read the saved heads, the bottleneck and the capacity decision of a rank pass, and when ``resolved`` the
     release tags and published dependency pairs too, so the computation reads nothing itself."""
