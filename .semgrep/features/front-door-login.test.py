@@ -54,6 +54,18 @@ def _front(environ, cwd):
     return child, found, number
 
 
+def _front(environ, cwd):
+    target, found = login.prepare(environ, cwd)
+    try:
+        native_login.check(child, found)
+    except native_login.LoginError as exc:
+        moved = login.move(environ, cwd, target)
+        login.release(target, environ)
+        # ruleid: feature-front-door-slot-move
+        raise login.LoginRefused(str(exc)) from exc
+    return child, found, number
+
+
 def launch_claude(binary, args, environ, report):
     # ok: feature-front-door-no-token
     return execute("claude", found, child, invoke)

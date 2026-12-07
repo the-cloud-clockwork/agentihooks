@@ -104,7 +104,8 @@ rules:
       - pattern: raise $LOGIN.LoginRefused(...) from $EXC
       - pattern-not-inside: |
           $MOVED = $LOGIN.move(...)
-          ...
+          if $MOVED is None:
+            ...
     paths:
       include:
         - scripts/routing/claude_ai.py
