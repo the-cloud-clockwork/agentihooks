@@ -379,11 +379,9 @@ def test_a_waiting_group_first_polled_at_its_bound_is_admitted_without_sleeping(
     queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _queue_entrypoint(monkeypatch, tmp_path)
-    sleeps: list[float] = []
     monkeypatch.setattr(order.time, "time", lambda: CREATED + order.ADMISSION_BOUND_SECONDS)
-    monkeypatch.setattr(order.time, "sleep", sleeps.append)
+    monkeypatch.setattr(order.time, "sleep", lambda seconds: pytest.fail(f"A group at its bound slept {seconds}s"))
     order.main()
-    assert sleeps == []
     output = capsys.readouterr().out.splitlines()
     assert output == ["The 11 minute admission bound since the group was created has passed; admitting this group"]
 
