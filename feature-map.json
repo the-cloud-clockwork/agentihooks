@@ -4543,7 +4543,8 @@
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_store_publish_and_relay_what_the_full_rebuild_does_on_the_recorded_corpus",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_a_write_into_an_untouched_writer_task_past_the_write_methods_turns_the_equivalence_red",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_serialize_fewer_values_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus",
-        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus"
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus",
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_the_replayed_corpus_holds_at_most_kept_unnamed_tasks_followups_and_events"
       ]
     },
     {
@@ -18362,6 +18363,18 @@
         "tests/hive/test_master_login_recovery.py::test_recovery_refresh_retries_only_after_its_interval",
         "tests/hive/test_master_login_recovery.py::test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_reader"
       ]
+    },
+    {
+      "id": "hive-daemon-survives-catalog-read",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-daemon-survives-catalog-read",
+      "behaviour": "The hive daemon keeps heartbeating and consuming orders when the OpenBao shared settings catalog read is unavailable, forbidden or finds no catalog, and publishes no config snapshot until the read succeeds.",
+      "seam": "hive daemon run loop heartbeat and the hive config key over the OpenBao catalog read",
+      "tests": [
+        "tests/hive/test_daemon_catalog_read.py::test_the_daemon_keeps_beating_and_publishes_nothing_while_the_catalog_read_fails",
+        "tests/hive/test_daemon_catalog_read.py::test_the_snapshot_publishes_once_the_catalog_read_recovers"
+      ],
+      "semgrep_rule": "feature-hive-daemon-survives-catalog-read"
     },
     {
       "id": "nats-loop-timeout",

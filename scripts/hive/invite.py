@@ -22,6 +22,8 @@ HIVE_ID = "AGENTIHOOKS_HIVE_ID"
 SIGNER_URL = "url"
 HIVE_TOKEN_PATH = "k8s/agentihooks-hive-openbao"
 HIVE_TOKEN_FIELD = "token"
+HIVE_POLICY = "agentihooks-hive"
+HIVE_MEMBER_ROLE = "agentihooks-hive-member"
 DEFINITION_REPO = "the-cloud-clockwork/antoncore"
 DEFINITION_PATH = "k8s/templates/hive-environment.yaml"
 DEFINITION_REF = "dev"
@@ -69,8 +71,8 @@ def invite(
     }
     entries = {key: value for key, value in entries.items() if value}
     signer = _scoped_signer(bao, request.signer_path)
-    access = _openbao_access(bao, run)
-    grant = auth.mint(redis, request.label, request.redis_url or sample.get(REDIS_URL) or local_redis_url)
+    access, accessor = _openbao_access(bao, request.label, run)
+    grant = _mint(redis, bao, request.label, request.redis_url or sample.get(REDIS_URL) or local_redis_url, accessor)
     if request.minted is not None:
         request.minted(f"{grant['id']}")
     member_settings = {"AGENTIHOOKS_SWARM_URL": entries.get(SWARM_URL)}
@@ -90,7 +92,7 @@ def invite(
             member_swarms.assign(bao, request.signer_path, [grant["id"]], request.swarms)
     except (openbao_kv.OpenBaoError, auth.HiveError) as exc:
         try:
-            auth.revoke(redis, grant["id"])
+            auth.revoke(redis, grant["id"], bao)
         except auth.HiveError as revoked:
             raise auth.HiveError(f"{exc}; the new member {grant['id']} was not revoked ({revoked})") from None
         raise auth.HiveError(str(exc)) from None
@@ -100,11 +102,25 @@ def invite(
     previous = _env(current.get(CREDENTIAL)).get(HIVE_ID)
     if previous and previous != grant["id"]:
         try:
-            auth.revoke(redis, previous)
+            auth.revoke(redis, previous, bao)
         except auth.HiveError as exc:
             return f"{done}; the previous member was not revoked ({exc})"
         return f"{done}; revoked the previous member {previous}"
     return done
+
+
+def _mint(redis: "Redis", bao: openbao_kv.OpenBao, label: str, redis_url: str, accessor: str) -> dict[str, str]:
+    """Mint the member, revoking its new OpenBao token when the mint is refused so no token outlives the invite."""
+    try:
+        return auth.mint(redis, label, redis_url, accessor)
+    except auth.HiveError as exc:
+        if not accessor:
+            raise
+        try:
+            openbao_kv.revoke_accessor(bao, accessor)
+        except openbao_kv.OpenBaoError as revoked:
+            raise auth.HiveError(f"{exc}; the new member OpenBao token was not revoked ({revoked})") from None
+        raise
 
 
 def _read(bao: openbao_kv.OpenBao, path: str) -> dict[str, str]:
@@ -114,10 +130,17 @@ def _read(bao: openbao_kv.OpenBao, path: str) -> dict[str, str]:
         raise auth.HiveError(str(exc)) from None
 
 
-def _openbao_access(bao: openbao_kv.OpenBao, run: Run | None) -> dict[str, str]:
-    """Return the shared hive OpenBao address and scoped hive token for a member, or nothing without a token."""
-    token = _read(bao, HIVE_TOKEN_PATH).get(HIVE_TOKEN_FIELD)
-    return {openbao_kv.URL_ENV: shared_openbao_url(run or subprocess.run), openbao_kv.TOKEN_ENV: token} if token else {}
+def _openbao_access(bao: openbao_kv.OpenBao, label: str, run: Run | None) -> tuple[dict[str, str], str]:
+    """Return the shared hive OpenBao address and a token minted for this member with its accessor, or nothing."""
+    if not _read(bao, HIVE_TOKEN_PATH).get(HIVE_TOKEN_FIELD):
+        return {}, ""
+    url = shared_openbao_url(run or subprocess.run)
+    body = {"policies": [HIVE_POLICY], "display_name": f"hive-{label}", "meta": {"hive": label}}
+    try:
+        token, accessor = openbao_kv.create_token(bao, HIVE_MEMBER_ROLE, body)
+    except openbao_kv.OpenBaoError as exc:
+        raise auth.HiveError(f"the member OpenBao token was not created ({exc})") from None
+    return {openbao_kv.URL_ENV: url, openbao_kv.TOKEN_ENV: token}, accessor
 
 
 def shared_openbao_url(run: Run) -> str:

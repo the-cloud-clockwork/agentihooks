@@ -1,0 +1,17 @@
+{
+  "id": "master-hive-list-up",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2988",
+  "behaviour": "With a master hive list set, master up and a controller that launches the master on this machine refuse unless this host is the first live listed hive, naming the list wait; the tick counts that wait as a placement wait rather than a spawn failure.",
+  "seam": "scripts.swarm.master_launch.up, scripts.swarm.controller.FencedRuntime placement_refusal and spawn, scripts.hive.placement.master_home_refusal, scripts.swarm.seat_spawn.room_refused",
+  "tests": [
+    "tests/swarm/test_master_hive_list_up.py::test_master_up_on_an_unlisted_host_is_refused",
+    "tests/swarm/test_master_hive_list_up.py::test_master_up_waits_when_no_listed_hive_is_live",
+    "tests/swarm/test_master_hive_list_up.py::test_the_master_home_refusal_follows_the_first_live_listed_hive",
+    "tests/swarm/test_master_hive_list_up.py::test_a_local_controller_refuses_the_master_on_an_unlisted_host",
+    "tests/swarm/test_master_hive_list_up.py::test_the_tick_counts_the_list_wait_as_a_placement_wait",
+    "tests/swarm/test_master_hive_list_up.py::test_a_distributed_controller_checks_the_list_only_for_a_master_bound_for_this_machine",
+    "tests/swarm/test_master_hive_list_up.py::test_a_distributed_controller_reads_the_workstation_herdr_from_the_pass_memo",
+    "tests/swarm/test_master_hive_list_up.py::test_the_list_refusal_records_a_master_placement_wait"
+  ]
+}
