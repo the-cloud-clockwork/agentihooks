@@ -89,15 +89,15 @@ def test_a_wake_list_gaining_expiry_before_unlink_survives(
 
     def gaining_expiry(candidate: str) -> int:
         nonlocal reads
+        result = ttl(candidate)
         if candidate == key:
             reads += 1
-            if reads == 2:
-                redis.expire(key, 3600)
-        return ttl(candidate)
+            redis.expire(key, 3600)
+        return result
 
     monkeypatch.setattr(redis, "ttl", gaining_expiry)
     owner.run_due(now=100)
-    assert reads == 2
+    assert reads >= 1
     assert redis.lrange(key, 0, -1) == ["wake"]
     assert redis.ttl(key) > 0
 

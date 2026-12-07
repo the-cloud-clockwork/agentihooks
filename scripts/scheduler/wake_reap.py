@@ -1,10 +1,15 @@
 import json
-from collections.abc import Iterator
-from itertools import islice
+from collections import deque
 from typing import Any, cast
 
 BATCH_SIZE = 1000
 INTERVAL_S = 3600
+UNLINK_PERSISTENT = """
+if redis.call("TYPE", KEYS[1]).ok ~= "list" or redis.call("TTL", KEYS[1]) ~= -1 then
+    return 0
+end
+return redis.call("UNLINK", KEYS[1])
+"""
 
 
 def live_keys(entries: dict[str, Any], prefix: str) -> set[str]:
@@ -23,24 +28,24 @@ class WakeReaper:
     def __init__(self, redis: Any, prefix: str) -> None:
         self.redis = redis
         self.prefix = prefix
-        self.pending: Iterator[str | bytes] | None = None
+        self.pending: deque[str | bytes] = deque()
+        self.cursor = 0
         self.next_scan = 0.0
 
     def run(self, entries: dict[str, Any], now: float) -> None:
-        if self.pending is None:
-            if now < self.next_scan:
+        if not self.pending:
+            if self.cursor == 0 and now < self.next_scan:
                 return
-            self.pending = iter(self.redis.scan_iter(match=self.prefix + "*", count=BATCH_SIZE, _type="list"))
-        candidates = list(islice(self.pending, BATCH_SIZE))
+            self.cursor, page = self.redis.scan(
+                cursor=self.cursor, match=self.prefix + "*", count=BATCH_SIZE, _type="list"
+            )
+            self.pending.extend(page)
         live = live_keys(entries, self.prefix)
-        for raw in candidates:
+        for _ in range(min(BATCH_SIZE, len(self.pending))):
+            raw = self.pending.popleft()
             key = raw.decode() if isinstance(raw, bytes) else raw
-            if not key.startswith(self.prefix) or key in live:
+            if not key.startswith(self.prefix) or key in live or self.redis.ttl(key) != -1:
                 continue
-            if self.redis.type(key) not in ("list", b"list") or self.redis.ttl(key) != -1:
-                continue
-            if self.redis.ttl(key) == -1:
-                self.redis.unlink(key)
-        if len(candidates) < BATCH_SIZE:
-            self.pending = None
+            self.redis.eval(UNLINK_PERSISTENT, 1, key)
+        if not self.pending and self.cursor == 0:
             self.next_scan = now + INTERVAL_S
