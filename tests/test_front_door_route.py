@@ -192,14 +192,18 @@ def three_logins(shared_login, monkeypatch):
 
 
 @pytest.mark.feature("front-door-next-slot")
-def test_front_door_moves_from_a_slot_failing_its_check_to_the_next_stored_login(three_logins, monkeypatch):
+@pytest.mark.parametrize("revoked", [False, True])
+def test_front_door_moves_from_a_slot_failing_its_check_to_the_next_stored_login(three_logins, monkeypatch, revoked):
     def check(environ, found):
-        if environ.get("CLAUDE_CONFIG_DIR") == str(login.home(2)):
+        if not revoked and environ.get("CLAUDE_CONFIG_DIR") == str(login.home(2)):
             raise native_login.LoginError(native_login.EXPIRED)
         return dict(native_login.PROOF)
 
     executed, tokens = [], []
     monkeypatch.setattr(native_login, "check", check)
+    monkeypatch.setattr(
+        native_login, "rejected", lambda environ, found: environ.get("CLAUDE_CONFIG_DIR") == str(login.home(2))
+    )
     monkeypatch.setattr(login, "launch_token", lambda *args, **kwargs: tokens.append(args))
     monkeypatch.setattr("scripts.hive.account_slots.execute", lambda h, a, env, invoke: invoke(env))
     monkeypatch.setattr(claude_ai.os, "execvpe", lambda binary, argv, env: executed.append(env))
