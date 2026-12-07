@@ -15,7 +15,8 @@
     "tests/hive/test_compare_parity.py::test_runtime_service_names_do_not_become_shared_settings",
     "tests/hive/test_compare_parity.py::test_catalog_names_grade_only_present_process_settings",
     "tests/hive/test_compare_parity.py::test_missing_catalog_never_publishes_an_equal_snapshot",
-    "tests/hive/test_compare_parity.py::test_each_declared_local_key_is_excluded_without_hiding_its_shared_neighbor"
+    "tests/hive/test_compare_parity.py::test_each_declared_local_key_is_excluded_without_hiding_its_shared_neighbor",
+    "tests/hive/test_compare_parity.py::test_full_join_environment_does_not_create_shared_setting_gaps"
   ],
   "semgrep_rule": "feature-hive-compare-like-for-like"
 }

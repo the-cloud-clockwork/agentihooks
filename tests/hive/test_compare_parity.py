@@ -7,7 +7,7 @@ import fakeredis
 import pytest
 
 from scripts import openbao_kv
-from scripts.hive import cli, config, registry
+from scripts.hive import cli, config, join, registry
 from scripts.swarm import store
 
 pytestmark = pytest.mark.unit
@@ -113,6 +113,14 @@ def test_missing_catalog_never_publishes_an_equal_snapshot(
         "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
         "HIVE_NAME",
         "HIVE_READY_FILE",
+        "AGENTIHOOKS_HIVE_REDIS_URL",
+        "AGENTIHOOKS_BUS_CREDENTIALS",
+        "AGENTIHOOKS_BUS_BIND",
+        "AGENTIHOOKS_BUS",
+        "AGENTIHOOKS_BUS_URL",
+        "AGENTIHOOKS_BUS_SWARMS",
+        "AGENTIHOOKS_SWARM_URL",
+        "AGENTIHOOKS_DEPLOYMENT",
     ],
 )
 def test_each_declared_local_key_is_excluded_without_hiding_its_shared_neighbor(
@@ -127,6 +135,43 @@ def test_each_declared_local_key_is_excluded_without_hiding_its_shared_neighbor(
         {".agentihooks/hive.env": f"{local}=fixture\n{local}_SHARED=fixture\n"},
     )
     assert found["settings"] == [f"{local}_SHARED"]
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_full_join_environment_does_not_create_shared_setting_gaps(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    saved = join.save(
+        tmp_path / "join",
+        "http://hive.example.test",
+        {
+            "id": "member",
+            "ledger_credential": "fixture",
+            "redis_url": "redis://redis.example.test/0",
+            "nats_credentials": "fixture",
+            "bus_url": "nats://bus.example.test",
+            "bus_scoped": True,
+            "bus_swarms": ["crew"],
+        },
+        {
+            "AGENTIHOOKS_BUS": "nats",
+            "AGENTIHOOKS_BUS_URL": "nats://bus.example.test",
+            "AGENTIHOOKS_SWARM_URL": "http://swarm.example.test",
+            "AGENTIHOOKS_DEPLOYMENT": "distributed",
+        },
+    )
+    publish_host(redis, tmp_path, "root", monkeypatch, [], {".env": "BRAIN_URL=fixture\n"})
+    member = publish_host(
+        redis,
+        tmp_path,
+        "member",
+        monkeypatch,
+        [],
+        {".env": "BRAIN_URL=fixture\n", ".agentihooks/hive.env": saved.read_text()},
+    )
+    assert member["settings"] == ["BRAIN_URL"]
+    assert compare(redis, monkeypatch) == 0
+    assert "member\tequal\t" in capsys.readouterr().out
 
 
 @pytest.mark.feature("hive-compare-like-for-like")
