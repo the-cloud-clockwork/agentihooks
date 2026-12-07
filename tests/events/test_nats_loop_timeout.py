@@ -14,6 +14,7 @@ from scripts.events.config import BusConfig
 from scripts.inbox import bus
 from scripts.inbox.store import InboxStore
 
+
 async def _never_finishes(cancelled: threading.Event) -> None:
     try:
         await asyncio.Event().wait()
