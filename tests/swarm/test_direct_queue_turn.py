@@ -14,7 +14,6 @@ from tests.swarm.test_merge_room import OTHER, Covered, passing, released, room
 from tests.swarm.test_ready import AGENT, HEAD, NOW, TOP, URL, merging
 
 _fixtures = merging
-FEATURE = "direct-queue-waits-held-turn"
 
 
 class Tasks(Covered):
@@ -78,7 +77,7 @@ def queue(merging: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> dict[
     return json.loads(capsys.readouterr().out)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("direct-queue-waits-held-turn")
 def test_a_direct_queue_waits_behind_a_held_urgent_task_that_then_takes_the_free_slot(
     merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -94,7 +93,7 @@ def test_a_direct_queue_waits_behind_a_held_urgent_task_that_then_takes_the_free
     assert merging.queued == [("queue", OTHER)]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("direct-queue-waits-held-turn")
 def test_a_direct_queue_waits_behind_a_held_task_released_earlier(
     merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -104,7 +103,7 @@ def test_a_direct_queue_waits_behind_a_held_task_released_earlier(
     assert "queue" not in actions
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("direct-queue-waits-held-turn")
 def test_an_urgent_worker_whose_turn_comes_first_queues_directly(
     merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -116,7 +115,7 @@ def test_an_urgent_worker_whose_turn_comes_first_queues_directly(
     assert ready.record(merging.store, "sw", "t1") is None
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("direct-queue-waits-held-turn")
 def test_a_released_task_not_held_for_room_never_holds_a_direct_queue(
     merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -126,7 +125,7 @@ def test_a_released_task_not_held_for_room_never_holds_a_direct_queue(
     assert actions[-1] == "queue" and "waiting" not in result
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("direct-queue-waits-held-turn")
 def test_without_a_merge_group_limit_a_direct_queue_reads_no_tasks(
     merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -136,7 +135,7 @@ def test_without_a_merge_group_limit_a_direct_queue_reads_no_tasks(
     assert actions == ["queue"] and "waiting" not in result
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("direct-queue-waits-held-turn")
 def test_a_pull_request_already_in_the_merge_queue_is_not_held_back(
     merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
