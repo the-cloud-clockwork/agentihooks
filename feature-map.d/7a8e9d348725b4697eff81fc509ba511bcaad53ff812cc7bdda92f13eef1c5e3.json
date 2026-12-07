@@ -6,7 +6,7 @@
   "seam": "Admission.reopen and Admission.admit over the refusal hold",
   "semgrep_rule": "feature-hub-refusal-hold-compares-range-and-release",
   "tests": [
-    "tests/hub/test_admission.py::test_a_held_task_is_admitted_once_the_swarm_effort_range_or_hive_release_changes",
-    "tests/hub/test_admission.py::test_a_held_task_stays_held_when_the_range_and_release_are_rewritten_unchanged"
+    "tests/hub/test_refusal_hold_range.py::test_a_held_task_is_admitted_once_the_swarm_effort_range_or_hive_release_changes",
+    "tests/hub/test_refusal_hold_range.py::test_a_held_task_stays_held_when_the_range_and_release_are_rewritten_unchanged"
   ]
 }
