@@ -18386,6 +18386,10 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-keys-unbounded",
       "behaviour": "The owner scheduler drains historical persistent orphan wake lists with at most one SCAN page and one thousand candidates per pass, checks persistence atomically with unlink, preserves live timers and foreign namespaces, and repeats hourly while idle. Existing member grants permit own scheduler unlink and refuse foreign writes.",
       "seam": "Scheduler.run_due and hive member Redis grant",
+      "rules": [
+        "feature-scheduler-wake-reap-ttl-recheck",
+        "feature-scheduler-wake-reap-bounded-scan"
+      ],
       "tests": [
         "tests/scheduler/test_wake_reap.py::test_reap_drains_only_persistent_orphan_lists_in_own_namespace",
         "tests/scheduler/test_wake_reap.py::test_idle_scheduler_reaps_hourly_without_dispatch_work",

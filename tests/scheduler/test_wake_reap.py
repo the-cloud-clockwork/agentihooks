@@ -1,20 +1,26 @@
+from __future__ import annotations
+
 import json
 from collections.abc import Callable
 from functools import partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler.core import Scheduler
+
+if TYPE_CHECKING:
+    import fakeredis
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
 def scheduler(monkeypatch: pytest.MonkeyPatch) -> tuple[Scheduler, fakeredis.FakeRedis]:
+    import fakeredis
+
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "cloud")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "member")
     redis = fakeredis.FakeRedis(decode_responses=True)
@@ -146,6 +152,8 @@ def test_expiry_gained_after_client_ttl_response_is_not_deleted(
 @pytest.mark.feature("scheduler-orphan-wake-reap")
 @pytest.mark.parametrize("payload", ["42", '{"key": []}', "operator text"])
 def test_reap_accepts_binary_keys_and_arbitrary_timer_payloads(payload: str) -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=False)
     owner = Scheduler(RedisStateStore(redis, "scheduler"), machine="binary")
     timer = owner.timer(owner="operator", payload=payload, delay=10000, now=0)
