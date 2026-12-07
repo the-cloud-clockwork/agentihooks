@@ -20,6 +20,9 @@ HIVE_ID = "AGENTIHOOKS_HIVE_ID"
 SIGNER_URL = "url"
 HIVE_TOKEN_PATH = "k8s/agentihooks-hive-openbao"
 HIVE_TOKEN_FIELD = "token"
+DEFINITION_REPO = "the-cloud-clockwork/antoncore"
+DEFINITION_PATH = "k8s/templates/hive-environment.yaml"
+DEFINITION_REF = "dev"
 
 
 @dataclass(frozen=True)

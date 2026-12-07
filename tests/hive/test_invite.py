@@ -2,8 +2,8 @@ import hashlib
 import io
 import json
 import os
-import urllib.parse
 import subprocess
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -160,9 +160,7 @@ def test_a_shared_definition_without_an_openbao_address_refuses_the_invite_befor
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
 
     with pytest.raises(auth.HiveError, match=openbao_kv.URL_ENV):
-        invite.invite(
-            admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _definition("literals: {}\n")
-        )
+        invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _definition("literals: {}\n"))
 
     assert _members(admin) == []
     assert RECORD not in fake.records
