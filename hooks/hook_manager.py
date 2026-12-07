@@ -1091,13 +1091,13 @@ def _end_documentation_session(payload: dict[str, Any]) -> None:
     documentation_session.end(payload)
 
 
-def _recycle_directive(session_id: str) -> str | None:
+def _recycle_directive(session_id: str, agent_id: str = "") -> str | None:
     """The context recycle directive; none on Windows, which runs no quota routing."""
     if sys.platform == "win32":
         return None
     from hooks.context.context_recycle import directive
 
-    return directive(session_id)
+    return directive(session_id, agent_id=agent_id)
 
 
 def _stop_block_for(payload: dict) -> str | None:
@@ -1861,7 +1861,7 @@ def on_pre_tool_use(payload: dict) -> None:
     _recycle_ctx = None
     try:
         if _can_inject_pretool:
-            _recycle_ctx = _recycle_directive(payload.get("session_id", ""))
+            _recycle_ctx = _recycle_directive(payload.get("session_id", ""), payload.get("agent_id", ""))
     except Exception as e:
         log("context recycle pre-tool failed", {"error": str(e)})
     _tool_call_count = 0
@@ -2069,7 +2069,7 @@ def on_post_tool_use(payload: dict) -> None:
             from hooks.common import inject_context
             from hooks.config import BROADCAST_ENABLED
 
-            recycle_context = _recycle_directive(_trace_session_id)
+            recycle_context = _recycle_directive(_trace_session_id, payload.get("agent_id", ""))
             if recycle_context:
                 inject_context(recycle_context, also_log=False, skip_compression=True)
             from hooks.context.task_context import deliver_pending

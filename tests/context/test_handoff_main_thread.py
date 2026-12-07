@@ -60,23 +60,24 @@ def test_child_hook_preserves_the_directive_for_its_parent(
 ) -> None:
     target, event = route
     used, stage = threshold
+    notice = "HANDOFF PREPARATION" if stage == "prepare" else "CONTEXT RECYCLE"
     monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
     monkeypatch.setattr(recycle, "_used", lambda _: used)
     payload = {"session_id": "parent", "tool_name": "Unknown", "tool_input": {}}
     handler = hook_manager.EVENT_HANDLERS[event]
     handler({**payload, "session_id": "baseline"})
     emitter.flush(event)
-    assert "HANDOFF" in capsys.readouterr().out
+    assert notice in capsys.readouterr().out
     handler({**payload, "agent_id": "child"})
     emitter.flush(event)
-    assert "HANDOFF" not in capsys.readouterr().out
+    assert notice not in capsys.readouterr().out
     assert not (tmp_path / "context_usage" / f"parent.{stage}").exists()
     handler(payload)
     emitter.flush(event)
     output = capsys.readouterr().out
-    assert "HANDOFF" in output
+    assert notice in output
     assert "agentihooks swarm sw handoff" in output
     assert (tmp_path / "context_usage" / f"parent.{stage}").exists()
     handler(payload)
     emitter.flush(event)
-    assert "HANDOFF" not in capsys.readouterr().out
+    assert notice not in capsys.readouterr().out
