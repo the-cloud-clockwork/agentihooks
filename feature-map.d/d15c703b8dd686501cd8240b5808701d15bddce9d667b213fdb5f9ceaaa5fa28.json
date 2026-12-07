@@ -12,6 +12,8 @@
     "tests/hive/test_compare_parity.py::test_missing_swarm_repository_stays_named_and_returns_one",
     "tests/hive/test_compare_parity.py::test_placement_named_repo_is_graded_without_a_swarm_config",
     "tests/hive/test_compare_parity.py::test_no_swarm_or_placement_means_no_required_clones",
-    "tests/hive/test_compare_parity.py::test_runtime_service_names_do_not_become_shared_settings"
+    "tests/hive/test_compare_parity.py::test_runtime_service_names_do_not_become_shared_settings",
+    "tests/hive/test_compare_parity.py::test_catalog_names_grade_only_present_process_settings",
+    "tests/hive/test_compare_parity.py::test_missing_catalog_never_publishes_an_equal_snapshot"
   ]
 }
