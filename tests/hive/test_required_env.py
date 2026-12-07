@@ -143,7 +143,7 @@ def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(
     [
         (None, "pod\tno configuration published"),
         ({"accounts": []}, "pod\tno required report published"),
-        ({"required": {"OPENBAO_TOKEN": "missing"}}, "pod\tmissing OPENBAO_TOKEN"),
+        ({"required": {"OPENBAO_TOKEN": "missing"}}, "pod\tmissing OPENBAO_URL OPENBAO_TOKEN"),
     ],
 )
 def test_compare_required_exits_one_when_a_single_live_hive_falls_short(
@@ -236,7 +236,8 @@ def test_compare_required_reads_complete_only_when_both_openbao_names_are_report
 def test_a_report_misses_each_openbao_name_it_leaves_out(report: dict[str, str], missing: list[str]) -> None:
     from scripts.hive import config
 
-    assert config.missing(report) == missing
+    assert config.missing(report, False) == missing
+    assert config.missing(report | dict.fromkeys(NAMES[2:], "set"), True) == missing
 
 
 @pytest.mark.feature("hive-required-env-both-names")

@@ -57,9 +57,9 @@ def required(environ: Mapping[str, str], member: bool) -> dict[str, str]:
     return {name: "set" if environ.get(name) else "missing" for name in required_names(member)}
 
 
-def missing(report: Mapping[str, object]) -> list[str]:
-    """Every hive requires both OpenBao names, so a report that leaves one out never reads complete."""
-    unreported = [name for name in required_names(member=False) if name not in report]
+def missing(report: Mapping[str, object], member: bool) -> list[str]:
+    """Every required name a report leaves out is missing, so a partial report never reads complete."""
+    unreported = [name for name in required_names(member) if name not in report]
     return unreported + [name for name, state in report.items() if state != "set"]
 
 
