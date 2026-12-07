@@ -15,8 +15,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from hooks.context import broadcast
+from scripts.master_login_chain import BUDGET
 from scripts.swarm import lifetime, master_start
 from scripts.swarm.health.findings import MINUTE_MS, Finding
+from scripts.swarm.runtime import SPAWN_TIMEOUT_S
 from scripts.swarm.store import MASTER, SwarmError
 from scripts.swarm_v2 import front_door
 
@@ -29,6 +31,7 @@ MINUTES = "AGENTIHOOKS_MASTER_CRITICAL_MINUTES"
 DEFAULT_MINUTES = 30.0
 RETRY_MS = 5 * MINUTE_MS
 STALE_MS = 5 * MINUTE_MS
+LAUNCH_CEILING_MS = int(max(SPAWN_TIMEOUT_S, BUDGET.spawn) * 1000)
 KEPT = 10
 SOURCE = "swarm"
 SEAT = "seat"
@@ -113,7 +116,7 @@ def watch(
     alert written after it is released, so a slow ledger never outlasts the lock."""
     why = _cleared_by(store, ledger, slug, live)
     with locked(store, slug):
-        change = _pass(store, slug, why, now_ms, environ, force)
+        change = _pass(store, slug, why, now_ms, environ, force, live)
     return [*change.lines, *_seat(ledger, slug, change)]
 
 
@@ -128,7 +131,13 @@ def _cleared_by(store: Any, ledger: Any, slug: str, live: set[str]) -> str:
 
 
 def _pass(
-    store: Any, slug: str, why: str, now_ms: int, environ: Mapping[str, str], force: Callable[[str, int], int]
+    store: Any,
+    slug: str,
+    why: str,
+    now_ms: int,
+    environ: Mapping[str, str],
+    force: Callable[[str, int], int],
+    live: set[str],
 ) -> Change:
     """The record's part of a watch pass, run under the swarm's lock."""
     state = read(store, slug)
@@ -136,7 +145,7 @@ def _pass(
         return _clear(store, slug, state, why)
     state.setdefault("since", now_ms)
     due = now_ms - state["since"] >= minutes(environ) * MINUTE_MS
-    change = _critical(store, slug, state, now_ms, force) if due else Change([])
+    change = _critical(store, slug, state, now_ms, force, live) if due else Change([])
     _save(store, slug, state)
     return change
 
@@ -216,7 +225,9 @@ def _watch_finding(store: Any, slug: str, now_ms: int) -> list[Finding]:
     return [Finding("master watch", slug, summary, evidence, WATCH_THRESHOLD, waited)]
 
 
-def _critical(store: Any, slug: str, state: dict[str, Any], now_ms: int, force: Callable[[str, int], int]) -> Change:
+def _critical(
+    store: Any, slug: str, state: dict[str, Any], now_ms: int, force: Callable[[str, int], int], live: set[str]
+) -> Change:
     lines: list[str] = []
     seat = ""
     if "critical_at" not in state:
@@ -226,7 +237,7 @@ def _critical(store: Any, slug: str, state: dict[str, Any], now_ms: int, force: 
         lines.append(f"swarm {slug} is critical: no bound front door master since {_clock(state['since'])}")
     attempts: list[dict[str, Any]] = state.setdefault("attempts", [])
     last = attempts[-1] if attempts else None
-    if (last and now_ms - last["at"] < RETRY_MS) or _starting(store, slug, now_ms):
+    if (last and now_ms - last["at"] < RETRY_MS) or _starting(store, slug, now_ms, live):
         return Change(lines, _still(slug, last) or seat)
     if last and last["outcome"] != FAILED:
         lines.append(_failed(slug, state, last, NO_BIND if last["outcome"] == STARTED else NO_OUTCOME, now_ms))
@@ -293,15 +304,24 @@ def _close(ledger: Any, slug: str, opened: list[dict[str, Any]], outcome: str) -
     return [f"closed the seat alert {alert['id']} of swarm {slug}" for alert in opened]
 
 
-def _starting(store: Any, slug: str, now_ms: int) -> bool:
-    """A front door master launched within its start deadline may still bind, so no forced start replaces it."""
+def _starting(store: Any, slug: str, now_ms: int, live: set[str]) -> bool:
+    """A front door master launched within its start deadline, or a live one still starting within its launch
+    ceiling, may still bind, so no forced start replaces it."""
     return any(
         agent.lane == MASTER
         and front_door.holds(slug, agent.seat)
         and agent.state != "finished"
-        and now_ms - (agent.launched_at or agent.started_at) < master_start.deadline_ms(agent)
+        and now_ms - (agent.launched_at or agent.started_at) < _ceiling_ms(agent, live)
         for agent in store.agents(slug)
     )
+
+
+def _ceiling_ms(agent: Any, live: set[str]) -> int:
+    """How long after its launch a front door master may still bind: its start deadline, or the launch ceiling
+    while it is live and still starting."""
+    if agent.name in live and agent.state == "starting":
+        return max(master_start.deadline_ms(agent), LAUNCH_CEILING_MS)
+    return master_start.deadline_ms(agent)
 
 
 def _failed(slug: str, state: dict[str, Any], attempt: dict[str, Any], reason: str, now_ms: int) -> str:

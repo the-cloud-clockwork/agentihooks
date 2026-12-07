@@ -1,0 +1,42 @@
+rules:
+  - id: feature-master-fallback-spares-booting
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-06, the master fallback never forces master up with replace while a live front door master is
+      still starting inside its launch ceiling: the forced start in _critical is guarded by _starting with the live
+      names.
+    patterns:
+      - pattern: |
+          def _critical(...):
+            ...
+      - pattern-not: |
+          def _critical(..., $LIVE):
+            ...
+            if <... _starting($STORE, $SLUG, $NOW, $LIVE) ...>:
+              ...
+            ...
+    paths:
+      include:
+        - scripts/swarm/master_critical.py
+        - '*.test.py'
+  - id: feature-master-fallback-launch-ceiling
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-06, a live front door master still starting holds the forced master up until LAUNCH_CEILING_MS,
+      the larger of the spawn ceiling and the master login spawn budget, not only its two minute start deadline.
+    patterns:
+      - pattern: |
+          def _ceiling_ms($AGENT, $LIVE):
+            ...
+      - pattern-not: |
+          def _ceiling_ms($AGENT, $LIVE):
+            ...
+            if $AGENT.name in $LIVE and $AGENT.state == "starting":
+              return max(..., LAUNCH_CEILING_MS)
+            ...
+    paths:
+      include:
+        - scripts/swarm/master_critical.py
+        - '*.test.py'
