@@ -12,7 +12,7 @@ import pytest
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler import lease
 from scripts.scheduler.core import Scheduler
-from scripts.scheduler.wake_reap import WakeReaper
+from scripts.scheduler.wake_reap import WakeReaper, live_keys
 
 pytestmark = pytest.mark.unit
 
@@ -253,3 +253,22 @@ def test_a_contended_batch_is_retried_before_the_next_hour(
     blocked = False
     reaper.run(101)
     assert client.exists(key) == 0
+
+
+@pytest.mark.feature("scheduler-orphan-wake-reap")
+def test_live_reference_discovery_continues_after_an_invalid_payload() -> None:
+    prefix = "owner:wake:"
+    entries = {
+        "invalid": {"payload": "not-json"},
+        "live": {"payload": json.dumps({"key": prefix + "referenced"})},
+        "array": {"payload": "[]"},
+        "later": {"payload": json.dumps({"key": prefix + "last"})},
+    }
+    assert live_keys(entries, prefix) == {
+        prefix + "invalid",
+        prefix + "live",
+        prefix + "array",
+        prefix + "later",
+        prefix + "referenced",
+        prefix + "last",
+    }
