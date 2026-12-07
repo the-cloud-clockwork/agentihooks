@@ -2,10 +2,11 @@ import atexit
 import json
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import suppress
 from dataclasses import replace
 from functools import lru_cache
+from itertools import islice
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,8 @@ from .bus import StateConflict, StateEntry, StateStore
 from .config import BusConfig
 
 if TYPE_CHECKING:
+    from scripts.scheduler.lease import Lease
+
     from .redis_state import RedisStateStore
 
 BACKEND_ENV = "AGENTIHOOKS_SCHEDULER_STATE_BACKEND"
@@ -129,3 +132,79 @@ def wake(state: StateStore, key: str, delivery_id: str) -> None:
         state.create(key.replace(":", "."), delivery_id.encode())
     except StateConflict:
         pass
+
+
+def _wake_keys(state: StateStore, prefix: str) -> Iterator[str]:
+    from .redis_state import RedisStateStore
+
+    if isinstance(state, RedisStateStore):
+        for raw in state.redis.scan_iter(match=prefix + "*", count=1000):
+            key = raw.decode() if isinstance(raw, bytes) else raw
+            if key.startswith(prefix):
+                yield key
+
+
+def has_wakes(state: StateStore, prefix: str) -> bool:
+    return next(_wake_keys(state, prefix), None) is not None
+
+
+def _wake_references(document: dict[str, Any]) -> set[str]:
+    references = set()
+    for entry in document.get("entries", {}).values():
+        if entry.get("owner") == "process":
+            with suppress(ValueError, TypeError):
+                payload = json.loads(entry.get("payload", ""))
+                if isinstance(payload, dict) and isinstance(payload.get("key"), str):
+                    references.add(payload["key"])
+    return references
+
+
+def _unlink_wakes(state: "RedisStateStore", keys: list[str], held: "Lease") -> None:
+    from redis.exceptions import WatchError
+
+    from scripts.scheduler.lease import check
+
+    from .redis_state import WRITE_TRIES
+
+    with state.redis.pipeline(transaction=False) as probe:
+        for key in keys:
+            probe.type(key)
+            probe.ttl(key)
+        facts = probe.execute()
+    candidates = [
+        key for key, kind, ttl in zip(keys, facts[::2], facts[1::2]) if kind in ("list", b"list") and ttl == -1
+    ]
+    if not candidates:
+        return
+    for _ in range(WRITE_TRIES):
+        with state.redis.pipeline() as pipe:
+            try:
+                pipe.watch(state.watch_key, *candidates)
+                stored = state.get(held.name)
+                document = json.loads(stored.value) if stored is not None else {}
+                check(document, held)
+                referenced = _wake_references(document)
+                orphaned = [
+                    key
+                    for key in candidates
+                    if key not in referenced and pipe.type(key) in ("list", b"list") and pipe.ttl(key) == -1
+                ]
+                if not orphaned:
+                    return
+                check(document, held)
+                pipe.multi()
+                pipe.unlink(*orphaned)
+                pipe.execute()
+                return
+            except WatchError:
+                continue
+    raise StateConflict("scheduler wake lists kept changing")
+
+
+def reap_wakes(state: StateStore, prefix: str, held: "Lease") -> None:
+    from .redis_state import RedisStateStore
+
+    if isinstance(state, RedisStateStore):
+        keys = _wake_keys(state, prefix)
+        while batch := list(islice(keys, 1000)):
+            _unlink_wakes(state, batch, held)

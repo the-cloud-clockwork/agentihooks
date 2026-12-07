@@ -138,6 +138,7 @@ class Scheduler:
     def __init__(self, state: "StateStore | None" = None, *, machine: str | None = None) -> None:
         self._state = state
         self.machine = machine or socket.gethostname()
+        self._wake_reap_at: float | None = None
 
     @property
     def state(self) -> "StateStore":
@@ -379,9 +380,15 @@ class Scheduler:
         )
 
     def run_due(self, *, now: float | None = None) -> int:
-        """Dispatch due entries under the dispatch lease; a pass with nothing due, pending or retired writes nothing."""
+        """Dispatch due entries and reap orphan wake lists hourly under the dispatch lease."""
+        from scripts.events.scheduler_state import has_wakes, reap_wakes
+
         now = time.time() if now is None else now
-        if not self._has_work(self._read()[0], now):
+        maintenance = self._wake_reap_at is None or now >= self._wake_reap_at
+        work = self._has_work(self._read()[0], now)
+        if not work and not (maintenance and has_wakes(self.state, self.key("wake:"))):
+            if maintenance:
+                self._wake_reap_at = now + ABANDONED_S
             return 0
         with dispatch_lock(self.state, self.name("entries")) as lease:
             fired = self.change(lambda document: self._claim(document, now), lease=lease)
@@ -389,6 +396,9 @@ class Scheduler:
                 if entry["state"] == "pending":
                     self._deliver(entry_id, now, lease)
             self._reap(lease, now)
+            if maintenance:
+                reap_wakes(self.state, self.key("wake:"), lease)
+                self._wake_reap_at = now + ABANDONED_S
             return fired
 
     def collect_runs(self) -> int:
