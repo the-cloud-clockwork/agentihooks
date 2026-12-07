@@ -379,15 +379,7 @@ class RedisStore:
                 models, model_catalog.catalog(os.environ, self.redis, time.time())
             ):
                 raise SwarmError(refused)
-        config = replace(previous, **changes)
-        if {"effort_min", "effort_max"} & set(changes):
-            config = replace(config, lanes=effort_range.lowered((config.effort_min, config.effort_max), config.lanes))
-        if {"lanes", "effort_min", "effort_max"} & set(changes):
-            refused = effort_range.refusal((config.effort_min, config.effort_max), config.lanes)
-            if refused:
-                raise SwarmError(refused)
-            low, high = (effort_range.level(edge) for edge in (config.effort_min, config.effort_max))
-            config = replace(config, effort_min=low, effort_max=high)
+        config = _ranged(replace(previous, **changes), changes)
         if refused := scaling_refusal(config):
             raise SwarmError(refused)
         if written := _written(config, changes):
@@ -973,6 +965,18 @@ def _fields(config):
         k: json.dumps(v) if isinstance(v, (dict, list)) else "" if v is None else str(v)
         for k, v in asdict(config).items()
     }
+
+
+def _ranged(config: SwarmConfig, changes: dict[str, Any]) -> SwarmConfig:
+    """The config with its lane efforts lowered into a changed range and its edges normalised, or a SwarmError."""
+    if {"effort_min", "effort_max"} & set(changes):
+        config = replace(config, lanes=effort_range.lowered((config.effort_min, config.effort_max), config.lanes))
+    if not {"lanes", "effort_min", "effort_max"} & set(changes):
+        return config
+    if refused := effort_range.refusal((config.effort_min, config.effort_max), config.lanes):
+        raise SwarmError(refused)
+    low, high = (effort_range.level(edge) for edge in (config.effort_min, config.effort_max))
+    return replace(config, effort_min=low, effort_max=high)
 
 
 def _written(config: SwarmConfig, changes: dict[str, Any]) -> dict[str, str]:
