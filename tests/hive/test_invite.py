@@ -525,6 +525,71 @@ def test_a_refused_member_token_refuses_the_invite_before_any_member_is_minted(a
     assert RECORD not in fake.records
 
 
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_refused_member_mint_revokes_the_new_member_token(admin: "Redis", monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _hive_token_bao()
+
+    def refused(redis: "Redis", name: str, redis_url: str, openbao_accessor: str = "") -> dict[str, str]:
+        raise auth.HiveError("Redis refused the new member")
+
+    monkeypatch.setattr(auth, "mint", refused)
+    with pytest.raises(auth.HiveError, match="^Redis refused the new member$"):
+        invite.invite(
+            admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _definition(SHARED_DEFINITION)
+        )
+
+    assert fake.revoked == ["accessor-1"]
+    assert fake.tokens == {}
+    assert RECORD not in fake.records
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_refused_member_mint_whose_token_revoke_fails_reports_both(
+    admin: "Redis", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _hive_token_bao()
+    calls = fake.__call__
+
+    def unrevokable(request: urllib.request.Request, timeout: float | None = None) -> io.BytesIO:
+        if request.full_url.endswith("revoke-accessor"):
+            raise http_error(request.full_url, 503, b'{"errors": ["sealed"]}')
+        return calls(request, timeout)
+
+    def refused(redis: "Redis", name: str, redis_url: str, openbao_accessor: str = "") -> dict[str, str]:
+        raise auth.HiveError("Redis refused the new member")
+
+    monkeypatch.setattr(auth, "mint", refused)
+    with pytest.raises(
+        auth.HiveError, match=r"^Redis refused the new member; the new member OpenBao token was not revoked \(.*sealed"
+    ):
+        invite.invite(
+            admin,
+            openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, unrevokable),
+            invite.Request("lab", RECORD, like=LIKE),
+            LOCAL,
+            _definition(SHARED_DEFINITION),
+        )
+
+    assert list(fake.tokens) == ["accessor-1"]
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_refused_mint_without_openbao_access_calls_no_token_api(
+    admin: "Redis", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = TokenBao({LIKE: _sample()})
+
+    def refused(redis: "Redis", name: str, redis_url: str, openbao_accessor: str = "") -> dict[str, str]:
+        raise auth.HiveError("Redis refused the new member")
+
+    monkeypatch.setattr(auth, "mint", refused)
+    with pytest.raises(auth.HiveError, match="^Redis refused the new member$"):
+        invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _unread)
+
+    assert fake.created == []
+    assert fake.revoked == []
+
+
 def test_the_cli_passes_its_flags_and_prints_the_outcome(monkeypatch, capsys):
     seen = []
     monkeypatch.setenv("OPENBAO_URL", BAO_URL)

@@ -72,7 +72,7 @@ def invite(
     entries = {key: value for key, value in entries.items() if value}
     signer = _scoped_signer(bao, request.signer_path)
     access, accessor = _openbao_access(bao, request.label, run)
-    grant = auth.mint(redis, request.label, request.redis_url or sample.get(REDIS_URL) or local_redis_url, accessor)
+    grant = _mint(redis, bao, request.label, request.redis_url or sample.get(REDIS_URL) or local_redis_url, accessor)
     if request.minted is not None:
         request.minted(f"{grant['id']}")
     member_settings = {"AGENTIHOOKS_SWARM_URL": entries.get(SWARM_URL)}
@@ -107,6 +107,20 @@ def invite(
             return f"{done}; the previous member was not revoked ({exc})"
         return f"{done}; revoked the previous member {previous}"
     return done
+
+
+def _mint(redis: "Redis", bao: openbao_kv.OpenBao, label: str, redis_url: str, accessor: str) -> dict[str, str]:
+    """Mint the member, revoking its new OpenBao token when the mint is refused so no token outlives the invite."""
+    try:
+        return auth.mint(redis, label, redis_url, accessor)
+    except auth.HiveError as exc:
+        if not accessor:
+            raise
+        try:
+            openbao_kv.revoke_accessor(bao, accessor)
+        except openbao_kv.OpenBaoError as revoked:
+            raise auth.HiveError(f"{exc}; the new member OpenBao token was not revoked ({revoked})") from None
+        raise
 
 
 def _read(bao: openbao_kv.OpenBao, path: str) -> dict[str, str]:
