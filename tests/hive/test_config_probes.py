@@ -251,6 +251,11 @@ def test_probes_run_in_daemon_threads_joined_no_longer_than_the_deadline(monkeyp
     monkeypatch.setattr(config_probes, "PROBES", {"herdr": lambda environ: ["a"], "gws": lambda environ: ["b"]})
     assert config_probes.sections({}) == {"herdr": ["a"], "gws": ["b"]}
     assert [(thread.daemon, thread.joins) for thread in made] == [(True, [0.0]), (True, [0.0])]
+    made.clear()
+    monkeypatch.setattr(config_probes, "SECTIONS_TIMEOUT_S", 5.0)
+    assert config_probes.sections({}) == {"herdr": ["a"], "gws": ["b"]}
+    assert all(4.0 < timeout <= 5.0 for thread in made for timeout in thread.joins)
+    assert [len(thread.joins) for thread in made] == [1, 1]
 
 
 @pytest.mark.feature("hive-config-parity-sections")

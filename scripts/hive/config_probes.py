@@ -22,7 +22,7 @@ Opener = Callable[..., AbstractContextManager[Any]]
 
 
 def _run(argv: list[str], environ: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(argv, capture_output=True, text=True, env=environ, timeout=PROBE_TIMEOUT_S, check=False)
+    return subprocess.run(argv, capture_output=True, text=True, env=environ, timeout=PROBE_TIMEOUT_S)
 
 
 def herdr(environ: Mapping[str, str]) -> list[str]:

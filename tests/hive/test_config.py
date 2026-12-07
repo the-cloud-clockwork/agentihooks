@@ -357,6 +357,6 @@ def test_compare_help_describes_the_sections_filter(monkeypatch, capsys) -> None
     with pytest.raises(SystemExit):
         cli.main(["compare", "--help"])
     assert (
-        "Comma separated sections to grade and summarise, such as herdr,gws,openbao,conditions,crons; "
-        "every one if omitted" in " ".join(capsys.readouterr().out.split())
+        " Comma separated sections to grade and summarise, such as herdr,gws,openbao,conditions,crons; "
+        "every one if omitted " in f" {' '.join(capsys.readouterr().out.split())} "
     )
