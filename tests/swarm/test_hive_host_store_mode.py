@@ -1,8 +1,10 @@
+import importlib
 import os
-import subprocess
+import sys
+import textwrap
 from collections.abc import Iterator
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import fakeredis
 import pytest
@@ -95,26 +97,25 @@ def test_client_adopts_saved_membership_when_current_address_is_missing(
 
 @pytest.fixture
 def login_shell(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
-    import hooks.config
-
-    assert hooks.config
+    importlib.import_module("hooks.config")
     saved_hive(home)
-    for name in (
-        "AGENTIHOOKS_DEPLOYMENT",
-        "LEDGER_URL",
-        "AGENTIHOOKS_HIVE_REDIS_URL",
-        "AGENTIHOOKS_HIVE_ID",
-        "AGENTIHOOKS_SWARM_REDIS_URL",
-    ):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("AGENTIHOOKS_HOME", str(home))
-    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
-    monkeypatch.setenv("AGENTIHOOKS_SCHEDULER_STATE_BACKEND", "redis")
-    pinged = Mock(return_value=fakeredis.FakeRedis(decode_responses=True))
-    monkeypatch.setattr(store, "_pinged", pinged)
-    monkeypatch.setattr(operator_setup, "scheduled", Mock(return_value=True))
-    monkeypatch.setattr(operator_setup, "_unit_dir", lambda: home / "units")
-    yield pinged
+    with patch.dict(os.environ):
+        for name in (
+            "AGENTIHOOKS_DEPLOYMENT",
+            "LEDGER_URL",
+            "AGENTIHOOKS_HIVE_REDIS_URL",
+            "AGENTIHOOKS_HIVE_ID",
+            "AGENTIHOOKS_SWARM_REDIS_URL",
+        ):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("AGENTIHOOKS_HOME", str(home))
+        monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+        monkeypatch.setenv("AGENTIHOOKS_SCHEDULER_STATE_BACKEND", "redis")
+        pinged = Mock(return_value=fakeredis.FakeRedis(decode_responses=True))
+        monkeypatch.setattr(store, "_pinged", pinged)
+        monkeypatch.setattr(operator_setup, "scheduled", Mock(return_value=True))
+        monkeypatch.setattr(operator_setup, "_unit_dir", lambda: home / "units")
+        yield pinged
 
 
 @pytest.mark.feature("hive-host-store-mode")
@@ -128,17 +129,34 @@ def test_swarm_terminal_check_from_plain_login_uses_hive_redis(home: Path, login
 def test_deps_check_reaches_hive_redis_through_terminal_check(
     home: Path, login_shell: Mock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    check = ("agentihooks", "swarm-terminal", "install", "--check")
-    dep = deps_preflight.Dep(id="swarm-terminal", kind="system", check=check)
+    script = textwrap.dedent("""
+        import os
+        from pathlib import Path
+
+        assert "AGENTIHOOKS_DEPLOYMENT" not in os.environ
+        assert "LEDGER_URL" not in os.environ
+        assert "AGENTIHOOKS_HIVE_REDIS_URL" not in os.environ
+
+        import fakeredis
+        from scripts.swarm import store
+        from scripts.swarm_v2.herdr import operator_setup
+
+        root = Path(os.environ["AGENTIHOOKS_HOME"])
+
+        def pinged(module: object, url: str) -> fakeredis.FakeRedis:
+            assert url == "redis://hive-member@hive-node:6379/9"
+            return fakeredis.FakeRedis(decode_responses=True)
+
+        store._pinged = pinged
+        operator_setup.scheduled = lambda *args: True
+        operator_setup._unit_dir = lambda: root / "units"
+        assert operator_setup.main(["install", "--check"], home=root) == 0
+        assert os.environ["AGENTIHOOKS_HIVE_ID"] == "joined"
+    """)
+    dep = deps_preflight.Dep(id="swarm-terminal", kind="system", check=(sys.executable, "-c", script))
     monkeypatch.setattr(deps_preflight, "declared", lambda: [dep])
     monkeypatch.setattr(skill_links, "dangling", lambda: [])
     monkeypatch.setattr(tool_deps, "missing_here", lambda: [])
-
-    def run(argv: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        assert argv == check
-        return subprocess.CompletedProcess(argv, operator_setup.main(list(argv[2:]), home=home))
-
-    monkeypatch.setattr(deps_preflight.subprocess, "run", run)
     assert deps_preflight.main(["check"]) == 0
     assert "deps: all satisfied" in capsys.readouterr().out
-    assert login_shell.call_args.args[1] == HIVE_URL
+    login_shell.assert_not_called()
