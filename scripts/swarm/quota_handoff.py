@@ -11,44 +11,28 @@ from scripts.swarm_v2 import front_door
 @dataclass(frozen=True)
 class Thresholds:
     week: float = 90
-    five: float = 95
 
     @classmethod
     def from_env(cls, environ: dict) -> "Thresholds":
-        thresholds = cls(
-            float(environ.get("AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT", "90")),
-            float(environ.get("AGENTIHOOKS_HANDOFF_WARN_5H_PCT", "95")),
-        )
-        hard_week = float(environ.get("AGENTIHOOKS_HANDOFF_WEEK_PCT", "98"))
-        hard_five = float(environ.get("AGENTIHOOKS_HANDOFF_5H_PCT", "99"))
-        if not (0 < thresholds.week < hard_week and 0 < thresholds.five < hard_five):
+        thresholds = cls(float(environ.get("AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT", "90")))
+        if not 0 < thresholds.week < float(environ.get("AGENTIHOOKS_HANDOFF_WEEK_PCT", "98")):
             raise ValueError("quota warning thresholds must be positive and below the hard handoff thresholds")
         return thresholds
 
 
 def master_thresholds(thresholds: Thresholds) -> Thresholds:
-    """The front door master's warnings, only at its master floor: one hundred minus the primary login reserve of the
-    week and one hundred minus the hard five hour handoff, as the hive master selection reads them."""
+    """The front door master's warning, only at its master floor: one hundred minus the primary login reserve of the
+    week, as the hive master selection reads it."""
     from scripts.routing import reservation
 
-    return replace(
-        thresholds, week=100 - reservation.primary_reserve_pct(os.environ), five=100 - reservation.master_five_floor()
-    )
+    return replace(thresholds, week=100 - reservation.primary_reserve_pct(os.environ))
 
 
 def windows(account: capacity.Account, thresholds: Thresholds) -> list[str]:
     if account.kind == "api" or account.state == "UNKNOWN":
         return []
-    return [
-        window
-        for window, left, limit in (
-            ("week", account.week_left, thresholds.week),
-            ("five hour", account.five_left, thresholds.five),
-        )
-        if (account.harness != "codex" or window == "week")
-        and left is not None
-        and (100 - left >= limit or (window == "week" and account.reserved != ""))
-    ]
+    left = account.week_left
+    return ["week"] if left is not None and (100 - left >= thresholds.week or account.reserved != "") else []
 
 
 def trigger(account: capacity.Account, thresholds: Thresholds) -> str:
@@ -56,13 +40,13 @@ def trigger(account: capacity.Account, thresholds: Thresholds) -> str:
 
 
 def _reset(account: capacity.Account, window: str) -> int | None:
-    return account.week_resets_at if window == "week" else account.five_resets_at
+    return account.week_resets_at
 
 
 def _window_text(account: capacity.Account, window: str) -> str:
     from hooks.context.quota_policy import reset_when
 
-    left = account.week_left if window == "week" else account.five_left
+    left = account.week_left
     reset = _reset(account, window)
     when = f"it resets {reset_when(reset)}" if reset else "its reset time is unknown"
     return f"has used {100 - left:g}% of its {window} window, {left:g}% left; {when}"
@@ -116,9 +100,7 @@ def exclusion(account: capacity.Account, thresholds: Thresholds, predecessor: tu
         return "has no free seats"
     if account.kind == "api":
         return ""
-    if account.state == "UNKNOWN" or (
-        account.week_left is None and (account.harness == "codex" or account.five_left is None)
-    ):
+    if account.state == "UNKNOWN" or account.week_left is None:
         return "has no quota reading"
     if window := trigger(account, thresholds):
         return capacity.warning(window)
@@ -150,13 +132,6 @@ def successor(
         if eligible:
             return min(
                 eligible,
-                key=lambda row: (
-                    -100
-                    if row.kind == "api"
-                    else -row.week_left
-                    if row.harness == "codex"
-                    else -min(value for value in (row.five_left, row.week_left) if value is not None),
-                    row.name,
-                ),
+                key=lambda row: (-100 if row.kind == "api" else -row.week_left, row.name),
             )
     return None

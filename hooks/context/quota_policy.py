@@ -5,13 +5,10 @@ statusline snapshot), the router cache for every other account and the live
 session count per account. Outcomes:
 
 - handoff: another account has room; move the task there with a handoff.
-- wait: only the 5-hour window is spent and the week still has room; schedule
-  a wake for the reset and stop.
 - stop: nothing has room; stop and tell the operator.
 - push: the operator said "keep pushing"; continue to 100%.
 """
 
-import math
 import os
 import time
 from collections.abc import Iterable
@@ -23,14 +20,11 @@ from typing import TYPE_CHECKING
 from hooks.compat import fcntl
 from hooks.config import (
     AGENTIHOOKS_HOME,
-    QUOTA_HANDOFF_5H_PCT,
     QUOTA_HANDOFF_MIN_LEFT,
     QUOTA_HANDOFF_WEEK_PCT,
     QUOTA_POLICY_ENABLED,
     QUOTA_RESERVE_ACCOUNTS,
     QUOTA_USAGE_STALE_SEC,
-    QUOTA_WAIT_MIN_WEEK_LEFT,
-    QUOTA_WARN_5H_PCT,
     QUOTA_WARN_WEEK_PCT,
 )
 
@@ -59,7 +53,7 @@ class Candidate:
 
     @property
     def routing_left(self) -> float:
-        return max(0.0, 100.0 - max(self.five_used, self.week_used))
+        return max(0.0, 100.0 - self.week_used)
 
 
 @dataclass(frozen=True)
@@ -67,9 +61,7 @@ class Decision:
     action: str
     trigger: str
     account: str
-    five_used: float
     week_used: float
-    five_reset: float | None
     week_reset: float | None
     target: Candidate | None
     others: tuple[Candidate, ...]
@@ -85,31 +77,19 @@ def _effective(used: float | None, resets_at: float | None, now: float) -> float
 def decide(
     *,
     account: str,
-    five_used: float,
     week_used: float,
-    five_reset: float | None,
     week_reset: float | None,
     others: list[Candidate],
     push: bool,
-    five_pct: float = QUOTA_HANDOFF_5H_PCT,
     week_pct: float = QUOTA_HANDOFF_WEEK_PCT,
     min_left: float = QUOTA_HANDOFF_MIN_LEFT,
-    wait_min_week_left: float = QUOTA_WAIT_MIN_WEEK_LEFT,
     reserve: frozenset[str] = QUOTA_RESERVE_ACCOUNTS,
 ) -> Decision | None:
-    if account == "api":
-        return None
-    week_hit = week_used >= week_pct
-    five_hit = five_used >= five_pct
-    if not (week_hit or five_hit):
+    if account == "api" or week_used < week_pct:
         return None
 
     api = next((c for c in others if c.account == "api" and not c.full()), None)
-    pool = [
-        c
-        for c in others
-        if c.account not in (account, "api") and not c.reserved and c.five_used < five_pct and c.week_used < week_pct
-    ]
+    pool = [c for c in others if c.account not in (account, "api") and not c.reserved and c.week_used < week_pct]
     open_slots = [c for c in pool if not c.full() and c.routing_left >= MIN_ROUTING_LEFT]
     unreserved = [c for c in open_slots or pool if c.account not in reserve and c.routing_left >= MIN_ROUTING_LEFT]
     pool = unreserved or pool
@@ -118,33 +98,15 @@ def decide(
     best_good = min(good, key=lambda c: (c.full(), -c.routing_left, c.account)) if good else None
     least_bad = min(viable, key=lambda c: (-c.routing_left, c.sessions, c.account)) if viable else None
 
-    def made(action: str, trigger: str, target: Candidate | None = None) -> Decision:
+    def made(action: str, target: Candidate | None = None) -> Decision:
         return Decision(
-            action,
-            trigger,
-            account,
-            five_used,
-            week_used,
-            five_reset,
-            week_reset,
-            target,
-            tuple(sorted(others, key=lambda c: c.account)),
+            action, "week", account, week_used, week_reset, target, tuple(sorted(others, key=lambda c: c.account))
         )
 
-    if week_hit:
-        trigger = "week"
-        target = best_good or least_bad
-        if target:
-            return made("handoff", trigger, target)
-    else:
-        trigger = "five_hour"
-        if best_good:
-            return made("handoff", trigger, best_good)
-        if 100.0 - week_used >= wait_min_week_left and five_reset is not None:
-            return made("handoff", trigger, api) if api and not push else made("push" if push else "wait", trigger)
-        if least_bad:
-            return made("handoff", trigger, least_bad)
-    return made("handoff", trigger, api) if api and not push else made("push" if push else "stop", trigger)
+    target = best_good or least_bad
+    if target:
+        return made("handoff", target)
+    return made("handoff", api) if api and not push else made("push" if push else "stop")
 
 
 def _codex_windows(session_id: str) -> tuple[float, float, float | None, float | None] | None:
@@ -246,7 +208,7 @@ def evaluate(session_id: str) -> Decision | None:
     windows = _session_windows(session_id)
     if windows is None:
         return None
-    five_used, week_used, five_reset, week_reset = windows
+    _, week_used, _, week_reset = windows
     harness = "codex" if os.environ.get("AGENTIHOOKS_TARGET") == "codex" else "claude"
     account = session_account(agent_pid())
     master_seat = _master(os.environ)
@@ -258,14 +220,14 @@ def evaluate(session_id: str) -> Decision | None:
         100 - reservation.WORKER_WEEK_LEFT,
         *([primary_ceiling] if primary_ceiling is not None else []),
     ]
-    if five_used < QUOTA_HANDOFF_5H_PCT and week_used < min(floors):
+    if week_used < min(floors):
         return None
     gate = reservation.slot_gate(harness, os.environ)
     ceiling = _own_ceiling(gate, account, reservation.is_master_session(os.environ), master_seat)
     if primary_ceiling is not None:
         ceiling = primary_ceiling if ceiling is None else min(ceiling, primary_ceiling)
     week_pct = QUOTA_HANDOFF_WEEK_PCT if ceiling is None else min(QUOTA_HANDOFF_WEEK_PCT, ceiling)
-    if five_used < QUOTA_HANDOFF_5H_PCT and week_used < week_pct:
+    if week_used < week_pct:
         return None
     sessions = sessions_by_account()
     subscriptions = (
@@ -274,9 +236,7 @@ def evaluate(session_id: str) -> Decision | None:
     others = reserved(subscriptions, gate) + _api_accounts(sessions) + _login_accounts(os.environ)
     inputs = {
         "account": account,
-        "five_used": five_used,
         "week_used": week_used,
-        "five_reset": five_reset,
         "week_reset": week_reset,
         "push": push_active(session_id),
     }
@@ -376,9 +336,7 @@ def reset_when(epoch: float | None) -> str:
 
 
 def _trigger_text(d: Decision) -> str:
-    if d.trigger == "week":
-        return f"7-day quota {d.week_used:.1f}% used (limit {d.week_limit:g}%)"
-    return f"5-hour quota {d.five_used:.1f}% used (limit {QUOTA_HANDOFF_5H_PCT:g}%)"
+    return f"7-day quota {d.week_used:.1f}% used (limit {d.week_limit:g}%)"
 
 
 def _others_text(d: Decision) -> str:
@@ -388,7 +346,7 @@ def _others_text(d: Decision) -> str:
     return "; ".join(
         f"api {c.sessions}/{c.cap} sessions"
         if c.account == "api"
-        else f"{c.account} {_pct(c.routing_left)} left (5h {_pct(c.five_used)}, 7d {_pct(c.week_used)} used, "
+        else f"{c.account} {_pct(c.routing_left)} left (7d {_pct(c.week_used)} used, "
         f"{c.sessions}/{c.cap if c.cap is not None else 'unknown'} sessions)"
         for c in rows
     )
@@ -404,21 +362,6 @@ def _repo_slug(cwd: str) -> str:
         if git.is_dir():
             return parent.name
     return path.name or "session"
-
-
-def _wait_command(reset: float, session_id: str, swarm: str | None) -> str:
-    at = datetime.fromtimestamp(reset).astimezone().isoformat()
-    if swarm:
-        minutes = min(60, max(1, math.ceil((reset - time.time()) / 60)))
-        return (
-            f'agentihooks swarm {swarm} wait {minutes} --reason "quota reset at {at}"\n'
-            "If this wait ends before the reset time in its reason, declare another bounded wait "
-            "until that time, even if QUOTA WAIT no longer appears."
-        )
-    return (
-        f'agentihooks timer add --at "{at}" --session "{session_id}" '
-        '"The 5-hour quota window has reset. Continue the task from where you stopped."'
-    )
 
 
 def render(d: Decision, session_id: str, cwd: str) -> str:
@@ -444,7 +387,7 @@ def render(d: Decision, session_id: str, cwd: str) -> str:
         status = (
             f"Api slot: {t.sessions}/{t.cap} sessions; subscription windows do not apply. "
             if route
-            else f"Router cache: {t.account} has {_pct(t.routing_left)} left (5h {_pct(t.five_used)}, "
+            else f"Router cache: {t.account} has {_pct(t.routing_left)} left ("
             f"7d {_pct(t.week_used)} used, {t.sessions}/{t.cap if t.cap is not None else 'unknown'} sessions, "
             f"observed {age}m ago); the new terminal re-probes and picks the final account. "
         )
@@ -463,22 +406,7 @@ def render(d: Decision, session_id: str, cwd: str) -> str:
             f"this terminal closes when you stop. "
             f"handoff=failed: stop and report the failure to the operator."
         )
-    if d.action == "wait":
-        reset = (d.five_reset or time.time()) + 120
-        advice = (
-            "Ask through the inbox for a master login slot added with agentihooks claude login --master; "
-            f"this session waits until the reset at {reset_when(d.five_reset)}, then stop. "
-            if _master(os.environ)
-            else f"Tell the operator this session waits until the reset at {reset_when(d.five_reset)}, then stop. "
-        )
-        return (
-            f"QUOTA WAIT — {head} The 7-day window still has {_pct(100 - d.week_used)} left and no other "
-            f"account qualifies ({_others_text(d)}).\n"
-            f"1. Run: {_wait_command(reset, session_id, swarm)}\n"
-            f"2. {advice}"
-            f"Tools are not blocked."
-        )
-    reset = d.week_reset if d.trigger == "week" else d.five_reset
+    reset = d.week_reset
     prefix = "AH_CX_TOKEN_" if os.environ.get("AGENTIHOOKS_TARGET") == "codex" else "AH_CC_TOKEN_"
     advice = (
         "Stop working and ask through the inbox for a master login slot added with "
@@ -563,17 +491,10 @@ def early_warning(session_id: str) -> str | None:
     windows = None if os.environ.get("AH_ROUTE_API") else _session_windows(session_id)
     if windows is None:
         return None
-    five_used, week_used, five_reset, week_reset = windows
-    crossed = [
-        (window, used, reset, hard)
-        for window, used, reset, warn, hard in (
-            ("7-day", week_used, week_reset, QUOTA_WARN_WEEK_PCT, QUOTA_HANDOFF_WEEK_PCT),
-            ("5-hour", five_used, five_reset, QUOTA_WARN_5H_PCT, QUOTA_HANDOFF_5H_PCT),
-        )
-        if warn <= used < hard
-    ]
-    if not crossed:
+    _, week_used, _, week_reset = windows
+    if not QUOTA_WARN_WEEK_PCT <= week_used < QUOTA_HANDOFF_WEEK_PCT:
         return None
+    crossed = [("7-day", week_used, week_reset, QUOTA_HANDOFF_WEEK_PCT)]
     account = session_account(agent_pid())
     if account == API_ACCOUNT:
         return None
