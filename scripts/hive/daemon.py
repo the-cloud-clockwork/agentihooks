@@ -67,6 +67,7 @@ def beat(redis: "Redis", local_id: str) -> None:
     if not member:
         _index_hive(redis, local_id)
     fields = {name: report[name] for name in ("slots", "interactive", "repos")}
+    master_claude_login.prune_all()
     logins = _master_login_inventory()
     fields["master_logins"] = logins
     fields["master_login"] = {"claude": logins[0]["account"] if logins else master_claude_login.signed_in()}
