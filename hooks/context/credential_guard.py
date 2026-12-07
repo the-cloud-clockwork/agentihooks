@@ -465,8 +465,9 @@ ALTERNATIVE = {
 MAX_KEYS = 200
 MAX_BYTES = 64 * 1024
 KEY_STATEMENT = re.compile(
-    r"""^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\n]*)""",
-    re.MULTILINE,
+    r"^[^\S\n]*(?:export[^\S\n]+)?([A-Za-z_][A-Za-z0-9_]*)[^\S\n]*=[^\S\n]*"
+    r"""(?:(?:'(?:\\'|[^'])*'|"(?:\\.|[^"\\])*")(?=[^\S\n]*(?:#[^\n]*)?$)|[^\n]*)""",
+    re.MULTILINE | re.DOTALL,
 )
 
 

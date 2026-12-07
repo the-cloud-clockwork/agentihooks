@@ -15,6 +15,7 @@ from hooks.context.credential_guard import (
     KIND_DOTENV,
     KIND_ENVIRONMENT,
     KIND_RECURSIVE,
+    MAX_BYTES,
     MAX_KEYS,
     MAX_SUBSTITUTION_DEPTH,
     RG_EXCLUDES,
@@ -1714,8 +1715,8 @@ def _keys(tmp_path: Path, text: str) -> list[str]:
 
 @pytest.mark.feature("dotenv-keys-skip-multiline-values")
 def test_dotenv_keys_reads_every_single_line_dialect(tmp_path: Path) -> None:
-    text = '# COMMENTED=1\nexport A=1\n  B = two\nC="x=y"\nD=\'q=r\'\nE="a"b\nA=again\n\nF=\n'
-    assert _keys(tmp_path, text) == ["A", "B", "C", "D", "E", "F"]
+    text = '# COMMENTED=1\nexport A=1\n  B = two\nC="x=y"\nD=\'q=r\'\nE="a"b\nA=again\n\nF=\n\x0cG=1\r\nH="v" # note\n'
+    assert _keys(tmp_path, text) == ["A", "B", "C", "D", "E", "F", "G", "H"]
 
 
 @pytest.mark.feature("dotenv-keys-skip-multiline-values")
@@ -1748,8 +1749,37 @@ def test_an_escaped_quote_does_not_end_a_multi_line_value(tmp_path: Path) -> Non
 
 
 @pytest.mark.feature("dotenv-keys-skip-multiline-values")
-def test_an_unterminated_quote_does_not_hide_the_next_key(tmp_path: Path) -> None:
-    assert _keys(tmp_path, 'K="open\nL=1\n') == ["K", "L"]
+@pytest.mark.parametrize(
+    "text",
+    ['K="open\nL=1\nM=2\n', 'K="open\nL=1\nM="x"\n', "K='open\nL=1\nM='x'\n", "K='C:\\'\nL=1\nM='x'\n"],
+)
+def test_an_unterminated_quote_does_not_hide_the_next_key(tmp_path: Path, text: str) -> None:
+    assert _keys(tmp_path, text) == ["K", "L", "M"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+@pytest.mark.parametrize("text", ["K='it\\'s\nX=1\nend'\nL=1\n", 'K="a\\\nX=1\nb"\nL=1\n'])
+def test_an_escape_inside_a_quoted_value_keeps_it_open(tmp_path: Path, text: str) -> None:
+    assert _keys(tmp_path, text) == ["K", "L"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_dotenv_keys_reads_only_the_first_bytes_of_a_file(tmp_path: Path) -> None:
+    assert _keys(tmp_path, "A=1\n" + "#" * MAX_BYTES + "\nLATE=1\n") == ["A"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_dotenv_keys_expands_a_home_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "home.env").write_text("HOMED=1\n")
+    assert dotenv_keys("~/home.env") == ["HOMED"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_dotenv_keys_reads_a_file_with_invalid_utf8(tmp_path: Path) -> None:
+    path = tmp_path / "bytes.env"
+    path.write_bytes(b"A=\xff\xfe\nB=1\n")
+    assert dotenv_keys(str(path)) == ["A", "B"]
 
 
 @pytest.mark.feature("dotenv-keys-skip-multiline-values")
