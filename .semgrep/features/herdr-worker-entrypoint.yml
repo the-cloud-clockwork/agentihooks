@@ -1,0 +1,15 @@
+rules:
+  - id: feature-herdr-worker-entrypoint
+    languages: [generic]
+    severity: ERROR
+    message: The swarm node entrypoint applies and checks the shared herdr configuration only on the worker supervisor route, on standard error, and never installs harness integrations.
+    paths:
+      include:
+        - /docker/swarm-node/entrypoint.sh
+        - herdr-worker-entrypoint.sh
+    pattern-either:
+      - pattern-regex: 'agentihooks herdr configure'
+      - pattern-regex: '(?m)^[ \t]*agentihooks herdr (?:apply|check)\b(?![^\n]*>&2)[^\n]*$'
+      - patterns:
+          - pattern-regex: '(?ms)\A(?:(?!/opt/swarm-node/supervisor\.py).)*?^(?P<EARLY>[ \t]*agentihooks herdr [^\n]*)'
+          - focus-metavariable: $EARLY
