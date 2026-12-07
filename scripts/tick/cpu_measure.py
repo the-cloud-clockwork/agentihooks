@@ -135,9 +135,9 @@ def _selected(row: dict[str, Any], window: dict[str, Any]) -> bool:
     start, end = row.get("start_ms"), row.get("end_ms")
     if not _number(start):
         return False
-    if not _number(end):
-        return window["start_ms"] <= start < window["end_ms"]
-    return start < window["end_ms"] and end > window["start_ms"]
+    if window["start_ms"] <= start < window["end_ms"]:
+        return True
+    return _number(end) and start < window["end_ms"] and end > window["start_ms"]
 
 
 def _window(
