@@ -127,6 +127,7 @@ def test_global_master_ceiling_combines_hive_and_durable_counts(
     census = Mock(side_effect=AssertionError("master census"))
     monkeypatch.setattr(aggregate, "current", census)
     held = reservation.current("codex", environ, store_of=census)
+    assert held is not None
     assert held == reservation.Reservation("codex", "one", 0)
     assert held.closes("one", 30.0)
     assert not held.closes("one", 29.0)

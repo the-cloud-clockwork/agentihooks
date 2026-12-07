@@ -37,7 +37,7 @@ def test_only_the_master_can_use_reserved_room(
         lanes={lane: {"agent": "claude"}},
         autonomy="delegate",
     )
-    task = {"id": lane, "title": "proof", "seat": "master-2@proof", "route_kind": "subscription"}
+    task: dict[str, object] = {"id": lane, "title": "proof", "seat": "master-2@proof", "route_kind": "subscription"}
     if quota_handoff:
         task["handoff"] = "Continue the task after quota handoff."
         task["handoff_envelope"] = {
