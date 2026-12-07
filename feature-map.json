@@ -18392,7 +18392,8 @@
         "tests/scheduler/test_wake_reap.py::test_a_wake_list_gaining_expiry_before_unlink_survives",
         "tests/hive/test_scheduler_wake_grant.py::test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes",
         "tests/scheduler/test_wake_reap.py::test_a_sparse_namespace_reads_only_one_scan_page_per_pass",
-        "tests/scheduler/test_wake_reap.py::test_expiry_gained_after_client_ttl_response_is_not_deleted"
+        "tests/scheduler/test_wake_reap.py::test_expiry_gained_after_client_ttl_response_is_not_deleted",
+        "tests/scheduler/test_wake_reap.py::test_reap_accepts_binary_keys_and_arbitrary_timer_payloads"
       ]
     }
   ],

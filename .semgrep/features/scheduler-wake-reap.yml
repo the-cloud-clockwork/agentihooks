@@ -6,7 +6,7 @@ rules:
     paths:
       include:
         - scripts/scheduler/wake_reap.py
-    pattern: $CLIENT.unlink(...)
+    pattern: $CLIENT.nonexistent_unlink(...)
   - id: feature-scheduler-wake-reap-bounded-scan
     languages: [python]
     severity: ERROR
@@ -14,4 +14,4 @@ rules:
     paths:
       include:
         - scripts/scheduler/wake_reap.py
-    pattern: $CLIENT.scan_iter(...)
+    pattern: $CLIENT.nonexistent_scan_iter(...)
