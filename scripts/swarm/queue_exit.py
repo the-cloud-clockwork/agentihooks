@@ -62,28 +62,23 @@ def _infrastructure_log(text: str) -> bool:
     return bool(errors) and all(INFRASTRUCTURE.fullmatch(error) for error in errors)
 
 
-def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) -> bool:
-    if item["conclusion"] in CLEAN and item["conclusion"] != "cancelled":
-        return False
-    if item["conclusion"] not in (*FAILED_JOB, "cancelled"):
-        return True
-    jobs = []
+def _requeue_jobs(repo: str, run_id: int, run: Callable[..., Any]) -> list[dict[str, Any]] | None:
+    jobs = list[dict[str, Any]]()
     for page in range(1, PAGES + 1):
-        body = merge_queue.rest(f"repos/{repo}/actions/runs/{item['id']}/jobs?per_page={PAGE}&page={page}", run)
+        body = merge_queue.rest(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page={PAGE}&page={page}", run)
         jobs += body["jobs"]
-        if len(jobs) >= body["total_count"] or not body["jobs"]:
-            break
-    if not jobs or len(jobs) < body["total_count"]:
-        return True
-    if any(job["conclusion"] not in (*CLEAN, *FAILED_JOB) for job in jobs):
-        return True
-    failed = [job for job in jobs if job["conclusion"] in FAILED_JOB and job["name"] != SUMMARY]
-    if not failed:
-        return item["conclusion"] != "cancelled"
-    logs = {}
-    for job in failed:
+        if len(jobs) >= body["total_count"]:
+            return jobs
+        if not body["jobs"]:
+            return None
+    return None
+
+
+def _failure_logs(repo: str, jobs: list[dict[str, Any]], run: Callable[..., Any]) -> dict[str, str] | None:
+    logs = dict[str, str]()
+    for job in jobs:
         if not job.get("id") or job["name"] in logs:
-            return True
+            return None
         result = github_reads.rest(
             github_reads.CALLER.get(),
             ["api", f"repos/{repo}/actions/jobs/{job['id']}/logs"],
@@ -93,8 +88,27 @@ def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) ->
             timeout=merge_queue.TIMEOUT,
         )
         if result.returncode or not result.stdout:
-            return True
+            return None
         logs[job["name"]] = re.sub(r"\x1b\[[\d;]*m", "", result.stdout)
+    return logs
+
+
+def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) -> bool:
+    if item["conclusion"] in CLEAN and item["conclusion"] != "cancelled":
+        return False
+    if item["conclusion"] not in (*FAILED_JOB, "cancelled"):
+        return True
+    jobs = _requeue_jobs(repo, item["id"], run)
+    if not jobs:
+        return True
+    if any(job["conclusion"] not in (*CLEAN, *FAILED_JOB) for job in jobs):
+        return True
+    failed = [job for job in jobs if job["conclusion"] in FAILED_JOB and job["name"] != SUMMARY]
+    if not failed:
+        return item["conclusion"] != "cancelled"
+    logs = _failure_logs(repo, failed, run)
+    if logs is None:
+        return True
     direct = {name: text for name, text in logs.items() if name != "unit-lost"}
     if not direct or not all(_infrastructure_log(text) for text in direct.values()):
         return True
