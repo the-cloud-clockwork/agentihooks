@@ -5,7 +5,9 @@ from typing import Any
 
 import pytest
 
+from scripts import openbao_kv
 from scripts.hive import config, registry
+from scripts.hive.daemon_failures import WriteFailures
 from tests.hive.test_daemon_catalog_read import CATALOG, _drive, _forbidden, _missing, _unavailable
 
 
@@ -55,3 +57,24 @@ def test_the_catalog_failure_clears_on_the_next_good_read(monkeypatch: pytest.Mo
     drive = _drive(monkeypatch, read, beats=4)
     assert _failures(drive["redis"]) == []
     assert config.read(drive["redis"], "machine") is not None
+
+
+@pytest.mark.feature("hive-catalog-failure-recorded")
+def test_settle_records_counts_and_clears_one_named_step() -> None:
+    writes = WriteFailures()
+    writes.settle("config", None)
+    assert writes.active == {}
+    assert not writes.dirty
+    writes.settle("config", openbao_kv.OpenBaoError(403, "permission denied"))
+    assert writes.active == {
+        "config": {"step": "config", "error": "OpenBaoError: OpenBao HTTP 403: permission denied", "count": 1}
+    }
+    writes.settle("config", registry.HiveError("the shared settings catalog is missing"))
+    assert writes.active == {
+        "config": {"step": "config", "error": "HiveError: the shared settings catalog is missing", "count": 2}
+    }
+    assert writes.dirty
+    writes.dirty = False
+    writes.settle("config", None)
+    assert writes.active == {}
+    assert writes.dirty

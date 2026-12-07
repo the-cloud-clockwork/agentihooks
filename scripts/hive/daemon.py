@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 BEAT_SECONDS = 15
 JOINED: set[str] = set()
+CONFIG_READS: dict[str, Exception | None] = {}
 TTL_SECONDS = BEAT_SECONDS * 3
 # A launch inside a beat can run for minutes, so headroom and the heartbeat publish on their own thread well
 # inside their stale windows.
@@ -238,7 +239,9 @@ def publish_config(redis: "Redis", local_id: str, repos: list[str]) -> None:
 
     try:
         config.publish(redis, local_id, repos)
+        CONFIG_READS[local_id] = None
     except (openbao_kv.OpenBaoError, registry.HiveError) as exc:
+        CONFIG_READS[local_id] = exc
         print(f"hive config snapshot unpublished ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
 
 
@@ -378,6 +381,8 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 if writes.step("beat", lambda: beat(redis, local_id)):
                     if marker := os.environ.get("HIVE_READY_FILE"):
                         Path(marker).touch()
+                if local_id in CONFIG_READS:
+                    writes.settle("config", CONFIG_READS.pop(local_id))
                 if not dispatch.busy() and _moved(loaded):
                     return
                 elapsed = time.monotonic() - started
