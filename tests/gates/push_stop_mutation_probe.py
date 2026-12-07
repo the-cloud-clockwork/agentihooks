@@ -23,6 +23,7 @@ def test_mutation_planning_runs_the_dirty_then_clean_stop_executor(
         for item in ast.walk(ast.parse((root / source).read_text()))
         if isinstance(item, ast.FunctionDef) and item.name == "left"
     )
+
     def selected_tests(source_root: Path, path: Path) -> list[str]:
         return [node]
 
