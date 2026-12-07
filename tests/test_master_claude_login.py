@@ -1234,6 +1234,26 @@ def test_a_single_drained_login_is_not_claimed(
     assert login.holders(login.root()) == {}
 
 
+@pytest.mark.feature("front-door-drained-token-fallback")
+@pytest.mark.parametrize(
+    ("held", "wanted"),
+    [
+        ("masteratexample_com drained", True),
+        ("spareatexample_com by master@a-1; masteratexample_com drained", True),
+        ("masteratexample_com{reserved}2% of the week left", False),
+        ("masteratexample_com{reserved}2% of the week left; spareatexample_com drained", False),
+    ],
+)
+def test_drained_or_held_excludes_only_a_reserved_refusal(held: str, wanted: bool) -> None:
+    refused = login.LoginRefused(login.ALL_HELD.format(held=held.format(reserved=login.RESERVED_MARKER)))
+    assert login.drained_or_held(refused) is wanted
+
+
+@pytest.mark.feature("front-door-drained-token-fallback")
+def test_drained_or_held_rejects_the_no_login_refusal() -> None:
+    assert login.drained_or_held(login.LoginRefused(login.NO_LOGIN)) is False
+
+
 @pytest.mark.feature("master-login-pick-agrees-with-handoff-week-line")
 @pytest.mark.parametrize(("used", "number"), [(96.9, 1), (97.0, 2)])
 def test_a_login_at_the_hooks_handoff_week_line_yields_to_a_login_with_room(

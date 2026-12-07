@@ -14,6 +14,18 @@
       ]
     },
     {
+      "id": "master-fallback-malformed-hive-report",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-fallback-malformed-report",
+      "behaviour": "A malformed hive report, invalid JSON, a report that is not an object, or names missing or not a list of strings, makes the workstation master fallback record a master watch error for every watched swarm and start no forced or ordinary master; a well formed report keeps the hive master bound with a clean watch.",
+      "seam": "master_fallback.pass_once through HerdrRuntime.live_names, hive Reports and master_critical.findings",
+      "tests": [
+        "tests/swarm/test_master_fallback_malformed.py::test_a_malformed_hive_report_records_a_watch_error_and_forces_no_start",
+        "tests/swarm/test_master_fallback_malformed.py::test_a_malformed_hive_report_flushes_each_watch_error_line",
+        "tests/swarm/test_master_fallback_malformed.py::test_a_well_formed_hive_report_keeps_the_bound_master_with_a_clean_watch"
+      ]
+    },
+    {
       "id": "master-reply-in-place",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-reply-in-place",
@@ -3690,6 +3702,19 @@
       ]
     },
     {
+      "id": "front-door-drained-token-fallback",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-drain-route",
+      "behaviour": "An unforced front door launch (a quota handoff successor or the tick front door launch and refill) whose every stored master claude ai login is refused only because it is drained or held by a live master takes the same token fallback the forced mode takes, reported as route token-fallback, instead of exiting 3. A refusal that includes the primary login's worker quota reservation (tests/test_claude_ai_route.py::test_an_unforced_front_door_launch_at_the_master_floor_still_fails_the_route, feature forced-master-start) still fails the route unforced, and a backend master or worker launch is unaffected.",
+      "seam": "master_claude_login.drained_or_held and routing.claude_ai.launch_claude's LoginRefused handling",
+      "tests": [
+        "tests/test_claude_ai_route.py::test_an_unforced_front_door_launch_with_every_login_drained_takes_the_token_fallback",
+        "tests/test_claude_ai_route.py::test_a_drained_login_refusal_outside_the_front_door_still_fails_the_route",
+        "tests/test_master_claude_login.py::test_drained_or_held_excludes_only_a_reserved_refusal",
+        "tests/test_master_claude_login.py::test_drained_or_held_rejects_the_no_login_refusal"
+      ]
+    },
+    {
       "id": "master-login-launch-folder-trust",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-master-folder-trust",
@@ -3810,6 +3835,19 @@
       "tests": [
         "tests/hub/test_admission.py::test_the_hub_admits_no_launch_for_a_hive_draining_for_a_release",
         "tests/hub/test_admission.py::test_the_hub_admits_a_launch_for_a_hive_that_is_not_draining"
+      ]
+    },
+    {
+      "id": "hub-admission-excluded-lane",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hub-admission-excluded-lane",
+      "behaviour": "The hub holds an admission request from a hive whose registry record excludes the offer's lane or the role that lane runs, before any claim, execution, seat or ledger write, and still admits a lane the record does not exclude, so a hive's excluded roles stop its lane spokes whatever their environment says.",
+      "seam": "Admission.admit for a hive spoke request",
+      "semgrep_rule": "feature-hub-admission-excluded-lane",
+      "tests": [
+        "tests/hub/test_admission.py::test_the_hub_holds_an_offer_whose_lane_or_role_the_asking_hive_excludes",
+        "tests/hub/test_admission.py::test_the_hub_still_admits_a_lane_the_asking_hive_does_not_exclude",
+        "tests/hub/test_admission.py::test_a_headless_hive_with_its_default_record_still_admits_a_lane"
       ]
     },
     {
@@ -9579,8 +9617,9 @@
       "origin": "regression",
       "ordered_at": "2026-11-17",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-no-master-critical",
-      "behaviour": "Thirty minutes (AGENTIHOOKS_MASTER_CRITICAL_MINUTES) with no master bound on a running swarm's front door seat, a live master that is working or still starting with its hooks beating since launch, puts the swarm in critical mode, measured by the master fallback pass outside the tick, first in each pass and in its own try per swarm: the swarm's master-critical record holds the outage start and critical time, swarm status shows a master critical finding and a master_critical key, a critical broadcast is raised and the ledger's front door seat alert is raised. While critical the pass forces agentihooks swarm SLUG master up --replace in a detached runner through the interpreter's absolute path, once per retry window while no master start is in flight, a start path the controller master placement refusal never reaches, and the twenty minute fallback start leaves the swarm alone. The runner records each forced start's outcome with its time, exit status and reason under the swarm's record lock, never over an outcome already recorded; a runner that cannot start fails its start in the same pass, and a refused or failed start raises the critical broadcast again and, from the next pass, replaces an open seat alert of other text with one naming its reason, which a repeat of that reason leaves in place; a raise the ledger refuses after the replaced alert closed is named after that close and tried again the next pass. No ledger call runs while the record lock is held: the ledger is read before the lock and the seat alerts, read from the ledger's alerts alone, are written after it; a runner whose record Redis or the lock refuses prints the refusal and the pass fails that start at its retry. A master binding the front door seat clears the record, the finding, the broadcasts and the open seat alerts; a swarm that is not running, or sleeps with no work by its ledger tasks, leaves critical mode and is never forced. Every pass stamps the swarm's watch beat and drops the beat of every swarm it no longer watches, and a failed or five minute old beat is a master watch status finding.",
+      "behaviour": "Thirty minutes (AGENTIHOOKS_MASTER_CRITICAL_MINUTES) with no master bound on a running swarm's front door seat, a live master that is working or still starting with its hooks beating since launch, puts the swarm in critical mode, measured by the master fallback pass outside the tick, first in each pass and in its own try per swarm: the swarm's master-critical record holds the outage start and critical time, swarm status shows a master critical finding and a master_critical key, a critical broadcast is raised and the ledger's front door seat alert is raised. While critical the pass forces agentihooks swarm SLUG master up --replace in a detached runner through the interpreter's absolute path, once per retry window while no master start is in flight, and never while a live front door master still starting is inside its launch ceiling, the larger of the spawn ceiling and the master login spawn budget, and a live master past that ceiling is still replaced, a start path the controller master placement refusal never reaches, and the twenty minute fallback start leaves the swarm alone. The runner records each forced start's outcome with its time, exit status and reason under the swarm's record lock, never over an outcome already recorded; a runner that cannot start fails its start in the same pass, and a refused or failed start raises the critical broadcast again and, from the next pass, replaces an open seat alert of other text with one naming its reason, which a repeat of that reason leaves in place; a raise the ledger refuses after the replaced alert closed is named after that close and tried again the next pass. No ledger call runs while the record lock is held: the ledger is read before the lock and the seat alerts, read from the ledger's alerts alone, are written after it; a runner whose record Redis or the lock refuses prints the refusal and the pass fails that start at its retry. A master binding the front door seat clears the record, the finding, the broadcasts and the open seat alerts; a swarm that is not running, or sleeps with no work by its ledger tasks, leaves critical mode and is never forced. Every pass stamps the swarm's watch beat and drops the beat of every swarm it no longer watches, and a failed or five minute old beat is a master watch status finding.",
       "seam": "python -m scripts.swarm.master_fallback pass and force, read through agentihooks swarm SLUG status",
+      "semgrep_rule": "feature-master-fallback-spares-booting",
       "tests": [
         "tests/swarm/test_master_critical.py::test_a_master_placement_refusal_for_thirty_minutes_puts_the_swarm_critical_and_forces_master_up",
         "tests/swarm/test_master_critical.py::test_the_forced_master_up_starts_a_master_the_placement_refusal_cannot_block_and_its_bind_clears_critical",
@@ -9594,6 +9633,8 @@
         "tests/swarm/test_master_critical.py::test_a_runner_that_cannot_start_fails_its_forced_start_in_the_same_pass",
         "tests/swarm/test_master_critical.py::test_a_forced_start_is_recorded_before_its_runner_starts",
         "tests/swarm/test_master_critical.py::test_a_front_door_master_still_starting_holds_the_forced_start_until_its_deadline",
+        "tests/swarm/test_master_critical.py::test_a_live_booting_front_door_master_inside_its_launch_ceiling_is_never_replaced",
+        "tests/swarm/test_master_critical.py::test_a_live_booting_front_door_master_past_its_launch_ceiling_is_still_replaced",
         "tests/swarm/test_master_critical.py::test_only_a_front_door_master_that_is_not_finished_holds_the_forced_start",
         "tests/swarm/test_master_critical.py::test_only_a_live_working_master_on_the_front_door_seat_ends_critical_mode",
         "tests/swarm/test_master_critical.py::test_a_starting_front_door_master_whose_hooks_beat_since_its_launch_holds_the_seat",
