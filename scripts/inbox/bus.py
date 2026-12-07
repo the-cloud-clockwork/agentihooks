@@ -138,14 +138,17 @@ class SeatConsumer:
     def _claim(self, delivery: Delivery) -> Receipt | None:
         key = self._key(delivery.event.id)
         entry = self._state.get(key)
+        created = self._consumer.created
         if entry is not None:
             previous = json.loads(entry.value)
             if previous["confirmed"]:
                 delivery.ack()
                 return None
-            if previous["attempt"] >= delivery.attempt:
+            if previous.get("consumer_created") == created and previous["attempt"] >= delivery.attempt:
                 return None
-        value = _encode({"confirmed": False, "session": self._session, "attempt": delivery.attempt})
+        value = _encode(
+            {"confirmed": False, "session": self._session, "attempt": delivery.attempt, "consumer_created": created}
+        )
         try:
             revision = (
                 self._state.create(key, value) if entry is None else self._state.update(key, value, entry.revision)

@@ -470,10 +470,10 @@ class NatsEventLog:
     async def _recover(self, consumer: NatsConsumer, subject: str, policy: QueuePolicy) -> None:
         durable = consumer._subscription._consumer
         try:
-            await self._js.consumer_info(self._stream, durable)
+            info = await self._js.consumer_info(self._stream, durable)
         except NotFoundError:
             info = await _ensure_consumer(self._js, self._stream, durable, subject, policy, self._provision)
-            consumer.created = None if info is None else int(info.created.timestamp() * 1000)
+        consumer.created = None if info is None else int(info.created.timestamp() * 1000)
 
 
 @dataclass(frozen=True)
