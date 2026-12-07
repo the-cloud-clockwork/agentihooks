@@ -187,11 +187,7 @@ def _global(environ: dict, now: float, redis: Any = None) -> list[Account]:
         week = session_bands.left(quota["seven_day"]["used"], quota["seven_day"]["resets_at"], now) if quota else None
         cap = None
         if quota and session_bands.fresh(quota["observed_at"], now):
-            cap = (
-                session_bands.week_cap(week)
-                if row["harness"] == "codex"
-                else session_bands.worker_cap(week, environ)
-            )
+            cap = session_bands.week_cap(week) if row["harness"] == "codex" else session_bands.worker_cap(week, environ)
         weight = None
         if row["kind"] == API:
             policy = place.policy(row["harness"], environ)
