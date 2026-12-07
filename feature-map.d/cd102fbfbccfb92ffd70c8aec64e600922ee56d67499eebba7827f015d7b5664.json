@@ -2,7 +2,7 @@
   "id": "dotenv-keys-skip-multiline-values",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-dotenv-keys-multiline-leak",
-  "behaviour": "The env key name reader returns only real key names. A single or double quoted value that spans lines, such as a private key whose base64 line ends in an equals sign, is consumed whole, escaped quotes included, so none of its continuation lines is reported as a key; a quote closes a value only where the rest of its line is blank or a comment, so an unterminated quote ends at its own line and never hides a later key. The credential guard block message, the hive config snapshot settings and hive setup read names through it.",
+  "behaviour": "The env key name reader returns only real key names. A single or double quoted value that spans lines, such as a private key whose base64 line ends in an equals sign, is consumed whole, escaped quotes included, so none of its continuation lines is reported as a key; a quote closes a value only where the rest of its line is blank or a comment, as python-dotenv reads the same file, and an opening quote that no such line closes ends at its own line. The credential guard block message, the hive config snapshot settings and hive setup read names through it.",
   "seam": "hooks.context.credential_guard.dotenv_keys, read by hooks.context.credential_guard.block, scripts.hive.config and scripts.hive.setup",
   "tests": [
     "tests/test_credential_guard.py::test_dotenv_keys_reads_every_single_line_dialect",
