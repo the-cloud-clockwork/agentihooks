@@ -15,9 +15,7 @@ rules:
         - scripts/codex_router.py
     patterns:
       - pattern-either:
-          - pattern: scripts.session_bands.cap(...)
           - pattern: scripts.session_bands.week_cap(...)
-          - pattern: scripts.session_bands.five_hour_cap(...)
           - pattern: scripts.claude_quota_balancer.account_cap(...)
           - pattern: $LEFT <= $LIMITS.drain_left
       - pattern-not-inside: |

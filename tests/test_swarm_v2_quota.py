@@ -311,9 +311,9 @@ def test_an_exhausted_account_hands_off_to_its_configured_account(world):
 
 
 def test_a_handoff_target_needs_the_minimum_room(world):
-    world.publish({**INPUTS["spare"], "five_used": 100 - quota.MIN_ROUTING_LEFT}, account=SPARE)
+    world.publish({**INPUTS["spare"], "week_used": 100 - quota.MIN_ROUTING_LEFT}, account=SPARE)
     assert world.quota.admit(SPARE, HARNESS).action == quota.ADMIT
-    world.publish({**INPUTS["spare"], "observed_ms": 200001, "five_used": 95.5}, account=SPARE)
+    world.publish({**INPUTS["spare"], "observed_ms": 200001, "week_used": 95.5}, account=SPARE)
     assert world.quota.admit(ACCOUNT, HARNESS, SPARE).action == quota.WAIT
 
 

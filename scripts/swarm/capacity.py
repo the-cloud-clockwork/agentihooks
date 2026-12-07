@@ -100,7 +100,7 @@ def _claude(environ: dict, now: float, refresh: bool = True, worker: bool = Fals
             Account(
                 "claude",
                 result.account,
-                _state(cap, quota_state.claude_left(five, week)),
+                _state(cap, week),
                 counts.get(result.account, 0),
                 five,
                 week,
@@ -186,11 +186,7 @@ def _global(environ: dict, now: float, redis: Any = None) -> list[Account]:
         week = session_bands.left(quota["seven_day"]["used"], quota["seven_day"]["resets_at"], now) if quota else None
         cap = None
         if quota and session_bands.fresh(quota["observed_at"], now):
-            cap = (
-                session_bands.week_cap(week)
-                if row["harness"] == "codex"
-                else session_bands.worker_cap(five, week, environ)
-            )
+            cap = session_bands.week_cap(week) if row["harness"] == "codex" else session_bands.worker_cap(week, environ)
         weight = None
         if row["kind"] == API:
             policy = place.policy(row["harness"], environ)
@@ -204,7 +200,7 @@ def _global(environ: dict, now: float, redis: Any = None) -> list[Account]:
             Account(
                 row["harness"],
                 row["account"],
-                _state(cap, quota_state.routing_left(row["harness"], five, week)),
+                _state(cap, week),
                 row["sessions"],
                 five,
                 week,
@@ -290,7 +286,7 @@ def unreserved(rows: list[Account]) -> list[Account]:
     return [
         replace(
             row,
-            state=_state(row.unreserved_cap, quota_state.routing_left(row.harness, row.five_left, row.week_left)),
+            state=_state(row.unreserved_cap, row.week_left),
             cap=row.unreserved_cap,
             reserved="",
         )
@@ -306,7 +302,7 @@ def _seat(row: Account, cap: int) -> session_bands.Seat:
         row.name,
         cap,
         row.sessions,
-        session_bands.spend_by(row.five_left, row.week_resets_at),
+        row.week_resets_at,
         kind=row.kind,
         weight=row.weight,
     )

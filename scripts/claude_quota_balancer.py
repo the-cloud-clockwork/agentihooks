@@ -752,13 +752,12 @@ def account_cap(
     timestamp = time.time() if now is None else now
     weeks = [result.seven_day, *([result.fable] if include_fable else [])]
     left = [session_bands.left(window.used, window.resets_at, timestamp) for window in weeks]
-    five = session_bands.left(result.five_hour.used, result.five_hour.resets_at, timestamp)
     week = None if None in left else min(value for value in left if value is not None)
     from scripts.routing import reservation
 
     if reservation.primary_reserved(result.account, week, os.environ):
         return 0
-    return session_bands.cap(five, week) if environ is None else session_bands.worker_cap(five, week, environ)
+    return session_bands.week_cap(week) if environ is None else session_bands.worker_cap(week, environ)
 
 
 def is_routable(result: ProbeResult, now: float | None = None, include_fable: bool = False) -> bool:
@@ -766,8 +765,7 @@ def is_routable(result: ProbeResult, now: float | None = None, include_fable: bo
 
 
 def _spend_by(result: ProbeResult, now: float) -> float | None:
-    five = session_bands.left(result.five_hour.used, result.five_hour.resets_at, now)
-    return session_bands.spend_by(five, session_bands.upcoming(result.seven_day.resets_at, now))
+    return session_bands.upcoming(result.seven_day.resets_at, now)
 
 
 def rank_results(results: list[ProbeResult], include_fable: bool = False) -> list[ProbeResult]:
@@ -964,9 +962,6 @@ def _launch_refusal(result: ProbeResult, now: float, include_fable: bool, exclud
         return "the primary login keeps its week reserve"
     if week < session_bands.WEEK_FLOOR:
         return f"{week:.0f}% of its week left, under the {session_bands.WEEK_FLOOR:g}% floor"
-    five = session_bands.left(result.five_hour.used, result.five_hour.resets_at, now)
-    if five is not None and five < session_bands.HANDOFF_FIVE:
-        return f"{five:.0f}% of its five hour window left, under the {session_bands.HANDOFF_FIVE:g}% floor"
     return "open"
 
 
