@@ -38,6 +38,7 @@ LEASE_RENEW_S = LEASE_TTL_MS / 1000 / 3
 CREDENTIAL_ENV = "AGENTIHOOKS_CONTROLLER_CREDENTIAL"
 SERVING_ENV = "AGENTIHOOKS_HUB_SERVING_FILE"
 KEEP_S = auth.SERVICE_TTL_S / 3
+DETACHED_THREAD = "hub-detached"
 
 
 def handled_key(reactor: Reactor, event: Envelope) -> str:

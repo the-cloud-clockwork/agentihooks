@@ -43,14 +43,18 @@ class Reactor:
 
 
 class Registry:
-    def __init__(self, reactors: Iterable[Reactor] = (), own_loop: Iterable[Reactor] = ()) -> None:
+    def __init__(
+        self, reactors: Iterable[Reactor] = (), own_loop: Iterable[Reactor] = (), detached: Iterable[Reactor] = ()
+    ) -> None:
         self._reactors: dict[str, Reactor] = {}
         looped = list(own_loop)
-        for reactor in [*reactors, *looped]:
+        apart = list(detached)
+        for reactor in [*reactors, *looped, *apart]:
             if reactor.name in self._reactors:
                 raise ValueError(f"reactor {reactor.name!r} is declared twice")
             self._reactors[reactor.name] = reactor
         self.own_loop = frozenset(reactor.name for reactor in looped)
+        self.detached = frozenset(reactor.name for reactor in apart)
 
     def __iter__(self) -> Iterator[Reactor]:
         return iter(self._reactors.values())
