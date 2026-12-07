@@ -1,9 +1,7 @@
 import json
 from collections.abc import Iterator
 from itertools import islice
-from typing import Any
-
-from redis import Redis
+from typing import Any, cast
 
 BATCH_SIZE = 1000
 INTERVAL_S = 3600
@@ -16,13 +14,13 @@ def live_keys(entries: dict[str, Any], prefix: str) -> set[str]:
             payload = json.loads(entry["payload"])
         except json.JSONDecodeError:
             continue
-        if isinstance(payload, dict) and isinstance(key := payload.get("key"), str):
+        if isinstance(payload, dict) and isinstance(key := cast(dict[str, Any], payload).get("key"), str):
             keys.add(key)
     return keys
 
 
 class WakeReaper:
-    def __init__(self, redis: Redis, prefix: str) -> None:
+    def __init__(self, redis: Any, prefix: str) -> None:
         self.redis = redis
         self.prefix = prefix
         self.pending: Iterator[str | bytes] | None = None

@@ -9,7 +9,7 @@ import pytest
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler.core import Scheduler
 
-pytestmark = pytest.mark.feature("scheduler-orphan-wake-reap")
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture

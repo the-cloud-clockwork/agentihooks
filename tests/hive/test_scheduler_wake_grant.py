@@ -5,7 +5,7 @@ from redis.exceptions import NoPermissionError
 from scripts.hive import auth
 from scripts.swarm.keyspace import ROOT
 
-pytestmark = pytest.mark.feature("scheduler-orphan-wake-reap")
+pytestmark = pytest.mark.unit
 
 
 def test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes() -> None:

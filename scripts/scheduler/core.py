@@ -369,7 +369,7 @@ class Scheduler:
                 document["entries"].pop(entry_id)
 
         self.change(reap, lease=lease)
-        self._reap_wakes(self.document(), now)
+        self._reap_wakes(self._read()[0], now)
 
     def _reap_wakes(self, document: dict[str, Any], now: float) -> None:
         from scripts.events.redis_state import RedisStateStore
