@@ -2010,3 +2010,13 @@ def test_the_untaken_pass_reads_through_the_swarm_origin_prunes_stale_marks_and_
     assert store.redis.smembers(read) == {"995"}
     assert [fields["task"] for _, fields, _ in ledger.added] == ["promo-995-7101"]
     assert "no runner with the label anton-oss, anton-batch took it in 60 minutes" in ledger.added[0][1]["description"]
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_a_cancelled_job_a_runner_had_taken_files_nothing(store: RedisStore) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    runs = [lane_run(997, "completed", "cancelled", 180)]
+    jobs = {997: [lane_job(7201, "sonar", "completed", "cancelled", "anton-oss-batch-runner", 180, 60)]}
+    ledger: Any = Ledger()
+    assert refresh(store, ledger, lanes(runs, jobs, [])) == []
+    assert ledger.added == [] and ledger.raised == []
