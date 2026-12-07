@@ -19,4 +19,4 @@ def test_rank_pass() -> None:
         "rank-compute-on-a-bounded-cpu-worker",
         frozenset(),
     )
-    assert (found.kept, found.placing) == (True, False)
+    assert (getattr(found, "kept", False), getattr(found, "placing", True)) == (True, False)

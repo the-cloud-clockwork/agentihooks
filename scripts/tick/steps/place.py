@@ -63,9 +63,8 @@ def _codex_hook_order(tick: Any, get: Get) -> Any:
 
 
 def _rank_pass(tick: Any, get: Get) -> Any:
-    keys = ("slug", "config", "store", "ledger", "doc", "now_ms")
     deadline = get(DEADLINE).child(budgets.floored(RANK_PASS, budgets.floor_of(RANK_PASS)))
-    return tick.skip_refused(rank_writes, tick, *map(get, keys), deadline)
+    return tick.skip_refused(rank_writes, tick, get, deadline)
 
 
 def _bottleneck_remedy(tick: Any, get: Get) -> Any:

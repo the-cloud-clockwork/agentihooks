@@ -19,7 +19,9 @@ store = pinned.store
 
 
 def _plain(found: dispatcher.Ranking) -> list[tuple[Any, ...]]:
-    return [tuple(arg for arg in step.args if isinstance(arg, (str, dict, tuple))) for step in found.steps]
+    return [
+        tuple(arg for arg in getattr(step, "args", ()) if isinstance(arg, (str, dict, tuple))) for step in found.steps
+    ]
 
 
 def _cases() -> list[tuple[str, dict[str, Any], dict[str, Any], str | None]]:

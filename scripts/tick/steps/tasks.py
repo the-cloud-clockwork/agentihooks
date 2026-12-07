@@ -231,25 +231,17 @@ def _forget_holds(store: Any, write: Write) -> None:
     store.redis.delete(*str(write.value).splitlines())
 
 
-def rank_writes(
-    tick: Any,
-    slug: str,
-    config: Any,
-    store: Any,
-    ledger: Any,
-    doc: dict[str, Any],
-    now_ms: int,
-    deadline: Deadline,
-) -> list[str | Write]:
+def rank_writes(tick: Any, get: Get, deadline: Deadline) -> list[str | Write]:
     """Return the rank pass computed in the CPU worker before ``deadline`` as one write guarded on the saved heads it
     read; the tick's process only gathers its inputs and builds its steps, taking none."""
-    found = tick.dispatcher.rank_gather(slug, config, store, doc, now_ms, resolved=True)
+    store = get("store")
+    found = tick.dispatcher.rank_gather(get("slug"), get("config"), store, get("doc"), get("now_ms"), resolved=True)
     with timing.step(RANK_WORKER) as record:
         reply = cpu_worker.WORKER.run(cpu_worker.RANK, found, deadline)
         if record is not None:
             record.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
-    ranking = tick.dispatcher.rank_build(store, ledger, found, reply.value)
-    return [Write(RANK, slug, ranking, expected=ranking.head)]
+    ranking = tick.dispatcher.rank_build(store, get("ledger"), found, reply.value)
+    return [Write(RANK, found.slug, ranking, expected=ranking.head)]
 
 
 def rank_writer(store: Any) -> Callable[[Write], list[str]]:

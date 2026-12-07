@@ -1,17 +1,17 @@
-def rank_writes(tick, slug, config, store, ledger, doc, now_ms, deadline):
-    found = tick.dispatcher.rank_gather(slug, config, store, doc, now_ms, resolved=True)
+def rank_writes(tick, get, deadline):
+    found = tick.dispatcher.rank_gather(get("slug"), get("config"), get("store"), get("doc"), 1, resolved=True)
     # ok: feature-rank-compute-in-worker
     reply = cpu_worker.WORKER.run(cpu_worker.RANK, found, deadline)
-    return [tick.dispatcher.rank_build(store, ledger, found, reply.value)]
+    return [tick.dispatcher.rank_build(get("store"), get("ledger"), found, reply.value)]
 
 
-def rank_writes(tick, slug, config, store, ledger, doc, now_ms, deadline):
-    found = tick.dispatcher.rank_gather(slug, config, store, doc, now_ms, resolved=True)
+def rank_writes(tick, get, deadline):
+    found = tick.dispatcher.rank_gather(get("slug"), get("config"), get("store"), get("doc"), 1, resolved=True)
     # ruleid: feature-rank-compute-in-worker
     plan = tick.dispatcher.rank_plan(found)
-    return [tick.dispatcher.rank_build(store, ledger, found, plan)]
+    return [tick.dispatcher.rank_build(get("store"), get("ledger"), found, plan)]
 
 
-def rank_writes(tick, slug, config, store, ledger, doc, now_ms, deadline):
+def rank_writes(tick, get, deadline):
     # ruleid: feature-rank-compute-in-worker
-    return [tick.dispatcher.rank_decision(slug, config, store, ledger, doc, now_ms)]
+    return [tick.dispatcher.rank_decision(get("slug"), get("config"), get("store"), get("ledger"), get("doc"), 1)]

@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from functools import partial
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -54,7 +55,12 @@ def test_the_rank_step_computes_in_the_worker_and_returns_its_pass_guarded_on_th
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[Any, ...]] = []
-    decided, gathered, plan = ranking('{"eng": ["a"]}'), object(), {"landed": {"eng": []}, "steps": []}
+    decided, gathered, plan = (
+        ranking('{"eng": ["a"]}'),
+        SimpleNamespace(slug="sw"),
+        {"landed": {"eng": []}, "steps": []},
+    )
+    state = {"slug": "sw", "config": "config", "store": "store", "ledger": "ledger", "doc": {"tasks": []}, "now_ms": 7}
 
     class Dispatcher:
         @staticmethod
@@ -71,7 +77,7 @@ def test_the_rank_step_computes_in_the_worker_and_returns_its_pass_guarded_on_th
     monkeypatch.setattr(cpu_worker, "WORKER", worker)
     deadline = Deadline.after(5.0)
     tick = type("Tick", (), {"dispatcher": Dispatcher})
-    found = tasks.rank_writes(tick, "sw", "config", "store", "ledger", {"tasks": []}, 7, deadline)
+    found = tasks.rank_writes(tick, state.__getitem__, deadline)
     assert found == [Write(tasks.RANK, "sw", decided, expected='{"eng": ["a"]}')]
     assert worker.runs == [(cpu_worker.RANK, gathered, deadline)]
     assert calls == [
@@ -164,14 +170,14 @@ def test_a_rank_pass_whose_heads_another_pass_moved_is_dropped_and_recomputed_on
     rival = ['{"eng": ["b"]}']
     taken: list[str | bytes | None] = []
 
-    def rank_gather(*args: Any, **named: Any) -> str | None:
+    def rank_gather(*args: Any, **named: Any) -> SimpleNamespace:
         read = store.redis.get(HEAD)
         if rival:
             store.redis.saved[HEAD] = rival.pop()
-        return read
+        return SimpleNamespace(slug="sw", head=read)
 
-    def rank_build(held_store: Any, ledger: Any, found: str | None, plan: Any) -> dispatcher.Ranking:
-        return ranking(found)
+    def rank_build(held_store: Any, ledger: Any, found: SimpleNamespace, plan: Any) -> dispatcher.Ranking:
+        return ranking(found.head)
 
     def apply_ranking(slug: str, held_store: Any, decided: dispatcher.Ranking) -> list[str]:
         taken.append(decided.head)
