@@ -237,3 +237,19 @@ def test_a_report_misses_each_openbao_name_it_leaves_out(report: dict[str, str],
     from scripts.hive import config
 
     assert config.missing(report) == missing
+
+
+@pytest.mark.feature("hive-required-env-both-names")
+def test_compare_required_grades_a_joined_member_against_the_join_keys(
+    redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import cli, config, scope
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    monkeypatch.setattr(scope, "members", lambda client: ["pod"])
+    openbao = {"OPENBAO_URL": "set", "OPENBAO_TOKEN": "set"}
+    sections: dict = {section: [] for section in config.SECTIONS}
+    live(redis, "root", sections | {"required": openbao})
+    live(redis, "pod", sections | {"required": openbao})
+    assert cli.main(["compare", "--required"]) == 1
+    assert capsys.readouterr().out.splitlines() == [f"pod\tmissing {' '.join(NAMES[2:])}", "root\tcomplete"]
