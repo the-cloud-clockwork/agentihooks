@@ -573,6 +573,7 @@ def _take(
     from scripts import master_logins
     from scripts.routing import reservation
 
+    prune_all()
     offered = _offered(bao)
     if not offered:
         with _locked(root()) as folder:

@@ -2058,3 +2058,19 @@ def test_prune_leaves_live_records_unwritten_and_creates_no_slot(ah: Path, monke
     assert login.prune_all() == {}
     assert json.loads((login.root(1) / login.OWNER).read_text()) == kept
     assert not login.root(4).exists()
+
+
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_a_master_launch_prunes_dead_holders_from_every_slot(
+    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(rendered)
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
+    monkeypatch.setattr(login, "stored", lambda bao, number=None: {})
+    monkeypatch.setattr(login, "keep", lambda *_: True)
+    login.root(3).mkdir(parents=True)
+    login._write(
+        login.root(3) / login.OWNER, {"epoch": 9, "alone": "claude-login", "holders": {"claude-login": GONE_PID}}
+    )
+    login.prepare(_environ(rendered), tmp_path)
+    assert json.loads((login.root(3) / login.OWNER).read_text()) == {"epoch": 9, "holders": {}}
