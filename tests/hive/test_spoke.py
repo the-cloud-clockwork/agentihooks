@@ -1087,6 +1087,21 @@ def test_an_unsupported_spawn_gives_its_claim_back_with_its_detail(rig: SimpleNa
     rig.tasks.failed.assert_not_called()
 
 
+@pytest.mark.feature("hive-holds-task-after-unsupported-spawn")
+@pytest.mark.parametrize("status", ["refused", "ambiguous"])
+def test_another_failed_spawn_reports_its_failure_and_gives_its_claim_back_unnamed(
+    rig: SimpleNamespace, status: str
+) -> None:
+    from scripts.swarm_v2.runtime.base import Outcome, Status
+
+    rig.runtime.spawn.return_value = Outcome("spawn", Status(status), "local", detail="launch failed")
+
+    assert rig.spoke.poll() == "retry"
+
+    rig.tasks.failed.assert_called_once_with(rig.event, "", "launch failed")
+    rig.tasks.reopen.assert_called_once_with(rig.event)
+
+
 @pytest.mark.parametrize("value", [None, {"pane_id": "w1:p1"}])
 def test_a_launch_failure_naming_no_harness_is_reported_without_one(rig, value):
     from scripts.swarm_v2.runtime.base import Outcome, Status

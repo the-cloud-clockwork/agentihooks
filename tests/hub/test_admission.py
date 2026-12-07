@@ -775,11 +775,9 @@ def test_a_refused_give_back_holds_the_task_on_that_hive_and_another_hive_takes_
 
 @pytest.mark.feature("hive-holds-task-after-unsupported-spawn")
 def test_an_unsupported_give_back_holds_the_task_with_its_reason_and_no_claim(rig: SimpleNamespace) -> None:
-    from scripts.hive.spoke import SpawnUnavailable, refusal
-
     detail = "unsupported transfer: saved effort is outside the current swarm range"
     rig.admitter.admit(SLUG, ask())
-    assert rig.admitter.reopen(SLUG, ask(refused=refusal(SpawnUnavailable("spawn unsupported", detail)))) is True
+    assert rig.admitter.reopen(SLUG, ask(refused=detail)) is True
 
     assert rig.admitter.admit(SLUG, again(rig)) == {"held": f"{admission.REFUSAL_HELD}: {detail}"}
     assert rig.store.claimant(SLUG, "t1") is None
