@@ -66,13 +66,13 @@ jobs:
       PYTHONNOUSERSITE: '1'
       PYTHONUNBUFFERED: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           version: '0.12.23'
           enable-cache: false
@@ -116,7 +116,7 @@ jobs:
           test -s "$PROOF_REPORT_DIR/mutation-stats-profile/fixtures.json"
       - name: Upload statistics timing and semantic evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mutation-stats-${{ matrix.repeat }}-${{ matrix.mode }}
           path: ${{ env.PROOF_REPORT_DIR }}
@@ -136,18 +136,18 @@ jobs:
       RECEIPT_STATS_BASE: ${{ inputs.base }}
       RECEIPT_STATS_TESTS: ${{ inputs.tests || 'tests/swarm_ledger/receipt_probe.py' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: head
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}
           path: base
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           version: '0.12.23'
           enable-cache: false
@@ -182,17 +182,17 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: head
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}
           path: base
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           version: '0.12.23'
           enable-cache: false
@@ -287,7 +287,7 @@ jobs:
           PY
       - name: Retain the CPU profile and every outcome
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: operations-cpu
           path: operations-*.json
@@ -346,7 +346,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       paths: ${{ steps.plan.outputs.paths }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - &require-test-paths
         name: Require explicit test paths
@@ -373,7 +373,7 @@ jobs:
             echo "TEST_PATHS=${selected[*]}" >> "$GITHUB_ENV"
           fi
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -399,7 +399,7 @@ jobs:
       PYTHONNOUSERSITE: '1'
       UV_CONSTRAINT: ${{ github.workspace }}/.github/test-constraints.txt
     steps: &focused-tests-steps
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: ${{ env.PROOF_FETCH_DEPTH }}
 
@@ -422,11 +422,11 @@ jobs:
           echo "::notice title=History fetched::Selected tests read git history: ${readers//$'\n'/ }"
           git fetch --no-tags --unshallow origin '+refs/heads/*:refs/remotes/origin/*'
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           version: '0.12.23'
           checksum: '9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'
@@ -491,7 +491,7 @@ jobs:
 
       - name: Retain nested proof reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.leg && format('proof-reports-leg-{0}', matrix.leg) || 'proof-reports' }}
           path: ${{ runner.temp }}/proof-reports
@@ -500,7 +500,7 @@ jobs:
 
       - name: Retain focused browser screenshots
         if: always() && inputs.browser
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.leg && format('focused-browser-screenshots-leg-{0}', matrix.leg) || 'focused-browser-screenshots' }}
           path: test-results/*.png
@@ -513,9 +513,9 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -536,7 +536,7 @@ jobs:
 
       - name: Retain nested proof reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: proof-reports
           path: ${{ runner.temp }}/proof-reports
