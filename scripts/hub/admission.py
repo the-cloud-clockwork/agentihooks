@@ -19,7 +19,7 @@ from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots
 from scripts.hive import admission as hive_admission
 from scripts.hub import admission_seats, branch_heads, lease
-from scripts.swarm import admission_view, offer_quota, readiness, run_window, successor_fill
+from scripts.swarm import admission_view, effort_range, offer_quota, readiness, run_window, successor_fill
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
@@ -291,7 +291,8 @@ class Admission:
         return "no free account seat on the asking hive"
 
     def _refusal_held(self, slug: str, request: dict[str, Any]) -> str:
-        """The spawn refusal that holds the task off the asking hive; empty once that hive's capacity changed."""
+        """The spawn refusal that holds the task off the asking hive; empty once that hive's capacity or release or
+        the swarm effort range changed."""
         redis: Any = cast(Any, self.store).redis
         key = self._hold_key(slug, request)
         stored = redis.get(key)
@@ -304,7 +305,8 @@ class Admission:
         return f"{REFUSAL_HELD}: {hold['reason']}"
 
     def _hold(self, slug: str, request: dict[str, Any], refused: str) -> None:
-        """Holds the request's task off its hive until the hive's capacity changes, with HOLD_MS as the key's bound."""
+        """Holds the request's task off its hive until the hive's capacity or release or the swarm effort range
+        changes, with HOLD_MS as the key's bound."""
         hold = {"reason": refused, "capacity": self._capacity(slug, request["hive"])}
         cast(Any, self.store).redis.set(self._hold_key(slug, request), json.dumps(hold), px=HOLD_MS)
 
@@ -312,8 +314,8 @@ class Admission:
         return self.store.key(slug, REFUSAL_HOLD, request["task"], request["hive"])
 
     def _capacity(self, slug: str, hive: str) -> list[Any]:
-        """The hive's reported account caps and session counts and the swarm's latest ended agent that had started,
-        which a refusal hold waits to see change."""
+        """The hive's reported account caps, session counts and release, the swarm's latest ended agent that had
+        started and the swarm effort range, which a refusal hold waits to see change."""
         from scripts.hive import registry
 
         redis: Any = cast(Any, self.store).redis
@@ -322,7 +324,8 @@ class Admission:
         slots: list[dict[str, Any]] = record.get("slots") or []
         caps = sorted([slot["harness"], slot["account"], slot.get("cap")] for slot in slots)
         counts = sorted([name, count] for name, count in sessions.items() if isinstance(count, int))
-        return [caps, counts, self._ended(slug)]
+        effort = list(effort_range.of(self.store.config(slug)))
+        return [caps, counts, self._ended(slug), effort, record.get("version")]
 
     def _ended(self, slug: str) -> list[Any]:
         """The name and end time of the newest of the swarm's last ENDED_ROWS history rows whose agent had started;
@@ -560,7 +563,7 @@ class Admission:
         """Reopens the task the asking hive's admission claimed and forgets that admission, answering True only then;
         with no admission held, a dead lettered offer advances its task's claim generation instead. A reopen that
         carries the hive's spawn refusal, or comes unnamed from a hive whose release never names one, also holds the
-        task off that hive until the hive's capacity changes."""
+        task off that hive until the hive's capacity or release or the swarm effort range changes."""
         redis: Any = cast(Any, self.store).redis
         key = self._key(slug, request)
         held = redis.get(key)
