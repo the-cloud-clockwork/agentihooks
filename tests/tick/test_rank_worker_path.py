@@ -2,11 +2,12 @@
 worker job fails, times out or replies oversize ends failed with no write taken."""
 
 import json
+import os
 from typing import Any
 
 import pytest
 
-from scripts.swarm import dispatcher
+from scripts.swarm import dispatcher, timing
 from scripts.swarm.store import RedisStore
 from scripts.tick import cpu_worker, engine
 from scripts.tick.deadline import Deadline
@@ -22,7 +23,7 @@ store = pinned.store
 
 def _decided(found: RedisStore) -> dispatcher.Ranking:
     config = found.config(pinned.SLUG)
-    return dispatcher.rank_decision(pinned.SLUG, config, found, pinned.Ledger(), pinned.doc(pinned.ladder()), 1)
+    return pinned.decide(pinned.SLUG, config, found, pinned.Ledger(), pinned.doc(pinned.ladder()), 1)
 
 
 def _write(ranking: dispatcher.Ranking) -> Write:
@@ -75,6 +76,41 @@ def test_a_rank_pass_whose_saved_heads_moved_is_dropped_with_no_write(store: Red
     with pytest.raises(RevisionConflict, match="claim queue heads"):
         tasks.rank_writer(store)(_write(ranking))
     assert store.redis.get(store.key(pinned.SLUG, pinned.HEAD)) == json.dumps({"eng": ["z"]})
+
+
+@pytest.mark.feature("rank-compute-on-a-bounded-cpu-worker")
+def test_a_proposing_rank_pass_lands_its_proposals_whatever_the_seats_since(store: RedisStore) -> None:
+    store.update(pinned.SLUG, autonomy="assist")
+    config = store.config(pinned.SLUG)
+    ranking = pinned.decide(pinned.SLUG, config, store, pinned.Ledger(), pinned.operator_ranked(), 1)
+    store.update(pinned.SLUG, max_eng=4)
+    found = tasks.rank_writer(store)(_write(ranking))
+    assert [line.split(":")[0] for line in found if line.startswith("proposed")] == [
+        "proposed rank high for task c to the master"
+    ]
+
+
+@pytest.mark.feature("rank-compute-on-a-bounded-cpu-worker")
+def test_the_rank_step_records_the_child_pid_and_cpu_of_its_worker_job(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.update(pinned.SLUG, autonomy="delegate", max_eng=2)
+    state = {
+        "slug": pinned.SLUG,
+        "config": store.config(pinned.SLUG),
+        "store": store,
+        "ledger": pinned.Ledger(),
+        "doc": pinned.doc(pinned.ladder()),
+        "now_ms": 1,
+    }
+    tick = type("Tick", (), {"dispatcher": dispatcher})
+    with timing.tick(pinned.SLUG):
+        (write,) = tasks.rank_writes(tick, state.__getitem__, Deadline.after(60.0))
+    rows = [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
+    (worker,) = [row for row in rows if row.get("step") == tasks.RANK_WORKER and row["phase"] == "finished"]
+    assert worker["worker_pid"] not in (None, os.getpid())
+    assert worker["worker_cpu_s"] >= 0.0
+    assert getattr(getattr(write, "value", None), "landed", None) is not None
 
 
 class _State:

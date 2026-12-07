@@ -222,12 +222,6 @@ class Gathered:
     published: frozenset[tuple[str, str]] | None = None
 
 
-def rank_decision(slug: str, config: Any, store: Any, ledger: Any, doc: dict[str, Any], now_ms: int) -> Ranking:
-    """Decide the rank pass from ``doc`` and the saved heads, taking no step and writing nothing."""
-    found = rank_gather(slug, config, store, doc, now_ms)
-    return rank_build(store, ledger, found, rank_plan(found))
-
-
 def rank_gather(
     slug: str, config: SwarmConfig, store: Any, doc: dict[str, Any], now_ms: int, resolved: bool = False
 ) -> Gathered:
@@ -283,13 +277,14 @@ class _Answered:
 
 def rank_plan(found: Gathered) -> dict[str, Any]:
     """Compute the rank pass of ``found`` as plain data: the heads it lands, None when it only proposes, and its steps
-    as (kind, lane, task id, why, work) rows; a worker job, it reads no store, ledger or mail."""
+    as (kind, lane, task id, why, work) rows; a worker job, it reads no store, ledger or mail of its own."""
     from scripts.swarm_ledger import ports
 
     if found.published is None:
         return _plan(found)
     bound = ports.BOUND.get("swarm")
-    ports.BOUND["swarm"] = _Answered(found.published, ports.swarm if bound is None else lambda: bound)
+    real = ports.swarm()
+    ports.BOUND["swarm"] = _Answered(found.published, lambda: real)
     try:
         return _plan(found)
     finally:
@@ -351,12 +346,14 @@ def rank_build(store: Any, ledger: Any, found: Gathered, plan: dict[str, Any]) -
 
 
 def authority(config: SwarmConfig, decision: dict[str, Any]) -> str:
-    """The inputs that authorize a rank pass's landing: whether its autonomy applies heads, its focus weight and
-    its lane seats."""
+    """The inputs that authorize a rank pass's landing: whether its autonomy applies heads, its focus weight, its fix
+    phase and its lane seats and caps."""
     return json.dumps(
         {
             "applies": config.autonomy in APPLIES,
             "focus_weight": config.focus_weight,
+            "fix": freeze.fix_phase(config),
+            "caps": lane_caps(config),
             "seats": capacity.caps(decision, config),
         },
         sort_keys=True,

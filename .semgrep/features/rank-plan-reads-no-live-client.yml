@@ -3,8 +3,9 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      The rank plan runs in the CPU worker's child on plain gathered inputs: it reads no store or Redis, sends no
-      mail and writes no ledger comment; the tick's process gathers and applies.
+      The rank plan's own body runs in the CPU worker's child on plain gathered inputs: it reads no store or Redis,
+      sends no mail and writes no ledger comment; the tick's process gathers and applies. The readers it calls are
+      held by the worker equivalence tests.
     patterns:
       - pattern-either:
           - pattern-inside: |

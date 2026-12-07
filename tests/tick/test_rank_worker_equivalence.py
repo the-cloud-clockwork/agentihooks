@@ -49,7 +49,7 @@ def test_the_worker_rank_pass_decides_what_the_in_process_rank_decision_decides(
     assert reply.pid != os.getpid()
     assert json.loads(json.dumps(reply.value)) == json.loads(json.dumps(dispatcher.rank_plan(local)))
     remote = dispatcher.rank_build(store, pinned.Ledger(), found, reply.value)
-    decided = dispatcher.rank_decision(pinned.SLUG, config, store, pinned.Ledger(), doc, pinned.NOW)
+    decided = pinned.decide(pinned.SLUG, config, store, pinned.Ledger(), doc, pinned.NOW)
     assert (remote.at_ms, remote.head, remote.inputs, remote.landed) == (
         decided.at_ms,
         decided.head,

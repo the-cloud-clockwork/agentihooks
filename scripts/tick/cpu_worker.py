@@ -1,8 +1,9 @@
 """One bounded spawned worker process per controller that runs named plain data computations off its threads.
 
+The controller starts the child, which imports its jobs' modules before the first job, and closes it when it stops.
 A caller waits for the single flight inside its own deadline, so a job whose deadline passed before its turn never
-starts. A timeout, a crash, a malformed or oversize reply terminates and reaps the child; the next job spawns a fresh
-one and the dead child's late reply is never read. There is no inline fallback in the caller's process.
+starts. A timeout, a crash, a malformed or oversize reply terminates and reaps the child and starts a fresh one at
+once; the dead child's late reply is never read. There is no inline fallback in the caller's process.
 """
 
 import atexit
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 from multiprocessing import get_context
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
-from typing import Any
+from typing import Any, cast
 
 from scripts.tick.deadline import Deadline
 
@@ -61,8 +62,11 @@ def _job(name: str) -> Any:
     return getattr(importlib.import_module(module), attr)
 
 
-def serve(conn: Connection) -> None:
-    """Run each job the parent sends on ``conn`` and send back its status, value, process id and CPU seconds."""
+def serve(conn: Connection, jobs: frozenset[str] = JOBS) -> None:
+    """Import the modules of ``jobs``, then run each job the parent sends on ``conn`` and send back its status,
+    value, process id and CPU seconds."""
+    for name in sorted(jobs):
+        importlib.import_module(name.rpartition(".")[0])
     while True:
         try:
             raw = conn.recv_bytes()
@@ -78,7 +82,8 @@ def serve(conn: Connection) -> None:
 
 
 class Worker:
-    """The controller's one computation child, spawned on first use and replaced after any failure."""
+    """The controller's one computation child: started with the controller, replaced at once after any failure and
+    closed with the controller."""
 
     def __init__(
         self, jobs: frozenset[str] = JOBS, payload_limit: int = PAYLOAD_LIMIT, reply_limit: int = REPLY_LIMIT
@@ -90,6 +95,7 @@ class Worker:
         self._flight = threading.Lock()
         self._child: BaseProcess | None = None
         self._conn: Connection | None = None
+        self._closed = False
 
     def run(self, name: str, payload: Any, deadline: Deadline) -> Reply:
         """Run job ``name`` on ``payload`` in the child before ``deadline``, waiting for the single flight inside it."""
@@ -111,44 +117,62 @@ class Worker:
         conn = self._started()
         try:
             conn.send_bytes(data)
-        except OSError as exc:
-            self.stop()
-            raise WorkerError(f"job {name} lost its worker: {exc}") from exc
-        try:
             if not conn.poll(deadline.remaining):
                 raise WorkerTimeout(f"job {name} gave no reply before its deadline")
             raw = conn.recv_bytes(self.reply_limit)
             status, value, pid, cpu_s = pickle.loads(raw)
-        except WorkerError:
-            self.stop()
-            raise
-        except OSError as exc:
-            self.stop()
-            raise Oversize(f"job {name} replied over the {self.reply_limit} byte limit") from exc
         except Exception as exc:  # noqa: BLE001
-            self.stop()
-            raise WorkerError(f"job {name} lost its worker: {type(exc).__name__}: {exc}") from exc
+            raise self._failed(name, conn, exc) from exc
         if status != "ok":
             raise WorkerError(f"job {name} failed in the worker: {value}")
         return Reply(value, pid, cpu_s)
 
+    def _failed(self, name: str, conn: Connection, exc: Exception) -> WorkerError:
+        closed = conn.closed
+        self._replace()
+        if isinstance(exc, WorkerError):
+            return exc
+        if closed:
+            return WorkerError(f"job {name} lost its worker when the worker closed")
+        if isinstance(exc, OSError) and not isinstance(exc, (BrokenPipeError, ConnectionError)):
+            return Oversize(f"job {name} replied over the {self.reply_limit} byte limit")
+        return WorkerError(f"job {name} lost its worker: {type(exc).__name__}: {exc}")
+
     def _started(self) -> Connection:
-        if self._child is not None and self._conn is not None and self._child.is_alive():
-            return self._conn
-        self.stop()
+        if self._closed:
+            raise WorkerError("the worker is closed")
+        if self._child is None or self._conn is None or not self._child.is_alive():
+            self._replace()
+        return cast(Connection, self._conn)
+
+    def start(self) -> None:
+        """Open the worker and start its child, which imports its jobs' modules before the first job arrives."""
+        self._closed = False
+        if self.live() == 0:
+            self._replace()
+
+    def _replace(self) -> None:
+        self._drop()
+        if self._closed:
+            return
         parent, child = get_context("spawn").Pipe()
-        process = get_context("spawn").Process(target=serve, args=(child,), name="tick-cpu-worker", daemon=True)
+        process = get_context("spawn").Process(
+            target=serve, args=(child, self.jobs), name="tick-cpu-worker", daemon=True
+        )
         process.start()
         child.close()
         self._child, self._conn = process, parent
-        return parent
 
     def live(self) -> int:
         """Return how many children this worker has alive: zero or one."""
         return int(self._child is not None and self._child.is_alive())
 
-    def stop(self) -> None:
-        """Terminate and reap the child, dropping its connection so a late reply is never read."""
+    def close(self) -> None:
+        """Close the worker: terminate and reap its child, failing a job still waiting on it, and start no other."""
+        self._closed = True
+        self._drop()
+
+    def _drop(self) -> None:
         child, conn = self._child, self._conn
         self._child, self._conn = None, None
         if conn is not None:
@@ -163,4 +187,4 @@ class Worker:
 
 
 WORKER = Worker()
-atexit.register(WORKER.stop)
+atexit.register(WORKER.close)

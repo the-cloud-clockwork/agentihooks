@@ -60,6 +60,12 @@ def store(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> RedisStore:
     return saved
 
 
+def decide(slug: str, config: Any, store: Any, ledger: Any, doc: dict[str, Any], now_ms: int) -> dispatcher.Ranking:
+    """Decide the rank pass in this process: gather, plan and build, as the tick's worker path does across its child."""
+    found = dispatcher.rank_gather(slug, config, store, doc, now_ms)
+    return dispatcher.rank_build(store, ledger, found, dispatcher.rank_plan(found))
+
+
 def taken(ranking: dispatcher.Ranking) -> list[str]:
     return [action.text for step in ranking.steps if (action := step())]
 
@@ -68,7 +74,7 @@ def taken(ranking: dispatcher.Ranking) -> list[str]:
 def test_a_delegated_rank_decision_puts_the_leading_tasks_at_the_head_of_their_lane(store: RedisStore) -> None:
     store.update(SLUG, autonomy="delegate", max_eng=2)
     ledger = Ledger()
-    decided = dispatcher.rank_decision(SLUG, store.config(SLUG), store, ledger, doc(ladder()), NOW)
+    decided = decide(SLUG, store.config(SLUG), store, ledger, doc(ladder()), NOW)
     assert (decided.at_ms, decided.head) == (NOW, None)
     assert decided.landed is not None and not any(decided.landed.values())
     actions = taken(decided)
@@ -86,7 +92,7 @@ def test_a_delegated_rank_decision_takes_a_left_head_off_its_lane_before_it_ente
 ) -> None:
     store.update(SLUG, autonomy="delegate", max_eng=1)
     store.redis.set(store.key(SLUG, HEAD), json.dumps({"eng": ["c"]}))
-    decided = dispatcher.rank_decision(SLUG, store.config(SLUG), store, Ledger(), doc(ladder()), NOW)
+    decided = decide(SLUG, store.config(SLUG), store, Ledger(), doc(ladder()), NOW)
     assert decided.head == json.dumps({"eng": ["c"]})
     actions = taken(decided)
     assert [action.split(":")[0] for action in actions] == [
@@ -99,7 +105,7 @@ def test_a_delegated_rank_decision_takes_a_left_head_off_its_lane_before_it_ente
 @pytest.mark.feature("rank-compute-on-a-bounded-cpu-worker")
 def test_a_proposing_rank_decision_proposes_only_tasks_the_operator_did_not_rank(store: RedisStore) -> None:
     store.update(SLUG, autonomy="assist")
-    decided = dispatcher.rank_decision(SLUG, store.config(SLUG), store, Ledger(), operator_ranked(), NOW)
+    decided = decide(SLUG, store.config(SLUG), store, Ledger(), operator_ranked(), NOW)
     assert (decided.head, decided.landed) == (None, None)
     actions = taken(decided)
     assert [action.split(":")[0] for action in actions] == ["proposed rank high for task c to the master"]

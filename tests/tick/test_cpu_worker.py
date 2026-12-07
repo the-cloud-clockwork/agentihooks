@@ -1,9 +1,14 @@
-"""The bounded CPU worker runs named jobs in one spawned child, replaces it after any failure and never runs a job
-whose deadline passed before its turn."""
+"""The bounded CPU worker runs named jobs in one spawned child, replaces it at once after any failure, never runs a job
+whose deadline passed before its turn and starts no child once closed."""
 
+import ast
+import inspect
 import os
+import sys
+import textwrap
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -14,8 +19,10 @@ from scripts.tick.deadline import Deadline
 pytestmark = pytest.mark.unit
 
 HERE = "tests.tick.test_cpu_worker"
-ECHO, BOOM, NAP, DIE, BIG, PID = (f"{HERE}.{name}" for name in ("echo", "boom", "nap", "die", "big", "pid"))
-JOBS = frozenset({ECHO, BOOM, NAP, DIE, BIG, PID})
+ECHO, BOOM, NAP, DIE, BIG, PID, LOADED = (
+    f"{HERE}.{name}" for name in ("echo", "boom", "nap", "die", "big", "pid", "loaded")
+)
+JOBS = frozenset({ECHO, BOOM, NAP, DIE, BIG, PID, LOADED})
 
 
 def echo(payload: Any) -> Any:
@@ -43,11 +50,15 @@ def pid(payload: Any) -> int:
     return os.getpid()
 
 
+def loaded(module: str) -> bool:
+    return module in sys.modules
+
+
 @pytest.fixture
-def worker() -> Any:
+def worker() -> Iterator[cpu_worker.Worker]:
     found = cpu_worker.Worker(JOBS, payload_limit=4096, reply_limit=4096)
     yield found
-    found.stop()
+    found.close()
 
 
 def _soon(seconds: float = 30.0) -> Deadline:
@@ -61,6 +72,15 @@ def test_a_job_runs_in_a_spawned_child_and_returns_plain_data_with_its_cpu(worke
     assert reply.pid != os.getpid()
     assert reply.cpu_s >= 0.0
     assert worker.live() == 1
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_started_worker_has_a_child_before_its_first_job_that_imported_its_jobs_module(
+    worker: cpu_worker.Worker,
+) -> None:
+    worker.start()
+    assert worker.live() == 1
+    assert worker.run(LOADED, HERE, _soon()).value is True
 
 
 @pytest.mark.feature("bounded-cpu-worker")
@@ -78,29 +98,30 @@ def test_a_job_that_raises_fails_and_leaves_the_child_serving(worker: cpu_worker
 
 
 @pytest.mark.feature("bounded-cpu-worker")
-def test_a_job_past_its_deadline_terminates_and_reaps_its_child_and_the_next_job_gets_a_fresh_one(
-    worker: cpu_worker.Worker,
-) -> None:
+def test_a_job_past_its_deadline_reaps_its_child_and_a_fresh_one_starts_at_once(worker: cpu_worker.Worker) -> None:
     first = worker.run(PID, None, _soon()).value
     with pytest.raises(cpu_worker.WorkerTimeout):
         worker.run(NAP, 30.0, _soon(0.5))
-    assert worker.live() == 0
+    assert worker.live() == 1
     assert worker.run(PID, None, _soon()).value != first
 
 
 @pytest.mark.feature("bounded-cpu-worker")
-def test_a_crashed_child_fails_its_job_and_the_next_job_gets_a_fresh_one(worker: cpu_worker.Worker) -> None:
+def test_a_crashed_child_fails_its_job_and_a_fresh_one_starts_at_once(worker: cpu_worker.Worker) -> None:
+    first = worker.run(PID, None, _soon()).value
     with pytest.raises(cpu_worker.WorkerError):
         worker.run(DIE, None, _soon())
-    assert worker.live() == 0
-    assert worker.run(ECHO, 1, _soon()).value["echo"] == 1
+    assert worker.live() == 1
+    assert worker.run(PID, None, _soon()).value != first
 
 
 @pytest.mark.feature("bounded-cpu-worker")
-def test_an_oversize_reply_fails_its_job_and_reaps_the_child(worker: cpu_worker.Worker) -> None:
+def test_an_oversize_reply_fails_its_job_and_replaces_the_child(worker: cpu_worker.Worker) -> None:
+    first = worker.run(PID, None, _soon()).value
     with pytest.raises(cpu_worker.Oversize):
         worker.run(BIG, 10_000, _soon())
-    assert worker.live() == 0
+    assert worker.live() == 1
+    assert worker.run(PID, None, _soon()).value != first
     assert worker.run(BIG, 10, _soon()).value == b"x" * 10
 
 
@@ -139,7 +160,7 @@ def test_a_job_whose_deadline_passes_while_it_waits_for_the_single_flight_never_
     time.sleep(0.2)
     with pytest.raises(cpu_worker.Expired):
         worker.run(ECHO, 1, _soon(0.3))
-    holder.join(10)
+    holder.join(30)
     assert failures == []
     assert worker.run(ECHO, 2, _soon()).value["echo"] == 2
 
@@ -155,13 +176,52 @@ def test_an_expired_deadline_starts_no_job(worker: cpu_worker.Worker) -> None:
 def test_the_single_flight_is_released_after_a_failed_job(worker: cpu_worker.Worker) -> None:
     with pytest.raises(cpu_worker.WorkerTimeout):
         worker.run(NAP, 30.0, _soon(0.5))
-    assert worker.run(ECHO, 3, _soon(5.0)).value["echo"] == 3
+    assert worker.run(ECHO, 3, _soon()).value["echo"] == 3
 
 
 @pytest.mark.feature("bounded-cpu-worker")
-def test_stop_reaps_the_child_and_the_worker_never_keeps_more_than_one(worker: cpu_worker.Worker) -> None:
+def test_closing_the_worker_fails_a_running_job_reaps_its_child_and_starts_no_other(
+    worker: cpu_worker.Worker,
+) -> None:
+    worker.run(PID, None, _soon())
+    failures: list[BaseException] = []
+
+    def long() -> None:
+        try:
+            worker.run(NAP, 30.0, _soon())
+        except cpu_worker.WorkerError as exc:
+            failures.append(exc)
+
+    holder = threading.Thread(target=long)
+    holder.start()
+    time.sleep(1.0)
+    worker.close()
+    holder.join(30)
+    assert [type(exc) for exc in failures] == [cpu_worker.WorkerError]
+    assert worker.live() == 0
+    with pytest.raises(cpu_worker.WorkerError, match="closed"):
+        worker.run(ECHO, 1, _soon())
+    assert worker.live() == 0
+    worker.start()
+    assert worker.run(ECHO, 4, _soon()).value["echo"] == 4
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_the_worker_never_keeps_more_than_one_child_and_close_reaps_it(worker: cpu_worker.Worker) -> None:
     for _ in range(3):
         worker.run(PID, None, _soon())
         assert worker.live() == 1
-    worker.stop()
+    worker.close()
     assert worker.live() == 0
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_the_controller_starts_the_worker_in_its_run_and_closes_it_when_the_run_ends() -> None:
+    from scripts.swarm import controller
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(controller.main)))
+    (guarded,) = [node for node in ast.walk(tree) if isinstance(node, ast.Try) and node.finalbody]
+    started = [ast.unparse(node) for node in guarded.body]
+    closed = [ast.unparse(node) for node in guarded.finalbody]
+    assert started[0] == "cpu_worker.WORKER.start()"
+    assert "cpu_worker.WORKER.close()" in closed

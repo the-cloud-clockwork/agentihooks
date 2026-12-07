@@ -262,11 +262,13 @@ def _apply_ranking(store: Any, write: Write) -> list[str]:
                     f"the claim queue heads of swarm {write.key} changed since the rank pass read them"
                 )
             if (
-                ranking.inputs
+                ranking.landed is not None
+                and ranking.inputs
                 and dispatcher.authority(store.config(write.key), capacity.read(store, write.key)) != ranking.inputs
             ):
                 raise RevisionConflict(
-                    f"the autonomy, focus weight or lane seats of swarm {write.key} changed since the rank pass read them"
+                    f"the autonomy, focus weight, fix phase or lane seats of swarm {write.key} changed since the rank "
+                    "pass read them"
                 )
             return dispatcher.apply_ranking(write.key, store, ranking)
         case _:

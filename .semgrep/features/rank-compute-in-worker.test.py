@@ -14,4 +14,4 @@ def rank_writes(tick, get, deadline):
 
 def rank_writes(tick, get, deadline):
     # ruleid: feature-rank-compute-in-worker
-    return [tick.dispatcher.rank_decision(get("slug"), get("config"), get("store"), get("ledger"), get("doc"), 1)]
+    return tick.dispatcher.rank_plan(tick.dispatcher.rank_gather(get("slug"), get("config"), get("store"), get("doc"), 1))
