@@ -156,8 +156,7 @@ def main() -> None:
         if left <= 0:
             print(
                 f"The {ADMISSION_BOUND_SECONDS // 60} minute admission bound since the group was created has passed;"
-                " admitting this group",
-                flush=True,
+                " admitting this group"
             )
             return
         print("Waiting for the predecessor queue group's runner allocation", flush=True)

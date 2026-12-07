@@ -355,7 +355,7 @@ def test_a_never_allocated_predecessor_admits_the_group_at_its_bound_from_creati
     queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _queue_entrypoint(monkeypatch, tmp_path)
-    clock = [CREATED + 30]
+    clock = [CREATED + 59.5]
     sleeps: list[float] = []
 
     def sleep(seconds: float) -> None:
@@ -367,7 +367,7 @@ def test_a_never_allocated_predecessor_admits_the_group_at_its_bound_from_creati
     monkeypatch.setattr(order.time, "sleep", sleep)
     order.main()
     assert clock[0] == CREATED + order.ADMISSION_BOUND_SECONDS
-    assert sleeps == [60] * 10 + [30]
+    assert sleeps == [60] * 10 + [0.5]
     assert "repos/owner/repo/actions/runs/11" in queue["calls"]
     output = capsys.readouterr().out.splitlines()
     assert output[-1] == "The 11 minute admission bound since the group was created has passed; admitting this group"
