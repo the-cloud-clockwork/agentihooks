@@ -185,10 +185,12 @@ WORKER_INSTALL_PROFILE="$worker_profile" "${install_env[@]}" python3 - <<'PY'
 import os
 import re
 import subprocess
+import sys
 
 result = subprocess.run(['agentihooks', '--query'], capture_output=True, text=True)
 if result.returncode:
-    raise SystemExit('worker-hive: profile query failed')
+    print('worker-hive: profile query failed', file=sys.stderr)
+    raise SystemExit(result.returncode)
 expected = [name.strip() for name in os.environ['WORKER_INSTALL_PROFILE'].split(',')]
 records = [record.strip() for record in result.stdout.splitlines()
            if not re.fullmatch(r'(?:(?:claude|codex|copilot): )?settings: .+', record.strip())]
