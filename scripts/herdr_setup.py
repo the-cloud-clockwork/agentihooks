@@ -229,7 +229,9 @@ def status() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks herdr", description="Install and configure herdr")
-    parser.add_argument("action", nargs="?", choices=("status", "install", "configure", "enable", "disable", "check"))
+    parser.add_argument(
+        "action", nargs="?", choices=("status", "install", "configure", "enable", "disable", "check", "apply")
+    )
     args = parser.parse_args(argv)
     if args.action is None:
         if binary() is None and sys.stdin.isatty():
@@ -243,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
         from scripts.herdr_policy import check
 
         return check(binary(), config_path())
+    if args.action == "apply":
+        apply_config(config_path())
+        return 0
     if args.action == "status":
         return status()
     if args.action == "enable":

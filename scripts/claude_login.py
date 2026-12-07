@@ -216,19 +216,19 @@ def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: i
     if slot is not None and not 1 <= slot <= login.MAX_SLOTS:
         _fail(login.SLOT_RANGE.format(number=slot, cap=login.MAX_SLOTS))
         return 2
-    try:
-        os.environ[login.SLOT_ENV] = str(login.empty() if slot is None else slot)
-        epoch = login.claim(PROG, os.getpid(), alone=True)
-    except login.LoginRefused as exc:
-        _fail(str(exc))
-        return 1
-    target = login.build((deps.render or _rendered)(login.LANE))
-    print(term_colors.blue(STEP_MASTER.format(home=target)))
     argv = [shutil.which("claude") or "claude", *login.SETTINGS, *login.LOGIN]
     try:
-        code = deps.run(argv, env=login.child(environ, target)).returncode
-    except OSError as exc:
-        _fail(CANNOT_RUN.format(binary=argv[0], reason=exc.strerror or exc))
+        os.environ[login.SLOT_ENV] = str(login.empty() if slot is None else slot)
+        with login.holding(PROG, os.getpid(), alone=True) as epoch:
+            target = login.build((deps.render or _rendered)(login.LANE))
+            print(term_colors.blue(STEP_MASTER.format(home=target)))
+            try:
+                code = deps.run(argv, env=login.child(environ, target)).returncode
+            except OSError as exc:
+                _fail(CANNOT_RUN.format(binary=argv[0], reason=exc.strerror or exc))
+                return 1
+    except login.LoginRefused as exc:
+        _fail(str(exc))
         return 1
     if code:
         _fail(MASTER_FAILED.format(code=code))
