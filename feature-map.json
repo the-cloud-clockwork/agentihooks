@@ -18407,7 +18407,10 @@
         "tests/swarm/test_queue_exit.py::test_unknown_or_assertion_failure_still_refuses_unchanged_head",
         "tests/swarm/test_queue_exit.py::test_timeout_does_not_hide_another_failed_job",
         "tests/swarm/test_queue_exit.py::test_incomplete_or_ambiguous_failed_jobs_refuse_requeue",
-        "tests/swarm/test_queue_exit.py::test_unit_lost_requires_only_the_proven_underlying_timeout"
+        "tests/swarm/test_queue_exit.py::test_unit_lost_requires_only_the_proven_underlying_timeout",
+        "tests/swarm/test_queue_exit.py::test_executed_cancelled_jobs_cannot_hide_assertion_failures",
+        "tests/swarm/test_queue_exit.py::test_cancelled_jobs_without_assertion_failures_allow_requeue",
+        "tests/swarm/test_queue_exit.py::test_cancelled_job_without_execution_metadata_refuses_requeue"
       ],
       "rules": [
         "feature-queue-requeue-assertion-evidence"

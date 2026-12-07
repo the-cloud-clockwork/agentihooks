@@ -55,11 +55,11 @@ def _failed(repo: str, item: dict, run: Callable[..., Any]) -> bool:
     )
 
 
-def _infrastructure_log(text: str) -> bool:
+def _infrastructure_log(text: str, cancelled: bool = False) -> bool:
     if ASSERTION.search(text):
         return False
     errors = [line.partition("##[error]")[2].strip() for line in text.splitlines() if "##[error]" in line]
-    return bool(errors) and all(INFRASTRUCTURE.fullmatch(error) for error in errors)
+    return (cancelled or bool(errors)) and all(INFRASTRUCTURE.fullmatch(error) for error in errors)
 
 
 def _requeue_jobs(repo: str, run_id: int, run: Callable[..., Any]) -> list[dict[str, Any]] | None:
@@ -103,14 +103,22 @@ def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) ->
         return True
     if any(job["conclusion"] not in (*CLEAN, *FAILED_JOB) for job in jobs):
         return True
-    failed = [job for job in jobs if job["conclusion"] in FAILED_JOB and job["name"] != SUMMARY]
+    if any(job["conclusion"] == "cancelled" and "started_at" not in job for job in jobs):
+        return True
+    cancelled = {job["name"] for job in jobs if job["conclusion"] == "cancelled"}
+    failed = [
+        job
+        for job in jobs
+        if job["name"] != SUMMARY
+        and (job["conclusion"] in FAILED_JOB or (job["conclusion"] == "cancelled" and job["started_at"] is not None))
+    ]
     if not failed:
         return item["conclusion"] != "cancelled"
     logs = _failure_logs(repo, failed, run)
     if logs is None:
         return True
     direct = {name: text for name, text in logs.items() if name != "unit-lost"}
-    if not direct or not all(_infrastructure_log(text) for text in direct.values()):
+    if not direct or not all(_infrastructure_log(text, name in cancelled) for name, text in direct.items()):
         return True
     if "unit-lost" in logs:
         text = logs["unit-lost"]
