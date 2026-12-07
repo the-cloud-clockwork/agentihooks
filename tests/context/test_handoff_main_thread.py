@@ -81,3 +81,32 @@ def test_child_hook_preserves_the_directive_for_its_parent(
     handler(payload)
     emitter.flush(event)
     assert notice not in capsys.readouterr().out
+
+
+@pytest.mark.feature("swarm-handoff-main-thread")
+def test_recycle_wrapper_defaults_to_the_main_thread(
+    handoff_context: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(recycle, "_used", lambda _: 600_000)
+    assert "HANDOFF PREPARATION" in (hook_manager._recycle_directive("parent") or "")
+    assert (tmp_path / "context_usage" / "parent.prepare").exists()
+
+
+@pytest.mark.feature("swarm-handoff-main-thread")
+@pytest.mark.parametrize("route", [("claude", "PreToolUse"), ("codex", "PostToolUse")])
+def test_missing_session_never_reads_usage_or_creates_a_marker(
+    handoff_context: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    route: tuple[str, str],
+) -> None:
+    target, event = route
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
+    usage = Mock(return_value=600_000)
+    monkeypatch.setattr(recycle, "_used", usage)
+    hook_manager.EVENT_HANDLERS[event]({"tool_name": "Unknown", "tool_input": {}})
+    emitter.flush(event)
+    assert "HANDOFF PREPARATION" not in capsys.readouterr().out
+    usage.assert_not_called()
+    assert not (tmp_path / "context_usage").exists()
