@@ -42,7 +42,11 @@ class Tasks(Covered):
 
 
 def direct(
-    merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, groups: int = 2, queued: bool = False
+    merging: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    groups: int = 2,
+    queued: bool = False,
+    state: str | None = "OPEN",
 ) -> tuple[Tasks, list[str]]:
     """Make task t1 a claimed, unreleased worker task and route its merge queue command through fakes; return the
     ledger and the merge queue actions the command asked for."""
@@ -69,7 +73,8 @@ def direct(
     monkeypatch.setattr(cli, "LedgerClient", lambda: ledger)
     monkeypatch.setattr(ready, "_checkout", lambda *args: TOP)
     monkeypatch.setattr(merge_queue, "operate", operate)
-    monkeypatch.setattr(cli.ledger_events, "view", lambda url: SimpleNamespace(head=HEAD, queued=queued))
+    pull = None if state is None else SimpleNamespace(head=HEAD, queued=queued, state=state)
+    monkeypatch.setattr(cli.ledger_events, "view", lambda url: pull)
     return ledger, actions
 
 
@@ -94,7 +99,7 @@ def test_a_direct_queue_waits_behind_a_held_urgent_task_that_then_takes_the_free
     held(merging, rank="urgent")
     result = queue(merging, capsys)
     assert "queue" not in actions
-    assert result["waiting"] and result["ahead"] == "t3" and result["head"] == HEAD
+    assert result["waiting"] and result["ahead"] == "t3" and result["head"] == HEAD and result["queued"] is False
     found = ready.record(merging.store, "sw", "t1")
     assert found is not None and found["on"]["kind"] == "checks" and found["at"] == NOW
     assert merging.rows["t1"]["awaiting"] == "merge"
@@ -153,3 +158,75 @@ def test_a_pull_request_already_in_the_merge_queue_is_not_held_back(
     result = queue(merging, capsys)
     assert actions[-1] == "queue" and "waiting" not in result
     assert ready.record(merging.store, "sw", "t1") is None
+
+
+def first(merging: SimpleNamespace, task_id: str) -> None:
+    """Move task ``task_id`` to the front of the ledger order."""
+    rows = merging.rows
+    moved = {task_id: rows.pop(task_id), **rows}
+    rows.clear()
+    rows.update(moved)
+
+
+def tied(merging: SimpleNamespace) -> None:
+    """Give held task t3 the same ready time as the unreleased worker's turn."""
+    found = ready.record(merging.store, "sw", "t3")
+    assert found is not None
+    ready.save(merging.store, "sw", "t3", {**found, "at": NOW})
+
+
+@pytest.mark.feature("direct-queue-waits-held-turn")
+def test_a_held_task_with_an_equal_turn_after_the_worker_in_ledger_order_waits_behind_it(
+    merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, actions = direct(merging, monkeypatch)
+    held(merging)
+    tied(merging)
+    result = queue(merging, capsys)
+    assert actions[-1] == "queue" and "waiting" not in result
+
+
+@pytest.mark.feature("direct-queue-waits-held-turn")
+def test_a_held_task_with_an_equal_turn_before_the_worker_in_ledger_order_goes_first(
+    merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, actions = direct(merging, monkeypatch)
+    held(merging)
+    tied(merging)
+    first(merging, "t3")
+    assert queue(merging, capsys)["ahead"] == "t3"
+    assert "queue" not in actions
+
+
+@pytest.mark.feature("direct-queue-waits-held-turn")
+def test_a_room_record_of_a_task_no_longer_released_never_holds_a_direct_queue(
+    merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, actions = direct(merging, monkeypatch)
+    held(merging, rank="urgent")
+    merging.rows["t3"]["awaiting"] = ""
+    result = queue(merging, capsys)
+    assert actions[-1] == "queue" and "waiting" not in result
+
+
+@pytest.mark.feature("direct-queue-waits-held-turn")
+@pytest.mark.parametrize("state", [None, "MERGED", "CLOSED"])
+def test_an_unread_or_closed_pull_request_keeps_the_direct_path(
+    merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], state: str | None
+) -> None:
+    _, actions = direct(merging, monkeypatch, state=state)
+    held(merging, rank="urgent")
+    result = queue(merging, capsys)
+    assert actions[-1] == "queue" and "waiting" not in result
+    assert ready.record(merging.store, "sw", "t1") is None
+
+
+@pytest.mark.feature("direct-queue-waits-held-turn")
+def test_a_caller_without_a_task_never_waits_its_turn(
+    merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, actions = direct(merging, monkeypatch)
+    held(merging, rank="urgent")
+    monkeypatch.setattr(cli, "_hotfix_master", lambda *args: True)
+    result = queue(merging, capsys)
+    assert actions == ["queue"] and "waiting" not in result

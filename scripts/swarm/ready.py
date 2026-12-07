@@ -247,11 +247,12 @@ def ahead(store: Any, slug: str, ledger: Any, task_id: str, now_ms: int) -> str 
     """The released task the merge pass holds for room in the merge queue whose turn comes before task ``task_id``'s,
     read with the merge pass's own turn order; None when no held task comes first."""
     run = Pass(store, slug, ledger, _unread, _unread, now_ms)
-    rows = {row["id"]: row for row in ledger.tasks(slug)}
-    mine = _turn(run, rows.get(task_id) or {"id": task_id})
-    for row in rows.values():
-        found = record(store, slug, row["id"]) if row["id"] != task_id and awaiting(row) else None
-        if found and found.get("room") and _turn(run, row) < mine:
+    rows = list(ledger.tasks(slug))
+    place = next((index for index, row in enumerate(rows) if row["id"] == task_id), len(rows))
+    mine = (*_turn(run, rows[place] if place < len(rows) else {"id": task_id}), place)
+    for index, row in enumerate(rows):
+        found = record(store, slug, row["id"]) if index != place and awaiting(row) else None
+        if found and found.get("room") and (*_turn(run, row), index) < mine:
             return row["id"]
     return None
 

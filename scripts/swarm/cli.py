@@ -2237,7 +2237,7 @@ def _behind(store: Any, args: argparse.Namespace, agent: AgentRecord | None) -> 
     if first is None:
         return None
     pull = ledger_events.view(args.url)
-    if pull is None or pull.queued:
+    if pull is None or pull.state != "OPEN" or pull.queued:
         return None
     return {
         "url": args.url,
