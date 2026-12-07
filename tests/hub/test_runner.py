@@ -548,6 +548,7 @@ def test_stop_ends_the_detached_loop_and_its_outcomes_reach_a_pass(bus: Bus, mon
         assert polled.is_set()
         assert reported[0] == "handled"
         bus.events.publish("swarm.s.reconcile.requested", event("r2", 1, key="t2"))
+        deadline = time.monotonic() + 10
         later: list[str] = []
         while "handled" not in later and time.monotonic() < deadline:
             later.extend(hosted.run_once(timeout_ms=50).get("reconciler", []))
