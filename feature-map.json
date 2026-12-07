@@ -18389,7 +18389,8 @@
       "tests": [
         "tests/inbox/test_hub_provision.py::test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss",
         "tests/hub/test_inbox_provision.py::test_a_readdressed_item_prepares_its_new_seat_before_retrying",
-        "tests/hub/test_inbox_provision.py::test_failed_consumer_preparation_publishes_nothing_and_keeps_the_retry"
+        "tests/hub/test_inbox_provision.py::test_failed_consumer_preparation_publishes_nothing_and_keeps_the_retry",
+        "tests/hub/test_inbox_provision.py::test_direct_agent_mail_publishes_without_preparing_a_seat"
       ],
       "semgrep_rule": "hub-seat-inbox-provision"
     }
