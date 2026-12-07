@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1420 · 2026-12-07
+
+### 2026-12-07 · f005f07bac79 · #15402 · @agenticore-app
+
+**Hive compare covers herdr, gws, OpenBao, conditions and crons**
+
+This change extends the hive configuration snapshot to publish five additional sections—herdr, gws, OpenBao, conditions, and crons—reporting only names and states, never secret values, and lets `agentihooks hive compare` grade them with a new `--sections` filter. It matters because the hive parity effort needs `hive compare` to confirm every hive matches the workstation across these areas, which the snapshot previously omitted entirely; probes run safely under a shared 10 second deadline in daemon threads so a stalled check cannot block the beat, and older peers degrade gracefully by showing missing sections rather than erroring.
+
+### 2026-12-07 · 6425002f9274 · #15439 · @agenticore-app
+
+**Provision durable hive seat inboxes on the privileged hub**
+
+This change fixes seat inbox delivery by having the privileged hub create the durable NATS consumer before publishing, since hive receivers only bind with restricted credentials and previously failed with a 404 consumer-not-found error. It preserves existing member grants, direct sends, and durable identities, and tracks a consumer creation epoch so unconfirmed messages correctly follow recreation while confirmed messages still deduplicate. This restores reliable wake delivery across hives without relying on the slower Redis fallback path.
+
 ## v2.17.1419 · 2026-12-07
 
 ### 2026-12-07 · b742ee6c18e2 · #15440 · @agenticore-app
