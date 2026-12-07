@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -135,20 +136,23 @@ def test_differences_name_every_missing_and_extra_entry_per_section():
     assert config.differences(base, base) == []
 
 
-def test_publish_writes_the_snapshot_once_until_it_expires(redis, tmp_path, monkeypatch):
+def test_publish_writes_the_snapshot_once_until_it_expires(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import os
 
     from scripts.hive import config, registry
 
     calls = []
 
-    def snapshot(environ, home, state, repos):
+    def snapshot(environ: dict[str, str], home: Path, state: Path, repos: list[str]) -> dict[str, list[str]]:
         calls.append((environ, home, state, repos))
         return {"accounts": [f"call-{len(calls)}"]}
 
     monkeypatch.setattr(config, "snapshot", snapshot)
     monkeypatch.setattr(config.Path, "home", lambda: tmp_path / "home")
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
+    registry.register(redis, "pod", "pod", ["github.com/owner/agentihooks"])
     config.publish(redis, "pod", ["github.com/owner/agentihooks"])
     key = f"{registry.key('pod')}:config"
     assert calls == [(os.environ, tmp_path / "home", tmp_path / "state", ["github.com/owner/agentihooks"])]
