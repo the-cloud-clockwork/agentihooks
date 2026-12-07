@@ -2018,3 +2018,43 @@ def test_a_forced_token_launch_asks_the_forced_credential_after_a_refusal(
     with pytest.raises(router.RoutingError) as raised:
         login.launch_token("/opt/claude", [], _environ(rendered), "")
     assert (raised.value, len(picked)) == (refusal, 1)
+
+
+GONE_PID = 2**30
+
+
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_prune_drops_dead_holders_and_their_alone_mark_and_keeps_the_epoch(ah: Path) -> None:
+    login.root(2).mkdir(parents=True)
+    login._write(
+        login.root(2) / login.OWNER,
+        {"epoch": 309, "alone": "claude-login", "holders": {"master@a-1": os.getpid(), "claude-login": GONE_PID}},
+    )
+    assert login.prune_all() == {2: ["claude-login"]}
+    assert json.loads((login.root(2) / login.OWNER).read_text()) == {
+        "epoch": 309,
+        "holders": {"master@a-1": os.getpid()},
+    }
+
+
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_prune_drops_an_alone_mark_whose_holder_is_gone(ah: Path) -> None:
+    login.root(3).mkdir(parents=True)
+    login._write(login.root(3) / login.OWNER, {"epoch": 4, "alone": "master@gone", "holders": {"x": os.getpid()}})
+    assert login.prune_all() == {3: []}
+    assert json.loads((login.root(3) / login.OWNER).read_text()) == {"epoch": 4, "holders": {"x": os.getpid()}}
+
+
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_prune_leaves_live_records_unwritten_and_creates_no_slot(ah: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    login.root(1).mkdir(parents=True)
+    kept = {"epoch": 2, "alone": "master@a-1", "holders": {"master@a-1": os.getpid()}}
+    login._write(login.root(1) / login.OWNER, kept)
+
+    def refuse(path: Path, doc: dict) -> None:
+        raise AssertionError(f"rewrote {path}")
+
+    monkeypatch.setattr(login, "_write", refuse)
+    assert login.prune_all() == {}
+    assert json.loads((login.root(1) / login.OWNER).read_text()) == kept
+    assert not login.root(4).exists()

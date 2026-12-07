@@ -1,0 +1,18 @@
+rules:
+  - id: master-login-beat-prunes-owners
+    languages: [python]
+    severity: ERROR
+    message: The hive daemon beat must call `master_claude_login.prune_all()`; a master launch execs into claude under the launcher pid, so nothing else drops its holder from a slot owner record when it exits.
+    patterns:
+      - pattern: |
+          def beat(...):
+              ...
+      - pattern-not: |
+          def beat(...):
+              ...
+              master_claude_login.prune_all()
+              ...
+    paths:
+      include:
+        - /scripts/hive/daemon.py
+        - '*.test.py'
