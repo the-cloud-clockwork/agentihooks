@@ -3,7 +3,6 @@ from threading import Event
 from types import SimpleNamespace
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm.store import RedisStore
@@ -12,9 +11,13 @@ from scripts.tick.step import Context, Result
 from scripts.tick.steps import masters
 from tests.tick.test_placement_worker import GROUP, Step, _ctx
 
+MASTER_TICK_SPAWN = True
+
 
 @pytest.mark.feature("tick-master-launch-detached")
 def test_tick_master_frees_the_placement_worker_while_its_launch_is_in_flight(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     release, launched, following = Event(), Event(), Event()
     calls: list[tuple[list[str], dict[str, Any]]] = []
 
