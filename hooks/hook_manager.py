@@ -1488,7 +1488,7 @@ def _fit_pretool(blocks: list[tuple[str, str]]) -> str:
     return fit(blocks, budget_chars(), sep="\n\n")
 
 
-def on_pre_tool_use(payload: dict) -> None:
+def on_pre_tool_use(payload: dict[str, Any]) -> None:
     """Handle PreToolUse event.
 
     Conditions run first, so every guard judges the input that will run. Bypass mode lifts the block on
@@ -2038,7 +2038,7 @@ def _trace_phase(phase: str, tool_name: str, session_id: str = ""):
         )
 
 
-def on_post_tool_use(payload: dict) -> None:
+def on_post_tool_use(payload: dict[str, Any]) -> None:
     """Handle PostToolUse event."""
     tool_name = payload.get("tool_name", "unknown")
     log(f"Post tool use: {tool_name}", {"tool": tool_name})
