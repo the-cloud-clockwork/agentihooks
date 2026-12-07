@@ -3,6 +3,7 @@ a step waiting for the lock never holds one of the pass's shared step workers.""
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from threading import Event, Lock, current_thread
 from time import sleep
 from typing import Any
@@ -80,6 +81,24 @@ def _quick(ctx: Context) -> Result:
     return Result()
 
 
+def _hold_until_queued(placer: pool.Placer, calls: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    released, queued = Event(), list[object]()
+    placer.submit(released.wait, 10.0)
+
+    def counted(queue: Callable[..., object]) -> Callable[..., object]:
+        def run(*args: Any, **kwargs: Any) -> object:
+            future = queue(*args, **kwargs)
+            queued.append(future)
+            if len(queued) == calls:
+                released.set()
+            return future
+
+        return run
+
+    monkeypatch.setattr(placer, "first", counted(placer.first))
+    monkeypatch.setattr(placer, "behind", counted(placer.behind))
+
+
 @pytest.mark.feature("placement-lock-steps-on-one-placement-worker")
 def test_a_step_ready_beside_more_lock_takers_than_workers_starts_while_they_wait_for_the_lock() -> None:
     gate, taken = Event(), Lock()
@@ -152,33 +171,32 @@ def test_lock_taking_steps_of_a_pass_run_one_at_a_time_on_its_one_placement_work
 
 
 @pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
-def test_a_kept_lock_taking_step_ready_beside_a_slower_one_ahead_of_it_runs_first_on_the_placement_worker() -> None:
+def test_a_lock_taking_step_bound_to_its_lane_runs_on_the_placement_worker_before_a_kept_one_ready_beside_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     order: list[str] = []
-    seated = Event()
 
-    def notice(ctx: Context) -> Result:
-        seated.wait(10)
-        order.append("notice")
-        return Result()
+    def runs(name: str) -> Callable[[Context], Result]:
+        def run(ctx: Context) -> Result:
+            order.append(name)
+            return Result()
 
-    def seat(ctx: Context) -> Result:
-        order.append("seat")
-        seated.set()
-        return Result()
+        return run
 
     steps = (
-        Step("placing notice", notice, GROUP, placing=True, budget_s=15.0),
-        Step("placing seat", seat, GROUP, placing=True, kept=True),
+        Step("placing seat", runs("seat"), GROUP, placing=True, kept=True),
+        Step("placing notice", runs("notice"), GROUP, placing=True),
     )
-    with pool.running(workers=2, critical_s=20.0, slow_s=20.0):
+    with pool.running(workers=2, critical_s=20.0, slow_s=20.0) as found:
+        _hold_until_queued(found.placer, len(steps), monkeypatch)
         rows = engine.run_group(GROUP, Context(View(), Deadline.after(20.0)), steps)
 
-    assert order == ["seat", "notice"]
+    assert order == ["notice", "seat"]
     assert {record.name: record.outcome for record in rows} == {step.name: engine.OK for step in steps}
 
 
 @pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
-def test_the_kept_placing_steps_of_the_placement_site_reach_the_placement_worker_ahead_of_quota_notice(
+def test_quota_notice_and_dispatch_seat_reach_the_placement_worker_ahead_of_the_kept_placing_steps_of_their_site(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     site = (
@@ -203,10 +221,12 @@ def test_the_kept_placing_steps_of_the_placement_site_reach_the_placement_worker
 
     for name in site:
         monkeypatch.setitem(registered[name].__dict__, "run", starts(name))
-    with pool.running(workers=2, critical_s=20.0, slow_s=20.0):
+    with pool.running(workers=2, critical_s=20.0, slow_s=20.0) as found:
+        _hold_until_queued(found.placer, len(site), monkeypatch)
         rows = engine.run_graph((registered[name] for name in site), Context(View(), Deadline.after(20.0)))
 
-    assert set(started[:6]) == {
+    assert started[:2] == ["quota notice", "dispatch seat"]
+    assert set(started[2:]) == {
         "codex hook order",
         "master down",
         "tick master",
@@ -214,8 +234,77 @@ def test_the_kept_placing_steps_of_the_placement_site_reach_the_placement_worker
         "seat alarm",
         "rank pass",
     }
-    assert started[6:] == ["quota notice", "dispatch seat"]
     assert {record.name: record.outcome for record in rows} == dict.fromkeys(site, engine.OK)
+
+
+@pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
+def test_a_pass_whose_quota_notice_holds_the_placement_worker_still_completes_dispatch_seat_inside_the_critical_lane(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kept = ("codex hook order", "master down", "tick master", "master scale", "seat alarm", "rank pass")
+    site = ("quota notice", *kept, "dispatch seat", "reap", "expert seats")
+    seconds = {"quota notice": 0.5, "reap": 0.05, "dispatch seat": 0.0, "expert seats": 0.0} | dict.fromkeys(kept, 0.6)
+    registered = {step.name: step for wave in registry.waves() for step in wave}
+    ended: list[str] = []
+
+    def runs(name: str) -> Callable[[Context], Result]:
+        def run(ctx: Context) -> Result:
+            sleep(seconds[name])
+            ended.append(name)
+            return Result()
+
+        return run
+
+    for name in site:
+        monkeypatch.setitem(registered[name].__dict__, "run", runs(name))
+    with pool.running(workers=2, critical_s=3.0, slow_s=3.0) as found:
+        _hold_until_queued(found.placer, len(site) - 1, monkeypatch)
+        rows = engine.run_graph((registered[name] for name in site), Context(View(), Deadline.after(20.0)))
+        assert found.critical.expired
+
+    assert {record.name: record.outcome for record in rows} == dict.fromkeys(site, engine.OK)
+    placed = [name for name in ended if name != "reap"]
+    assert placed[:3] == ["quota notice", "dispatch seat", "expert seats"]
+    assert set(placed[3:]) == set(kept)
+
+
+@pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
+def test_the_placement_worker_starts_the_calls_queued_first_before_those_queued_behind_each_in_queue_order() -> None:
+    released, order = Event(), list[str]()
+    placer = pool.Placer()
+    placer.submit(released.wait, 10.0)
+    queued = [
+        placer.behind(partial(order.append, "behind one")),
+        placer.first(partial(order.append, "ahead one")),
+        placer.behind(partial(order.append, "behind two")),
+        placer.first(partial(order.append, "ahead two")),
+    ]
+    released.set()
+    for future in queued:
+        future.result(10.0)
+    placer.shutdown()
+
+    assert order == ["ahead one", "ahead two", "behind one", "behind two"]
+
+
+@pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
+def test_a_pass_end_cancels_a_call_queued_first_on_its_placement_worker_without_waiting_for_the_running_one() -> None:
+    gate, started, finished = Event(), Event(), Event()
+
+    def blocker() -> None:
+        started.set()
+        gate.wait(10)
+        finished.set()
+
+    try:
+        with pool.running(workers=1) as found:
+            found.placer.submit(blocker)
+            assert started.wait(10)
+            queued = found.placer.first(lambda: None)
+        assert not finished.is_set()
+        assert queued.cancelled()
+    finally:
+        gate.set()
 
 
 @pytest.mark.feature("placement-lock-steps-on-one-placement-worker")
