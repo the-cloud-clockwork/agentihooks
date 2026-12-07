@@ -775,7 +775,7 @@ def test_the_member_step_of_hive_remove_ends_the_member_openbao_token(store: Any
     kept = auth.mint(store.redis, "anton-8", PUBLIC, "accessor-kept")["id"]
     step = dict(remove.STEPS)["member"]
 
-    done = step(store, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), remove.Plan(member, "anton-9", "p"), None)
+    done = step(store, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), remove.Plan(member, "anton-9", "p"), remove.Host())
 
     assert done == [f"revoked member {member} and its Redis user"]
     assert fake.revoked == ["accessor-gone"]

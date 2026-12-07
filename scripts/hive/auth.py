@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from scripts import openbao_kv
 from scripts.auth import switch
 from scripts.events import state
 from scripts.events.bus import StateStore
@@ -165,7 +166,7 @@ def members(client) -> dict[str, dict]:
     return {member_id: found for member_id in hive_state.index(client) if (found := member(client, member_id))}
 
 
-def mint(redis, name: str, redis_url: str) -> dict:
+def mint(redis, name: str, redis_url: str, openbao_accessor: str = "") -> dict:
     member_id = secrets.token_hex(8)
     password = secrets.token_urlsafe()
     ledger = secrets.token_urlsafe()
@@ -393,7 +394,7 @@ def controller(redis, credential: str) -> bool:
     return bool(expected) and hmac.compare_digest(expected, _digest(credential))
 
 
-def revoke(redis, member_id: str) -> None:
+def revoke(redis, member_id: str, bao: openbao_kv.OpenBao | None = None) -> None:
     found = member(redis, member_id)
     if not found:
         raise HiveError(f"no hive member {member_id}")

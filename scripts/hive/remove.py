@@ -371,7 +371,13 @@ def stop_services(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, pl
     return [f"stopped and disabled {', '.join(stopped)} on {target}"]
 
 
-def revoke(redis: "Redis", hive: str, signer: "nats_grant.Signer | None" = None, dry_run: bool = False) -> list[str]:
+def revoke(
+    redis: "Redis",
+    hive: str,
+    signer: "nats_grant.Signer | None" = None,
+    dry_run: bool = False,
+    bao: openbao_kv.OpenBao | None = None,
+) -> list[str]:
     if auth.member(redis, hive) is None:
         return [f"{hive} holds no member credential"]
     if dry_run:

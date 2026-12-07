@@ -539,7 +539,7 @@ def test_revoke_ends_the_member_openbao_token_while_other_members_keep_theirs(ad
     assert fake.revoked == ["accessor-laptop"]
     assert fake.tokens == {"accessor-desk": "token-desk"}
     assert sorted(auth.members(admin)) == [other["id"]]
-    assert auth.member(admin, other["id"])["openbao_accessor"] == "accessor-desk"
+    assert (auth.member(admin, other["id"]) or {}).get("openbao_accessor") == "accessor-desk"
     assert sorted(admin.acl_users()) == ["default", f"hive-{other['id']}"]
 
 
@@ -547,7 +547,9 @@ def test_revoke_ends_the_member_openbao_token_while_other_members_keep_theirs(ad
 def test_a_member_holding_a_token_is_not_revoked_without_an_openbao_client(admin: "Redis") -> None:
     grant = auth.mint(admin, "laptop", PUBLIC, "accessor-laptop")
 
-    with pytest.raises(auth.HiveError, match=f"^{grant['id']} holds an OpenBao token; set OPENBAO_URL and OPENBAO_TOKEN"):
+    with pytest.raises(
+        auth.HiveError, match=f"^{grant['id']} holds an OpenBao token; set OPENBAO_URL and OPENBAO_TOKEN"
+    ):
         auth.revoke(admin, grant["id"])
 
     assert sorted(auth.members(admin)) == [grant["id"]]
@@ -564,7 +566,7 @@ def test_a_refused_token_revoke_keeps_the_member_whole(admin: "Redis") -> None:
     with pytest.raises(auth.HiveError, match=f"the OpenBao token of {grant['id']} was not revoked .*invalid accessor"):
         auth.revoke(admin, grant["id"], _client(TokenBao()))
 
-    assert auth.member(admin, grant["id"])["openbao_accessor"] == "accessor-gone"
+    assert (auth.member(admin, grant["id"]) or {}).get("openbao_accessor") == "accessor-gone"
     assert f"hive-{grant['id']}" in admin.acl_users()
 
 

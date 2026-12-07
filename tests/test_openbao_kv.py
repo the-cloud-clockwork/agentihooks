@@ -170,6 +170,7 @@ def test_a_token_is_created_through_its_role_on_the_auth_mount() -> None:
     assert request.full_url == f"{BAO_URL}/v1/auth/token/create/agentihooks-hive-member"
     assert request.get_method() == "POST"
     assert request.get_header("X-vault-token") == BAO_TOKEN
+    assert isinstance(request.data, bytes)
     assert json.loads(request.data) == {"policies": ["agentihooks-hive"]}
 
 
@@ -193,4 +194,5 @@ def test_a_token_is_revoked_by_its_accessor_on_the_auth_mount() -> None:
     [request] = seen
     assert request.full_url == f"{BAO_URL}/v1/auth/token/revoke-accessor"
     assert request.get_method() == "POST"
+    assert isinstance(request.data, bytes)
     assert json.loads(request.data) == {"accessor": "member-accessor"}

@@ -69,6 +69,7 @@ class TokenBao(Bao):
         if not request.full_url.startswith(TOKEN_API):
             return super().__call__(request, timeout)
         action = request.full_url.removeprefix(TOKEN_API)
+        assert isinstance(request.data, bytes)
         body = json.loads(request.data)
         if action == "revoke-accessor":
             if body["accessor"] not in self.tokens:
@@ -448,7 +449,7 @@ def _hive_token_bao(fail_writes: bool = False) -> TokenBao:
 
 def _accessor(admin: "Redis", member_id: str) -> str:
     """The OpenBao token accessor a member record keeps."""
-    return auth.member(admin, member_id)["openbao_accessor"]
+    return (auth.member(admin, member_id) or {}).get("openbao_accessor", "")
 
 
 @pytest.mark.feature("hive-member-openbao-token")
