@@ -36,7 +36,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | master down | master seats | tick | 2 | 60 | drained resume | none | none |
 | master scale | master seats | tick | 2 | 60 | drained resume | none | kept-placing-steps-first-on-the-placement-worker |
 | seat alarm | master seats | tick | 2 | 60 | ledger state | none | kept-placing-steps-first-on-the-placement-worker |
-| tick master | master seats | tick | 2 | 60 | drained resume | none | master-launch-lock |
+| tick master | master seats | tick | 2 | 60 | drained resume | none | tick-master-launch-detached |
 | master alarm | master watch | slow | 2 | 60 | none | none | none |
 | night watch | master watch | slow | 22 | 120 | ledger state, sleeping | none | none |
 | master stall | masters | slow | 2 | 60 | drained resume | none | none |
