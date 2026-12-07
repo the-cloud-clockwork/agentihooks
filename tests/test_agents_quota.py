@@ -1352,7 +1352,7 @@ def _slot_gates() -> dict[str, Any]:
     from scripts.routing.reservation import SlotGate
 
     return {
-        "claude": SlotGate("claude", frozenset({"home", "slot_two"})),
+        "claude": SlotGate("claude", frozenset({"home", "slot-two"})),
         "codex": SlotGate("codex", frozenset({"default"})),
     }
 

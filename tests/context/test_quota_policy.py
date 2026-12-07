@@ -11,6 +11,7 @@ import pytest
 from hooks.context import quota_policy as qp
 from scripts import session_bands
 from scripts.routing.reservation import Reservation
+from scripts.routing.slots import account_key
 
 if TYPE_CHECKING:
     from scripts.routing.reservation import SlotGate
@@ -1183,7 +1184,7 @@ SLOT_ACCOUNTS = ("home", "slot_two", "slot_three", "slot_four", "slot_five")
 def _slot_gate(harness: str = "claude") -> "SlotGate":
     from scripts.routing import reservation
 
-    return reservation.SlotGate(harness, frozenset(SLOT_ACCOUNTS))
+    return reservation.SlotGate(harness, frozenset(account_key(each) for each in SLOT_ACCOUNTS))
 
 
 def _slot_evaluate(
