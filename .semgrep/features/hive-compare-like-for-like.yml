@@ -8,13 +8,13 @@ rules:
           - pattern: |
               def publish(...):
                 ...
-                snapshot(..., $REPOS)
+                $FOUND = snapshot(...)
                 ...
-          - metavariable-pattern:
-              metavariable: $REPOS
-              patterns:
-                - pattern: $VALUE
-                - pattern-not: _repositories(...)
+          - pattern-not: |
+              def publish(...):
+                ...
+                $FOUND = snapshot(..., _repositories(...))
+                ...
       - patterns:
           - pattern: |
               def _settings(...):
