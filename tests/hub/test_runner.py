@@ -525,6 +525,7 @@ def test_a_held_detached_poll_never_holds_a_main_lane_pass(bus: Bus) -> None:
             assert {name: passes[name] for name in MAIN_LANE} == {name: ["handled"] for name in MAIN_LANE}
             assert "reconciler" not in passes
         assert all(len(ids) == 3 for ids in seen.values())
+        assert sum(thread.name == runner.DETACHED_THREAD for thread in threading.enumerate()) == 1
     finally:
         held.set()
         hosted.stop()
@@ -551,6 +552,7 @@ def test_stop_ends_the_detached_loop_and_its_outcomes_reach_a_pass(bus: Bus, mon
     finally:
         hosted.stop()
     assert not _detached_alive()
+    assert lease.read(bus.state(lease.BUCKET), "reactor.reconciler") == lease.LeaseState("a", 0)
 
 
 @pytest.mark.feature("hub-reconciler-detached-loop")
@@ -578,6 +580,46 @@ def test_a_hub_without_detached_reactors_starts_no_detached_loop(bus: Bus) -> No
     assert hosted.run_once(timeout_ms=0) == {"pulls": []}
     assert not _detached_alive()
     hosted.stop()
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_stop_keeps_the_lease_of_a_detached_poll_still_running(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.01)
+    held, polling = threading.Event(), threading.Event()
+    pulls = registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, singleton=True)
+    reactors = registry.Registry([pulls], detached=[_held_reconciler(held, polling)])
+    hosted = runner.HubRunner(bus, reactors, "a", clock=Clock(), lease_ttl_ms=100)
+    leases = bus.state(lease.BUCKET)
+    try:
+        hosted.run_once(timeout_ms=0)
+        assert polling.wait(10)
+        hosted.stop()
+        assert lease.read(leases, "reactor.reconciler") == lease.LeaseState("a", Clock().now + 100)
+        assert lease.read(leases, "reactor.pulls") == lease.LeaseState("a", 0)
+    finally:
+        held.set()
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_a_single_pass_hub_serves_its_detached_reactors_inside_the_pass(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    handler = Recorder()
+    declared = registry.Registry(detached=[registry.Reactor("reconciler", "swarm.*.task.>", handler, singleton=True)])
+    opened = memory.open_bus(BusConfig())
+    opened.events.publish(SUBJECT, event("e1", 1))
+    monkeypatch.setattr(registry, "configured", lambda bus, source=None: declared)
+    monkeypatch.setattr(runner, "open_bus", lambda config: opened)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
+    monkeypatch.delenv("AGENTIHOOKS_BUS_URL", raising=False)
+    monkeypatch.setenv("HOSTNAME", "hub-0")
+    from scripts.hive import buckets
+
+    monkeypatch.setattr(buckets, "provision", lambda bus: None)
+    assert runner.main(["run", "--once"]) == 0
+    assert handler.seen == [("e1", 1)]
+    assert "reconciler: handled\n" in capsys.readouterr().out
+    assert not _detached_alive()
 
 
 def test_a_running_hub_keeps_its_leases_on_a_scheduled_interval(monkeypatch, hive):

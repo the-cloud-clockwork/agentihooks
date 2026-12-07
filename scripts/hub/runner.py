@@ -72,14 +72,14 @@ class HubRunner:
         holder: str,
         clock: lease.Clock = lease.wall_ms,
         lease_ttl_ms: int = LEASE_TTL_MS,
+        detach: bool = True,
     ) -> None:
         self._bus = bus
         self._reactors = list(reactors)
-        self._main = [
-            reactor for reactor in self._reactors if reactor.name not in reactors.own_loop | reactors.detached
-        ]
+        apart = reactors.detached if detach else frozenset[str]()
+        self._main = [reactor for reactor in self._reactors if reactor.name not in reactors.own_loop | apart]
         self._looped = [reactor for reactor in self._reactors if reactor.name in reactors.own_loop]
-        self._detached = [reactor for reactor in self._reactors if reactor.name in reactors.detached]
+        self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
         self._detacher: threading.Thread | None = None
         self._detached_served: dict[str, list[str]] = {}
         self._versions = bus.state(VERSIONS)
@@ -186,12 +186,19 @@ class HubRunner:
             return held
 
     def stop(self) -> None:
+        """Stop the hub and release its singleton leases, keeping those of a detached loop still running after a
+        bounded join so its lease expires on its own instead of letting another replica run beside it."""
         with self._lock:
             self.stopped.set()
             self._holding.clear()
+        lingering: set[str] = set()
         if self._detacher is not None:
             self._detacher.join(IDLE_S)
+            if self._detacher.is_alive():
+                lingering = {reactor.name for reactor in self._detached}
         for name, held in self._leases.items():
+            if name in lingering:
+                continue
             try:
                 held.release()
             except Exception:
@@ -348,7 +355,7 @@ def main(argv: list[str]) -> int:
     exits.serve(bus)
     if serving:
         Path(serving).touch()
-    hub = HubRunner(bus, registry.configured(bus, source=source), holder)
+    hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
     if keeper is not None:
         keeper.start()
