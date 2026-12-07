@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 from nats.js.errors import NotFoundError
 
@@ -25,6 +24,8 @@ from tests.hive.test_nats_grant import signer as signer
 def test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss(
     hub: NatsBus, signer: Signer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import fakeredis
+
     monkeypatch.setattr(bus, "publish", Mock())
     inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
     address = "eng-1@rig"
@@ -85,6 +86,8 @@ def test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss(
 def test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor(
     hub: NatsBus, signer: Signer, monkeypatch: pytest.MonkeyPatch, legacy: bool
 ) -> None:
+    import fakeredis
+
     monkeypatch.setattr(bus, "publish", Mock())
     inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
     address = "eng-1@rig"

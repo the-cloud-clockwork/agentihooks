@@ -115,7 +115,7 @@ def _subject(swarm: str, address: str) -> str:
 
 
 class SeatConsumer:
-    def __init__(self, bus: Bus, state: StateStore, swarm: str, address: str, session: str):
+    def __init__(self, bus: Bus, state: StateStore, swarm: str, address: str, session: str) -> None:
         self._state = state
         self._swarm = swarm
         self._address = address
