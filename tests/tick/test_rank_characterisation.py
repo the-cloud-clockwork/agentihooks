@@ -93,7 +93,7 @@ def test_a_delegated_rank_decision_takes_a_left_head_off_its_lane_before_it_ente
         "moved task c out of the head of the eng claim queue",
         "put task a at the head of the eng claim queue",
     ]
-    assert decided.landed["eng"] == ["a"]
+    assert decided.landed is not None and decided.landed["eng"] == ["a"]
 
 
 @pytest.mark.feature("rank-compute-on-a-bounded-cpu-worker")
