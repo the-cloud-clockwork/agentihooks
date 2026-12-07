@@ -18394,6 +18394,19 @@
         "tests/hive/test_spoke_scope.py::test_the_scoped_store_passes_every_other_read_to_the_store",
         "tests/hive/test_spoke_scope.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant"
       ]
+    },
+    {
+      "id": "merge-queue-infrastructure-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-requeue-after-timeout",
+      "behaviour": "An unchanged green pull request head may requeue when every failure in its latest merge group has complete infrastructure timeout or runner loss evidence without failed assertions. Derived unit lost refusal is accepted only with infrastructure evidence in its underlying unit job. Real, mixed, unknown and unreadable failures retain the freshness refusal.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_infrastructure_only_last_group_allows_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_timeout_with_derived_unit_lost_refusal_allows_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_unknown_or_assertion_failure_still_refuses_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_timeout_does_not_hide_another_failed_job"
+      ]
     }
   ],
   "unmapped_rules": [

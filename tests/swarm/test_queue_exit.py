@@ -75,7 +75,9 @@ def infrastructure_runner(
         if command[2].endswith("/logs"):
             job_id = int(command[2].split("/jobs/")[1].split("/")[0])
             log = logs.get(job_id)
-            return subprocess.CompletedProcess(command, int(log is None), log or "", "missing log" if log is None else "")
+            return subprocess.CompletedProcess(
+                command, int(log is None), log or "", "missing log" if log is None else ""
+            )
         return base(command, **kwargs)
 
     return run
