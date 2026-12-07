@@ -12,6 +12,7 @@ import pytest
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler import lease
 from scripts.scheduler.core import Scheduler
+from scripts.scheduler.wake_reap import WakeReaper
 
 pytestmark = pytest.mark.unit
 
@@ -173,4 +174,82 @@ async def test_busy_or_conflicted_idle_cleanup_still_collects_completed_runs(
         assert len(attempts) == WRITE_TRIES
     blocked = False
     assert run_due(now=101) == 0
+    assert client.exists(key) == 0
+
+
+@pytest.mark.feature("scheduler-orphan-wake-reap")
+def test_discovery_limits_its_request_to_owner_lists(
+    owner: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scheduler, client = owner
+    state = scheduler.state
+    assert isinstance(state, RedisStateStore)
+    prefix = scheduler.key("wake:")
+    own = prefix + "orphan"
+    foreign = Scheduler(state, machine="other").key("wake:foreign")
+    client.rpush(own, "wake")
+    client.rpush(foreign, "keep")
+    client.set(prefix + "string", "keep")
+    scan = Mock(wraps=client.scan)
+    monkeypatch.setattr(client, "scan", scan)
+    reaper = WakeReaper(state, scheduler.name("entries"), prefix)
+    reaper.run(100)
+    request = scan.call_args.kwargs
+    assert request["match"] == prefix + "*"
+    assert isinstance(request["_type"], str)
+    assert request["_type"].lower() == "list"
+    assert client.exists(own) == 0
+    assert client.exists(foreign) == 1
+    assert client.get(prefix + "string") in ("keep", b"keep")
+
+
+@pytest.mark.feature("scheduler-wake-reap-bounded-scan")
+def test_a_scan_page_larger_than_its_hint_still_deletes_at_most_one_thousand(
+    owner: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scheduler, client = owner
+    state = scheduler.state
+    assert isinstance(state, RedisStateStore)
+    prefix = scheduler.key("wake:")
+    keys = [prefix + str(number) for number in range(1001)]
+    for key in keys:
+        client.rpush(key, "wake")
+    scan = Mock(return_value=(0, keys))
+    monkeypatch.setattr(client, "scan", scan)
+    reaper = WakeReaper(state, scheduler.name("entries"), prefix)
+    reaper.run(100)
+    assert sum(client.exists(key) for key in keys) == 1
+    assert scan.call_count == 1
+    reaper.run(101)
+    assert sum(client.exists(key) for key in keys) == 0
+    assert scan.call_count == 1
+
+
+@pytest.mark.feature("scheduler-orphan-wake-reap")
+@pytest.mark.parametrize("failure", ["busy", "conflict"])
+def test_a_contended_batch_is_retried_before_the_next_hour(
+    owner: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    from scripts.events.bus import StateConflict
+
+    scheduler, client = owner
+    state = scheduler.state
+    assert isinstance(state, RedisStateStore)
+    key = scheduler.key("wake:orphan")
+    client.rpush(key, "wake")
+    acquire = lease.acquire
+    blocked = True
+
+    def acquiring(*args: Any, **kwargs: Any) -> lease.Lease:
+        if blocked:
+            error = lease.Busy if failure == "busy" else StateConflict
+            raise error("cleanup contention")
+        return acquire(*args, **kwargs)
+
+    monkeypatch.setattr(lease, "acquire", acquiring)
+    reaper = WakeReaper(state, scheduler.name("entries"), scheduler.key("wake:"))
+    reaper.run(100)
+    assert client.exists(key) == 1
+    blocked = False
+    reaper.run(101)
     assert client.exists(key) == 0
