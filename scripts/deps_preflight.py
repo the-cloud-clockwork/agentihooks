@@ -127,7 +127,7 @@ def stamp_fresh(*paths: Path) -> bool:
     except (OSError, ValueError):
         return False
     return (
-        not stamp.get("failed")
+        stamp.get("failed") == []
         and stamp.get("manifest_sha") == _sha(*paths)
         and time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
     )

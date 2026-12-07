@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import install
@@ -548,12 +549,12 @@ def test_session_start_kick_reaps_a_check_that_outlives_the_bounded_wait(tmp_pat
     assert killed == [(4242, signal.SIGKILL)]
 
 
-def _install_succeeds_next(env) -> None:
+def _install_succeeds_next(env: dict[str, Any]) -> None:
     (env["manifest"].parent / "fail-install.sh").write_text(f"#!/bin/sh\ntouch {env['marker']}\n")
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_ensure_after_a_failed_install_on_the_same_manifest_retries(env) -> None:
+def test_ensure_after_a_failed_install_on_the_same_manifest_retries(env: dict[str, Any]) -> None:
     env["write"]([_failing_tool(env)])
     deps_preflight.ensure(quiet=True)
     before = env["calls"].read_text().count("x")
@@ -564,7 +565,7 @@ def test_ensure_after_a_failed_install_on_the_same_manifest_retries(env) -> None
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_ensure_skips_the_checks_once_the_retried_install_succeeded(env) -> None:
+def test_ensure_skips_the_checks_once_the_retried_install_succeeded(env: dict[str, Any]) -> None:
     env["write"]([_failing_tool(env)])
     deps_preflight.ensure(quiet=True)
     _install_succeeds_next(env)
@@ -576,7 +577,7 @@ def test_ensure_skips_the_checks_once_the_retried_install_succeeded(env) -> None
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
 def test_a_failed_ensure_still_records_ok_at_so_the_session_start_kick_waits(
-    env, monkeypatch: pytest.MonkeyPatch
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env["write"]([_failing_tool(env)])
     deps_preflight.ensure(quiet=True)
@@ -588,17 +589,17 @@ def test_a_failed_ensure_still_records_ok_at_so_the_session_start_kick_waits(
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_a_stamp_without_a_failed_list_stays_fresh(env) -> None:
+def test_a_stamp_written_before_the_failed_list_is_stale(env: dict[str, Any]) -> None:
     env["write"]([_tool(env)])
     deps_preflight._stamp().parent.mkdir(parents=True, exist_ok=True)
     deps_preflight._stamp().write_text(
         json.dumps({"manifest_sha": deps_preflight._sha(env["manifest"]), "ok_at": time.time()})
     )
-    assert deps_preflight.stamp_fresh(env["manifest"]) is True
+    assert deps_preflight.stamp_fresh(env["manifest"]) is False
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_a_stamp_with_a_failed_dependency_is_stale(env) -> None:
+def test_a_stamp_with_a_failed_dependency_is_stale(env: dict[str, Any]) -> None:
     env["write"]([_tool(env)])
     deps_preflight._stamp().parent.mkdir(parents=True, exist_ok=True)
     deps_preflight._stamp().write_text(
@@ -608,7 +609,7 @@ def test_a_stamp_with_a_failed_dependency_is_stale(env) -> None:
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure(env) -> None:
+def test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure(env: dict[str, Any]) -> None:
     env["write"]([_failing_tool(env)])
     counts = []
     for _ in range(3):
@@ -619,20 +620,22 @@ def test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure(env
     assert [entry["ok"] for entry in logged] == [False, False, False]
 
 
-def _write_stamp(env, **fields: object) -> None:
+def _write_stamp(env: dict[str, Any], **fields: object) -> None:
     deps_preflight._stamp().parent.mkdir(parents=True, exist_ok=True)
-    deps_preflight._stamp().write_text(json.dumps({"manifest_sha": deps_preflight._sha(env["manifest"]), **fields}))
+    deps_preflight._stamp().write_text(
+        json.dumps({"manifest_sha": deps_preflight._sha(env["manifest"]), "failed": [], **fields})
+    )
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_a_stamp_without_a_run_time_is_stale(env) -> None:
+def test_a_stamp_without_a_run_time_is_stale(env: dict[str, Any]) -> None:
     env["write"]([_tool(env)])
     _write_stamp(env)
     assert deps_preflight.stamp_fresh(env["manifest"]) is False
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_a_stamp_without_a_run_time_counts_from_the_epoch(env, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_stamp_without_a_run_time_counts_from_the_epoch(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     env["write"]([_tool(env)])
     _write_stamp(env)
     monkeypatch.setattr(deps_preflight.time, "time", lambda: deps_preflight.STAMP_TTL_SECONDS)
@@ -649,7 +652,7 @@ def test_a_stamp_without_a_run_time_counts_from_the_epoch(env, monkeypatch: pyte
     ],
 )
 def test_a_stamp_is_fresh_only_strictly_inside_its_ttl(
-    env, monkeypatch: pytest.MonkeyPatch, ok_at: float, now: float, fresh: bool
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, ok_at: float, now: float, fresh: bool
 ) -> None:
     env["write"]([_tool(env)])
     _write_stamp(env, ok_at=ok_at)
@@ -658,7 +661,9 @@ def test_a_stamp_is_fresh_only_strictly_inside_its_ttl(
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_a_failed_install_report_names_the_action_and_the_dependency(env, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_failed_install_report_names_the_action_and_the_dependency(
+    env: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
     env["write"]([_failing_tool(env)])
     deps_preflight.ensure()
     assert "[agentihooks] deps: installing flaky-tool failed (argv=" in capsys.readouterr().err
