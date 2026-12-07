@@ -89,7 +89,7 @@ def test_capacity_closes_a_slot_three_row_past_the_ceiling_beside_slot_one(envir
 @pytest.mark.feature("master-login-reservation-every-slot")
 def test_slot_one_readers_keep_the_single_declared_account(environ: dict[str, str]) -> None:
     assert reservation.current("claude", environ) == reservation.Reservation("claude", "first", 0)
-    assert reservation.for_worker("claude", {**environ, **WORKER}) == reservation.Reservation("claude", "first", 0)
+    assert reservation.slot_gate("claude", {**environ, **WORKER}).accounts == frozenset({"first", "third"})
     assert reservation.current("codex", environ) is None
 
 

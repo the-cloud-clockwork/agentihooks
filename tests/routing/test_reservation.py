@@ -117,9 +117,11 @@ def test_is_master_session(environ: dict[str, str], expected: bool) -> None:
 
 
 def test_only_workers_are_held_by_the_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(reservation, "current", lambda harness, env: reservation.Reservation(harness, "slot", 0))
-    assert reservation.for_worker("claude", {"AGENTIHOOKS_AGENT_NAME": "master@1"}) is None
-    assert reservation.for_worker("codex", {}) == reservation.Reservation("codex", "slot", 0)
+    monkeypatch.setattr(
+        reservation, "other_logins", lambda harness, env: (reservation.Reservation(harness, "slot", 0),)
+    )
+    assert reservation.other_logins_for_worker("claude", {"AGENTIHOOKS_AGENT_NAME": "master@1"}) == ()
+    assert reservation.other_logins_for_worker("codex", {}) == (reservation.Reservation("codex", "slot", 0),)
 
 
 def test_launch_slot_reading_keeps_the_exact_decision_arguments(monkeypatch: pytest.MonkeyPatch) -> None:

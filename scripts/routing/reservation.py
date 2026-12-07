@@ -79,15 +79,15 @@ def primary_login_ceiling(account: str, environ: Mapping[str, str]) -> float | N
     return 100.0 - primary_reserve_pct(environ)
 
 
-def ceiling(masters_live: int) -> float:
+def ceiling(_masters_live: int) -> float:
     return LOWEST
 
 
-def reached(week_used: float | None, masters_live: int) -> bool:
+def reached(week_used: float | None, _masters_live: int) -> bool:
     return week_used is not None and 100.0 - week_used <= WORKER_WEEK_LEFT
 
 
-def reason(masters_live: int) -> str:
+def reason(_masters_live: int) -> str:
     return WORKER_REASON
 
 
@@ -187,10 +187,6 @@ def is_master_session(environ: Mapping[str, str]) -> bool:
     if any(name.startswith(INTERACTIVE_PREFIX) for name in environ):
         return True
     return AGENT_NAME in environ and environ[AGENT_NAME].startswith(MASTER_NAME)
-
-
-def for_worker(harness: str, environ: Mapping[str, str]) -> Reservation | None:
-    return None if is_master_session(environ) else current(harness, environ)
 
 
 def other_logins_for_worker(harness: str, environ: Mapping[str, str]) -> tuple[Reservation, ...]:
