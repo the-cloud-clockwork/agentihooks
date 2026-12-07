@@ -4,6 +4,7 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-unsupported-spawn-holds",
   "behaviour": "A hive spoke whose spawn outcome is unsupported, such as a saved handoff effort outside the swarm range, gives its claim back with the outcome detail as its refusal and reports no launch failure, so the hub holds that task off that hive with that reason and makes no new claim instead of offering it again every thirty seconds.",
   "seam": "Spoke give back of an unsupported spawn outcome, and Admission.reopen and Admission.admit over the refusal hold",
+  "semgrep_rule": "feature-hive-spoke-names-unsupported-spawn",
   "tests": [
     "tests/hive/test_spoke.py::test_an_unsupported_spawn_gives_its_claim_back_with_its_detail",
     "tests/hub/test_admission.py::test_an_unsupported_give_back_holds_the_task_with_its_reason_and_no_claim"
