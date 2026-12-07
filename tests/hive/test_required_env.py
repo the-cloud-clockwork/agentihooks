@@ -201,3 +201,39 @@ def test_plain_compare_ignores_the_required_section(
     live(redis, "pod", published(("OPENBAO_TOKEN",)))
     assert cli.main(["compare", "--base", "root"]) == 0
     assert capsys.readouterr().out.splitlines()[1].startswith("pod\tequal\t")
+
+
+BOTH_NAMES_CASES = [
+    ({}, ["OPENBAO_URL", "OPENBAO_TOKEN"]),
+    ({"OPENBAO_URL": "set"}, ["OPENBAO_TOKEN"]),
+    ({"OPENBAO_TOKEN": "set"}, ["OPENBAO_URL"]),
+    ({"OPENBAO_TOKEN": "set", "AGENTIHOOKS_HIVE_ID": "missing"}, ["OPENBAO_URL", "AGENTIHOOKS_HIVE_ID"]),
+    ({"OPENBAO_URL": "missing", "OPENBAO_TOKEN": "set"}, ["OPENBAO_URL"]),
+    ({"OPENBAO_URL": "set", "OPENBAO_TOKEN": "set"}, []),
+]
+
+
+@pytest.mark.feature("hive-required-env-both-names")
+@pytest.mark.parametrize(("report", "missing"), BOTH_NAMES_CASES)
+def test_a_report_misses_each_openbao_name_it_leaves_out(report: dict[str, str], missing: list[str]) -> None:
+    from scripts.hive import config
+
+    assert config.missing(report) == missing
+
+
+@pytest.mark.feature("hive-required-env-both-names")
+@pytest.mark.parametrize(("report", "missing"), BOTH_NAMES_CASES)
+def test_compare_required_reads_complete_only_when_both_openbao_names_are_reported(
+    redis: fakeredis.FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    report: dict[str, str],
+    missing: list[str],
+) -> None:
+    from scripts.hive import cli, config
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "pod", {section: [] for section in config.SECTIONS} | {"required": report})
+    assert cli.main(["compare", "--required"]) == (1 if missing else 0)
+    line = f"pod\tmissing {' '.join(missing)}" if missing else "pod\tcomplete"
+    assert capsys.readouterr().out.splitlines() == [line]
