@@ -17,7 +17,12 @@
     "tests/tick/steps/test_master_tick_launch.py::test_pending_startup_keeps_the_next_dispatch_from_starting_another_child",
     "tests/tick/steps/test_master_tick_launch.py::test_a_child_failure_is_reported_by_the_next_pass_and_releases_dispatch",
     "tests/tick/steps/test_master_tick_launch.py::test_a_late_child_cannot_publish_its_result_over_a_new_dispatch",
-    "tests/tick/steps/test_master_tick_launch.py::test_the_process_entry_uses_its_swarm_and_dispatch_token"
+    "tests/tick/steps/test_master_tick_launch.py::test_the_process_entry_uses_its_swarm_and_dispatch_token",
+    "tests/tick/steps/test_master_tick_launch.py::test_dispatch_keys_are_scoped_and_results_expire",
+    "tests/tick/steps/test_master_tick_launch.py::test_dispatch_only_waits_for_an_active_lead_master",
+    "tests/tick/steps/test_master_tick_launch.py::test_alerted_startup_retries_only_after_its_retry_window",
+    "tests/tick/steps/test_master_tick_launch.py::test_an_interrupted_child_releases_dispatch_and_persists_its_empty_result",
+    "tests/tick/steps/test_tick_master.py::test_a_stopping_tick_uses_the_original_master_lifecycle"
   ],
   "semgrep_rule": "feature-tick-master-launch-detached"
 }

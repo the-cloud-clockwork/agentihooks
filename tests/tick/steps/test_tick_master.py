@@ -74,3 +74,28 @@ def test_tick_master(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
         assert calls[0][1]["start_new_session"] is True
     finally:
         release.set()
+
+
+@pytest.mark.feature("tick-master-launch-detached")
+def test_a_stopping_tick_uses_the_original_master_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from scripts.swarm import master_tick_launch
+
+    launch = Mock(return_value=["master stopped"])
+    detached = Mock(side_effect=AssertionError("stopping must use the original master lifecycle"))
+    monkeypatch.setattr(master_tick_launch, "start", detached)
+    monkeypatch.setattr(masters.SEAT.tick_master, "run", lambda *args: args[5]())
+    fake = SimpleNamespace(_master=launch, skip_refused=lambda action, *args: action(*args))
+    values = {
+        "slug": "sw",
+        "config": SimpleNamespace(state="stopping"),
+        "store": object(),
+        "ledger": object(),
+        "runtime": object(),
+        "now_ms": 1,
+        "doc": {},
+    }
+    assert masters._tick_master(fake, values.__getitem__) == ["master stopped"]
+    launch.assert_called_once_with("sw", values["config"], values["store"], values["runtime"], 1)
+    detached.assert_not_called()
