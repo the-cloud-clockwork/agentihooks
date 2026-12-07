@@ -5,7 +5,7 @@
   "behaviour": "The tick master step starts its launch detached, returns within its budget and frees the single placement worker for the next placing step while launch completion remains in flight. Subsequent passes retain startup and launch verification ownership.",
   "seam": "scripts.tick.steps.masters._tick_master",
   "tests": [
-    "tests/tick/steps/test_master_launch_detached.py::test_tick_master_frees_the_placement_worker_while_its_launch_is_in_flight",
+    "tests/tick/steps/test_tick_master.py::test_tick_master",
     "tests/tick/steps/test_master_tick_launch.py::test_dispatch_is_reserved_before_the_child_starts_and_another_pass_does_not_duplicate_it",
     "tests/tick/steps/test_master_tick_launch.py::test_a_forced_outage_recognizes_dispatch_before_the_child_writes_its_start_record",
     "tests/tick/steps/test_master_tick_launch.py::test_a_failed_process_dispatch_releases_its_reservation",

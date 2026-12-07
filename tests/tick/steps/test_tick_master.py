@@ -15,7 +15,7 @@ MASTER_TICK_SPAWN = True
 
 
 @pytest.mark.feature("tick-master-launch-detached")
-def test_tick_master_frees_the_placement_worker_while_its_launch_is_in_flight(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tick_master(monkeypatch: pytest.MonkeyPatch) -> None:
     import fakeredis
 
     release, launched, following = Event(), Event(), Event()

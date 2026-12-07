@@ -10,7 +10,6 @@ from scripts.swarm.store import MASTER, RedisStore
 from tests.swarm.test_master_start import StartupRuntime
 from tests.swarm.test_tick import store, tasks  # noqa: F401
 
-pytestmark = pytest.mark.feature("tick-master-launch-detached")
 MASTER_TICK_SPAWN = True
 
 
@@ -40,6 +39,7 @@ def dispatched(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
     )
 
 
+@pytest.mark.feature("tick-master-launch-detached")
 def test_dispatch_is_reserved_before_the_child_starts_and_another_pass_does_not_duplicate_it(dispatched: Any) -> None:
     assert dispatched.actions == ["started detached master launch 4321"]
     assert len(dispatched.calls) == 1
@@ -59,6 +59,7 @@ def test_dispatch_is_reserved_before_the_child_starts_and_another_pass_does_not_
     assert len(dispatched.calls) == 1
 
 
+@pytest.mark.feature("tick-master-launch-detached")
 def test_a_forced_outage_recognizes_dispatch_before_the_child_writes_its_start_record(dispatched: Any) -> None:
     assert not master_start.read(dispatched.store, "sw")
     assert tick_master._starting(dispatched.store, "sw")
@@ -68,6 +69,7 @@ def test_a_forced_outage_recognizes_dispatch_before_the_child_writes_its_start_r
     assert not tick_master._starting(dispatched.store, "sw")
 
 
+@pytest.mark.feature("tick-master-launch-detached")
 def test_a_failed_process_dispatch_releases_its_reservation(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     def fail(*args: Any, **kwargs: Any) -> None:
         raise OSError("no process")
@@ -78,6 +80,7 @@ def test_a_failed_process_dispatch_releases_its_reservation(store: RedisStore, m
     assert not master_tick_launch.pending(store, "sw")
 
 
+@pytest.mark.feature("tick-master-launch-detached")
 def test_a_late_child_cannot_release_another_dispatch_reservation(dispatched: Any) -> None:
     master_tick_launch.release(dispatched.store, "sw", "different owner")
     assert dispatched.store.redis.get(master_tick_launch.key(dispatched.store, "sw")) == dispatched.reservation
@@ -85,6 +88,7 @@ def test_a_late_child_cannot_release_another_dispatch_reservation(dispatched: An
     assert master_tick_launch.pending(dispatched.store, "sw")
 
 
+@pytest.mark.feature("tick-master-launch-detached")
 def test_a_child_with_an_old_controller_epoch_reports_its_refusal_on_the_next_pass(
     dispatched: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -99,6 +103,7 @@ def test_a_child_with_an_old_controller_epoch_reports_its_refusal_on_the_next_pa
     assert len(dispatched.calls) == 1
 
 
+@pytest.mark.feature("tick-master-launch-detached")
 def test_the_child_keeps_the_original_start_record_and_launch_check_for_the_next_pass(
     dispatched: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

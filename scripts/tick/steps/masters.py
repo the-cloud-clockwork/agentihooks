@@ -309,7 +309,7 @@ STEPS = (
         pass_domains("config", "doc"),
         kept=True,
         placing=True,
-        feature="master-launch-lock",
+        feature="tick-master-launch-detached",
     ),
     CallStep(
         "master scale",
