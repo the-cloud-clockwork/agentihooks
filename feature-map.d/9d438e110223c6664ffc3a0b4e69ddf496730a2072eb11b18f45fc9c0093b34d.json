@@ -1,0 +1,11 @@
+{
+  "id": "profile-seat-cron-wording",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-cron-doc-wording",
+  "behaviour": "Swarm wall clock schedules use durable seat crons through agentihooks while Monitor watches started processes.",
+  "seam": "Installed default profile Process Watching instructions",
+  "tests": [
+    "tests/profiles/test_seat_cron_wording.py::test_installed_default_watching_uses_durable_seat_crons",
+    "tests/profiles/test_seat_cron_wording.py::test_stale_session_scheduling_instructions_are_rejected"
+  ]
+}

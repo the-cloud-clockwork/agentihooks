@@ -422,6 +422,21 @@ def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monk
     assert {name: saved.get(name) for name in brain} == brain
 
 
+@pytest.mark.feature("hive-container-env-mcp-keys")
+def test_the_container_env_carries_mcp_gateway_keys_to_sshd_sessions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dotenv import dotenv_values
+
+    keys = {"MCP_KEY_GATEWAY": "fixture-gateway", "MCP_KEY_GATEWAY_MASTER": "fixture-gateway-master"}
+    for name, value in keys.items():
+        monkeypatch.setenv(name, value)
+    result, _, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    saved = dotenv_values(home / "hive-container.env")
+    assert {name: saved.get(name) for name in keys} == keys
+
+
 def test_a_delivered_hive_env_runs_without_waiting(tmp_path):
     result, commands, home, _ = startup(tmp_path, credential="delivered")
     assert result.returncode == 0, result.stderr
