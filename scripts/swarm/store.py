@@ -980,11 +980,11 @@ def _ranged(config: SwarmConfig, changes: dict[str, Any]) -> SwarmConfig:
 
 
 def _written(config: SwarmConfig, changes: dict[str, Any]) -> dict[str, str]:
-    """The serialised config fields an update writes: the fields it names, plus the effort edges when lanes or
-    effort change."""
+    """The serialised config fields an update writes: the fields it names, plus the effort edges and the lanes they
+    lower when lanes or effort change."""
     named = set(changes)
     if {"lanes", "effort_min", "effort_max"} & named:
-        named |= {"effort_min", "effort_max"}
+        named |= {"lanes", "effort_min", "effort_max"}
     return {k: v for k, v in _fields(config).items() if k in named}
 
 
