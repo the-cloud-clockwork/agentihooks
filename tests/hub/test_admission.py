@@ -822,6 +822,42 @@ def _end_started(rig: SimpleNamespace, task_id: str) -> None:
     assert rig.store.drop_agent(SLUG, agent.name)
 
 
+def _beat_release(rig: SimpleNamespace, member: str) -> None:
+    from scripts.hive import registry
+
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000, "version": member})
+
+
+@pytest.mark.feature("hub-refusal-hold-lifts-on-range-or-release")
+@pytest.mark.parametrize("change", ["range", "release"])
+def test_a_held_task_is_admitted_once_the_swarm_effort_range_or_hive_release_changes(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    _released(rig, monkeypatch, "2.17.1330", "2.17.1330")
+    _refused_give_back(rig)
+    assert "held" in rig.admitter.admit(SLUG, again(rig))
+
+    if change == "range":
+        rig.store.update(SLUG, effort_max="max")
+    else:
+        _beat_release(rig, "2.17.1340")
+
+    assert rig.admitter.admit(SLUG, again(rig))["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hub-refusal-hold-lifts-on-range-or-release")
+def test_a_held_task_stays_held_when_the_range_and_release_are_rewritten_unchanged(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _released(rig, monkeypatch, "2.17.1330", "2.17.1330")
+    _refused_give_back(rig)
+
+    rig.store.update(SLUG, effort_min="medium", effort_max="xhigh")
+    _beat_release(rig, "2.17.1330")
+
+    assert rig.admitter.admit(SLUG, again(rig)) == {"held": f"{admission.REFUSAL_HELD}: {REFUSAL}"}
+
+
 @pytest.mark.feature("hub-holds-task-after-spawn-refusal")
 @pytest.mark.parametrize("hive", ["hive-a", "hive-b"])
 def test_another_task_refused_and_given_back_leaves_a_held_task_held(rig: SimpleNamespace, hive: str) -> None:
