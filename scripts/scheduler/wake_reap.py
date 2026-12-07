@@ -51,7 +51,7 @@ class WakeReaper:
             )
             self.pending.extend(page)
         batch = list(islice(self.pending, BATCH_SIZE))
-        candidates = []
+        candidates = list[str]()
         for raw in batch:
             key = raw.decode() if isinstance(raw, bytes) else raw
             if key.startswith(self.prefix) and self.state.redis.ttl(key) == -1:
@@ -78,7 +78,7 @@ class WakeReaper:
                     pipe.watch(self.state.watch_key, *candidates)
                     verify_lease(self.state, held)
                     stored = self.state.get(held.name)
-                    document = json.loads(stored.value) if stored is not None else {}
+                    document = json.loads(stored.value) if stored is not None else dict[str, Any]()
                     referenced = live_keys(document.get("entries", {}), self.prefix)
                     orphaned = [key for key in candidates if key not in referenced]
                     if not orphaned:
