@@ -11,5 +11,7 @@ rules:
         - /scripts/deps_preflight.py
         - deps-stamp-records-failed.py
     patterns:
-      - pattern: $STAMP.write_text(json.dumps({..., "ok_at": $AT, ...}))
-      - pattern-not: $STAMP.write_text(json.dumps({..., "failed": $FAILED, ...}))
+      - pattern: |
+          $STAMP.write_text(json.dumps({..., "ok_at": $AT, ...}))
+      - pattern-not: |
+          $STAMP.write_text(json.dumps({..., "failed": $FAILED, ...}))
