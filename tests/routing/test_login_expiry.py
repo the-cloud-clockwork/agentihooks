@@ -1,0 +1,92 @@
+import subprocess
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+from redis.exceptions import RedisError
+
+from scripts import master_claude_login as login
+from scripts.inbox import store
+from scripts.routing import native_login
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+@pytest.mark.parametrize("number", range(1, login.MAX_SLOTS + 1))
+def test_an_expired_master_slot_notifies_its_master(monkeypatch: pytest.MonkeyPatch, number: int) -> None:
+    inbox = Mock()
+    monkeypatch.setattr(store, "connect", Mock(return_value=inbox))
+    env = login.child(
+        {"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof", "AGENTIHOOKS_SWARM_TASK": "expiry"},
+        login.home(number),
+    )
+    run = Mock(return_value=subprocess.CompletedProcess([], 1, "Login: Expired private output", "private error"))
+    with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+        native_login.check(env, "private_account", run)
+    inbox.send.assert_called_once()
+    args, kwargs = inbox.send.call_args
+    assert args[:2] == ("engineer@proof", "master@proof")
+    assert f"slot {number}" in args[2]
+    assert "expired" in args[2]
+    assert "private" not in args[2]
+    assert kwargs["task"] == "expiry"
+    assert kwargs["item_id"]
+    assert kwargs["fyi"] is False
+    assert run.call_count == 1
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+@pytest.mark.parametrize("status", ["Login method: Claude account", "Login method: Claude subscription"])
+def test_a_valid_slot_has_no_expiry_notice(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
+    connect = Mock()
+    monkeypatch.setattr(store, "connect", connect)
+    assert native_login.check(
+        login.child({}, login.home(2)), "master", Mock(return_value=subprocess.CompletedProcess([], 0, status))
+    )
+    connect.assert_not_called()
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+@pytest.mark.parametrize("failure", [OSError("missing"), subprocess.TimeoutExpired("claude", 30)])
+def test_an_unavailable_check_has_no_expiry_notice(monkeypatch: pytest.MonkeyPatch, failure: Exception) -> None:
+    connect = Mock()
+    monkeypatch.setattr(store, "connect", connect)
+    with pytest.raises(native_login.LoginError, match=native_login.UNAVAILABLE):
+        native_login.check(login.child({}, login.home(2)), "master", Mock(side_effect=failure))
+    connect.assert_not_called()
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+@pytest.mark.parametrize("missing", ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME"])
+def test_an_expired_check_without_swarm_identity_keeps_its_refusal(
+    monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, login.home(2))
+    env.pop(missing)
+    connect = Mock()
+    monkeypatch.setattr(store, "connect", connect)
+    with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+        native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
+    connect.assert_not_called()
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+def test_an_expired_non_slot_check_has_no_master_notice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, tmp_path)
+    connect = Mock()
+    monkeypatch.setattr(store, "connect", connect)
+    with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+        native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
+    connect.assert_not_called()
+
+
+@pytest.mark.feature("master-login-expiry-alert")
+def test_a_notice_outage_preserves_expiry_and_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    inbox = Mock()
+    connect = Mock(side_effect=[RedisError("offline"), inbox])
+    monkeypatch.setattr(store, "connect", connect)
+    env = login.child({"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}, login.home(2))
+    for _ in range(2):
+        with pytest.raises(native_login.LoginError, match=native_login.EXPIRED):
+            native_login.check(env, "master", Mock(return_value=subprocess.CompletedProcess([], 1, "")))
+    assert connect.call_count == 2
+    inbox.send.assert_called_once()
