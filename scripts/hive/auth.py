@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from scripts import openbao_kv
 from scripts.auth import switch
 from scripts.events import state
 from scripts.events.bus import StateStore
@@ -76,6 +77,7 @@ WORKER_KEYS = (
 )
 INDEX = hive_state.LEGACY_INDEX
 ENV_FILE = "hive.env"
+OPENBAO_ACCESSOR = "openbao_accessor"
 NATS_CREDS_FILE = "hive.creds"
 # Below the home, where the hooks' *.env autoload never puts it into other processes.
 CONTROLLER_ENV_FILE = "controller/credential.env"
@@ -165,14 +167,17 @@ def members(client) -> dict[str, dict]:
     return {member_id: found for member_id in hive_state.index(client) if (found := member(client, member_id))}
 
 
-def mint(redis, name: str, redis_url: str) -> dict:
+def mint(redis: object, name: str, redis_url: str, openbao_accessor: str = "") -> dict[str, str]:
     member_id = secrets.token_hex(8)
     password = secrets.token_urlsafe()
     ledger = secrets.token_urlsafe()
     digest = _digest(ledger)
     store = _store(redis)
     try:
-        hive_state.amend(store, f"member.{member_id}", lambda _: {"name": name, "ledger": digest, "agents": {}})
+        record: dict[str, object] = {"name": name, "ledger": digest, "agents": {}}
+        if openbao_accessor:
+            record[OPENBAO_ACCESSOR] = openbao_accessor
+        hive_state.amend(store, f"member.{member_id}", lambda _: record)
         hive_state.amend(store, f"ledger.{digest}", lambda _: member_id)
         hive_state.amend(store, f"holder.{member_id}", lambda _: digest)
         hive_state.indexed(redis, member_id, True)
@@ -393,13 +398,17 @@ def controller(redis, credential: str) -> bool:
     return bool(expected) and hmac.compare_digest(expected, _digest(credential))
 
 
-def revoke(redis, member_id: str) -> None:
+def revoke(redis: object, member_id: str, bao: openbao_kv.OpenBao | None = None) -> None:
     found = member(redis, member_id)
     if not found:
         raise HiveError(f"no hive member {member_id}")
     store = _store(redis)
     digest = found["ledger"]
+    if accessor := _accessor(found):
+        _revoke_token(bao, member_id, accessor)
     try:
+        if accessor:
+            hive_state.amend(store, f"member.{member_id}", _without_accessor)
         hive_state.amend(
             store, f"ledger.{digest}", lambda _: None, _legacy(redis, lambda c: c.get(f"{PREFIX}:ledger:{digest}"))
         )
@@ -413,6 +422,28 @@ def revoke(redis, member_id: str) -> None:
             f"revoking {member_id} is incomplete and a Redis restart before it completes revives its Redis user; "
             f"run revoke again ({exc})"
         ) from exc
+
+
+def _accessor(record: dict[str, object]) -> str:
+    """The OpenBao token accessor a member record keeps, or nothing for a member minted without one."""
+    return str(record.get(OPENBAO_ACCESSOR) or "")
+
+
+def _revoke_token(bao: openbao_kv.OpenBao | None, member_id: str, accessor: str) -> None:
+    """End the OpenBao token a member holds, refusing without a client so no member is revoked with a live token."""
+    if bao is None:
+        raise HiveError(f"{member_id} holds an OpenBao token; set OPENBAO_URL and OPENBAO_TOKEN to revoke it")
+    try:
+        openbao_kv.revoke_accessor(bao, accessor)
+    except openbao_kv.OpenBaoError as exc:
+        raise HiveError(f"the OpenBao token of {member_id} was not revoked ({exc})") from None
+
+
+def _without_accessor(current: dict[str, object] | None) -> object:
+    """The member record without its OpenBao token accessor, so a retried revoke never ends the token twice."""
+    if current is None:
+        return hive_state.KEEP
+    return {key: value for key, value in current.items() if key != OPENBAO_ACCESSOR}
 
 
 def write_env(home: Path | str, url: str, grant: dict) -> Path:
