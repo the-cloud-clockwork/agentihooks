@@ -1197,11 +1197,12 @@ def test_the_tick_hands_its_clock_to_the_dispatcher_steps(monkeypatch):
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     seen = []
     monkeypatch.setattr(dispatcher, "group", lambda *a: seen.append(("group", a[-1])) or [])
-    monkeypatch.setattr(
-        dispatcher,
-        "rank_decision",
-        lambda *a: seen.append(("rank", a[-1])) or dispatcher.Ranking(a[-1], None, [], None),
-    )
+
+    def rank_gather(*args, **named):
+        seen.append(("rank", args[4]))
+        raise SwarmError("gathered")
+
+    monkeypatch.setattr(dispatcher, "rank_gather", rank_gather)
     tick.tick(SLUG, saved, FakeLedger([{"id": "a"}]), FakeRuntime(), now_ms=4_321)
     assert seen == [("group", 4_321), ("rank", 4_321)]
 

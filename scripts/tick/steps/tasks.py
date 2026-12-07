@@ -6,6 +6,7 @@ from typing import Any, Unpack, cast
 
 from scripts.swarm import (
     autoscaler_watch,
+    capacity,
     dev_red,
     dispatcher,
     fleet_red,
@@ -14,9 +15,11 @@ from scripts.swarm import (
     prerequisite_wait,
     promotion_watch,
     release_wait,
+    timing,
 )
 from scripts.swarm.ledger_client import LedgerOffline, LedgerRefused
-from scripts.tick import registry, steps, view
+from scripts.tick import cpu_worker, registry, steps, view
+from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
 from scripts.tick.ports.records import RevisionConflict
 from scripts.tick.step import Context, Domain, Lane, Result, Write
@@ -76,6 +79,7 @@ SIZES = Domain("sizes")
 FLEET_RED = Domain("fleet red")
 FLEET_RED_LIFTED = Domain("fleet red lifted")
 RANK = Domain("rank")
+RANK_WORKER = "rank worker"
 PHASES = Domain("phases")
 STALL = Domain("master stall")
 PHASE_CHANGED = "phase changed"
@@ -228,10 +232,23 @@ def _forget_holds(store: Any, write: Write) -> None:
 
 
 def rank_writes(
-    tick: Any, slug: str, config: Any, store: Any, ledger: Any, doc: dict[str, Any], now_ms: int
+    tick: Any,
+    slug: str,
+    config: Any,
+    store: Any,
+    ledger: Any,
+    doc: dict[str, Any],
+    now_ms: int,
+    deadline: Deadline,
 ) -> list[str | Write]:
-    """Return the rank pass decided from ``doc`` as one write guarded on the saved heads it read, taking no step."""
-    ranking = tick.dispatcher.rank_decision(slug, config, store, ledger, doc, now_ms)
+    """Return the rank pass computed in the CPU worker before ``deadline`` as one write guarded on the saved heads it
+    read; the tick's process only gathers its inputs and builds its steps, taking none."""
+    found = tick.dispatcher.rank_gather(slug, config, store, doc, now_ms, resolved=True)
+    with timing.step(RANK_WORKER) as record:
+        reply = cpu_worker.WORKER.run(cpu_worker.RANK, found, deadline)
+        if record is not None:
+            record.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
+    ranking = tick.dispatcher.rank_build(store, ledger, found, reply.value)
     return [Write(RANK, slug, ranking, expected=ranking.head)]
 
 
@@ -241,7 +258,8 @@ def rank_writer(store: Any) -> Callable[[Write], list[str]]:
 
 
 def _apply_ranking(store: Any, write: Write) -> list[str]:
-    """Take the rank pass of ``write`` and return its actions, dropping it as a conflict once the saved heads moved.
+    """Take the rank pass of ``write`` and return its actions, dropping it as a conflict once the saved heads moved
+    or the autonomy, focus weight or lane seats it was decided under changed.
 
     A pass that lands no heads only proposes ranks, so it takes no guard on the saved heads.
     """
@@ -250,6 +268,13 @@ def _apply_ranking(store: Any, write: Write) -> list[str]:
             if ranking.landed is not None and store.redis.get(store.key(write.key, dispatcher.HEAD)) != write.expected:
                 raise RevisionConflict(
                     f"the claim queue heads of swarm {write.key} changed since the rank pass read them"
+                )
+            if (
+                ranking.inputs
+                and dispatcher.authority(store.config(write.key), capacity.read(store, write.key)) != ranking.inputs
+            ):
+                raise RevisionConflict(
+                    f"the autonomy, focus weight or lane seats of swarm {write.key} changed since the rank pass read them"
                 )
             return dispatcher.apply_ranking(write.key, store, ranking)
         case _:

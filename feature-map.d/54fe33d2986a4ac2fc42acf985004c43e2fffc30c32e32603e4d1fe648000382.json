@@ -1,0 +1,12 @@
+{
+  "id": "rank-plan-reads-no-live-client",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2995",
+  "behaviour": "The rank plan computed in the CPU worker's child from gathered plain inputs, release tags and published dependency pairs included, is the plan the in process rank decision computes on the same inputs: the same landed heads and the same head moves and proposals by kind, lane, task and reason, in the same order. The plan reads no store or Redis, sends no mail and writes no ledger comment.",
+  "seam": "scripts.swarm.dispatcher.rank_plan and rank_gather run in scripts.tick.cpu_worker.WORKER against the in process rank decision",
+  "semgrep_rule": "feature-rank-plan-reads-no-live-client",
+  "tests": [
+    "tests/tick/test_rank_worker_equivalence.py::test_the_worker_rank_pass_decides_what_the_in_process_rank_decision_decides",
+    "tests/tick/test_rank_worker_equivalence.py::test_the_rank_plan_is_plain_data_naming_each_step_by_kind_lane_task_and_reason"
+  ]
+}
