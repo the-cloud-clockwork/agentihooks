@@ -1,0 +1,62 @@
+[
+  {
+    "pull": 14105,
+    "head": "445a0ba40b67ba6df599102587361edb6f05ae45",
+    "exit": {
+      "createdAt": "2026-12-04T13:00:28Z",
+      "reason": "checks_timed_out",
+      "actor": "github-merge-queue",
+      "beforeCommit": "ff46746e9ef45d7c4f0fe6d0170109d897b38ae4"
+    },
+    "group": {
+      "id": 47332526455,
+      "event": "merge_group",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_attempt": 1,
+      "head_sha": "ff46746e9ef45d7c4f0fe6d0170109d897b38ae4",
+      "head_branch": "gh-readonly-queue/dev/pr-14105-7220883587d9a5f0bfb7cde9d2972549bce63c60",
+      "created_at": "2026-12-04T12:15:16Z"
+    }
+  },
+  {
+    "pull": 14992,
+    "head": "eb1e4c8c7534277d8972769b557a508c4ecc6a0d",
+    "exit": {
+      "createdAt": "2026-12-04T16:47:28Z",
+      "reason": "checks_timed_out",
+      "actor": "github-merge-queue",
+      "beforeCommit": "acf1769f12f2ed5f1a485990b0791f413d9fd24b"
+    },
+    "group": {
+      "id": 47371395820,
+      "event": "merge_group",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_attempt": 1,
+      "head_sha": "acf1769f12f2ed5f1a485990b0791f413d9fd24b",
+      "head_branch": "gh-readonly-queue/dev/pr-14992-84192df8f8dada4be5da09e105c66480baa5a76c",
+      "created_at": "2026-12-04T16:02:01Z"
+    }
+  },
+  {
+    "pull": 15020,
+    "head": "a4eb17ed20ae132b43eb49c2c12f4497c4852c6f",
+    "exit": {
+      "createdAt": "2026-12-04T14:31:20Z",
+      "reason": "checks_timed_out",
+      "actor": "github-merge-queue",
+      "beforeCommit": "4a35fc87a208eb9bbfa1910b411051e86b365460"
+    },
+    "group": {
+      "id": 47346944669,
+      "event": "merge_group",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_attempt": 1,
+      "head_sha": "4a35fc87a208eb9bbfa1910b411051e86b365460",
+      "head_branch": "gh-readonly-queue/dev/pr-15020-14a29d7b00f1e97fda1815b438d2410650cab3d2",
+      "created_at": "2026-12-04T13:45:45Z"
+    }
+  }
+]
