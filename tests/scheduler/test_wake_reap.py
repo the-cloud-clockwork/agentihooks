@@ -108,7 +108,7 @@ def test_a_wake_list_gaining_expiry_before_unlink_survives(
     assert redis.ttl(key) > 0
 
 
-@pytest.mark.feature("scheduler-orphan-wake-reap")
+@pytest.mark.feature("scheduler-wake-reap-bounded-scan")
 def test_a_sparse_namespace_reads_only_one_scan_page_per_pass(
     scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
 ) -> None:
