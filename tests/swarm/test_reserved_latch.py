@@ -20,7 +20,9 @@ def world(
     settings.set("master-account-claude", "main", "operator", NOW)
     rows: list[capacity.Account] = []
     monkeypatch.setattr(place, "_client", lambda env: None)
-    monkeypatch.setattr(capacity, "_claude", lambda env, now, refresh=True: [r for r in rows if r.harness == "claude"])
+    monkeypatch.setattr(
+        capacity, "_claude", lambda env, now, refresh=True, worker=False: [r for r in rows if r.harness == "claude"]
+    )
     monkeypatch.setattr(capacity, "_codex", lambda env, now, refresh: [r for r in rows if r.harness == "codex"])
     monkeypatch.setattr(reservation, "interactive_sessions", Mock(side_effect=AssertionError("master census")))
     return rows, {"AGENTIHOOKS_HOME": str(tmp_path)}, settings
@@ -53,7 +55,12 @@ def test_capacity_uses_week_left_without_persistent_closure(
     assert result[1].cap == (0 if closed else 6)
     assert result[1].reserved == (reservation.WORKER_REASON if closed else "")
     assert result[1].unreserved_cap == (6 if closed else None)
-    assert capacity.unreserved(result) == rows
+    restored = capacity.unreserved(result)
+    assert restored[0] == rows[0] and restored[2] == rows[2]
+    assert restored[1].cap == 6
+    assert restored[1].reserved == ""
+    assert restored[1].unreserved_cap == (6 if closed else None)
+    assert restored[1].state == ("DRAIN" if week_left == 0 else "OPEN")
 
 
 @pytest.mark.feature("master-login-reservation-latch")
