@@ -133,55 +133,100 @@ def test_launch_check_removes_a_trailing_route_flag():
     ]
 
 
-@pytest.mark.parametrize("expired", [False, True])
-def test_front_login_checks_the_claim_and_releases_it_on_auth_failure(tmp_path, monkeypatch, expired):
+@pytest.mark.feature("front-door-next-slot")
+@pytest.mark.parametrize("moved", [False, True])
+def test_front_login_takes_the_slot_the_check_or_move_returns(tmp_path, monkeypatch, moved):
     from unittest.mock import Mock
 
     environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
-    target = tmp_path / "two"
-    child = {"CLAUDE_CONFIG_DIR": str(target), "AH_ROUTE_INTERACTIVE_two": "1"}
-    prepare = Mock(return_value=(target, "two"))
+    found = "three" if moved else "two"
+    claimed, usable = tmp_path / "two", tmp_path / found
+    child = {"CLAUDE_CONFIG_DIR": str(usable)}
+    prepare = Mock(return_value=(claimed, "two"))
+    checked = Mock(return_value=(usable, found))
     build = Mock(return_value=child)
-    authenticate = Mock(side_effect=native_login.LoginError("expired login") if expired else None)
     release = Mock()
     monkeypatch.setattr(login, "prepare", prepare)
+    monkeypatch.setattr(login, "_checked_or_moved", checked)
     monkeypatch.setattr(login, "child", build)
-    monkeypatch.setattr(native_login, "check", authenticate)
-    monkeypatch.setattr(native_login, "rejected", lambda *_: False)
     monkeypatch.setattr(login, "release", release)
-    monkeypatch.setattr(login, "numbers", lambda: [1, 2])
-    monkeypatch.setattr(login, "home", lambda number: tmp_path / {1: "one", 2: "two"}[number])
-    if expired:
-        with pytest.raises(login.LoginRefused) as refused:
-            claude_ai._front(environ, tmp_path)
-        assert str(refused.value) == "expired login"
-        release.assert_called_once_with(target, environ)
-    else:
-        assert claude_ai._front(environ, tmp_path) == (child, "two", 2)
-        release.assert_not_called()
+    monkeypatch.setattr(login, "numbers", lambda: [1, 2, 3])
+    monkeypatch.setattr(login, "home", lambda number: tmp_path / {1: "one", 2: "two", 3: "three"}[number])
+    assert claude_ai._front(environ, tmp_path) == (child, found, 3 if moved else 2)
     prepare.assert_called_once_with(environ, tmp_path)
-    build.assert_called_once_with(environ, target, "two")
-    authenticate.assert_called_once_with(child, "two")
+    checked.assert_called_once_with(environ, tmp_path, claimed, "two")
+    build.assert_called_once_with(environ, usable, found)
+    release.assert_not_called()
 
 
-def test_front_login_refuses_a_revoked_login_that_passes_the_local_status(tmp_path, monkeypatch):
+@pytest.mark.feature("front-door-next-slot")
+def test_front_login_releases_its_claim_and_refuses_when_every_slot_fails(tmp_path, monkeypatch):
     from unittest.mock import Mock
 
     environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
-    target = tmp_path / "two"
-    child = {"CLAUDE_CONFIG_DIR": str(target)}
-    probed = Mock(return_value=True)
+    claimed = tmp_path / "two"
     release = Mock()
-    monkeypatch.setattr(login, "prepare", lambda *_: (target, "two"))
-    monkeypatch.setattr(login, "child", lambda *_: child)
-    monkeypatch.setattr(native_login, "check", lambda *_: dict(native_login.PROOF))
-    monkeypatch.setattr(native_login, "rejected", probed)
+    monkeypatch.setattr(login, "prepare", lambda *_: (claimed, "two"))
+    monkeypatch.setattr(login, "_checked_or_moved", lambda *_: None)
+    monkeypatch.setattr(login, "child", lambda *_: pytest.fail("a refused front door launch builds no child"))
     monkeypatch.setattr(login, "release", release)
     with pytest.raises(login.LoginRefused) as refused:
         claude_ai._front(environ, tmp_path)
     assert str(refused.value) == native_login.EXPIRED
-    probed.assert_called_once_with(child, "two")
-    release.assert_called_once_with(target, environ)
+    release.assert_called_once_with(claimed, environ)
+
+
+@pytest.fixture
+def three_logins(shared_login, monkeypatch):
+    monkeypatch.setenv(login.ORDER_ENV, "two@example.com,three@example.com,one@example.com")
+    monkeypatch.setattr(native_login, "rejected", lambda *_: False)
+    target = login.home(3)
+    target.mkdir(parents=True)
+    (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {"refreshToken": "fixture"}}))
+    (target / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": "three@example.com"}}))
+    return shared_login
+
+
+@pytest.mark.feature("front-door-next-slot")
+def test_front_door_moves_from_a_slot_failing_its_check_to_the_next_stored_login(three_logins, monkeypatch):
+    def check(environ, found):
+        if environ.get("CLAUDE_CONFIG_DIR") == str(login.home(2)):
+            raise native_login.LoginError(native_login.EXPIRED)
+        return dict(native_login.PROOF)
+
+    executed, tokens = [], []
+    monkeypatch.setattr(native_login, "check", check)
+    monkeypatch.setattr(login, "launch_token", lambda *args, **kwargs: tokens.append(args))
+    monkeypatch.setattr("scripts.hive.account_slots.execute", lambda h, a, env, invoke: invoke(env))
+    monkeypatch.setattr(claude_ai.os, "execvpe", lambda binary, argv, env: executed.append(env))
+    claude_ai.launch_claude("claude", ["--name", "master 1 · rig"], three_logins, "")
+    (env,) = executed
+    assert env["CLAUDE_CONFIG_DIR"] == str(login.home(3))
+    assert not any(key.startswith(("AH_CC_TOKEN_", "CLAUDE_CODE_OAUTH_TOKEN")) for key in env)
+    assert tokens == []
+    assert login.failed(2)
+    assert not login.failed(3)
+    assert "master@successor" not in login.holders(login.root(2))
+    assert login.holders(login.root(3)) == {"master@successor": os.getpid()}
+
+
+@pytest.mark.feature("front-door-next-slot")
+def test_front_door_takes_the_token_fallback_only_after_every_stored_login_fails_its_check(three_logins, monkeypatch):
+    checked, executed, tokens = [], [], []
+
+    def expired(environ, found):
+        checked.append(environ.get("CLAUDE_CONFIG_DIR"))
+        raise native_login.LoginError(native_login.EXPIRED)
+
+    monkeypatch.setattr(native_login, "check", expired)
+    monkeypatch.setattr(login, "launch_token", lambda *args, **kwargs: tokens.append(kwargs))
+    monkeypatch.setattr(claude_ai.os, "execvpe", lambda *args: executed.append(args))
+    claude_ai.launch_claude("claude", ["--name", "master 1 · rig"], three_logins, "")
+    assert tokens == [{"forced": False}]
+    assert executed == []
+    assert sorted(set(checked)) == sorted(str(login.home(number)) for number in (1, 2, 3))
+    assert all(login.failed(number) for number in (1, 2, 3))
+    assert not any("master@successor" in login.holders(login.root(number)) for number in (1, 2, 3))
 
 
 @pytest.mark.parametrize("named", [False, True])
