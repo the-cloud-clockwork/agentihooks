@@ -26,6 +26,10 @@ def _identity(*parts: str) -> str:
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
+def _durable(swarm: str, address: str) -> str:
+    return f"inbox-{_identity(swarm, address)}"
+
+
 def _encode(value: dict) -> bytes:
     return json.dumps(value).encode()
 
@@ -85,6 +89,9 @@ class SeatInbox:
         publish_wake(self.bus, event)
         return event
 
+    def provision(self, address: str) -> None:
+        self.bus.events.consumer(_durable(self.swarm, address), _subject(self.swarm, address))
+
     def consumer(self, address: str, session: str) -> "SeatConsumer":
         if not address or not session:
             raise ValueError("a consumer needs a seat address and receiving session")
@@ -113,7 +120,7 @@ class SeatConsumer:
         self._swarm = swarm
         self._address = address
         self._session = session
-        self.durable = f"inbox-{_identity(swarm, address)}"
+        self.durable = _durable(swarm, address)
         self.subject = _subject(swarm, address)
         self._consumer = bus.events.consumer(self.durable, self.subject)
 
