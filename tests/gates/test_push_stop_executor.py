@@ -109,6 +109,7 @@ def rig(
         "AGENTIHOOKS_TARGET": "claude",
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "CONDITIONS_ENABLED": "true",
+        "CONDITIONS_TIMEOUT_SEC": "60",
         "BRAIN_ENABLED": "false",
         "BROADCAST_ENABLED": "false",
         "REDIS_URL": url,
