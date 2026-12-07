@@ -1,28 +1,20 @@
 rules:
-  - id: feature-handoff-main-thread-guard
+  - id: feature-handoff-main-thread
     languages: [python]
     severity: ERROR
-    message: Child hooks must return before looking up context usage or writing parent handoff markers.
-    patterns:
-      - pattern: |
-          def directive(...):
-            ...
-            $MARKER = _marker(...)
-            ...
-      - pattern-not: |
-          def directive(...):
-            if agent_id:
-              return None
-            ...
-    paths:
-      include:
-        - /hooks/context/context_recycle.py
-        - '*.test.py'
-  - id: feature-handoff-main-thread-forward
-    languages: [python]
-    severity: ERROR
-    message: Recycle hook calls must forward the payload child identity to preserve parent handoff delivery.
+    message: Child hooks must preserve parent handoff markers and forward the payload child identity.
     pattern-either:
+      - patterns:
+          - pattern: |
+              def directive(...):
+                ...
+                $MARKER = _marker(...)
+                ...
+          - pattern-not: |
+              def directive(...):
+                if agent_id:
+                  return None
+                ...
       - pattern: _recycle_directive($SESSION)
       - patterns:
           - pattern-inside: |
@@ -31,5 +23,6 @@ rules:
           - pattern: directive($SESSION)
     paths:
       include:
+        - /hooks/context/context_recycle.py
         - /hooks/hook_manager.py
         - '*.test.py'

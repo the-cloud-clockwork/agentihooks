@@ -6712,7 +6712,7 @@
         "tests/context/test_handoff_main_thread.py::test_recycle_wrapper_defaults_to_the_main_thread",
         "tests/context/test_handoff_main_thread.py::test_missing_session_never_reads_usage_or_creates_a_marker"
       ],
-      "semgrep_rule": ".semgrep/features/handoff-main-thread.yml",
+      "semgrep_rule": "feature-handoff-main-thread",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-handoff-prep-not-delivered"
     },
     {
