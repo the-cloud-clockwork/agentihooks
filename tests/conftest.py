@@ -608,8 +608,9 @@ def _cpu_worker_reopened() -> Iterator[None]:
     """A test that runs the controller main closes the process wide CPU worker; the next test finds it open."""
     from scripts.tick import cpu_worker
 
+    worker = cpu_worker.WORKER
     yield
-    cpu_worker.WORKER.open()
+    worker.open()
 
 
 @pytest.fixture(autouse=True)
