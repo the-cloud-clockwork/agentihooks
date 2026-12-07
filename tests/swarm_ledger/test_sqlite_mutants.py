@@ -417,13 +417,15 @@ def test_create_document_stores_the_given_token_or_generates_one_with_24_bytes(t
     assert calls == [24]
 
 
-def test_apply_ops_begins_an_immediate_transaction(tmp_path):
+@pytest.mark.feature("ledger-reload-before-transaction")
+def test_apply_ops_begins_an_immediate_transaction(tmp_path: Path) -> None:
     r = store(tmp_path)
     r.create("ledger", CONTENT)
     statements = []
     r.trace = statements.append
     r.apply_ops("ledger", ops=[{"op": "add", "id": "m1", "thread": "chat", "text": "hi"}])
-    assert statements[0] == "BEGIN IMMEDIATE"
+    assert [statement for statement in statements if statement.startswith("BEGIN")] == ["BEGIN", "BEGIN IMMEDIATE"]
+    assert statements.index("COMMIT") < statements.index("BEGIN IMMEDIATE")
 
 
 def test_registry_round_trips_through_save_registry_and_the_module_level_reader(tmp_path):
