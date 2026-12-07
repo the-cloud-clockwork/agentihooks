@@ -9,5 +9,6 @@
     "tests/test_master_claude_login.py::test_prune_drops_an_alone_mark_whose_holder_is_gone",
     "tests/test_master_claude_login.py::test_prune_leaves_live_records_unwritten_and_creates_no_slot",
     "tests/hive/test_daemon.py::test_each_beat_prunes_dead_master_login_holders"
-  ]
+  ],
+  "semgrep_rule": "master-login-beat-prunes-owners"
 }
