@@ -7,7 +7,7 @@
   "seam": "scripts.tick.steps.focus_push._focus_id_push registered as tick step focus id push, including pending recipient resumption before the next interval with the original ids and ref and no repeated delivery, dropping the kept push at a zero setting and when it is a whole period old, scripts.swarm.focus_push ids, due, recipient and push over the tick inbox port with its ref and information only mark, SwarmConfig.focus_push_minutes and swarm set focus-push-minutes through scripts.swarm.focus_push.store_settings",
   "tests": [
     "tests/tick/steps/test_focus_id_push.py::test_focus_id_push",
-    "tests/tick/steps/test_focus_id_push.py::test_each_live_agent_gets_one_information_only_item_holding_only_the_ids",
+    "tests/tick/steps/test_focus_id_push.py::test_each_live_unclaimed_agent_gets_one_information_only_item_holding_the_headed_ids",
     "tests/tick/steps/test_focus_id_push.py::test_an_inbox_refusal_for_one_agent_leaves_the_next_agents_their_push",
     "tests/tick/steps/test_focus_id_push.py::test_no_send_starts_once_the_step_deadline_expires_during_a_send",
     "tests/tick/steps/test_focus_id_push.py::test_a_fresh_tick_resumes_the_same_push_without_repeating_delivered_recipients",

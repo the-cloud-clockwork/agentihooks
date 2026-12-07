@@ -1,5 +1,6 @@
-"""The focus id push tick step sends every live agent one information only inbox item holding only the open focused,
-urgent and operator ordered task ids, once per focus push period and never before the period ends."""
+"""The focus id push tick step sends every live master and every live agent holding no claimed task one information only
+inbox item, a fixed heading over the open focused, urgent and operator ordered task ids, once per focus push period and
+never before the period ends."""
 
 import json
 from argparse import Namespace
@@ -103,7 +104,7 @@ def test_focus_id_push() -> None:
 
 
 @pytest.mark.feature("swarm-focus-id-push")
-def test_each_live_agent_gets_one_information_only_item_holding_only_the_ids(
+def test_each_live_unclaimed_agent_gets_one_information_only_item_holding_the_headed_ids(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lines = run(store, focused_doc(), START, monkeypatch)
