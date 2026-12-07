@@ -91,6 +91,23 @@ def test_a_proposing_rank_pass_lands_its_proposals_whatever_the_seats_since(stor
 
 
 @pytest.mark.feature("rank-compute-on-a-bounded-cpu-worker")
+def test_a_rank_pass_still_lands_after_a_task_row_changed_and_the_next_pass_reads_the_fresh_rows(
+    store: RedisStore,
+) -> None:
+    store.update(pinned.SLUG, autonomy="delegate", max_eng=2)
+    rows = pinned.ladder()
+    ranking = pinned.decide(pinned.SLUG, store.config(pinned.SLUG), store, pinned.Ledger(), pinned.doc(rows), 1)
+    rows[0]["state"] = "done"
+    found = tasks.rank_writer(store)(_write(ranking))
+    assert [line.split(":")[0] for line in found if "claim queue" in line] == [
+        "put task a at the head of the eng claim queue",
+        "put task b at the head of the eng claim queue",
+    ]
+    fresh = pinned.decide(pinned.SLUG, store.config(pinned.SLUG), store, pinned.Ledger(), pinned.doc(rows), 2)
+    assert fresh.landed is not None and "a" not in fresh.landed["eng"]
+
+
+@pytest.mark.feature("rank-compute-on-a-bounded-cpu-worker")
 def test_the_rank_step_records_the_child_pid_and_cpu_of_its_worker_job(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
