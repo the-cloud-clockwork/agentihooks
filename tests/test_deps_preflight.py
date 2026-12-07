@@ -632,6 +632,14 @@ def test_a_stamp_without_a_run_time_is_stale(env) -> None:
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_stamp_without_a_run_time_counts_from_the_epoch(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    env["write"]([_tool(env)])
+    _write_stamp(env)
+    monkeypatch.setattr(deps_preflight.time, "time", lambda: deps_preflight.STAMP_TTL_SECONDS)
+    assert deps_preflight.stamp_fresh(env["manifest"]) is False
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
 @pytest.mark.parametrize(
     ("ok_at", "now", "fresh"),
     [

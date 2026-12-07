@@ -12,6 +12,7 @@
     "tests/test_deps_preflight.py::test_a_stamp_with_a_failed_dependency_is_stale",
     "tests/test_deps_preflight.py::test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure",
     "tests/test_deps_preflight.py::test_a_stamp_without_a_run_time_is_stale",
+    "tests/test_deps_preflight.py::test_a_stamp_without_a_run_time_counts_from_the_epoch",
     "tests/test_deps_preflight.py::test_a_stamp_is_fresh_only_strictly_inside_its_ttl",
     "tests/test_deps_preflight.py::test_a_failed_install_report_names_the_action_and_the_dependency"
   ],
