@@ -1,0 +1,16 @@
+{
+  "id": "direct-queue-waits-held-turn",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-direct-queue-respects-held-order",
+  "behaviour": "Under a merge group limit, a task worker's own swarm merge queue command enqueues nothing while a released task the merge pass holds for room comes first in the merge pass turn order (urgent or focused first, then the longest released). It answers waiting, naming the task ahead, and records a ready hold so the merge pass queues the worker's pull request in its turn; the held task takes the free slot. A worker whose own turn comes first, a released task not held for room, a swarm with no limit and a pull request already in the merge queue keep the direct path.",
+  "seam": "scripts.swarm.cli.cmd_merge queue action for a task worker, scripts.swarm.ready.ahead",
+  "tests": [
+    "tests/swarm/test_direct_queue_turn.py::test_a_direct_queue_waits_behind_a_held_urgent_task_that_then_takes_the_free_slot",
+    "tests/swarm/test_direct_queue_turn.py::test_a_direct_queue_waits_behind_a_held_task_released_earlier",
+    "tests/swarm/test_direct_queue_turn.py::test_an_urgent_worker_whose_turn_comes_first_queues_directly",
+    "tests/swarm/test_direct_queue_turn.py::test_a_released_task_not_held_for_room_never_holds_a_direct_queue",
+    "tests/swarm/test_direct_queue_turn.py::test_without_a_merge_group_limit_a_direct_queue_reads_no_tasks",
+    "tests/swarm/test_direct_queue_turn.py::test_a_pull_request_already_in_the_merge_queue_is_not_held_back"
+  ],
+  "semgrep_rule": "feature-direct-queue-waits-held-turn"
+}
