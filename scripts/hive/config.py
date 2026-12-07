@@ -77,6 +77,12 @@ def required(environ: Mapping[str, str], member: bool) -> dict[str, str]:
     return {name: "set" if environ.get(name) else "missing" for name in required_names(member)}
 
 
+def missing(report: Mapping[str, object], member: bool) -> list[str]:
+    """Every required name a report leaves out is missing, so a partial report never reads complete."""
+    unreported = [name for name in required_names(member) if name not in report]
+    return unreported + [name for name, state in report.items() if state != "set"]
+
+
 def _installed(path: Path) -> dict:
     try:
         return json.loads(path.read_text())
