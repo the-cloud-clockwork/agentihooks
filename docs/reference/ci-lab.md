@@ -2688,8 +2688,12 @@ key; the builders are pure and read no file, clock or network.
    for pull request and hotfix grades and `lab.queue.authoritative` for merge group grades, read
    from the base, so a head never widens either list. Every other gate and `required` post as
    `lab-shadow/<gate>`, the runs the shadow comparison reads, and promotion and backfill grades
-   list no gate. The grade state keeps the list, so a restarted scheduler names each check run as
-   it did before. A refused post ends nothing: the pass records
+   list no gate. When the base's `delivery.yaml` sets the optional `lab.gate_required: true`
+   (absent means false), the `required` check of a pull request or hotfix grade that is no plant
+   posts as `Gate — Required` instead, the context name the `dev` rulesets require; a head that sets
+   the flag only on itself, and merge group, push and plant grades, keep the lab names. The grade
+   state keeps the list and the flag, so a restarted scheduler names each check run as it did
+   before. A refused post ends nothing: the pass records
    `held <check> <status> on <head> for a later pass: <error>` and goes on grading, and the first
    pass after a one minute hold (`POST_HOLD_MS`) posts the check run again. A refusal of the App
    token (`GitAuthRefused`) or of the network (`OSError`) holds the grade posts of that repository;
