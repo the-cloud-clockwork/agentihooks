@@ -78,7 +78,7 @@ def test_below_the_week_trigger_nothing_happens():
         (98.5, [_c("beta", 5, 90), _c("gamma", 5, 93)], "handoff", "beta"),
         # Weekly limit, nothing else: stop.
         (98.5, [], "stop", None),
-        # Accounts at their own weekly trigger are never targets.
+        # Accounts at their own trigger are never targets.
         (98.5, [_c("gamma", 10, 98.1)], "stop", None),
         # This session's own account in the cache is ignored.
         (98.5, [_c("alpha", 0, 0)], "stop", None),
