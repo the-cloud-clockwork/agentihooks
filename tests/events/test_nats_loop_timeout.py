@@ -109,7 +109,7 @@ def test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout
     monkeypatch.setattr(bus, "OPEN_WAIT_S", 30.0)
     monkeypatch.setattr(bus, "_publisher", lambda config: publisher)
 
-    def publish(event: Envelope) -> None:
+    def publish(subject: str, event: Envelope) -> None:
         loop.run(_never_finishes(cancelled))
 
     monkeypatch.setattr(shared.for_swarm("swarm").events, "publish", publish)
