@@ -30,6 +30,7 @@ def test_mutation_planning_runs_the_dirty_then_clean_stop_executor(
     monkeypatch.setattr(runner, "select_tests", selected_tests)
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / "cold-cache"))
+    monkeypatch.setenv("MUTATION_STATS_ROOT", str(root))
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     report = runner.run_gate(
         root,
