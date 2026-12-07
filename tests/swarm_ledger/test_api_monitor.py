@@ -195,8 +195,13 @@ def test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_
         route_kind="master-login",
     )
     token = replace(login, name="master@d4e5f6-0001", seat="master@other", account="beta", route_kind="subscription")
-    store = Store({"sw": "running", "other": "running"}, {"sw": [login], "other": [token]})
-    store.redis = fakeredis.FakeRedis(decode_responses=True)
+    agents = {"sw": [login], "other": [token]}
+    store = SimpleNamespace(
+        redis=fakeredis.FakeRedis(decode_responses=True),
+        slugs=lambda: list(agents),
+        config=lambda slug: SimpleNamespace(state="running"),
+        agents=lambda slug: agents[slug],
+    )
     hive, _ = ports_for([], {})
     swarm = SimpleNamespace(commands=SimpleNamespace(hive_id=lambda: "root"), front_door=front_door)
 
