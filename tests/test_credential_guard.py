@@ -15,10 +15,13 @@ from hooks.context.credential_guard import (
     KIND_DOTENV,
     KIND_ENVIRONMENT,
     KIND_RECURSIVE,
+    MAX_BYTES,
+    MAX_KEYS,
     MAX_SUBSTITUTION_DEPTH,
     RG_EXCLUDES,
     block,
     decide,
+    dotenv_keys,
     evaluate,
     strip_heredocs,
 )
@@ -1697,3 +1700,90 @@ PROC_ENVIRON_BRACE_LEAVES = [
 @pytest.mark.parametrize("command", PROC_ENVIRON_BRACE_LEAVES)
 def test_a_brace_in_the_last_segment_of_a_proc_environ_path_is_refused(command: str) -> None:
     assert decide(_bash(command)) == block("reading a process environment file under /proc", KIND_ENVIRONMENT)
+
+
+PEM_BEGIN = "-----BEGIN " + "RSA PRIVATE KEY-----"
+PEM_END = "-----END " + "RSA PRIVATE KEY-----"
+PEM_LINES = f"{PEM_BEGIN}\nMIIEowIBAAKCAQEAu1SU1L7VLPHCgcBIjqzQ\nAbCdEf0123456789xyzQ=\n{PEM_END}"
+
+
+def _keys(tmp_path: Path, text: str) -> list[str]:
+    path = tmp_path / "hive-accounts.env"
+    path.write_text(text)
+    return dotenv_keys(str(path))
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_dotenv_keys_reads_every_single_line_dialect(tmp_path: Path) -> None:
+    text = '# COMMENTED=1\nexport A=1\n  B = two\nC="x=y"\nD=\'q=r\'\nE="a"b\nA=again\n\nF=\n\x0cG=1\r\nH="v" # note\n'
+    assert _keys(tmp_path, text) == ["A", "B", "C", "D", "E", "F", "G", "H"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_dotenv_keys_of_a_missing_file_is_empty(tmp_path: Path) -> None:
+    assert dotenv_keys(str(tmp_path / "absent.env")) == []
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_dotenv_keys_stops_at_the_key_cap(tmp_path: Path) -> None:
+    text = "".join(f"K{n}=1\n" for n in range(MAX_KEYS + 5))
+    assert _keys(tmp_path, text) == [f"K{n}" for n in range(MAX_KEYS)]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_a_double_quoted_multi_line_private_key_yields_only_real_keys(tmp_path: Path) -> None:
+    text = f'GITHUB_APP_ID=1\nGITHUB_APP_PRIVATE_KEY="{PEM_LINES}"\nAFTER=2\n'
+    assert _keys(tmp_path, text) == ["GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY", "AFTER"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_a_single_quoted_multi_line_private_key_yields_only_real_keys(tmp_path: Path) -> None:
+    text = f"export GITHUB_APP_PRIVATE_KEY = '{PEM_LINES}'\nAFTER=2\n"
+    assert _keys(tmp_path, text) == ["GITHUB_APP_PRIVATE_KEY", "AFTER"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_an_escaped_quote_does_not_end_a_multi_line_value(tmp_path: Path) -> None:
+    text = 'K="a\\"\nFRAGMENT=\nb"\nL=1\n'
+    assert _keys(tmp_path, text) == ["K", "L"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+@pytest.mark.parametrize(
+    "text",
+    ['K="open\nL=1\nM=2\n', 'K="open\nL=1\nM="x"\n', "K='open\nL=1\nM='x'\n", "K='C:\\'\nL=1\nM='x'\n"],
+)
+def test_an_unterminated_quote_does_not_hide_the_next_key(tmp_path: Path, text: str) -> None:
+    assert _keys(tmp_path, text) == ["K", "L", "M"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+@pytest.mark.parametrize("text", ["K='it\\'s\nX=1\nend'\nL=1\n", 'K="a\\\nX=1\nb"\nL=1\n'])
+def test_an_escape_inside_a_quoted_value_keeps_it_open(tmp_path: Path, text: str) -> None:
+    assert _keys(tmp_path, text) == ["K", "L"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_dotenv_keys_reads_only_the_first_bytes_of_a_file(tmp_path: Path) -> None:
+    assert _keys(tmp_path, "A=1\n" + "#" * MAX_BYTES + "\nLATE=1\n") == ["A"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_dotenv_keys_expands_a_home_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "home.env").write_text("HOMED=1\n")
+    assert dotenv_keys("~/home.env") == ["HOMED"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_dotenv_keys_reads_a_file_with_invalid_utf8(tmp_path: Path) -> None:
+    path = tmp_path / "bytes.env"
+    path.write_bytes(b"A=\xff\xfe\nB=1\n")
+    assert dotenv_keys(str(path)) == ["A", "B"]
+
+
+@pytest.mark.feature("dotenv-keys-skip-multiline-values")
+def test_the_dotenv_block_lists_only_real_keys(tmp_path: Path) -> None:
+    path = tmp_path / ".env"
+    path.write_text(f'TOKEN_NAME="{PEM_LINES}"\nOTHER=1\n')
+    assert "Keys defined (names only): TOKEN_NAME, OTHER\n" in block("reading .env", KIND_DOTENV, str(path))

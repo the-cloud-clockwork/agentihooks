@@ -1,0 +1,14 @@
+{
+  "id": "master-hive-list-finding",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2988",
+  "behaviour": "A master waiting while the swarm has a master hive list raises one master hive unavailable finding in swarm status, naming the first listed hive and the wait reason, for both a listed hive that is not live and a listed hive with no open master login.",
+  "seam": "scripts.hive.master_hive_findings.findings and scripts.swarm.status.findings",
+  "tests": [
+    "tests/hive/test_master_hive_findings.py::test_a_master_waiting_on_its_listed_hive_raises_one_finding",
+    "tests/hive/test_master_hive_findings.py::test_no_finding_without_a_list_or_without_a_master_wait",
+    "tests/hive/test_master_hive_findings.py::test_swarm_status_lists_the_finding",
+    "tests/hive/test_master_hive_findings.py::test_the_finding_names_the_first_live_listed_hive_the_master_waits_on",
+    "tests/hive/test_master_hive_findings.py::test_the_finding_measures_the_longest_master_wait"
+  ]
+}
