@@ -84,8 +84,8 @@ def _snapshot(count: int = 24) -> health_compute.Snapshot:
         _rows(),
         {name: {"since": 40 * n, "watch": 30 * n, "act": n} for n, name in enumerate(WORKERS, start=1)},
         Limits(),
-        {task["id"] for task in tasks[::5]},
-        {task["id"] for task in tasks[1::4]},
+        frozenset(task["id"] for task in tasks[::5]),
+        frozenset(task["id"] for task in tasks[1::4]),
         {name: 30 * n for n, name in enumerate(WORKERS)},
         detected,
     )
@@ -93,18 +93,16 @@ def _snapshot(count: int = 24) -> health_compute.Snapshot:
 
 def _inline(snapshot: health_compute.Snapshot) -> list[Finding]:
     ledger = snapshot.ledger
-    found = (
-        health.findings(
-            ledger,
-            snapshot.rows,
-            snapshot.activity,
-            snapshot.limits,
-            snapshot.waiting,
-            snapshot.green,
-            snapshot.talk,
-        )
-        + snapshot.detected
+    calculated: list[Finding] = health.findings(  # pyright: ignore[reportUnknownMemberType]
+        ledger,
+        snapshot.rows,
+        snapshot.activity,
+        snapshot.limits,
+        snapshot.waiting,
+        snapshot.green,
+        snapshot.talk,
     )
+    found = calculated + snapshot.detected
     return finding_rows.attach(
         found, ledger["_meta"]["events"], {task["id"]: task for task in ledger["tasks"]}, snapshot.rows
     )
@@ -130,7 +128,7 @@ def test_the_snapshot_compute_reads_the_waiting_and_green_sets_only_by_membershi
         snapshot.rows,
         snapshot.activity,
         snapshot.limits,
-        set(sorted(snapshot.waiting, reverse=True)),
+        frozenset(sorted(snapshot.waiting, reverse=True)),
         frozenset(sorted(snapshot.green)),
         snapshot.talk,
         snapshot.detected,

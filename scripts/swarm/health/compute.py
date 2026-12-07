@@ -20,8 +20,8 @@ class Snapshot:
     rows: list[dict[str, Any]]
     activity: dict[str, Any]
     limits: Limits
-    waiting: set[str] | frozenset[str]
-    green: set[str] | frozenset[str]
+    waiting: frozenset[str]
+    green: frozenset[str]
     talk: dict[str, int] | None
     detected: list[Finding]
 
@@ -29,17 +29,15 @@ class Snapshot:
 def compute(snapshot: Snapshot) -> list[Finding]:
     """Return the health calculator's findings followed by the detected ones, each with the ledger rows behind it."""
     ledger = snapshot.ledger
-    found = (
-        health.findings(
-            ledger,
-            snapshot.rows,
-            snapshot.activity,
-            snapshot.limits,
-            snapshot.waiting,
-            snapshot.green,
-            snapshot.talk,
-        )
-        + snapshot.detected
+    calculated: list[Finding] = health.findings(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        ledger,
+        snapshot.rows,
+        snapshot.activity,
+        snapshot.limits,
+        snapshot.waiting,
+        snapshot.green,
+        snapshot.talk,
     )
+    found = calculated + snapshot.detected
     tasks = {task["id"]: task for task in ledger["tasks"]}
     return finding_rows.attach(found, ledger["_meta"]["events"], tasks, snapshot.rows)
