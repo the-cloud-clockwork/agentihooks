@@ -6,15 +6,15 @@ import pytest
 from scripts.ci_mutation import plan
 from scripts.ci_mutation.browser import needs_browser, needs_docker
 
-pytestmark = pytest.mark.feature("mutation-docker-runner")
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.feature("mutation-docker-runner")
 def test_the_ledger_compose_tls_tests_need_docker() -> None:
     assert needs_docker(ROOT, ["tests/test_ledger_compose_tls.py"]) is True
 
 
+@pytest.mark.feature("mutation-docker-runner")
 def test_a_plain_test_needs_no_docker(tmp_path: Path) -> None:
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_plain.py").write_text(
@@ -23,6 +23,7 @@ def test_a_plain_test_needs_no_docker(tmp_path: Path) -> None:
     assert needs_docker(tmp_path, ["tests/test_plain.py"]) is False
 
 
+@pytest.mark.feature("mutation-docker-runner")
 @pytest.mark.parametrize(
     "files",
     [
@@ -42,6 +43,7 @@ def test_docker_commands_are_found_through_helpers_and_fixtures(tmp_path: Path, 
     assert needs_browser(tmp_path, [test]) is False
 
 
+@pytest.mark.feature("mutation-docker-runner")
 def test_the_plan_reports_docker_for_selected_docker_tests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / "tests").mkdir()
