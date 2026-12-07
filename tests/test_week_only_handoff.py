@@ -49,9 +49,9 @@ def test_the_week_line_still_reaches_the_decision(monkeypatch: pytest.MonkeyPatc
 @FEATURE
 def test_decide_reads_the_week_only() -> None:
     other = qp.Candidate("b", 99.0, 10.0, 0, time.time(), 6)
-    below = dict(account="a", week_used=97.9, week_reset=None, others=[other], push=False)
-    assert qp.decide(**below) is None
-    decision = qp.decide(**{**below, "week_used": 98.0})
+    assert qp.decide(account="a", week_used=97.9, week_reset=None, others=[other], push=False) is None
+    decision = qp.decide(account="a", week_used=98.0, week_reset=None, others=[other], push=False)
+    assert decision is not None
     assert (decision.action, decision.trigger, decision.target) == ("handoff", "week", other)
     assert other.routing_left == 90.0
 
