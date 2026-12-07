@@ -205,3 +205,14 @@ def test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_r
     partial: dict[str, Any], full: dict[str, Any]
 ) -> None:
     assert 0 < partial["storage_write_serialized_bytes"] < full["storage_write_serialized_bytes"]
+
+
+@pytest.mark.feature("ledger-write-partial-rebuild")
+def test_the_replayed_corpus_keeps_only_the_named_tasks_and_followups_plus_the_first_kept(
+    recorded: dict[str, Any],
+) -> None:
+    named = json.dumps(recorded["ops"])
+    assert len(recorded["ops"]) == len(replay.corpus()["ops"])
+    for key in TRIMMED:
+        assert len([item for item in recorded["state"][key] if str(item.get("id")) not in named]) <= KEPT
+    assert len(recorded["state"]["_meta"]["events"]) <= KEPT
