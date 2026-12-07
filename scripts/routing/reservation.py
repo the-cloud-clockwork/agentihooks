@@ -1,11 +1,18 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hooks.context import account_sessions
 from hooks.context.account_sessions import INTERACTIVE_PREFIX
-from scripts.routing.slots import account_key
+from scripts.routing import master_account
+from scripts.routing.slots import API, account_key
 
+if TYPE_CHECKING:
+    from scripts.swarm.store import RedisStore
+
+CEILINGS = ((3, 50.0), (2, 60.0), (1, 70.0))
+LOWEST = min(limit for _, limit in CEILINGS)
 MASTER_LEAVES = 98.0
 MASTER_NAME = "master@"
 AGENT_NAME = "AGENTIHOOKS_AGENT_NAME"
@@ -63,6 +70,23 @@ def primary_login_ceiling(account: str, environ: Mapping[str, str]) -> float | N
     return 100.0 - primary_reserve_pct(environ)
 
 
+def ceiling(masters_live: int) -> float | None:
+    return next((limit for count, limit in CEILINGS if masters_live >= count), None)
+
+
+def reached(week_used: float | None, masters_live: int) -> bool:
+    limit = ceiling(masters_live)
+    return limit is not None and week_used is not None and week_used >= limit
+
+
+def reason(masters_live: int) -> str:
+    limit = ceiling(masters_live)
+    if limit is None:
+        return ""
+    noun = "master" if masters_live == 1 else "masters"
+    return f"reserved for {masters_live} live {noun}: workers stop at {limit:g}% of the week"
+
+
 def _session(harness: str, pid: int, proc: Path) -> bool:
     if harness == "codex":
         return account_sessions._is_codex_session(pid, proc)
@@ -76,6 +100,136 @@ def interactive_sessions(harness: str, slug: str, proc: Path = account_sessions.
     except OSError:
         return 0
     return sum(1 for pid in pids if _session(harness, pid, proc) and marker in account_sessions._env_names(pid, proc))
+
+
+def master_agents(store: "RedisStore | None", harness: str, slug: str) -> int:
+    from scripts.swarm.store import MASTER
+
+    if store is None:
+        return 0
+    return sum(
+        1
+        for swarm in store.slugs()
+        for agent in store.agents(swarm)
+        if agent.lane == MASTER
+        and agent.state != "finished"
+        and agent.harness == harness
+        and agent.account == slug
+        and agent.route_kind not in ("interactive", "master-login")
+    )
+
+
+def masters_live(
+    harness: str, slug: str, store: "RedisStore | None" = None, proc: Path = account_sessions._PROC
+) -> int:
+    return interactive_sessions(harness, slug, proc) + master_agents(store, harness, slug)
+
+
+@dataclass(frozen=True)
+class Reservation:
+    harness: str
+    slug: str
+    masters: int
+
+    @property
+    def ceiling(self) -> float | None:
+        return ceiling(self.masters)
+
+    @property
+    def reason(self) -> str:
+        return reason(self.masters)
+
+    def closes(self, slug: str, week_used: float | None) -> bool:
+        return account_key(slug) == account_key(self.slug) and reached(week_used, self.masters)
+
+    def closes_row(self, harness: str, kind: str, slug: str, week_left: float | None) -> bool:
+        return harness == self.harness and kind != API and week_left is not None and self.closes(slug, 100 - week_left)
+
+
+def _store(environ: Mapping[str, str]) -> "RedisStore | None":
+    from redis.exceptions import RedisError
+
+    from scripts.swarm.store import RedisStore, redis_client
+
+    try:
+        return RedisStore(redis_client(environ))
+    except (RedisError, OSError):
+        return None
+
+
+def _held(
+    harness: str,
+    slugs: list[str],
+    environ: Mapping[str, str],
+    store_of: "Callable[[Mapping[str, str]], RedisStore | None] | None",
+    proc: Path,
+) -> tuple[Reservation, ...]:
+    if not slugs:
+        return ()
+    store = (store_of or _store)(environ)
+    from scripts.routing import aggregate
+
+    if aggregate.enabled(environ):
+        import time
+
+        rows = aggregate.current(time.time())
+        return tuple(
+            Reservation(
+                harness,
+                slug,
+                rows.get(aggregate.name(f"{harness}:{slug}"), {}).get("masters", 0)
+                + master_agents(store, harness, slug),
+            )
+            for slug in slugs
+        )
+    return tuple(Reservation(harness, slug, masters_live(harness, slug, store, proc)) for slug in slugs)
+
+
+def current(
+    harness: str,
+    environ: Mapping[str, str],
+    store_of: "Callable[[Mapping[str, str]], RedisStore | None] | None" = None,
+    proc: Path = account_sessions._PROC,
+) -> Reservation | None:
+    from redis.exceptions import RedisError
+
+    try:
+        declared = master_account.load(environ).get(harness)
+        held = _held(harness, [declared.slug] if declared else [], environ, store_of, proc)
+        return held[0] if held else None
+    except (OSError, RedisError):
+        return None
+
+
+def other_logins(
+    harness: str,
+    environ: Mapping[str, str],
+    proc: Path = account_sessions._PROC,  # pyright: ignore[reportPrivateUsage]
+) -> tuple[Reservation, ...]:
+    """One reservation per declared master login account of `harness` beyond its slot 1, each on its own live
+    masters."""
+    from redis.exceptions import RedisError
+
+    try:
+        accounts = master_account.load_logins(environ)
+        slugs = [account.slug for account in accounts if account.harness == harness and account.slot != 1]
+        return _held(harness, slugs, environ, None, proc)
+    except (OSError, RedisError):
+        return ()
+
+
+def is_master_session(environ: Mapping[str, str]) -> bool:
+    if any(name.startswith(INTERACTIVE_PREFIX) for name in environ):
+        return True
+    return AGENT_NAME in environ and environ[AGENT_NAME].startswith(MASTER_NAME)
+
+
+def for_worker(harness: str, environ: Mapping[str, str]) -> Reservation | None:
+    return None if is_master_session(environ) else current(harness, environ)
+
+
+def other_logins_for_worker(harness: str, environ: Mapping[str, str]) -> tuple[Reservation, ...]:
+    return () if is_master_session(environ) else other_logins(harness, environ)
 
 
 _LAUNCH = """
