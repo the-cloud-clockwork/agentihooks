@@ -2,8 +2,8 @@
   "id": "bounded-cpu-worker",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2995",
-  "behaviour": "The controller's CPU worker runs each named job on plain data in one child started with the spawn start method and returns its value, the child process id and the job's CPU seconds. Jobs share one single flight; a job whose deadline passes while it waits never starts, and a job it does not name is refused. A job past its deadline, a crashed child, an oversize or malformed reply terminate and reap the child, and the next job gets a fresh one; a payload over its byte limit never reaches a child; a job that raises fails while the child keeps serving. At most one child is alive, and stop reaps it.",
-  "seam": "scripts.tick.cpu_worker.Worker.run, live and stop, and the child loop scripts.tick.cpu_worker.serve",
+  "behaviour": "The controller's CPU worker runs each named job on plain data in one child started with the spawn start method and returns its value, the child process id and the job's CPU seconds. Jobs share one single flight; a job whose deadline passes while it waits never starts, and a job it does not name is refused. A job past its deadline, a crashed child, an oversize or malformed reply terminate and reap the child, and the next job gets a fresh one; a payload over its byte limit never reaches a child; a job that raises fails while the child keeps serving. At most one child is alive, and stop reaps it. Opening a closed worker starts no child until its next job.",
+  "seam": "scripts.tick.cpu_worker.Worker.run, live, open and stop, and the child loop scripts.tick.cpu_worker.serve",
   "semgrep_rule": "feature-cpu-worker-spawns",
   "tests": [
     "tests/tick/test_cpu_worker.py::test_a_job_runs_in_a_spawned_child_and_returns_plain_data_with_its_cpu",
@@ -19,6 +19,7 @@
     "tests/tick/test_cpu_worker.py::test_an_expired_deadline_starts_no_job",
     "tests/tick/test_cpu_worker.py::test_the_single_flight_is_released_after_a_failed_job",
     "tests/tick/test_cpu_worker.py::test_closing_the_worker_fails_a_running_job_reaps_its_child_and_starts_no_other",
+    "tests/tick/test_cpu_worker.py::test_opening_a_closed_worker_starts_no_child_until_its_next_job",
     "tests/tick/test_cpu_worker.py::test_the_worker_never_keeps_more_than_one_child_and_close_reaps_it",
     "tests/tick/test_cpu_worker.py::test_the_controller_starts_the_worker_in_its_run_and_closes_it_when_the_run_ends"
   ]
