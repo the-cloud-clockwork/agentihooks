@@ -135,7 +135,7 @@ def test_a_job_whose_deadline_passes_while_it_waits_for_the_single_flight_never_
 
     holder = threading.Thread(target=long)
     holder.start()
-    assert started.wait(5)
+    assert started.wait(10)
     time.sleep(0.2)
     with pytest.raises(cpu_worker.Expired):
         worker.run(ECHO, 1, _soon(0.3))

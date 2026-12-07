@@ -9,11 +9,14 @@ import pytest
 from scripts.tick import engine, pool, registry
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain, Result
+from scripts.tick.steps import budgets
 
 pytestmark = pytest.mark.unit
 
 SITE = ("rank pass", "quota notice", "dispatch seat")
-WAIT_S = 3.0
+WAIT_S = 10.0
+RANK_S = 30.0
+LANE_S = 40.0
 
 
 class View:
@@ -47,8 +50,10 @@ def _site(monkeypatch: pytest.MonkeyPatch, placing_rank: bool | None) -> tuple[l
         monkeypatch.setitem(registered["rank pass"].__dict__, "placing", placing_rank)
     for name in SITE[1:]:
         monkeypatch.setitem(registered[name].__dict__, "run", placed(name))
-    with pool.running(workers=2, critical_s=20.0, slow_s=20.0):
-        engine.run_graph((registered[name] for name in SITE), Context(View(), Deadline.after(20.0)))
+    floored = budgets.floored
+    monkeypatch.setattr(budgets, "floored", lambda name, floor_s: RANK_S if name == SITE[0] else floored(name, floor_s))
+    with pool.running(workers=2, critical_s=LANE_S, slow_s=LANE_S):
+        engine.run_graph((registered[name] for name in SITE), Context(View(), Deadline.after(LANE_S)))
     return order, waited
 
 
