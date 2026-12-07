@@ -132,9 +132,9 @@ def local_mode(environ: Mapping[str, str] = os.environ) -> bool:
     mode = environ.get("AGENTIHOOKS_DEPLOYMENT")
     if mode is not None:
         return mode == "local"
-    from scripts.hive import cli
+    from scripts.swarm_ledger.adapters.hive import saved_redis_url
 
-    return not (environ.get("LEDGER_URL") or cli.saved_redis_url(environ))
+    return not (environ.get("LEDGER_URL") or saved_redis_url(environ))
 
 
 def access_headers(environ=os.environ) -> dict:

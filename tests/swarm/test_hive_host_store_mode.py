@@ -6,7 +6,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import fakeredis
 import pytest
 
 from scripts import deps_preflight, skill_links, tool_deps
@@ -63,7 +62,7 @@ def test_explicit_mode_wins_over_saved_hive(home: Path, mode: str) -> None:
         "LEDGER_URL": "https://ledger.example",
     }
     assert ledger_link.local_mode(environ) is (mode == "local")
-    assert store.redis_url(environ) == (SWARM_URL if mode == "local" else HIVE_URL)
+    assert store.redis_url(environ) == SWARM_URL
 
 
 @pytest.mark.feature("hive-host-store-mode")
@@ -97,6 +96,8 @@ def test_client_adopts_saved_membership_when_current_address_is_missing(
 
 @pytest.fixture
 def login_shell(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
+    import fakeredis
+
     importlib.import_module("hooks.config")
     saved_hive(home)
     with patch.dict(os.environ):

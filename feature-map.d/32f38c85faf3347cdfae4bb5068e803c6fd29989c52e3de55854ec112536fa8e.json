@@ -15,6 +15,6 @@
     "tests/swarm/test_hive_host_store_mode.py::test_deps_check_reaches_hive_redis_through_terminal_check"
   ],
   "rules": [
-    "feature-hive-host-store-mode"
+    "hive-host-store-mode"
   ]
 }
