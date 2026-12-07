@@ -11,10 +11,7 @@ rules:
       - patterns:
           - pattern: $LOGIN.holding(...)
           - pattern-not-inside: |
-              with $LOGIN.holding(...) as $EPOCH:
-                  ...
-          - pattern-not-inside: |
-              with $LOGIN.holding(...):
+              with $CTX:
                   ...
     paths:
       include:
