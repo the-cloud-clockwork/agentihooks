@@ -1,0 +1,10 @@
+rules:
+  - id: feature-hive-worker-profile-chain
+    languages: [generic]
+    severity: ERROR
+    message: Worker global installs must pass the hive environment profile explicitly on every init path.
+    paths:
+      include:
+        - /deploy/worker/start.sh
+        - hive-worker-profile-chain.test.sh
+    pattern-regex: '(?m)^[^\n#]*\bagentihooks[ \t]+init\b(?![^\n]*--profile(?:[ \t=]|$))[^\n]*'
