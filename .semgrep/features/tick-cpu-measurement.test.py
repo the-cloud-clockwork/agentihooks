@@ -25,3 +25,23 @@ def _window(complete: int, errors: list[str]) -> bool:
     if complete < 60:
         errors.append("too_few_passes")
     return not errors
+
+
+def offset_starts(experts: list[dict[str, float]]) -> int:
+    # ruleid: feature-tick-cpu-measurement
+    return sum(_number(step["start_s"]) for step in experts)
+
+
+def outcome_starts(experts: list[dict[str, str]]) -> int:
+    # ok: feature-tick-cpu-measurement
+    return sum(step["outcome"] in (OK, LATE, FAILED, CUT) for step in experts)
+
+
+def invented_drops(experts: list[dict[str, str]]) -> int:
+    # ruleid: feature-tick-cpu-measurement
+    return sum(step["outcome"] in ("skipped", "dropped") for step in experts)
+
+
+def engine_drops(experts: list[dict[str, str]]) -> int:
+    # ok: feature-tick-cpu-measurement
+    return sum(step["outcome"] in (CUT, LATE, SKIPPED) for step in experts)

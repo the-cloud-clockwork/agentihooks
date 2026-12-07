@@ -2,10 +2,12 @@ rules:
   - id: feature-tick-cpu-measurement
     languages: [python]
     severity: ERROR
-    message: Preserve unknown thread CPU and reject windows with fewer than sixty complete passes.
+    message: Preserve unknown thread CPU, reject windows with fewer than sixty complete passes, and count expert starts and drops from the outcomes the tick engine writes.
     pattern-either:
       - pattern: $ROW.get("own_cpu_s", 0)
       - pattern: $ROW.get("own_cpu_s") or 0
+      - pattern: sum(_number($STEP["start_s"]) for $STEP in $STEPS)
+      - pattern: $STEP["outcome"] in (..., "dropped", ...)
       - patterns:
           - pattern: |
               def _window(...):
