@@ -376,8 +376,7 @@ class RedisStore:
         if set(default_models.FIELDS.values()) & changes.keys():
             if refused := default_models.refusal(changes, model_catalog.catalog(os.environ, self.redis, time.time())):
                 raise SwarmError(refused)
-        if isinstance(changes.get("master_hives"), str):
-            changes["master_hives"] = master_hive_list(changes["master_hives"])
+        changes = _master_hive_changes(changes)
         previous = self.config(slug)
         if models := default_models.lane_models(changes.get("lanes", {}), previous.lanes):
             if refused := default_models.lane_refusal(
@@ -984,6 +983,12 @@ def _whole(raw):
 def master_hive_list(value: str) -> list[str]:
     """The master hives the set command names as a comma list; none or empty clears the list."""
     return [] if value.strip() == "none" else [hive.strip() for hive in value.split(",") if hive.strip()]
+
+
+def _master_hive_changes(changes: dict[str, Any]) -> dict[str, Any]:
+    """The config changes with a master hive list given as the set command's text read into hive names."""
+    hives = changes.get("master_hives")
+    return {**changes, "master_hives": master_hive_list(hives)} if isinstance(hives, str) else changes
 
 
 def _check_master_hives(hives: list[str]) -> None:

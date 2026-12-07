@@ -85,7 +85,7 @@ def test_a_missing_listed_hive_makes_the_master_wait(setup: Any) -> None:
 
 @pytest.mark.feature("master-hive-list-selector")
 def test_a_live_root_without_an_open_master_login_waits_on_root(setup: Any) -> None:
-    from scripts.hive import placement
+    from scripts.hive import placement, placement_waits
     from scripts.swarm.capacity import Account
 
     task = front_door(setup)
@@ -97,6 +97,8 @@ def test_a_live_root_without_an_open_master_login_waits_on_root(setup: Any) -> N
     ]
     selected = setup.launcher.select(listed(setup, "root"), "master", task)
     assert isinstance(selected, placement.Wait)
+    wait = placement_waits.read(setup.store, setup.config.slug)["master"]
+    assert (wait["lane"], wait["reason"]) == ("master", selected.reason)
     assert setup.launcher.select(setup.config, "master", task).hive == "vm"
 
 

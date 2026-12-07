@@ -18,16 +18,26 @@ def findings(store: RedisStore, slug: str, config: SwarmConfig, now: int) -> lis
     if not waits:
         return []
     row = min(waits, key=_started)
+    hive = _blocking(store, config.master_hives, now)
     return [
         Finding(
             KIND,
-            config.master_hives[0],
-            f"The master waits for its listed hive {config.master_hives[0]}",
+            hive,
+            f"The master waits for its listed hive {hive}",
             (f"Master waiting since {row['started_at']}: {row['reason']}",),
             "a master waiting on the master hive list",
             now - _started(row),
         )
     ]
+
+
+def _blocking(store: RedisStore, listed: list[str], now: int) -> str:
+    """The listed hive the master waits on: the first live one, else every listed hive."""
+    from scripts.hive import placement
+    from scripts.hive.launch import loaded_hives
+
+    chosen = placement.master_hosts(loaded_hives(store), listed, now)
+    return ", ".join(listed) if isinstance(chosen, placement.Wait) else chosen[0]["id"]
 
 
 def _started(row: dict[str, Any]) -> int:

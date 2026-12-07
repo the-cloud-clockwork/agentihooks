@@ -53,3 +53,17 @@ def test_swarm_status_lists_the_finding() -> None:
     placement_waits.observe(store, "sw", "master", "master", "no listed master hive is live: root, vm", status.now_ms())
     kinds = [found["kind"] for found in status.findings(store, "sw", store.config("sw"), [], [])]
     assert "master hive unavailable" in kinds
+
+
+@pytest.mark.feature("master-hive-list-finding")
+def test_the_finding_names_the_first_live_listed_hive_the_master_waits_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import launch, master_hive_findings, placement_waits, registry
+
+    down = {**registry._default("down", "no"), "heartbeat_at": 1}
+    hives = [down, {**registry._default("root", "no"), "heartbeat_at": NOW}]
+    monkeypatch.setattr(launch, "loaded_hives", lambda _store: hives)
+    store = swarm("down", "root")
+    reason = "no Claude account has room after hive sessions: login CLOSED"
+    placement_waits.observe(store, "sw", "master", "master", reason, NOW - 5_000)
+    [found] = master_hive_findings.findings(store, "sw", store.config("sw"), NOW)
+    assert (found.subject, found.summary) == ("root", "The master waits for its listed hive root")
