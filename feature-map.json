@@ -18426,7 +18426,12 @@
         "tests/swarm/test_queue_exit.py::test_executed_cancelled_jobs_cannot_hide_assertion_failures",
         "tests/swarm/test_queue_exit.py::test_cancelled_jobs_without_assertion_failures_allow_requeue",
         "tests/swarm/test_queue_exit.py::test_cancelled_job_without_execution_metadata_refuses_requeue",
-        "tests/swarm/test_queue_exit.py::test_infrastructure_recovery_requires_all_job_pages"
+        "tests/swarm/test_queue_exit.py::test_infrastructure_recovery_requires_all_job_pages",
+        "tests/swarm/test_queue_exit.py::test_clean_group_conclusions_allow_requeue_without_failure_reads",
+        "tests/swarm/test_queue_exit.py::test_unknown_group_conclusions_refuse_requeue",
+        "tests/swarm/test_queue_exit.py::test_failed_log_read_cannot_use_partial_infrastructure_output",
+        "tests/swarm/test_queue_exit.py::test_unit_lost_refusal_must_name_a_unit_job",
+        "tests/swarm/test_queue_exit.py::test_failure_log_reads_are_charged_to_the_active_caller"
       ],
       "semgrep_rule": "feature-queue-requeue-assertion-evidence"
     }

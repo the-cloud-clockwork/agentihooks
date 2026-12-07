@@ -71,15 +71,21 @@ def infrastructure_runner(
     jobs: list[dict[str, Any]],
     logs: dict[int, str | None],
     pages: list[list[dict[str, Any]]] | None = None,
+    code: int = 0,
 ) -> Any:
     base = runner([run_of(7, conclusion, run_id=5)], jobs={5: pages if pages is not None else [jobs]})
 
     def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if command[2].endswith("/logs"):
             job_id = int(command[2].split("/jobs/")[1].split("/")[0])
+            assert command == ["gh", "api", f"repos/o/r/actions/jobs/{job_id}/logs"]
+            assert kwargs.get("capture_output") is True
+            assert kwargs.get("text") is True
+            timeout = kwargs.get("timeout")
+            assert isinstance(timeout, (int, float)) and 0 < timeout <= queue_exit.merge_queue.TIMEOUT
             log = logs.get(job_id)
             return subprocess.CompletedProcess(
-                command, int(log is None), log or "", "missing log" if log is None else ""
+                command, 1 if log is None else code, log or "", "missing log" if log is None else ""
             )
         return base(command, **kwargs)
 
@@ -132,6 +138,7 @@ def test_timeout_with_derived_unit_lost_refusal_allows_unchanged_head() -> None:
         "The action 'Run tests' has timed out after 12 minutes.",
         "##[error]The action 'Run tests' has timed out after 12 minutes.\nERROR collecting tests",
         "##[error]The action 'Run tests' has timed out after 12 minutes.\nFAILURES",
+        "##[error]Process failed ##[error]The action 'Run tests' has timed out after 12 minutes.",
     ],
 )
 def test_unknown_or_assertion_failure_still_refuses_unchanged_head(log: str | None) -> None:
@@ -180,7 +187,7 @@ def test_incomplete_or_ambiguous_failed_jobs_refuse_requeue(jobs: list[dict[str,
     [
         "##[error]Process completed with exit code 1.",
         "##[error]The operation was canceled.",
-        '{"rerun":[],"reason":"failed without a runner loss signature: unknown unit"}',
+        '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 2)"}',
         '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}\nAssertionError: broken',
         '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}\n##[error]Bad credentials',
     ],
@@ -243,6 +250,55 @@ def test_infrastructure_recovery_requires_all_job_pages(monkeypatch: pytest.Monk
             queue_exit.require_fresh(URL, "abc", run)
     else:
         assert queue_exit.require_fresh(URL, "abc", run) is None
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize("conclusion", ["success", "neutral", "skipped"])
+def test_clean_group_conclusions_allow_requeue_without_failure_reads(conclusion: str) -> None:
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner(conclusion, [], {})) is None
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize("conclusion", ["action_required", "stale"])
+def test_unknown_group_conclusions_refuse_requeue(conclusion: str) -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes."}
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner(conclusion, jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_failed_log_read_cannot_use_partial_infrastructure_output() -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes."}
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs, code=1))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_unit_lost_refusal_must_name_a_unit_job() -> None:
+    jobs = [{"id": 7, "name": "lint", "conclusion": "failure"}, {"id": 8, "name": "unit-lost", "conclusion": "failure"}]
+    logs = {
+        7: "##[error]The action 'Run lint' has timed out after 12 minutes.",
+        8: '{"rerun":[],"reason":"failed without a runner loss signature: lint"}',
+    }
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_failure_log_reads_are_charged_to_the_active_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    charged = []
+
+    def charge(caller: str, endpoint: str, at: float) -> None:
+        charged.append((caller, endpoint))
+
+    monkeypatch.setattr(queue_exit.github_reads, "charge", charge)
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes."}
+    with queue_exit.github_reads.calling("queue-recovery"):
+        assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs)) is None
+    assert ("queue-recovery", "repos/o/r/actions/jobs/7/logs") in charged
 
 
 @pytest.fixture

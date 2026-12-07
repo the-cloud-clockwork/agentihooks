@@ -55,7 +55,7 @@ def _failed(repo: str, item: dict, run: Callable[..., Any]) -> bool:
     )
 
 
-def _infrastructure_log(text: str, cancelled: bool = False) -> bool:
+def _infrastructure_log(text: str, cancelled: bool) -> bool:
     if ASSERTION.search(text):
         return False
     errors = [line.partition("##[error]")[2].strip() for line in text.splitlines() if "##[error]" in line]
