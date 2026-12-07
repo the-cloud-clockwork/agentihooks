@@ -165,7 +165,7 @@ def _scope(args: argparse.Namespace) -> str:
             f"{openbao_kv.URL_ENV}, {openbao_kv.TOKEN_ENV} and {nats_grant.SIGNER_ENV} naming an OpenBao record "
             f"under {nats_grant.HUB_PATH} must all be set to list member swarms"
         )
-    return member_swarms.backfill(redis_client(), bao, path, args.swarm)
+    return member_swarms.backfill(redis_client(), bao, path, args.swarm, target=member_swarms.sync_target(os.environ))
 
 
 def _create(args: argparse.Namespace) -> str:
@@ -624,7 +624,12 @@ def _compare(base_id: str | None, required: bool) -> int:
         record["id"]: config.read(redis, record["id"]) for record in registry.hives(redis) if registry.live(record, now)
     }
     if required:
-        incomplete = [hive_id for hive_id, other in sorted(found.items()) if _required_report(hive_id, other)]
+        from scripts.hive import scope
+
+        members = set(scope.members(redis))
+        incomplete = [
+            hive_id for hive_id, other in sorted(found.items()) if _required_report(hive_id, other, hive_id in members)
+        ]
         return 1 if incomplete else 0
     base_id = base_id or commands.hive_id()
     base = found.pop(base_id, None)
@@ -635,7 +640,7 @@ def _compare(base_id: str | None, required: bool) -> int:
     return 1 if differing else 0
 
 
-def _required_report(hive_id: str, found: dict[str, Any] | None) -> bool:
+def _required_report(hive_id: str, found: dict[str, Any] | None, member: bool) -> bool:
     if found is None:
         print(f"{hive_id}\tno configuration published")
         return True
@@ -643,7 +648,9 @@ def _required_report(hive_id: str, found: dict[str, Any] | None) -> bool:
     if not isinstance(report, dict):
         print(f"{hive_id}\tno required report published")
         return True
-    missing = [name for name, state in report.items() if state != "set"]
+    from scripts.hive import config
+
+    missing = config.missing(report, member)
     print(f"{hive_id}\tmissing {' '.join(missing)}" if missing else f"{hive_id}\tcomplete")
     return bool(missing)
 

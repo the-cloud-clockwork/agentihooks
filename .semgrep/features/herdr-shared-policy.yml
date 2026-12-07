@@ -1,0 +1,18 @@
+rules:
+  - id: feature-herdr-shared-policy
+    languages: [python]
+    severity: ERROR
+    message: The herdr drift check must load the shared policy before comparing a host.
+    patterns:
+      - pattern: |
+          def check(exe, path):
+            ...
+      - pattern-not: |
+          def check(exe, path):
+            ...
+            $POLICY = load()
+            ...
+    paths:
+      include:
+        - /scripts/herdr_policy.py
+        - '*.test.py'

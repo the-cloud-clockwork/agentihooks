@@ -51,7 +51,8 @@ def test_master_mode_runs_the_native_login_in_the_private_home_only(ah, capsys):
     out = capsys.readouterr().out
     assert f"Sign in to the master claude ai account in the browser; the login stays in {home}" in out
     owner = json.loads((login.root() / login.OWNER).read_text())
-    assert owner["holders"] == {claude_login.PROG: os.getpid()}
+    assert owner["holders"] == {}
+    assert "alone" not in owner
 
 
 def test_master_mode_reports_a_failed_login_and_stores_nothing(ah, monkeypatch, capsys):
@@ -66,6 +67,37 @@ def test_master_mode_refuses_while_any_master_holds_the_login(ah, monkeypatch, c
     assert claude_login.master(False, {}, _deps(ah, runs)) == 1
     assert runs == []
     assert "held by master@a-1, still running" in capsys.readouterr().err
+
+
+@pytest.mark.feature("master-login-slot-free-at-store-prompt")
+def test_a_second_login_and_a_master_launch_are_refused_while_the_native_login_runs(ah: Path) -> None:
+    refused = []
+
+    def run(argv: list[str], env: dict[str, str]) -> SimpleNamespace:
+        for name, alone in (("agentihooks claude login", True), ("master@rig-1", False)):
+            with pytest.raises(login.LoginRefused, match=f"held by {claude_login.PROG}, still running"):
+                login.claim(name, os.getppid(), alone=alone)
+            refused.append(name)
+        return SimpleNamespace(returncode=0)
+
+    deps = claude_login.Deps(console=_console(), run=run, render=lambda profile: ah)
+    assert claude_login.master(False, {}, deps) == 0
+    assert refused == ["agentihooks claude login", "master@rig-1"]
+
+
+@pytest.mark.feature("master-login-slot-free-at-store-prompt")
+def test_the_login_slot_is_free_while_the_openbao_store_prompt_waits(ah: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+
+    def prompt(choice: bool | None, environ: dict[str, str], console: openbao_step.Console, opener: object) -> None:
+        seen.append(dict(login.holders(login.root())))
+        seen.append(login.claim("master@rig-1", os.getppid()))
+        return None
+
+    monkeypatch.setattr(claude_login.openbao_step, "target", prompt)
+    assert claude_login.master(None, {}, _deps(ah, [])) == 0
+    assert seen[0] == {}
+    assert login.holders(login.root()) == {"master@rig-1": os.getppid()}
 
 
 def test_master_mode_reports_a_missing_claude_binary(ah, capsys):

@@ -1,0 +1,29 @@
+rules:
+  - id: feature-hive-compare-like-for-like
+    languages: [python]
+    severity: ERROR
+    message: Hive configuration publication scopes repositories and excludes only declared per hive settings.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def publish(...):
+                ...
+                $FOUND = snapshot(...)
+                ...
+          - pattern-not: |
+              def publish(...):
+                ...
+                $FOUND = snapshot(..., _repositories(...))
+                ...
+      - patterns:
+          - pattern: |
+              def _settings(...):
+                ...
+          - pattern-not: |
+              def _settings(...):
+                ...
+                return sorted($NAMES - PER_HIVE_SETTINGS)
+    paths:
+      include:
+        - /scripts/hive/config.py
+        - '*.test.py'
