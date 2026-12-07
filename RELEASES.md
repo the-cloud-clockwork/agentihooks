@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1419 · 2026-12-07
+
+### 2026-12-07 · b742ee6c18e2 · #15440 · @agenticore-app
+
+**Head focus reminders and send them only to masters and unclaimed agents**
+
+The hourly focus reminder now adds a fixed heading explaining what the task-id list means and reminding seats with a claimed task to keep working it, and it is sent only to live masters and to live agents with no claimed task; terminal agents and already-claimed workers get nothing, so an idle engineer no longer receives an unexplained, inapplicable list. Cadence, deadlines, refusal handling, and resumed pushes are unchanged, with resumption still re-checking claims via push so newly claimed agents are skipped. New tests and a Semgrep rule lock in the heading and recipient rules.
+
 ## v2.17.1418 · 2026-12-07
 
 ### 2026-12-07 · 8068111c4dc8 · #15435 · @agenticore-app
