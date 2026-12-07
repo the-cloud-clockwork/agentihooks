@@ -6,19 +6,13 @@ from itertools import islice
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events.bus import StateConflict
-from scripts.scheduler.lease import Busy, Lease, dispatch_lock, verify_lease
+from scripts.scheduler.lease import Busy, Lease, dispatch_lock
 
 if TYPE_CHECKING:
     from scripts.events.redis_state import RedisStateStore
 
 BATCH_SIZE = 1000
 INTERVAL_S = 3600
-UNLINK_PERSISTENT = """
-if redis.call("TYPE", KEYS[1]).ok ~= "list" or redis.call("TTL", KEYS[1]) ~= -1 then
-    return 0
-end
-return redis.call("UNLINK", KEYS[1])
-"""
 
 
 def live_keys(entries: dict[str, Any], prefix: str) -> set[str]:
@@ -72,34 +66,12 @@ class WakeReaper:
         return live_keys(document.get("entries", {}), self.prefix)
 
     def _delete(self, candidates: list[str], held: Lease | None) -> bool:
+        from scripts.events.scheduler_state import unlink_wakes
+
         try:
             if held is not None:
-                return self._unlink(candidates, held)
+                return unlink_wakes(self.state, candidates, held, self._references)
             with dispatch_lock(self.state, self.name) as lease:
-                return self._unlink(candidates, lease)
+                return unlink_wakes(self.state, candidates, lease, self._references)
         except (Busy, StateConflict):
             return False
-
-    def _unlink(self, candidates: list[str], held: Lease) -> bool:
-        from redis.exceptions import WatchError
-
-        from scripts.events.redis_state import WRITE_TRIES
-
-        for _ in range(WRITE_TRIES):
-            with self.state.redis.pipeline() as pipe:
-                try:
-                    pipe.watch(self.state.watch_key, *candidates)
-                    verify_lease(self.state, held)
-                    referenced = self._references()
-                    orphaned = [key for key in candidates if key not in referenced]
-                    if not orphaned:
-                        return True
-                    pipe.multi()
-                    for key in orphaned:
-                        pipe.eval(UNLINK_PERSISTENT, 1, key)
-                    verify_lease(self.state, held)
-                    pipe.execute()
-                    return True
-                except WatchError:
-                    continue
-        return False

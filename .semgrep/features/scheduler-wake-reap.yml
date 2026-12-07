@@ -6,6 +6,7 @@ rules:
     paths:
       include:
         - scripts/scheduler/wake_reap.py
+        - scripts/events/scheduler_state.py
     pattern: $CLIENT.unlink(...)
   - id: feature-scheduler-wake-reap-bounded-scan
     languages: [python]

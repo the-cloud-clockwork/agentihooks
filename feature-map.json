@@ -18400,7 +18400,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-keys-unbounded",
       "behaviour": "The owner scheduler drains historical persistent orphan wake lists with at most one SCAN page and one thousand candidates per pass, checks persistence atomically with unlink, refreshes live timer references under watched state and candidate keys, holds the dispatch lease during deletion, preserves foreign namespaces, and repeats hourly while idle. Live-only batches write no lease; contended batches remain pending while completed runs are collected. Existing member grants permit own scheduler unlink and refuse foreign writes.",
-      "seam": "Scheduler.run_due and hive member Redis grant",
+      "seam": "Scheduler.run_due through scheduler_state.unlink_wakes and hive member Redis grant",
       "semgrep_rule": "feature-scheduler-wake-reap-ttl-recheck",
       "tests": [
         "tests/scheduler/test_wake_reap.py::test_reap_drains_only_persistent_orphan_lists_in_own_namespace",
