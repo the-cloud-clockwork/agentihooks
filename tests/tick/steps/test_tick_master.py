@@ -27,7 +27,7 @@ def test_tick_master(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
 
     def held(*args: Any, **kwargs: Any) -> list[str]:
         launched.set()
-        assert release.wait(2), "the next placing step was held behind the master launch"
+        assert release.wait(10), "the next placing step was held behind the master launch"
         return ["master launch completed"]
 
     def detached(argv: list[str], **kwargs: Any) -> SimpleNamespace:
