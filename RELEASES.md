@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1418 · 2026-12-07
+
+### 2026-12-07 · 8068111c4dc8 · #15435 · @agenticore-app
+
+**An unsupported spawn on a hive holds its task instead of being offered again**
+
+When a hive spawn fails because no harness matches, such as a handoff effort outside the swarm range, the spoke now raises SpawnUnavailable with the failure detail instead of a bare RuntimeError. This lets the hub's existing refusal-hold logic record the reason and stop reassigning that task to the same hive, fixing a real incident where four tasks were claimed and released roughly every thirty seconds across both cluster hives. Other hives still receive the task, and named-harness or ambiguous failures keep reporting launch failures as before.
+
 ## v2.17.1416 · 2026-12-06
 
 ### 2026-12-06 · 96cea229cd6d · #15363 · @agenticore-app
