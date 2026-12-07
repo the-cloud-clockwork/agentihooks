@@ -419,10 +419,10 @@ def _head_steps(
     for lane, head in heads.items():
         earlier = before.get(lane, [])
         why = partial(_left_why, standing, len(head))
+        steps += [(ENTERS, lane, t, _entered_why(known[t], fixed, depth, scores), "") for t in head if t not in earlier]
         steps += [
             (LEAVES, lane, t, why(t), "") for t in earlier if t not in head and known.get(t, {}).get("state") == "open"
         ]
-        steps += [(ENTERS, lane, t, _entered_why(known[t], fixed, depth, scores), "") for t in head if t not in earlier]
     return steps
 
 
