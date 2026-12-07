@@ -77,23 +77,36 @@ def test_a_timer_registered_during_cleanup_keeps_its_wake_list(
 
 
 @pytest.mark.feature("scheduler-orphan-wake-reap")
-def test_idle_wake_discovery_holds_the_dispatch_lease(
+def test_idle_wake_deletion_holds_the_dispatch_lease(
     owner: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scheduler, client = owner
     key = scheduler.key("wake:orphan")
     client.rpush(key, "wake")
-    scan = client.scan
+    evaluate = client.eval
+    pipeline_type = type(client.pipeline())
+    execute = pipeline_type.execute
     leases: list[str] = []
 
-    def scanning(*args: Any, **kwargs: Any) -> Any:
-        document = scheduler.document()
-        held = document.get("lease", {})
+    def observe() -> None:
+        held = scheduler.document().get("lease", {})
         assert held.get("token")
         leases.append(held["token"])
-        return scan(*args, **kwargs)
 
-    monkeypatch.setattr(client, "scan", scanning)
+    def evaluating(*args: Any, **kwargs: Any) -> Any:
+        observe()
+        return evaluate(*args, **kwargs)
+
+    def executing(pipe: Any, *args: Any, **kwargs: Any) -> Any:
+        commands = {
+            command[0].decode() if isinstance(command[0], bytes) else command[0] for command, _ in pipe.command_stack
+        }
+        if commands & {"EVAL", "UNLINK"}:
+            observe()
+        return execute(pipe, *args, **kwargs)
+
+    monkeypatch.setattr(client, "eval", evaluating)
+    monkeypatch.setattr(pipeline_type, "execute", executing)
     assert scheduler.run_due(now=100) == 0
     assert len(leases) == 1
     assert client.exists(key) == 0

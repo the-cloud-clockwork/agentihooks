@@ -18410,7 +18410,7 @@
         "tests/scheduler/test_wake_reap.py::test_expiry_gained_after_client_ttl_response_is_not_deleted",
         "tests/scheduler/test_wake_reap.py::test_reap_accepts_binary_keys_and_arbitrary_timer_payloads",
         "tests/scheduler/test_wake_reap_concurrency.py::test_a_timer_registered_during_cleanup_keeps_its_wake_list",
-        "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wake_discovery_holds_the_dispatch_lease"
+        "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wake_deletion_holds_the_dispatch_lease"
       ]
     },
     {
