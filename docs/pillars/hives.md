@@ -4782,8 +4782,8 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
    the chart value.
 6. Runs `agentihooks hive run`.
 
-When the pod stops, for an image update, a rollout or a node drain, its preStop runs `agentihooks hive drain --wait
-<workers.drainSeconds>` (default 3600): the hive sets `draining=yes`, so placement sends it no new agent, sends
+When the pod stops, for an image update, a rollout or a node drain, its preStop runs
+`agentihooks hive drain --wait <workers.drainSeconds>` (default 3600): the hive sets `draining=yes`, so placement sends it no new agent, sends
 each agent it hosts one inbox order to hand off, so the agent's successor starts on another hive, and waits until no
 agent it hosts is running. An agent counts as running while its join report has not ended; see
 [Join reports after a hive restart](#join-reports-after-a-hive-restart). The drain writes its result to the pod log.
@@ -5102,8 +5102,8 @@ refused with `the linked bundle at <path> is not on a branch`. The pod reads the
 
 The pod uses them in steps 2 and 4 of [Worker hives in Kubernetes](#worker-hives-in-kubernetes). `HIVE_BUNDLE_REF`
 defaults to `dev`. A clone a persistent home kept is fast forwarded from the origin instead of cloned again; a failed
-fast forward logs `worker-hive: bundle fast forward failed; init runs on the kept clone`. `agentihooks init --bundle
-<clone>` links the bundle and renders its rules, skills, MCP servers and the `agenti` alias.
+fast forward logs `worker-hive: bundle fast forward failed; init runs on the kept clone`.
+`agentihooks init --bundle <clone>` links the bundle and renders its rules, skills, MCP servers and the `agenti` alias.
 
 | Situation | Log line | Result |
 |---|---|---|
@@ -5477,10 +5477,6 @@ helm template proof deploy/helm/agentihooks-swarm -f my-hives.yaml \
 No output means every worker hive in the release can schedule on any node. The chart's other components set their
 own affinity in their own values keys; a match the grep shows outside a `-worker-hive` Deployment is theirs.
 
-`workers.priorityClassName` sets the `priorityClassName` of every hive pod, and a `workers.hives` entry inherits it or
-names its own. It must name a PriorityClass that already exists in the cluster, or the API server refuses the pod.
-Empty, the default, the pod carries no `priorityClassName` and the chart renders as before. No other workload takes it.
-
 The swarm control pods take their own values: `ledger.priorityClassName`, `controller.priorityClassName`,
 `hub.priorityClassName`, `api.priorityClassName`, `redis.priorityClassName`, `githubWebhook.priorityClassName` and
 `hive.join.priorityClassName`. Each sets the `priorityClassName` of its component's pod and of no other, so a cluster
@@ -5511,6 +5507,109 @@ before the next one:
 
 4. Confirm agents use the room: within the next ticks `workers=<n> of <maxAgents>` rises as placement sends the hive
    agents, and each new agent claims its task on the ledger. Then take the next step.
+
+### Worker hive scheduling priority
+
+Set `workers.priorityClassName` to give hive pods an existing Kubernetes PriorityClass. The same setting works in a
+full swarm release and a `hiveOnly` release. It renders under `spec.template.spec.priorityClassName` on each hive
+Deployment. Ordinary `worker` pods, controller runtime workers, storage and rollout Jobs, and other workloads do not
+inherit it.
+
+The chart creates no PriorityClass. Before setting the value, check the class supplied by your cluster configuration:
+
+```bash
+kubectl get priorityclass hive-first -o yaml
+```
+
+For hives to schedule ahead of CI runners, choose a class whose numeric `value` is higher than the runners' class.
+Priority orders pending pods; the class's `preemptionPolicy` determines whether a hive may preempt lower priority
+pods. It does not bypass memory requests, node selectors, affinity, taints or admission, and does not guarantee
+immediate capacity.
+
+Save this overlay as `hive-priority.yaml`. The referenced Secret must already hold this hive's member credential;
+the example contains only its name and key:
+
+```yaml
+workers:
+  replicas: 1
+  maxAgents: 4
+  credentialSecret:
+    name: hive-invite
+    key: invite
+  priorityClassName: hive-first
+```
+
+`workers.replicas` defaults to zero, so enable the base hive explicitly as above. For a full install, put the overlay
+after the release's normal values. For a separate hive release, put it after the existing hive only example:
+
+```bash
+helm template swarm deploy/helm/agentihooks-swarm \
+  -f my-swarm.yaml -f hive-priority.yaml \
+  --show-only templates/worker-hive.yaml
+
+helm template hive deploy/helm/agentihooks-swarm \
+  -f deploy/helm/agentihooks-swarm/examples/hive-only.yaml \
+  -f hive-priority.yaml --show-only templates/worker-hive.yaml
+```
+
+`my-swarm.yaml` is the full release's existing configuration. The hive only example sets `hiveOnly: true` and disables
+NATS; add your normal hive connectivity and authentication values as described in
+[Worker hives in Kubernetes](#worker-hives-in-kubernetes). Both renders should show `priorityClassName: "hive-first"`
+in the hive Deployment's pod template. Deliver the overlay through the release's values repository and normal
+GitOps deployment process.
+
+**Several hives in one release.** Add entries to the same overlay to inherit the shared class, override it, or omit it
+for one hive. Each entry needs its own member Secret reference and never sets `replicas`:
+
+```yaml
+workers:
+  replicas: 1
+  maxAgents: 4
+  credentialSecret:
+    name: hive-invite
+    key: invite
+  priorityClassName: hive-first
+  hives:
+    - name: two
+      credentialSecret:
+        name: hive-two-invite
+        key: invite
+    - name: three
+      credentialSecret:
+        name: hive-three-invite
+        key: invite
+      priorityClassName: hive-special
+    - name: four
+      credentialSecret:
+        name: hive-four-invite
+        key: invite
+      priorityClassName: ""
+```
+
+The base hive and `two` render `hive-first`; `three` renders `hive-special`, which must also exist in the cluster.
+The explicit empty value on `four` omits `priorityClassName` from its template. These rules apply in both installation
+paths. Leaving the shared value empty, its default, also omits the field and preserves the existing chart output.
+Kubernetes admission can still assign a cluster default PriorityClass when the template omits it.
+
+**Check the rollout.** List the hive Deployment names, then read the configured template and the resulting pod's
+actual scheduling priority. Substitute the release namespace and the names returned by the first command:
+
+```bash
+kubectl get deployments -n <namespace> -l app.kubernetes.io/name=agentihooks-swarm
+kubectl get deployment <hive-deployment> -n <namespace> \
+  -o jsonpath='{.spec.template.spec.priorityClassName}{"\n"}'
+kubectl get pods -n <namespace> \
+  -o custom-columns=NAME:.metadata.name,CLASS:.spec.priorityClassName,PRIORITY:.spec.priority,PHASE:.status.phase
+kubectl describe deployment <hive-deployment> -n <namespace>
+kubectl describe pod <hive-pod> -n <namespace>
+```
+
+| Symptom | Check | Fix |
+|---|---|---|
+| Deployment has no new pod and its ReplicaSet reports `FailedCreate` for a missing PriorityClass | `kubectl get priorityclass <class>` and the Deployment's ReplicaSet events | Correct the value or deliver the class through cluster configuration before deploying the hive values. |
+| Hive pod stays `Pending` with the expected class | Pod events, available memory, node constraints and the class's preemption policy | Resolve the scheduling constraint or provide capacity; raising priority alone does not make an unsuitable node usable. |
+| Rendered hive template has no class | The final values file order, `workers.replicas`, and any per entry empty override | Enable the intended hive and set its shared or per entry class in the last applicable values file. |
+| Pod has a class although the rendered template omits it | The cluster's default PriorityClass and admission configuration | Treat the empty chart setting as omission; use cluster policy to control the admitted default. |
 
 ### Sizing a pinned hive to its node
 
