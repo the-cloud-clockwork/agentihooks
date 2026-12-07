@@ -235,13 +235,14 @@ def _unlist(member: str) -> list[str]:
 
 
 def _revoke_member(redis: "Redis", member_id: str) -> None:
+    from scripts import openbao_kv
     from scripts.hive import root_bus
     from scripts.swarm.probe import ROOT
 
     if member_id == ROOT:
         root_bus.remove(registry.home())
         return
-    auth.revoke(redis, member_id)
+    auth.revoke(redis, member_id, openbao_kv.from_env(os.environ))
 
 
 def _retire(args: argparse.Namespace) -> str:

@@ -384,7 +384,7 @@ def revoke(
         bus = [f"would revoke the NATS credential of {hive}"] if signer is not None else []
         return [*bus, f"would revoke member {hive} and its Redis user"]
     bus = [nats_grant.revoke(redis, signer, hive)] if signer is not None else []
-    auth.revoke(redis, hive)
+    auth.revoke(redis, hive, bao)
     return [*bus, f"revoked member {hive} and its Redis user"]
 
 
@@ -496,7 +496,7 @@ def _until(
 STEPS = (
     ("drain", lambda store, bao, plan, host: drain(store, plan, host)),
     ("host", stop_services),
-    ("member", lambda store, bao, plan, host: revoke(store.redis, plan.hive, plan.signer, plan.dry_run)),
+    ("member", lambda store, bao, plan, host: revoke(store.redis, plan.hive, plan.signer, plan.dry_run, bao)),
     ("signer", unlist),
     ("herdr", lambda store, bao, plan, host: machine.forget(plan.label, host.known_hosts, host.run, plan.dry_run)),
     ("registry", lambda store, bao, plan, host: unregister(store.redis, plan, host.home)),
