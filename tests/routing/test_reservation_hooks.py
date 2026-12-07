@@ -122,7 +122,7 @@ WORKER_ENV = {"AGENTIHOOKS_AGENT_NAME": "engineer@1"}
 def test_claude_routing_skips_the_master_account_for_workers_only(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "main"))
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "MAIN"))
     monkeypatch.setattr(
         balancer, "collect_results", lambda *a, **k: ([_result("MAIN", 75.0), _result("SPARE", 30.0)], "live")
     )

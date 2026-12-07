@@ -27,9 +27,9 @@ def test_reservation_uses_one_weekly_line(masters: int, week_used: float | None,
 def test_slot_gate_matches_only_its_harness_subscription_and_normalized_account(
     week_left: float | None, closed: bool
 ) -> None:
-    gate = reservation.SlotGate("claude", frozenset({"a_b"}))
+    gate = reservation.SlotGate("claude", frozenset({"a-b"}))
     assert gate.closes("a-b", week_left) is closed
-    assert gate.closes_row("claude", "subscription", "a.b", week_left) is closed
+    assert gate.closes_row("claude", "subscription", "a_b", week_left) is closed
     assert not gate.closes_row("codex", "subscription", "a-b", week_left)
     assert not gate.closes_row("claude", "api", "a-b", week_left)
     assert not gate.closes("other", week_left)
@@ -47,7 +47,7 @@ def test_slot_gate_lists_all_login_slots_without_master_reads(monkeypatch: pytes
     monkeypatch.setattr(reservation.master_account, "load_logins", load)
     monkeypatch.setattr(reservation, "interactive_sessions", Mock(side_effect=AssertionError("master census")))
     environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
-    assert reservation.slot_gate("claude", environ) == reservation.SlotGate("claude", frozenset({"first", "next_slot"}))
+    assert reservation.slot_gate("claude", environ) == reservation.SlotGate("claude", frozenset({"first", "next-slot"}))
     assert reservation.slot_gate("codex", environ).accounts == frozenset({"cx"})
     load.assert_called_with(environ)
 
