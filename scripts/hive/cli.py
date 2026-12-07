@@ -643,7 +643,9 @@ def _required_report(hive_id: str, found: dict[str, Any] | None) -> bool:
     if not isinstance(report, dict):
         print(f"{hive_id}\tno required report published")
         return True
-    missing = [name for name, state in report.items() if state != "set"]
+    from scripts.hive import config
+
+    missing = config.missing(report)
     print(f"{hive_id}\tmissing {' '.join(missing)}" if missing else f"{hive_id}\tcomplete")
     return bool(missing)
 
