@@ -14,7 +14,10 @@ from scripts.hive import master_login_recovery as recovery
 
 @pytest.fixture(autouse=True)
 def isolated_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config
+
     monkeypatch.setattr(recovery, "_snapshot", (0.0, {}))
+    monkeypatch.setattr(config, "_settings", lambda environ, home, state: [])
 
 
 @pytest.mark.feature("hive-recovery-master-logins")

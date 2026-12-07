@@ -1,0 +1,22 @@
+{
+  "id": "hive-compare-like-for-like",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-compare-like-for-like",
+  "behaviour": "Hive compare grades only repositories named by swarm configuration or explicit placement and settings from identical managed sources with explicitly declared per hive keys excluded, while missing shared keys and required repositories remain named differences with a failing exit status.",
+  "seam": "Published configuration snapshots and hive compare output and exit status",
+  "tests": [
+    "tests/hive/test_compare_parity.py::test_personal_clone_does_not_change_compare_output_or_exit",
+    "tests/hive/test_compare_parity.py::test_declared_per_hive_keys_do_not_change_compare_output_or_exit",
+    "tests/hive/test_compare_parity.py::test_home_and_state_sources_grade_the_same_shared_keys",
+    "tests/hive/test_compare_parity.py::test_missing_shared_key_stays_named_and_returns_one",
+    "tests/hive/test_compare_parity.py::test_missing_swarm_repository_stays_named_and_returns_one",
+    "tests/hive/test_compare_parity.py::test_placement_named_repo_is_graded_without_a_swarm_config",
+    "tests/hive/test_compare_parity.py::test_no_swarm_or_placement_means_no_required_clones",
+    "tests/hive/test_compare_parity.py::test_runtime_service_names_do_not_become_shared_settings",
+    "tests/hive/test_compare_parity.py::test_catalog_names_grade_only_present_process_settings",
+    "tests/hive/test_compare_parity.py::test_missing_catalog_never_publishes_an_equal_snapshot",
+    "tests/hive/test_compare_parity.py::test_each_declared_local_key_is_excluded_without_hiding_its_shared_neighbor",
+    "tests/hive/test_compare_parity.py::test_full_join_environment_does_not_create_shared_setting_gaps"
+  ],
+  "semgrep_rule": "feature-hive-compare-like-for-like"
+}

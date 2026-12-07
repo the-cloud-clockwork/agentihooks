@@ -1,0 +1,31 @@
+rules:
+  - id: feature-swarm-config-field-writes
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A swarm config update writes only the fields it changes, so a Swarm tab write stored between its read and
+      its write survives. Only a create that first claims a new config hash with hsetnx writes the whole mapping.
+      Everywhere else, write the changed fields through RedisStore.update.
+    patterns:
+      - pattern-either:
+          - pattern: $R.hset($S.key($SLUG, "config"), mapping=_fields(...))
+          - pattern: $R.hset($S.key($SLUG, "config"), mapping=asdict(...))
+          - pattern: |
+              $M = _fields(...)
+              ...
+              $R.hset($S.key($SLUG, "config"), mapping=$M)
+          - pattern: |
+              $M = asdict(...)
+              ...
+              $R.hset($S.key($SLUG, "config"), mapping=$M)
+      - pattern-not-inside: |
+          def create(...):
+            ...
+            if not $NEW.hsetnx($S.key($C.slug, "config"), "slug", $C.slug):
+              ...
+            ...
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'

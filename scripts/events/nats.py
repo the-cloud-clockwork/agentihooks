@@ -69,6 +69,7 @@ STATE_LIMITS = {"hub-timers": {"history": 1, "max_bytes": 1 << 30}}
 MIN_FETCH_MS = 10
 LOOP_START_S = 5
 LOOP_STOP_S = 5
+LOOP_RUN_S = 30
 FIRST_CONNECT_S = 2
 _log = logging.getLogger(__name__)
 ATTEMPT_BASE = "AgentiHooks-Delivery-Base"
@@ -152,7 +153,12 @@ class _Loop:
         if self.closed:
             coro.close()
             raise RuntimeError("bus is closed")
-        return asyncio.run_coroutine_threadsafe(coro, self._loop).result()
+        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        try:
+            return future.result(timeout=LOOP_RUN_S)
+        except TimeoutError:
+            future.cancel()
+            raise
 
     def submit(self, coro: Coroutine[Any, Any, Any]) -> None:
         """Runs ``coro`` on the bus loop without waiting for it, logging the error it ends with."""
@@ -470,10 +476,10 @@ class NatsEventLog:
     async def _recover(self, consumer: NatsConsumer, subject: str, policy: QueuePolicy) -> None:
         durable = consumer._subscription._consumer
         try:
-            await self._js.consumer_info(self._stream, durable)
+            info = await self._js.consumer_info(self._stream, durable)
         except NotFoundError:
             info = await _ensure_consumer(self._js, self._stream, durable, subject, policy, self._provision)
-            consumer.created = None if info is None else int(info.created.timestamp() * 1000)
+        consumer.created = None if info is None else int(info.created.timestamp() * 1000)
 
 
 @dataclass(frozen=True)
