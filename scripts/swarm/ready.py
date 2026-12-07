@@ -245,13 +245,15 @@ def queue_hold(
 
 def ahead(store: Any, slug: str, ledger: Any, task_id: str, now_ms: int) -> str | None:
     """The released task the merge pass holds for room in the merge queue whose turn comes before task ``task_id``'s,
-    read with the merge pass's own turn order; None when no held task comes first."""
+    read with the merge pass's own turn order; None when no held task comes first or the ledger lists no such task."""
     if not store.redis.hlen(store.key(slug, RECORDS)):
         return None
     run = Pass(store, slug, ledger, _unread, _unread, now_ms)
     rows = list(ledger.tasks(slug))
-    place = next((index for index, row in enumerate(rows) if row["id"] == task_id), len(rows))
-    mine = (*_turn(run, rows[place] if place < len(rows) else {"id": task_id}), place)
+    place = next((index for index, row in enumerate(rows) if row["id"] == task_id), None)
+    if place is None:
+        return None
+    mine = (*_turn(run, rows[place]), place)
     for index, row in enumerate(rows):
         found = record(store, slug, row["id"]) if index != place and awaiting(row) else None
         if found and found.get("room") and (*_turn(run, row), index) < mine:
