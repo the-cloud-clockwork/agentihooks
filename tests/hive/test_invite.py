@@ -50,6 +50,38 @@ class Bao:
         return io.BytesIO(json.dumps({"data": {"version": self.versions[path]}}).encode())
 
 
+SHARED_HIVE_TOKEN = "scoped-hive-token"
+MEMBER_ROLE_CREATE = "create/agentihooks-hive-member"
+HIVE_POLICY = "agentihooks-hive"
+TOKEN_API = f"{BAO_URL}/v1/auth/token/"
+
+
+class TokenBao(Bao):
+    """An OpenBao fake that also creates tokens through a role and revokes them by accessor."""
+
+    def __init__(self, records: dict[str, dict[str, str]] | None = None, fail_writes: bool = False) -> None:
+        super().__init__(records, fail_writes)
+        self.tokens: dict[str, str] = {}
+        self.created: list[tuple[str, dict[str, object]]] = []
+        self.revoked: list[str] = []
+
+    def __call__(self, request: urllib.request.Request, timeout: float | None = None) -> io.BytesIO:
+        if not request.full_url.startswith(TOKEN_API):
+            return super().__call__(request, timeout)
+        action = request.full_url.removeprefix(TOKEN_API)
+        body = json.loads(request.data)
+        if action == "revoke-accessor":
+            if body["accessor"] not in self.tokens:
+                raise http_error(request.full_url, 400, b'{"errors": ["invalid accessor"]}')
+            self.revoked.append(body["accessor"])
+            del self.tokens[body["accessor"]]
+            return io.BytesIO(b"")
+        self.created.append((action, body))
+        accessor, token = f"accessor-{len(self.created)}", f"member-token-{len(self.created)}"
+        self.tokens[accessor] = token
+        return io.BytesIO(json.dumps({"auth": {"client_token": token, "accessor": accessor}}).encode())
+
+
 @pytest.fixture
 def admin():
     import fakeredis
@@ -139,7 +171,7 @@ def _unread(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
 
 @pytest.mark.feature("hive-invite-openbao-access")
 def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(admin: "Redis") -> None:
-    fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
+    fake = TokenBao({LIKE: _sample(), "k8s/agentihooks-hive-openbao": {"token": SHARED_HIVE_TOKEN}})
     shared = f"literals:\n  BRAIN_ENABLED: 'true'\n  {openbao_kv.URL_ENV}: {SHARED_BAO_URL}\nreferences: {{}}\n"
 
     invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _definition(shared))
@@ -147,7 +179,8 @@ def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(
     record = fake.records[RECORD]
     env = _env(record["credential"])
     assert env[openbao_kv.URL_ENV] == SHARED_BAO_URL
-    assert env[openbao_kv.TOKEN_ENV] == "scoped-hive-token"
+    assert list(fake.tokens.values()) == [env[openbao_kv.TOKEN_ENV]]
+    assert SHARED_HIVE_TOKEN not in json.dumps(record)
     assert BAO_URL not in json.dumps(record)
     assert BAO_TOKEN not in json.dumps(record)
     assert sorted(record) == ["ca_pem", "credential", "swarm_url"]
@@ -349,7 +382,7 @@ def test_a_failed_write_revokes_the_new_member(admin):
 def test_a_failed_write_whose_revoke_fails_reports_both(admin, monkeypatch):
     fake = Bao({LIKE: _sample()}, fail_writes=True)
 
-    def refuse(redis, member_id):
+    def refuse(redis, member_id, bao=None):
         raise auth.HiveError(f"no hive member {member_id}")
 
     monkeypatch.setattr(auth, "revoke", refuse)
@@ -402,6 +435,93 @@ def test_a_previous_member_already_gone_is_reported_and_the_invite_stands(admin)
         f"invited hive member {member} as lab; OpenBao secret/{RECORD}: wrote ca_pem, credential, swarm_url "
         "(4 keys total); the previous member was not revoked (no hive member feedfacefeedface)"
     )
+
+
+SHARED_DEFINITION = f"literals:\n  {openbao_kv.URL_ENV}: {SHARED_BAO_URL}\n"
+OTHER_RECORD = "k8s/agentihooks-hive-desk"
+
+
+def _hive_token_bao(fail_writes: bool = False) -> TokenBao:
+    """A token fake whose shared hive token record holds the one token every hive environment resolves."""
+    return TokenBao({LIKE: _sample(), "k8s/agentihooks-hive-openbao": {"token": SHARED_HIVE_TOKEN}}, fail_writes)
+
+
+def _accessor(admin: "Redis", member_id: str) -> str:
+    """The OpenBao token accessor a member record keeps."""
+    return auth.member(admin, member_id)["openbao_accessor"]
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_each_invite_carries_its_own_member_token_and_never_the_shared_hive_token(admin: "Redis") -> None:
+    fake = _hive_token_bao()
+
+    for label, path in (("lab", RECORD), ("desk", OTHER_RECORD)):
+        invite.invite(admin, _bao(fake), invite.Request(label, path, like=LIKE), LOCAL, _definition(SHARED_DEFINITION))
+
+    held = {path: _env(fake.records[path]["credential"])[openbao_kv.TOKEN_ENV] for path in (RECORD, OTHER_RECORD)}
+    assert SHARED_HIVE_TOKEN not in held.values()
+    assert sorted(held.values()) == sorted(fake.tokens.values())
+    assert len(set(held.values())) == 2
+    assert fake.created == [
+        (MEMBER_ROLE_CREATE, {"policies": [HIVE_POLICY], "display_name": "hive-lab", "meta": {"hive": "lab"}}),
+        (MEMBER_ROLE_CREATE, {"policies": [HIVE_POLICY], "display_name": "hive-desk", "meta": {"hive": "desk"}}),
+    ]
+    for path in (RECORD, OTHER_RECORD):
+        member = _env(fake.records[path]["credential"])["AGENTIHOOKS_HIVE_ID"]
+        assert fake.tokens[_accessor(admin, member)] == held[path]
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_rerun_revokes_the_previous_member_token_and_keeps_the_new_one(admin: "Redis") -> None:
+    fake = _hive_token_bao()
+    request = invite.Request("lab", RECORD, like=LIKE)
+    invite.invite(admin, _bao(fake), request, LOCAL, _definition(SHARED_DEFINITION))
+    [first] = _members(admin)
+    previous = _accessor(admin, first)
+
+    invite.invite(admin, _bao(fake), request, LOCAL, _definition(SHARED_DEFINITION))
+
+    [second] = _members(admin)
+    assert fake.revoked == [previous]
+    assert list(fake.tokens.values()) == [_env(fake.records[RECORD]["credential"])[openbao_kv.TOKEN_ENV]]
+    assert list(fake.tokens) == [_accessor(admin, second)]
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_failed_write_revokes_the_new_member_token(admin: "Redis") -> None:
+    fake = _hive_token_bao(fail_writes=True)
+
+    with pytest.raises(auth.HiveError, match="sealed"):
+        invite.invite(
+            admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _definition(SHARED_DEFINITION)
+        )
+
+    assert _members(admin) == []
+    assert fake.revoked == ["accessor-1"]
+    assert fake.tokens == {}
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_refused_member_token_refuses_the_invite_before_any_member_is_minted(admin: "Redis") -> None:
+    fake = _hive_token_bao()
+    calls = fake.__call__
+
+    def denied(request: urllib.request.Request, timeout: float | None = None) -> io.BytesIO:
+        if request.full_url.startswith(TOKEN_API):
+            raise http_error(request.full_url, 403, b'{"errors": ["permission denied"]}')
+        return calls(request, timeout)
+
+    with pytest.raises(auth.HiveError, match="the member OpenBao token was not created .*permission denied"):
+        invite.invite(
+            admin,
+            openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, denied),
+            invite.Request("lab", RECORD, like=LIKE),
+            LOCAL,
+            _definition(SHARED_DEFINITION),
+        )
+
+    assert _members(admin) == []
+    assert RECORD not in fake.records
 
 
 def test_the_cli_passes_its_flags_and_prints_the_outcome(monkeypatch, capsys):
