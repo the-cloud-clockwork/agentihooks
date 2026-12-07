@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from scripts.swarm import merge_queue
+from scripts.swarm import github_reads, merge_queue
 from scripts.swarm.store import SwarmError
 
 PULL = re.compile(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)")
@@ -14,6 +14,13 @@ FAILED_JOB = ("failure", "timed_out", "startup_failure")
 SUMMARY = "Queue gate summary"
 PAGE = 100
 PAGES = 5
+ASSERTION = re.compile(r"AssertionError|FAILURES|FAILED\s|ERROR collecting|\b[1-9]\d*\s+(?:failed|errors?)\b")
+INFRASTRUCTURE = re.compile(
+    r"The action '[^'\n]+' has timed out after \d+ minutes\."
+    r"|The runner has lost communication with the server\."
+    r"|The operation was canceled\."
+)
+DERIVED = re.compile(r'"rerun":\s*\[\s*\],\s*"reason":\s*"failed without a runner loss signature: ([^"]+)"')
 
 
 def _own(item: dict, number: str) -> bool:
@@ -48,6 +55,59 @@ def _failed(repo: str, item: dict, run: Callable[..., Any]) -> bool:
     )
 
 
+def _infrastructure_log(text: str) -> bool:
+    if ASSERTION.search(text):
+        return False
+    errors = [line.partition("##[error]")[2].strip() for line in text.splitlines() if "##[error]" in line]
+    return bool(errors) and all(INFRASTRUCTURE.fullmatch(error) for error in errors)
+
+
+def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) -> bool:
+    if item["conclusion"] in CLEAN and item["conclusion"] != "cancelled":
+        return False
+    if item["conclusion"] not in (*FAILED_JOB, "cancelled"):
+        return True
+    jobs = []
+    for page in range(1, PAGES + 1):
+        body = merge_queue.rest(f"repos/{repo}/actions/runs/{item['id']}/jobs?per_page={PAGE}&page={page}", run)
+        jobs += body["jobs"]
+        if len(jobs) >= body["total_count"] or not body["jobs"]:
+            break
+    if not jobs or len(jobs) < body["total_count"]:
+        return True
+    if any(job["conclusion"] not in (*CLEAN, *FAILED_JOB) for job in jobs):
+        return True
+    failed = [job for job in jobs if job["conclusion"] in FAILED_JOB and job["name"] != SUMMARY]
+    if not failed:
+        return item["conclusion"] != "cancelled"
+    logs = {}
+    for job in failed:
+        if not job.get("id") or job["name"] in logs:
+            return True
+        result = github_reads.rest(
+            github_reads.CALLER.get(),
+            ["api", f"repos/{repo}/actions/jobs/{job['id']}/logs"],
+            run=run,
+            capture_output=True,
+            text=True,
+            timeout=merge_queue.TIMEOUT,
+        )
+        if result.returncode or not result.stdout:
+            return True
+        logs[job["name"]] = re.sub(r"\x1b\[[\d;]*m", "", result.stdout)
+    direct = {name: text for name, text in logs.items() if name != "unit-lost"}
+    if not direct or not all(_infrastructure_log(text) for text in direct.values()):
+        return True
+    if "unit-lost" in logs:
+        text = logs["unit-lost"]
+        cause = DERIVED.search(text)
+        if ASSERTION.search(text) or not cause or cause[1] not in direct or not cause[1].startswith("unit ("):
+            return True
+        if any("Process completed with exit code 1." not in line for line in text.splitlines() if "##[error]" in line):
+            return True
+    return False
+
+
 def own_failures(url: str, since_ms: int, run=subprocess.run) -> list[str] | None:
     """Merge group runs on the pull request's own queue branch with a failed job since since_ms; None when not all listed."""
     repo, number = PULL.fullmatch(url).groups()
@@ -61,7 +121,7 @@ def own_failures(url: str, since_ms: int, run=subprocess.run) -> list[str] | Non
     return [f"{item['name']} {item['html_url']}" for item in own if _failed(repo, item, run)]
 
 
-def require_fresh(url: str, head: str, run=subprocess.run) -> None:
+def require_fresh(url: str, head: str, run: Callable[..., Any] = subprocess.run) -> None:
     repo, number = PULL.fullmatch(url).groups()
     since = merge_queue.rest(f"repos/{repo}/commits/{head}", run)["commit"]["committer"]["date"]
     listed = _listed(repo, since, run)
@@ -72,7 +132,7 @@ def require_fresh(url: str, head: str, run=subprocess.run) -> None:
         return
     group = max(own, key=lambda item: item["created_at"])["head_sha"]
     last = [item for item in own if item["head_sha"] == group and item["conclusion"] is not None]
-    if failed := [f"{item['name']} {item['html_url']}" for item in last if _failed(repo, item, run)]:
+    if failed := [f"{item['name']} {item['html_url']}" for item in last if _requeue_failed(repo, item, run)]:
         raise SwarmError(
             f"head {head} failed its last merge group run ({', '.join(failed)}); push a new commit before queueing again"
         )

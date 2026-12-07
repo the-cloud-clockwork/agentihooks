@@ -122,6 +122,10 @@ def test_timeout_with_derived_unit_lost_refusal_allows_unchanged_head() -> None:
         "##[error]The action 'Run tests' has timed out after 12 minutes.\nFAILED tests/test_rule.py::test_rule",
         "##[error]The runner has lost communication with the server.\nAssertionError: wrong",
         "##[error]The action 'Run tests' has timed out after 12 minutes.\n1 failed, 40 passed",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\n##[error]Process completed with exit code 1.",
+        "The action 'Run tests' has timed out after 12 minutes.",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\nERROR collecting tests",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\nFAILURES",
     ],
 )
 def test_unknown_or_assertion_failure_still_refuses_unchanged_head(log: str | None) -> None:
@@ -139,6 +143,47 @@ def test_timeout_does_not_hide_another_failed_job() -> None:
     logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes.", 8: "FAILED lint"}
     with pytest.raises(SwarmError):
         queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize(
+    "jobs, logs",
+    [
+        ([{"name": UNIT, "conclusion": "failure"}], {}),
+        (
+            [{"id": 7, "name": UNIT, "conclusion": "failure"}, {"id": 8, "name": UNIT, "conclusion": "failure"}],
+            {7: "##[error]The operation was canceled.", 8: "##[error]The operation was canceled."},
+        ),
+        ([{"id": 7, "name": UNIT, "conclusion": None}], {}),
+        ([{"id": 7, "name": UNIT, "conclusion": "stale"}], {}),
+        (
+            [{"id": 8, "name": "unit-lost", "conclusion": "failure"}],
+            {8: '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}'},
+        ),
+        ([gate_summary()], {}),
+    ],
+)
+def test_incomplete_or_ambiguous_failed_jobs_refuse_requeue(jobs: list[dict[str, Any]], logs: dict[int, str]) -> None:
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "##[error]Process completed with exit code 1.",
+        "##[error]The operation was canceled.",
+        '{"rerun":[],"reason":"failed without a runner loss signature: unknown unit"}',
+        '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}\nAssertionError: broken',
+        '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}\n##[error]Bad credentials',
+    ],
+)
+def test_unit_lost_requires_only_the_proven_underlying_timeout(tail: str) -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}, {"id": 8, "name": "unit-lost", "conclusion": "failure"}]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes.", 8: tail}
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs))
 
 
 @pytest.fixture
