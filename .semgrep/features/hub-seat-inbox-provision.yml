@@ -1,0 +1,20 @@
+rules:
+  - id: hub-seat-inbox-provision
+    languages: [python]
+    severity: ERROR
+    message: The privileged hub prepares the seat durable before publication so restricted hive receivers can bind it.
+    patterns:
+      - pattern: $MAIL.send(...)
+      - pattern-not-inside: |
+          if $SWARM:
+              ...
+              if is_seat($ADDRESS):
+                  $MAIL.provision($ADDRESS)
+              try:
+                  $MAIL.send($ADDRESS, ...)
+              except $ERROR:
+                  ...
+    paths:
+      include:
+        - /scripts/hub/inbox_wake.py
+        - '*.test.py'
