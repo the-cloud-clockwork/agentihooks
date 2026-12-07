@@ -4543,7 +4543,8 @@
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_store_publish_and_relay_what_the_full_rebuild_does_on_the_recorded_corpus",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_a_write_into_an_untouched_writer_task_past_the_write_methods_turns_the_equivalence_red",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_serialize_fewer_values_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus",
-        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus"
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus",
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_the_replayed_corpus_holds_at_most_kept_unnamed_tasks_followups_and_events"
       ]
     },
     {
@@ -18420,6 +18421,46 @@
         "tests/hive/test_spoke_scope.py::test_the_scoped_store_passes_every_other_read_to_the_store",
         "tests/hive/test_spoke_scope.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant"
       ]
+    },
+    {
+      "id": "hub-seat-inbox-provision",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-bus-consumer-missing",
+      "behaviour": "The privileged hub prepares each seat inbox durable before publication and recreates a missing durable so restricted hive members can bind without consumer creation grants.",
+      "seam": "InboxWake.flush through SeatInbox provisioning to a scoped member receiver",
+      "tests": [
+        "tests/inbox/test_hub_provision.py::test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss",
+        "tests/hub/test_inbox_provision.py::test_a_readdressed_item_prepares_its_new_seat_before_retrying",
+        "tests/hub/test_inbox_provision.py::test_failed_consumer_preparation_publishes_nothing_and_keeps_the_retry",
+        "tests/hub/test_inbox_provision.py::test_direct_agent_mail_publishes_without_preparing_a_seat",
+        "tests/inbox/test_hub_provision.py::test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor"
+      ],
+      "semgrep_rule": "hub-seat-inbox-provision"
+    },
+    {
+      "id": "merge-queue-infrastructure-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-requeue-after-timeout",
+      "behaviour": "An unchanged green pull request head may requeue when every failure in its latest merge group has complete infrastructure timeout or runner loss evidence without failed assertions. Derived unit lost refusal is accepted only with infrastructure evidence in its underlying unit job. Real, mixed, unknown and unreadable failures retain the freshness refusal.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_infrastructure_only_last_group_allows_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_timeout_with_derived_unit_lost_refusal_allows_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_unknown_or_assertion_failure_still_refuses_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_timeout_does_not_hide_another_failed_job",
+        "tests/swarm/test_queue_exit.py::test_incomplete_or_ambiguous_failed_jobs_refuse_requeue",
+        "tests/swarm/test_queue_exit.py::test_unit_lost_requires_only_the_proven_underlying_timeout",
+        "tests/swarm/test_queue_exit.py::test_executed_cancelled_jobs_cannot_hide_assertion_failures",
+        "tests/swarm/test_queue_exit.py::test_cancelled_jobs_without_assertion_failures_allow_requeue",
+        "tests/swarm/test_queue_exit.py::test_cancelled_job_without_execution_metadata_refuses_requeue",
+        "tests/swarm/test_queue_exit.py::test_infrastructure_recovery_requires_all_job_pages",
+        "tests/swarm/test_queue_exit.py::test_clean_group_conclusions_allow_requeue_without_failure_reads",
+        "tests/swarm/test_queue_exit.py::test_unknown_group_conclusions_refuse_requeue",
+        "tests/swarm/test_queue_exit.py::test_failed_log_read_cannot_use_partial_infrastructure_output",
+        "tests/swarm/test_queue_exit.py::test_unit_lost_refusal_must_name_a_unit_job",
+        "tests/swarm/test_queue_exit.py::test_failure_log_reads_are_charged_to_the_active_caller"
+      ],
+      "semgrep_rule": "feature-queue-requeue-assertion-evidence"
     }
   ],
   "unmapped_rules": [
