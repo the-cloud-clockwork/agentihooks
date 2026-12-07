@@ -102,6 +102,34 @@ def test_missing_catalog_never_publishes_an_equal_snapshot(
 
 
 @pytest.mark.feature("hive-compare-like-for-like")
+@pytest.mark.parametrize(
+    "local",
+    [
+        "AGENTIHOOKS_HIVE_ID",
+        "AGENTIHOOKS_HIVE_URL",
+        "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL",
+        "AGENTIHOOKS_BUS_SCOPED",
+        "SWARM_SECRET",
+        "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
+        "HIVE_NAME",
+        "HIVE_READY_FILE",
+    ],
+)
+def test_each_declared_local_key_is_excluded_without_hiding_its_shared_neighbor(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local: str
+) -> None:
+    found = publish_host(
+        redis,
+        tmp_path,
+        "root",
+        monkeypatch,
+        [],
+        {".agentihooks/hive.env": f"{local}=fixture\n{local}_SHARED=fixture\n"},
+    )
+    assert found["settings"] == [f"{local}_SHARED"]
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
 def test_personal_clone_does_not_change_compare_output_or_exit(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
