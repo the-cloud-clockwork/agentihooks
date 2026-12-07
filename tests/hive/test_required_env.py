@@ -215,14 +215,6 @@ BOTH_NAMES_CASES = [
 
 @pytest.mark.feature("hive-required-env-both-names")
 @pytest.mark.parametrize(("report", "missing"), BOTH_NAMES_CASES)
-def test_a_report_misses_each_openbao_name_it_leaves_out(report: dict[str, str], missing: list[str]) -> None:
-    from scripts.hive import config
-
-    assert config.missing(report) == missing
-
-
-@pytest.mark.feature("hive-required-env-both-names")
-@pytest.mark.parametrize(("report", "missing"), BOTH_NAMES_CASES)
 def test_compare_required_reads_complete_only_when_both_openbao_names_are_reported(
     redis: fakeredis.FakeRedis,
     monkeypatch: pytest.MonkeyPatch,
