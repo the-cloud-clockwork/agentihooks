@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts import openbao_kv
-from scripts.hive import config, registry
+from scripts.hive import config, daemon, registry
 from scripts.hive.daemon_failures import WriteFailures
 from tests.hive.test_daemon_catalog_read import CATALOG, _drive, _forbidden, _missing, _unavailable
 
@@ -19,15 +19,6 @@ def _failures(redis: Any) -> list[dict[str, Any]]:
 
 def _good(bao: object, path: str) -> tuple[dict[str, str], int]:
     return CATALOG, 4
-
-
-@pytest.mark.feature("hive-catalog-failure-recorded")
-def test_a_refused_catalog_read_keeps_the_beat_step_clear_and_publishes_no_snapshot(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    drive = _drive(monkeypatch, _forbidden, beats=4)
-    assert [failure for failure in _failures(drive["redis"]) if failure["step"] == "beat"] == []
-    assert config.read(drive["redis"], "machine") is None
 
 
 @pytest.mark.feature("hive-catalog-failure-recorded")
@@ -45,6 +36,7 @@ def test_a_refused_catalog_read_is_listed_on_the_hive_record(
 ) -> None:
     drive = _drive(monkeypatch, read, beats=4)
     assert _failures(drive["redis"]) == [{"step": "config", "error": error, "count": 3}]
+    assert "machine" not in daemon.CONFIG_READS
 
 
 @pytest.mark.feature("hive-catalog-failure-recorded")
@@ -57,6 +49,7 @@ def test_the_catalog_failure_clears_on_the_next_good_read(monkeypatch: pytest.Mo
     drive = _drive(monkeypatch, read, beats=4)
     assert _failures(drive["redis"]) == []
     assert config.read(drive["redis"], "machine") is not None
+    assert "machine" not in daemon.CONFIG_READS
 
 
 @pytest.mark.feature("hive-catalog-failure-recorded")
