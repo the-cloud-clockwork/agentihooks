@@ -21,6 +21,7 @@
     "tests/tick/test_cpu_worker.py::test_closing_the_worker_fails_a_running_job_reaps_its_child_and_starts_no_other",
     "tests/tick/test_cpu_worker.py::test_opening_a_closed_worker_starts_no_child_until_its_next_job",
     "tests/tick/test_cpu_worker.py::test_the_worker_never_keeps_more_than_one_child_and_close_reaps_it",
-    "tests/tick/test_cpu_worker.py::test_the_controller_starts_the_worker_in_its_run_and_closes_it_when_the_run_ends"
+    "tests/tick/test_cpu_worker.py::test_the_controller_starts_the_worker_in_its_run_and_closes_it_when_the_run_ends",
+    "tests/tick/test_cpu_worker.py::test_the_child_loop_answers_each_job_with_its_status_pid_and_cpu_until_the_parent_closes"
   ]
 }

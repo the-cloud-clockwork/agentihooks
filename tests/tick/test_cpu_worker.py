@@ -4,11 +4,13 @@ whose deadline passed before its turn and starts no child once closed."""
 import ast
 import inspect
 import os
+import pickle
 import sys
 import textwrap
 import threading
 import time
 from collections.abc import Iterator
+from multiprocessing import Pipe
 from typing import Any
 
 import pytest
@@ -234,3 +236,19 @@ def test_the_controller_starts_the_worker_in_its_run_and_closes_it_when_the_run_
     closed = [ast.unparse(node) for node in guarded.finalbody]
     assert started[0] == "cpu_worker.WORKER.start()"
     assert "cpu_worker.WORKER.close()" in closed
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_the_child_loop_answers_each_job_with_its_status_pid_and_cpu_until_the_parent_closes() -> None:
+    parent, child = Pipe()
+    loop = threading.Thread(target=cpu_worker.serve, args=(child, frozenset({ECHO, BOOM})))
+    loop.start()
+    parent.send_bytes(pickle.dumps((ECHO, 7)))
+    status, value, served_by, cpu_s = pickle.loads(parent.recv_bytes())
+    assert (status, value["echo"], served_by) == ("ok", 7, os.getpid())
+    assert cpu_s >= 0
+    parent.send_bytes(pickle.dumps((BOOM, 2)))
+    assert pickle.loads(parent.recv_bytes())[:2] == ("error", "ValueError: bad payload 2")
+    parent.close()
+    loop.join(10)
+    assert not loop.is_alive()

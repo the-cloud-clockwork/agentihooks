@@ -7,6 +7,8 @@
   "semgrep_rule": "feature-rank-plan-reads-no-live-client",
   "tests": [
     "tests/tick/test_rank_worker_equivalence.py::test_the_worker_rank_pass_decides_what_the_in_process_rank_decision_decides",
-    "tests/tick/test_rank_worker_equivalence.py::test_the_rank_plan_is_plain_data_naming_each_step_by_kind_lane_task_and_reason"
+    "tests/tick/test_rank_worker_equivalence.py::test_the_rank_plan_is_plain_data_naming_each_step_by_kind_lane_task_and_reason",
+    "tests/tick/test_rank_worker_equivalence.py::test_a_resolved_rank_plan_answers_branches_and_release_floors_from_what_its_parent_gathered",
+    "tests/tick/test_rank_worker_equivalence.py::test_the_answered_swarm_port_hands_every_other_read_to_the_real_port"
   ]
 }
