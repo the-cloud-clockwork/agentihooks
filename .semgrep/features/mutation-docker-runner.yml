@@ -1,0 +1,23 @@
+rules:
+  - id: feature-mutation-docker-runner
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Found 7 December, mutation statistics on the dindless batch pool failed every Docker test the plan selected: the
+      mutation planner must compute needs_docker over the selected test files and write docker to its job outputs, so
+      the stats, probe and shard jobs can take the Docker pool.
+    patterns:
+      - pattern: |
+          def planned(...):
+            ...
+      - pattern-not: |
+          def planned(...):
+            ...
+            $DOCKER = str(needs_docker(...)).lower()
+            ...
+            $STREAM.write(f"docker={$DOCKER}\n")
+            ...
+    paths:
+      include:
+        - /scripts/ci_mutation/plan.py
+        - '*.test.py'

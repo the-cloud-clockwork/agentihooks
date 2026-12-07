@@ -1458,7 +1458,7 @@ def test_main_writes_one_matrix_entry_per_shard(tmp_path, monkeypatch, capsys):
     assert json.loads((tmp_path / ".mutation-selection.json").read_text()) == {"scripts/budget.py": tests}
     assert (tmp_path / ".mutation-plan.json").read_text() == '{"shards": 4, "stats_parts": 3}\n'
     assert output.read_text() == (
-        "shards=[0, 1, 2, 3]\nstats_parts=[0, 1, 2]\nbases=earlier,merged\nchanged=1\nbrowser=false\n"
+        "shards=[0, 1, 2, 3]\nstats_parts=[0, 1, 2]\nbases=earlier,merged\nchanged=1\nbrowser=false\ndocker=false\n"
     )
     text = capsys.readouterr().out
     assert "Mutation bases: earlier merged\nChanged line mutants: 40\n" in text
@@ -1660,7 +1660,7 @@ def test_main_defaults_to_origin_dev_a_two_minute_target_a_one_minute_stats_buck
         {"scripts/budget.py": tests} if seconds else {}
     )
     assert output.read_text() == (
-        f"shards={shards}\nstats_parts={parts}\nbases=base\nchanged={int(bool(seconds))}\nbrowser=false\n"
+        f"shards={shards}\nstats_parts={parts}\nbases=base\nchanged={int(bool(seconds))}\nbrowser=false\ndocker=false\n"
     )
 
 
