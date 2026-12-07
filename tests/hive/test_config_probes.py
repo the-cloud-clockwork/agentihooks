@@ -87,6 +87,7 @@ def test_gws_reads_whether_its_login_is_signed_in(monkeypatch: pytest.MonkeyPatc
     assert config_probes.gws({"HOME": "/h"}) == ["installed=yes", f"login={login}"]
 
 
+@pytest.mark.feature("hive-config-parity-sections")
 def test_run_captures_text_output_under_the_given_environment_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
 
