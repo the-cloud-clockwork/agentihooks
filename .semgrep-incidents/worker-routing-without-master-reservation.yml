@@ -46,3 +46,9 @@ rules:
                   for $HARNESS in $HARNESSES:
                       $ROWS = reserve($ROWS, $MODULE.slot_gate($HARNESS, $ENV))
                   ...
+      - patterns:
+          - pattern-inside: |
+              def forced(...):
+                  ...
+          - pattern: return RouteDecision($CREDENTIAL, None, "forced")
+          - pattern-not: return RouteDecision(None, None, "forced", kind=API)

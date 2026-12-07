@@ -1,6 +1,7 @@
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -191,7 +192,8 @@ def test_forced_claude_worker_routes_obey_the_slot_gate(
     monkeypatch: pytest.MonkeyPatch, route: str, used: float, refused: bool
 ) -> None:
     monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "shared"))
-    monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([_result("shared", used)], "cached"))
+    collect = Mock(return_value=([_result("shared", used)], "cached"))
+    monkeypatch.setattr(balancer, "collect_results", collect)
     environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture", "AH_CC_TOKEN_other": "other-fixture"}
 
     def chosen(active_env: dict[str, str], selected_route: str) -> str:
@@ -204,5 +206,27 @@ def test_forced_claude_worker_routes_obey_the_slot_gate(
             chosen(environ, route)
     else:
         assert chosen(environ, route) == "shared"
+    collect.assert_called_once_with([balancer.Credential("AH_CC_TOKEN_shared", "fixture")], environ=environ)
+    collect.reset_mock()
     assert chosen({**environ, **MASTER_ENV}, route) == "shared"
     assert chosen(environ, "other") == "other"
+    collect.assert_not_called()
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+def test_forced_claude_worker_route_reopens_after_the_week_resets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "shared"))
+    reading = balancer.ProbeResult(
+        "shared", "allowed", "NORMAL", 10.0, balancer.QuotaWindow(10.0, 1000), balancer.QuotaWindow(90.0, 100)
+    )
+    monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([reading], "cached"))
+    environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture"}
+    monkeypatch.setattr(balancer.time, "time", lambda: 99.0)
+    with pytest.raises(balancer.RoutingError, match="reserved master slot") as refused:
+        balancer.forced(environ, "shared")
+    assert refused.value.results == [reading]
+    monkeypatch.setattr(balancer.time, "time", lambda: 101.0)
+    decision = balancer.forced(environ, "shared")
+    assert decision.credential is not None
+    assert decision.credential.account == "shared"
+    assert decision.source == "forced"

@@ -12,6 +12,7 @@
     "tests/routing/test_reservation.py::test_slot_gate_handles_an_unreadable_login_list",
     "tests/routing/test_reservation_hooks.py::test_worker_sources_reopen_a_slot_after_its_week_resets",
     "tests/routing/test_reservation_hooks.py::test_forced_codex_worker_routes_obey_the_slot_gate",
-    "tests/routing/test_reservation_hooks.py::test_forced_claude_worker_routes_obey_the_slot_gate"
+    "tests/routing/test_reservation_hooks.py::test_forced_claude_worker_routes_obey_the_slot_gate",
+    "tests/routing/test_reservation_hooks.py::test_forced_claude_worker_route_reopens_after_the_week_resets"
   ]
 }

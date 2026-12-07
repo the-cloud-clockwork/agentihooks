@@ -56,3 +56,19 @@ def reserved_accounts(rows: list[object], environ: dict[str, str]) -> list[objec
     for harness in LABELS:
         rows = reserve(rows, reservation.slot_gate(harness, environ))
     return rows
+
+
+def forced(environ: dict[str, str], route: str) -> object:
+    # ruleid: worker-routing-without-slot-gate
+    return RouteDecision(credential_for_slug(discover_credentials(environ), route), None, "forced")
+
+
+def forced(environ: dict[str, str], route: str) -> object:
+    # ok: worker-routing-without-slot-gate
+    return _forced_credential(credential_for_slug(discover_credentials(environ), route), environ)
+
+
+def forced(environ: dict[str, str], route: str) -> object:
+    # ok: worker-routing-without-slot-gate
+    return RouteDecision(None, None, "forced", kind=API)
+
