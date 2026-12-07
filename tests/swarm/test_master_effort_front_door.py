@@ -95,3 +95,26 @@ def test_a_master_successor_fill_names_its_own_seat_effort(seat: str, expected: 
     config = SwarmConfig("sw", "/repo", 0, 0, effort_min="medium", effort_max="high")
     primed = {"seat": seat, "handoff_envelope": {"launch": {"harness": "claude", "model": "opus"}}}
     assert successor_fill.task(primed, config, "master")["handoff_envelope"]["launch"]["effort"] == expected
+
+
+@pytest.mark.feature("master-effort-front-door")
+def test_a_master_successor_with_no_seat_is_the_front_door_and_fills_xhigh() -> None:
+    config = SwarmConfig("sw", "/repo", 0, 0, effort_min="medium", effort_max="high")
+    primed = {"handoff_envelope": {"launch": {"harness": "claude", "model": "opus"}}}
+    assert successor_fill.task(primed, config, "master")["handoff_envelope"]["launch"]["effort"] == "xhigh"
+
+
+@pytest.mark.feature("master-effort-front-door")
+@pytest.mark.parametrize("seat,expected", [("master-2@sw", "high"), ("master@sw", "xhigh"), ("", "xhigh")])
+def test_a_master_task_fills_its_assignment_and_handoff_launch_by_its_own_seat(seat: str, expected: str) -> None:
+    config = SwarmConfig("sw", "/repo", 0, 0, effort_min="medium", effort_max="high")
+    saved = {"harness": "claude", "effort": "xhigh"}
+    task = {
+        "seat": seat,
+        "launch_assignment": saved,
+        "handoff": "# Handoff\n<!-- handoff complete -->",
+        "handoff_envelope": {"launch": saved},
+    }
+    filled = master_launch._filled(task, config)
+    assert filled["launch_assignment"]["effort"] == expected
+    assert filled["handoff_envelope"]["launch"]["effort"] == expected

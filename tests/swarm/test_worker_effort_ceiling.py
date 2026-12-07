@@ -76,6 +76,16 @@ def test_lowering_the_range_lowers_the_lane_efforts_above_it(env: Any) -> None: 
 
 
 @pytest.mark.feature("worker-effort-ceiling")
+def test_raising_only_the_range_floor_moves_a_lane_effort_below_it_into_the_range(env: Any) -> None:  # noqa: F811
+    store, _, _ = env
+    run("sw", "create", "--repo", "/repo")
+    assert run("sw", "set", "effort-min=low") == 0
+    assert run("sw", "set", "eng-effort=low") == 0
+    assert run("sw", "set", "effort-min=medium") == 0
+    assert store.config("sw").lanes["eng"]["effort"] == "medium"
+
+
+@pytest.mark.feature("worker-effort-ceiling")
 def test_the_panel_lowers_the_range_below_a_lane_effort_and_still_refuses_a_broken_range(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
