@@ -158,8 +158,8 @@ def findings(
         "review_rounds": {task["id"]: review_rounds.counts(task) for task in tasks},
     }
     counted = timing.call(activity.counts, slug)
-    waiting = checks.waiting(rows, tasks, limits, pending)
-    green = checks.green(tasks, passing)
+    waiting = frozenset(checks.waiting(rows, tasks, limits, pending))
+    green = frozenset(checks.green(tasks, passing))
     talk = talk_since_outcome(store, slug, rows)
     detected = (
         live_binding.findings(store, slug)
