@@ -16,7 +16,8 @@
     "tests/swarm/test_worker_effort_ceiling.py::test_a_crew_stage_above_high_is_refused_without_the_operators_words",
     "tests/swarm/test_worker_effort_ceiling.py::test_the_operators_words_raise_a_crew_stage_and_the_range_and_are_recorded",
     "tests/swarm/test_worker_effort_ceiling.py::test_the_crew_command_line_carries_no_operator_words_by_default",
-    "tests/swarm/test_worker_effort_ceiling.py::test_a_running_crew_keeps_the_operators_words_it_saved"
+    "tests/swarm/test_worker_effort_ceiling.py::test_a_running_crew_keeps_the_operators_words_it_saved",
+    "tests/swarm/test_worker_effort_ceiling.py::test_raising_only_the_range_floor_moves_a_lane_effort_below_it_into_the_range"
   ],
   "rules": [
     "worker-effort-above-high"
