@@ -27,5 +27,6 @@
   ],
   "rules": [
     "feature-tick-cpu-measurement"
-  ]
+  ],
+  "semgrep_rule": "feature-tick-cpu-measurement"
 }
