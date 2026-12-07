@@ -3,7 +3,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts import openbao_kv
@@ -18,6 +17,8 @@ PERSONAL = "github.com/owner/personal"
 
 @pytest.fixture
 def redis() -> Any:
+    import fakeredis
+
     return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
 
 
