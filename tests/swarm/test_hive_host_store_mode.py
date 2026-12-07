@@ -12,7 +12,6 @@ from scripts.swarm import store
 from scripts.swarm_ledger import ledger_link
 from scripts.swarm_v2.herdr import operator_setup
 
-FEATURE = "hive-host-store-mode"
 HIVE_URL = "redis://hive-member@hive-node:6379/9"
 CURRENT_URL = "redis://hive-member@current-node:6379/9"
 SWARM_URL = "redis://swarm-node:6379/4"
@@ -31,7 +30,7 @@ def saved_hive(home: Path, url: str = HIVE_URL) -> None:
     )
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-host-store-mode")
 @pytest.mark.parametrize("saved", [False, True])
 def test_without_a_saved_hive_address_preserves_local_defaults(home: Path, saved: bool) -> None:
     if saved:
@@ -43,7 +42,7 @@ def test_without_a_saved_hive_address_preserves_local_defaults(home: Path, saved
     assert store.redis_url(environ) == SWARM_URL
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-host-store-mode")
 def test_saved_hive_address_selects_distributed_mode_and_redis(home: Path) -> None:
     saved_hive(home)
     environ = {"AGENTIHOOKS_HOME": str(home), "AGENTIHOOKS_SWARM_REDIS_URL": SWARM_URL}
@@ -51,7 +50,7 @@ def test_saved_hive_address_selects_distributed_mode_and_redis(home: Path) -> No
     assert store.redis_url(environ) == HIVE_URL
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-host-store-mode")
 @pytest.mark.parametrize("mode", ["local", "distributed", ""])
 def test_explicit_mode_wins_over_saved_hive(home: Path, mode: str) -> None:
     saved_hive(home)
@@ -65,7 +64,7 @@ def test_explicit_mode_wins_over_saved_hive(home: Path, mode: str) -> None:
     assert store.redis_url(environ) == (SWARM_URL if mode == "local" else HIVE_URL)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-host-store-mode")
 @pytest.mark.parametrize("extra", [{"LEDGER_URL": "https://ledger.example"}, {"AGENTIHOOKS_DEPLOYMENT": "distributed"}])
 def test_distributed_mode_without_saved_hive_keeps_swarm_redis(home: Path, extra: dict[str, str]) -> None:
     environ = {"AGENTIHOOKS_HOME": str(home), "AGENTIHOOKS_SWARM_REDIS_URL": SWARM_URL, **extra}
@@ -73,14 +72,14 @@ def test_distributed_mode_without_saved_hive_keeps_swarm_redis(home: Path, extra
     assert store.redis_url(environ) == SWARM_URL
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-host-store-mode")
 def test_current_hive_address_remains_ahead_of_saved_address(home: Path) -> None:
     saved_hive(home)
     environ = {"AGENTIHOOKS_HOME": str(home), "AGENTIHOOKS_HIVE_REDIS_URL": CURRENT_URL}
     assert store.redis_url(environ) == CURRENT_URL
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-host-store-mode")
 def test_client_adopts_saved_membership_when_current_address_is_missing(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -118,14 +117,14 @@ def login_shell(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
     yield pinged
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-host-store-mode")
 def test_swarm_terminal_check_from_plain_login_uses_hive_redis(home: Path, login_shell: Mock) -> None:
     assert operator_setup.main(["install", "--check"], home=home) == 0
     assert login_shell.call_args.args[1] == HIVE_URL
     assert os.environ["AGENTIHOOKS_HIVE_ID"] == "joined"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-host-store-mode")
 def test_deps_check_reaches_hive_redis_through_terminal_check(
     home: Path, login_shell: Mock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
