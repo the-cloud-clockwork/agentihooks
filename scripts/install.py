@@ -2791,10 +2791,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     profile_chain = [name for name, _ in profile_dirs]
-    # In-memory chain string — used for display only. STATE persistence below
-    # uses ``profile_input`` (operator intent) so a transient missing profile
-    # source (e.g. a git checkout in the bundle repo briefly removing files)
-    # cannot shrink the persisted chain.
     profile_name = ",".join(profile_chain)
     persisted_profile = profile_input.strip() or profile_name
 
@@ -2953,11 +2949,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     print()
     runtime_env.seed(_seed_user_env_file, _ENV_FILE_DST, rendered)
 
-    # --- 12. Register install in state.json ---
-    # Persist the OPERATOR-INTENT chain (profile_input), not the shrunk
-    # runtime chain. See note above: dropping unresolvable entries from
-    # state lets a transient git operation in the bundle repo silently
-    # demote the chain to "default".
     _register_target_global(persisted_profile, settings_profile=settings_profile_name, target=install_target)
 
     # --- 12b. Target-specific ledger reconcile + snapshot ---
