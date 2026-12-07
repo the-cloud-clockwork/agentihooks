@@ -3,10 +3,9 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      The front door master launch ran the native login check on its claimed slot itself and, when that check failed,
-      released the slot and took the token fallback, so every front door master since 6 December ran on a pool token
-      while other stored logins with week left were never tried. Check the claimed slot with master_claude_login.checked
-      and move to the next stored slot with master_claude_login.move; refuse only when none passes.
+      The front door master launch released its claimed slot and refused as soon as that slot failed the login check,
+      so it took the token fallback while other stored logins with week left were never tried. On a failed check, move
+      to the next stored slot with master_claude_login.move and refuse only when none passes.
     paths:
       include:
         - /scripts/routing/claude_ai.py
@@ -15,6 +14,9 @@ rules:
       - pattern-inside: |
           def _front(...):
               ...
-      - pattern-either:
-          - pattern: native_login.check(...)
-          - pattern: native_login.rejected(...)
+      - pattern: |
+          try:
+              ...
+          except $ERROR as $EXC:
+              login.release(...)
+              raise login.LoginRefused(...) from $EXC

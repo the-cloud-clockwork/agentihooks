@@ -135,7 +135,9 @@ def test_launch_check_removes_a_trailing_route_flag():
 
 @pytest.mark.feature("front-door-next-slot")
 @pytest.mark.parametrize("moved", [False, True])
-def test_front_login_takes_the_slot_the_check_or_move_returns(tmp_path, monkeypatch, moved):
+def test_front_login_takes_the_slot_the_check_or_move_returns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moved: bool
+) -> None:
     from unittest.mock import Mock
 
     environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
@@ -163,7 +165,9 @@ def test_front_login_takes_the_slot_the_check_or_move_returns(tmp_path, monkeypa
 
 
 @pytest.mark.feature("front-door-next-slot")
-def test_front_login_releases_its_claim_and_refuses_when_every_slot_fails(tmp_path, monkeypatch):
+def test_front_login_releases_its_claim_and_refuses_when_every_slot_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from unittest.mock import Mock
 
     environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
@@ -181,7 +185,7 @@ def test_front_login_releases_its_claim_and_refuses_when_every_slot_fails(tmp_pa
 
 
 @pytest.fixture
-def three_logins(shared_login, monkeypatch):
+def three_logins(shared_login: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     monkeypatch.setenv(login.ORDER_ENV, "two@example.com,three@example.com,one@example.com")
     monkeypatch.setattr(native_login, "rejected", lambda *_: False)
     target = login.home(3)
@@ -193,8 +197,10 @@ def three_logins(shared_login, monkeypatch):
 
 @pytest.mark.feature("front-door-next-slot")
 @pytest.mark.parametrize("revoked", [False, True])
-def test_front_door_moves_from_a_slot_failing_its_check_to_the_next_stored_login(three_logins, monkeypatch, revoked):
-    def check(environ, found):
+def test_front_door_moves_from_a_slot_failing_its_check_to_the_next_stored_login(
+    three_logins: dict[str, str], monkeypatch: pytest.MonkeyPatch, revoked: bool
+) -> None:
+    def check(environ: dict[str, str], found: str) -> dict[str, object]:
         if not revoked and environ.get("CLAUDE_CONFIG_DIR") == str(login.home(2)):
             raise native_login.LoginError(native_login.EXPIRED)
         return dict(native_login.PROOF)
@@ -219,10 +225,14 @@ def test_front_door_moves_from_a_slot_failing_its_check_to_the_next_stored_login
 
 
 @pytest.mark.feature("front-door-next-slot")
-def test_front_door_takes_the_token_fallback_only_after_every_stored_login_fails_its_check(three_logins, monkeypatch):
-    checked, executed, tokens = [], [], []
+def test_front_door_takes_the_token_fallback_only_after_every_stored_login_fails_its_check(
+    three_logins: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked: list[str | None] = []
+    executed: list[object] = []
+    tokens: list[dict[str, object]] = []
 
-    def expired(environ, found):
+    def expired(environ: dict[str, str], found: str) -> dict[str, object]:
         checked.append(environ.get("CLAUDE_CONFIG_DIR"))
         raise native_login.LoginError(native_login.EXPIRED)
 
