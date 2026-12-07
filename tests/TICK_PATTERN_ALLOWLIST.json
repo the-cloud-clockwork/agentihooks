@@ -27,7 +27,6 @@
   "step recover outages: no lane",
   "step recover outages: no writes",
   "step session models: no effects",
-  "step session models: no feature",
   "step session models: no needs",
   "step session models: no reads",
   "step session models: no writes",

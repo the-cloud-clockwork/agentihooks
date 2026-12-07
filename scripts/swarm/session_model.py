@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import replace
+from typing import Any, cast
 
 SESSION = "session"
 TTL_S = 24 * 3600
@@ -26,6 +27,19 @@ def get(redis, slug, name):
 
     raw = redis.get(key(redis, slug, NameRegistry(redis).resolve(name)))
     return json.loads(raw) if raw else None
+
+
+def get_many(redis: Any, slug: str, names: list[str]) -> dict[str, Any]:
+    from scripts.hive import scope
+    from scripts.swarm.naming import NameRegistry
+
+    if not names:
+        return {}
+    resolved = cast(dict[str, str], cast(Any, NameRegistry(redis)).resolve_many(names))
+    own = scope.member()
+    placed = {name: own for name in resolved.values()} if own else scope.host_many(redis, slug, list(resolved.values()))
+    keys = [f"{scope.root(placed[resolved[name]])}:swarm:{slug}:session-model:{resolved[name]}" for name in names]
+    return {name: json.loads(raw) if raw else None for name, raw in zip(names, redis.mget(keys))}
 
 
 def _family(model):
