@@ -40,7 +40,7 @@ def test_slot_gate_matches_only_its_harness_subscription_and_normalized_account(
 def test_slot_gate_lists_all_login_slots_without_master_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     accounts = (
         MasterAccount("claude", "first"),
-        MasterAccount("claude", "next-slot", slot=2),
+        MasterAccount("claude", "next_slot", slot=2),
         MasterAccount("codex", "cx"),
     )
     load = Mock(return_value=accounts)

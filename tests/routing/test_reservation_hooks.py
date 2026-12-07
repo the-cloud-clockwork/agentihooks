@@ -182,3 +182,27 @@ def test_forced_codex_worker_routes_obey_the_slot_gate(
     else:
         assert codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=WORKER_ENV)[0].name == "shared"
     assert codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=MASTER_ENV)[0].name == "shared"
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+@pytest.mark.parametrize("route", ["shared", "named:shared", "named:AH_CC_TOKEN_shared"])
+@pytest.mark.parametrize(("used", "refused"), [(29.0, False), (30.0, True)])
+def test_forced_claude_worker_routes_obey_the_slot_gate(
+    monkeypatch: pytest.MonkeyPatch, route: str, used: float, refused: bool
+) -> None:
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "shared"))
+    monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([_result("shared", used)], "cached"))
+    environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture", "AH_CC_TOKEN_other": "other-fixture"}
+
+    def chosen(active_env: dict[str, str], selected_route: str) -> str:
+        decision = balancer.forced(active_env, selected_route)
+        assert decision.credential is not None
+        return decision.credential.account
+
+    if refused:
+        with pytest.raises(balancer.RoutingError, match="reserved master slot"):
+            chosen(environ, route)
+    else:
+        assert chosen(environ, route) == "shared"
+    assert chosen({**environ, **MASTER_ENV}, route) == "shared"
+    assert chosen(environ, "other") == "other"
