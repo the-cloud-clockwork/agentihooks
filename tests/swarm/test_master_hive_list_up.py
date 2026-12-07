@@ -108,13 +108,16 @@ def listed_root_on_vm(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> Non
     on_host(monkeypatch, "vm")
 
 
-def fenced_at(swarm: RedisStore, deployment: str, memo: dict | None = None) -> Any:
+def fenced_at(swarm: RedisStore, deployment: str, memo: dict[str, bool] | None = None) -> Any:
     from types import SimpleNamespace
 
+    from scripts.swarm import lease
     from scripts.swarm.controller import FencedRuntime
 
     runtime = SimpleNamespace(hive_launch=SimpleNamespace(herdr=SimpleNamespace(pass_memo=memo)))
-    return FencedRuntime(swarm, "sw", None, runtime, deployment)
+    held = lease.acquire(swarm, "sw", "controller")
+    assert held
+    return FencedRuntime(swarm, "sw", held, runtime, deployment)
 
 
 @pytest.mark.feature("master-hive-list-up")
