@@ -62,7 +62,16 @@ def publish_host(
     registry.update(redis, hive_id, [f"name={hive_id}"])
     registry.beat(redis, hive_id, {"heartbeat_at": int(time.time() * 1000)})
     with monkeypatch.context() as patch:
-        patch.setattr(config.os, "environ", {"HOME": str(home), "AGENTIHOOKS_HOME": str(state), **(environ or {})})
+        patch.setattr(
+            config.os,
+            "environ",
+            {
+                "MUTANT_UNDER_TEST": config.os.environ.get("MUTANT_UNDER_TEST", ""),
+                "HOME": str(home),
+                "AGENTIHOOKS_HOME": str(state),
+                **(environ or {}),
+            },
+        )
         patch.setattr(config.Path, "home", lambda: home)
         config.publish(redis, hive_id, repos)
     found = config.read(redis, hive_id)
