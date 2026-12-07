@@ -8,7 +8,9 @@ import os
 import subprocess
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -52,8 +54,14 @@ def git(path, *args):
     return done.stdout.strip()
 
 
+@pytest.fixture(autouse=True)
+def inherited_condition_budget(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if hasattr(request, "param"):
+        monkeypatch.setenv("CONDITIONS_TIMEOUT_SEC", str(request.param))
+
+
 @pytest.fixture
-def rig(tmp_path, monkeypatch, ledger_port):
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> Iterator[Any]:
     import redis
     from fakeredis import TcpFakeServer
 
@@ -103,6 +111,7 @@ def rig(tmp_path, monkeypatch, ledger_port):
         "AGENTIHOOKS_TARGET": "claude",
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "CONDITIONS_ENABLED": "true",
+        "CONDITIONS_TIMEOUT_SEC": "60",
         "BRAIN_ENABLED": "false",
         "BROADCAST_ENABLED": "false",
         "REDIS_URL": url,
@@ -202,7 +211,9 @@ def test_unpushed_commits_reach_origin_and_the_task_until_the_agent_records_prog
     assert second.returncode == 0, (second.stderr, rig.rows())
 
 
-def test_dirty_work_is_refused_and_a_clean_pushed_worktree_with_its_pull_request_stops_freely(rig):
+@pytest.mark.feature("push-stop-functional-budget")
+@pytest.mark.parametrize("inherited_condition_budget", [0.1, 10], indirect=True)
+def test_dirty_work_is_refused_and_a_clean_pushed_worktree_with_its_pull_request_stops_freely(rig: Any) -> None:
     rig.cli("task", "set", rig.task, f"pr_url={URL}")
     rig.commit()
     (rig.tree / "draft").write_text("draft\n")
