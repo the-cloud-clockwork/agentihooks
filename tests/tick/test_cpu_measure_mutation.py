@@ -117,24 +117,28 @@ def test_expert_drop_summary_preserves_failure_reason(outcome: str) -> None:
 
 @pytest.mark.feature("tick-cpu-measurement")
 @pytest.mark.parametrize(
-    ("outcome", "flags", "starts"),
+    ("outcome", "flags", "starts", "drops"),
     [
-        ("ok", {}, 60),
-        ("late", {}, 60),
-        ("failed", {}, 60),
-        ("cut", {"cut": True}, 60),
-        ("skipped", {"skipped": True}, 59),
-        ("skipped", {"skipped": True, "rested": True}, 59),
-        ("held", {"held": True}, 59),
-        (None, {}, 59),
+        ("ok", {}, 60, 0),
+        ("late", {}, 60, 1),
+        ("failed", {}, 60, 0),
+        ("cut", {"cut": True}, 60, 1),
+        ("skipped", {"skipped": True}, 59, 1),
+        ("skipped", {"skipped": True, "rested": True}, 59, 1),
+        ("held", {"held": True}, 59, 0),
+        ("dropped", {}, 59, 0),
+        (None, {}, 59, 0),
     ],
 )
-def test_expert_starts_count_only_steps_that_began(outcome: str | None, flags: dict[str, bool], starts: int) -> None:
+def test_expert_starts_count_only_steps_that_began(
+    outcome: str | None, flags: dict[str, bool], starts: int, drops: int
+) -> None:
     source = capture()
     record = source["records"][3]
     record.update(flags, outcome=outcome, start_s=record["ready_s"])
-    result = measure(source, WINDOWS, CONTROLLER)
-    assert result["windows"][0]["summary"]["expert_starts"] == starts
+    summary = measure(source, WINDOWS, CONTROLLER)["windows"][0]["summary"]
+    assert summary["expert_starts"] == starts
+    assert summary["expert_drops"] == drops
 
 
 @pytest.mark.feature("tick-cpu-measurement")
