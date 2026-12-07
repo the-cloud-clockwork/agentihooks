@@ -228,12 +228,12 @@ def test_front_door_moves_from_a_slot_failing_its_check_to_the_next_stored_login
 def test_front_door_takes_the_token_fallback_only_after_every_stored_login_fails_its_check(
     three_logins: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    checked: list[str | None] = []
+    checked: list[str] = []
     executed: list[object] = []
     tokens: list[dict[str, object]] = []
 
     def expired(environ: dict[str, str], found: str) -> dict[str, object]:
-        checked.append(environ.get("CLAUDE_CONFIG_DIR"))
+        checked.append(environ["CLAUDE_CONFIG_DIR"])
         raise native_login.LoginError(native_login.EXPIRED)
 
     monkeypatch.setattr(native_login, "check", expired)
