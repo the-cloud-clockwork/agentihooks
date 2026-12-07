@@ -23,7 +23,7 @@ QUEUED = "(github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss
 DOCKER_ROUTED = "(needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch')"
 
 
-def pool(label):
+def pool(label: str) -> str:
     route = label if label in {QUEUED, DOCKER_ROUTED} else f"'{label}'"
     return "${{ " + TRUSTED + " && " + route + " || 'ubuntu-latest' }}"
 
@@ -222,7 +222,7 @@ class Context:
         return Context(value) if isinstance(value, dict) else value
 
 
-def resolve(runs_on, needs=None, **github):
+def resolve(runs_on: str, needs: dict[str, object] | None = None, **github: object) -> str:
     body = re.fullmatch(r"\$\{\{(.*)\}\}", runs_on, re.S)
     if body is None:
         return runs_on
@@ -406,7 +406,9 @@ def test_every_standard_job_the_tests_run_calls_sends_merge_group_runs_to_the_qu
 @pytest.mark.feature("mutation-docker-runner")
 @pytest.mark.parametrize("job", ["mutation-stats", "mutation-probe", "mutation-shard"])
 @pytest.mark.parametrize(("docker", "label"), [("true", STANDARD), ("false", BATCH), (None, BATCH)])
-def test_mutation_jobs_take_the_docker_pool_only_when_the_plan_selects_docker_tests(job, docker, label):
+def test_mutation_jobs_take_the_docker_pool_only_when_the_plan_selects_docker_tests(
+    job: str, docker: str | None, label: str
+) -> None:
     plan = {"mutation_plan": {"outputs": {} if docker is None else {"docker": docker}}}
     runs_on = workflows()["test.yml"]["jobs"][job]["runs-on"]
     assert resolve(runs_on, needs=plan, **event("pull_request")) == label
@@ -414,6 +416,6 @@ def test_mutation_jobs_take_the_docker_pool_only_when_the_plan_selects_docker_te
 
 
 @pytest.mark.feature("mutation-docker-runner")
-def test_mutation_plan_exports_its_docker_selection():
+def test_mutation_plan_exports_its_docker_selection() -> None:
     outputs = workflows()["test.yml"]["jobs"]["mutation-plan"]["outputs"]
     assert outputs["docker"] == "${{ steps.plan.outputs.docker }}"
