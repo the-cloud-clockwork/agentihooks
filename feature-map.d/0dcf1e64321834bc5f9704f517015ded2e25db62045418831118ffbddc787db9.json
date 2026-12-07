@@ -8,6 +8,7 @@
     "tests/swarm/test_master_hive_list_config.py::test_the_list_is_empty_by_default_and_survives_a_round_trip",
     "tests/swarm/test_master_hive_list_config.py::test_an_old_config_without_the_field_reads_an_empty_list",
     "tests/swarm/test_master_hive_list_config.py::test_a_duplicate_or_malformed_hive_is_refused",
-    "tests/swarm/test_master_hive_list_config.py::test_the_set_command_reads_a_comma_list"
+    "tests/swarm/test_master_hive_list_config.py::test_the_set_command_reads_a_comma_list",
+    "tests/swarm/test_master_hive_list_config.py::test_the_set_command_reports_the_saved_list"
   ]
 }

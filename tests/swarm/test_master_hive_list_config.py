@@ -49,3 +49,15 @@ def test_the_set_command_reads_a_comma_list(value: str, listed: list[str]) -> No
 
     assert cli.CONFIG_KEYS["master-hives"] == "master_hives"
     assert store().update("sw", master_hives=cli.config_value("master-hives", value)).master_hives == listed
+
+
+@pytest.mark.feature("master-hive-list-config")
+def test_the_set_command_reports_the_saved_list(capsys: pytest.CaptureFixture[str]) -> None:
+    import argparse
+    import json
+
+    from scripts.swarm import cli
+
+    swarm = store()
+    cli.cmd_set(swarm, argparse.Namespace(slug="sw", pairs=["master-hives=root,swarm-hive-001"]))
+    assert json.loads(capsys.readouterr().out)["master_hives"] == ["root", "swarm-hive-001"]

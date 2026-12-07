@@ -39,8 +39,8 @@ def test_a_master_move_order_to_an_unlisted_hive_is_refused(store: RedisStore) -
     hive(store, "root", NOW)
     hive(store, "vm", NOW)
     live_master(store, "root")
-    store.update("sw", master_hives=["root"])
-    with pytest.raises(SwarmError, match="vm is not in the master hive list: root"):
+    store.update("sw", master_hives=["root", "spare"])
+    with pytest.raises(SwarmError, match="^hive vm is not in the master hive list: root, spare$"):
         master_move.order(store, "sw", "vm", NOW)
     assert master_move.pending(store, "sw") is None
 

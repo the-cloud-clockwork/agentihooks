@@ -64,8 +64,12 @@ def test_swarm_status_lists_the_finding() -> None:
 
     store = swarm("root", "vm")
     placement_waits.observe(store, "sw", "master", "master", "no listed master hive is live: root, vm", status.now_ms())
-    kinds = [found["kind"] for found in status.findings(store, "sw", store.config("sw"), [], [])]
-    assert "master hive unavailable" in kinds
+    found = [
+        row
+        for row in status.findings(store, "sw", store.config("sw"), [], [])
+        if row["kind"] == "master hive unavailable"
+    ]
+    assert [row["subject"] for row in found] == ["root, vm"]
 
 
 @pytest.mark.feature("master-hive-list-finding")

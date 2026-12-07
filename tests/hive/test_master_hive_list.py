@@ -173,4 +173,7 @@ def test_master_hosts_returns_only_the_first_live_listed_hive_with_the_master_ad
     [chosen] = found
     assert chosen["id"] == "root"
     assert "master" not in chosen["excluded"]
-    assert placement.master_hosts(hives, ["stale"], now) == placement.Wait("no listed master hive is live: stale")
+    waited = placement.master_hosts(hives, ["stale"], now)
+    assert waited == placement.Wait("no listed master hive is live: stale")
+    assert isinstance(waited, placement.Wait)
+    assert waited.role == "master"
