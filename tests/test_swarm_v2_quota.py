@@ -119,9 +119,7 @@ def test_routing_uses_the_newest_fleet_observation_over_a_stale_local_cache(worl
     assert {c.account: c.five_used for c in others} == {ACCOUNT: 100.0, SPARE: 20.0}
     decision = qp.decide(
         account="spent",
-        five_used=100.0,
-        week_used=50.0,
-        five_reset=18000,
+        week_used=100.0,
         week_reset=600000,
         others=others,
         push=False,
