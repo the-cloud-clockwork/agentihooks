@@ -18348,6 +18348,9 @@
         "tests/events/test_nats_loop_timeout.py::test_a_never_completing_coroutine_times_out_and_is_cancelled",
         "tests/events/test_nats_loop_timeout.py::test_healthy_results_and_coroutine_errors_still_reach_the_caller",
         "tests/events/test_nats_loop_timeout.py::test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout"
+      ],
+      "rules": [
+        "feature-nats-loop-timeout"
       ]
     }
   ],

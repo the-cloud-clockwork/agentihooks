@@ -5,7 +5,6 @@ from collections.abc import Coroutine, Iterator
 from concurrent.futures import Future
 from typing import Any, cast
 
-import fakeredis
 import pytest
 
 from scripts.events import memory, nats
@@ -94,6 +93,8 @@ def test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout
     capsys: pytest.CaptureFixture[str],
     stalled_loop: tuple[nats._Loop, list[Future[Any]], threading.Event],
 ) -> None:
+    import fakeredis
+
     loop, futures, cancelled = stalled_loop
     for key, value in {
         "AGENTIHOOKS_BUS": "nats",
