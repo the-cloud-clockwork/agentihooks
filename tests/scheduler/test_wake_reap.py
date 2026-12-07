@@ -11,9 +11,10 @@ from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth
 from scripts.scheduler import lease
 from scripts.scheduler.core import Scheduler
+from scripts.swarm.keyspace import ROOT
 
 pytestmark = pytest.mark.unit
-PREFIX = "agentihooks:hive:m1:scheduler:automation-vm:wake:"
+PREFIX = f"{ROOT}:hive:m1:scheduler:automation-vm:wake:"
 
 
 @pytest.fixture(params=[True, False])
@@ -65,10 +66,10 @@ def test_reap_preserves_expiring_live_and_foreign_keys(owner: tuple[Any, Schedul
         PREFIX + "active",
         PREFIX + "ready",
         PREFIX + "fired",
-        "agentihooks:hive:m2:scheduler:automation-vm:wake:foreign",
-        "agentihooks:hive:m1:scheduler:other-machine:wake:foreign",
-        "agentihooks:scheduler:automation-vm:wake:shared",
-        "agentihooks:hive:m1:scheduler:automation-vm:other:value",
+        f"{ROOT}:hive:m2:scheduler:automation-vm:wake:foreign",
+        f"{ROOT}:hive:m1:scheduler:other-machine:wake:foreign",
+        f"{ROOT}:scheduler:automation-vm:wake:shared",
+        f"{ROOT}:hive:m1:scheduler:automation-vm:other:value",
     ]
     for key in [*protected, PREFIX + "orphan"]:
         client.rpush(key, "wake")
@@ -137,7 +138,7 @@ def test_reap_rechecks_ownership_even_if_scan_returns_a_foreign_key(
     owner: tuple[Any, Scheduler], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, scheduler = owner
-    foreign = "agentihooks:hive:m2:scheduler:automation-vm:wake:foreign"
+    foreign = f"{ROOT}:hive:m2:scheduler:automation-vm:wake:foreign"
     client.rpush(foreign, "keep")
     client.rpush(PREFIX + "orphan", "wake")
     scan = client.scan_iter
@@ -200,8 +201,8 @@ def test_member_grant_allows_only_its_own_scheduler_unlink() -> None:
     )
     member = fakeredis.FakeRedis(server=server, decode_responses=True, username="hive-member")
     member.auth("", username="hive-member")
-    own = "agentihooks:hive:m1:scheduler:automation-vm:wake:own"
-    foreign = "agentihooks:hive:m2:scheduler:automation-vm:wake:foreign"
+    own = f"{ROOT}:hive:m1:scheduler:automation-vm:wake:own"
+    foreign = f"{ROOT}:hive:m2:scheduler:automation-vm:wake:foreign"
     admin.rpush(own, "wake")
     admin.rpush(foreign, "keep")
     assert member.unlink(own) == 1
