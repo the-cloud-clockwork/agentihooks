@@ -35,6 +35,10 @@
     "tests/test_ci_queue_order.py::test_a_different_unexpired_artifact_cannot_replace_the_split_plan",
     "tests/test_ci_queue_order.py::test_a_completed_old_attempt_cannot_release_a_retried_predecessor",
     "tests/test_ci_queue_order.py::test_failed_assigned_jobs_cannot_release_descendant_demand",
-    "tests/test_ci_queue_order.py::test_a_completed_success_requires_the_same_fresh_success_snapshot"
+    "tests/test_ci_queue_order.py::test_a_completed_success_requires_the_same_fresh_success_snapshot",
+    "tests/test_ci_queue_order.py::test_a_never_allocated_predecessor_admits_the_group_at_its_bound_from_creation",
+    "tests/test_ci_queue_order.py::test_a_queue_order_job_that_starts_after_the_bound_admits_without_waiting",
+    "tests/test_ci_queue_order.py::test_a_failed_predecessor_still_fails_admission_after_the_bound",
+    "tests/test_ci_queue_order.py::test_the_admission_bound_leaves_the_groups_own_work_inside_the_queue_timeout"
   ]
 }
