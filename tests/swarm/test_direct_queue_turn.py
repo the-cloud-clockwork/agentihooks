@@ -176,7 +176,7 @@ def tied(merging: SimpleNamespace) -> None:
 
 
 @pytest.mark.feature("direct-queue-waits-held-turn")
-def test_a_held_task_with_an_equal_turn_after_the_worker_in_ledger_order_waits_behind_it(
+def test_a_worker_before_a_held_task_with_an_equal_turn_in_ledger_order_queues_directly(
     merging: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _, actions = direct(merging, monkeypatch)
