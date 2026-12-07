@@ -1,0 +1,10 @@
+{
+  "id": "tick-master-launch-detached",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-master-launch-detached",
+  "behaviour": "The tick master step starts its launch detached, returns within its budget and frees the single placement worker for the next placing step while launch completion remains in flight. Subsequent passes retain startup and launch verification ownership.",
+  "seam": "scripts.tick.steps.masters._tick_master",
+  "tests": [
+    "tests/tick/steps/test_master_launch_detached.py::test_tick_master_frees_the_placement_worker_while_its_launch_is_in_flight"
+  ]
+}
