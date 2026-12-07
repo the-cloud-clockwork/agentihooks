@@ -18349,6 +18349,23 @@
         "tests/hive/test_master_login_recovery.py::test_recovery_refresh_retries_only_after_its_interval",
         "tests/hive/test_master_login_recovery.py::test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_reader"
       ]
+    },
+    {
+      "id": "hive-spoke-scope",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-nats-doctor-stream",
+      "behaviour": "A hive builds lane spokes, execution stoppers and presence beats only for the swarms its NATS bus credential is scoped to; a hive with no credential or an unscoped one serves every events swarm. A swarm in Redis outside the scope, such as a doctor child swarm, gets nothing, so the spoke loop never times out on a denied request, and every stream the in scope spokes open has a stream info grant in the member claims.",
+      "seam": "lanes.scoped over a store and a member credential, then lanes.spokes, lanes.stop_once and lanes.beat; nats_grant.granted_swarms reading back member_claims",
+      "semgrep_rule": "feature-hive-spoke-scope",
+      "tests": [
+        "tests/hive/test_spoke_scope.py::test_a_member_grant_reads_back_the_swarms_it_is_scoped_to",
+        "tests/hive/test_spoke_scope.py::test_a_grant_missing_its_subscribe_section_or_allow_list_reads_back_safely",
+        "tests/hive/test_spoke_scope.py::test_the_lane_loop_serves_only_the_swarms_its_bus_credential_is_scoped_to",
+        "tests/hive/test_spoke_scope.py::test_a_swarm_outside_the_hive_scope_gets_no_spoke_no_stopper_and_no_beat",
+        "tests/hive/test_spoke_scope.py::test_a_hive_without_a_credential_or_with_an_unscoped_one_serves_every_swarm",
+        "tests/hive/test_spoke_scope.py::test_the_scoped_store_passes_every_other_read_to_the_store",
+        "tests/hive/test_spoke_scope.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant"
+      ]
     }
   ],
   "unmapped_rules": [
