@@ -176,6 +176,20 @@ def test_a_shared_definition_without_an_openbao_address_refuses_the_invite_befor
 
 
 @pytest.mark.feature("hive-invite-openbao-access")
+def test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is_minted(admin: "Redis") -> None:
+    fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
+
+    def unreachable(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 1, "", "HTTP 404: Not Found")
+
+    with pytest.raises(auth.HiveError, match="HTTP 404"):
+        invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, unreachable)
+
+    assert _members(admin) == []
+    assert RECORD not in fake.records
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
 def test_an_invite_without_a_scoped_hive_token_carries_no_openbao_access(admin: "Redis") -> None:
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {"other": "value"}})
 
