@@ -181,8 +181,11 @@ def test_a_token_is_created_through_its_role_on_the_auth_mount() -> None:
 def test_a_token_create_reply_without_a_token_and_its_accessor_is_refused(reply: bytes) -> None:
     _, opener = _token_api(reply)
 
-    with pytest.raises(openbao_kv.OpenBaoError, match="no client token and accessor"):
+    with pytest.raises(openbao_kv.OpenBaoError, match="no client token and accessor") as refused:
         openbao_kv.create_token(_bao(opener), "agentihooks-hive-member", {})
+
+    assert refused.value.status == 0
+    assert str(refused.value).startswith("OpenBao request failed: ")
 
 
 @pytest.mark.feature("hive-member-openbao-token")

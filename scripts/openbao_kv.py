@@ -3,7 +3,6 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import cast
 
 MOUNT = "secret"
 AUTH_MOUNT = "auth"
@@ -143,9 +142,9 @@ def delete(bao: OpenBao, path: str) -> None:
 
 def create_token(bao: OpenBao, role: str, body: Mapping[str, object]) -> tuple[str, str]:
     """Create a token through the token role and return its client token and accessor."""
-    reply = cast("dict[str, object]", _call(bao, f"create/{role}", dict(body), area="token", mount=AUTH_MOUNT))
+    reply: dict[str, object] = _call(bao, f"create/{role}", dict(body), area="token", mount=AUTH_MOUNT)
     granted = reply.get("auth")
-    found = cast("dict[str, object]", granted if isinstance(granted, dict) else {})
+    found: dict[str, object] = granted if isinstance(granted, dict) else {}
     token, accessor = found.get("client_token"), found.get("accessor")
     if not token or not accessor:
         raise OpenBaoError(0, f"the {role} token create reply holds no client token and accessor")
