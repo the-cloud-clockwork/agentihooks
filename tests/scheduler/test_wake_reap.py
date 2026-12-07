@@ -1,5 +1,6 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Callable
+from functools import partial
 from typing import Any
 from unittest.mock import Mock
 
@@ -36,22 +37,25 @@ def test_reap_drains_only_persistent_orphan_lists_in_own_namespace(
         redis.rpush(key, "wake")
     redis.expire(expiring, 3600)
     redis.set(string, "keep")
-    scan = redis.scan_iter
+    scan = redis.scan
 
-    def candidates(**kwargs: Any) -> Iterator[Any]:
-        yield from scan(**kwargs)
-        yield foreign
-        yield prefix + "missing"
+    def candidates(*args: Any, **kwargs: Any) -> tuple[int, list[Any]]:
+        cursor, page = scan(*args, **kwargs)
+        return cursor, [*page, foreign, prefix + "missing"]
 
-    monkeypatch.setattr(redis, "scan_iter", candidates)
-    unlink = Mock(wraps=redis.unlink)
-    monkeypatch.setattr(redis, "unlink", unlink)
+    monkeypatch.setattr(redis, "scan", candidates)
     owner.timer(owner="operator", payload="dispatch", delay=0, now=0).start(now=0)
+    planted = orphans | {prefix + "live", expiring, foreign, string}
+    remaining = planted
+    deleted = set[str]()
     for now in range(3):
-        before = unlink.call_count
         owner.run_due(now=now)
-        assert unlink.call_count - before <= 1000
-    assert {call.args[0] for call in unlink.call_args_list} == orphans
+        after = {key for key in planted if redis.exists(key)}
+        removed = remaining - after
+        assert len(removed) <= 1000
+        deleted.update(removed)
+        remaining = after
+    assert deleted == orphans
     assert redis.lrange(prefix + "live", 0, -1) == ["wake"]
     assert redis.lrange(expiring, 0, -1) == ["wake"]
     assert redis.lrange(foreign, 0, -1) == ["wake"]
@@ -94,5 +98,46 @@ def test_a_wake_list_gaining_expiry_before_unlink_survives(
     monkeypatch.setattr(redis, "ttl", gaining_expiry)
     owner.run_due(now=100)
     assert reads == 2
+    assert redis.lrange(key, 0, -1) == ["wake"]
+    assert redis.ttl(key) > 0
+
+
+@pytest.mark.feature("scheduler-orphan-wake-reap")
+def test_a_sparse_namespace_reads_only_one_scan_page_per_pass(
+    scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner, redis = scheduler
+    key = owner.key("wake:sparse")
+    redis.rpush(key, "wake")
+    scan = Mock(side_effect=[(1, []), (2, []), (0, [key])])
+    monkeypatch.setattr(redis, "scan", scan)
+    for now in range(2):
+        assert owner.run_due(now=now) == 0
+        assert scan.call_count == now + 1
+        assert redis.lrange(key, 0, -1) == ["wake"]
+    owner.run_due(now=2)
+    assert scan.call_count == 3
+    assert redis.exists(key) == 0
+    assert [call.kwargs["cursor"] for call in scan.call_args_list] == [0, 1, 2]
+
+
+@pytest.mark.feature("scheduler-orphan-wake-reap")
+def test_expiry_gained_after_client_ttl_response_is_not_deleted(
+    scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner, redis = scheduler
+    key = owner.key("wake:last-race")
+    redis.rpush(key, "wake")
+    attempts = list[str]()
+
+    def expiry_before(command: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        attempts.append(key)
+        redis.expire(key, 3600)
+        return command(*args, **kwargs)
+
+    monkeypatch.setattr(redis, "unlink", partial(expiry_before, redis.unlink))
+    monkeypatch.setattr(redis, "eval", partial(expiry_before, redis.eval))
+    owner.run_due(now=100)
+    assert attempts == [key]
     assert redis.lrange(key, 0, -1) == ["wake"]
     assert redis.ttl(key) > 0

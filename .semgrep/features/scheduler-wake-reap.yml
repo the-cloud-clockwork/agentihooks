@@ -2,12 +2,16 @@ rules:
   - id: feature-scheduler-wake-reap-ttl-recheck
     languages: [python]
     severity: ERROR
-    message: Scheduler orphan wake cleanup ordered 2026-12-06 rechecks persistent TTL immediately before unlink.
+    message: Scheduler orphan wake cleanup ordered 2026-12-06 checks persistence and unlinks atomically.
     paths:
       include:
         - scripts/scheduler/wake_reap.py
-    patterns:
-      - pattern: $CLIENT.unlink($KEY)
-      - pattern-not-inside: |
-          if $CLIENT.ttl($KEY) == -1:
-            ...
+    pattern: $CLIENT.unlink(...)
+  - id: feature-scheduler-wake-reap-bounded-scan
+    languages: [python]
+    severity: ERROR
+    message: Scheduler orphan wake cleanup ordered 2026-12-06 reads one bounded cursor page per pass.
+    paths:
+      include:
+        - scripts/scheduler/wake_reap.py
+    pattern: $CLIENT.scan_iter(...)
