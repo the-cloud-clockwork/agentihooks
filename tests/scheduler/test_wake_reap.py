@@ -56,3 +56,40 @@ def test_reap_drains_only_persistent_orphan_lists_in_own_namespace(
     assert redis.lrange(foreign, 0, -1) == ["wake"]
     assert redis.get(string) == "keep"
     assert owner.get(live.id).state == "active"
+
+
+def test_idle_scheduler_reaps_hourly_without_dispatch_work(scheduler: tuple[Scheduler, fakeredis.FakeRedis]) -> None:
+    owner, redis = scheduler
+    key = owner.key("wake:old")
+    redis.rpush(key, "wake")
+    assert owner.run_due(now=100) == 0
+    assert redis.exists(key) == 0
+    redis.rpush(key, "next")
+    assert owner.run_due(now=3699) == 0
+    assert redis.lrange(key, 0, -1) == ["next"]
+    assert owner.run_due(now=3700) == 0
+    assert redis.exists(key) == 0
+
+
+def test_a_wake_list_gaining_expiry_before_unlink_survives(
+    scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner, redis = scheduler
+    key = owner.key("wake:racing")
+    redis.rpush(key, "wake")
+    ttl = redis.ttl
+    reads = 0
+
+    def gaining_expiry(candidate: str) -> int:
+        nonlocal reads
+        if candidate == key:
+            reads += 1
+            if reads == 2:
+                redis.expire(key, 3600)
+        return ttl(candidate)
+
+    monkeypatch.setattr(redis, "ttl", gaining_expiry)
+    owner.run_due(now=100)
+    assert reads == 2
+    assert redis.lrange(key, 0, -1) == ["wake"]
+    assert redis.ttl(key) > 0
