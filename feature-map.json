@@ -18379,6 +18379,19 @@
         "tests/hive/test_spoke_scope.py::test_the_scoped_store_passes_every_other_read_to_the_store",
         "tests/hive/test_spoke_scope.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant"
       ]
+    },
+    {
+      "id": "scheduler-orphan-wake-reap",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-keys-unbounded",
+      "behaviour": "The owner scheduler drains historical persistent orphan wake lists in batches of at most one thousand, rechecks TTL before unlink, preserves live timers and foreign namespaces, and repeats hourly while idle. Existing member grants permit own scheduler unlink and refuse foreign writes.",
+      "seam": "Scheduler.run_due and hive member Redis grant",
+      "tests": [
+        "tests/scheduler/test_wake_reap.py::test_reap_drains_only_persistent_orphan_lists_in_own_namespace",
+        "tests/scheduler/test_wake_reap.py::test_idle_scheduler_reaps_hourly_without_dispatch_work",
+        "tests/scheduler/test_wake_reap.py::test_a_wake_list_gaining_expiry_before_unlink_survives",
+        "tests/hive/test_scheduler_wake_grant.py::test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes"
+      ]
     }
   ],
   "unmapped_rules": [

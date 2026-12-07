@@ -12,6 +12,7 @@ from scripts.events.bus import StateConflict
 from scripts.scheduler.lease import Lease, check, dispatch_lock, verify_lease
 from scripts.scheduler.model import Schedule, next_due
 from scripts.scheduler.slots import CallableSlot, Slot, restore
+from scripts.scheduler.wake_reap import WakeReaper
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -138,6 +139,7 @@ class Scheduler:
     def __init__(self, state: "StateStore | None" = None, *, machine: str | None = None) -> None:
         self._state = state
         self.machine = machine or socket.gethostname()
+        self._wake_reaper: WakeReaper | None = None
 
     @property
     def state(self) -> "StateStore":
@@ -367,6 +369,16 @@ class Scheduler:
                 document["entries"].pop(entry_id)
 
         self.change(reap, lease=lease)
+        self._reap_wakes(self.document(), now)
+
+    def _reap_wakes(self, document: dict[str, Any], now: float) -> None:
+        from scripts.events.redis_state import RedisStateStore
+
+        if not isinstance(self.state, RedisStateStore):
+            return
+        if self._wake_reaper is None:
+            self._wake_reaper = WakeReaper(self.state.redis, self.key("wake:"))
+        self._wake_reaper.run(document["entries"], now)
 
     @staticmethod
     def _has_work(document: dict[str, Any], now: float) -> bool:
@@ -379,9 +391,11 @@ class Scheduler:
         )
 
     def run_due(self, *, now: float | None = None) -> int:
-        """Dispatch due entries under the dispatch lease; a pass with nothing due, pending or retired writes nothing."""
+        """Dispatch due entries under the dispatch lease and maintain orphan wake lists while idle."""
         now = time.time() if now is None else now
-        if not self._has_work(self._read()[0], now):
+        document = self._read()[0]
+        if not self._has_work(document, now):
+            self._reap_wakes(document, now)
             return 0
         with dispatch_lock(self.state, self.name("entries")) as lease:
             fired = self.change(lambda document: self._claim(document, now), lease=lease)
