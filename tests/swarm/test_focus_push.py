@@ -162,16 +162,29 @@ def test_push_gives_each_live_agent_one_information_only_item_of_the_ids_named_b
     port = StoreInbox(inbox, "tick@sw")
     agents = [
         AgentRecord("engineer@ended", "eng", "t2", state="ended"),
-        AgentRecord("engineer@one", "eng", "t1"),
+        AgentRecord("engineer@one", "eng", ""),
         AgentRecord("engineer@gone", "eng", "t3", state="finished"),
-        AgentRecord("engineer@two", "eng", "t4"),
+        AgentRecord("engineer@two", "eng", ""),
+        AgentRecord("engineer@claimed", "eng", "t4"),
+        AgentRecord("master@one", "master", ""),
+        AgentRecord("master@two", "master", "t5"),
+        AgentRecord("master@ended", "master", "", state="ended"),
     ]
-    lines = push(port, Deadline.after(5), agents, ["t1", "t2"], 5)
-    [item] = inbox.inbox("engineer@one")
-    assert (item.sender, item.text, item.ref, item.fyi) == ("tick@sw", "t1 t2", "focus-push:5", True)
-    assert len(inbox.inbox("engineer@two")) == 1
-    assert inbox.inbox("engineer@ended") == inbox.inbox("engineer@gone") == []
-    assert lines == ["pushed the focus ids to engineer@one", "pushed the focus ids to engineer@two"]
+    lines = push(port, Deadline.after(5), agents, ["t1", "t2", "t3"], 5)
+    heading = "Focused, urgent and operator ordered task ids. A seat holding a claimed task keeps working it."
+    recipients = ["engineer@one", "engineer@two", "master@one", "master@two"]
+    for name in recipients:
+        [item] = inbox.inbox(name)
+        assert (item.sender, item.text, item.ref, item.fyi) == (
+            "tick@sw",
+            f"{heading}\nt1 t2 t3",
+            "focus-push:5",
+            True,
+        )
+        assert item.text.splitlines()[1].split() == ["t1", "t2", "t3"]
+    for name in ["engineer@ended", "engineer@gone", "engineer@claimed", "master@ended"]:
+        assert inbox.inbox(name) == []
+    assert lines == [f"pushed the focus ids to {name}" for name in recipients]
 
 
 @pytest.mark.feature("swarm-focus-id-push")
