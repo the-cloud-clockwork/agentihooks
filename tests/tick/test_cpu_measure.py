@@ -1,4 +1,3 @@
-import copy
 import importlib
 import json
 import subprocess
@@ -123,12 +122,22 @@ def test_optional_telemetry_remains_gaps() -> None:
 
 
 @pytest.mark.feature("tick-cpu-measurement")
-@pytest.mark.parametrize("fault", ["overlap", "duplicate", "version", "controller", "partial", "missing_end"])
-def test_ambiguous_capture_fails(fault: str) -> None:
-    source = capture()
-    windows = copy.deepcopy(WINDOWS)
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("overlap", "overlapping_windows"),
+        ("duplicate", "duplicate_pass"),
+        ("version", "controller_version"),
+        ("controller", "controller_pid"),
+        ("partial", "partial_pass"),
+        ("missing_end", "missing_pass_end"),
+    ],
+)
+def test_ambiguous_capture_fails(fault: str, reason: str) -> None:
+    source = capture(130)
+    windows = [{"name": "before", "start_ms": 0, "end_ms": 70000}]
     if fault == "overlap":
-        windows.append({"name": "after", "start_ms": 59000, "end_ms": 120000})
+        windows.append({"name": "after", "start_ms": 60000, "end_ms": 130000})
     elif fault == "duplicate":
         source["passes"].append(source["passes"][0].copy())
     elif fault == "version":
@@ -136,10 +145,15 @@ def test_ambiguous_capture_fails(fault: str) -> None:
     elif fault == "controller":
         source["steps"][0]["pid"] = 43
     elif fault == "partial":
-        source["passes"][-1]["end_ms"] = 60001
+        source["passes"][69]["end_ms"] = 70001
     else:
         source["passes"][0].pop("end_ms")
-    assert measure(source, windows, CONTROLLER)["accepted"] is False
+    result = measure(source, windows, CONTROLLER)
+    assert result["accepted"] is False
+    assert reason in result["errors"]
+    assert all(window["complete_passes"] >= 60 for window in result["windows"])
+    assert "too_few_passes" not in result["errors"]
+    assert "missing_measurement" not in result["errors"]
 
 
 @pytest.mark.feature("tick-cpu-measurement")

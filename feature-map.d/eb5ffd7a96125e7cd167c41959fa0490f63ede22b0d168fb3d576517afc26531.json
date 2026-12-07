@@ -12,6 +12,19 @@
     "tests/tick/test_cpu_measure.py::test_missing_cpu_is_a_gap_and_child_cpu_is_not_attributed",
     "tests/tick/test_cpu_measure.py::test_optional_telemetry_remains_gaps",
     "tests/tick/test_cpu_measure.py::test_ambiguous_capture_fails",
-    "tests/tick/test_cpu_measure.py::test_cli_matches_fixture_and_preserves_input"
+    "tests/tick/test_cpu_measure.py::test_cli_matches_fixture_and_preserves_input",
+    "tests/tick/test_cpu_measure_contract.py::test_identity_checks_every_stream",
+    "tests/tick/test_cpu_measure_contract.py::test_explicit_controller_must_match",
+    "tests/tick/test_cpu_measure_contract.py::test_invalid_core_measurements_are_gaps",
+    "tests/tick/test_cpu_measure_contract.py::test_zero_cpu_and_offsets_are_observed_values",
+    "tests/tick/test_cpu_measure_contract.py::test_duplicate_and_orphan_measurements_fail",
+    "tests/tick/test_cpu_measure_contract.py::test_pass_and_timing_outcomes_fail",
+    "tests/tick/test_cpu_measure_contract.py::test_invalid_windows_fail",
+    "tests/tick/test_cpu_measure_contract.py::test_adjacent_windows_preserve_all_passes_and_optional_values",
+    "tests/tick/test_cpu_measure_contract.py::test_boundary_passes_cannot_be_hidden",
+    "tests/tick/test_cpu_measure_contract.py::test_main_returns_failed_acceptance_as_json"
+  ],
+  "rules": [
+    "feature-tick-cpu-measurement"
   ]
 }
