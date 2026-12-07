@@ -26,7 +26,15 @@ def dispatched(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 
     monkeypatch.setattr(master_tick_launch, "SWARM_HOME", tmp_path)
     monkeypatch.setattr(master_tick_launch.master_fallback, "launch_env", lambda environ: {"PATH": "/safe/bin"})
-    monkeypatch.setattr(master_tick_launch.subprocess, "Popen", spawn)
+    monkeypatch.setattr(
+        master_tick_launch,
+        "subprocess",
+        SimpleNamespace(
+            Popen=spawn,
+            DEVNULL=master_tick_launch.subprocess.DEVNULL,
+            STDOUT=master_tick_launch.subprocess.STDOUT,
+        ),
+    )
     held = lease.Lease("host", 7, 999999)
     runtime: Any = StartupRuntime()
     runtime.held = held
