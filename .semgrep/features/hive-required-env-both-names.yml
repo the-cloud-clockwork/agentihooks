@@ -4,8 +4,8 @@ rules:
     severity: ERROR
     message: >-
       A hive's required environment report reads complete only when it reports both OpenBao names as set: missing must
-      count every required name the report leaves out for that hive's kind, member or controller, and the compare required report must grade through
-      config.missing rather than iterate only the names the report carries.
+      count every required name the report leaves out for that hive's kind, member or controller, and the compare
+      required report must grade through config.missing rather than iterate only the names the report carries.
     patterns:
       - pattern-either:
           - patterns:
