@@ -1,0 +1,30 @@
+rules:
+  - id: feature-hive-member-openbao-token
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-06, every fix for the operator's priorities is protected: a hive member credential carries an
+      OpenBao token minted for that member alone, whose accessor every member revoke ends, never the shared hive token
+      from the k8s/agentihooks-hive-openbao record, which no member revoke can end.
+    mode: taint
+    pattern-sources:
+      - pattern: $READ(..., HIVE_TOKEN_PATH, ...)
+      - pattern: $READ(..., $MODULE.HIVE_TOKEN_PATH, ...)
+      - pattern: $READ(..., "k8s/agentihooks-hive-openbao", ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-inside: '{..., openbao_kv.TOKEN_ENV: $VALUE, ...}'
+          - focus-metavariable: $VALUE
+      - patterns:
+          - pattern-inside: '{..., "OPENBAO_TOKEN": $VALUE, ...}'
+          - focus-metavariable: $VALUE
+      - patterns:
+          - pattern-inside: $TARGET[openbao_kv.TOKEN_ENV] = $VALUE
+          - focus-metavariable: $VALUE
+      - patterns:
+          - pattern-inside: $TARGET.update(..., OPENBAO_TOKEN=$VALUE, ...)
+          - focus-metavariable: $VALUE
+    paths:
+      include:
+        - /scripts/hive/
+        - '*.test.py'
