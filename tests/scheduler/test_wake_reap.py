@@ -135,14 +135,24 @@ def test_expiry_gained_after_client_ttl_response_is_not_deleted(
     key = owner.key("wake:last-race")
     redis.rpush(key, "wake")
     attempts = list[str]()
+    pipeline_type = type(redis.pipeline())
+    execute = pipeline_type.execute
 
     def expiry_before(command: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         attempts.append(key)
         redis.expire(key, 3600)
         return command(*args, **kwargs)
 
+    def expiry_before_execute(pipe: Any, *args: Any, **kwargs: Any) -> Any:
+        deleting = any(command[0] in ("EVAL", b"EVAL", "UNLINK", b"UNLINK") for command, _ in pipe.command_stack)
+        if deleting and not attempts:
+            attempts.append(key)
+            redis.expire(key, 3600)
+        return execute(pipe, *args, **kwargs)
+
     monkeypatch.setattr(redis, "unlink", partial(expiry_before, redis.unlink))
     monkeypatch.setattr(redis, "eval", partial(expiry_before, redis.eval))
+    monkeypatch.setattr(pipeline_type, "execute", expiry_before_execute)
     owner.run_due(now=100)
     assert attempts == [key]
     assert redis.lrange(key, 0, -1) == ["wake"]

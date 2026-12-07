@@ -369,16 +369,16 @@ class Scheduler:
                 document["entries"].pop(entry_id)
 
         self.change(reap, lease=lease)
-        self._reap_wakes(self._read()[0], now)
+        self._reap_wakes(now, lease)
 
-    def _reap_wakes(self, document: dict[str, Any], now: float) -> None:
+    def _reap_wakes(self, now: float, lease: Lease | None = None) -> None:
         from scripts.events.redis_state import RedisStateStore
 
         if not isinstance(self.state, RedisStateStore):
             return
         if self._wake_reaper is None:
-            self._wake_reaper = WakeReaper(self.state.redis, self.key("wake:"))
-        self._wake_reaper.run(document["entries"], now)
+            self._wake_reaper = WakeReaper(self.state, self.name("entries"), self.key("wake:"))
+        self._wake_reaper.run(now, lease)
 
     @staticmethod
     def _has_work(document: dict[str, Any], now: float) -> bool:
@@ -395,7 +395,7 @@ class Scheduler:
         now = time.time() if now is None else now
         document = self._read()[0]
         if not self._has_work(document, now):
-            self._reap_wakes(document, now)
+            self._reap_wakes(now)
             return 0
         with dispatch_lock(self.state, self.name("entries")) as lease:
             fired = self.change(lambda document: self._claim(document, now), lease=lease)

@@ -1,6 +1,15 @@
+from __future__ import annotations
+
 import json
 from collections import deque
-from typing import Any, cast
+from itertools import islice
+from typing import TYPE_CHECKING, Any, cast
+
+from scripts.events.bus import StateConflict
+from scripts.scheduler.lease import Lease, dispatch_lock, verify_lease
+
+if TYPE_CHECKING:
+    from scripts.events.redis_state import RedisStateStore
 
 BATCH_SIZE = 1000
 INTERVAL_S = 3600
@@ -25,27 +34,61 @@ def live_keys(entries: dict[str, Any], prefix: str) -> set[str]:
 
 
 class WakeReaper:
-    def __init__(self, redis: Any, prefix: str) -> None:
-        self.redis = redis
+    def __init__(self, state: RedisStateStore, name: str, prefix: str) -> None:
+        self.state = state
+        self.name = name
         self.prefix = prefix
         self.pending: deque[str | bytes] = deque()
         self.cursor = 0
         self.next_scan = 0.0
 
-    def run(self, entries: dict[str, Any], now: float) -> None:
+    def run(self, now: float, held: Lease | None = None) -> None:
         if not self.pending:
             if self.cursor == 0 and now < self.next_scan:
                 return
-            self.cursor, page = self.redis.scan(
+            self.cursor, page = self.state.redis.scan(
                 cursor=self.cursor, match=self.prefix + "*", count=BATCH_SIZE, _type="list"
             )
             self.pending.extend(page)
-        live = live_keys(entries, self.prefix)
-        for _ in range(min(BATCH_SIZE, len(self.pending))):
-            raw = self.pending.popleft()
+        batch = list(islice(self.pending, BATCH_SIZE))
+        candidates = []
+        for raw in batch:
             key = raw.decode() if isinstance(raw, bytes) else raw
-            if not key.startswith(self.prefix) or key in live or self.redis.ttl(key) != -1:
-                continue
-            self.redis.eval(UNLINK_PERSISTENT, 1, key)
+            if key.startswith(self.prefix) and self.state.redis.ttl(key) == -1:
+                candidates.append(key)
+        if candidates:
+            if held is None:
+                with dispatch_lock(self.state, self.name) as lease:
+                    self._unlink(candidates, lease)
+            else:
+                self._unlink(candidates, held)
+        for _ in batch:
+            self.pending.popleft()
         if not self.pending and self.cursor == 0:
             self.next_scan = now + INTERVAL_S
+
+    def _unlink(self, candidates: list[str], held: Lease) -> None:
+        from redis.exceptions import WatchError
+
+        from scripts.events.redis_state import WRITE_TRIES
+
+        for _ in range(WRITE_TRIES):
+            with self.state.redis.pipeline() as pipe:
+                try:
+                    pipe.watch(self.state.watch_key, *candidates)
+                    verify_lease(self.state, held)
+                    stored = self.state.get(held.name)
+                    document = json.loads(stored.value) if stored is not None else {}
+                    referenced = live_keys(document.get("entries", {}), self.prefix)
+                    orphaned = [key for key in candidates if key not in referenced]
+                    if not orphaned:
+                        return
+                    pipe.multi()
+                    for key in orphaned:
+                        pipe.eval(UNLINK_PERSISTENT, 1, key)
+                    verify_lease(self.state, held)
+                    pipe.execute()
+                    return
+                except WatchError:
+                    continue
+        raise StateConflict("scheduler wake lists kept changing")
