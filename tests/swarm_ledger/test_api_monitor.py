@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
@@ -175,6 +176,35 @@ def test_the_monitor_carries_each_front_door_masters_quota_from_the_front_door_r
 ) -> None:
     data = viewed(Store({"one": "running", "two": "running"}), *ports_for([ROOT], {}, quotas=quotas))
     assert data["masters"] == quotas
+
+
+@pytest.mark.feature("home-master-quota")
+def test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_record() -> None:
+    import fakeredis
+
+    from scripts.swarm.store import AgentRecord
+    from scripts.swarm_v2 import front_door
+
+    login = AgentRecord(
+        "master@a1b2c3-0001",
+        "master",
+        "master",
+        harness="claude",
+        account="home",
+        seat="master@sw",
+        route_kind="master-login",
+    )
+    token = replace(login, name="master@d4e5f6-0001", seat="master@other", account="beta", route_kind="subscription")
+    store = Store({"sw": "running", "other": "running"}, {"sw": [login], "other": [token]})
+    store.redis = fakeredis.FakeRedis(decode_responses=True)
+    hive, _ = ports_for([], {})
+    swarm = SimpleNamespace(commands=SimpleNamespace(hive_id=lambda: "root"), front_door=front_door)
+
+    with hive, mock.patch.object(monitor.ports, "swarm", return_value=swarm):
+        assert monitor.view(store, NOW)["masters"] == [
+            {"swarm": "other", "quota": "API"},
+            {"swarm": "sw", "quota": "home"},
+        ]
 
 
 def test_an_unreachable_store_answers_503() -> None:

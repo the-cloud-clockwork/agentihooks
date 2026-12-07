@@ -53,18 +53,19 @@ def master_route(slug: str, agent: AgentRecord, held: list[str]) -> str:
 
 
 def door(slug: str, agent: AgentRecord, held: list[str]) -> bool:
-    """Whether the agent is the working Claude master on the seat the tick lead rule names over the held master seats."""
+    """Whether the agent is the working Claude master on the seat the tick lead rule names over the held master
+    seats."""
     working = agent.lane == MASTER and agent.state == "working" and agent.harness == "claude"
     lead = masters.lead_of(slug, held)
     return working and lead in (agent.seat or seat(slug), agent.seat or agent.name)
 
 
 def quota(slug: str, agent: AgentRecord, held: list[str]) -> str:
-    """The quota the front door master runs on: its account when it landed on the claude ai login, API on any token or
-    key; empty for every other agent and for a login launch that recorded no account."""
+    """The quota the front door master runs on: its account when it landed on the claude ai login, the login itself
+    when that launch recorded no account, API on any token or key; empty for every other agent."""
     if not door(slug, agent, held):
         return ""
-    return agent.account if landed(agent) == CLAUDE_AI_LOGIN else API
+    return (agent.account or CLAUDE_AI_LOGIN) if landed(agent) == CLAUDE_AI_LOGIN else API
 
 
 def quotas(store: "Swarms") -> list[dict[str, str]]:
