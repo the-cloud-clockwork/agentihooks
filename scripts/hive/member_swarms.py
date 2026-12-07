@@ -141,7 +141,11 @@ def unassign(bao: openbao_kv.OpenBao, path: str, member: str) -> bool:
     return member in dropped
 
 
-def backfill(redis: "Redis", bao: openbao_kv.OpenBao, path: str, named: Iterable[str]) -> str:
+def backfill(
+    redis: "Redis", bao: openbao_kv.OpenBao, path: str, named: Iterable[str], target: str | None = None
+) -> str:
     added = assign(bao, path, scope.members(redis), swarms(redis, named), create=True)
     listed = ", ".join(added) if added else "no member"
-    return f"OpenBao {openbao_kv.MOUNT}/{path}: wrote {FIELD} for {listed}"
+    return "; ".join(
+        [f"OpenBao {openbao_kv.MOUNT}/{path}: wrote {FIELD} for {listed}", *(sync(target) if added else [])]
+    )
