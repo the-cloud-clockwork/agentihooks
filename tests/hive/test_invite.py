@@ -2,13 +2,20 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import pytest
 
 from scripts import openbao_kv
 from scripts.hive import auth, cli, invite
 from tests.codex_fakes import BAO_TOKEN, BAO_URL, http_error
+
+if TYPE_CHECKING:
+    from redis import Redis
 
 pytestmark = pytest.mark.unit
 
@@ -111,6 +118,107 @@ def test_like_copies_the_addresses_and_ca_of_another_hive_and_mints_a_new_member
         f"invited hive member {member} as lab; OpenBao secret/{RECORD}: wrote ca_pem, credential, swarm_url "
         "(3 keys total)"
     )
+
+
+SHARED_BAO_URL = "http://bao.shared.example.test:8210"
+DEFINITION_URL = f"repos/{invite.DEFINITION_REPO}/contents/{invite.DEFINITION_PATH}?ref={invite.DEFINITION_REF}"
+
+
+def _definition(text: str) -> Callable[..., subprocess.CompletedProcess[str]]:
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        assert argv[:2] == ["gh", "api"]
+        assert argv[-1] == DEFINITION_URL
+        return subprocess.CompletedProcess(argv, 0, text, "")
+
+    return run
+
+
+def _unread(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+    raise AssertionError(f"the shared hive definition was read: {argv}")
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
+def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(admin: "Redis") -> None:
+    fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
+    shared = f"literals:\n  BRAIN_ENABLED: 'true'\n  {openbao_kv.URL_ENV}: {SHARED_BAO_URL}\nreferences: {{}}\n"
+
+    invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _definition(shared))
+
+    record = fake.records[RECORD]
+    env = _env(record["credential"])
+    assert env[openbao_kv.URL_ENV] == SHARED_BAO_URL
+    assert env[openbao_kv.TOKEN_ENV] == "scoped-hive-token"
+    assert BAO_URL not in json.dumps(record)
+    assert BAO_TOKEN not in json.dumps(record)
+    assert sorted(record) == ["ca_pem", "credential", "swarm_url"]
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
+@pytest.mark.parametrize(
+    ("definition", "refusal"),
+    [
+        ("literals: {}\n", f"names no {openbao_kv.URL_ENV}"),
+        (f"- {openbao_kv.URL_ENV}\n", f"names no {openbao_kv.URL_ENV}"),
+        (f"literals:\n- {openbao_kv.URL_ENV}\n", f"names no {openbao_kv.URL_ENV}"),
+        ("literals: [\n", "is not YAML"),
+    ],
+)
+def test_a_shared_definition_without_an_openbao_address_refuses_the_invite_before_any_member_is_minted(
+    admin: "Redis", definition: str, refusal: str
+) -> None:
+    fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
+
+    with pytest.raises(auth.HiveError, match=f"the shared hive definition {invite.DEFINITION_PATH} {refusal}"):
+        invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _definition(definition))
+
+    assert _members(admin) == []
+    assert RECORD not in fake.records
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
+def test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is_minted(admin: "Redis") -> None:
+    fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
+
+    def unreachable(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 1, "", "HTTP 404: Not Found")
+
+    with pytest.raises(auth.HiveError, match="HTTP 404"):
+        invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, unreachable)
+
+    assert _members(admin) == []
+    assert RECORD not in fake.records
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
+def test_an_invite_without_a_scoped_hive_token_carries_no_openbao_access(admin: "Redis") -> None:
+    fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {"other": "value"}})
+
+    invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, like=LIKE), LOCAL, _unread)
+
+    record = fake.records[RECORD]
+    env = _env(record["credential"])
+    assert openbao_kv.URL_ENV not in env
+    assert openbao_kv.TOKEN_ENV not in env
+    assert BAO_TOKEN not in json.dumps(record)
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
+def test_an_unreadable_scoped_hive_token_refuses_the_invite_before_any_member_is_minted(admin: "Redis") -> None:
+    fake = Bao({LIKE: _sample()})
+    reads = fake.__call__
+
+    def sealed(request: urllib.request.Request, timeout: float | None = None) -> io.BytesIO:
+        if request.full_url.endswith(invite.HIVE_TOKEN_PATH):
+            raise http_error(request.full_url, 503, b'{"errors": ["sealed"]}')
+        return reads(request, timeout)
+
+    with pytest.raises(auth.HiveError, match="sealed"):
+        invite.invite(
+            admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, sealed), invite.Request("lab", RECORD, like=LIKE), LOCAL
+        )
+
+    assert _members(admin) == []
+    assert RECORD not in fake.records
 
 
 def test_flags_win_over_the_like_record_except_the_ca(admin):

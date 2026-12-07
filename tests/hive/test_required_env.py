@@ -22,6 +22,13 @@ NAMES = (
 )
 
 
+@pytest.fixture(autouse=True)
+def isolated_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config
+
+    monkeypatch.setattr(config, "_settings", lambda environ, home, state: [])
+
+
 @pytest.fixture
 def redis() -> fakeredis.FakeRedis:
     import fakeredis
@@ -143,7 +150,7 @@ def test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one(
     [
         (None, "pod\tno configuration published"),
         ({"accounts": []}, "pod\tno required report published"),
-        ({"required": {"OPENBAO_TOKEN": "missing"}}, "pod\tmissing OPENBAO_TOKEN"),
+        ({"required": {"OPENBAO_TOKEN": "missing"}}, "pod\tmissing OPENBAO_URL OPENBAO_TOKEN"),
     ],
 )
 def test_compare_required_exits_one_when_a_single_live_hive_falls_short(
@@ -201,3 +208,56 @@ def test_plain_compare_ignores_the_required_section(
     live(redis, "pod", published(("OPENBAO_TOKEN",)))
     assert cli.main(["compare", "--base", "root"]) == 0
     assert capsys.readouterr().out.splitlines()[1].startswith("pod\tequal\t")
+
+
+BOTH_NAMES_CASES = [
+    ({}, ["OPENBAO_URL", "OPENBAO_TOKEN"]),
+    ({"OPENBAO_URL": "set"}, ["OPENBAO_TOKEN"]),
+    ({"OPENBAO_TOKEN": "set"}, ["OPENBAO_URL"]),
+    ({"OPENBAO_TOKEN": "set", "AGENTIHOOKS_HIVE_ID": "missing"}, ["OPENBAO_URL", "AGENTIHOOKS_HIVE_ID"]),
+    ({"OPENBAO_URL": "missing", "OPENBAO_TOKEN": "set"}, ["OPENBAO_URL"]),
+    ({"OPENBAO_URL": "set", "OPENBAO_TOKEN": "set"}, []),
+]
+
+
+@pytest.mark.feature("hive-required-env-both-names")
+@pytest.mark.parametrize(("report", "missing"), BOTH_NAMES_CASES)
+def test_compare_required_reads_complete_only_when_both_openbao_names_are_reported(
+    redis: fakeredis.FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    report: dict[str, str],
+    missing: list[str],
+) -> None:
+    from scripts.hive import cli, config
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "pod", {section: [] for section in config.SECTIONS} | {"required": report})
+    assert cli.main(["compare", "--required"]) == (1 if missing else 0)
+    line = f"pod\tmissing {' '.join(missing)}" if missing else "pod\tcomplete"
+    assert capsys.readouterr().out.splitlines() == [line]
+
+
+@pytest.mark.feature("hive-required-env-both-names")
+@pytest.mark.parametrize(("report", "missing"), BOTH_NAMES_CASES)
+def test_a_report_misses_each_openbao_name_it_leaves_out(report: dict[str, str], missing: list[str]) -> None:
+    from scripts.hive import config
+
+    assert config.missing(report, False) == missing
+    assert config.missing(dict.fromkeys(NAMES[2:], "set") | report, True) == missing
+
+
+@pytest.mark.feature("hive-required-env-both-names")
+def test_compare_required_grades_a_joined_member_against_the_join_keys(
+    redis: fakeredis.FakeRedis, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import cli, config, scope
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    monkeypatch.setattr(scope, "members", lambda client: ["pod"])
+    openbao = {"OPENBAO_URL": "set", "OPENBAO_TOKEN": "set"}
+    sections: dict = {section: [] for section in config.SECTIONS}
+    live(redis, "root", sections | {"required": openbao})
+    live(redis, "pod", sections | {"required": openbao})
+    assert cli.main(["compare", "--required"]) == 1
+    assert capsys.readouterr().out.splitlines() == [f"pod\tmissing {' '.join(NAMES[2:])}", "root\tcomplete"]

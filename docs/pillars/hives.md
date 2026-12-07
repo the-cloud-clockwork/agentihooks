@@ -1015,7 +1015,9 @@ agentihooks hive compare --required
 ```
 
 Each live hive prints one line: `complete`, `missing <names>`, `no required report published` for a hive on an older
-release, or `no configuration published`. The command exits 1 when any live hive is not complete.
+release, or `no configuration published`. The command exits 1 when any live hive is not complete. A report counts each
+required name it leaves out as missing: the OpenBao address and token for every hive, and the join keys for a hive the
+controller's member records list as joined, so a partial report never reads complete.
 
 ## Placement
 
