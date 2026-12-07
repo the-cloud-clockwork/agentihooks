@@ -1346,3 +1346,52 @@ def test_balance_table_names_the_master_reservation_for_each_harness(
     assert asked == (["claude"] if fable else ["claude", "codex"])
     marked = [["home", "(reserved)"], *([] if fable else [["default", "(reserved)"]])]
     assert [line.split()[2:4] for line in lines if "(reserved)" in line] == marked
+
+
+def _slot_gates() -> dict[str, Any]:
+    from scripts.routing.reservation import SlotGate
+
+    return {
+        "claude": SlotGate("claude", frozenset({"home", "slot_two"})),
+        "codex": SlotGate("codex", frozenset({"default"})),
+    }
+
+
+@pytest.mark.feature("balance-slot-line-mark")
+def test_the_balance_closes_every_slot_account_at_70_percent_left() -> None:
+    gates = _slot_gates()
+    rows = [
+        _week_row("codex", "default", 70.0),
+        _week_row("claude", "home", 70.0),
+        _week_row("claude", "slot-two", 10.0),
+        _week_row("claude", "slot_two", 70.1),
+        _week_row("claude", "slot_two", None),
+        _week_row("claude", "home", 10.0, API),
+        _week_row("claude", "spare", 10.0),
+        _week_row("codex", "home", 10.0),
+    ]
+    closed = [replace(row, state="CLOSED", cap=0, reserved=gates[row.agent].reason) for row in rows[:3]]
+    assert agents_quota.with_slot_gate(rows, gates, 200.0) == [*closed, *rows[3:]]
+    assert all(gate.reason for gate in gates.values())
+
+
+@pytest.mark.feature("balance-slot-line-mark")
+@pytest.mark.parametrize("fable", [False, True])
+def test_the_balance_table_marks_each_slot_account_with_the_70_percent_line(
+    monkeypatch: pytest.MonkeyPatch, fable: bool
+) -> None:
+    from hooks.context import account_sessions
+    from scripts.routing import reservation
+
+    gates = _slot_gates()
+    codex = [_week_row("codex", "default", 20.0), _week_row("codex", "spare", 20.0)]
+    home = ProbeResult("home", "allowed", "NORMAL", 30.0, QuotaWindow(10.0, 10**10), QuotaWindow(40.0, 10**10))
+    monkeypatch.setattr(agents_quota, "_codex", lambda now, force=False: codex)
+    monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {})
+    monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
+    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: gates[harness])
+    lines = agents_quota.balance_table([home], {}, 20_000.0, fable, observed={"home": 20_000.0}).splitlines()
+    marked = [f"claude home: {gates['claude'].reason}", *([] if fable else [f"codex default: {gates['codex'].reason}"])]
+    assert lines[-len(marked) :] == marked
+    assert not any(line.startswith(("codex spare:", "claude spare:")) for line in lines)

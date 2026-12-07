@@ -3,6 +3,7 @@
 import time
 from dataclasses import replace
 from datetime import datetime
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +11,9 @@ import pytest
 from hooks.context import quota_policy as qp
 from scripts import session_bands
 from scripts.routing.reservation import Reservation
+
+if TYPE_CHECKING:
+    from scripts.routing.reservation import SlotGate
 
 
 def _c(account, five, week, sessions=0, cap=2):
@@ -1171,3 +1175,79 @@ def test_codex_handoff_policy_uses_only_current_and_target_weeks(monkeypatch, fi
         )
         assert observed.target.account == "target"
         assert observed.target.routing_left == 73.0
+
+
+SLOT_ACCOUNTS = ("home", "slot_two", "slot_three", "slot_four", "slot_five")
+
+
+def _slot_gate(harness: str = "claude") -> "SlotGate":
+    from scripts.routing import reservation
+
+    return reservation.SlotGate(harness, frozenset(SLOT_ACCOUNTS))
+
+
+def _slot_evaluate(
+    monkeypatch: pytest.MonkeyPatch, account: str, week_used: float, agent: str = ""
+) -> list[tuple[float | None, dict]]:
+    from hooks.context import account_sessions
+    from scripts.routing import reservation
+    from scripts.swarm_v2 import quota
+
+    for name in ("AH_ROUTE_API", "AGENTIHOOKS_TARGET", "AGENTIHOOKS_AGENT_NAME"):
+        monkeypatch.delenv(name, raising=False)
+    if agent:
+        monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", agent)
+    monkeypatch.setattr(qp, "_session_windows", lambda session_id: (10.0, week_used, None, None))
+    monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
+    monkeypatch.setattr(account_sessions, "session_account", lambda pid: account)
+    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
+    monkeypatch.setattr(quota, "fleet_observations", lambda environ: {})
+    targets = [qp.Candidate("slot_two", 10.0, 30.0, 0, 0.0, 6), qp.Candidate("spare", 10.0, 30.0, 0, 0.0, 6)]
+    monkeypatch.setattr(qp, "_other_accounts", lambda sessions, observed: targets)
+    monkeypatch.setattr(qp, "_api_accounts", lambda sessions: [])
+    monkeypatch.setattr(qp, "_login_accounts", lambda environ: [])
+    monkeypatch.setattr(qp, "push_active", lambda session_id: False)
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: _slot_gate(harness))
+    decided: list[tuple[float | None, dict]] = []
+    monkeypatch.setattr(qp, "decide_reserved", lambda ceiling, **inputs: decided.append((ceiling, inputs)))
+    assert qp.evaluate("s") is None
+    return decided
+
+
+@pytest.mark.feature("worker-quota-stop-at-slot-line")
+@pytest.mark.parametrize("account", SLOT_ACCOUNTS)
+def test_a_worker_on_any_slot_account_gets_the_quota_stop_at_70_percent_left(
+    monkeypatch: pytest.MonkeyPatch, account: str
+) -> None:
+    [(ceiling, inputs)] = _slot_evaluate(monkeypatch, account, 30.0)
+    assert (ceiling, inputs["account"], inputs["week_used"]) == (30.0, account, 30.0)
+    assert [(c.account, c.reserved) for c in inputs["others"]] == [("slot_two", True), ("spare", False)]
+    assert _slot_evaluate(monkeypatch, account, 29.0) == []
+
+
+@pytest.mark.feature("worker-quota-stop-at-slot-line")
+def test_a_worker_on_a_non_slot_account_keeps_the_plain_handoff_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _slot_evaluate(monkeypatch, "spare", 30.0) == []
+    [(ceiling, inputs)] = _slot_evaluate(monkeypatch, "spare", qp.QUOTA_HANDOFF_WEEK_PCT)
+    assert (ceiling, inputs["week_used"]) == (None, qp.QUOTA_HANDOFF_WEEK_PCT)
+
+
+@pytest.mark.feature("worker-quota-stop-at-slot-line")
+def test_the_slot_line_spares_masters_and_interactive_sessions() -> None:
+    gate = _slot_gate()
+    assert qp._own_ceiling(gate, "slot_three", master=False) == 30.0
+    assert qp._own_ceiling(gate, "slot-three", master=False) == 30.0
+    assert qp._own_ceiling(gate, "spare", master=False) is None
+    assert qp._own_ceiling(gate, "slot_three", master=True) is None
+    assert qp._own_ceiling(gate, "slot_three", master=True, master_seat=True) == 98.0
+
+
+@pytest.mark.feature("worker-quota-stop-at-slot-line")
+def test_the_slot_gate_closes_handoff_targets_at_70_percent_left() -> None:
+    candidates = [
+        qp.Candidate("home", 10.0, 30.0, 0, 0.0, 6),
+        qp.Candidate("slot_five", 10.0, 29.0, 0, 0.0, 6),
+        qp.Candidate("slot_four", 10.0, None, 0, 0.0, 6),
+        qp.Candidate("spare", 10.0, 90.0, 0, 0.0, 6),
+    ]
+    assert [c.reserved for c in qp.reserved(candidates, _slot_gate())] == [True, False, False, False]
