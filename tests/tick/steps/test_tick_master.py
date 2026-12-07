@@ -15,8 +15,12 @@ MASTER_TICK_SPAWN = True
 
 
 @pytest.mark.feature("tick-master-launch-detached")
-def test_tick_master(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tick_master(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
     import fakeredis
+
+    from scripts.swarm import master_tick_launch
+
+    monkeypatch.setattr(master_tick_launch, "SWARM_HOME", tmp_path)
 
     release, launched, following = Event(), Event(), Event()
     calls: list[tuple[list[str], dict[str, Any]]] = []

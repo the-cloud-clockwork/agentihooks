@@ -698,7 +698,7 @@ def _swarm_master_launch_runs_inline(request: Any, monkeypatch: Any) -> None:
     from scripts.swarm import master_tick_launch, tick
 
     if not getattr(request.module, "MASTER_TICK_SPAWN", False):
-        monkeypatch.setattr(master_tick_launch, "start", tick._master)
+        monkeypatch.setattr(master_tick_launch, "start", lambda *args: tick._master(*args))
 
 
 @pytest.fixture(autouse=True)

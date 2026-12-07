@@ -1,5 +1,6 @@
 import json
 from contextlib import nullcontext
+from importlib import import_module
 from types import SimpleNamespace
 from typing import Any
 
@@ -8,13 +9,15 @@ import pytest
 from scripts.swarm import launch_check, lease, master_start, master_tick_launch, tick_master
 from scripts.swarm.store import MASTER, RedisStore
 from tests.swarm.test_master_start import StartupRuntime
-from tests.swarm.test_tick import store, tasks  # noqa: F401
+from tests.swarm.test_tick import store as _store
+from tests.swarm.test_tick import tasks
 
 MASTER_TICK_SPAWN = True
+store = _store
 
 
 @pytest.fixture
-def dispatched(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:  # noqa: F811
+def dispatched(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
     calls: list[tuple[list[str], dict[str, Any]]] = []
 
     def spawn(argv: list[str], **kwargs: Any) -> SimpleNamespace:
@@ -22,9 +25,10 @@ def dispatched(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
         return SimpleNamespace(pid=4321)
 
     monkeypatch.setattr(master_tick_launch, "SWARM_HOME", tmp_path)
+    monkeypatch.setattr(master_tick_launch.master_fallback, "launch_env", lambda environ: {"PATH": "/safe/bin"})
     monkeypatch.setattr(master_tick_launch.subprocess, "Popen", spawn)
     held = lease.Lease("host", 7, 999999)
-    runtime = StartupRuntime()
+    runtime: Any = StartupRuntime()
     runtime.held = held
     actions = master_tick_launch.start("sw", store.config("sw"), store, runtime, 1)
     reservation = store.redis.get(master_tick_launch.key(store, "sw"))
@@ -49,7 +53,9 @@ def test_dispatch_is_reserved_before_the_child_starts_and_another_pass_does_not_
     assert options["start_new_session"] is True
     assert options["stdin"] == master_tick_launch.subprocess.DEVNULL
     assert options["stderr"] == master_tick_launch.subprocess.STDOUT
-    assert options["env"]["PATH"]
+    assert options["env"] == {"PATH": "/safe/bin"}
+    assert options["stdout"].name.endswith("/sw/master-tick-launch.log")
+    assert options["stdout"].closed
     assert (
         0
         < dispatched.store.redis.pttl(master_tick_launch.key(dispatched.store, "sw"))
@@ -70,7 +76,11 @@ def test_a_forced_outage_recognizes_dispatch_before_the_child_writes_its_start_r
 
 
 @pytest.mark.feature("tick-master-launch-detached")
-def test_a_failed_process_dispatch_releases_its_reservation(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+def test_a_failed_process_dispatch_releases_its_reservation(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    monkeypatch.setattr(master_tick_launch, "SWARM_HOME", tmp_path)
+
     def fail(*args: Any, **kwargs: Any) -> None:
         raise OSError("no process")
 
@@ -108,7 +118,8 @@ def test_the_child_keeps_the_original_start_record_and_launch_check_for_the_next
     dispatched: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm import controller
-    from scripts.swarm_v2.runtime import routed
+
+    routed = import_module("scripts.swarm_v2.runtime.routed")
 
     monkeypatch.setattr(lease, "current", lambda *args: dispatched.held)
     monkeypatch.setattr(lease, "held_pass", lambda *args: nullcontext())
@@ -117,6 +128,18 @@ def test_the_child_keeps_the_original_start_record_and_launch_check_for_the_next
     monkeypatch.setattr(master_tick_launch, "deferring", lambda runtime: runtime)
     monkeypatch.setattr(routed, "routed", lambda **kwargs: dispatched.runtime)
     monkeypatch.setattr(controller, "FencedRuntime", lambda *args: dispatched.runtime)
+    spawn = dispatched.runtime.spawn
+
+    def launching(config: Any, lane: str, name: str, task: Any) -> Any:
+        record = next(agent for agent in dispatched.store.agents("sw") if agent.name == name)
+        assert master_start.deadline_ms(record) >= master_tick_launch.BUDGET.spawn * 1000
+        ledger: Any = tasks()
+        assert master_start.observe("sw", config, dispatched.store, ledger, dispatched.runtime, 300001) == []
+        assert master_start.read(dispatched.store, "sw")["name"] == name
+        assert name not in dispatched.runtime.killed
+        return spawn(config, lane, name, task)
+
+    dispatched.runtime.spawn = launching
     dispatched.store.put_handoff("sw", MASTER, "original handoff")
     actions = master_tick_launch.run(dispatched.store, "sw", dispatched.token)
     assert actions[0].startswith("spawned master ")
@@ -130,10 +153,73 @@ def test_the_child_keeps_the_original_start_record_and_launch_check_for_the_next
     )
     assert master_tick_launch.start("sw", dispatched.store.config("sw"), dispatched.store, dispatched.runtime, 3) == []
     dispatched.runtime.registered.add(pending["name"])
+    ledger: Any = tasks()
     assert (
-        master_start.observe("sw", dispatched.store.config("sw"), dispatched.store, tasks(), dispatched.runtime, 4)
-        == []
+        master_start.observe("sw", dispatched.store.config("sw"), dispatched.store, ledger, dispatched.runtime, 4) == []
     )
     assert not master_start.read(dispatched.store, "sw")
     assert dispatched.store.handoff("sw", MASTER) == ""
     assert len(dispatched.calls) == 1
+
+
+@pytest.mark.feature("tick-master-launch-detached")
+def test_dispatch_can_restart_after_release_without_reusing_the_previous_token(dispatched: Any) -> None:
+    master_tick_launch.release(dispatched.store, "sw", dispatched.reservation)
+    assert master_tick_launch.start("sw", dispatched.store.config("sw"), dispatched.store, dispatched.runtime, 2)
+    assert len(dispatched.calls) == 2
+    assert dispatched.calls[1][0][-1] != dispatched.token
+
+
+@pytest.mark.feature("tick-master-launch-detached")
+@pytest.mark.parametrize("state", ["stopping", "stopped"])
+def test_a_stopping_swarm_does_not_dispatch_a_master(dispatched: Any, state: str) -> None:
+    assert master_tick_launch.start("sw", SimpleNamespace(state=state), dispatched.store, dispatched.runtime, 2) == []
+    assert len(dispatched.calls) == 1
+
+
+@pytest.mark.feature("tick-master-launch-detached")
+def test_pending_startup_keeps_the_next_dispatch_from_starting_another_child(dispatched: Any) -> None:
+    master_tick_launch.release(dispatched.store, "sw", dispatched.reservation)
+    master_start.begin(dispatched.store, "sw", "pending", {"id": MASTER}, 1)
+    assert master_tick_launch.start("sw", dispatched.store.config("sw"), dispatched.store, dispatched.runtime, 2) == []
+    assert len(dispatched.calls) == 1
+
+
+@pytest.mark.feature("tick-master-launch-detached")
+def test_a_child_failure_is_reported_by_the_next_pass_and_releases_dispatch(
+    dispatched: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failure(*args: Any) -> None:
+        raise RuntimeError("lease read failed")
+
+    monkeypatch.setattr(lease, "current", failure)
+    with pytest.raises(RuntimeError, match="lease read failed"):
+        master_tick_launch.run(dispatched.store, "sw", dispatched.token)
+    assert not master_tick_launch.pending(dispatched.store, "sw")
+    assert master_tick_launch.start("sw", dispatched.store.config("sw"), dispatched.store, dispatched.runtime, 2) == [
+        "master launch failed: lease read failed"
+    ]
+    assert len(dispatched.calls) == 1
+
+
+@pytest.mark.feature("tick-master-launch-detached")
+def test_a_late_child_cannot_publish_its_result_over_a_new_dispatch(
+    dispatched: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def replaced(*args: Any) -> None:
+        dispatched.store.redis.set(master_tick_launch.key(dispatched.store, "sw"), "new reservation")
+        return None
+
+    monkeypatch.setattr(lease, "current", replaced)
+    master_tick_launch.run(dispatched.store, "sw", dispatched.token)
+    assert dispatched.store.redis.get(master_tick_launch.key(dispatched.store, "sw")) == "new reservation"
+    assert dispatched.store.redis.get(dispatched.store.key("sw", "master-tick-result")) is None
+
+
+@pytest.mark.feature("tick-master-launch-detached")
+def test_the_process_entry_uses_its_swarm_and_dispatch_token(dispatched: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[Any, str, str]] = []
+    monkeypatch.setattr(master_tick_launch, "connect", lambda: dispatched.store)
+    monkeypatch.setattr(master_tick_launch, "run", lambda *args: calls.append(args))
+    assert master_tick_launch.main(["sw", dispatched.token]) == 0
+    assert calls == [(dispatched.store, "sw", dispatched.token)]

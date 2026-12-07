@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from scripts.master_login_chain import BUDGET
-from scripts.swarm import master_fallback, master_seats, master_start
+from scripts.swarm import master_fallback, master_start
 from scripts.swarm.runtime import SWARM_HOME, HerdrRuntime, deferring
-from scripts.swarm.store import connect
+from scripts.swarm.store import connect  # pyright: ignore[reportUnknownVariableType]
+from scripts.swarm_v2 import masters as master_seats
 
 LIFETIME_MS = int((BUDGET.spawn + 60) * 1000)
 MODULE = "scripts.swarm.master_tick_launch"
@@ -23,7 +24,7 @@ def pending(store: Any, slug: str) -> bool:
     return bool(store.redis.exists(key(store, slug)))
 
 
-def release(store: Any, slug: str, reservation: str) -> None:
+def release(store: Any, slug: str, reservation: str, actions: list[str] | None = None) -> None:
     from redis.exceptions import WatchError
 
     with store.redis.pipeline() as pipe:
@@ -32,6 +33,8 @@ def release(store: Any, slug: str, reservation: str) -> None:
             if pipe.get(key(store, slug)) != reservation:
                 return
             pipe.multi()
+            if actions is not None:
+                pipe.set(store.key(slug, "master-tick-result"), json.dumps(actions), px=LIFETIME_MS)
             pipe.delete(key(store, slug))
             pipe.execute()
         except WatchError:
@@ -39,11 +42,13 @@ def release(store: Any, slug: str, reservation: str) -> None:
 
 
 def start(slug: str, config: Any, store: Any, runtime: Any, at: int) -> list[str]:
+    if config.state in ("stopping", "stopped"):
+        return []
     if result := store.redis.getdel(store.key(slug, "master-tick-result")):
         return json.loads(result)
     if any(a.state != "finished" and master_seats.is_lead(slug, a) for a in store.agents(slug)):
         return []
-    if master_start.blocked(master_start.read(store, slug), at):
+    if master_start.blocked(master_start.read(store, slug), at):  # pyright: ignore[reportUnknownMemberType]
         return []
     held = getattr(runtime, "held", None)
     token = uuid.uuid4().hex
@@ -51,8 +56,8 @@ def start(slug: str, config: Any, store: Any, runtime: Any, at: int) -> list[str
     if not store.redis.set(key(store, slug), reservation, nx=True, px=LIFETIME_MS):
         return []
     log: Path = SWARM_HOME / slug / "master-tick-launch.log"
-    log.parent.mkdir(parents=True, exist_ok=True)
     try:
+        log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("ab") as output:
             child = subprocess.Popen(
                 [sys.executable, "-P", "-m", MODULE, slug, token],
@@ -75,6 +80,7 @@ def run(store: Any, slug: str, token: str) -> list[str]:
     reservation: str | None = store.redis.get(key(store, slug))
     if not reservation or json.loads(reservation)["token"] != token:
         return []
+    actions: list[str] = []
     try:
         held = lease.current(store, slug)
         expected = json.loads(reservation)["epoch"]
@@ -90,16 +96,13 @@ def run(store: Any, slug: str, token: str) -> list[str]:
                 controller.deployment_for(config, os.environ),
             )
             with lease.held_pass(store, slug, held):
-                actions = tick._master(slug, config, store, runtime, lease.now_ms(store))
-        store.redis.set(store.key(slug, "master-tick-result"), json.dumps(actions), px=LIFETIME_MS)
+                actions = tick._master(slug, config, store, runtime, lease.now_ms(store))  # pyright: ignore[reportPrivateUsage]
         return actions
     except Exception as exc:
-        store.redis.set(
-            store.key(slug, "master-tick-result"), json.dumps([f"master launch failed: {exc}"]), px=LIFETIME_MS
-        )
+        actions = [f"master launch failed: {exc}"]
         raise
     finally:
-        release(store, slug, reservation)
+        release(store, slug, reservation, actions)
 
 
 def main(argv: list[str]) -> int:
