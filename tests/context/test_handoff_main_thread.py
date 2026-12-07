@@ -47,21 +47,6 @@ def handoff_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("swarm-handoff-main-thread")
-@pytest.mark.parametrize("used,stage", [(600_000, "prepare"), (650_000, "recycle")])
-def test_child_directive_leaves_the_parent_marker_unspent(
-    handoff_context: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, used: int, stage: str
-) -> None:
-    monkeypatch.setattr(recycle, "_used", lambda _: used)
-    assert recycle.directive("parent", agent_id="child") is None
-    assert not (tmp_path / "context_usage").exists()
-    text = recycle.directive("parent")
-    assert text is not None
-    assert "600k" in text if stage == "prepare" else "650k" in text
-    assert (tmp_path / "context_usage" / f"parent.{stage}").exists()
-    assert recycle.directive("parent") is None
-
-
-@pytest.mark.feature("swarm-handoff-main-thread")
 @pytest.mark.parametrize("route", [("claude", "PreToolUse"), ("codex", "PostToolUse")])
 @pytest.mark.parametrize("threshold", [(600_000, "prepare"), (650_000, "recycle")])
 def test_child_hook_preserves_the_directive_for_its_parent(

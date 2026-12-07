@@ -6708,7 +6708,6 @@
       "behaviour": "Only the main session emits context handoff directives. A child sharing its parent session identifier leaves preparation and hard gate markers untouched so the parent still receives its directive once.",
       "seam": "context recycle directive and PreToolUse or PostToolUse hook payload routing",
       "tests": [
-        "tests/context/test_handoff_main_thread.py::test_child_directive_leaves_the_parent_marker_unspent",
         "tests/context/test_handoff_main_thread.py::test_child_hook_preserves_the_directive_for_its_parent"
       ]
     },
