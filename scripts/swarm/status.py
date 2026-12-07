@@ -63,8 +63,8 @@ from scripts.swarm.health import (
     urgent_hold,
     verdicts,
 )
+from scripts.swarm.health import compute as health_compute
 from scripts.swarm.health import findings as health
-from scripts.swarm.health import rows as finding_rows
 from scripts.swarm.naming import swarm_name
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import ASSIST, AgentRecord, RedisStore, SwarmError
@@ -152,26 +152,17 @@ def findings(
     ]
     quiet = timing.call(quiet_gate.quiet_minutes, store.redis, slug, agents, {t["id"]: t for t in tasks}, now_ms())
     rows = timing.call(_health_rows, store, slug, agents, quiet, now_ms())
-    found = (
-        health.findings(
-            {
-                "tasks": tasks,
-                "_meta": {"events": events},
-                "review_rounds": {task["id"]: review_rounds.counts(task) for task in tasks},
-            },
-            rows,
-            timing.call(activity.counts, slug),
-            limits,
-            checks.waiting(
-                rows,
-                tasks,
-                limits,
-                pending,
-            ),
-            checks.green(tasks, passing),
-            talk_since_outcome(store, slug, rows),
-        )
-        + live_binding.findings(store, slug)
+    ledger = {
+        "tasks": tasks,
+        "_meta": {"events": events},
+        "review_rounds": {task["id"]: review_rounds.counts(task) for task in tasks},
+    }
+    counted = timing.call(activity.counts, slug)
+    waiting = checks.waiting(rows, tasks, limits, pending)
+    green = checks.green(tasks, passing)
+    talk = talk_since_outcome(store, slug, rows)
+    detected = (
+        live_binding.findings(store, slug)
         + retire_watch.findings(store, slug)
         + stall_watch.findings(store, slug)
         + drain_watch.findings(store, slug, limits, now_ms())
@@ -195,7 +186,9 @@ def findings(
         + quiet_hives.findings(store.redis, now_ms())
         + restore_wait.findings(store, slug, now_ms())
     )
-    found = finding_rows.attach(found, events, {task["id"]: task for task in tasks}, rows)
+    found = health_compute.compute(
+        health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
+    )
     found = outage.hold_findings(store, slug, found, agents)
     if ledger_probe.holding(store, slug):
         found = [f for f in found if f.kind not in PAUSED_WHILE_SLOW]
