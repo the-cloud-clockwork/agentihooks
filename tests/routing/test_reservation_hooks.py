@@ -170,19 +170,22 @@ def test_worker_sources_reopen_a_slot_after_its_week_resets(harness: str) -> Non
 
 
 @pytest.mark.feature("worker-master-slot-gate")
-@pytest.mark.parametrize(("used", "refused"), [(29.0, False), (30.0, True)])
+@pytest.mark.parametrize(
+    ("used", "resets_at", "now", "refused"),
+    [(29.0, None, 0.0, False), (30.0, None, 0.0, True), (90.0, 100, 99.0, True), (90.0, 100, 101.0, False)],
+)
 def test_forced_codex_worker_routes_obey_the_slot_gate(
-    monkeypatch: pytest.MonkeyPatch, used: float, refused: bool
+    monkeypatch: pytest.MonkeyPatch, used: float, resets_at: int | None, now: float, refused: bool
 ) -> None:
     monkeypatch.setattr(reservation, "slot_gate", _gate_for("codex", "shared"))
     pool = [codex_router.CodexAccount("shared")]
-    quotas = {"shared": CodexQuota(0.0, "team", balancer.QuotaWindow(10.0), balancer.QuotaWindow(used))}
+    quotas = {"shared": CodexQuota(0.0, "team", balancer.QuotaWindow(10.0), balancer.QuotaWindow(used, resets_at))}
     if refused:
         with pytest.raises(codex_router.RoutingError, match="reserved master slot"):
-            codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=WORKER_ENV)
+            codex_router.select(pool, quotas, {}, now, route="shared", environ=WORKER_ENV)
     else:
-        assert codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=WORKER_ENV)[0].name == "shared"
-    assert codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=MASTER_ENV)[0].name == "shared"
+        assert codex_router.select(pool, quotas, {}, now, route="shared", environ=WORKER_ENV)[0].name == "shared"
+    assert codex_router.select(pool, quotas, {}, now, route="shared", environ=MASTER_ENV)[0].name == "shared"
 
 
 @pytest.mark.feature("worker-master-slot-gate")
