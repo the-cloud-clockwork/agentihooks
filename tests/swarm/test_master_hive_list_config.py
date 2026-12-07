@@ -35,7 +35,7 @@ def test_an_old_config_without_the_field_reads_an_empty_list() -> None:
 def test_a_duplicate_or_malformed_hive_is_refused(listed: list[str]) -> None:
     from scripts.swarm.store import SwarmConfig, SwarmError
 
-    with pytest.raises(SwarmError, match="master hives"):
+    with pytest.raises(SwarmError, match="^master hives must be distinct hive names$"):
         SwarmConfig("sw", "/repo", 1, 1, master_hives=listed)
 
 

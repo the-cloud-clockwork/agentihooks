@@ -27,10 +27,23 @@ def test_a_master_waiting_on_its_listed_hive_raises_one_finding(reason: str) -> 
 
     store = swarm("root")
     placement_waits.observe(store, "sw", "master", "master", reason, NOW - 5_000)
-    placement_waits.observe(store, "sw", "eng", "task", "no live hive takes engineer", NOW - 5_000)
+    placement_waits.observe(store, "sw", "eng", "task", "no live hive takes engineer", NOW - 9_000)
     [found] = master_hive_findings.findings(store, "sw", store.config("sw"), NOW)
     assert (found.kind, found.subject, found.measure) == ("master hive unavailable", "root", 5_000)
     assert found.evidence == (f"Master waiting since {NOW - 5_000}: {reason}",)
+    assert found.threshold == "a master waiting on the master hive list"
+
+
+@pytest.mark.feature("master-hive-list-finding")
+def test_the_finding_measures_the_longest_master_wait() -> None:
+    from scripts.hive import master_hive_findings, placement_waits
+
+    store = swarm("root")
+    reason = "no listed master hive is live: root"
+    placement_waits.observe(store, "sw", "master", "master", reason, NOW - 5_000)
+    placement_waits.observe(store, "sw", "master", "master-2", reason, NOW - 7_000)
+    [found] = master_hive_findings.findings(store, "sw", store.config("sw"), NOW)
+    assert (found.measure, found.evidence) == (7_000, (f"Master waiting since {NOW - 7_000}: {reason}",))
 
 
 @pytest.mark.feature("master-hive-list-finding")

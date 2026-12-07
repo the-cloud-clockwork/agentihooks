@@ -97,6 +97,73 @@ def test_a_local_controller_refuses_the_master_on_an_unlisted_host(setup: Any, m
     assert fenced.placement_refusal("eng", {"id": "task"}) == ""
 
 
+UNLISTED = "no listed master hive is this host: vm is not root"
+
+
+def listed_root_on_vm(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import lease
+
+    hive(swarm, "root", lease.now_ms(swarm))
+    swarm.update("sw", master_hives=["root"])
+    on_host(monkeypatch, "vm")
+
+
+def fenced_at(swarm: RedisStore, deployment: str, memo: dict | None = None) -> Any:
+    from types import SimpleNamespace
+
+    from scripts.swarm.controller import FencedRuntime
+
+    runtime = SimpleNamespace(hive_launch=SimpleNamespace(herdr=SimpleNamespace(pass_memo=memo)))
+    return FencedRuntime(swarm, "sw", None, runtime, deployment)
+
+
+@pytest.mark.feature("master-hive-list-up")
+@pytest.mark.parametrize(
+    ("lane", "refused", "home"),
+    [
+        ("master", "", ""),
+        ("master", "the cluster has no room", "the cluster has no room"),
+        ("master", "the local machine takes master work", UNLISTED),
+        ("eng", "the local machine takes eng work", "the local machine takes eng work"),
+    ],
+)
+def test_a_distributed_controller_checks_the_list_only_for_a_master_bound_for_this_machine(
+    store: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    lane: str,
+    refused: str,
+    home: str,
+) -> None:
+    listed_root_on_vm(store, monkeypatch)
+    assert fenced_at(store, "distributed")._master_home(lane, refused) == home
+
+
+@pytest.mark.feature("master-hive-list-up")
+def test_a_distributed_controller_reads_the_workstation_herdr_from_the_pass_memo(
+    store: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts import herdr_host
+
+    listed_root_on_vm(store, monkeypatch)
+    monkeypatch.setattr(herdr_host, "server_running", lambda _env: False)
+    fenced = fenced_at(store, "distributed", {"workstation_herdr": True})
+    assert fenced._master_home("master", "the workstation hive spawns master work") == UNLISTED
+
+
+@pytest.mark.feature("master-hive-list-up")
+def test_the_list_refusal_records_a_master_placement_wait(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    from scripts.hive import placement_waits
+    from scripts.swarm import lease
+
+    before = lease.now_ms(store)
+    listed_root_on_vm(store, monkeypatch)
+    assert fenced_at(store, "local")._master_home("master", "") == UNLISTED
+    row = placement_waits.read(store, "sw")["master"]
+    assert (row["lane"], row["reason"]) == ("master", UNLISTED)
+    assert before <= row["started_at"] == row["seen_at"] <= lease.now_ms(store)
+
+
 @pytest.mark.feature("master-hive-list-up")
 def test_the_tick_counts_the_list_wait_as_a_placement_wait() -> None:
     from scripts.swarm.seat_spawn import room_refused
