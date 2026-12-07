@@ -25,7 +25,7 @@ def test_a_held_task_is_admitted_once_the_swarm_effort_range_or_hive_release_cha
     assert "held" in rig.admitter.admit(SLUG, again(rig))
 
     if change == "range":
-        rig.store.update(SLUG, effort_max="max")
+        rig.store.update(SLUG, effort_min="low")
     else:
         _beat_release(rig, "2.17.1340")
 

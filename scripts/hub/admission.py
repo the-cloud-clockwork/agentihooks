@@ -324,8 +324,7 @@ class Admission:
         slots: list[dict[str, Any]] = record.get("slots") or []
         caps = sorted([slot["harness"], slot["account"], slot.get("cap")] for slot in slots)
         counts = sorted([name, count] for name, count in sessions.items() if isinstance(count, int))
-        effort = list(effort_range.of(self.store.config(slug)))
-        return [caps, counts, self._ended(slug), effort, record.get("version")]
+        return [caps, counts, self._ended(slug), list(effort_range.of(self.store.config(slug))), record.get("version")]
 
     def _ended(self, slug: str) -> list[Any]:
         """The name and end time of the newest of the swarm's last ENDED_ROWS history rows whose agent had started;

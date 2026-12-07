@@ -10,8 +10,7 @@ class RangeOnly:
     # ruleid: feature-hub-refusal-hold-compares-range-and-release
     def _capacity(self, slug, hive):
         record = registry.show(redis, hive) or {}
-        effort = list(effort_range.of(self.store.config(slug)))
-        return [record.get("slots"), self._ended(slug), effort]
+        return [record.get("slots"), self._ended(slug), list(effort_range.of(self.store.config(slug)))]
 
 
 class ReleaseOnly:
@@ -21,15 +20,16 @@ class ReleaseOnly:
         return [record.get("slots"), self._ended(slug), record.get("version")]
 
 
-class Compared:
-    # ok: feature-hub-refusal-hold-compares-range-and-release
+class Unreturned:
+    # ruleid: feature-hub-refusal-hold-compares-range-and-release
     def _capacity(self, slug, hive):
         record = registry.show(redis, hive) or {}
         effort = list(effort_range.of(self.store.config(slug)))
-        return [record.get("slots"), self._ended(slug), effort, record.get("version")]
+        release = record.get("version")
+        return [record.get("slots"), self._ended(slug)]
 
 
-class Inline:
+class Compared:
     # ok: feature-hub-refusal-hold-compares-range-and-release
     def _capacity(self, slug, hive):
         record = registry.show(redis, hive) or {}

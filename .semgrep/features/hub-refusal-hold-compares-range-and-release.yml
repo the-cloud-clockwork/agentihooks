@@ -4,7 +4,7 @@ rules:
     severity: ERROR
     message: >-
       A spawn refusal hold lifts when the swarm effort range or the asking hive's release changes: _capacity, the
-      snapshot the hold stores and compares, reads effort_range.of on the swarm config and the version of the hive
+      snapshot the hold stores and compares, returns effort_range.of on the swarm config and the version of the hive
       record it fetched.
     pattern-either:
       - patterns:
@@ -14,8 +14,7 @@ rules:
           - pattern-not: |
               def _capacity(...):
                 ...
-                <... effort_range.of(...) ...>
-                ...
+                return <... effort_range.of(...) ...>
       - patterns:
           - pattern: |
               def _capacity(...):
@@ -23,8 +22,7 @@ rules:
           - pattern-not: |
               def _capacity(...):
                 ...
-                <... $RECORD.get("version") ...>
-                ...
+                return <... $RECORD.get("version") ...>
     paths:
       include:
         - /scripts/hub/admission.py
