@@ -604,6 +604,15 @@ def _seat_crons_stay_off_the_host_scheduler(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.fixture(autouse=True)
+def _cpu_worker_reopened() -> Iterator[None]:
+    """A test that runs the controller main closes the process wide CPU worker; the next test finds it open."""
+    from scripts.tick import cpu_worker
+
+    yield
+    cpu_worker.WORKER.open()
+
+
+@pytest.fixture(autouse=True)
 def _switch_interval_restored():
     before = sys.getswitchinterval()
     yield

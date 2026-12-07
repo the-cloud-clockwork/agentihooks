@@ -207,6 +207,15 @@ def test_closing_the_worker_fails_a_running_job_reaps_its_child_and_starts_no_ot
 
 
 @pytest.mark.feature("bounded-cpu-worker")
+def test_opening_a_closed_worker_starts_no_child_until_its_next_job(worker: cpu_worker.Worker) -> None:
+    worker.close()
+    worker.open()
+    assert worker.live() == 0
+    assert worker.run(ECHO, 5, _soon()).value["echo"] == 5
+    assert worker.live() == 1
+
+
+@pytest.mark.feature("bounded-cpu-worker")
 def test_the_worker_never_keeps_more_than_one_child_and_close_reaps_it(worker: cpu_worker.Worker) -> None:
     for _ in range(3):
         worker.run(PID, None, _soon())

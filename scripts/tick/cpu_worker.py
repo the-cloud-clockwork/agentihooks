@@ -148,9 +148,13 @@ class Worker:
             self._replace()
         return cast(Connection, self._conn)
 
+    def open(self) -> None:
+        """Open a closed worker without starting a child; its next job starts one."""
+        self._closed = False
+
     def start(self) -> None:
         """Open the worker and start its child, which imports its jobs' modules before the first job arrives."""
-        self._closed = False
+        self.open()
         if self.live() == 0:
             self._replace()
 

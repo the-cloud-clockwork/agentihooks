@@ -1211,7 +1211,8 @@ def test_the_tick_hands_its_clock_to_the_dispatcher_steps(monkeypatch):
         raise SwarmError("gathered")
 
     monkeypatch.setattr(dispatcher, "rank_gather", rank_gather)
-    tick.tick(SLUG, saved, FakeLedger([{"id": "a"}]), FakeRuntime(), now_ms=4_321)
+    with pytest.raises(SwarmError, match="gathered"):
+        tick.tick(SLUG, saved, FakeLedger([{"id": "a"}]), FakeRuntime(), now_ms=4_321)
     assert seen == [("group", 4_321), ("rank", 4_321)]
 
 
