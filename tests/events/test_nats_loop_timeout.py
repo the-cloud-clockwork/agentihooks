@@ -4,6 +4,7 @@ import time
 from collections.abc import Coroutine, Iterator
 from concurrent.futures import Future
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 
@@ -59,6 +60,27 @@ def test_the_default_runner_bound_preserves_ten_second_requests() -> None:
 
 
 @pytest.mark.feature("nats-loop-timeout")
+def test_an_expired_future_is_bounded_cancelled_and_reraised(monkeypatch: pytest.MonkeyPatch) -> None:
+    loop = nats._Loop()
+    error = TimeoutError("expired")
+    future = Mock(spec=Future, **{"result.side_effect": error})
+    submit = Mock(return_value=future)
+    monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", submit)
+    coro = asyncio.sleep(0)
+    try:
+        with pytest.raises(TimeoutError) as raised:
+            loop.run(coro)
+        assert raised.value is error
+        submit.assert_called_once_with(coro, loop._loop)
+        future.result.assert_called_once_with(timeout=nats.LOOP_RUN_S)
+        future.cancel.assert_called_once_with()
+    finally:
+        coro.close()
+        loop.close()
+
+
+@pytest.mark.feature("nats-loop-timeout")
+@pytest.mark.wall_clock
 def test_a_never_completing_coroutine_times_out_and_is_cancelled(
     stalled_loop: tuple[nats._Loop, list[Future[Any]], threading.Event],
 ) -> None:
@@ -88,6 +110,7 @@ def test_healthy_results_and_coroutine_errors_still_reach_the_caller() -> None:
 
 
 @pytest.mark.feature("nats-loop-timeout")
+@pytest.mark.wall_clock
 def test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
