@@ -122,7 +122,10 @@ class Worker:
             raw = conn.recv_bytes(self.reply_limit)
             status, value, pid, cpu_s = pickle.loads(raw)
         except Exception as exc:  # noqa: BLE001
-            raise self._failed(name, conn, exc) from exc
+            error = self._failed(name, conn, exc)
+            if error is exc:
+                raise
+            raise error from exc
         if status != "ok":
             raise WorkerError(f"job {name} failed in the worker: {value}")
         return Reply(value, pid, cpu_s)

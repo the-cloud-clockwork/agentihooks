@@ -346,8 +346,9 @@ def rank_build(store: Any, ledger: Any, found: Gathered, plan: dict[str, Any]) -
 
 
 def authority(config: SwarmConfig, decision: dict[str, Any]) -> str:
-    """The inputs that authorize a rank pass's landing: whether its autonomy applies heads, its focus weight, its fix
-    phase and its lane seats and caps."""
+    """The stored inputs that authorize a rank pass's landing: whether its autonomy applies heads, its focus weight,
+    its fix phase, its stored lane caps and its lane seats; the task rows, and the plan cap an open plan task raises,
+    are the pass's ledger snapshot and are read afresh by the next pass."""
     return json.dumps(
         {
             "applies": config.autonomy in APPLIES,
