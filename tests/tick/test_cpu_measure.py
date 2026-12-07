@@ -51,7 +51,7 @@ def capture(count: int = 60) -> dict[str, Any]:
     return {"schema_version": 1, "controller": CONTROLLER.copy(), "passes": passes, "steps": steps, "records": records}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-cpu-measurement")
 def test_complete_window_is_deterministic() -> None:
     source = capture()
     result = measure(source, WINDOWS, CONTROLLER)
@@ -66,13 +66,13 @@ def test_complete_window_is_deterministic() -> None:
     assert measure(source, WINDOWS, CONTROLLER) == result
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-cpu-measurement")
 @pytest.mark.parametrize("count", [0, 1, 59])
 def test_short_windows_fail(count: int) -> None:
     assert measure(capture(count), WINDOWS, CONTROLLER)["accepted"] is False
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-cpu-measurement")
 @pytest.mark.parametrize("name", ["quota notice", "dispatch seat", "expert seats"])
 @pytest.mark.parametrize("outcome", ["skipped", "cut", "held", "late", "failed", "rested", "dropped", None])
 def test_every_placement_outcome_is_required(name: str, outcome: str | None) -> None:
@@ -89,7 +89,7 @@ def test_every_placement_outcome_is_required(name: str, outcome: str | None) -> 
         assert any(step["outcome"] == outcome for step in result["windows"][0]["samples"][0]["steps"])
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-cpu-measurement")
 @pytest.mark.parametrize("stream", ["steps", "records"])
 @pytest.mark.parametrize("name", ["reap", "expert seats"])
 def test_missing_required_measurement_fails(stream: str, name: str) -> None:
@@ -98,7 +98,7 @@ def test_missing_required_measurement_fails(stream: str, name: str) -> None:
     assert measure(source, WINDOWS, CONTROLLER)["accepted"] is False
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-cpu-measurement")
 def test_missing_cpu_is_a_gap_and_child_cpu_is_not_attributed() -> None:
     source = capture()
     source["steps"][0].pop("own_cpu_s")
@@ -111,7 +111,7 @@ def test_missing_cpu_is_a_gap_and_child_cpu_is_not_attributed() -> None:
     assert result["windows"][0]["process_global_child_cpu"][0]["reaped_child_cpu_s"] == 9
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-cpu-measurement")
 def test_optional_telemetry_remains_gaps() -> None:
     result = measure(capture(), WINDOWS, CONTROLLER)
     step = result["windows"][0]["samples"][0]["steps"][0]
@@ -121,7 +121,7 @@ def test_optional_telemetry_remains_gaps() -> None:
     assert result["accepted"] is True
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-cpu-measurement")
 @pytest.mark.parametrize("fault", ["overlap", "duplicate", "version", "controller", "partial", "missing_end"])
 def test_ambiguous_capture_fails(fault: str) -> None:
     source = capture()
@@ -141,7 +141,7 @@ def test_ambiguous_capture_fails(fault: str) -> None:
     assert measure(source, windows, CONTROLLER)["accepted"] is False
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-cpu-measurement")
 def test_cli_matches_fixture_and_preserves_input(tmp_path: Path) -> None:
     source = FIXTURES / "capture.json"
     before = source.read_bytes()
