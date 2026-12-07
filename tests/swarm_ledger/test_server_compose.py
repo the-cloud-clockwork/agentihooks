@@ -4,6 +4,7 @@ import importlib
 import inspect
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -99,7 +100,7 @@ def test_adoption_sends_start_and_stop_to_the_bundle_swarm_service(tmp_path, mon
     assert [argv for argv, _ in calls] == [
         stack_init.compose(stack, "pull", "swarm", "api", "controller"),
         stack_init.compose(stack, "up", "-d", "swarm"),
-        stack_init.compose(stack, "up", "-d", "api", "controller"),
+        stack_init.compose(stack, "up", "-d", "--no-deps", "api", "controller"),
         stack_init.compose(stack, "stop", "swarm"),
     ]
     assert "--file" in calls[0][0] and str(stack / "deploy" / "compose" / "adopt.yaml") in calls[0][0]
@@ -145,9 +146,9 @@ def test_an_adopted_stack_update_pulls_and_recreates_every_swarm_image_service(
     prefix = len(stack_init.compose(stack))
     pull, up, side, stop = calls
     assert pull[prefix] == "pull" and sorted(pull[prefix + 1 :]) == sorted(expected)
-    assert up[prefix:] == ["up", "-d", "swarm"] and side[prefix : prefix + 2] == ["up", "-d"]
-    assert sorted(["swarm", *side[prefix + 2 :]]) == sorted(expected)
-    assert not profiled & {*pull[prefix + 1 :], *side[prefix + 2 :]}
+    assert up[prefix:] == ["up", "-d", "swarm"] and side[prefix : prefix + 3] == ["up", "-d", "--no-deps"]
+    assert sorted(["swarm", *side[prefix + 3 :]]) == sorted(expected)
+    assert not profiled & {*pull[prefix + 1 :], *side[prefix + 3 :]}
     assert stop[prefix:] == ["stop", "swarm"]
 
 
@@ -157,7 +158,7 @@ def test_an_adopted_stack_update_never_fails_the_ledger_start_on_api_or_controll
 ) -> None:
     folder = shared(tmp_path, monkeypatch)
     stack = adopt(tmp_path, folder)
-    side = stack_init.compose(stack, "up", "-d", "api", "controller")
+    side = stack_init.compose(stack, "up", "-d", "--no-deps", "api", "controller")
     calls: list[list[str]] = []
     failing: list[list[str]] = [side]
 
@@ -170,6 +171,10 @@ def test_an_adopted_stack_update_never_fails_the_ledger_start_on_api_or_controll
     assert server_compose.start(folder, environ, run) == ""
     assert calls[-1] == side
     assert "dependency failed to start" in capsys.readouterr().err
+    logged = (folder / ".server.log").read_text()
+    assert re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ api and controller were not brought up: dependency failed to start\n", logged
+    )
     calls.clear()
     failing[:] = [stack_init.compose(stack, "up", "-d", "swarm")]
     assert server_compose.start(folder, environ, run) == "dependency failed to start"
@@ -206,7 +211,7 @@ def test_adoption_is_read_from_the_agentihooks_home_the_caller_names(tmp_path, m
     assert calls == [
         stack_init.compose(stack, "pull", "swarm", "api", "controller"),
         stack_init.compose(stack, "up", "-d", "swarm"),
-        stack_init.compose(stack, "up", "-d", "api", "controller"),
+        stack_init.compose(stack, "up", "-d", "--no-deps", "api", "controller"),
     ]
 
 
@@ -256,7 +261,7 @@ def test_an_adopted_ledger_restart_never_restores_the_old_service(tmp_path, monk
         stack_init.compose(stack, "stop", "swarm"),
         stack_init.compose(stack, "pull", "swarm", "api", "controller"),
         stack_init.compose(stack, "up", "-d", "swarm"),
-        stack_init.compose(stack, "up", "-d", "api", "controller"),
+        stack_init.compose(stack, "up", "-d", "--no-deps", "api", "controller"),
     ]
     assert not any(str(server_compose.COMPOSE_FILE) in argv or "ledger" in argv for argv in calls)
 

@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -23,6 +24,7 @@ SIDE_SERVICES = ("api", "controller")
 IMAGE_SERVICES = (ADOPTED_SERVICE, *SIDE_SERVICES)
 TIMEOUT_S = 120
 ERROR_KEPT = 200
+SERVER_LOG = ".server.log"
 
 Run = Callable[..., subprocess.CompletedProcess]
 
@@ -85,13 +87,20 @@ def _legacy(action: list[str], folder: Path, environ: dict) -> tuple[list[str], 
 
 def start(folder: Path, environ: dict = os.environ, run: Run = subprocess.run) -> str:
     """Pull the service image, then bring the service up; a failed pull still starts the local image. An adopted stack
-    pulls every service on the shared swarm image, then brings api and controller up after swarm; their failure is
-    reported on standard error and never fails the ledger start."""
+    pulls every service on the shared swarm image, then brings api and controller up after swarm without waiting on its
+    health; their failure is reported on standard error and in the folder's server log and never fails the ledger
+    start."""
     _compose(["pull"], folder, environ, run, IMAGE_SERVICES)
     if error := _compose(["up", "-d"], folder, environ, run):
         return error
-    if adopted(folder, environ) and (error := _compose(["up", "-d"], folder, environ, run, SIDE_SERVICES)):
-        print(f"api and controller were not brought up: {error}", file=sys.stderr)
+    if adopted(folder, environ) and (error := _compose(["up", "-d", "--no-deps"], folder, environ, run, SIDE_SERVICES)):
+        line = f"api and controller were not brought up: {error}"
+        print(line, file=sys.stderr)
+        try:
+            with (folder / SERVER_LOG).open("a", encoding="utf-8") as log:
+                log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {line}\n")
+        except OSError as exc:
+            print(f"could not retain auxiliary startup warning: {exc}", file=sys.stderr)
     return ""
 
 
