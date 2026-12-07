@@ -271,17 +271,15 @@ def test_codex_candidates_cover_idle_accounts_and_passed_resets_and_the_default_
 
 
 def test_policy_texts_name_the_resume_the_reset_and_the_token_variable(monkeypatch):
-    five_reset, week_reset = time.time() + 3600, time.time() + 86400
+    week_reset = time.time() + 86400
     target = qp.Candidate("beta", 10, 30, 1, time.time(), 6)
-    handoff = qp.Decision("handoff", "week", "alpha", 10, 98.5, five_reset, week_reset, target, (target,))
+    handoff = qp.Decision("handoff", "week", "alpha", 98.5, week_reset, target, (target,))
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     resumed = "the final account. The new session resumes this conversation on that account. \n1. Write"
     assert resumed in qp.render(handoff, SID, "/repo")
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     assert "the final account. \n1. Write" in qp.render(handoff, SID, "/repo")
-    wait = qp.Decision("wait", "five_hour", "alpha", 99.5, 50, five_reset, week_reset, None, ())
-    assert f"waits until the reset at {qp.reset_when(five_reset)}, then stop" in qp.render(wait, SID, "/repo")
-    stop = qp.render(qp.Decision("stop", "week", "alpha", 10, 98.5, five_reset, week_reset, None, ()), SID, "/r")
+    stop = qp.render(qp.Decision("stop", "week", "alpha", 98.5, week_reset, None, ()), SID, "/r")
     assert f"Resets {qp.reset_when(week_reset)}." in stop
     assert "add another AH_CC_TOKEN_<slug> account" in stop
 
@@ -295,27 +293,27 @@ def test_a_reset_moved_by_the_tolerance_or_more_is_a_new_period(codex):
     assert not qp._claim_warning("alpha", "5-hour", None)
 
 
-def test_posttool_context_follows_the_policy_switch_and_the_wait_tools(monkeypatch):
-    wait = qp.Decision("wait", "five_hour", "alpha", 99.5, 50, time.time() + 3600, None, None, ())
-    monkeypatch.setattr(qp, "evaluate", lambda session: wait)
+def test_posttool_context_follows_the_policy_switch(monkeypatch):
+    stop = qp.Decision("stop", "week", "alpha", 99.2, time.time() + 3600, None, ())
+    monkeypatch.setattr(qp, "evaluate", lambda session: stop)
     monkeypatch.setattr(qp, "handed_off_block", lambda session: None)
     monkeypatch.setattr(qp, "early_warning", lambda session: "early")
-    assert qp.posttool_context(SID, "CronCreate", "/repo").startswith("QUOTA WAIT")
-    assert qp.posttool_context(SID, "Bash", "/repo").startswith("QUOTA WAIT")
+    assert qp.posttool_context(SID, "CronCreate", "/repo").startswith("QUOTA STOP")
+    assert qp.posttool_context(SID, "Bash", "/repo").startswith("QUOTA STOP")
     monkeypatch.setattr(qp, "QUOTA_POLICY_ENABLED", False)
     assert qp.posttool_context(SID, "CronCreate", "/repo") is None
 
 
-def test_codex_post_tool_passes_the_tool_name_and_defaults_missing_fields(codex, monkeypatch, capsys):
-    wait = qp.Decision("wait", "five_hour", "alpha", 99.5, 50, time.time() + 3600, None, None, ())
-    monkeypatch.setattr(qp, "evaluate", lambda session: wait)
+def test_codex_post_tool_shows_the_directive_and_defaults_missing_fields(codex, monkeypatch, capsys):
+    stop = qp.Decision("stop", "week", "alpha", 99.2, time.time() + 3600, None, ())
+    monkeypatch.setattr(qp, "evaluate", lambda session: stop)
     monkeypatch.setattr(qp, "handed_off_block", lambda session: None)
     monkeypatch.setattr(qp, "early_warning", lambda session: None)
     hook_manager.on_post_tool_use({"session_id": SID, "tool_name": "CronCreate", "tool_input": {}, "cwd": "/r"})
     flush("PostToolUse")
-    assert "QUOTA WAIT" in capsys.readouterr().out
+    assert "QUOTA STOP" in capsys.readouterr().out
     target = qp.Candidate("beta", 10, 30, 1, time.time(), 6)
-    handoff = qp.Decision("handoff", "week", "alpha", 10, 98.5, None, None, target, (target,))
+    handoff = qp.Decision("handoff", "week", "alpha", 98.5, None, target, (target,))
     monkeypatch.setattr(qp, "evaluate", lambda session: handoff)
     hook_manager.on_post_tool_use({"tool_name": "Bash", "tool_input": {}})
     flush("PostToolUse")

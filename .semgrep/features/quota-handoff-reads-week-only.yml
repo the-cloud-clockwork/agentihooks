@@ -1,0 +1,23 @@
+rules:
+  - id: quota-handoff-reads-week-only
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The quota policy and the swarm quota handoff read the week window only. On 7 December the operator ruled
+      there is no five hour limit, yet a session at 99 percent of its five hour window with half its week left
+      was told to hand off, wait or stop. A five hour handoff or warning threshold, its environment variable or
+      the master five hour floor here rebuilds that retired gate.
+    paths:
+      include:
+        - /hooks/context/quota_policy.py
+        - /scripts/swarm/quota_handoff.py
+        - '*.test.py'
+    pattern-either:
+      - pattern: QUOTA_HANDOFF_5H_PCT
+      - pattern: QUOTA_WARN_5H_PCT
+      - pattern: $ENV.get("AGENTIHOOKS_HANDOFF_5H_PCT", ...)
+      - pattern: $ENV.get("AGENTIHOOKS_HANDOFF_WARN_5H_PCT", ...)
+      - pattern: $ENV.get("AGENTIHOOKS_WAIT_MIN_WEEK_LEFT", ...)
+      - pattern: reservation.master_five_floor()
+      - pattern: $C.five_used >= $LIMIT
+      - pattern: $C.five_used < $LIMIT

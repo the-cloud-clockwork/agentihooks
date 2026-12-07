@@ -10,12 +10,11 @@ from scripts import codex_router, quota_state, session_bands
 from scripts.routing import claude_api, codex_api, master_account, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, account_key
 from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt
-from scripts.swarm.keyspace import ROOT
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import AUTO_SCALING, AgentRecord, RedisStore, SwarmConfig
 
 if TYPE_CHECKING:
-    from scripts.routing.reservation import Reservation
+    from scripts.routing.reservation import SlotGate
 
 LANES = ("eng", "ci", "plan", "review")
 SCALED_LANES = ("eng", "ci", "plan")
@@ -101,7 +100,7 @@ def _claude(environ: dict, now: float, refresh: bool = True, worker: bool = Fals
             Account(
                 "claude",
                 result.account,
-                _state(cap, quota_state.claude_left(five, week)),
+                _state(cap, week),
                 counts.get(result.account, 0),
                 five,
                 week,
@@ -187,11 +186,7 @@ def _global(environ: dict, now: float, redis: Any = None) -> list[Account]:
         week = session_bands.left(quota["seven_day"]["used"], quota["seven_day"]["resets_at"], now) if quota else None
         cap = None
         if quota and session_bands.fresh(quota["observed_at"], now):
-            cap = (
-                session_bands.week_cap(week)
-                if row["harness"] == "codex"
-                else session_bands.worker_cap(five, week, environ)
-            )
+            cap = session_bands.week_cap(week) if row["harness"] == "codex" else session_bands.worker_cap(week, environ)
         weight = None
         if row["kind"] == API:
             policy = place.policy(row["harness"], environ)
@@ -205,7 +200,7 @@ def _global(environ: dict, now: float, redis: Any = None) -> list[Account]:
             Account(
                 row["harness"],
                 row["account"],
-                _state(cap, quota_state.routing_left(row["harness"], five, week)),
+                _state(cap, week),
                 row["sessions"],
                 five,
                 week,
@@ -250,14 +245,10 @@ def accounts(environ: dict, now: float, refresh: bool = True, redis: Any = None)
 
 
 def reserved_accounts(rows: list[Account], environ: Mapping[str, str]) -> list[Account]:
-    """Close each harness's reserved master account for workers at the ceiling the quota hook enforces."""
     from scripts.routing import reservation
 
-    store = reservation._store(environ)
     for harness in LABELS:
-        held = reservation.current(harness, environ)
-        for each in (held, *reservation.other_logins(harness, environ)):
-            rows = latch(reserve(rows, each), each, store)
+        rows = reserve(rows, reservation.slot_gate(harness, environ))
     return rows
 
 
@@ -280,7 +271,7 @@ def worker_accounts(environ: dict[str, str], now: float, refresh: bool = True) -
     return reserved_accounts(_claude(environ, now, refresh, worker=True) + _codex(environ, now, refresh), environ)
 
 
-def reserve(rows: list[Account], held: "Reservation | None") -> list[Account]:
+def reserve(rows: list[Account], held: "SlotGate | None") -> list[Account]:
     if held is None:
         return rows
     return [
@@ -291,43 +282,11 @@ def reserve(rows: list[Account], held: "Reservation | None") -> list[Account]:
     ]
 
 
-def latch(rows: list[Account], held: "Reservation | None", store: RedisStore | None) -> list[Account]:
-    """Keep the reserved account closed for workers until its week resets."""
-    from redis.exceptions import RedisError
-
-    if held is None or store is None:
-        return rows
-    key = f"{ROOT}:reserved-closed:{held.harness}:{held.slug}"
-    index = next(
-        (
-            i
-            for i, row in enumerate(rows)
-            if row.harness == held.harness and account_key(row.name) == account_key(held.slug) and row.kind != API
-        ),
-        None,
-    )
-    if index is None:
-        return rows
-    row = rows[index]
-    try:
-        if row.reserved:
-            if row.week_resets_at:
-                store.redis.set(key, row.reserved, exat=row.week_resets_at)
-            return rows
-        reason = store.redis.get(key)
-    except (RedisError, OSError):
-        return rows
-    if not reason:
-        return rows
-    closed = replace(row, state=quota_state.CLOSED, cap=0, reserved=reason, unreserved_cap=row.cap)
-    return [*rows[:index], closed, *rows[index + 1 :]]
-
-
 def unreserved(rows: list[Account]) -> list[Account]:
     return [
         replace(
             row,
-            state=_state(row.unreserved_cap, quota_state.routing_left(row.harness, row.five_left, row.week_left)),
+            state=_state(row.unreserved_cap, row.week_left),
             cap=row.unreserved_cap,
             reserved="",
         )
@@ -343,7 +302,7 @@ def _seat(row: Account, cap: int) -> session_bands.Seat:
         row.name,
         cap,
         row.sessions,
-        session_bands.spend_by(row.five_left, row.week_resets_at),
+        row.week_resets_at,
         kind=row.kind,
         weight=row.weight,
     )

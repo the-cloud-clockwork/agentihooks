@@ -14,11 +14,6 @@ def imported_cap_without_freshness(result, now):
     return account_cap(result, now)
 
 
-def band_cap_without_freshness(five, week):
-    # ruleid: quota-decision-without-freshness
-    return session_bands.cap(five, week)
-
-
 def week_cap_without_freshness(week):
     # ruleid: quota-decision-without-freshness
     return session_bands.week_cap(week)
@@ -53,11 +48,11 @@ def fleet_cap_on_a_graded_reading(self, account):
     if reading.state == UNKNOWN:
         return 0
     # ok: quota-decision-without-freshness
-    return session_bands.cap(reading.five_left, reading.week_left)
+    return session_bands.week_cap(reading.week_left)
 
 
 def cap_on_any_unknown_state(row):
     if row.state == UNKNOWN:
         return 0
     # ruleid: quota-decision-without-freshness
-    return session_bands.cap(row.five_left, row.week_left)
+    return session_bands.week_cap(row.week_left)

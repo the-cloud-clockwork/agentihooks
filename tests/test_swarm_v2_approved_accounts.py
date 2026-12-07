@@ -123,7 +123,7 @@ def test_the_launch_account_is_the_approved_key_holding_the_fewest_slots():
 
 def test_a_key_whose_newest_quota_reading_is_exhausted_is_never_chosen():
     store, route = _route({"akey", "bkey"}, {"bkey": 1})
-    _observe(store, "akey", five_used=97.0)
+    _observe(store, "akey", week_used=97.0)
     assert route.choose(2) == "bkey"
     _observe(store, "akey", status="rejected")
     assert route.choose(2) == "bkey"
@@ -138,9 +138,9 @@ def test_a_key_whose_fleet_slots_are_full_is_never_chosen():
 
 def test_the_quota_band_lowers_the_launch_cap_of_an_observed_key():
     store, route = _route({"akey", "bkey"}, {"akey": 2, "bkey": 2})
-    _observe(store, "akey", five_used=96.0)
+    _observe(store, "akey", week_used=96.0)
     assert route.choose(3) == "bkey"
-    _observe(store, "akey", five_used=10.0)
+    _observe(store, "akey", week_used=10.0)
     assert route.choose(3) == "akey"
 
 
@@ -172,13 +172,6 @@ def test_each_approved_key_is_offered_as_a_claude_seat_with_its_cap_held_slots_a
         session_bands.Seat("claude", "akey", 5, 1),
         session_bands.Seat("claude", "bkey", 5, 0, NOW_MS // 1000 + 24 * HOUR),
     ]
-
-
-def test_a_key_at_the_last_five_hour_band_waits_behind_a_key_whose_week_resets_later():
-    store, route = _route({"akey", "bkey"})
-    _observe(store, "akey", five_used=95.0, week_reset=NOW_MS // 1000 + 24 * HOUR)
-    _observe(store, "bkey", week_reset=NOW_MS // 1000 + 72 * HOUR)
-    assert route.choose(2) == "bkey"
 
 
 def test_no_approved_key_chooses_no_account():
@@ -442,21 +435,15 @@ def test_the_launch_cap_still_bounds_the_kubernetes_worker_route() -> None:
 
 
 DRAINING = {
-    "claude five hour at five": ("claude", 5.0, 50.0, True),
-    "claude five hour above five": ("claude", 5.1, 50.0, False),
-    "claude week at ten": ("claude", None, 10.0, True),
-    "claude week above ten": ("claude", None, 10.1, False),
-    "codex five hour spent": ("codex", 1.0, 50.0, False),
-    "codex week at ten": ("codex", None, 10.0, True),
-    "nothing read": ("claude", None, None, False),
+    "week at ten": (10.0, True),
+    "week above ten": (10.1, False),
+    "nothing read": (None, False),
 }
 
 
-@pytest.mark.parametrize(("harness", "five", "week", "expected"), DRAINING.values(), ids=DRAINING.keys())
-def test_a_swarm_account_drains_at_ten_percent_of_its_week_or_five_of_its_five_hours(
-    harness: str, five: float | None, week: float | None, expected: bool
-) -> None:
-    assert approved.draining(harness, five, week) is expected
+@pytest.mark.parametrize(("week", "expected"), DRAINING.values(), ids=DRAINING.keys())
+def test_a_swarm_account_drains_at_ten_percent_of_its_week(week: float | None, expected: bool) -> None:
+    assert approved.draining(week) is expected
 
 
 def test_a_draining_fleet_reading_takes_no_hive_agent() -> None:
@@ -465,13 +452,6 @@ def test_a_draining_fleet_reading_takes_no_hive_agent() -> None:
     [row, _] = approved.FleetAccounts(route, 6)({}, NOW_MS / 1000, refresh=False)
     assert (row.state, row.cap, row.week_left) == ("CLOSED", 0, 8.0)
     assert route.choose(6, planned="akey") == "bkey"
-
-
-def test_a_claude_fleet_reading_at_five_percent_of_its_five_hours_takes_no_hive_agent() -> None:
-    store, route = _route({"akey"})
-    _observe(store, "akey", five_used=95.0)
-    [row] = approved.FleetAccounts(route, 6)({}, NOW_MS / 1000, refresh=False)
-    assert (row.state, row.cap, row.five_left) == ("CLOSED", 0, 5.0)
 
 
 def test_a_codex_fleet_reading_with_a_spent_five_hours_keeps_its_week_band() -> None:
@@ -623,32 +603,28 @@ def test_harness_routes_pass_the_clock_the_planned_account_and_the_quota_predece
 
 
 @pytest.mark.feature("fleet-master-login-reservation")
-@pytest.mark.parametrize("masters", [1, 2, 3])
+@pytest.mark.parametrize("masters", [0, 1, 3])
 @pytest.mark.parametrize("at_ceiling", [False, True])
 def test_fleet_worker_rows_match_the_quota_hooks_reserved_ceiling(
     monkeypatch: pytest.MonkeyPatch, masters: int, at_ceiling: bool
 ) -> None:
-    from hooks.context import quota_policy
     from scripts.routing import reservation
+    from scripts.routing.master_account import MasterAccount
 
     store, route = _route({"reserved-key", "other-key"})
-    held = reservation.Reservation("claude", "reserved-key", masters)
-    limit = quota_policy._own_ceiling(held, "reserved-key", False)
-    assert limit is not None
-    used = limit if at_ceiling else limit - 1
+    used = 30.0 if at_ceiling else 29.0
     _observe(store, "reserved-key", week_used=used)
     _observe(store, "other-key", week_used=used)
-
-    def current(harness: str, environ: dict[str, str]) -> reservation.Reservation | None:
-        return held if harness == "claude" else None
-
-    monkeypatch.setattr(reservation, "current", current)
-    monkeypatch.setattr(reservation, "_store", lambda environ: store)
+    monkeypatch.setattr(
+        reservation.master_account, "load_logins", lambda env: (MasterAccount("claude", "reserved-key"),)
+    )
+    monkeypatch.setattr(reservation, "interactive_sessions", lambda *args: masters)
     rows = approved.FleetAccounts(route, 2)({}, NOW_MS / 1000, refresh=False)
     own = next(row for row in rows if row.name == "reserved-key")
     other = next(row for row in rows if row.name == "other-key")
+    assert own.week_left == (70.0 if at_ceiling else 71.0)
     assert (own.cap == 0) is at_ceiling
-    assert own.reserved == (held.reason if at_ceiling else "")
+    assert own.reserved == (reservation.WORKER_REASON if at_ceiling else "")
     assert (other.cap or 0) > 0
     assert (capacity.unreserved(rows)[1].cap or 0) > 0
 
@@ -666,13 +642,11 @@ def test_fleet_worker_choice_falls_through_reserved_claude_to_codex_or_names_its
     codex = approved.AccountRoute(lambda: {"codex-key"}, route.quota, lambda: {}, "codex")
     by_harness = {"claude": route, "codex": codex}
     routes = approved.HarnessRoutes(by_harness)
-    held = reservation.Reservation("claude", "reserved-key", 1)
-
-    def current(harness: str, environ: dict[str, str]) -> reservation.Reservation | None:
-        return held if harness == "claude" else None
-
-    monkeypatch.setattr(reservation, "current", current)
-    monkeypatch.setattr(reservation, "_store", lambda environ: store)
+    monkeypatch.setattr(
+        reservation.master_account,
+        "load_logins",
+        lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
+    )
     runtime = HerdrRuntime()
     runtime.quota_accounts = approved.FleetAccounts(routes, 2)
     assert runtime._rotation("", {})[0] == "codex"
@@ -692,13 +666,11 @@ def test_fleet_launch_picker_cannot_restore_a_reserved_account_as_a_fallback(
 
     store, route = _route({"reserved-key"})
     _observe(store, "reserved-key", week_used=70)
-    held = reservation.Reservation("claude", "reserved-key", 1)
-
-    def current(harness: str, environ: dict[str, str]) -> reservation.Reservation | None:
-        return held if harness == "claude" else None
-
-    monkeypatch.setattr(reservation, "current", current)
-    monkeypatch.setattr(reservation, "_store", lambda environ: store)
+    monkeypatch.setattr(
+        reservation.master_account,
+        "load_logins",
+        lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
+    )
     assert route.choose(2, planned="reserved-key") is None
     route.keys = lambda: {"reserved-key", "other-key"}
     _observe(store, "other-key")
@@ -713,13 +685,11 @@ def test_fleet_launch_picker_keeps_the_reserved_account_for_the_master_lane(
 
     store, route = _route({"reserved-key"})
     _observe(store, "reserved-key", week_used=70)
-    held = reservation.Reservation("claude", "reserved-key", 1)
-
-    def current(harness: str, environ: dict[str, str]) -> reservation.Reservation | None:
-        return held if harness == "claude" else None
-
-    monkeypatch.setattr(reservation, "current", current)
-    monkeypatch.setattr(reservation, "_store", lambda environ: store)
+    monkeypatch.setattr(
+        reservation.master_account,
+        "load_logins",
+        lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
+    )
     routes = approved.HarnessRoutes({"claude": route})
     assert routes.choose(2, None, None, "claude", "master") == "reserved-key"
     assert routes.choose(2, None, None, "claude", "dispatch") is None

@@ -27,7 +27,7 @@ from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION,
 
 if TYPE_CHECKING:
     from scripts.routing.master_account import MasterAccount
-    from scripts.routing.reservation import Reservation
+    from scripts.routing.reservation import SlotGate
 
 TOKEN_PREFIX = "AH_CC_TOKEN_"
 HARNESS = "claude"
@@ -752,13 +752,12 @@ def account_cap(
     timestamp = time.time() if now is None else now
     weeks = [result.seven_day, *([result.fable] if include_fable else [])]
     left = [session_bands.left(window.used, window.resets_at, timestamp) for window in weeks]
-    five = session_bands.left(result.five_hour.used, result.five_hour.resets_at, timestamp)
     week = None if None in left else min(value for value in left if value is not None)
     from scripts.routing import reservation
 
     if reservation.primary_reserved(result.account, week, os.environ):
         return 0
-    return session_bands.cap(five, week) if environ is None else session_bands.worker_cap(five, week, environ)
+    return session_bands.week_cap(week) if environ is None else session_bands.worker_cap(week, environ)
 
 
 def is_routable(result: ProbeResult, now: float | None = None, include_fable: bool = False) -> bool:
@@ -766,8 +765,7 @@ def is_routable(result: ProbeResult, now: float | None = None, include_fable: bo
 
 
 def _spend_by(result: ProbeResult, now: float) -> float | None:
-    five = session_bands.left(result.five_hour.used, result.five_hour.resets_at, now)
-    return session_bands.spend_by(five, session_bands.upcoming(result.seven_day.resets_at, now))
+    return session_bands.upcoming(result.seven_day.resets_at, now)
 
 
 def rank_results(results: list[ProbeResult], include_fable: bool = False) -> list[ProbeResult]:
@@ -789,8 +787,7 @@ class ClaudeTokenSource:
     options: Mapping[str, Any] = field(default_factory=cast("Callable[[], dict[str, Any]]", dict))
     sessions: Mapping[str, int] = field(default_factory=cast("Callable[[], dict[str, int]]", dict))
     exclude: frozenset[str] = frozenset()
-    held: "Reservation | None" = None
-    others: "tuple[Reservation, ...]" = ()
+    gate: "SlotGate | None" = None
 
     def results(self, environ: Mapping[str, str], now: float | None = None) -> tuple[list[ProbeResult], str]:
         credentials = discover_credentials(environ)
@@ -802,8 +799,8 @@ class ClaudeTokenSource:
         )
 
     def cap(self, result: ProbeResult, now: float, environ: Mapping[str, str] | None = None) -> int | None:
-        held = (each for each in (self.held, *self.others) if each is not None)
-        if any(each.closes(result.account, result.seven_day.used) for each in held):
+        week_left = session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
+        if self.gate is not None and self.gate.closes(result.account, week_left):
             return 0
         return account_cap(result, now, bool(self.options.get("include_fable")), environ)
 
@@ -854,9 +851,8 @@ def select_credential(
     }
     from scripts.routing import reservation
 
-    held = reservation.for_worker(HARNESS, active_env)
-    others = reservation.other_logins_for_worker(HARNESS, active_env)
-    tokens = ClaudeTokenSource(options, live, frozenset(excluded), held, others)
+    gate = None if reservation.is_master_session(active_env) else reservation.slot_gate(HARNESS, active_env)
+    tokens = ClaudeTokenSource(options, live, frozenset(excluded), gate)
     results, source = tokens.results(active_env)
     seats = tokens.offer(results, timestamp)
     reserve = {
@@ -966,9 +962,6 @@ def _launch_refusal(result: ProbeResult, now: float, include_fable: bool, exclud
         return "the primary login keeps its week reserve"
     if week < session_bands.WEEK_FLOOR:
         return f"{week:.0f}% of its week left, under the {session_bands.WEEK_FLOOR:g}% floor"
-    five = session_bands.left(result.five_hour.used, result.five_hour.resets_at, now)
-    if five is not None and five < session_bands.HANDOFF_FIVE:
-        return f"{five:.0f}% of its five hour window left, under the {session_bands.HANDOFF_FIVE:g}% floor"
     return "open"
 
 

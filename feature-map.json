@@ -7058,14 +7058,13 @@
       "id": "agenti-operator-launch-overflow",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-agenti-work-launch",
-      "behaviour": "An agentihooks claude launch outside a swarm and outside a hive slot takes the open account with the most room when swarm agents on other hives fill every account's session cap, instead of refusing while the accounts still have quota. It still skips an account under 5% of its five hour window or week, and when every account is closed it names each account's real refusal. With no per account session cap, every launch, swarm and hive slot launches included, takes the open account with the fewest live sessions however busy it is, so the overflow applies only when every open account is excluded.",
+      "behaviour": "An agentihooks claude launch outside a swarm and outside a hive slot takes the open account with the most room when swarm agents on other hives fill every account's session cap, instead of refusing while the accounts still have quota. It still skips an account under 5% of its week, and when every account is closed it names each account's real refusal. With no per account session cap, every launch, swarm and hive slot launches included, takes the open account with the fewest live sessions however busy it is, so the overflow applies only when every open account is excluded.",
       "seam": "scripts.claude_quota_balancer.select_launch_credential",
       "tests": [
         "tests/test_claude_quota_balancer.py::test_an_operator_launch_takes_the_account_with_the_fewest_sessions_however_busy",
         "tests/test_claude_quota_balancer.py::test_a_swarm_or_hive_launch_takes_a_busy_account_while_its_quota_lasts",
         "tests/test_claude_quota_balancer.py::test_an_operator_launch_takes_a_free_seat_the_normal_way",
         "tests/test_claude_quota_balancer.py::test_agenti_outside_a_swarm_launches_on_the_account_with_the_fewest_sessions_when_every_account_is_busy",
-        "tests/test_claude_quota_balancer.py::test_an_operator_launch_skips_an_account_under_five_percent_of_its_five_hour_window",
         "tests/test_claude_quota_balancer.py::test_an_operator_launch_names_each_account_s_real_refusal_when_every_account_is_closed",
         "tests/test_claude_quota_balancer.py::test_the_launch_selector_forwards_every_option_to_the_selector_it_picks",
         "tests/test_claude_quota_balancer.py::test_the_launch_refusal_names_the_rule_that_closes_the_account",
@@ -11927,16 +11926,6 @@
         "tests/swarm/test_quota_handoff.py::test_quota_handoff_refusal_adds_login_guidance_only_for_a_master",
         "tests/swarm/test_master_prompt_stall.py::test_master_login_alert_names_the_master_login_command",
         "tests/test_package_role_skills.py::test_rendered_masters_ask_through_the_inbox_for_a_master_login_slot"
-      ]
-    },
-    {
-      "id": "quota-wait-no-session-cron",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-wait-scheduler-timer",
-      "behaviour": "Quota WAIT directs swarm sessions to bounded swarm waits naming the reset time and standalone sessions to a scheduler timer aimed at the current session, with no session cron instruction and the existing reset safety buffer.",
-      "seam": "hooks.context.quota_policy.render",
-      "tests": [
-        "tests/context/test_quota_policy.py::test_wait_directive_carries_a_cron_for_the_reset"
       ]
     },
     {

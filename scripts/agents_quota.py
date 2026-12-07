@@ -25,7 +25,7 @@ from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, Slot, account_
 if TYPE_CHECKING:
     from scripts.codex_quota import CodexQuota
     from scripts.routing.master_account import MasterAccount
-    from scripts.routing.reservation import Reservation
+    from scripts.routing.reservation import SlotGate
     from scripts.routing.slots import SlotSource
 
 PAGE_TTL_S = 60
@@ -112,9 +112,7 @@ def _claude_row(
     result: ProbeResult, sessions: dict[str, int], source: str, seen: float | None, now: float, include_fable: bool
 ) -> QuotaRow:
     cap = account_cap(result, now, include_fable) if session_bands.fresh(seen, now) else None
-    five = session_bands.left(result.five_hour.used, result.five_hour.resets_at, now)
-    week = session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
-    routing = quota_state.claude_left(five, week)
+    routing = session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
     row = QuotaRow(
         agent="claude",
         account=result.account,
@@ -518,16 +516,11 @@ def _render_live(
     rows: list[QuotaRow], sessions: dict[str, int], now: float, fable: bool = False, current: str = NO_CURRENT
 ) -> str:
     from hooks.context.account_sessions import codex_sessions_by_account
-    from scripts.routing import reservation
 
     live = {"claude": sessions, **({} if fable else {"codex": codex_sessions_by_account()})}
     table = render(rows, int(now), unlisted_sessions(rows, live), fable, current)
     environ = router_environ(dict(os.environ))
     notes = [] if fable else [*codex_router.identity_warnings(environ), codex_router.default_distinction(environ)]
-    for harness in sorted({row.agent for row in rows if row.master}):
-        held = reservation.current(harness, os.environ)
-        if held and held.reason:
-            notes.append(f"{harness} {held.slug}: {held.reason}")
     return "\n".join([table, *(note for note in notes if note)])
 
 
@@ -571,10 +564,10 @@ def _week_left(row: QuotaRow, now: float) -> float | None:
     return session_bands.left(100 - row.seven_day_left, row.seven_day_resets_at, now)
 
 
-def with_reservations(rows: list[QuotaRow], holds: Mapping[str, "Reservation | None"], now: float) -> list[QuotaRow]:
+def with_slot_gate(rows: list[QuotaRow], gates: Mapping[str, "SlotGate"], now: float) -> list[QuotaRow]:
     return [
-        replace(row, state=CLOSED, cap=0, reserved=held.reason)
-        if (held := holds.get(row.agent)) and held.closes_row(row.agent, row.kind, row.account, _week_left(row, now))
+        replace(row, state=CLOSED, cap=0, reserved=gate.reason)
+        if (gate := gates.get(row.agent)) and gate.closes_row(row.agent, row.kind, row.account, _week_left(row, now))
         else row
         for row in rows
     ]
@@ -595,8 +588,8 @@ def balance_table(
     claude = claude_rows(results, sessions, observed=observed, now=now, include_fable=fable)
     claude = with_masters(claude + api_rows(ClaudeApiSource(sessions), "claude", now), _masters("claude"), sessions)
     claude = with_master_routes(claude, _master_routes())
-    holds = {harness: reservation.current(harness, os.environ) for harness in (("claude",) if fable else HARNESSES)}
-    rows = with_reservations(claude + ([] if fable else _codex(now)), holds, now)
+    gates = {harness: reservation.slot_gate(harness, os.environ) for harness in (("claude",) if fable else HARNESSES)}
+    rows = with_slot_gate(claude + ([] if fable else _codex(now)), gates, now)
     table = _render_live(rows, sessions, now, fable, current)
     return "\n".join([table, *(f"{row.agent} {row.account}: {row.reserved}" for row in rows if row.reserved)])
 

@@ -119,9 +119,7 @@ def test_routing_uses_the_newest_fleet_observation_over_a_stale_local_cache(worl
     assert {c.account: c.five_used for c in others} == {ACCOUNT: 100.0, SPARE: 20.0}
     decision = qp.decide(
         account="spent",
-        five_used=100.0,
-        week_used=50.0,
-        five_reset=18000,
+        week_used=100.0,
         week_reset=600000,
         others=others,
         push=False,
@@ -311,9 +309,9 @@ def test_an_exhausted_account_hands_off_to_its_configured_account(world):
 
 
 def test_a_handoff_target_needs_the_minimum_room(world):
-    world.publish({**INPUTS["spare"], "five_used": 100 - quota.MIN_ROUTING_LEFT}, account=SPARE)
+    world.publish({**INPUTS["spare"], "week_used": 100 - quota.MIN_ROUTING_LEFT}, account=SPARE)
     assert world.quota.admit(SPARE, HARNESS).action == quota.ADMIT
-    world.publish({**INPUTS["spare"], "observed_ms": 200001, "five_used": 95.5}, account=SPARE)
+    world.publish({**INPUTS["spare"], "observed_ms": 200001, "week_used": 95.5}, account=SPARE)
     assert world.quota.admit(ACCOUNT, HARNESS, SPARE).action == quota.WAIT
 
 

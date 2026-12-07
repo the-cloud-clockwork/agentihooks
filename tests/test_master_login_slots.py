@@ -106,9 +106,7 @@ def test_a_master_at_98_percent_of_its_week_moves_to_the_stored_login_with_most_
     others = quota_policy.master_targets([token, *quota_policy._login_accounts(environ)], environ)
     decision = quota_policy.decide(
         account="oneatexample_com",
-        five_used=40.0,
         week_used=98.0,
-        five_reset=None,
         week_reset=None,
         others=others,
         push=False,
@@ -119,31 +117,6 @@ def test_a_master_at_98_percent_of_its_week_moves_to_the_stored_login_with_most_
     monkeypatch.setattr(master_logins, "left", lambda account, now: 100.0 - max(used[account][:2]))
     target, found = login.prepare(_environ(rendered, "master@rig-2"), rendered.parent)
     assert (target, found) == (login.home(3), "threeatexample_com")
-
-
-def test_a_master_at_99_percent_of_five_hours_moves_to_the_stored_login_with_most_room(monkeypatch, rendered):
-    from hooks.context import quota_policy
-    from hooks.context.quota_policy import Candidate
-
-    _stored(1, "one@example.com")
-    _stored(2, "two@example.com")
-    _stored(3, "three@example.com")
-    used = {"oneatexample_com": (99.0, 50.0), "twoatexample_com": (60.0, 20.0), "threeatexample_com": (10.0, 30.0)}
-    monkeypatch.setattr(master_logins, "usage", lambda account, now: (*used[account], now))
-    environ = _environ(rendered, "master@rig-1")
-    token = Candidate("workeratexample_com", 0.0, 0.0, 0, 0.0, 6)
-    others = quota_policy.master_targets([token, *quota_policy._login_accounts(environ)], environ)
-    decision = quota_policy.decide(
-        account="oneatexample_com",
-        five_used=99.0,
-        week_used=50.0,
-        five_reset=None,
-        week_reset=None,
-        others=others,
-        push=False,
-    )
-    assert (decision.action, decision.trigger) == ("handoff", "five_hour")
-    assert (decision.target.account, decision.target.login) == ("threeatexample_com", True)
 
 
 def test_a_master_with_no_free_stored_login_gets_no_token_target(monkeypatch, rendered):
@@ -157,9 +130,7 @@ def test_a_master_with_no_free_stored_login_gets_no_token_target(monkeypatch, re
     others = quota_policy.master_targets([token, *quota_policy._login_accounts(environ)], environ)
     decision = quota_policy.decide(
         account="oneatexample_com",
-        five_used=40.0,
         week_used=98.0,
-        five_reset=None,
         week_reset=None,
         others=others,
         push=False,

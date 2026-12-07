@@ -1,6 +1,5 @@
 """The controller reads hive quota once per tick pass and closes an account a hive reading marks refused."""
 
-from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
 
@@ -44,7 +43,6 @@ class _Store:
 
 @pytest.fixture
 def scans(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """Count hive report scans, with a declared Claude master so the reservation reads the hive rows too."""
     from hooks import _redis
     from scripts.routing import reservation
 
@@ -52,9 +50,7 @@ def scans(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(aggregate, "_scan", counted)
     monkeypatch.setattr(balancer, "cached_observations", lambda **kw: [])
     monkeypatch.setattr(_redis, "get_redis", lambda: object())
-    monkeypatch.setattr(reservation.master_account, "load", lambda environ: {"claude": SimpleNamespace(slug="one")})
-    monkeypatch.setattr(reservation, "master_agents", lambda store, harness, slug: 0)
-    monkeypatch.setattr(reservation, "_store", lambda environ: None)
+    monkeypatch.setattr(reservation.master_account, "load_logins", lambda environ: ())
     return counted
 
 
@@ -77,7 +73,7 @@ def test_reads_outside_a_pass_stay_fresh(scans: Mock) -> None:
     read = capacity.hive_accounts(cast(RedisStore, _Store()))
     read(ENVIRON, 100, refresh=False)
     read(ENVIRON, 101, refresh=False)
-    assert scans.call_count == 4
+    assert scans.call_count == 2
 
 
 @pytest.mark.feature("controller-hive-refusal")

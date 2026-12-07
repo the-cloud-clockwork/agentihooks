@@ -1,0 +1,15 @@
+{
+  "id": "worker-master-slot-gate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "A shared weekly slot gate closes a worker route only on configured master login accounts at or below seventy percent week left, independently of live masters; identity normalization, harness and API boundaries, forced Codex selection and weekly reset are protected.",
+  "seam": "reservation.slot_gate, SlotGate.closes, SlotGate.closes_row and worker account sources",
+  "semgrep_rule": "feature-worker-master-slot-gate",
+  "tests": [
+    "tests/routing/test_reservation.py::test_slot_gate_matches_only_its_harness_subscription_and_normalized_account",
+    "tests/routing/test_reservation.py::test_slot_gate_lists_all_login_slots_without_master_reads",
+    "tests/routing/test_reservation.py::test_slot_gate_handles_an_unreadable_login_list",
+    "tests/routing/test_reservation_hooks.py::test_worker_sources_reopen_a_slot_after_its_week_resets",
+    "tests/routing/test_reservation_hooks.py::test_forced_codex_worker_routes_obey_the_slot_gate"
+  ]
+}
