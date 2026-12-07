@@ -12,7 +12,8 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def handoff_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "master@sw")
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "sw-master-1")
+    monkeypatch.delenv("AGENTIHOOKS_SWARM_LANE", raising=False)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
     monkeypatch.setattr(recycle, "AGENTIHOOKS_HOME", tmp_path)
     monkeypatch.setattr(recycle, "COMPACT_LIMIT", 600)
@@ -63,6 +64,9 @@ def test_child_hook_preserves_the_directive_for_its_parent(
     monkeypatch.setattr(recycle, "_used", lambda _: used)
     payload = {"session_id": "parent", "tool_name": "Unknown", "tool_input": {}}
     handler = hook_manager.EVENT_HANDLERS[event]
+    handler({**payload, "session_id": "baseline"})
+    emitter.flush(event)
+    assert "HANDOFF" in capsys.readouterr().out
     handler({**payload, "agent_id": "child"})
     emitter.flush(event)
     assert "HANDOFF" not in capsys.readouterr().out
