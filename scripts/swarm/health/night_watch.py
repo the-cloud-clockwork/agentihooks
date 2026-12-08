@@ -4,9 +4,8 @@ mode."""
 
 import json
 import os
-import sys
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from scripts.gates import modes
@@ -14,7 +13,7 @@ from scripts.gates.base import Who
 from scripts.gates.enforcement import NIGHT_WATCH
 from scripts.hive import placement_waits
 from scripts.hive.placement import HAS_ROOM, LOCAL_FULL
-from scripts.swarm import capacity, master_start, operator_email, redis_budget, tick_master, timing
+from scripts.swarm import capacity, master_start, operator_email, tick_master, timing
 from scripts.swarm.health import merge_stall, spawn_stall
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import MASTER
@@ -61,28 +60,9 @@ def read(store, slug: str) -> dict:
 
 
 def run(watch: Watch) -> list[str]:
-    from redis.exceptions import RedisError
+    from scripts.tick import night_watch_parent
 
-    client = redis_budget.capped(watch.store.redis)
-    budget, actions, state = redis_budget.Budget(client, BUDGET_S), [], None
-    try:
-        bound = replace(watch, store=redis_budget.bounded(watch.store, budget))
-        state = read(bound.store, watch.slug)
-        _run(bound, state, actions)
-    except (redis_budget.Spent, RedisError) as exc:
-        budget.why = budget.why or f"Redis failed: {exc}"
-    finally:
-        try:
-            if state is not None:
-                state["generation"] = state.get("generation", 0) + 1
-                client.set(watch.store.key(watch.slug, KEY), json.dumps(state))
-        except RedisError as exc:
-            budget.why = budget.why or f"Redis failed: {exc}"
-        redis_budget.release(client, watch.store.redis)
-    if budget.why:
-        print(f"night watch skipped the rest of its pass, {budget.why}", file=sys.stderr)
-        actions.append(SKIPPED.format(why=budget.why))
-    return actions
+    return night_watch_parent.run(watch)
 
 
 def _run(watch: Watch, state: dict, actions: list[str]) -> None:

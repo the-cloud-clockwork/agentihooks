@@ -67,7 +67,7 @@ def test_a_pass_inside_its_budget_saves_its_state_and_records_no_skip(monkeypatc
     store = stalled_store()
 
     assert night_watch.run(watch(store)) == []
-    assert night_watch.read(store, SLUG) == {"at": 1_000, night_watch.SEAT: {"since": 1_000}}
+    assert night_watch.read(store, SLUG) == {"at": 1_000, night_watch.SEAT: {"since": 1_000}, "generation": 1}
 
 
 def test_a_redis_failure_records_a_skip_instead_of_failing_the_tick(capsys):

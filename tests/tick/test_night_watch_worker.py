@@ -37,6 +37,8 @@ def test_parent_rejects_a_decision_after_authority_changes(
     enforce(store)
     rig = Rig()
     run(store, rig, NOW)
+    run(store, rig, NOW + 4 * MINUTE)
+    run(store, rig, NOW + 8 * MINUTE)
     initial = lease.Lease("first", 1, NOW + 100 * MINUTE)
     current = [initial]
     monkeypatch.setattr(lease, "current", lambda *_: current[0])
@@ -72,6 +74,8 @@ def test_a_worker_timeout_has_no_parent_effect_and_the_next_pass_recovers(
     enforce(store)
     rig = Rig()
     run(store, rig, NOW)
+    run(store, rig, NOW + 4 * MINUTE)
+    run(store, rig, NOW + 8 * MINUTE)
     marks = night_watch.read(store, SLUG)
 
     def timeout(name: str, payload: Any, deadline: Deadline) -> cpu_worker.Reply:
