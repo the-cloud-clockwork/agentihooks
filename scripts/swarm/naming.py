@@ -10,6 +10,7 @@ import logging
 import re
 import secrets
 import subprocess
+from collections.abc import Set
 from dataclasses import dataclass
 from functools import cached_property, partial
 from pathlib import Path
@@ -518,23 +519,35 @@ class NameRegistry:
         if row and not row["retired_at"]:
             self.note(name, retired_at=at)
 
-    def names(self, slug):
-        """The legacy name list first, then names the counters minted since, in spawn order."""
-        legacy = self.names_state.legacy
-        code = self.code_of(slug)
-        if not code:
-            return []
-        listed = legacy.lrange(self.key("names", code), 0, -1) if legacy is not None else []
-        counted = [build(kind, code, n) for kind, top in self._seq(code).items() for n in range(1, top + 1)]
-        known = set(listed)
-        every = [*listed, *(name for name in counted if name not in known)]
+    def names(self, slug: str, leave_out: Set[str] = frozenset()) -> list[dict[str, Any]]:
+        """The legacy name list first, then names the counters minted since, in spawn order; a name in leave_out is
+        dropped before its alias is read, and a name whose alias resolves into leave_out before its record is read."""
+        listed, counted = ([name for name in part if name not in leave_out] for part in self._minted(slug))
+        resolved = self.resolve_many([*listed, *counted])
+        listed, counted = ([name for name in part if resolved[name] not in leave_out] for part in (listed, counted))
+        every = [*listed, *counted]
         if not every:
             return []
-        resolved = self.resolve_many(every)
         rows = self.names_state.get_many("name", [resolved[name] for name in every], self._legacy_names)
         found = [{"name": resolved[name], **raw} if raw else {} for name, raw in zip(every, rows)]
         spawned = sorted((raw for raw in found[len(listed) :] if raw), key=lambda raw: raw["spawned_at"])
         return [*found[: len(listed)], *spawned]
+
+    def minted(self, slug: str) -> list[str]:
+        """Every name of the swarm's legacy list and counters, read without an alias or a record."""
+        listed, counted = self._minted(slug)
+        return [*listed, *counted]
+
+    def _minted(self, slug: str) -> tuple[list[str], list[str]]:
+        """The legacy name list, then the counter names it does not hold."""
+        legacy = self.names_state.legacy
+        code = self.code_of(slug)
+        if not code:
+            return [], []
+        listed = legacy.lrange(self.key("names", code), 0, -1) if legacy is not None else []
+        known = set(listed)
+        counted = [build(kind, code, n) for kind, top in self._seq(code).items() for n in range(1, top + 1)]
+        return listed, [name for name in counted if name not in known]
 
     def slug_of(self, name):
         """The swarm an agent name belongs to, '' for anything else."""

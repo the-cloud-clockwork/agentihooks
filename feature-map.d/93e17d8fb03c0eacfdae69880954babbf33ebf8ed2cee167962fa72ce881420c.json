@@ -1,0 +1,15 @@
+{
+  "id": "exits-sweep-unsettled-records",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-names-held-only",
+  "behaviour": "The exits sweep reads aliases and registry records only for names whose exit is not settled, so its round trips do not grow with the names the swarm minted. It takes every seat any swarm name points to from one pointer read with no alias or record read, so mail at a seat held only by a settled life is still withdrawn above the lane cap, and the sweep keeps the same outcomes as the full read. A legacy listed name without a record is skipped rather than raising.",
+  "seam": "scripts.inbox.exits.sweep with SeatRegistry.agent_seats leave out, SeatRegistry.held_seats, NameRegistry.names leave out and NameRegistry.minted",
+  "tests": [
+    "tests/inbox/test_exits.py::test_new_mail_at_a_seat_held_only_by_a_settled_life_above_the_cap_is_withdrawn",
+    "tests/inbox/test_exits.py::test_the_sweep_reads_aliases_and_records_only_of_unsettled_names",
+    "tests/inbox/test_exits.py::test_the_sweep_settles_as_the_full_seat_read_would",
+    "tests/inbox/test_seat_registry.py::test_agent_seats_leave_out_matches_the_full_read_and_held_seats_its_seat_set",
+    "tests/inbox/test_seat_registry.py::test_agent_seats_skips_a_listed_name_without_a_record",
+    "tests/swarm/test_naming_names.py::test_names_leave_a_name_out_before_its_record_is_read_and_minted_reads_no_record"
+  ]
+}
