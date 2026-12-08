@@ -17,6 +17,7 @@ from multiprocessing.connection import Connection
 from multiprocessing.context import SpawnProcess
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 
@@ -490,3 +491,57 @@ def test_an_expired_transport_replaces_the_child_and_preserves_its_timeout_reaso
     assert type(error) is cpu_worker.WorkerTimeout
     assert str(error) == f"job {ECHO} gave no reply before its deadline"
     assert calls == ["replace"]
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_the_transport_timer_terminates_its_child_and_forwards_expiry(
+    worker: cpu_worker.Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    child = Mock(spec=SpawnProcess)
+    conn = Mock(spec=Connection, closed=False)
+    conn.send_bytes.side_effect = EOFError()
+    replaced = Mock()
+    timer = Mock()
+    timer_factory = Mock(return_value=timer)
+
+    def expire() -> None:
+        _, callback, args = timer_factory.call_args.args
+        callback(*args)
+
+    timer.start.side_effect = expire
+    monkeypatch.setattr(worker, "_child", child)
+    monkeypatch.setattr(worker, "_started", lambda: conn)
+    monkeypatch.setattr(worker, "_replace", replaced)
+    monkeypatch.setattr(cpu_worker.threading, "Timer", timer_factory)
+    with pytest.raises(cpu_worker.WorkerTimeout) as raised:
+        worker._run(ECHO, "payload", Deadline.after(7, clock=lambda: 0.0))
+    assert str(raised.value) == f"job {ECHO} gave no reply before its deadline"
+    interval, callback, args = timer_factory.call_args.args
+    assert interval == 7
+    assert callback is cpu_worker._expire
+    assert args[0] is child
+    assert args[1].is_set()
+    child.terminate.assert_called_once_with()
+    replaced.assert_called_once_with()
+    timer.start.assert_called_once_with()
+    timer.cancel.assert_called_once_with()
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_the_transport_poll_uses_the_remaining_deadline_and_cancels_its_timer(
+    worker: cpu_worker.Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn = Mock(spec=Connection)
+    conn.poll.return_value = True
+    conn.recv_bytes.return_value = pickle.dumps(("ok", {"echo": "payload"}, 12345, 0.25))
+    timer = Mock()
+    timer_factory = Mock(return_value=timer)
+    monkeypatch.setattr(worker, "_started", lambda: conn)
+    monkeypatch.setattr(cpu_worker.threading, "Timer", timer_factory)
+    reply = worker._run(ECHO, "payload", Deadline.after(7, clock=lambda: 0.0))
+    assert reply == cpu_worker.Reply({"echo": "payload"}, 12345, 0.25)
+    conn.send_bytes.assert_called_once_with(pickle.dumps((ECHO, "payload")))
+    conn.poll.assert_called_once_with(7)
+    conn.recv_bytes.assert_called_once_with(worker.reply_limit)
+    timer.start.assert_called_once_with()
+    timer.cancel.assert_called_once_with()

@@ -40,6 +40,8 @@
     "tests/tick/test_cpu_worker.py::test_a_job_that_replied_in_time_leaves_its_child_alive_after_its_deadline",
     "tests/tick/test_cpu_worker.py::test_expiring_a_job_signals_expiry_and_terminates_its_child",
     "tests/tick/test_cpu_worker.py::test_expiring_a_job_without_a_child_still_signals_expiry",
-    "tests/tick/test_cpu_worker.py::test_an_expired_transport_replaces_the_child_and_preserves_its_timeout_reason"
+    "tests/tick/test_cpu_worker.py::test_an_expired_transport_replaces_the_child_and_preserves_its_timeout_reason",
+    "tests/tick/test_cpu_worker.py::test_the_transport_timer_terminates_its_child_and_forwards_expiry",
+    "tests/tick/test_cpu_worker.py::test_the_transport_poll_uses_the_remaining_deadline_and_cancels_its_timer"
   ]
 }
