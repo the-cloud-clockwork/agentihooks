@@ -69,7 +69,7 @@ def env_values(workload: dict) -> dict[str, str | None]:
 def rollout_spec_problems(label: str, spec: dict) -> list[str]:
     if spec.get("replicas") == 1:
         expected = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}
-        strategy = spec.get("strategy")
+        strategy = spec.get("strategy", {})
         if strategy != expected or any(type(value) is not int for value in strategy["rollingUpdate"].values()):
             return [f"{label} singleton strategy is {strategy}, expected numeric zero surge and one unavailable"]
     elif "strategy" in spec:
