@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 UPSTREAM_TIMEOUT = 30
-UPLOAD_FLOOR = 128 * 1024
+UPLOAD_FLOOR = 129 * 1024
 IDLE: list[HTTPConnection] = []
 IDLE_LOCK = threading.Lock()
 
