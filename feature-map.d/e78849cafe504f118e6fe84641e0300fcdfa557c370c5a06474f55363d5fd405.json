@@ -1,0 +1,12 @@
+{
+  "id": "reader-alias-rule",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-reader-alias-launch-hints",
+  "behaviour": "Launch and continuation recognition in the sub agent budget gate read a reader name through one shared rule, so a reader launched under its hyphenated, Codex or agent path spelling is recorded once as the canonical reader and every continuation with that spelling is the uncounted mandated continuation of the same reader.",
+  "seam": "scripts.gates.subagents.SubagentBudget.decide for Agent launches and SendMessage continuations, and normalized Codex spawn and continuation calls through scripts.gates.entry.main",
+  "tests": [
+    "tests/gates/test_reader_alias_rule.py::test_a_continuation_counts_against_the_reader_its_launch_recorded",
+    "tests/gates/test_reader_alias_rule.py::test_a_codex_reader_continuation_counts_against_its_launch",
+    "tests/gates/test_reader_alias_rule.py::test_one_alias_rule_reads_every_spelling"
+  ]
+}

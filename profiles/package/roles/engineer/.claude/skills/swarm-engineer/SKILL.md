@@ -119,7 +119,9 @@ tick-step skill first and follows it for the step's artefacts and checks.
 ## Review
 
 Launch the two readers with the exact names `standards-reader` and
-`spec-reader`, as the launch name or the sub-agent type. In Claude Code the
+`spec-reader`, as the launch name or the sub-agent type. In Codex, whose task
+names take no hyphen, use `standards_reader` and `spec_reader`; the gate counts
+them as the same readers. In Claude Code the
 `one-push` gate refuses `gh pr create` without `--draft` and `gh pr ready`
 until both are recorded, and a reader launched under any other name spends
 the budget without counting. The draft pull request of your first push stays
