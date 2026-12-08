@@ -381,6 +381,7 @@ def test_opening_a_closed_worker_clears_its_closed_flag_to_false(worker: cpu_wor
 
 
 @pytest.mark.feature("bounded-cpu-worker")
+@pytest.mark.wall_clock
 def test_a_child_that_never_reads_a_large_payload_times_out_its_job_and_is_reaped(
     worker: cpu_worker.Worker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -398,6 +399,7 @@ def test_a_child_that_never_reads_a_large_payload_times_out_its_job_and_is_reape
 
 
 @pytest.mark.feature("bounded-cpu-worker")
+@pytest.mark.wall_clock
 def test_a_child_that_stalls_midway_through_its_reply_times_out_its_job_and_is_reaped(
     worker: cpu_worker.Worker,
 ) -> None:
