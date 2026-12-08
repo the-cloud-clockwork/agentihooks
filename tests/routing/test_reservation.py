@@ -13,9 +13,9 @@ from scripts.routing.master_account import MasterAccount
 def test_slot_gate_matches_only_its_harness_subscription_and_normalized_account(
     week_left: float | None, closed: bool
 ) -> None:
-    gate = reservation.SlotGate("claude", frozenset({"a_b"}))
+    gate = reservation.SlotGate("claude", frozenset({"a-b"}))
     assert gate.closes("a-b", week_left) is closed
-    assert gate.closes_row("claude", "subscription", "a.b", week_left) is closed
+    assert gate.closes_row("claude", "subscription", "a_b", week_left) is closed
     assert not gate.closes_row("codex", "subscription", "a-b", week_left)
     assert not gate.closes_row("claude", "api", "a-b", week_left)
     assert not gate.closes("other", week_left)
@@ -26,14 +26,14 @@ def test_slot_gate_matches_only_its_harness_subscription_and_normalized_account(
 def test_slot_gate_lists_all_login_slots_without_master_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     accounts = (
         MasterAccount("claude", "first"),
-        MasterAccount("claude", "next-slot", slot=2),
+        MasterAccount("claude", "next_slot", slot=2),
         MasterAccount("codex", "cx"),
     )
     load = Mock(return_value=accounts)
     monkeypatch.setattr(reservation.master_account, "load_logins", load)
     monkeypatch.setattr(reservation, "interactive_sessions", Mock(side_effect=AssertionError("master census")))
     environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
-    assert reservation.slot_gate("claude", environ) == reservation.SlotGate("claude", frozenset({"first", "next_slot"}))
+    assert reservation.slot_gate("claude", environ) == reservation.SlotGate("claude", frozenset({"first", "next-slot"}))
     assert reservation.slot_gate("codex", environ).accounts == frozenset({"cx"})
     load.assert_called_with(environ)
 
@@ -42,7 +42,7 @@ def test_slot_gate_lists_all_login_slots_without_master_reads(monkeypatch: pytes
 @pytest.mark.parametrize("error", [OSError, ConnectionError])
 def test_slot_gate_handles_an_unreadable_login_list(monkeypatch: pytest.MonkeyPatch, error: type[Exception]) -> None:
     monkeypatch.setattr(reservation.master_account, "load_logins", Mock(side_effect=error("unreachable")))
-    assert reservation.slot_gate("claude", {}).accounts == frozenset()
+    assert reservation.slot_gate("claude", {}) == reservation.SlotGate("claude", frozenset())
 
 
 def _process(proc: Path, pid: int, argv: list[str], env: dict[str, str], comm: str) -> None:
