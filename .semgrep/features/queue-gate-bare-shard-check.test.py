@@ -1,4 +1,4 @@
-# ruleid: feature-queue-gate-bare-checker-admission
+# ruleid: feature-queue-gate-bare-shard-check
 def inventory(jobs: list[dict[str, str]]) -> None:
     for job in jobs:
         name = job["name"]
@@ -6,7 +6,7 @@ def inventory(jobs: list[dict[str, str]]) -> None:
             raise ValueError(name)
 
 
-# ruleid: feature-queue-gate-bare-checker-admission
+# ruleid: feature-queue-gate-bare-shard-check
 def inventory(jobs: list[dict[str, str]]) -> None:
     for job in jobs:
         name = job["name"]
@@ -15,7 +15,7 @@ def inventory(jobs: list[dict[str, str]]) -> None:
                 raise ValueError(name)
 
 
-# ok: feature-queue-gate-bare-checker-admission
+# ok: feature-queue-gate-bare-shard-check
 def inventory(jobs: list[dict[str, str]]) -> None:
     for job in jobs:
         name = job["name"]

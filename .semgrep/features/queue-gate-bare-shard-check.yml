@@ -1,5 +1,5 @@
 rules:
-  - id: feature-queue-gate-bare-checker-admission
+  - id: feature-queue-gate-bare-shard-check
     languages: [python]
     severity: ERROR
     message: A bare queue shard checker is admitted only when completed and skipped.
