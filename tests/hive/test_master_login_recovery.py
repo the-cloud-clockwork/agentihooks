@@ -75,7 +75,9 @@ def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
         worker.is_alive.return_value = True
         return worker
 
-    monkeypatch.setattr(daemon.threading, "Thread", thread)
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(recovery, "threading", SimpleNamespace(Thread=thread))
     with pytest.raises(KeyboardInterrupt):
         daemon.run(lambda: (redis, redis))
     home = master_claude_login.home(2)
