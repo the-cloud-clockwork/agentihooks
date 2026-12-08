@@ -11,11 +11,11 @@
     "tests/test_ci_gate_queue.py::test_a_skipped_checker_does_not_hide_the_failed_original",
     "tests/test_ci_gate_queue.py::test_a_skipped_bare_checker_never_passes_successful_originals",
     "tests/test_ci_gate_queue.py::test_a_bare_checker_cannot_duplicate_the_matrix_checker",
-    "tests/test_ci_gate_queue.py::test_the_watcher_names_the_timed_out_unit_with_a_skipped_bare_checker"
+    "tests/test_ci_gate_queue.py::test_the_watcher_names_the_timed_out_unit_with_a_skipped_bare_checker",
+    "tests/test_ci_gate_queue_lab.py::test_unlisted_queue_gates_keep_their_actions_rule"
   ],
   "semgrep_rule": "feature-queue-gate-bare-shard-check",
   "rules": [
-    "feature-queue-gate-bare-shard-check",
-    "feature-queue-gate-original-failure-first"
+    "feature-queue-gate-bare-shard-check"
   ]
 }

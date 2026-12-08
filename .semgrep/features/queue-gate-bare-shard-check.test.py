@@ -24,14 +24,14 @@ def inventory(jobs: list[dict[str, str]]) -> None:
                 raise ValueError(name)
 
 
-# ruleid: feature-queue-gate-original-diagnostic-first
+# ruleid: feature-queue-gate-bare-shard-check
 def verify(groups: dict, expected: set, lost: object) -> bool:
     finished = [checked(groups.get(name), "success") for name in REQUIRED]
     recovered, originals_finished = originals(groups, expected, lost)
     return all(finished) and originals_finished
 
 
-# ok: feature-queue-gate-original-diagnostic-first
+# ok: feature-queue-gate-bare-shard-check
 def verify(groups: dict, expected: set, lost: object) -> bool:
     recovered, originals_finished = originals(groups, expected, lost)
     finished = [checked(groups.get(name), "success") for name in REQUIRED]
