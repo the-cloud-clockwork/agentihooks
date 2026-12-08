@@ -374,10 +374,12 @@ class TestClaudeRouting:
         assert lines[2].split()[:6] == ["1", "codex", "default", "subscription", "SIGNED_OUT", "0/-"]
         assert lines[3].split()[:6] == ["2", "codex", "alpha", "subscription", "NORMAL", "2/6"]
 
-    def test_cmd_balance_without_claude_tokens_still_lists_an_interactive_master(self, monkeypatch, capsys):
+    def test_cmd_balance_without_claude_tokens_still_lists_an_interactive_master(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         from scripts import agents_quota
         from scripts import claude_quota_balancer as balancer
-        from scripts.routing import master_account
+        from scripts.routing import master_account, reservation
         from scripts.routing.master_account import MasterAccount
 
         monkeypatch.setattr(install, "_load_claude_runtime_env", lambda: None)
@@ -392,7 +394,8 @@ class TestClaudeRouting:
         assert install.cmd_balance(include_fable=False, refresh=False, timeout=10) == 2
         lines = capsys.readouterr().out.splitlines()
         assert lines[2].split()[:8] == ["-", "claude", "home", "MASTER", "max", "interactive", "MASTERS", "3/-"]
-        assert len(lines) == 3
+        assert len(lines) == 4
+        assert lines[3] == f"claude home: {reservation.WORKER_REASON}"
 
     def test_cmd_balance_lists_every_account_the_router_knows_from_a_one_token_session(self, monkeypatch, capsys):
         import os

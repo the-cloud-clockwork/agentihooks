@@ -1,8 +1,62 @@
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
+from redis.exceptions import ConnectionError
 
 from scripts.routing import reservation
+from scripts.routing.master_account import MasterAccount
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+@pytest.mark.parametrize("masters", [0, 1, 3])
+@pytest.mark.parametrize(("week_used", "closed"), [(29.0, False), (30.0, True), (99.0, True), (None, False)])
+def test_reservation_uses_one_weekly_line(masters: int, week_used: float | None, closed: bool) -> None:
+    held = reservation.Reservation("claude", "slot", masters)
+    assert held.ceiling == 30.0
+    assert held.closes("slot", week_used) is closed
+    assert not held.closes("other", week_used)
+    assert held.reason == reservation.WORKER_REASON
+    assert reservation.ceiling(masters) == 30.0
+    assert reservation.reached(week_used, masters) is closed
+    assert reservation.reason(masters) == reservation.WORKER_REASON
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+@pytest.mark.parametrize(("week_left", "closed"), [(71.0, False), (70.0, True), (0.0, True), (None, False)])
+def test_slot_gate_matches_only_its_harness_subscription_and_normalized_account(
+    week_left: float | None, closed: bool
+) -> None:
+    gate = reservation.SlotGate("claude", frozenset({"a-b"}))
+    assert gate.closes("a-b", week_left) is closed
+    assert gate.closes_row("claude", "subscription", "a_b", week_left) is closed
+    assert not gate.closes_row("codex", "subscription", "a-b", week_left)
+    assert not gate.closes_row("claude", "api", "a-b", week_left)
+    assert not gate.closes("other", week_left)
+    assert gate.reason == reservation.WORKER_REASON
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+def test_slot_gate_lists_all_login_slots_without_master_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = (
+        MasterAccount("claude", "first"),
+        MasterAccount("claude", "next_slot", slot=2),
+        MasterAccount("codex", "cx"),
+    )
+    load = Mock(return_value=accounts)
+    monkeypatch.setattr(reservation.master_account, "load_logins", load)
+    monkeypatch.setattr(reservation, "interactive_sessions", Mock(side_effect=AssertionError("master census")))
+    environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
+    assert reservation.slot_gate("claude", environ) == reservation.SlotGate("claude", frozenset({"first", "next-slot"}))
+    assert reservation.slot_gate("codex", environ).accounts == frozenset({"cx"})
+    load.assert_called_with(environ)
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+@pytest.mark.parametrize("error", [OSError, ConnectionError])
+def test_slot_gate_handles_an_unreadable_login_list(monkeypatch: pytest.MonkeyPatch, error: type[Exception]) -> None:
+    monkeypatch.setattr(reservation.master_account, "load_logins", Mock(side_effect=error("unreachable")))
+    assert reservation.slot_gate("claude", {}) == reservation.SlotGate("claude", frozenset())
 
 
 def _process(proc: Path, pid: int, argv: list[str], env: dict[str, str], comm: str) -> None:
@@ -14,7 +68,7 @@ def _process(proc: Path, pid: int, argv: list[str], env: dict[str, str], comm: s
     (root / "stat").write_text(f"{pid} ({comm}) S 1 1 1 0 -1\n")
 
 
-def test_interactive_sessions_count_the_slug_marker(tmp_path):
+def test_interactive_sessions_count_the_slug_marker(tmp_path: Path) -> None:
     _process(tmp_path, 10, ["claude"], {"AH_ROUTE_INTERACTIVE_main": "1"}, "claude")
     _process(tmp_path, 11, ["claude"], {"AH_ROUTE_INTERACTIVE_main": "1"}, "claude")
     _process(tmp_path, 12, ["claude"], {"AH_CC_TOKEN_main": "x"}, "claude")
@@ -25,18 +79,52 @@ def test_interactive_sessions_count_the_slug_marker(tmp_path):
     assert reservation.interactive_sessions("codex", "default", tmp_path) == 1
     assert reservation.interactive_sessions("claude", "default", tmp_path) == 0
     assert reservation.interactive_sessions("claude", "main", tmp_path / "missing") == 0
-
-
-def test_interactive_sessions_skip_non_process_entries(tmp_path):
-    _process(tmp_path, 10, ["claude"], {"AH_ROUTE_INTERACTIVE_main": "1"}, "claude")
     (tmp_path / "self").mkdir()
-    (tmp_path / "self" / "environ").write_bytes(b"AH_ROUTE_INTERACTIVE_main=1\0")
-    assert reservation.interactive_sessions("claude", "main", tmp_path) == 1
+    assert reservation.interactive_sessions("claude", "main", tmp_path) == 2
 
 
-def test_launch_slot_reading_keeps_the_exact_decision_arguments(monkeypatch):
-    from unittest.mock import Mock
+def test_current_ignores_master_counts_and_store_reads(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(reservation.master_account, "load", lambda env: {"claude": MasterAccount("claude", "slot")})
+    store = Mock(side_effect=AssertionError("master store"))
+    held = reservation.current("claude", {}, store_of=store, proc=tmp_path)
+    assert held == reservation.Reservation("claude", "slot", 0)
+    assert held.closes("slot", 30.0)
+    assert reservation.current("codex", {}) is None
+    store.assert_not_called()
 
+
+@pytest.mark.parametrize("error", [OSError, ConnectionError])
+def test_current_survives_an_unreadable_declaration(monkeypatch: pytest.MonkeyPatch, error: type[Exception]) -> None:
+    monkeypatch.setattr(reservation.master_account, "load", Mock(side_effect=error("unreachable")))
+    assert reservation.current("claude", {}) is None
+
+
+@pytest.mark.parametrize(
+    ("environ", "expected"),
+    [
+        ({"AH_ROUTE_INTERACTIVE_main": "1"}, True),
+        ({"AGENTIHOOKS_AGENT_NAME": "master@1"}, True),
+        ({"AGENTIHOOKS_AGENT_NAME": "engineer@1"}, False),
+        ({"AGENTIHOOKS_AGENT_NAME": "master-x"}, False),
+        ({"AGENTIHOOKS_AGENT_NAME": "masterful@1"}, False),
+        ({"X_AH_ROUTE_INTERACTIVE_main": "1"}, False),
+        ({"AH_CC_TOKEN_main": "x"}, False),
+        ({}, False),
+    ],
+)
+def test_is_master_session(environ: dict[str, str], expected: bool) -> None:
+    assert reservation.is_master_session(environ) is expected
+
+
+def test_only_workers_are_held_by_the_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        reservation, "other_logins", lambda harness, env: (reservation.Reservation(harness, "slot", 0),)
+    )
+    assert reservation.other_logins_for_worker("claude", {"AGENTIHOOKS_AGENT_NAME": "master@1"}) == ()
+    assert reservation.other_logins_for_worker("codex", {}) == (reservation.Reservation("codex", "slot", 0),)
+
+
+def test_launch_slot_reading_keeps_the_exact_decision_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hive import registry
     from scripts.swarm.keyspace import ROOT
 

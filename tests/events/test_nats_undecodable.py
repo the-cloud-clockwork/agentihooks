@@ -1,8 +1,11 @@
+import asyncio
 import base64
 import random
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -126,7 +129,7 @@ def test_an_undecodable_head_has_one_retained_letter_when_termination_is_lost(
             consumer = bus.lab_heads.consumer(scheduler.DURABLE, scheduler.SUBJECT)
             published = bus._loop.run(bus._js.publish("ci.lab.head.push", b"\xff", stream=nats.LAB_STREAM))
             with monkeypatch.context() as patch:
-                patch.setattr(nats.Msg, "term", refuse)
+                patch.setattr(nats, "_term", refuse)
                 with pytest.raises(OSError, match="^termination lost$"):
                     consumer.fetch(1, 100)
             info = bus._loop.run(bus._js.consumer_info(nats.LAB_STREAM, nats.consumer_name(scheduler.DURABLE)))
@@ -146,5 +149,50 @@ def test_an_undecodable_head_has_one_retained_letter_when_termination_is_lost(
             assert base64.b64decode(letter.data["event"]["data"]["payload"], validate=True) == b"\xff"
             letters[0].ack()
             assert reader.fetch(1, 100) == []
+        finally:
+            bus.close()
+
+
+@contextmanager
+def _held(bus: nats.NatsBus, prefix: bytes, seconds: float) -> Iterator[None]:
+    original = bus._nc.publish
+    late: list[asyncio.Task[None]] = []
+
+    async def publish(subject: str, payload: bytes = b"", reply: str = "", headers: Any = None) -> None:
+        if not payload.startswith(prefix):
+            await original(subject, payload, reply=reply, headers=headers)
+            return
+
+        async def send() -> None:
+            await asyncio.sleep(seconds)
+            await original(subject, payload, reply=reply, headers=headers)
+
+        late.append(asyncio.get_running_loop().create_task(send()))
+
+    bus._nc.publish = publish
+    try:
+        yield
+    finally:
+        bus._nc.publish = original
+        if late:
+            bus._loop.run(asyncio.wait(late))
+
+
+@pytest.mark.feature("nats-consumer-confirmed-termination")
+def test_an_undecodable_head_is_no_longer_pending_once_fetch_returns_while_its_termination_is_slow(
+    tmp_path: Path,
+) -> None:
+    with nats_server.running(tmp_path / "jetstream") as url:
+        bus = nats.open_bus(BusConfig(url=url, queue=QueuePolicy(max_deliver=1, ack_wait_ms=5_000)))
+        try:
+            consumer = bus.lab_heads.consumer(scheduler.DURABLE, scheduler.SUBJECT)
+            bus._loop.run(bus._js.publish("ci.lab.head.push", b"\xff", stream=nats.LAB_STREAM))
+            with _held(bus, b"+TERM", 0.2):
+                assert consumer.fetch(1, 100) == []
+                info = bus._loop.run(bus._js.consumer_info(nats.LAB_STREAM, nats.consumer_name(scheduler.DURABLE)))
+            assert (info.num_ack_pending, info.num_redelivered, info.num_pending) == (0, 0, 0)
+            letters = bus.dead.consumer("slow-term-proof", "dead.>").fetch(2, 100)
+            assert len(letters) == 1
+            letters[0].ack()
         finally:
             bus.close()

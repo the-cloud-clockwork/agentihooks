@@ -4,21 +4,45 @@ import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
-from scripts.hive import registry
+from scripts.hive import config_probes, registry
 
 if TYPE_CHECKING:
     from redis import Redis
 
 TOKEN_PREFIXES = ("AH_CC_TOKEN_", "AH_CX_TOKEN_")
 HIVE_ENV = "hive.env"
-SECTIONS = ("accounts", "settings", "bundle", "profiles", "rules", "skills", "mcp", "deps", "repos")
+REDIS_URL_ENV = "AGENTIHOOKS_HIVE_REDIS_URL"
+PROBED = ("herdr", "gws", "openbao", "conditions", "crons")
+SECTIONS = ("accounts", "settings", "bundle", "profiles", "rules", "skills", "mcp", "deps", "repos", *PROBED)
 TTL_SECONDS = 900
 REFRESH_SECONDS = 60
+PER_HIVE_SETTINGS = frozenset(
+    {
+        "AGENTIHOOKS_HIVE_ID",
+        "AGENTIHOOKS_HIVE_URL",
+        "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL",
+        "AGENTIHOOKS_BUS_SCOPED",
+        "SWARM_SECRET",
+        "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
+        "HIVE_NAME",
+        "HIVE_READY_FILE",
+        "AGENTIHOOKS_HIVE_REDIS_URL",
+        "AGENTIHOOKS_BUS_CREDENTIALS",
+        "AGENTIHOOKS_BUS_BIND",
+        "AGENTIHOOKS_BUS",
+        "AGENTIHOOKS_BUS_URL",
+        "AGENTIHOOKS_BUS_SWARMS",
+        "AGENTIHOOKS_SWARM_URL",
+        "AGENTIHOOKS_DEPLOYMENT",
+    }
+)
 
 
-def snapshot(environ: Mapping[str, str], home: Path, state: Path, repos: list[str]) -> dict[str, list[str]]:
+def snapshot(
+    environ: Mapping[str, str], home: Path, state: Path, repos: list[str]
+) -> dict[str, list[str] | dict[str, str]]:
     from scripts.hive.daemon import origin
 
     installed = _installed(state / "state.json")
@@ -29,7 +53,7 @@ def snapshot(environ: Mapping[str, str], home: Path, state: Path, repos: list[st
     shipped = _names(Path(str(bundle)) / "profiles") if bundle else []
     return {
         "accounts": sorted(name for name, value in environ.items() if name.startswith(TOKEN_PREFIXES) and value),
-        "settings": _settings(state),
+        "settings": _settings(environ, home, state),
         "bundle": [identity] if identity else [],
         "profiles": sorted({*linked, *shipped}),
         "rules": _names(claude / "rules"),
@@ -37,7 +61,28 @@ def snapshot(environ: Mapping[str, str], home: Path, state: Path, repos: list[st
         "mcp": sorted(installed.get("managed_mcp_servers", [])),
         "deps": _deps(),
         "repos": sorted(repo for repo in repos if not repo.startswith("/")),
+        **config_probes.sections(environ),
+        "required": required(environ, (state / HIVE_ENV).is_file() or bool(environ.get("AGENTIHOOKS_HIVE_ID"))),
     }
+
+
+def required_names(member: bool = True) -> tuple[str, ...]:
+    """The controller hive never joins itself, so only a member hive requires the join keys."""
+    from scripts import openbao_kv
+    from scripts.hive import join
+
+    openbao = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
+    return (*openbao, *join.REQUIRED, REDIS_URL_ENV) if member else openbao
+
+
+def required(environ: Mapping[str, str], member: bool) -> dict[str, str]:
+    return {name: "set" if environ.get(name) else "missing" for name in required_names(member)}
+
+
+def missing(report: Mapping[str, object], member: bool) -> list[str]:
+    """Every required name a report leaves out is missing, so a partial report never reads complete."""
+    unreported = [name for name in required_names(member) if name not in report]
+    return unreported + [name for name, state in report.items() if state != "set"]
 
 
 def _installed(path: Path) -> dict:
@@ -47,11 +92,20 @@ def _installed(path: Path) -> dict:
         return {}
 
 
-def _settings(state: Path) -> list[str]:
+def _settings(environ: Mapping[str, str], home: Path, state: Path) -> list[str]:
     from hooks.context.credential_guard import dotenv_keys
+    from scripts import openbao_kv
+    from scripts.hive.bundle_origin import SETTINGS_PATH
 
-    files = sorted(state.glob("*.env")) if state.is_dir() else []
-    return sorted({key for path in files if path.name != HIVE_ENV for key in dotenv_keys(path)})
+    files = [home / ".env", *sorted(state.glob("*.env"))]
+    names = {key for path in files if path.name != "hive-container.env" for key in cast(list[str], dotenv_keys(path))}
+    bao = openbao_kv.from_env(environ)
+    if bao:
+        catalog, version = openbao_kv.read(bao, SETTINGS_PATH)
+        if not version:
+            raise registry.HiveError("the shared settings catalog is missing")
+        names.update(key for key in catalog if environ.get(key))
+    return sorted(names - PER_HIVE_SETTINGS)
 
 
 def _names(folder: Path) -> list[str]:
@@ -68,28 +122,43 @@ def _deps() -> list[str]:
     return sorted(dep.id for dep in declared if deps_preflight.satisfied(dep))
 
 
-def differences(base: dict, other: dict) -> list[str]:
+def differences(base: dict[str, Any], other: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> list[str]:
+    """A section a hive on an older release never published reads as empty."""
     lines = []
-    for section in SECTIONS:
-        mine, theirs = set(base[section]), set(other[section])
+    for section in sections:
+        mine, theirs = set(base.get(section, [])), set(other.get(section, []))
         lines += [f"{section} missing {name}" for name in sorted(mine - theirs)]
         lines += [f"{section} extra {name}" for name in sorted(theirs - mine)]
     return lines
 
 
-def summary(found: dict) -> str:
-    return " ".join(f"{section}={len(found.get(section, []))}" for section in SECTIONS)
+def summary(found: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> str:
+    return " ".join(f"{section}={len(found.get(section, []))}" for section in sections)
 
 
 def _key(hive_id: str) -> str:
     return f"{registry.key(hive_id)}:config"
 
 
+def _repositories(redis: "Redis", repos: list[str]) -> list[str]:
+    from scripts.hive.daemon import origin
+    from scripts.swarm.store import RedisStore
+
+    store = RedisStore(redis)
+    named = {
+        record.repo_origin or (origin(Path(record.repo)) if Path(record.repo).is_absolute() else record.repo)
+        for slug in cast(list[str], store.slugs())
+        for record in [store.config(slug)]
+    }
+    named.update(repo for hive in registry.hives(redis) for repo in hive.get("registered_repos", []))
+    return sorted(set(repos) & named)
+
+
 def publish(redis: "Redis", local_id: str, repos: list[str]) -> None:
     """Dependency checks run commands, so a hive refreshes its snapshot only shortly before the last one expires."""
     if redis.ttl(_key(local_id)) > REFRESH_SECONDS:
         return
-    found = snapshot(os.environ, Path.home(), registry.home(), repos)
+    found = snapshot(os.environ, Path.home(), registry.home(), _repositories(redis, repos))
     redis.set(_key(local_id), json.dumps(found), ex=TTL_SECONDS)
 
 

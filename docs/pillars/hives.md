@@ -995,14 +995,46 @@ named without values or host paths: account token names, agentihooks env setting
 profiles, installed Claude rules and skills, managed MCP servers, satisfied bundle dependencies and repo identities.
 The snapshot lives fifteen minutes and is rebuilt once under a minute is left, so dependency checks run rarely.
 
+Five more sections carry states, never values:
+
+| Section | Entries |
+|---|---|
+| `herdr` | `installed=no`, or `server=answers` or `server=silent` and `version=<version>` |
+| `gws` | `installed=no`, or `installed=yes` and `login=ok` or `login=signed out` |
+| `openbao` | `address=set` or `missing`, `token=present` or `missing`, and with both `lookup=ok`, `refused` or `unreachable` from the token lookup |
+| `conditions` | the installed condition keys, `<step>-<matcher>-<name>` |
+| `crons` | each open scheduler cron on this machine as `<owner> <expression>` |
+
+Each probe runs under one ten second deadline; a probe that fails or hangs publishes `unknown` and the beat goes on.
+A hive on an older release publishes none of these sections, and compare reads each as empty.
+
 ```bash
 agentihooks hive compare               # this machine's hive is the base
 agentihooks hive compare --base root
+agentihooks hive compare --sections herdr,gws,openbao,conditions,crons
 ```
+
+`--sections` grades and summarises only the named sections, so a parity check can leave out accounts and repos that
+differ by design; an unknown section name is refused.
 
 The first line is the base with a count per section; every other live hive follows as `equal`, `differs` with one
 `<section> missing|extra <name>` line per difference, or `no configuration published`. The command exits 1 when
 any hive differs or published nothing.
+
+The snapshot also carries a `required` section: `OPENBAO_URL`, `OPENBAO_TOKEN` and the hive join keys
+(`AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`, `AGENTIHOOKS_HIVE_REDIS_URL`),
+each `set` or `missing` in the hive process environment. The controller hive never joins itself, so only a member
+hive, one with a `hive.env` or a hive id, lists the join keys. An empty value counts as missing, and no value is ever
+published. Plain compare ignores this section.
+
+```bash
+agentihooks hive compare --required
+```
+
+Each live hive prints one line: `complete`, `missing <names>`, `no required report published` for a hive on an older
+release, or `no configuration published`. The command exits 1 when any live hive is not complete. A report counts each
+required name it leaves out as missing: the OpenBao address and token for every hive, and the join keys for a hive the
+controller's member records list as joined, so a partial report never reads complete.
 
 ## Placement
 
@@ -5349,7 +5381,7 @@ pod.
 **Container env file.** An ssh shell does not inherit the pod's environment. Each start writes
 `$AGENTIHOOKS_HOME/hive-container.env` (mode 0600), which agentihooks loads with the other `*.env` files in its home,
 so `agentihooks` commands in an ssh shell or herdr pane see the pod's settings. It copies the variables whose names
-start with `AH_`, `AGENTIHOOKS_`, `HIVE_`, `SWARM_`, `LANGFUSE_`, `BRAIN_` or `AMYGDALA_`, plus `KB_ROUTER_TOKEN` and
+start with `AH_`, `AGENTIHOOKS_`, `HIVE_`, `SWARM_`, `LANGFUSE_`, `BRAIN_`, `AMYGDALA_` or `MCP_KEY_`, plus `KB_ROUTER_TOKEN` and
 `SSL_CERT_FILE`, each value shell quoted. It leaves out `SWARM_SECRET` and `AGENTIHOOKS_LEDGER_AGENT_TOKEN`, values
 with a newline, and values with a single quote or backslash, which python-dotenv cannot read back; each of the last
 kind logs `worker-hive: <name> holds a quote or backslash, which python-dotenv cannot read back; left out`.

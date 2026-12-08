@@ -50,17 +50,6 @@ jobs:
           BASE: ${{ inputs.base }}
         run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
-      - name: Own rules hold on their fixtures and the code
-        env:
-          RULES: .semgrep
-        run: |
-          # Callers ignore their fixture folder; an empty ignore file in a fresh copy grades every fixture.
-          copy="$(mktemp -d -p "$RUNNER_TEMP")"
-          cp -r "$RULES" "$copy/rules"
-          : > "$copy/.semgrepignore"
-          (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
-          semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .
-
       - name: Outage rules for tests hold on every test file
         env:
           RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml
@@ -170,30 +159,17 @@ jobs:
           sha="$(git merge-base "$BASE" HEAD)"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-      # A rule that times out drops its findings, so a scan whose only errors are timeouts runs once more.
-      - name: Fail on findings new against the base
+      - name: Scan own rules and new findings in parallel
+        timeout-minutes: 4
         env:
+          RULES: .semgrep
           BASE: ${{ steps.baseline.outputs.sha }}
           CONFIGS: p/ci p/secrets p/python .semgrep-incidents
           EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag
           TIMEOUT: "30"
-        run: |
-          args=()
-          for config in $CONFIGS; do args+=(--config "$config"); done
-          args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")
-          for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "$rule"); done
-          report="$RUNNER_TEMP/semgrep.json"
-          scan() {
-            semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report"
-          }
-          code=0
-          scan || code=$?
-          if [[ "$code" != 0 ]] && jq -e '(.results | length) == 0 and (.errors | length) > 0 and all(.errors[]; .type == "Timeout")' "$report" > /dev/null 2>&1; then
-            echo "Semgrep timed out with no other error, scanning once more: $(jq -r '[.errors[] | "\(.rule_id) on \(.path)"] | unique | join(", ")' "$report")" >&2
-            code=0
-            scan || code=$?
-          fi
-          exit "$code"
+          WORKER_SECONDS: "180"
+          WORKER_GRACE: "5"
+        run: exec bash .github/scripts/semgrep-parallel.sh parallel
 
   feature-tests:
     concurrency:

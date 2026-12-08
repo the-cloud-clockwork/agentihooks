@@ -733,11 +733,12 @@ def test_a_nak_without_a_delay_redelivers_at_once():
     assert seen == [0]
 
 
-def test_a_dead_letter_is_published_before_the_original_is_terminated():
+def test_a_dead_letter_is_published_before_the_original_is_terminated(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     message = SimpleNamespace(data=event().encode(), metadata=SimpleNamespace(num_delivered=4), headers=None)
 
-    async def terminate():
+    async def terminate(terminated: object) -> None:
+        assert terminated is message
         calls.append("term")
 
     async def publish(subject, data, *, stream, headers):
@@ -750,7 +751,7 @@ def test_a_dead_letter_is_published_before_the_original_is_terminated():
         calls.append("publish")
         return SimpleNamespace(duplicate=False)
 
-    message.term = terminate
+    monkeypatch.setattr(nats, "_term", terminate)
     subscription = SimpleNamespace(fetch=mock.AsyncMock(return_value=[message]))
     js = SimpleNamespace(
         _nc=SimpleNamespace(max_payload=1048576),
@@ -777,9 +778,9 @@ def test_old_restricted_credentials_dead_letter_without_metadata_discovery(monke
         "claims",
         lambda value: {"nats": {"pub": {"allow": ["$JS.API.CONSUMER.INFO.>"]}}} if value == "jwt" else None,
     )
-    message = SimpleNamespace(
-        data=event().encode(), metadata=SimpleNamespace(num_delivered=4), headers=None, term=mock.AsyncMock()
-    )
+    message = SimpleNamespace(data=event().encode(), metadata=SimpleNamespace(num_delivered=4), headers=None)
+    term = mock.AsyncMock()
+    monkeypatch.setattr(nats, "_term", term)
     js = SimpleNamespace(
         _nc=SimpleNamespace(max_payload=1048576),
         stream_info=mock.AsyncMock(side_effect=AssertionError("metadata is forbidden")),
@@ -794,7 +795,7 @@ def test_old_restricted_credentials_dead_letter_without_metadata_discovery(monke
         assert consumer.fetch(1, 100) == []
         js.stream_info.assert_not_awaited()
         assert js.publish.await_args.kwargs["stream"] == "AGENTIHOOKS_DEAD"
-        message.term.assert_awaited_once_with()
+        term.assert_awaited_once_with(message)
     finally:
         loop.close()
 
@@ -846,17 +847,17 @@ def test_a_lost_termination_does_not_duplicate_a_dead_letter_after_dedupe_expiry
         queue.offer(event())
         delivery = queue.take(500)
         delivery.nak()
-        original_term = nats.Msg.term
+        original_term = nats._term
 
         async def refuse(message):
             assert message.data == event().encode()
             raise OSError("termination lost")
 
         with monkeypatch.context() as patch:
-            patch.setattr(nats.Msg, "term", refuse)
+            patch.setattr(nats, "_term", refuse)
             with pytest.raises(OSError, match="^termination lost$"):
                 queue.take(500)
-        assert nats.Msg.term == original_term
+        assert nats._term == original_term
         time.sleep(0.2)
         assert queue.take(500) is None
         reader = opened.dead.consumer("dead", "dead.>")

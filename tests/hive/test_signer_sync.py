@@ -270,3 +270,50 @@ def test_the_invite_command_passes_the_signer_sync_target(
     )
     assert cli.main(["invite", "lab", "--url", URL, "--swarm", "rig"]) == 0
     assert [request.sync for request in seen] == [TARGET]
+
+
+@pytest.mark.feature("hive-scope-signer-sync")
+def test_hive_scope_lists_the_members_and_requests_the_signer_sync(
+    admin: Any,
+    revoking: tuple[Bao, list[list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake, _ = revoking
+    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    eso = Eso(fake, Path())
+    monkeypatch.setattr(member_swarms.subprocess, "run", eso)
+    assert cli.main(["scope", "--swarm", "rig"]) == 0
+    assert fake.records[SIGNER][member_swarms.FIELD] == {"m2": ["rig"], member: ["rig"]}
+    ((*command, stamp, _),) = eso.commands
+    assert command[:4] == ["kubectl", "annotate", "externalsecret", "agentihooks-swarm-nats-signer"]
+    assert stamp.startswith("force-sync=")
+    assert capsys.readouterr().out.rstrip("\n").endswith(f"; {SYNCED}")
+
+
+@pytest.mark.feature("hive-scope-signer-sync")
+def test_hive_scope_requests_no_sync_when_every_member_is_listed(
+    admin: Any,
+    revoking: tuple[Bao, list[list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake, _ = revoking
+    auth.mint(admin, "h1", PUBLIC)
+    eso = Eso(fake, Path())
+    monkeypatch.setattr(member_swarms.subprocess, "run", eso)
+    assert cli.main(["scope", "--swarm", "rig"]) == 0
+    capsys.readouterr()
+    assert cli.main(["scope", "--swarm", "rig"]) == 0
+    assert len(eso.commands) == 1
+    assert capsys.readouterr().out.rstrip("\n").endswith("for no member")
+
+
+@pytest.mark.feature("hive-scope-signer-sync")
+def test_an_invite_requests_the_signer_sync_exactly_once(admin: Any, tmp_path: Path) -> None:
+    record, _ = _record({"m0": ["old"]})
+    fake = Bao({SIGNER: record})
+    eso = Eso(fake, tmp_path)
+    said = invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), _scoped(), PUBLIC, run=eso)
+    assert len(eso.commands) == 1
+    assert said.count(SYNCED) == 1

@@ -1,0 +1,23 @@
+rules:
+  - id: fleet-accounts-without-slot-gate
+    languages: [python]
+    severity: ERROR
+    message: Kubernetes approved rows must apply the shared worker slot gate before offering master login accounts.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              class FleetAccounts:
+                  ...
+          - pattern: return $ROUTE.banded_rows(...)
+      - patterns:
+          - pattern-inside: |
+              class AccountRoute:
+                  ...
+          - pattern: |
+              def seats(...):
+                  ...
+          - pattern-not: |
+              def seats(...):
+                  ...
+                  $ROWS = $ROWS if $LANE == MASTER else reserved_accounts($ROWS, ...)
+                  ...

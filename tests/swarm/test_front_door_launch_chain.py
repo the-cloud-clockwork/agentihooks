@@ -189,6 +189,28 @@ def test_a_primary_login_at_its_week_reserve_hands_the_front_door_launch_to_the_
     assert placed.remote_control == {"state": "on", "detail": TITLE}
 
 
+@pytest.mark.feature("front-door-expired-slot-moves-to-next-login")
+def test_an_expired_first_login_hands_the_front_door_launch_to_the_next_login_with_remote_control(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, executed: list[Exec]
+) -> None:
+    def check(environ: dict[str, str], account: str, *_: Any) -> dict[str, Any]:
+        if account == "oneatexample_com":
+            raise native_login.LoginError(native_login.EXPIRED)
+        return dict(native_login.PROOF)
+
+    monkeypatch.setattr(native_login, "check", check)
+    placed, report = _front_door(tmp_path, executed)
+    ((_, argv, environ),) = executed
+    assert environ["CLAUDE_CONFIG_DIR"] == str(login.home(2))
+    assert not [name for name in environ if name == "CLAUDE_CODE_OAUTH_TOKEN" or name.startswith("AH_CC_TOKEN_")]
+    at = argv.index("--remote-control")
+    assert argv[at : at + 4] == RC
+    assert (placed.route_kind, placed.account) == ("interactive", "twoatexample_com")
+    assert placed.remote_control == {"state": "on", "detail": TITLE}
+    assert report["account"] == "twoatexample_com"
+    assert login.failed(1)
+
+
 @pytest.mark.feature("front-door-launch-chain")
 def test_an_expired_front_door_login_execs_the_token_fallback_and_reports_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, executed: list[Exec]

@@ -1,0 +1,19 @@
+rules:
+  - id: master-login-slot-scope
+    languages: [python]
+    severity: ERROR
+    message: The login command takes the exclusive master login slot only through `with master_claude_login.holding(...)`, which drops the claim in the scope that takes it; a bare claim stays held through the OpenBao store prompt and refuses every master launch on the slot.
+    pattern-either:
+      - pattern: $LOGIN.claim(..., alone=True)
+      - pattern: $LOGIN.claim($NAME, $PID, $ALIVE, $FLOOR, True)
+      - pattern: $LOGIN._claim(..., alone=True)
+      - pattern: $LOGIN._claim($FOLDER, $NAME, $PID, $ALIVE, $FLOOR, True)
+      - patterns:
+          - pattern: $LOGIN.holding(...)
+          - pattern-not-inside: |
+              with $CTX:
+                  ...
+    paths:
+      include:
+        - /scripts/claude_login.py
+        - '*.test.py'

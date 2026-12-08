@@ -919,9 +919,9 @@ The delivered writers of each key:
 | `finished` | `stopped branch` | The `start` group site in `scripts.swarm.tick`, which ends the pass |
 | `doc`, `rows` | `ledger state` | `automated cleanup`, `launch checks`, `sleeping`, `orphans`, `fleet red notice` |
 | `sleeping` | `sleeping` | `drained resume`, `dispatch seat`, `night watch`, `codex hook order` |
-| `agents` | `page relay` | `stall watch`, `inbox wake` |
+| `agents` | `page relay` | `live agents`, `inbox wake` |
 | `view` | `tick view` | The slow lane event steps, `health findings`, `metrics record`, `status publish` |
-| `live` | `stall watch` | `overrun pass` |
+| `live` | `live agents` | `stall watch`, `overrun pass`, `master loop` |
 | `found` | `health findings` | `findings pass`, `metrics record`, `status publish` |
 | `judged`, `stop` | `intent check`, `ledger health` | No step; `stop` is read by `scripts.swarm.cli.run_tick` |
 

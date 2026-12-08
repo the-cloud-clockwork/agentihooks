@@ -111,3 +111,24 @@ def test_pending_refresh_and_cross_account_retry_do_not_take_new_room(redis, clo
     assert slots.reserve("codex:one", "second", 1, 300000)
     assert slots.reserve("claude:one", "third", 1, 1000)
     assert slots.counts() == {"codex:one": 1, "claude:one": 1}
+
+
+@pytest.mark.parametrize("reported", [None, {}, {"masters": 2}])
+def test_global_master_ceiling_combines_hive_and_durable_counts(
+    monkeypatch: pytest.MonkeyPatch, reported: dict[str, int] | None
+) -> None:
+    from unittest.mock import Mock
+
+    from scripts.routing import aggregate
+    from scripts.routing.master_account import MasterAccount
+
+    environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
+    monkeypatch.setattr(reservation.master_account, "load", lambda env: {"codex": MasterAccount("codex", "one")})
+    census = Mock(side_effect=AssertionError("master census"))
+    monkeypatch.setattr(aggregate, "current", census)
+    held = reservation.current("codex", environ, store_of=census)
+    assert held is not None
+    assert held == reservation.Reservation("codex", "one", 0)
+    assert held.closes("one", 30.0)
+    assert not held.closes("one", 29.0)
+    census.assert_not_called()

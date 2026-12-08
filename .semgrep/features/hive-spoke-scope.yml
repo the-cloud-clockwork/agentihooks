@@ -1,0 +1,15 @@
+rules:
+  - id: feature-hive-spoke-scope
+    languages: [python]
+    severity: ERROR
+    message: The hive lane loop serves only the swarms its bus credential is scoped to; pass the store through scoped.
+    patterns:
+      - pattern-inside: |
+          def _loop(...):
+            ...
+      - pattern: run($STORE, ...)
+      - pattern-not: run(scoped(...), ...)
+    paths:
+      include:
+        - /scripts/hive/lanes.py
+        - '*.test.py'
