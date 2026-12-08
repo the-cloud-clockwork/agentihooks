@@ -15940,6 +15940,17 @@
       ]
     },
     {
+      "id": "nats-consumer-confirmed-termination",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-ack-wait-race-proof",
+      "behaviour": "A consumer fetch that dead letters or hides a delivery returns only after the server has applied the termination, so consumer state read right after the fetch no longer counts the message pending even when the termination is slow to reach the server.",
+      "seam": "scripts.events.nats _term and NatsConsumer _fetch; semgrep incident rule nats-consumer-unconfirmed-term",
+      "tests": [
+        "tests/events/test_nats_undecodable.py::test_an_undecodable_head_is_no_longer_pending_once_fetch_returns_while_its_termination_is_slow",
+        "tests/events/test_nats_dead_units.py::test_a_termination_waits_for_the_server_answer_on_the_reply_subject_for_five_seconds"
+      ]
+    },
+    {
       "id": "lab-static-test-count-units",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-units-missing",
