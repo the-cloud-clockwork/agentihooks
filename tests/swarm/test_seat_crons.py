@@ -582,18 +582,33 @@ def test_the_stall_drive_and_resource_check_follow_their_per_swarm_files(env: En
 
 
 @pytest.mark.feature("master-seat-duties-portable")
-@pytest.mark.parametrize(("expression", "tool"), [(EMAIL, "jq"), (RESOURCES, "kubectl"), (RESOURCES, "top")])
+@pytest.mark.parametrize(
+    ("expression", "tools", "expected"),
+    [
+        (EMAIL, ("jq",), "jq"),
+        (RESOURCES, ("kubectl",), "kubectl"),
+        (RESOURCES, ("top",), "top"),
+        (RESOURCES, ("top", "kubectl"), "top, kubectl"),
+    ],
+)
 def test_a_host_missing_a_declared_executable_keeps_the_live_cron_and_names_it(
-    env: Env, capsys: pytest.CaptureFixture[str], duty_tools: set[str], expression: str, tool: str
+    env: Env,
+    capsys: pytest.CaptureFixture[str],
+    duty_tools: set[str],
+    expression: str,
+    tools: tuple[str, ...],
+    expected: str,
 ) -> None:
     created()
     migrated(duties(env))
     hand = by_hand(expression)
-    duty_tools.discard(tool)
+    duty_tools.difference_update(tools)
     capsys.readouterr()
     assert run(SLUG, "start") == 0
     assert [view["id"] for view in aimed() if view["expression"] == expression] == [hand]
-    assert f"warning: the master seat crons of sw keep the {expression} cron without {tool}" in capsys.readouterr().err
+    assert (
+        f"warning: the master seat crons of sw keep the {expression} cron without {expected}" in capsys.readouterr().err
+    )
 
 
 @pytest.mark.feature("master-seat-duties-portable")
