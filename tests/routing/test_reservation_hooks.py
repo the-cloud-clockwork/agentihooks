@@ -233,3 +233,75 @@ def test_forced_claude_worker_route_reopens_after_the_week_resets(monkeypatch: p
     assert decision.credential is not None
     assert decision.credential.account == "shared"
     assert decision.source == "forced"
+
+
+@pytest.mark.feature("worker-slot-gate-fail-closed")
+@pytest.mark.parametrize("route", ["shared", "named:shared", "named:AH_CC_TOKEN_shared"])
+@pytest.mark.parametrize("empty_results", [False, True])
+def test_forced_claude_worker_refuses_a_missing_week_reading(
+    monkeypatch: pytest.MonkeyPatch, route: str, empty_results: bool
+) -> None:
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "shared"))
+    result = balancer.ProbeResult(
+        "shared", "allowed", "NORMAL", 30.0, balancer.QuotaWindow(10.0), balancer.QuotaWindow()
+    )
+    results = [] if empty_results else [result]
+    collect = Mock(return_value=(results, "cached"))
+    monkeypatch.setattr(balancer, "collect_results", collect)
+    environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture"}
+    with pytest.raises(balancer.RoutingError, match="reserved master slot") as refused:
+        balancer.forced(environ, route)
+    assert refused.value.results == results
+    collect.assert_called_once_with([balancer.Credential("AH_CC_TOKEN_shared", "fixture")], environ=environ)
+    collect.reset_mock()
+    assert balancer.forced({**environ, **MASTER_ENV}, route).credential == balancer.Credential(
+        "AH_CC_TOKEN_shared", "fixture"
+    )
+    collect.assert_not_called()
+
+
+@pytest.mark.feature("worker-slot-gate-fail-closed")
+@pytest.mark.parametrize("absent_quota", [False, True])
+def test_forced_codex_worker_refuses_a_missing_week_reading(
+    monkeypatch: pytest.MonkeyPatch, absent_quota: bool
+) -> None:
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("codex", "shared"))
+    reading = CodexQuota(0.0, "team", balancer.QuotaWindow(10.0), balancer.QuotaWindow())
+    quotas = {} if absent_quota else {"shared": reading}
+    pool = [codex_router.CodexAccount("shared")]
+    with pytest.raises(codex_router.RoutingError, match="reserved master slot"):
+        codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=WORKER_ENV)
+    assert codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=MASTER_ENV)[0].name == "shared"
+
+
+@pytest.mark.feature("worker-slot-gate-fail-closed")
+@pytest.mark.parametrize("route", ["", "shared", "named:shared", "named:AH_CC_TOKEN_shared"])
+def test_claude_worker_refuses_an_unreadable_master_login_list(monkeypatch: pytest.MonkeyPatch, route: str) -> None:
+    monkeypatch.setattr(reservation.master_account, "load_logins", Mock(side_effect=OSError("unreachable")))
+    collect = Mock(return_value=([_result("shared", 10.0)], "cached"))
+    monkeypatch.setattr(balancer, "collect_results", collect)
+    monkeypatch.setattr(balancer, "_api_side", Mock(return_value=([], 0)))
+    monkeypatch.setattr(balancer, "_closed", Mock(return_value=[]))
+    environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture"}
+
+    def choose(active_env: dict[str, str]) -> balancer.RouteDecision:
+        if route:
+            return balancer.forced(active_env, route)
+        return balancer.select_credential(active_env, sessions={}, now=0.0)
+
+    with pytest.raises(balancer.RoutingError, match="master login list unavailable"):
+        choose(environ)
+    assert choose({**environ, **MASTER_ENV}).credential == balancer.Credential("AH_CC_TOKEN_shared", "fixture")
+
+
+@pytest.mark.feature("worker-slot-gate-fail-closed")
+@pytest.mark.parametrize("route", ["", "shared"])
+def test_codex_worker_refuses_an_unreadable_master_login_list(monkeypatch: pytest.MonkeyPatch, route: str) -> None:
+    monkeypatch.setattr(reservation.master_account, "load_logins", Mock(side_effect=OSError("unreachable")))
+    monkeypatch.setattr(codex_router.place, "api_side", Mock(return_value=([], 0)))
+    monkeypatch.setattr(codex_router.place, "closure", Mock(return_value=[]))
+    reading = CodexQuota(0.0, "team", balancer.QuotaWindow(10.0), balancer.QuotaWindow(10.0))
+    pool = [codex_router.CodexAccount("shared")]
+    with pytest.raises(codex_router.RoutingError, match="master login list unavailable"):
+        codex_router.select(pool, {"shared": reading}, {}, 0.0, route=route, environ=WORKER_ENV)
+    assert codex_router.select(pool, {"shared": reading}, {}, 0.0, route=route, environ=MASTER_ENV)[0].name == "shared"

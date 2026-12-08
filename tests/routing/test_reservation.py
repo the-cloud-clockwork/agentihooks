@@ -23,7 +23,7 @@ def test_reservation_uses_one_weekly_line(masters: int, week_used: float | None,
 
 
 @pytest.mark.feature("worker-master-slot-gate")
-@pytest.mark.parametrize(("week_left", "closed"), [(71.0, False), (70.0, True), (0.0, True), (None, False)])
+@pytest.mark.parametrize(("week_left", "closed"), [(71.0, False), (70.0, True), (0.0, True), (None, True)])
 def test_slot_gate_matches_only_its_harness_subscription_and_normalized_account(
     week_left: float | None, closed: bool
 ) -> None:
@@ -56,7 +56,13 @@ def test_slot_gate_lists_all_login_slots_without_master_reads(monkeypatch: pytes
 @pytest.mark.parametrize("error", [OSError, ConnectionError])
 def test_slot_gate_handles_an_unreadable_login_list(monkeypatch: pytest.MonkeyPatch, error: type[Exception]) -> None:
     monkeypatch.setattr(reservation.master_account, "load_logins", Mock(side_effect=error("unreachable")))
-    assert reservation.slot_gate("claude", {}) == reservation.SlotGate("claude", frozenset())
+    gate = reservation.slot_gate("claude", {})
+    assert gate.closes("any-subscription", 100.0)
+    assert gate.closes("any-subscription", None)
+    assert gate.closes_row("claude", "subscription", "any-subscription", 100.0)
+    assert not gate.closes_row("codex", "subscription", "any-subscription", 0.0)
+    assert not gate.closes_row("claude", "api", "any-subscription", 0.0)
+    assert "master login list unavailable" in gate.reason
 
 
 def _process(proc: Path, pid: int, argv: list[str], env: dict[str, str], comm: str) -> None:
