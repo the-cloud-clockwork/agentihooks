@@ -1,6 +1,7 @@
 import os
 import sys
 import threading
+import time
 from http.client import HTTPConnection, HTTPMessage, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -24,18 +25,42 @@ def send_timeout(body: bytes | None) -> float:
 
 def exchange(method: str, target: str, body: bytes | None, headers: dict[str, str]) -> tuple[int, HTTPMessage, bytes]:
     origin = os.environ["SONAR_HOST_URL"].rstrip("/")
+    started = time.monotonic()
     while True:
         with IDLE_LOCK:
             pooled = IDLE.pop() if method == "GET" and IDLE else None
         connection = upstream(origin) if pooled is None else pooled
         try:
             if body is not None:
+                print(
+                    f"UPLOAD upstream start bytes={len(body)} timeout={send_timeout(body):.3f}",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 connection.connect()
                 connection.sock.settimeout(send_timeout(body))
             connection.request(method, urlsplit(origin).path + target, body=body, headers=headers)
+            if body is not None:
+                print(
+                    f"UPLOAD upstream sent bytes={len(body)} elapsed={time.monotonic() - started:.3f}",
+                    file=sys.stderr,
+                    flush=True,
+                )
             response = connection.getresponse()
+            if body is not None:
+                print(
+                    f"UPLOAD upstream status={response.status} elapsed={time.monotonic() - started:.3f}",
+                    file=sys.stderr,
+                    flush=True,
+                )
             payload = response.read()
         except Exception as error:
+            if body is not None:
+                print(
+                    f"UPLOAD upstream error={type(error).__name__} elapsed={time.monotonic() - started:.3f}",
+                    file=sys.stderr,
+                    flush=True,
+                )
             connection.close()
             if pooled is None or not isinstance(error, OSError) or isinstance(error, TimeoutError):
                 raise
@@ -56,7 +81,20 @@ class SonarProxy(BaseHTTPRequestHandler):
         self.forward()
 
     def forward(self) -> None:
+        started = time.monotonic()
+        if self.command == "POST":
+            print(
+                f"UPLOAD local start length={self.headers.get('Content-Length', 'absent')} transfer={self.headers.get('Transfer-Encoding', 'absent')}",
+                file=sys.stderr,
+                flush=True,
+            )
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.command == "POST":
+            print(
+                f"UPLOAD local received bytes={len(body)} elapsed={time.monotonic() - started:.3f}",
+                file=sys.stderr,
+                flush=True,
+            )
         headers = {
             name: value
             for name, value in self.headers.items()
