@@ -136,3 +136,23 @@ def test_the_answered_swarm_port_hands_every_other_read_to_the_real_port() -> No
     assert answered.naming == "the real naming port"
     assert answered.dependency_branches.published({"id": "a"}, {"id": "y"}, "sw")
     assert not answered.dependency_branches.published({"id": "a"}, {"id": "w"}, "sw")
+
+
+@pytest.mark.feature("rank-plan-reads-no-live-client")
+def test_a_resolved_rank_plan_reads_other_swarm_ports_from_the_port_bound_before_it(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import release_wait
+    from scripts.swarm_ledger import ports
+
+    branches = _Branches(set())
+    monkeypatch.setitem(ports.BOUND, "swarm", branches)
+    monkeypatch.setattr(release_wait, "tags", lambda config: [])
+    found = dispatcher.rank_gather(pinned.SLUG, store.config(pinned.SLUG), store, _stacked(), pinned.NOW, resolved=True)
+
+    def seen(found: dispatcher.Gathered) -> dict[str, Any]:
+        return {"naming": ports.swarm().naming, "bound": ports.swarm() is branches}
+
+    monkeypatch.setattr(dispatcher, "_plan", seen)
+    assert dispatcher.rank_plan(found) == {"naming": "the real naming port", "bound": False}
+    assert ports.BOUND["swarm"] is branches
