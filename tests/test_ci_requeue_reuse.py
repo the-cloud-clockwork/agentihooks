@@ -511,6 +511,17 @@ def test_main_adopt_writes_complete_false_when_a_kind_is_missing(
     assert (tmp_path / "output").read_text() == "complete=false\n"
 
 
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_main_without_arguments_reads_the_command_after_the_program_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    restored, root = _restored_leg(tmp_path)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setattr(requeue.sys, "argv", ["ci_requeue_reuse", "adopt", "3", str(restored), str(root)])
+    assert requeue.main() == 0
+    assert (tmp_path / "output").read_text() == "complete=true\n"
+
+
 def _workflow_jobs() -> dict[str, Any]:
     return yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
 
