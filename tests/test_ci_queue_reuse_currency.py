@@ -117,3 +117,44 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     assert (result.returncode == 0) is (currency == "true"), result.stdout + result.stderr
     if currency == "false":
         assert (tmp_path / "cancels").read_text() == "run cancel 42 -R owner/repo\n"
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_currency_extraction_executes_the_protected_base_instead_of_the_tested_head(tmp_path: Path) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
+    step = next(step for step in workflow["jobs"]["unit"]["steps"] if "CURRENCY_GRADER" in step.get("env", {}))
+    repository = tmp_path / "repository"
+    repository.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=Proof", "-c", "user.email=proof@example.invalid", *args],
+            cwd=repository,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    scripts = repository / "scripts"
+    scripts.mkdir()
+    (scripts / "__init__.py").write_text("")
+    module = scripts / "ci_queue_order.py"
+    module.write_text('print("protected base")\n')
+    git("add", "scripts")
+    git("commit", "-qm", "protected base")
+    base = git("rev-parse", "HEAD")
+    module.write_text('raise AssertionError("tested head must not grade currency")\n')
+    git("add", "scripts")
+    git("commit", "-qm", "tested head")
+    environment = {**os.environ, "RUNNER_TEMP": str(tmp_path), "CURRENCY_GRADER": base}
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step["run"]], cwd=repository, env=environment, check=True)
+    result = subprocess.run(
+        ["python3", "-m", "scripts.ci_queue_order", "leg"],
+        cwd=tmp_path / "currency-grader",
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout == "protected base\n"

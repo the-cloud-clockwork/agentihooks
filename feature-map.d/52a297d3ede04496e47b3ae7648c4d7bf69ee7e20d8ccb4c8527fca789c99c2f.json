@@ -72,7 +72,8 @@
     "tests/test_ci_queue_reuse_currency.py::test_missing_queue_ref_never_turns_a_failed_live_dev_read_into_admission",
     "tests/test_ci_queue_reuse_currency.py::test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group",
     "tests/test_ci_dev_reuse.py::test_record_preserves_authenticated_tree_and_workflow_evidence",
-    "tests/test_ci_reuse.py::test_record_distinguishes_tested_workflow_from_protected_workflow"
+    "tests/test_ci_reuse.py::test_record_distinguishes_tested_workflow_from_protected_workflow",
+    "tests/test_ci_queue_reuse_currency.py::test_currency_extraction_executes_the_protected_base_instead_of_the_tested_head"
   ],
   "rules": [
     "requeue-reuse-skips-tree-or-inputs"
