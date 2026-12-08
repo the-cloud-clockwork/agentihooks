@@ -14,11 +14,12 @@ SNAPSHOT = "tests/hive/test_config_probes.py::test_smoke_the_real_snapshot_publi
 @pytest.mark.feature("hive-probe-state-isolated-per-test")
 def test_the_real_snapshot_stays_green_after_the_recovery_offer_test_in_one_process() -> None:
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "addopts=", RECOVERY, SNAPSHOT],
+        [sys.executable, "-m", "pytest", "-v", "-p", "no:cacheprovider", "-p", "no:random_order", "-o", "addopts="]
+        + [RECOVERY, SNAPSHOT],
         cwd=ROOT,
         capture_output=True,
         text=True,
         timeout=50,
     )
     assert result.returncode == 0, result.stdout[-4000:]
-    assert "2 passed" in result.stdout, result.stdout[-4000:]
+    assert result.stdout.index(f"{RECOVERY} PASSED") < result.stdout.index(f"{SNAPSHOT} PASSED"), result.stdout
