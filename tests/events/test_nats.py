@@ -733,11 +733,11 @@ def test_a_nak_without_a_delay_redelivers_at_once():
     assert seen == [0]
 
 
-def test_a_dead_letter_is_published_before_the_original_is_terminated(monkeypatch):
+def test_a_dead_letter_is_published_before_the_original_is_terminated(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     message = SimpleNamespace(data=event().encode(), metadata=SimpleNamespace(num_delivered=4), headers=None)
 
-    async def terminate(terminated):
+    async def terminate(terminated: object) -> None:
         assert terminated is message
         calls.append("term")
 

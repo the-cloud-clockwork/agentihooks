@@ -174,6 +174,8 @@ def _held(bus: nats.NatsBus, prefix: bytes, seconds: float) -> Iterator[None]:
         yield
     finally:
         bus._nc.publish = original
+        if late:
+            bus._loop.run(asyncio.wait(late))
 
 
 @pytest.mark.feature("nats-consumer-confirmed-termination")
@@ -181,7 +183,7 @@ def test_an_undecodable_head_is_no_longer_pending_once_fetch_returns_while_its_t
     tmp_path: Path,
 ) -> None:
     with nats_server.running(tmp_path / "jetstream") as url:
-        bus = nats.open_bus(BusConfig(url=url, queue=QueuePolicy(max_deliver=1, ack_wait_ms=20)))
+        bus = nats.open_bus(BusConfig(url=url, queue=QueuePolicy(max_deliver=1, ack_wait_ms=5_000)))
         try:
             consumer = bus.lab_heads.consumer(scheduler.DURABLE, scheduler.SUBJECT)
             bus._loop.run(bus._js.publish("ci.lab.head.push", b"\xff", stream=nats.LAB_STREAM))
