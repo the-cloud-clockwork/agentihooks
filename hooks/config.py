@@ -32,6 +32,25 @@ _VALID_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _FILE_OWNED_KEYS: set[str] = set()
 
 
+def _logical_lines(text: str) -> list[tuple[int, str]]:
+    """Number each definition by its first line, joining a quoted value that closes on a later line into one."""
+    lines = text.splitlines()
+    joined: list[tuple[int, str]] = []
+    index = 0
+    while index < len(lines):
+        number, line = index + 1, lines[index]
+        index += 1
+        value = line.partition("=")[2].strip()
+        if not line.lstrip().startswith("#") and value[:1] in ('"', "'") and value.find(value[0], 1) == -1:
+            while index < len(lines):
+                line += "\n" + lines[index]
+                index += 1
+                if value[0] in lines[index - 1]:
+                    break
+        joined.append((number, line))
+    return joined
+
+
 def _parse_env_file(
     env_file: Path,
     *,
@@ -70,12 +89,8 @@ def _parse_env_file(
     if pass_keys is None:
         pass_keys = set()
     this_file: set[str] = set()
-    _open_quote = ""
-    for _n, _raw in enumerate(env_file.read_text(encoding="utf-8").splitlines(), 1):
-        if _open_quote:
-            if _open_quote in _raw:
-                _open_quote = ""
-            continue
+    for _n, _raw in _logical_lines(env_file.read_text(encoding="utf-8")):
+        _open_quote = ""
         _line = _raw.strip()
         if not _line or _line.startswith("#"):
             continue
@@ -104,7 +119,7 @@ def _parse_env_file(
                 file=sys.stderr,
             )
             continue
-        if _open_quote:
+        if _open_quote or "\n" in _val:
             multiline.add(_key)
         if _key in this_file:
             continue  # first definition within a file wins
