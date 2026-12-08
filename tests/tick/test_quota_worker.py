@@ -60,7 +60,7 @@ def test_quota_transport_rejects_an_environment_dictionary() -> None:
 def test_quota_snapshot_contains_only_declared_plain_fields(tmp_path: Path) -> None:
     quota_compute = importlib.import_module("scripts.tick.quota_compute")
 
-    config = SwarmConfig("quota", str(tmp_path), lanes={"master": {"agent": "codex"}})
+    config = SwarmConfig("quota", str(tmp_path), max_eng=2, max_ci=1, lanes={"master": {"agent": "codex"}})
     snapshot = quota_compute.snapshot(config, [], [], None, None, None, {})
 
     def plain(value: Any) -> None:
