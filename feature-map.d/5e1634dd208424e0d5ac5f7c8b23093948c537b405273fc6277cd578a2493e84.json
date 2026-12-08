@@ -1,0 +1,13 @@
+{
+  "id": "quota-compute-on-a-bounded-cpu-worker",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2997",
+  "behaviour": "Quota worker integration preserves numeric capacity, missing master reservations, successor account choices, running workers and quota notice thresholds while the parent retains authority and effects.",
+  "seam": "quota_notice.refresh, capacity.calculate and the parent quota application boundary",
+  "tests": [
+    "tests/tick/test_quota_characterisation.py::test_numeric_capacity_keeps_the_missing_master_reservation",
+    "tests/tick/test_quota_characterisation.py::test_numeric_capacity_keeps_fixed_successor_account_choices",
+    "tests/tick/test_quota_characterisation.py::test_numeric_capacity_keeps_running_workers_when_quota_closes",
+    "tests/tick/test_quota_characterisation.py::test_numeric_notice_thresholds_keep_the_harness_window_policy"
+  ]
+}
