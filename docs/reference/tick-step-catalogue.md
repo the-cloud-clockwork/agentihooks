@@ -22,7 +22,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | ledger watchdog | before | tick | 2 | 120 | ledger health | none | none |
 | close space | close | tick | 2 | 60 | drained resume | none | none |
 | conversations | close | slow | 2 | 120 | none | none | none |
-| handoff transfers | close | tick | 2 | 60 | none | none | none |
+| handoff transfers | close | tick | 2 | 60 | none | none | swarm-handoff-binding |
 | session models | close | slow | 2 | 120 | none | none | none |
 | settle | close | tick | 2 | 60 | launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | none |
 | heartbeat | closing | closing | 2 | 60 | none | none | none |

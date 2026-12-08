@@ -71,6 +71,7 @@ def _fakes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, tuple[Any, ...]]]
     monkeypatch.setattr(agent_steps, "_conversations", fake("conversations", None))
     monkeypatch.setattr(agent_steps, "_session_models", fake("models", ["model"]))
     monkeypatch.setattr(tick_module.transfers, "observe", fake("transfers", ["transfer"]))
+    monkeypatch.setattr(tick_module.transfers, "prune", fake("prune", None))
     return seen
 
 
