@@ -485,10 +485,7 @@ def _isolate_real_user_paths(
         assert not any(resolved.is_relative_to(root) for root in installer_isolation.PROTECTED_PATHS), (
             f"{label}() still resolves to a live install path ({value}) — refusing to run"
         )
-        if not resolved.is_relative_to(tmp_path.resolve()):
-            swarm_v2_isolation.refuse(
-                "escape", f"{label} resolves outside the fixture directory {tmp_path}: {resolved}"
-            )
+        swarm_v2_isolation.confine_resolved(tmp_path, label, resolved)
     before = swarm_v2_isolation.REJECTIONS.copy()
     yield
     delta = swarm_v2_isolation.REJECTIONS - before
