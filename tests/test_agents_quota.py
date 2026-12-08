@@ -1224,13 +1224,14 @@ def test_balance_table_defaults_to_the_codex_rows_at_its_own_time_and_counts_mas
     ("masters", "explanation"),
     [
         (None, ""),
-        (0, ""),
-        (1, "reserved for 1 live master: workers stop at 70% of the week"),
-        (2, "reserved for 2 live masters: workers stop at 60% of the week"),
-        (3, "reserved for 3 live masters: workers stop at 50% of the week"),
+        (0, "reserved master slot: workers stop at 70% of the week left"),
+        (1, "reserved master slot: workers stop at 70% of the week left"),
+        (3, "reserved master slot: workers stop at 70% of the week left"),
     ],
 )
-def test_balance_explains_the_declared_accounts_master_reservation(monkeypatch, harness, masters, explanation):
+def test_balance_explains_the_declared_accounts_master_reservation(
+    monkeypatch: pytest.MonkeyPatch, harness: str, masters: int | None, explanation: str
+) -> None:
     from hooks.context import account_sessions
     from scripts.routing import reservation
     from scripts.routing.master_account import MasterAccount
@@ -1249,7 +1250,7 @@ def test_balance_explains_the_declared_accounts_master_reservation(monkeypatch, 
     if explanation:
         assert f"{harness} {slug}: {explanation}" in table.splitlines()
     else:
-        assert "reserved for" not in table
+        assert "reserved master slot" not in table
 
 
 @pytest.mark.parametrize("fable", [False, True])
@@ -1293,14 +1294,14 @@ def _week_row(agent: str, account: str, week_left: float | None, kind: str = SUB
     return agents_quota.QuotaRow(agent, account, "NORMAL", 1, 90.0, week_left, None, "log", cap=4, kind=kind)
 
 
-def test_the_master_reservation_closes_only_the_rows_the_swarm_quota_view_closes():
-    from scripts.routing.reservation import Reservation
+def test_the_master_reservation_closes_only_the_rows_the_swarm_quota_view_closes() -> None:
+    from scripts.routing.reservation import WORKER_REASON, Reservation
 
-    reason = "reserved for 1 live master: workers stop at 70% of the week"
+    reason = WORKER_REASON
     rows = [
-        _week_row("codex", "default", 30.0),
+        _week_row("codex", "default", 70.0),
         replace(_week_row("codex", "default", 10.0), seven_day_resets_at=250),
-        _week_row("codex", "default", 30.1),
+        _week_row("codex", "default", 71.0),
         replace(_week_row("codex", "default", 10.0), seven_day_resets_at=200),
         _week_row("codex", "spare", 10.0),
         _week_row("codex", "default", None),
@@ -1310,11 +1311,16 @@ def test_the_master_reservation_closes_only_the_rows_the_swarm_quota_view_closes
     closed = [replace(row, state="CLOSED", cap=0, reserved=reason) for row in rows[:2]]
     held = {"codex": Reservation("codex", "default", 1), "claude": None}
     assert agents_quota.with_reservations(rows, held, 200.0) == [*closed, *rows[2:]]
-    assert agents_quota.with_reservations(rows, {"codex": Reservation("codex", "default", 0)}, 200.0) == rows
+    assert agents_quota.with_reservations(rows, {"codex": Reservation("codex", "default", 0)}, 200.0) == [
+        *closed,
+        *rows[2:],
+    ]
 
 
 @pytest.mark.parametrize("fable", [False, True])
-def test_balance_table_names_the_master_reservation_for_each_harness(monkeypatch, fable):
+def test_balance_table_names_the_master_reservation_for_each_harness(
+    monkeypatch: pytest.MonkeyPatch, fable: bool
+) -> None:
     from hooks.context import account_sessions
     from scripts.routing import reservation
 
@@ -1333,8 +1339,8 @@ def test_balance_table_names_the_master_reservation_for_each_harness(monkeypatch
     plain = agents_quota.balance_table([home], {}, 20_000.0, fable, observed={"home": 20_000.0})
     monkeypatch.setattr(reservation, "current", lambda harness, environ: asked.append(harness) or held[harness])
     lines = agents_quota.balance_table([home], {}, 20_000.0, fable, observed={"home": 20_000.0}).splitlines()
-    claude = "claude home: reserved for 2 live masters: workers stop at 60% of the week"
-    codex_line = "codex default: reserved for 1 live master: workers stop at 70% of the week"
+    claude = f"claude home: {reservation.WORKER_REASON}"
+    codex_line = f"codex default: {reservation.WORKER_REASON}"
     footer = [claude, *([] if fable else [codex_line])]
     assert lines[len(plain.splitlines()) :] == footer
     assert asked == (["claude"] if fable else ["claude", "codex"])

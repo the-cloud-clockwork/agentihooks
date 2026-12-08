@@ -1,0 +1,22 @@
+rules:
+  - id: nats-consumer-unconfirmed-term
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A consumer fetch must terminate through _term, which waits for the server to apply the termination; a bare
+      Msg.term only publishes it and leaves the message pending after the fetch returns.
+    paths:
+      include:
+        - /scripts/events/nats.py
+        - nats-consumer-unconfirmed-term.py
+    patterns:
+      - pattern-inside: |
+          class $CONSUMER:
+              ...
+      - pattern-inside: |
+          def $METHOD(...):
+              ...
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(fetch|_fetch)$
+      - pattern: $MSG.term()

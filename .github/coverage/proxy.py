@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 UPSTREAM_TIMEOUT = 30
+UPLOAD_FLOOR = 128 * 1024
 IDLE: list[HTTPConnection] = []
 IDLE_LOCK = threading.Lock()
 
@@ -17,6 +18,10 @@ def upstream(origin: str) -> HTTPConnection:
     return HTTPConnection(host.netloc, timeout=UPSTREAM_TIMEOUT)
 
 
+def send_timeout(body: bytes | None) -> float:
+    return max(UPSTREAM_TIMEOUT, len(body or b"") / UPLOAD_FLOOR)
+
+
 def exchange(method: str, target: str, body: bytes | None, headers: dict[str, str]) -> tuple[int, HTTPMessage, bytes]:
     origin = os.environ["SONAR_HOST_URL"].rstrip("/")
     while True:
@@ -24,6 +29,9 @@ def exchange(method: str, target: str, body: bytes | None, headers: dict[str, st
             pooled = IDLE.pop() if method == "GET" and IDLE else None
         connection = upstream(origin) if pooled is None else pooled
         try:
+            if body is not None:
+                connection.connect()
+                connection.sock.settimeout(send_timeout(body))
             connection.request(method, urlsplit(origin).path + target, body=body, headers=headers)
             response = connection.getresponse()
             payload = response.read()

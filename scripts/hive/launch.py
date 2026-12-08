@@ -417,6 +417,14 @@ class HiveLaunch:
                     hive.pop(placement.FIRST_ROOM, None)
         return waited
 
+    def _placeable(self, config: SwarmConfig, lane: str, now: int) -> tuple[list[dict], placement.Wait | None]:
+        """The hives a lane may place on, with the wait when the swarm's master hive list has no live hive.
+
+        A master may place only on the first live hive of the master hive list."""
+        hives = self.hives()
+        hosts = placement.master_hosts(hives, config.master_hives, now) if lane == placement.MASTER else hives
+        return ([], hosts) if isinstance(hosts, placement.Wait) else (hosts, None)
+
     def _select(
         self,
         config: SwarmConfig,
@@ -427,14 +435,15 @@ class HiveLaunch:
     ) -> Selection | placement.Wait:
         chosen = config.lanes.get(lane, {})
         saved = task.get("launch_assignment") or profile_choice.transfer(task)
-        hives, now = self.hives(), lease.now_ms(self.store)
-        hives = [hive for hive in hives if hive["id"] not in (excluded or ())]
+        now = lease.now_ms(self.store)
+        hosts, waiting = self._placeable(config, lane, now)
+        hives = [hive for hive in hosts if hive["id"] not in (excluded or ())]
         advertised = hosted_profiles(self.store.redis, hives)
         hosted: frozenset[str] = frozenset().union(*advertised.values())
         decision = self.herdr._profile_decision(config, lane, task, saved, saved, dict(os.environ), hosted)
         profile: str = decision.profile
         role = ROLE_PROFILES.get(profile, profile)
-        hives, refused = _pinned(_by_origin(hives, config.repo), task, role)
+        hives, refused = _pinned(_by_origin(hives, config.repo), task, role) if waiting is None else ([], waiting)
         if refused:
             return self._record_wait(lane, task, refused)
         listed = tuple(hives)

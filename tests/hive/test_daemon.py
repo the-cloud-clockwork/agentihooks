@@ -322,6 +322,18 @@ def test_beat_publishes_the_master_login_account(redis, monkeypatch, account, en
     assert registry.show(redis, "machine")["master_login_enabled"] == ("yes" if enabled else "no")
 
 
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_each_beat_prunes_dead_master_login_holders(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
+    )
+    pruned = Mock(return_value={})
+    monkeypatch.setattr(daemon.master_claude_login, "prune_all", pruned)
+    daemon.beat(redis, "machine")
+    daemon.beat(redis, "machine")
+    assert pruned.call_count == 2
+
+
 @pytest.mark.parametrize(("member", "indexed", "ttl"), [("machine", set(), 10), ("other", {"machine"}, 45)])
 def test_a_member_beat_leaves_the_index_and_launch_slots_to_the_controller(redis, monkeypatch, member, indexed, ttl):
     import time

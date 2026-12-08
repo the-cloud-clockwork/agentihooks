@@ -43,8 +43,9 @@ custom profile or bundle when you need opinionated rules (e.g. `anton`, `brain`)
 
 ## Process Watching
 - Async waits (builds, rollouts, CI runs) → use the `Monitor` tool with a
-  filtered event stream. Do not go idle. Do not poll with `CronCreate` — cron
-  is for wall-clock schedules, `Monitor` is for watching things you started.
+  filtered event stream. Do not go idle. Use durable seat crons via
+  `agentihooks cron add --seat <seat>@<slug>` for swarm wall-clock schedules;
+  `Monitor` is for watching things you started.
 
 ## Response Style
 

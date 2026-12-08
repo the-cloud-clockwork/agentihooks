@@ -5378,7 +5378,7 @@ pod.
 **Container env file.** An ssh shell does not inherit the pod's environment. Each start writes
 `$AGENTIHOOKS_HOME/hive-container.env` (mode 0600), which agentihooks loads with the other `*.env` files in its home,
 so `agentihooks` commands in an ssh shell or herdr pane see the pod's settings. It copies the variables whose names
-start with `AH_`, `AGENTIHOOKS_`, `HIVE_`, `SWARM_`, `LANGFUSE_`, `BRAIN_` or `AMYGDALA_`, plus `KB_ROUTER_TOKEN` and
+start with `AH_`, `AGENTIHOOKS_`, `HIVE_`, `SWARM_`, `LANGFUSE_`, `BRAIN_`, `AMYGDALA_` or `MCP_KEY_`, plus `KB_ROUTER_TOKEN` and
 `SSL_CERT_FILE`, each value shell quoted. It leaves out `SWARM_SECRET` and `AGENTIHOOKS_LEDGER_AGENT_TOKEN`, values
 with a newline, and values with a single quote or backslash, which python-dotenv cannot read back; each of the last
 kind logs `worker-hive: <name> holds a quote or backslash, which python-dotenv cannot read back; left out`.

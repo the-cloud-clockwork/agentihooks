@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -6,8 +7,10 @@ import pytest
 @pytest.mark.parametrize("quota_handoff", [False, True])
 @pytest.mark.parametrize("lane", ["master", "eng"])
 @pytest.mark.parametrize("five_left,week_left,cap", [(90, 25, 6), (90, 9, 6), (4, 25, 0), (90, 25, None), (90, 25, 0)])
-def test_only_the_master_can_use_reserved_room(tmp_path, lane, five_left, week_left, cap, quota_handoff):
-    from scripts.routing.reservation import Reservation
+def test_only_the_master_can_use_reserved_room(
+    tmp_path: Path, lane: str, five_left: float, week_left: float, cap: int | None, quota_handoff: bool
+) -> None:
+    from scripts.routing.reservation import SlotGate
     from scripts.swarm.capacity import Account, reserve
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.tick import SpawnError
@@ -24,7 +27,7 @@ def test_only_the_master_can_use_reserved_room(tmp_path, lane, five_left, week_l
     state = "UNKNOWN" if cap is None else "OPEN" if cap else "CLOSED"
     runtime._quota_accounts = reserve(
         [Account("claude", "reserved", state, 0, five_left, week_left, cap)],
-        Reservation("claude", "reserved", 1),
+        SlotGate("claude", frozenset({"reserved"})),
     )
     config = SimpleNamespace(
         slug="proof",
@@ -34,7 +37,7 @@ def test_only_the_master_can_use_reserved_room(tmp_path, lane, five_left, week_l
         lanes={lane: {"agent": "claude"}},
         autonomy="delegate",
     )
-    task = {"id": lane, "title": "proof", "seat": "master-2@proof", "route_kind": "subscription"}
+    task: dict[str, object] = {"id": lane, "title": "proof", "seat": "master-2@proof", "route_kind": "subscription"}
     if quota_handoff:
         task["handoff"] = "Continue the task after quota handoff."
         task["handoff_envelope"] = {

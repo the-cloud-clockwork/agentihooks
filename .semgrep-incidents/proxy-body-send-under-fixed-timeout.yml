@@ -1,0 +1,21 @@
+rules:
+  - id: proxy-body-send-under-fixed-timeout
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The coverage proxy sends a request body under the fixed upstream timeout. A socket timeout bounds the whole
+      send, so a 56 MB Sonar report upload to api ce submit ends in a 504 write timeout after thirty seconds. Connect
+      first, then set the socket timeout to send_timeout(body) before sending the body.
+    paths:
+      include:
+        - /.github/coverage/proxy.py
+        - proxy-body-send-under-fixed-timeout.py
+    patterns:
+      - pattern-either:
+          - pattern: $CONN.request($METHOD, $URL, body=$BODY, ...)
+          - pattern: $CONN.request($METHOD, $URL, $BODY, ...)
+      - pattern-not-inside: |
+          if $BODY is not None:
+              ...
+              $CONN.sock.settimeout(send_timeout($BODY))
+          ...
