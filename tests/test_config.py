@@ -2,6 +2,7 @@
 
 import os
 import sys
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -211,3 +212,19 @@ class TestMultilineEnvValues:
             assert os.environ["AGENTIHOOKS_MULTILINE_REPORTED"] == marked
         err = capsys.readouterr().err
         assert err.count("[agentihooks] these values span several lines") == 1
+
+    @pytest.mark.feature("env-file-multiline-quoted-values-load-whole")
+    @pytest.mark.parametrize("quote", ["'", '"'])
+    def test_loader_keeps_every_line_of_a_quoted_multiline_value(self, tmp_path: Path, quote: str) -> None:
+        from hooks.config import _parse_env_file
+
+        value = "-----BEGIN FAKE KEY-----\nZmFrZS0wMDAw\n-----END FAKE KEY-----"
+        env_file = tmp_path / "x.env"
+        env_file.write_text(f"FAKE_PEM_0001={quote}{value}{quote}\nAFTER_NAME_0002=yes\n")
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FAKE_PEM_0001", None)
+            os.environ.pop("AFTER_NAME_0002", None)
+            multiline = _parse_env_file(env_file)
+            loaded = (os.environ.get("FAKE_PEM_0001"), os.environ.get("AFTER_NAME_0002"))
+        assert loaded == (value, "yes")
+        assert multiline == {"FAKE_PEM_0001"}
