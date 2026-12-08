@@ -158,6 +158,10 @@ TARGET = {("gate-protected.yml", "grade")}
 
 # The runner class table holds the release path and the access read back on hosted runners.
 CLASSED = {
+    ("executor-recipes-proof.yml", "admission"),
+    ("executor-recipes-proof.yml", "toolchain"),
+    ("executor-recipes-proof.yml", "comparison"),
+    ("executor-recipes-proof.yml", "composites"),
     ("mutation-deadline-proof.yml", "receipts"),
     ("ci-templates.yml", "actionlint"),
     ("pages.yml", "build"),

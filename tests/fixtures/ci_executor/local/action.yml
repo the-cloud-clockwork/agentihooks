@@ -1,0 +1,15 @@
+name: Protected recipe composite fixture
+description: Exercise a local composite from its declared checkout
+inputs:
+  message:
+    description: Source label
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MESSAGE: ${{ inputs.message }}
+      run: |
+        revision="$(git -C "$GITHUB_ACTION_PATH" rev-parse HEAD)"
+        printf '%s\n%s\n' "$MESSAGE" "$revision" > "$RUNNER_TEMP/executor-$MESSAGE.txt"
