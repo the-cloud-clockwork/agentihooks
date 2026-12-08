@@ -455,7 +455,8 @@ def test_close_waits_for_a_paused_replacement_and_reaps_the_child_it_published(
 
 @pytest.mark.feature("bounded-cpu-worker")
 def test_a_job_that_replied_in_time_leaves_its_child_alive_after_its_deadline(worker: cpu_worker.Worker) -> None:
-    first = worker.run(PID, None, _soon(1.0)).value
+    first = worker.run(PID, None, _soon()).value
+    assert worker.run(PID, None, _soon(1.0)).value == first
     time.sleep(2.0)
     assert worker.live() == 1
     assert worker.run(PID, None, _soon()).value == first
