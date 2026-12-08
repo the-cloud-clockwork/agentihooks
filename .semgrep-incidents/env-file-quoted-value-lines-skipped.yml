@@ -1,0 +1,25 @@
+rules:
+  - id: env-file-quoted-value-lines-skipped
+    languages: [python]
+    severity: ERROR
+    message: >-
+      An env file parser that skips the lines after an opening quote until the closing quote keeps only the first
+      line of a quoted multi line value. On the automation VM this cut the GitHub App private key in the
+      agentihooks autoload to its BEGIN line, so the token mint raised InvalidKeyError and the gh check failed.
+      Join the quoted value across lines until its closing quote, as _logical_env_lines does.
+    paths:
+      include:
+        - /hooks/
+        - /scripts/
+        - env-file-quoted-value-lines-skipped.py
+    pattern-either:
+      - pattern: |
+          if $OPEN:
+              if $OPEN in $RAW:
+                  $OPEN = ""
+              continue
+      - pattern: |
+          if $OPEN:
+              if $RAW.find($OPEN) != -1:
+                  $OPEN = ""
+              continue
