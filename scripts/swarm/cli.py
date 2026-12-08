@@ -240,6 +240,7 @@ TRANSPORT_KEYS = {"codex-inbox-transport": "codex_inbox_transport"}
 HIVE_PLACEMENT = "hive-placement"
 ON_OFF = {"on": True, "off": False}
 PLACEMENT_NODES = "placement-nodes"
+TEXT_KEYS = ("engine", "tick-mode", "watchdog-address", "placement-mode", "master-hives")
 WRAPPER_PREFIX = (
     "wrapper probes",
     "wrapper health",
@@ -281,6 +282,7 @@ CONFIG_KEYS = {
     "watchdog-address": "watchdog_address",
     "placement-mode": "placement_mode",
     PLACEMENT_NODES: "placement_nodes",
+    "master-hives": "master_hives",
 }
 GATE_KEYS = {f"{name}-gate": name for name in catalog.defaults()}
 RETIRES_MASTER = frozenset({"stop now", "close ledger"})
@@ -1344,11 +1346,7 @@ def api_address(value: str, refusal: str) -> str:
 
 
 def config_value(key: str, value: str) -> str | bool | int | float:
-    if (
-        key in default_models.KEYS
-        or key in TRANSPORT_KEYS
-        or key in ("engine", "tick-mode", "watchdog-address", "placement-mode")
-    ):
+    if key in default_models.KEYS or key in TRANSPORT_KEYS or key in TEXT_KEYS:
         return value
     if key == HIVE_PLACEMENT:
         return on_off(value)
@@ -1489,6 +1487,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 "hive_placement": config.hive_placement,
                 "placement_mode": config.placement_mode,
                 "placement_nodes": config.placement_nodes,
+                "master_hives": config.master_hives,
                 "local_max_agents": config.local_max_agents,
                 "api_url": config.api_url,
                 "codex_inbox_transport": config.codex_inbox_transport,

@@ -67,6 +67,7 @@ def beat(redis: "Redis", local_id: str) -> None:
     if not member:
         _index_hive(redis, local_id)
     fields = {name: report[name] for name in ("slots", "interactive", "repos")}
+    master_claude_login.prune_all()
     logins = _master_login_inventory()
     fields["master_logins"] = logins
     fields["master_login"] = {"claude": logins[0]["account"] if logins else master_claude_login.signed_in()}
@@ -233,9 +234,13 @@ def _newer(reading: dict | None, mine: dict) -> bool:
 
 
 def publish_config(redis: "Redis", local_id: str, repos: list[str]) -> None:
+    from scripts import openbao_kv
     from scripts.hive import config
 
-    config.publish(redis, local_id, repos)
+    try:
+        config.publish(redis, local_id, repos)
+    except (openbao_kv.OpenBaoError, registry.HiveError) as exc:
+        print(f"hive config snapshot unpublished ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
 
 
 def fence(redis: "Redis", local_id: str, runtime: "LocalHerdrRuntime") -> bool:
