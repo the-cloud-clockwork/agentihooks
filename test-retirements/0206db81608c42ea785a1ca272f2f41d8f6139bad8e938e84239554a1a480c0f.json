@@ -1,0 +1,6 @@
+{
+  "tests/test_swarm_v2_approved_accounts.py::test_a_claude_fleet_reading_at_five_percent_of_its_five_hours_takes_no_hive_agent": {
+    "reader": "standards-reader",
+    "reason": "The removed test covered the retired five hour gate, or was renamed to a week only equivalent in the same file; the Standards reader ruled each id dead behaviour or a direct replacement in review round one."
+  }
+}

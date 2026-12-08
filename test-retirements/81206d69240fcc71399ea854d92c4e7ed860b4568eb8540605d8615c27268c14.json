@@ -1,0 +1,6 @@
+{
+  "tests/test_session_bands.py::test_an_account_under_the_five_hour_floor_takes_no_new_session[4.9]": {
+    "reader": "standards-reader",
+    "reason": "The removed test covered the retired five hour gate, or was renamed to a week only equivalent in the same file; the Standards reader ruled each id dead behaviour or a direct replacement in review round one."
+  }
+}
