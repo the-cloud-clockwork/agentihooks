@@ -13,7 +13,7 @@ from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
 from scripts.gates.talk import WORKER_LANES
 from scripts.handoff import transfers
-from scripts.hive import admission, placement_waits, reports
+from scripts.hive import admission, master_hive_findings, placement_waits, reports
 from scripts.inbox import outbox
 from scripts.inbox.store import InboxStore
 from scripts.swarm import (
@@ -188,6 +188,7 @@ def findings(
         + order_waiting.findings(store, slug)
         + ordering_dependencies.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
         + placement_waits.findings(store, slug, now_ms())
+        + master_hive_findings.findings(store, slug, config, now_ms())
         + standing.findings(store.redis, slug, now_ms())
         + early_ends.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
         + hive_writes.findings(store.redis)
