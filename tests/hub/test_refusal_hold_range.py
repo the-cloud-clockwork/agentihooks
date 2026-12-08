@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.hub import admission
+from scripts.swarm import effort_range
 from tests.hub.test_admission import REFUSAL, SLUG, _refused_give_back, _released, again
 from tests.hub.test_admission import rig as rig
 
@@ -39,7 +40,8 @@ def test_a_held_task_stays_held_when_the_range_and_release_are_rewritten_unchang
     _released(rig, monkeypatch, "2.17.1330", "2.17.1330")
     _refused_give_back(rig)
 
-    rig.store.update(SLUG, effort_min="medium", effort_max="xhigh")
+    low, high = effort_range.DEFAULT
+    rig.store.update(SLUG, effort_min=low, effort_max=high)
     _beat_release(rig, "2.17.1330")
 
     assert rig.admitter.admit(SLUG, again(rig)) == {"held": f"{admission.REFUSAL_HELD}: {REFUSAL}"}
