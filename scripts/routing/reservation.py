@@ -11,8 +11,9 @@ from scripts.routing.slots import API, account_key
 if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore
 
-CEILINGS = ((3, 50.0), (2, 60.0), (1, 70.0))
-LOWEST = min(limit for _, limit in CEILINGS)
+WORKER_WEEK_LEFT = 70.0
+LOWEST = 100.0 - WORKER_WEEK_LEFT
+WORKER_REASON = "reserved master slot: workers stop at 70% of the week left"
 MASTER_LEAVES = 98.0
 MASTER_NAME = "master@"
 AGENT_NAME = "AGENTIHOOKS_AGENT_NAME"
@@ -78,21 +79,42 @@ def primary_login_ceiling(account: str, environ: Mapping[str, str]) -> float | N
     return 100.0 - primary_reserve_pct(environ)
 
 
-def ceiling(masters_live: int) -> float | None:
-    return next((limit for count, limit in CEILINGS if masters_live >= count), None)
+def ceiling(_masters_live: int) -> float:
+    return LOWEST
 
 
-def reached(week_used: float | None, masters_live: int) -> bool:
-    limit = ceiling(masters_live)
-    return limit is not None and week_used is not None and week_used >= limit
+def reached(week_used: float | None, _masters_live: int) -> bool:
+    return week_used is not None and 100.0 - week_used <= WORKER_WEEK_LEFT
 
 
-def reason(masters_live: int) -> str:
-    limit = ceiling(masters_live)
-    if limit is None:
-        return ""
-    noun = "master" if masters_live == 1 else "masters"
-    return f"reserved for {masters_live} live {noun}: workers stop at {limit:g}% of the week"
+def reason(_masters_live: int) -> str:
+    return WORKER_REASON
+
+
+@dataclass(frozen=True)
+class SlotGate:
+    harness: str
+    accounts: frozenset[str]
+
+    @property
+    def reason(self) -> str:
+        return WORKER_REASON
+
+    def closes(self, slug: str, week_left: float | None) -> bool:
+        return account_key(slug) in self.accounts and week_left is not None and week_left <= WORKER_WEEK_LEFT
+
+    def closes_row(self, harness: str, kind: str, slug: str, week_left: float | None) -> bool:
+        return harness == self.harness and kind != API and self.closes(slug, week_left)
+
+
+def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
+    from redis.exceptions import RedisError
+
+    try:
+        accounts = master_account.load_logins(environ)
+        return SlotGate(harness, frozenset(account_key(each.slug) for each in accounts if each.harness == harness))
+    except (OSError, RedisError):
+        return SlotGate(harness, frozenset())
 
 
 def _session(harness: str, pid: int, proc: Path) -> bool:
@@ -108,29 +130,6 @@ def interactive_sessions(harness: str, slug: str, proc: Path = account_sessions.
     except OSError:
         return 0
     return sum(1 for pid in pids if _session(harness, pid, proc) and marker in account_sessions._env_names(pid, proc))
-
-
-def master_agents(store: "RedisStore | None", harness: str, slug: str) -> int:
-    from scripts.swarm.store import MASTER
-
-    if store is None:
-        return 0
-    return sum(
-        1
-        for swarm in store.slugs()
-        for agent in store.agents(swarm)
-        if agent.lane == MASTER
-        and agent.state != "finished"
-        and agent.harness == harness
-        and agent.account == slug
-        and agent.route_kind not in ("interactive", "master-login")
-    )
-
-
-def masters_live(
-    harness: str, slug: str, store: "RedisStore | None" = None, proc: Path = account_sessions._PROC
-) -> int:
-    return interactive_sessions(harness, slug, proc) + master_agents(store, harness, slug)
 
 
 @dataclass(frozen=True)
@@ -154,45 +153,6 @@ class Reservation:
         return harness == self.harness and kind != API and week_left is not None and self.closes(slug, 100 - week_left)
 
 
-def _store(environ: Mapping[str, str]) -> "RedisStore | None":
-    from redis.exceptions import RedisError
-
-    from scripts.swarm.store import RedisStore, redis_client
-
-    try:
-        return RedisStore(redis_client(environ))
-    except (RedisError, OSError):
-        return None
-
-
-def _held(
-    harness: str,
-    slugs: list[str],
-    environ: Mapping[str, str],
-    store_of: "Callable[[Mapping[str, str]], RedisStore | None] | None",
-    proc: Path,
-) -> tuple[Reservation, ...]:
-    if not slugs:
-        return ()
-    store = (store_of or _store)(environ)
-    from scripts.routing import aggregate
-
-    if aggregate.enabled(environ):
-        import time
-
-        rows = aggregate.current(time.time())
-        return tuple(
-            Reservation(
-                harness,
-                slug,
-                rows.get(aggregate.name(f"{harness}:{slug}"), {}).get("masters", 0)
-                + master_agents(store, harness, slug),
-            )
-            for slug in slugs
-        )
-    return tuple(Reservation(harness, slug, masters_live(harness, slug, store, proc)) for slug in slugs)
-
-
 def current(
     harness: str,
     environ: Mapping[str, str],
@@ -203,8 +163,7 @@ def current(
 
     try:
         declared = master_account.load(environ).get(harness)
-        held = _held(harness, [declared.slug] if declared else [], environ, store_of, proc)
-        return held[0] if held else None
+        return Reservation(harness, declared.slug, 0) if declared else None
     except (OSError, RedisError):
         return None
 
@@ -214,14 +173,12 @@ def other_logins(
     environ: Mapping[str, str],
     proc: Path = account_sessions._PROC,  # pyright: ignore[reportPrivateUsage]
 ) -> tuple[Reservation, ...]:
-    """One reservation per declared master login account of `harness` beyond its slot 1, each on its own live
-    masters."""
     from redis.exceptions import RedisError
 
     try:
         accounts = master_account.load_logins(environ)
         slugs = [account.slug for account in accounts if account.harness == harness and account.slot != 1]
-        return _held(harness, slugs, environ, None, proc)
+        return tuple(Reservation(harness, slug, 0) for slug in slugs)
     except (OSError, RedisError):
         return ()
 
@@ -230,10 +187,6 @@ def is_master_session(environ: Mapping[str, str]) -> bool:
     if any(name.startswith(INTERACTIVE_PREFIX) for name in environ):
         return True
     return AGENT_NAME in environ and environ[AGENT_NAME].startswith(MASTER_NAME)
-
-
-def for_worker(harness: str, environ: Mapping[str, str]) -> Reservation | None:
-    return None if is_master_session(environ) else current(harness, environ)
 
 
 def other_logins_for_worker(harness: str, environ: Mapping[str, str]) -> tuple[Reservation, ...]:

@@ -840,10 +840,10 @@ def test_worker_on_the_master_account_hands_off_at_the_ceiling():
 
 
 @pytest.mark.feature("worker-quota-handoff-at-master-reservation")
-def test_reserved_candidates_take_no_handoff():
+def test_reserved_candidates_take_no_handoff() -> None:
     held = qp.reserved([qp.Candidate("main", 10.0, 70.0, 0, 0.0, 6)], MASTER_HELD)
     assert held[0].reserved
-    assert not qp.reserved([qp.Candidate("main", 10.0, 69.9, 0, 0.0, 6)], MASTER_HELD)[0].reserved
+    assert not qp.reserved([qp.Candidate("main", 10.0, 29.9, 0, 0.0, 6)], MASTER_HELD)[0].reserved
     assert qp.reserved(held, None) == held
     decision = qp.decide(
         account="tired",
@@ -858,11 +858,11 @@ def test_reserved_candidates_take_no_handoff():
 
 
 @pytest.mark.feature("worker-quota-handoff-at-master-reservation")
-def test_a_master_session_ignores_the_ceiling():
+def test_a_master_session_ignores_the_ceiling() -> None:
     assert qp._own_ceiling(MASTER_HELD, "main", master=True) is None
-    assert qp._own_ceiling(MASTER_HELD, "main", master=False) == 70.0
+    assert qp._own_ceiling(MASTER_HELD, "main", master=False) == 30.0
     assert qp._own_ceiling(MASTER_HELD, "other", master=False) is None
-    assert qp._own_ceiling(Reservation("claude", "nestor_main", 1), "nestor-main", master=False) == 70.0
+    assert qp._own_ceiling(Reservation("claude", "nestor_main", 1), "nestor-main", master=False) == 30.0
     assert qp._own_ceiling(None, "main", master=False) is None
     assert qp._own_ceiling(None, "other", master=True, master_seat=True) == 98.0
     assert qp._own_ceiling(MASTER_HELD, "main", master=False, master_seat=True) == 98.0
@@ -918,12 +918,12 @@ def _evaluate(monkeypatch, five_used, week_used, held=None, agent="", extra: tup
     return reads, decided
 
 
-def test_evaluate_reads_no_reservation_below_the_lowest_ceiling(monkeypatch):
-    assert _evaluate(monkeypatch, 10.0, 49.9) == ([], [])
+def test_evaluate_reads_no_reservation_below_the_lowest_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _evaluate(monkeypatch, 10.0, 29.9) == ([], [])
 
 
-def test_evaluate_reads_the_reservation_from_the_lowest_ceiling(monkeypatch):
-    assert _evaluate(monkeypatch, 10.0, 50.0) == (["claude"], [])
+def test_evaluate_reads_the_reservation_from_the_lowest_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _evaluate(monkeypatch, 10.0, 30.0) == (["claude"], [])
 
 
 def test_evaluate_decides_at_the_five_hour_limit(monkeypatch):
@@ -933,8 +933,8 @@ def test_evaluate_decides_at_the_five_hour_limit(monkeypatch):
 
 
 @pytest.mark.feature("worker-quota-handoff-at-master-reservation")
-@pytest.mark.parametrize(("masters", "line"), [(1, 70.0), (2, 60.0), (3, 50.0)])
-def test_evaluate_hands_a_worker_off_at_the_ceiling(monkeypatch, masters, line):
+@pytest.mark.parametrize(("masters", "line"), [(0, 30.0), (1, 30.0), (3, 30.0)])
+def test_evaluate_hands_a_worker_off_at_the_ceiling(monkeypatch: pytest.MonkeyPatch, masters: int, line: float) -> None:
     held = Reservation("claude", "main", masters)
     reads, decided = _evaluate(monkeypatch, 10.0, line, held)
     assert reads == ["claude"]
@@ -945,7 +945,7 @@ def test_evaluate_hands_a_worker_off_at_the_ceiling(monkeypatch, masters, line):
 
 
 @pytest.mark.feature("worker-quota-handoff-at-master-reservation")
-@pytest.mark.parametrize(("masters", "line"), [(1, 70.0), (2, 60.0), (3, 50.0)])
+@pytest.mark.parametrize(("masters", "line"), [(0, 30.0), (1, 30.0), (3, 30.0)])
 def test_evaluate_hands_a_worker_off_a_second_master_login_at_the_ceiling(
     monkeypatch: pytest.MonkeyPatch, masters: int, line: float
 ) -> None:
