@@ -18456,6 +18456,46 @@
       ]
     },
     {
+      "id": "scheduler-orphan-wake-reap",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-keys-unbounded",
+      "behaviour": "The owner scheduler drains historical persistent orphan wake lists with at most one SCAN page and one thousand candidates per pass, checks persistence atomically with unlink, refreshes live timer references under watched state and candidate keys, holds the dispatch lease during deletion, preserves foreign namespaces, and repeats hourly while idle. Live-only batches write no lease; contended batches remain pending while completed runs are collected. Existing member grants permit own scheduler unlink and refuse foreign writes.",
+      "seam": "Scheduler.run_due through scheduler_state.unlink_wakes and hive member Redis grant",
+      "semgrep_rule": "feature-scheduler-wake-reap-ttl-recheck",
+      "tests": [
+        "tests/scheduler/test_wake_reap.py::test_reap_drains_only_persistent_orphan_lists_in_own_namespace",
+        "tests/scheduler/test_wake_reap.py::test_idle_scheduler_reaps_hourly_without_dispatch_work",
+        "tests/scheduler/test_wake_reap.py::test_a_wake_list_gaining_expiry_before_unlink_survives",
+        "tests/hive/test_scheduler_wake_grant.py::test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes",
+        "tests/scheduler/test_wake_reap.py::test_expiry_gained_after_client_ttl_response_is_not_deleted",
+        "tests/scheduler/test_wake_reap.py::test_reap_accepts_binary_keys_and_arbitrary_timer_payloads",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_a_timer_registered_during_cleanup_keeps_its_wake_list",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wake_deletion_holds_the_dispatch_lease",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wakes_referenced_by_live_timers_write_no_lease",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_busy_or_conflicted_idle_cleanup_still_collects_completed_runs",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_discovery_limits_its_request_to_owner_lists",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_a_contended_batch_is_retried_before_the_next_hour",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_live_reference_discovery_continues_after_an_invalid_payload",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_deletes_only_persistent_lists",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_preserves_current_live_references",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_refreshes_references_after_a_state_write",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_defers_after_bounded_contention_then_retries",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_rejects_a_released_lease"
+      ]
+    },
+    {
+      "id": "scheduler-wake-reap-bounded-scan",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-keys-unbounded",
+      "behaviour": "Each owner wake cleanup pass reads at most one SCAN page, preserving its cursor across sparse pages while processing at most one thousand candidates.",
+      "seam": "Scheduler.run_due wake cleanup SCAN calls",
+      "semgrep_rule": "feature-scheduler-wake-reap-bounded-scan",
+      "tests": [
+        "tests/scheduler/test_wake_reap.py::test_a_sparse_namespace_reads_only_one_scan_page_per_pass",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_a_scan_page_larger_than_its_hint_still_deletes_at_most_one_thousand"
+      ]
+    },
+    {
       "id": "hub-seat-inbox-provision",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-bus-consumer-missing",
