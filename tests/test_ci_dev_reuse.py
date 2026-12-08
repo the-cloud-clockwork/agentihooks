@@ -704,7 +704,7 @@ def test_a_queue_reused_pull_request_that_reused_its_earlier_runs_never_feeds_a_
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_a_cancelled_queue_run_never_feeds_a_dev_push(tmp_path):
+def test_a_cancelled_queue_run_never_feeds_a_dev_push(tmp_path: Path) -> None:
     run, _, _ = evidence(tmp_path)
     run["conclusion"] = "cancelled"
     (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [run]}))
@@ -713,7 +713,7 @@ def test_a_cancelled_queue_run_never_feeds_a_dev_push(tmp_path):
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 @pytest.mark.parametrize("expired", [False, True])
-def test_a_queue_run_that_restored_requeued_legs_never_feeds_a_dev_push(tmp_path, expired):
+def test_a_queue_run_that_restored_requeued_legs_never_feeds_a_dev_push(tmp_path: Path, expired: bool) -> None:
     _, _, folder = evidence(tmp_path)
     with (folder / "artifacts.jsonl").open("a") as items:
         items.write(json.dumps({"name": "reused-queue-3.12-1", "expired": expired}) + "\n")

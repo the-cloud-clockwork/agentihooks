@@ -240,6 +240,7 @@ def _evidence_run(evidence: Path, run_id: int, legs: tuple[int, ...] = (1, 2)) -
     (split / "queue-plan.txt").write_text(_queue_plan(legs))
     _zip(folder / "split.zip", {"durations.sha256": "abc123\n", "queue-plan.txt": _queue_plan(legs)})
     _zip(folder / "collected.zip", {"collected.json": "[]"})
+    _zip(folder / "dev-durations.zip", {".test_durations": "{}"})
 
 
 def _workflow_run(run_id: int, conclusion: str = "cancelled") -> dict[str, Any]:
@@ -315,6 +316,41 @@ def test_choose_returns_empty_when_nothing_qualifies(tmp_path: Path, monkeypatch
     (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [_workflow_run(40)]}))
     monkeypatch.setattr(ci_dev_reuse, "_record", lambda evidence, run: _record(tree="different"))
     assert requeue.choose(tmp_path, current, 100) == {}
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+@pytest.mark.parametrize("archive", ["dev-durations.zip", "split.zip", "collected.zip"])
+def test_choose_skips_a_run_whose_archive_is_missing_or_torn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, archive: str
+) -> None:
+    current = _record()
+    _evidence_run(tmp_path, 40)
+    _evidence_run(tmp_path, 60)
+    (tmp_path / "60" / archive).write_bytes(b"torn")
+    runs = [_workflow_run(40), _workflow_run(60)]
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": runs}))
+    monkeypatch.setattr(ci_dev_reuse, "_record", lambda evidence, run: current)
+    assert requeue.choose(tmp_path, current, 100)["run"] == 40
+    (tmp_path / "40" / archive).unlink()
+    assert requeue.choose(tmp_path, current, 100) == {}
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_split_marks_a_group_that_restores_legs() -> None:
+    steps = _workflow_jobs()["split"]["steps"]
+    names = [step.get("name") for step in steps]
+    marker = steps[names.index("Mark the restored queue legs")]
+    assert names.index("Confirm the requeue plan") < names.index("Mark the restored queue legs")
+    assert marker["if"] == "github.event_name == 'merge_group' && steps.confirm-requeue-plan.outputs.run != ''"
+    assert marker["with"]["name"] == "reused-queue-3.12"
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_the_requeue_evidence_is_fetched_with_the_protected_grader() -> None:
+    steps = _workflow_jobs()["select"]["steps"]
+    fetch = next(step for step in steps if step.get("name") == "Fetch earlier merge group evidence for a requeue")
+    assert fetch["working-directory"] == "${{ github.workspace }}/provenance-grader"
+    assert 'select(.name == "select" and .conclusion == "success")' in fetch["run"]
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")

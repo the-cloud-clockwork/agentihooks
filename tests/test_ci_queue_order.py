@@ -688,7 +688,10 @@ def test_leg_main_fails_open_on_an_unreadable_ref(
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-@pytest.mark.parametrize("error", [subprocess.TimeoutExpired(["gh"], 5), KeyError("ref"), IndexError(0)])
+@pytest.mark.parametrize(
+    "error",
+    [subprocess.TimeoutExpired(["gh"], 5), KeyError("ref"), IndexError(0), ValueError("json"), OSError("gh")],
+)
 def test_leg_main_fails_open_on_every_unreadable_ref_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], error: Exception
 ) -> None:

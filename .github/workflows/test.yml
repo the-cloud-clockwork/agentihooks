@@ -642,6 +642,7 @@ jobs:
       - name: Fetch earlier merge group evidence for a requeue
         id: fetch-requeue-evidence
         if: github.event_name == 'merge_group'
+        working-directory: ${{ github.workspace }}/provenance-grader
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           QUEUE_REF: ${{ github.event.merge_group.head_ref }}
@@ -657,24 +658,27 @@ jobs:
             echo "::warning::Cannot list earlier merge group runs for this queue"
             exit 0
           fi
-          runs="$(jq -s --arg prefix "$prefix" --argjson run "$RUN" '[.[] | select(.head_branch | startswith($prefix)) | select(.id < $run)] | sort_by(.id) | reverse | .[0:3]' <<< "$body")"
-          jq -n --argjson runs "$runs" '{workflow_runs: $runs}' > "$evidence/runs.json"
+          if ! runs="$(jq -s --arg prefix "$prefix" --argjson run "$RUN" '[.[] | select(.head_branch | startswith($prefix)) | select(.id < $run)] | sort_by(.id) | reverse | .[0:3]' <<< "$body")"; then
+            echo "::warning::Cannot read the earlier merge group runs for this queue"
+            exit 0
+          fi
+          jq -n --argjson runs "$runs" '{workflow_runs: $runs}' > "$evidence/runs.json" || exit 0
           fetch() {
             local folder="$evidence/$1"
             mkdir -p "$folder/split"
             gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$1/artifacts?per_page=100" --jq '.artifacts[]' > "$folder/artifacts.jsonl" || return 0
-            tree="$(jq -r 'select((.name | startswith("required-tree-")) and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)"
+            tree="$(jq -r 'select((.name | startswith("required-tree-")) and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || tree=""
             [[ -z "$tree" ]] || gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$tree/zip" > "$folder/proof.zip" || true
-            collected="$(jq -r 'select(.name == "collected-3.12" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)"
+            collected="$(jq -r 'select(.name == "collected-3.12" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || collected=""
             [[ -z "$collected" ]] || gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$collected/zip" > "$folder/collected.zip" || true
-            split="$(jq -r 'select(.name == "split-3.12" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)"
+            split="$(jq -r 'select(.name == "split-3.12" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || split=""
             if [[ -n "$split" ]] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$split/zip" > "$folder/split.zip"; then
               python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract("queue-plan.txt", sys.argv[2])' "$folder/split.zip" "$folder/split" || true
             fi
-            durations="$(jq -r 'select(.name == "dev-durations" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)"
+            durations="$(jq -r 'select(.name == "dev-durations" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || durations=""
             [[ -z "$durations" ]] || gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$durations/zip" > "$folder/dev-durations.zip" || true
             python3 -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs" --page-size 5 > "$folder/jobs.jsonl" || return 0
-            job="$(jq -r 'select((.name == "reuse" or .name == "durations" or .name == "select") and .conclusion == "success") | .id' "$folder/jobs.jsonl" | head -n 1)"
+            job="$(jq -r 'select(.name == "select" and .conclusion == "success") | .id' "$folder/jobs.jsonl" | head -n 1)" || job=""
             [[ -n "$job" ]] || return 0
             gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$folder/reuse.log" || return 0
           }
@@ -690,7 +694,7 @@ jobs:
         env:
           RUN: ${{ github.run_id }}
         run: |
-          "$RUNNER_TEMP/provenance-python/bin/python" -I -m scripts.ci_requeue_reuse select \
+          "$RUNNER_TEMP/provenance-python/bin/python" -m scripts.ci_requeue_reuse select \
             --evidence "$RUNNER_TEMP/requeue-evidence" --record "$RUNNER_TEMP/provenance.json" \
             --run "$RUN" --out "$RUNNER_TEMP/requeue"
 
@@ -1629,6 +1633,15 @@ jobs:
         if: github.event_name == 'merge_group'
         run: python -m scripts.ci_requeue_reuse plan --selection "$RUNNER_TEMP/requeue/requeue.json" --root .
 
+      - name: Mark the restored queue legs
+        if: github.event_name == 'merge_group' && steps.confirm-requeue-plan.outputs.run != ''
+        uses: ./.github/actions/retry-upload
+        with:
+          name: reused-queue-3.12
+          path: ${{ runner.temp }}/requeue/requeue.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Map each push leg onto a queue shard
         id: queue-legs
         if: needs.select.outputs.source != ''
@@ -1782,8 +1795,11 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.cancel-token.outputs.token }}
         run: |
-          if gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; then sleep 600; fi
-          echo "::warning::Cannot cancel the obsolete queue run; running the full leg"
+          if gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; then
+            sleep 600
+          else
+            echo "::warning::Cannot cancel the obsolete queue run; running the full leg"
+          fi
 
       # The action retries git fetch but not the lazy blob fetch inside git checkout; a silent connection there held a shard ten minutes.
       - name: Check out the graded commit

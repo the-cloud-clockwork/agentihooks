@@ -159,7 +159,14 @@ def leg_main() -> None:
     head = os.environ["GITHUB_SHA"]
     try:
         current = leg_current(repository, ref, head)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, KeyError, IndexError) as error:
+    except (
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+        KeyError,
+        IndexError,
+        ValueError,
+        OSError,
+    ) as error:
         print(f"::warning::Cannot read the queue group's ref; admitting this leg: {error}")
         current = True
     if not current:
@@ -192,4 +199,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    leg_main() if sys.argv[1:] == ["leg"] else main()
+    if sys.argv[1:] == ["leg"]:
+        leg_main()
+    else:
+        main()

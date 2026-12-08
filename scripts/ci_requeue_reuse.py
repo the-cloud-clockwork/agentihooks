@@ -69,6 +69,8 @@ def _offer(evidence: Path, current: dict[str, Any], candidate: dict[str, Any]) -
     for name in ("split.zip", "collected.zip"):
         with zipfile.ZipFile(folder / name) as archive:
             archive.extractall(folder / "split")
+    with zipfile.ZipFile(folder / "dev-durations.zip") as archive:
+        archive.extractall(folder / "dev-durations")
     return {"run": candidate["id"], "legs": legs, "digests": plan_digests(folder / "split")}
 
 
@@ -147,8 +149,9 @@ def main(argv: list[str] | None = None) -> int:
         args.out.mkdir(parents=True, exist_ok=True)
         (args.out / "requeue.json").write_text(json.dumps(selection))
         if selection:
-            with zipfile.ZipFile(args.evidence / str(selection["run"]) / "dev-durations.zip") as archive:
-                archive.extractall(args.out / "dev-durations")
+            shutil.copytree(
+                args.evidence / str(selection["run"]) / "dev-durations", args.out / "dev-durations", dirs_exist_ok=True
+            )
         outputs["run"] = str(selection["run"]) if selection else ""
     elif args.command == "plan":
         selection = confirmed(json.loads(args.selection.read_text()), args.root) if args.selection.is_file() else {}
