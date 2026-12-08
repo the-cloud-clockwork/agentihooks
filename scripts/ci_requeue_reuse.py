@@ -5,7 +5,7 @@ import os
 import shutil
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts import ci_dev_reuse, ci_reuse
 
@@ -27,14 +27,19 @@ def plan_digests(folder: Path) -> dict[str, str]:
 def passed_legs(folder: Path) -> list[int]:
     lines = (folder / "split" / "queue-plan.txt").read_text().splitlines()
     plans = [line.partition("=")[2] for line in lines if line.startswith("queue_312=")]
-    shards = sorted({row["shard"] for plan in plans for row in json.loads(f"[{plan}]")})
+    rows = [cast(dict[str, Any], row) for plan in plans for row in cast(list[Any], json.loads(f"[{plan}]"))]
+    shards = sorted({cast(int, row["shard"]) for row in rows})
     by_name: dict[str, list[dict[str, Any]]] = {}
     for line in (folder / "jobs.jsonl").read_text().splitlines():
         if line.strip():
-            job = json.loads(line)
-            by_name.setdefault(job["name"], []).append(job)
-    artifacts = [json.loads(line) for line in (folder / "artifacts.jsonl").read_text().splitlines() if line.strip()]
-    passed = []
+            job = cast(dict[str, Any], json.loads(line))
+            by_name.setdefault(cast(str, job["name"]), []).append(job)
+    artifacts = [
+        cast(dict[str, Any], json.loads(line))
+        for line in (folder / "artifacts.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
+    passed: list[int] = []
     for leg in shards:
         matches = by_name.get(f"unit (3.12, {leg})", [])
         if len(matches) != 1 or matches[0]["conclusion"] != "success":
@@ -53,36 +58,41 @@ def passed_legs(folder: Path) -> list[int]:
     return passed
 
 
+def _offer(evidence: Path, current: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
+    record = ci_dev_reuse._record(evidence, candidate)  # pyright: ignore[reportPrivateUsage]
+    if not same_inputs(current, record):
+        return {}
+    folder = evidence / str(candidate["id"])
+    legs = passed_legs(folder)
+    if not legs:
+        return {}
+    for name in ("split.zip", "collected.zip"):
+        with zipfile.ZipFile(folder / name) as archive:
+            archive.extractall(folder / "split")
+    return {"run": candidate["id"], "legs": legs, "digests": plan_digests(folder / "split")}
+
+
 def choose(evidence: Path, current: dict[str, Any], run: int) -> dict[str, Any]:
     try:
-        runs = json.loads((evidence / "runs.json").read_text())["workflow_runs"]
+        runs = cast(list[Any], json.loads((evidence / "runs.json").read_text())["workflow_runs"])
     except ci_reuse.UNUSABLE + (TypeError,):
         return {}
-    candidates = sorted((item for item in runs if isinstance(item, dict)), key=lambda item: item["id"], reverse=True)
-    for candidate in candidates:
-        if candidate["id"] >= run:
-            continue
+    listed = [cast(dict[str, Any], item) for item in runs if isinstance(item, dict)]
+    for candidate in sorted(listed, key=lambda item: cast(int, item["id"]), reverse=True):
         if not (
-            candidate.get("status") == "completed"
+            candidate["id"] < run
+            and candidate.get("status") == "completed"
             and candidate.get("event") == "merge_group"
             and candidate.get("path") == ".github/workflows/test.yml"
         ):
             continue
         try:
-            record = ci_dev_reuse._record(evidence, candidate)
-        except ci_reuse.UNUSABLE + (TypeError, AttributeError, KeyError) as exc:
+            offer = _offer(evidence, current, candidate)
+        except ci_reuse.UNUSABLE + (OSError, TypeError, AttributeError, KeyError, zipfile.BadZipFile) as exc:
             print(f"No requeue reuse from run {candidate['id']}: {exc}")
             continue
-        if not same_inputs(current, record):
-            continue
-        folder = evidence / str(candidate["id"])
-        legs = passed_legs(folder)
-        if not legs:
-            continue
-        for name in ("split.zip", "collected.zip"):
-            with zipfile.ZipFile(folder / name) as archive:
-                archive.extractall(folder / "split")
-        return {"run": candidate["id"], "legs": legs, "digests": plan_digests(folder / "split")}
+        if offer:
+            return offer
     return {}
 
 
