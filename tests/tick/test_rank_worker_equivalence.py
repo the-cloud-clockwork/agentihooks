@@ -69,6 +69,7 @@ def test_the_rank_plan_is_plain_data_naming_each_step_by_kind_lane_task_and_reas
         (dispatcher.LEAVES, "eng", "c"),
         (dispatcher.ENTERS, "eng", "a"),
     ]
+    assert [row[4] for row in plan["steps"]] == ["", ""]
     assert plan["landed"]["eng"] == ["c"]
 
 
