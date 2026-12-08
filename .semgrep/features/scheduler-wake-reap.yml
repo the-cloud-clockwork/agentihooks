@@ -16,3 +16,14 @@ rules:
       include:
         - scripts/scheduler/wake_reap.py
     pattern: $CLIENT.scan_iter(...)
+  - id: feature-scheduler-wake-reap-outside-lease
+    languages: [python]
+    severity: ERROR
+    message: Scheduler orphan wake cleanup ordered 2026-12-08 runs on idle passes only, never with the held dispatch lease.
+    paths:
+      include:
+        - scripts/scheduler/core.py
+    pattern-either:
+      - pattern: $SELF._reap_wakes($NOW, $LEASE, ...)
+      - pattern: $SELF._reap_wakes(..., lease=$LEASE, ...)
+      - pattern: $SELF._wake_reaper.run($NOW, $LEASE, ...)

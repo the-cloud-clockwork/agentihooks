@@ -52,7 +52,7 @@ def test_reap_drains_only_persistent_orphan_lists_in_own_namespace(
     planted = orphans | {prefix + "live", expiring, foreign, string}
     remaining = planted
     deleted = set[str]()
-    for now in range(3):
+    for now in (0, 1, 31, 61):
         owner.run_due(now=now)
         after = {key for key in planted if redis.exists(key)}
         removed = remaining - after

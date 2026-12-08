@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 BATCH_SIZE = 1000
 INTERVAL_S = 3600
+DRAIN_S = 30
 
 
 def live_keys(entries: dict[str, Any], prefix: str) -> set[str]:
@@ -35,8 +36,11 @@ class WakeReaper:
         self.pending: deque[str | bytes] = deque()
         self.cursor = 0
         self.next_scan = 0.0
+        self.next_batch = 0.0
 
     def run(self, now: float, held: Lease | None = None) -> None:
+        if now < self.next_batch:
+            return
         if not self.pending:
             if self.cursor == 0 and now < self.next_scan:
                 return
@@ -57,6 +61,8 @@ class WakeReaper:
                 return
         for _ in batch:
             self.pending.popleft()
+        if batch:
+            self.next_batch = now + DRAIN_S
         if not self.pending and self.cursor == 0:
             self.next_scan = now + INTERVAL_S
 

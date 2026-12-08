@@ -220,7 +220,7 @@ def test_a_scan_page_larger_than_its_hint_still_deletes_at_most_one_thousand(
     reaper.run(100)
     assert sum(client.exists(key) for key in keys) == 1
     assert scan.call_count == 1
-    reaper.run(101)
+    reaper.run(130)
     assert sum(client.exists(key) for key in keys) == 0
     assert scan.call_count == 1
 

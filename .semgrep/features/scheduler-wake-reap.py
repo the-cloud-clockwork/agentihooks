@@ -20,3 +20,18 @@ def unbounded_scan(redis: Any, prefix: str) -> Any:
 def bounded_scan(redis: Any, prefix: str, cursor: int) -> Any:
     # ok: feature-scheduler-wake-reap-bounded-scan
     return redis.scan(cursor=cursor, match=prefix, count=1000)
+
+
+def reap_inside_lease(scheduler: Any, now: float, lease: Any) -> None:
+    # ruleid: feature-scheduler-wake-reap-outside-lease
+    scheduler._reap_wakes(now, lease)
+
+
+def reaper_with_lease(scheduler: Any, now: float, lease: Any) -> None:
+    # ruleid: feature-scheduler-wake-reap-outside-lease
+    scheduler._wake_reaper.run(now, lease)
+
+
+def reap_while_idle(scheduler: Any, now: float) -> None:
+    # ok: feature-scheduler-wake-reap-outside-lease
+    scheduler._reap_wakes(now)
