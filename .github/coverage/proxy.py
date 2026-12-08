@@ -30,7 +30,6 @@ def exchange(method: str, target: str, body: bytes | None, headers: dict[str, st
         connection = upstream(origin) if pooled is None else pooled
         try:
             if body is not None:
-                connection.connect()
                 connection.sock.settimeout(send_timeout(body))
             connection.request(method, urlsplit(origin).path + target, body=body, headers=headers)
             response = connection.getresponse()
