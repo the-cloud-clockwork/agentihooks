@@ -19,7 +19,7 @@ def upstream(origin: str) -> HTTPConnection:
 
 
 def send_timeout(body: bytes | None) -> float:
-    return max(UPSTREAM_TIMEOUT, len(body or b"") / UPLOAD_FLOOR)
+    return max(UPSTREAM_TIMEOUT, len(body or b"") * UPLOAD_FLOOR)
 
 
 def exchange(method: str, target: str, body: bytes | None, headers: dict[str, str]) -> tuple[int, HTTPMessage, bytes]:
