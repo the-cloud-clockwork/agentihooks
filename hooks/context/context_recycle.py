@@ -141,7 +141,15 @@ def over_limit(session_id: str, environ=None) -> str | None:
     return overrun[0] if overrun else None
 
 
-def directive(session_id: str, environ: Mapping[str, str] | None = None, now: datetime | None = None) -> str | None:
+def directive(
+    session_id: str,
+    environ: Mapping[str, str] | None = None,
+    now: datetime | None = None,
+    *,
+    agent_id: str = "",
+) -> str | None:
+    if agent_id:
+        return None
     env = os.environ if environ is None else environ
     slug = _swarm_of(env, session_id)
     found = None if slug else _quick(env)

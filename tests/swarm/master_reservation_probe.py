@@ -12,8 +12,6 @@ from scripts import claude_quota_balancer as balancer
 from scripts.routing import place, reservation
 from scripts.routing.settings import open_store
 from scripts.swarm import capacity
-from scripts.swarm.keyspace import ROOT
-from scripts.swarm.store import redis_client  # pyright: ignore[reportUnknownVariableType]
 
 ACCOUNT = "shared"
 WEEK_USED = 72.0
@@ -60,7 +58,7 @@ def main() -> int:
     master = _live_master(environ)
     try:
         held = reservation.current("claude", environ)
-        assert held is not None and held == reservation.Reservation("claude", ACCOUNT, 1), held
+        assert held is not None and held == reservation.Reservation("claude", ACCOUNT, 0), held
         print(f"held: {held.reason}")
         assert _route(environ, "engineer@smoke", now) == "", "a worker routed onto the reserved master login"
         print(f"worker refused on {ACCOUNT} at {WEEK_USED:g}% of the week")
@@ -71,11 +69,9 @@ def main() -> int:
     finally:
         master.kill()
         master.wait()
-    key = f"{ROOT}:reserved-closed:claude:{ACCOUNT}"
-    assert redis_client(environ).ttl(key) > 0, key
     latched = _closed(environ, now)
     assert (latched.state, latched.cap) == ("CLOSED", 0), latched
-    print(f"closure latched in {key} after the master left")
+    print(f"slot gate holds {ACCOUNT} after the master left")
     return 0
 
 

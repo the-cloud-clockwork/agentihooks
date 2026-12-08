@@ -11,11 +11,10 @@ from tests.swarm.profile_fixture import validated
 from tests.swarm.test_runtime import _launched
 
 AUTO = {"model": "auto", "effort": "auto"}
-SONNET_XHIGH, OPUS_MEDIUM, OPUS_HIGH, OPUS_XHIGH = (
-    ("sonnet", "xhigh"),
+SONNET_HIGH, OPUS_MEDIUM, OPUS_HIGH = (
+    ("sonnet", "high"),
     ("opus", "medium"),
     ("opus", "high"),
-    ("opus", "xhigh"),
 )
 
 
@@ -30,20 +29,20 @@ def _cells(options):
 CLAUDE_BANDS = [
     ("S", "urgent", [OPUS_MEDIUM, OPUS_HIGH]),
     ("S", "high", [OPUS_MEDIUM, OPUS_HIGH]),
-    ("S", "normal", [SONNET_XHIGH, OPUS_MEDIUM]),
-    ("S", "low", [SONNET_XHIGH, OPUS_MEDIUM]),
-    ("M", "urgent", [OPUS_HIGH, OPUS_XHIGH]),
-    ("M", "high", [OPUS_HIGH, OPUS_XHIGH]),
+    ("S", "normal", [SONNET_HIGH, OPUS_MEDIUM]),
+    ("S", "low", [SONNET_HIGH, OPUS_MEDIUM]),
+    ("M", "urgent", [OPUS_MEDIUM, OPUS_HIGH]),
+    ("M", "high", [OPUS_MEDIUM, OPUS_HIGH]),
     ("M", "normal", [OPUS_MEDIUM, OPUS_HIGH]),
-    ("M", "low", [SONNET_XHIGH, OPUS_MEDIUM]),
-    ("L", "urgent", [OPUS_HIGH, OPUS_XHIGH]),
-    ("L", "high", [OPUS_HIGH, OPUS_XHIGH]),
-    ("L", "normal", [OPUS_HIGH, OPUS_XHIGH]),
+    ("M", "low", [SONNET_HIGH, OPUS_MEDIUM]),
+    ("L", "urgent", [OPUS_MEDIUM, OPUS_HIGH]),
+    ("L", "high", [OPUS_MEDIUM, OPUS_HIGH]),
+    ("L", "normal", [OPUS_MEDIUM, OPUS_HIGH]),
     ("L", "low", [OPUS_MEDIUM, OPUS_HIGH]),
     ("", "normal", [OPUS_MEDIUM, OPUS_HIGH]),
-    (None, "low", [SONNET_XHIGH, OPUS_MEDIUM]),
+    (None, "low", [SONNET_HIGH, OPUS_MEDIUM]),
     ("M", "", [OPUS_MEDIUM, OPUS_HIGH]),
-    ("S", None, [SONNET_XHIGH, OPUS_MEDIUM]),
+    ("S", None, [SONNET_HIGH, OPUS_MEDIUM]),
 ]
 
 
@@ -69,10 +68,10 @@ def test_every_codex_band_cell_is_the_effort_column_on_sol_without_sonnet(diffic
         ("claude", "S", "normal", OPUS_MEDIUM),
         ("claude", "M", "low", OPUS_MEDIUM),
         ("claude", "M", "normal", OPUS_MEDIUM),
-        ("claude", "L", "normal", OPUS_HIGH),
+        ("claude", "L", "normal", OPUS_MEDIUM),
         ("claude", "S", "urgent", OPUS_MEDIUM),
         ("codex", "S", "normal", ("gpt-6.1-sol", "medium")),
-        ("codex", "L", "high", ("gpt-6.1-sol", "high")),
+        ("codex", "L", "high", ("gpt-6.1-sol", "medium")),
     ],
 )
 def test_the_band_floor_is_its_first_option_that_is_not_sonnet(harness, difficulty, rank, floor):
@@ -83,14 +82,14 @@ def test_the_band_floor_is_its_first_option_that_is_not_sonnet(harness, difficul
 @pytest.mark.parametrize(
     "difficulty,rank,choice,expected",
     [
-        ("S", "normal", "lower", SONNET_XHIGH),
+        ("S", "normal", "lower", SONNET_HIGH),
         ("S", "normal", "higher", OPUS_MEDIUM),
         ("M", "normal", "lower", OPUS_MEDIUM),
         ("M", "normal", "higher", OPUS_HIGH),
-        ("L", "normal", "lower", OPUS_HIGH),
-        ("L", "normal", "higher", OPUS_XHIGH),
-        ("M", "low", "lower", SONNET_XHIGH),
-        ("M", "urgent", "higher", OPUS_XHIGH),
+        ("L", "normal", "lower", OPUS_MEDIUM),
+        ("L", "normal", "higher", OPUS_HIGH),
+        ("M", "low", "lower", SONNET_HIGH),
+        ("M", "urgent", "higher", OPUS_HIGH),
     ],
 )
 def test_a_confident_answer_maps_to_its_model_and_effort(monkeypatch, difficulty, rank, choice, expected):
@@ -102,15 +101,15 @@ def test_a_confident_answer_maps_to_its_model_and_effort(monkeypatch, difficulty
 @pytest.mark.parametrize("difficulty", ["S", "M", "L", ""])
 @pytest.mark.parametrize("rank", ["urgent", "high", "normal", "low"])
 @pytest.mark.parametrize("choice", ["lower", "higher"])
-def test_sonnet_is_only_ever_picked_at_xhigh_and_never_for_codex(monkeypatch, difficulty, rank, choice):
+def test_sonnet_is_only_ever_picked_at_high_and_never_for_codex(monkeypatch, difficulty, rank, choice):
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: decision(choice))
     task = {"difficulty": difficulty, "rank": rank}
     claude = model_pick.pick("claude", AUTO, task, {})
-    assert claude.model != "sonnet" or claude.effort == "xhigh"
+    assert claude.model != "sonnet" or claude.effort == "high"
     assert model_pick.pick("codex", AUTO, task, {}).model == "gpt-6.1-sol"
 
 
-@pytest.mark.parametrize("confidence,expected", [(0.59, OPUS_MEDIUM), (0.6, SONNET_XHIGH)])
+@pytest.mark.parametrize("confidence,expected", [(0.59, OPUS_MEDIUM), (0.6, SONNET_HIGH)])
 def test_an_answer_below_the_confidence_floor_falls_back_to_the_band_floor(monkeypatch, confidence, expected):
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: decision("lower", confidence))
     picked = model_pick.pick("claude", AUTO, {"difficulty": "S"}, {})
@@ -126,8 +125,8 @@ def test_an_answer_below_the_confidence_floor_falls_back_to_the_band_floor(monke
     [
         ("claude", {"difficulty": "S"}, OPUS_MEDIUM),
         ("claude", {}, OPUS_MEDIUM),
-        ("claude", {"difficulty": "L"}, OPUS_HIGH),
-        ("codex", {"difficulty": "L", "rank": "urgent"}, ("gpt-6.1-sol", "high")),
+        ("claude", {"difficulty": "L"}, OPUS_MEDIUM),
+        ("codex", {"difficulty": "L", "rank": "urgent"}, ("gpt-6.1-sol", "medium")),
     ],
 )
 def test_no_classifier_launches_the_band_floor(harness, task, expected):
@@ -166,7 +165,7 @@ def test_the_choice_question_carries_difficulty_rank_and_the_band_options(monkey
     assert question.type == "choice"
     assert "size is S" in question.instructions and "rank is low" in question.instructions
     assert question.options == {
-        "lower": "Sonnet at extra high effort: a small change the task fully specifies, with no design choice left",
+        "lower": "Sonnet at high effort: a small change the task fully specifies, with no design choice left",
         "higher": "Opus at medium effort: the task names what to change and how to check it",
     }
 
@@ -212,7 +211,7 @@ def test_a_model_without_a_label_is_described_by_its_own_name():
 def test_a_lane_with_no_model_counts_as_auto_and_may_take_the_sonnet_step(monkeypatch):
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: decision("lower"))
     picked = model_pick.pick("claude", {"effort": "auto"}, {"difficulty": "S"}, {})
-    assert (picked.model, picked.effort) == ("sonnet", "xhigh")
+    assert (picked.model, picked.effort) == ("sonnet", "high")
 
 
 def test_an_explicit_lane_effort_never_calls_the_classifier(monkeypatch):
@@ -305,7 +304,7 @@ def test_an_absent_lane_is_left_to_the_launch_default(monkeypatch):
 def test_a_fixed_lane_model_keeps_its_model_and_takes_the_picked_effort(monkeypatch):
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: decision("higher"))
     picked = model_pick.pick("claude", {"model": "fable", "effort": "auto"}, {"difficulty": "L"}, {})
-    assert (picked.model, picked.effort) == ("fable", "xhigh")
+    assert (picked.model, picked.effort) == ("fable", "high")
 
 
 def test_a_fixed_lane_model_never_takes_the_sonnet_step(monkeypatch):
@@ -315,10 +314,10 @@ def test_a_fixed_lane_model_never_takes_the_sonnet_step(monkeypatch):
 
 
 @pytest.mark.parametrize("difficulty", ["S", "M", "L"])
-def test_a_fixed_sonnet_lane_on_auto_effort_always_runs_at_xhigh(monkeypatch, difficulty):
+def test_a_fixed_sonnet_lane_on_auto_effort_always_runs_at_high(monkeypatch, difficulty):
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: pytest.fail("a fixed Sonnet lane asked the classifier"))
     picked = model_pick.pick("claude", {"model": "sonnet", "effort": "auto"}, {"difficulty": difficulty}, {})
-    assert picked == ModelPick("sonnet", "xhigh", "band")
+    assert picked == ModelPick("sonnet", "high", "band")
 
 
 @pytest.mark.parametrize("harness", ["claude", "codex"])
@@ -326,16 +325,16 @@ def test_an_environment_model_replaces_the_frontier_model_in_the_band(monkeypatc
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: decision("higher"))
     environ = {f"AGENTIHOOKS_{harness.upper()}_MODEL": "named"}
     picked = model_pick.pick(harness, AUTO, {"difficulty": "L"}, environ)
-    assert (picked.model, picked.effort) == ("named", "xhigh")
+    assert (picked.model, picked.effort) == ("named", "high")
 
 
-@pytest.mark.parametrize("bounds,asked", [(("medium", "high"), False), (("low", "max"), True)])
-def test_the_sonnet_step_is_offered_only_when_the_range_reaches_xhigh(monkeypatch, bounds, asked):
+@pytest.mark.parametrize("bounds,asked", [(("low", "medium"), False), (("medium", "high"), True)])
+def test_the_sonnet_step_is_offered_only_when_the_range_reaches_high(monkeypatch, bounds, asked):
     calls = []
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: calls.append(a) or decision("lower"))
     picked = model_pick.pick("claude", AUTO, {"difficulty": "S"}, {}, bounds)
     assert bool(calls) is asked
-    assert (picked.model, picked.effort) == (("sonnet", "xhigh") if asked else ("opus", "medium"))
+    assert (picked.model, picked.effort) == (("sonnet", "high") if asked else ("opus", "medium"))
 
 
 def test_a_configured_confidence_floor_keeps_the_band_floor_below_it(monkeypatch):
@@ -397,32 +396,32 @@ def test_a_small_normal_task_with_no_answer_launches_opus_at_medium(tmp_path, mo
 
 
 @pytest.mark.parametrize("lane", ["eng", "ci"])
-def test_a_confident_small_pick_launches_sonnet_at_xhigh(tmp_path, monkeypatch, lane):
+def test_a_confident_small_pick_launches_sonnet_at_high(tmp_path, monkeypatch, lane):
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: decision("lower"))
-    assert _launched(tmp_path, monkeypatch, lane, TASK) == ["--model", "sonnet", "--effort", "xhigh"]
+    assert _launched(tmp_path, monkeypatch, lane, TASK) == ["--model", "sonnet", "--effort", "high"]
 
 
 def test_a_codex_pick_launches_sol_with_the_picked_effort(tmp_path, monkeypatch):
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: decision("higher"))
     task = {**TASK, "difficulty": "L"}
     launched = _launched(tmp_path, monkeypatch, "eng", task, harness="codex")
-    assert launched == ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="xhigh"']
+    assert launched == ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"']
 
 
-def test_masters_keep_opus_xhigh_and_planners_take_the_medium_default(
+def test_a_master_off_the_front_door_runs_opus_high_and_planners_take_the_medium_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: pytest.fail("an unclassified lane asked"))
     master = _launched(tmp_path, monkeypatch, "master", {"id": "master", "peer": ""})
-    assert master == ["--model", "opus", "--effort", "xhigh"]
+    assert master == ["--model", "opus", "--effort", "high"]
     assert _launched(tmp_path, monkeypatch, "plan", TASK) == ["--model", "opus", "--effort", "medium"]
 
 
-def test_a_range_below_xhigh_launches_the_band_floor_instead_of_sonnet(tmp_path, monkeypatch):
+def test_a_range_below_the_sonnet_effort_launches_the_band_floor_instead_of_sonnet(tmp_path, monkeypatch):
     from scripts.swarm import effort_range
 
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: pytest.fail("a one option band asked the classifier"))
-    monkeypatch.setattr(effort_range, "DEFAULT", ("medium", "high"))
+    monkeypatch.setattr(effort_range, "DEFAULT", ("medium", "medium"))
     assert _launched(tmp_path, monkeypatch, "eng", TASK) == ["--model", "opus", "--effort", "medium"]
 
 
@@ -431,10 +430,10 @@ def test_an_explicit_sonnet_lane_keeps_sonnet_at_its_own_effort(tmp_path, monkey
     assert _launched(tmp_path, monkeypatch, "eng", TASK, lanes) == ["--model", "sonnet", "--effort", "high"]
 
 
-def test_a_sonnet_lane_on_auto_effort_launches_sonnet_at_xhigh(tmp_path, monkeypatch):
+def test_a_sonnet_lane_on_auto_effort_launches_sonnet_at_high(tmp_path, monkeypatch):
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: pytest.fail("a fixed Sonnet lane asked the classifier"))
     lanes = {"eng": {"agent": "claude", "model": "sonnet", "effort": "auto"}}
-    assert _launched(tmp_path, monkeypatch, "eng", TASK, lanes) == ["--model", "sonnet", "--effort", "xhigh"]
+    assert _launched(tmp_path, monkeypatch, "eng", TASK, lanes) == ["--model", "sonnet", "--effort", "high"]
 
 
 def test_spawn_records_and_stores_classifier_choice(tmp_path, monkeypatch):
@@ -503,7 +502,7 @@ def test_spawn_offers_the_sonnet_step_only_inside_the_configured_range(tmp_path,
         lanes={"eng": AUTO},
         autonomy="delegate",
         effort_min="medium",
-        effort_max="high",
+        effort_max="medium",
     )
     runtime.spawn(config, "eng", "engineer@a1b2c3-0001", TASK)
     assert _passed(seen[-1]) == ["--model", "opus", "--effort", "medium"]

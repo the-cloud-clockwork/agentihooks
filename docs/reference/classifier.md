@@ -189,9 +189,9 @@ sample or when no backend answered, and 2 for a malformed definition or corpus. 
 
 When an eng or ci lane's effort is `auto`, the spawn runtime picks the model and
 effort from a band that code builds from the task's size (`S`, `M` or `L`; unsized
-counts as `M`) and rank. The Claude ladder is Sonnet at xhigh, Opus at medium, Opus at
-high and Opus at xhigh. Size `S` offers Sonnet xhigh or Opus medium, `M` Opus medium
-or Opus high, `L` Opus high or Opus xhigh. Rank `urgent` and `high` move the band up
+counts as `M`) and rank. The Claude ladder is Sonnet at high, Opus at medium and Opus at
+high; no step runs above high. Size `S` offers Sonnet high or Opus medium, `M` and `L`
+Opus medium or Opus high. Rank `urgent` and `high` move the band up
 one step, `low` moves it down one, `normal` leaves it, and the band stays inside the
 ladder. Codex uses the same effort column on gpt-6.1-sol with the Sonnet step removed,
 so a Codex band can hold one option, which launches without asking.
@@ -200,14 +200,15 @@ The classifier answers one choice question, `lower` or `higher`, carrying the ta
 title, description, kind, territory size, size and rank, with a plain description of
 each band option. Code maps the answer to model and effort. The band floor is its
 first Opus or Sol option, so Sonnet launches only on a confident answer, and only at
-xhigh: the Sonnet step is offered only when the swarm effort range reaches xhigh and the
+high: the Sonnet step is offered only when the swarm effort range reaches high and the
 lane model is `auto`. A lane with an explicit model keeps that model, never takes the
 Sonnet step and takes the picked effort; otherwise the Opus or Sol steps use the
 harness default model, which `AGENTIHOOKS_CLAUDE_MODEL` or `AGENTIHOOKS_CODEX_MODEL`
 can name.
 Explicit lane efforts never consult the classifier, planners launch the medium
-default, and a master always launches on the frontier model at xhigh effort for its
-harness, whatever its lane or the environment names, and records `frontier`.
+default, and a master always launches on the frontier model, at xhigh effort in the
+front door seat and at high in every other master seat, for its harness, whatever its
+lane or the environment names, and records `frontier`.
 Each decision it asks for uses purpose `model-pick` in the classifier log.
 
 The `model-pick` definition's `confidence` threshold defaults to 0.6;

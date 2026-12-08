@@ -493,3 +493,84 @@ def test_another_pull_requests_failed_group_does_not_refuse():
 def test_an_incomplete_listing_refuses_the_queue():
     with pytest.raises(SwarmError, match="could not list every merge group run since head abc landed"):
         queue_exit.require_fresh(URL, "abc", runner([run_of(7, "success")], [], total=5))
+
+
+STALE_RUN = Path(__file__).parents[1] / "fixtures" / "queue_exit" / "stale_group_47892379340.json"
+GATE = "Gate — Required"
+STALE = "##[error]queue group is no longer current"
+EXITED = "##[error]Process completed with exit code 1."
+CANCELED = "##[error]The operation was canceled."
+
+
+def stale_group() -> tuple[list[dict[str, Any]], dict[int, str | None]]:
+    recorded = json.loads(STALE_RUN.read_text())
+    return recorded["jobs"], {int(job_id): log for job_id, log in recorded["logs"].items()}
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+def test_the_recorded_stale_group_cancel_lets_the_unchanged_head_queue() -> None:
+    jobs, logs = stale_group()
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs)) is None
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+def test_a_unit_assertion_failure_in_the_stale_group_still_refuses() -> None:
+    jobs, logs = stale_group()
+    unit = next(job for job in jobs if job["name"] == "unit (3.12, 3)")
+    unit["conclusion"] = "failure"
+    logs[unit["id"]] = "FAILED tests/test_x.py::test_y - AssertionError\n##[error]Process completed with exit code 1."
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+@pytest.mark.parametrize(
+    "errors", [[STALE], [STALE, EXITED], [STALE, CANCELED], [STALE, EXITED, CANCELED]], ids=["1", "2", "3", "4"]
+)
+def test_a_gate_required_stale_group_cancel_is_infrastructure(errors: list[str]) -> None:
+    jobs = [{"id": 8, "name": GATE, "conclusion": "cancelled", "started_at": COMMITTED}, gate_summary()]
+    run = infrastructure_runner(
+        "cancelled", jobs, {8: "Queue verification made 1 GitHub API calls\n" + "\n".join(errors)}
+    )
+    assert queue_exit.require_fresh(URL, "abc", run) is None
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+@pytest.mark.parametrize(
+    ("name", "log"),
+    [
+        (GATE, f"{STALE}\n##[error]Process completed with exit code 2."),
+        (GATE, f"{STALE}\n{EXITED}\n{CANCELED}\n{CANCELED}"),
+        (GATE, f"{EXITED}\n{STALE}"),
+        (GATE, f"{STALE}\nAssertionError: boom\n{EXITED}"),
+        (GATE, f"##[error]the queue group is no longer current\n{EXITED}"),
+        (UNIT, f"{STALE}\n{EXITED}"),
+    ],
+    ids=["other-error", "repeated", "reordered", "assertion", "prefixed", "not-the-gate"],
+)
+def test_a_stale_group_line_beside_any_other_evidence_still_refuses(name: str, log: str) -> None:
+    jobs = [{"id": 8, "name": name, "conclusion": "cancelled", "started_at": COMMITTED}, gate_summary()]
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, {8: log}))
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+def test_a_cancelled_job_that_completed_before_it_started_is_not_read() -> None:
+    never = {
+        "id": 9,
+        "name": "Promotion ready",
+        "conclusion": "cancelled",
+        "started_at": "2026-12-07T19:26:32Z",
+        "completed_at": "2026-12-07T19:26:31Z",
+    }
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", [never, gate_summary()], {})) is None
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+@pytest.mark.parametrize("completed", ["2026-12-07T19:26:32Z", "2026-12-07T19:26:33Z", None])
+def test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses(completed: str | None) -> None:
+    job = {"id": 9, "name": "Promotion ready", "conclusion": "cancelled", "started_at": "2026-12-07T19:26:32Z"}
+    if completed:
+        job["completed_at"] = completed
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", [job, gate_summary()], {}))
