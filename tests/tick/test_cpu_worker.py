@@ -244,10 +244,12 @@ def test_the_child_loop_answers_each_job_with_its_status_pid_and_cpu_until_the_p
     loop = threading.Thread(target=cpu_worker.serve, args=(child, frozenset({ECHO, BOOM})))
     loop.start()
     parent.send_bytes(pickle.dumps((ECHO, 7)))
+    assert parent.poll(10)
     status, value, served_by, cpu_s = pickle.loads(parent.recv_bytes())
     assert (status, value["echo"], served_by) == ("ok", 7, os.getpid())
     assert cpu_s >= 0
     parent.send_bytes(pickle.dumps((BOOM, 2)))
+    assert parent.poll(10)
     assert pickle.loads(parent.recv_bytes())[:2] == ("error", "ValueError: bad payload 2")
     parent.close()
     loop.join(10)
