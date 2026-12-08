@@ -1,0 +1,10 @@
+{
+  "id": "gate-protected-cancelled-run-posts-no-verdict",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-protected-cancel-report",
+  "behaviour": "A protected gate run that a newer event for the same pull request cancels posts no Gate Required verdict: its report step skips cancelled runs, so the head keeps the pending status until the run that replaced it reports. Both announced candidates of the frozen protected workflow, one built on dev's workflow and one on the body edit candidate, carry that skip and differ from their stored base only in the report condition.",
+  "seam": "the Report Gate Required on the head step condition in the stored frozen candidates of .github/workflows/gate-protected.yml accepted by tests/registry/FROZEN_GATES.json",
+  "tests": [
+    "tests/test_gate_required_status.py::test_an_announced_cancel_candidate_skips_the_report_on_a_cancelled_run"
+  ]
+}
