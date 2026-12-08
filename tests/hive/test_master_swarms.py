@@ -113,13 +113,12 @@ def test_hive_launch_keeps_masters_of_an_unnamed_swarm_off_a_headless_hive(setup
 
 
 def test_a_master_moves_only_to_a_hive_that_names_its_swarm(setup):
-    from types import SimpleNamespace
-
     from scripts.swarm import lease, master_move
+    from scripts.swarm.store import MASTER, AgentRecord
 
     now = lease.now_ms(setup.store)
     write_hive(setup, excluded=["master"], master_swarms=[setup.config.slug])
-    master = SimpleNamespace(harness="claude", account="account", route_kind="subscription")
+    master = AgentRecord("master-1", MASTER, MASTER, harness="claude", account="account", route_kind="subscription")
 
     assert master_move.target(setup.store, setup.config, master, now) == "remote"
     write_hive(setup, excluded=["master"], master_swarms=[SCRATCH])
