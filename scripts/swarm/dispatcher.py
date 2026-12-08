@@ -289,7 +289,7 @@ def rank_plan(found: Gathered) -> dict[str, Any]:
         return _plan(found)
     finally:
         if bound is None:
-            ports.BOUND.pop("swarm", None)
+            ports.BOUND.pop("swarm")
         else:
             ports.BOUND["swarm"] = bound
 

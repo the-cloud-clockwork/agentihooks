@@ -112,7 +112,7 @@ def test_a_job_past_its_deadline_reaps_its_child_and_a_fresh_one_starts_at_once(
 @pytest.mark.feature("bounded-cpu-worker")
 def test_a_crashed_child_fails_its_job_and_a_fresh_one_starts_at_once(worker: cpu_worker.Worker) -> None:
     first = worker.run(PID, None, _soon()).value
-    with pytest.raises(cpu_worker.WorkerError, match=f"job {DIE} lost its worker"):
+    with pytest.raises(cpu_worker.WorkerError, match=f"job {DIE} lost its worker: (EOFError|ConnectionResetError)"):
         worker.run(DIE, None, _soon())
     assert worker.live() == 1
     assert worker.run(PID, None, _soon()).value != first
@@ -240,18 +240,21 @@ def test_the_controller_starts_the_worker_in_its_run_and_closes_it_when_the_run_
 
 
 @pytest.mark.feature("bounded-cpu-worker")
-def test_the_child_loop_answers_each_job_with_its_status_pid_and_cpu_until_the_parent_closes() -> None:
+def test_the_child_loop_answers_each_job_with_its_status_pid_and_cpu_until_the_parent_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = iter([10.0, 10.25, 20.0, 20.5])
+    monkeypatch.setattr(cpu_worker, "_cpu_s", lambda: next(clock))
     parent, child = Pipe()
     loop = threading.Thread(target=cpu_worker.serve, args=(child, frozenset({ECHO, BOOM})))
     loop.start()
     parent.send_bytes(pickle.dumps((ECHO, 7)))
     assert parent.poll(10)
     status, value, served_by, cpu_s = pickle.loads(parent.recv_bytes())
-    assert (status, value["echo"], served_by) == ("ok", 7, os.getpid())
-    assert cpu_s >= 0
+    assert (status, value["echo"], served_by, cpu_s) == ("ok", 7, os.getpid(), 0.25)
     parent.send_bytes(pickle.dumps((BOOM, 2)))
     assert parent.poll(10)
-    assert pickle.loads(parent.recv_bytes())[:2] == ("error", "ValueError: bad payload 2")
+    assert pickle.loads(parent.recv_bytes()) == ("error", "ValueError: bad payload 2", os.getpid(), 0.5)
     parent.close()
     loop.join(10)
     assert not loop.is_alive()
