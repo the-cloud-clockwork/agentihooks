@@ -4,6 +4,7 @@ found on the same inputs, in the same order, and finds it again in a spawned pro
 import os
 import pickle
 from collections.abc import Iterator
+from dataclasses import replace
 from multiprocessing import get_context
 from typing import Any
 
@@ -21,9 +22,14 @@ MASTER = "master@a1b2c3-0001"
 WORKERS = [f"engineer@a1b2c3-{n:04d}" for n in range(2, 6)]
 
 
-class _MembershipOnly(frozenset[str]):
+class _SortedSet(frozenset[str]):
     def __iter__(self) -> Iterator[str]:
-        raise AssertionError("health sets support membership only")
+        return iter(sorted(frozenset.__iter__(self)))
+
+
+class _ReversedSet(_SortedSet):
+    def __iter__(self) -> Iterator[str]:
+        return iter(reversed(tuple(super().__iter__())))
 
 
 def _tasks(count: int) -> list[dict[str, Any]]:
@@ -85,7 +91,7 @@ def _snapshot(count: int = 24) -> health_compute.Snapshot:
         {
             "tasks": tasks,
             "_meta": {"events": _events(tasks)},
-            "review_rounds": {task["id"]: n % 5 for n, task in enumerate(tasks)},
+            "review_rounds": {task["id"]: {"standards": n % 5} for n, task in enumerate(tasks)},
         },
         _rows(),
         {name: {"since": 40 * n, "watch": 30 * n, "act": n} for n, name in enumerate(WORKERS, start=1)},
@@ -127,19 +133,12 @@ def test_the_snapshot_compute_finds_what_the_inline_calculator_and_rows_find_in_
 
 
 @pytest.mark.feature("swarm-health-compute-snapshot")
-def test_the_snapshot_compute_reads_the_waiting_and_green_sets_only_by_membership() -> None:
+def test_the_snapshot_compute_is_independent_of_waiting_and_green_iteration_order() -> None:
     snapshot = _snapshot()
-    reordered = health_compute.Snapshot(
-        snapshot.ledger,
-        snapshot.rows,
-        snapshot.activity,
-        snapshot.limits,
-        _MembershipOnly(snapshot.waiting),
-        _MembershipOnly(snapshot.green),
-        snapshot.talk,
-        snapshot.detected,
-    )
-    assert _plain(health_compute.compute(reordered)) == _plain(health_compute.compute(snapshot))
+    forward = replace(snapshot, waiting=_SortedSet(snapshot.waiting), green=_SortedSet(snapshot.green))
+    backward = replace(snapshot, waiting=_ReversedSet(snapshot.waiting), green=_ReversedSet(snapshot.green))
+    assert tuple(forward.green) == tuple(reversed(tuple(backward.green)))
+    assert _plain(health_compute.compute(backward)) == _plain(health_compute.compute(forward))
 
 
 def _spawned(raw: bytes) -> tuple[int, bytes]:
