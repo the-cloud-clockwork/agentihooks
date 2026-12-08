@@ -18470,6 +18470,22 @@
         "tests/swarm/test_queue_exit.py::test_failure_log_reads_are_charged_to_the_active_caller"
       ],
       "semgrep_rule": "feature-queue-requeue-assertion-evidence"
+    },
+    {
+      "id": "merge-queue-stale-group-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-requeue-after-stale-group",
+      "behaviour": "An unchanged pull request head may queue again when its latest merge group was cancelled only because the group went stale: a Gate Required job whose error lines are the queue group is no longer current line, optionally followed by the exit code 1 line and the operation was canceled line, counts as infrastructure, and a cancelled job that completed before it started never ran, so no log is read for it. Any other error line, any assertion, the same lines in another job, or a job that ran without a readable log still refuses.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner replaying the recorded merge group run",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_the_recorded_stale_group_cancel_lets_the_unchanged_head_queue",
+        "tests/swarm/test_queue_exit.py::test_a_unit_assertion_failure_in_the_stale_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_gate_required_stale_group_cancel_is_infrastructure",
+        "tests/swarm/test_queue_exit.py::test_a_stale_group_line_beside_any_other_evidence_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_completed_before_it_started_is_not_read",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses"
+      ],
+      "semgrep_rule": "feature-queue-exit-infrastructure-patterns-in-one-place"
     }
   ],
   "unmapped_rules": [
