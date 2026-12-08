@@ -1,0 +1,18 @@
+{
+  "id": "rank-plan-reads-no-live-client",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2995",
+  "behaviour": "The rank plan computed in the CPU worker's child from gathered plain inputs, release tags and published dependency pairs included, is the plan the in process rank decision computes on the same inputs: the same landed heads and the same head moves and proposals by kind, lane, task and reason, in the same order. The plan reads no store or Redis, sends no mail and writes no ledger comment.",
+  "seam": "scripts.swarm.dispatcher.rank_plan and rank_gather run in scripts.tick.cpu_worker.WORKER against the in process rank decision",
+  "semgrep_rule": "feature-rank-plan-reads-no-live-client",
+  "tests": [
+    "tests/tick/test_rank_worker_equivalence.py::test_the_worker_rank_pass_decides_what_the_in_process_rank_decision_decides",
+    "tests/tick/test_rank_worker_equivalence.py::test_the_rank_plan_is_plain_data_naming_each_step_by_kind_lane_task_and_reason",
+    "tests/tick/test_rank_worker_equivalence.py::test_a_resolved_rank_plan_answers_branches_and_release_floors_from_what_its_parent_gathered",
+    "tests/tick/test_rank_worker_equivalence.py::test_the_answered_swarm_port_hands_every_other_read_to_the_real_port",
+    "tests/tick/test_rank_worker_equivalence.py::test_a_proposing_rank_plan_names_each_raise_with_no_lane_or_reason",
+    "tests/tick/test_rank_worker_equivalence.py::test_a_resolved_rank_plan_reads_other_swarm_ports_from_the_port_bound_before_it",
+    "tests/tick/test_rank_worker_equivalence.py::test_a_proposing_rank_plan_orders_its_raises_under_the_swarm_focus_weight",
+    "tests/tick/test_rank_worker_equivalence.py::test_a_resolved_rank_plan_leaves_an_unbound_swarm_port_unbound"
+  ]
+}
