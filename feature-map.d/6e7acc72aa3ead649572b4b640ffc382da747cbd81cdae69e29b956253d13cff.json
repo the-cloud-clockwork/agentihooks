@@ -10,6 +10,8 @@
     "tests/context/test_quota_policy.py::test_evaluate_hands_a_worker_off_at_the_slot_line",
     "tests/context/test_quota_policy.py::test_evaluate_leaves_a_master_on_its_account_at_the_slot_line",
     "tests/context/test_quota_policy.py::test_an_interactive_session_on_a_slot_account_ignores_the_slot_line",
-    "tests/context/test_quota_policy.py::test_evaluate_reads_no_slot_gate_below_the_slot_line"
+    "tests/context/test_quota_policy.py::test_evaluate_reads_no_slot_gate_below_the_slot_line",
+    "tests/context/test_quota_policy.py::test_own_ceiling_reads_the_slot_gate",
+    "tests/context/test_quota_policy.py::test_reserved_marks_only_slot_accounts_at_the_gate_line"
   ]
 }

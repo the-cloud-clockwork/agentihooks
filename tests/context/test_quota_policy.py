@@ -857,6 +857,36 @@ def test_reserved_candidates_take_no_handoff() -> None:
     assert decision.action == "stop"
 
 
+@pytest.mark.feature("worker-quota-handoff-at-master-reservation")
+@pytest.mark.parametrize(
+    ("account", "master", "master_seat", "ceiling"),
+    [
+        ("main", False, False, 30.0),
+        ("a_b", False, False, 30.0),
+        ("other", False, False, None),
+        ("main", True, False, None),
+        ("main", False, True, 98.0),
+        ("other", False, True, 98.0),
+    ],
+)
+def test_own_ceiling_reads_the_slot_gate(account: str, master: bool, master_seat: bool, ceiling: float | None) -> None:
+    gate = SlotGate("claude", frozenset({"main", "a-b"}))
+    assert qp._own_ceiling(gate, account, master, master_seat) == ceiling
+
+
+@pytest.mark.feature("worker-quota-handoff-at-master-reservation")
+@pytest.mark.parametrize(
+    ("account", "week_used", "closed"),
+    [("main", None, False), ("other", 99.0, False), ("a_b", 30.0, True), ("main", 30.0, True)],
+)
+def test_reserved_marks_only_slot_accounts_at_the_gate_line(
+    account: str, week_used: float | None, closed: bool
+) -> None:
+    gate = SlotGate("claude", frozenset({"main", "a-b"}))
+    candidate = qp.Candidate(account, 10.0, week_used, 0, 0.0, 6)
+    assert qp.reserved([candidate], gate) == [replace(candidate, reserved=closed)]
+
+
 def test_a_ceiling_handoff_names_the_ceiling_as_its_limit():
     spare = qp.Candidate("spare", 10.0, 10.0, 0, 0.0, 6)
     assert qp._trigger_text(_decide_reserved(70.0, 70.0, [spare])) == "7-day quota 70.0% used (limit 70%)"
