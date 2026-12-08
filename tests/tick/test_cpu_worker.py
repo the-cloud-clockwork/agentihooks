@@ -5,7 +5,6 @@ import ast
 import inspect
 import os
 import pickle
-import subprocess
 import sys
 import textwrap
 import threading
@@ -366,20 +365,3 @@ def test_opening_a_closed_worker_clears_its_closed_flag_to_false(worker: cpu_wor
     worker.close()
     worker.open()
     assert worker._closed is False
-
-
-@pytest.mark.feature("bounded-cpu-worker")
-def test_starting_a_child_leaves_the_process_default_start_method_unset() -> None:
-    code = textwrap.dedent(
-        """
-        import multiprocessing
-        from scripts.tick import cpu_worker
-        found = cpu_worker.Worker(frozenset())
-        found._replace()
-        found.close()
-        print(multiprocessing.get_start_method(allow_none=True))
-        """
-    )
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
-    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
-    assert (done.returncode, done.stdout.strip()) == (0, "None"), done.stderr

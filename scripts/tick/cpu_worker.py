@@ -162,10 +162,9 @@ class Worker:
         self._drop()
         if self._closed:
             return
-        parent, child = get_context("spawn").Pipe()
-        process = get_context("spawn").Process(
-            target=serve, args=(child, self.jobs), name="tick-cpu-worker", daemon=True
-        )
+        spawn = get_context("spawn")
+        parent, child = spawn.Pipe()
+        process = spawn.Process(target=serve, args=(child, self.jobs), name="tick-cpu-worker", daemon=True)
         process.start()
         child.close()
         self._child, self._conn = process, parent
