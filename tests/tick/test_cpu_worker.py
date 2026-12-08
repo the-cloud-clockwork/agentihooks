@@ -67,7 +67,7 @@ def loaded(module: str) -> bool:
 
 def half(size: int) -> None:
     conn = next(found for found in gc.get_objects() if isinstance(found, Connection) and not found.closed)
-    conn._send(struct.pack("!i", size) + b"x" * 16)
+    os.write(conn.fileno(), struct.pack("!i", size) + b"x" * 16)
     time.sleep(60)
 
 
