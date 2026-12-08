@@ -82,6 +82,23 @@ def test_a_proposing_rank_plan_names_each_raise_with_no_lane_or_reason(store: Re
     assert {(row[0], row[1], row[3]) for row in plan["steps"]} == {(dispatcher.PROPOSES, "", "")}
 
 
+@pytest.mark.feature("rank-plan-reads-no-live-client")
+def test_a_proposing_rank_plan_orders_its_raises_under_the_swarm_focus_weight(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.update(pinned.SLUG, autonomy="assist", focus_weight=80)
+    found = dispatcher.rank_gather(pinned.SLUG, store.config(pinned.SLUG), store, pinned.doc(pinned.ladder()), 1)
+    weights: list[int] = []
+
+    def ordered(doc: dict[str, Any], named: str, scores: dict[str, Any], caps: Any, weight: int = 50) -> list[str]:
+        weights.append(weight)
+        return []
+
+    monkeypatch.setattr(dispatcher, "ordered", ordered)
+    assert dispatcher.rank_plan(found) == {"landed": None, "steps": []}
+    assert weights == [80]
+
+
 class _Branches:
     def __init__(self, pairs: set[tuple[str, str]]) -> None:
         self.dependency_branches = self

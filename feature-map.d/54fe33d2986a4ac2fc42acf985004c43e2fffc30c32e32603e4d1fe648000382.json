@@ -11,6 +11,7 @@
     "tests/tick/test_rank_worker_equivalence.py::test_a_resolved_rank_plan_answers_branches_and_release_floors_from_what_its_parent_gathered",
     "tests/tick/test_rank_worker_equivalence.py::test_the_answered_swarm_port_hands_every_other_read_to_the_real_port",
     "tests/tick/test_rank_worker_equivalence.py::test_a_proposing_rank_plan_names_each_raise_with_no_lane_or_reason",
-    "tests/tick/test_rank_worker_equivalence.py::test_a_resolved_rank_plan_reads_other_swarm_ports_from_the_port_bound_before_it"
+    "tests/tick/test_rank_worker_equivalence.py::test_a_resolved_rank_plan_reads_other_swarm_ports_from_the_port_bound_before_it",
+    "tests/tick/test_rank_worker_equivalence.py::test_a_proposing_rank_plan_orders_its_raises_under_the_swarm_focus_weight"
   ]
 }
