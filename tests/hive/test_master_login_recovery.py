@@ -78,6 +78,10 @@ def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
     monkeypatch.setattr(daemon.threading, "Thread", thread)
     with pytest.raises(KeyboardInterrupt):
         daemon.run(lambda: (redis, redis))
+    home = master_claude_login.home(2)
+    snapshot = config.snapshot({"OPENBAO_TOKEN": "synthetic-token"}, home, home / "state", [])
+    assert snapshot["openbao"] == ["address=missing", "token=present"]
+    assert "synthetic-token" not in json.dumps(snapshot)
     assert readers == [recovery.refresh]
     record = registry.show(redis, "machine")
     assert record is not None
