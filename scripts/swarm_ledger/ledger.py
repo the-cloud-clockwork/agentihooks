@@ -380,9 +380,11 @@ def unexplained(sent):
     )
 
 
-def posted(state, ops):
+def posted(state: dict[str, Any], ops: list[dict[str, Any]]) -> None:
     queued = held(state)
-    print(json.dumps({"posted": not queued and not state.get("rejected"), **queued}))
+    replaced = state.get("amended", {})
+    amended = {"amended": replaced[op["id"]] for op in ops if op["id"] in replaced}
+    print(json.dumps({"posted": not queued and not state.get("rejected"), **queued, **amended}))
     refused(state, ops)
 
 
