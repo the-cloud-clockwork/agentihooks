@@ -266,7 +266,7 @@ def test_api_rollout_checker_accepts_only_the_replica_policy(
 ) -> None:
     monkeypatch.setitem(sys.modules, "chart_ledger_rollout", _load_chart_checker("chart_ledger_rollout"))
     checker = _load_chart_checker("chart_api")
-    spec = {"replicas": replicas}
+    spec: dict = {"replicas": replicas}
     if strategy is not None:
         spec["strategy"] = strategy
     assert (checker.rollout_spec_problems("api", spec) == []) is accepted
