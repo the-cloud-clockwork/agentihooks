@@ -95,13 +95,18 @@ def reason(_masters_live: int) -> str:
 class SlotGate:
     harness: str
     accounts: frozenset[str]
+    unavailable: bool = False
 
     @property
     def reason(self) -> str:
-        return WORKER_REASON
+        return (
+            "master login list unavailable; subscription worker routing refused" if self.unavailable else WORKER_REASON
+        )
 
     def closes(self, slug: str, week_left: float | None) -> bool:
-        return account_key(slug) in self.accounts and week_left is not None and week_left <= WORKER_WEEK_LEFT
+        return self.unavailable or (
+            account_key(slug) in self.accounts and (week_left is None or week_left <= WORKER_WEEK_LEFT)
+        )
 
     def closes_row(self, harness: str, kind: str, slug: str, week_left: float | None) -> bool:
         return harness == self.harness and kind != API and self.closes(slug, week_left)
@@ -114,7 +119,7 @@ def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
         accounts = master_account.load_logins(environ)
         return SlotGate(harness, frozenset(account_key(each.slug) for each in accounts if each.harness == harness))
     except (OSError, RedisError):
-        return SlotGate(harness, frozenset())
+        return SlotGate(harness, frozenset(), unavailable=True)
 
 
 def _session(harness: str, pid: int, proc: Path) -> bool:

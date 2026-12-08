@@ -867,6 +867,8 @@ def select_credential(
     if seat is None:
         outside = f" outside {', '.join(sorted(excluded))}" if excluded else ""
         no_seat = f"no Claude account has a free session under its quota band{outside}"
+        if gate is not None and gate.unavailable:
+            no_seat = gate.reason
         raise RoutingError("; ".join([no_seat, *_closed(active_env, live, timestamp)]), results)
     if seat.kind == API:
         return RouteDecision(None, None, source, seat.sessions, seat.cap, kind=API)
@@ -1002,10 +1004,12 @@ def _forced_credential(credential: Credential, environ: Mapping[str, str]) -> Ro
 
     if not reservation.is_master_session(environ):
         gate = reservation.slot_gate(HARNESS, environ)
+        if gate.unavailable:
+            raise RoutingError(gate.reason)
         if account_key(credential.account) in gate.accounts:
             results, _ = collect_results([credential], environ=environ)
             now = time.time()
-            if any(
+            if not results or any(
                 gate.closes(
                     credential.account, session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
                 )

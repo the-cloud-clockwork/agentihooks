@@ -22,4 +22,4 @@ rules:
                   ...
           - pattern-not: |
               def closes(self, $SLUG, $WEEK):
-                  return account_key($SLUG) in self.accounts and $WEEK is not None and $WEEK <= WORKER_WEEK_LEFT
+                  return self.unavailable or (account_key($SLUG) in self.accounts and ($WEEK is None or $WEEK <= WORKER_WEEK_LEFT))

@@ -14,4 +14,4 @@ class SlotGate:
 class SlotGate:
     # ok: feature-worker-master-slot-gate
     def closes(self, slug: str, week_left: float | None) -> bool:
-        return account_key(slug) in self.accounts and week_left is not None and week_left <= WORKER_WEEK_LEFT
+        return self.unavailable or (account_key(slug) in self.accounts and (week_left is None or week_left <= WORKER_WEEK_LEFT))

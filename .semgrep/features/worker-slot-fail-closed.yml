@@ -1,0 +1,23 @@
+rules:
+  - id: feature-worker-slot-gate-fail-closed
+    languages: [python]
+    severity: ERROR
+    message: Unreadable master login inventory and empty forced quota probes must refuse subscription workers.
+    paths:
+      include:
+        - /scripts/routing/reservation.py
+        - /scripts/claude_quota_balancer.py
+        - worker-slot-fail-closed.test.py
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              def slot_gate(...):
+                  ...
+          - pattern: return SlotGate($HARNESS, frozenset())
+      - patterns:
+          - pattern-inside: |
+              def _forced_credential(...):
+                  ...
+          - pattern: |
+              if any(...):
+                  ...
