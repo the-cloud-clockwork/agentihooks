@@ -122,7 +122,8 @@ class Trees:
 class Trampolines:
     """The trampolined files of each graded revision and base the pod's mutation units grade, built once in the first
     private tree of the pair and copied into every other, since units on several threads would otherwise each hold
-    every mutant of every changed function in the worker's own memory; it keeps its most recent pairs only."""
+    every mutant of every changed function in the worker's own memory; it keeps the files of the kept pairs it built
+    most recently, and a pair's build lock only while a build of the pair runs."""
 
     kept: int = TREES
     lock: threading.Lock = field(default_factory=threading.Lock)
