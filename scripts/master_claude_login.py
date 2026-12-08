@@ -169,6 +169,29 @@ def holders(folder: Path) -> dict[str, int]:
     return {owner: pid for owner, pid in held if _alive(pid)}
 
 
+def prune(folder: Path) -> list[str] | None:
+    """Rewrite the slot's owner record without holders whose process is gone and without an alone mark whose holder
+    is gone; the names dropped, or None when the record needed no write."""
+    with _locked(folder):
+        held = cast(dict[str, object], _read(folder / OWNER))
+        stored = cast(dict[str, int], held.get("holders") or {})
+        live = {owner: pid for owner, pid in stored.items() if _alive(pid)}
+        stale = "alone" in held and held["alone"] not in live
+        if len(live) == len(stored) and not stale:
+            return None
+        held["holders"] = live
+        if stale:
+            held.pop("alone")
+        _write(folder / OWNER, held)
+        return sorted(set(stored) - set(live))
+
+
+def prune_all() -> dict[int, list[str]]:
+    """Prune every slot that has an owner record; the slots rewritten and the holder names each dropped."""
+    found = {number: prune(root(number)) for number in numbers() if (root(number) / OWNER).is_file()}
+    return {number: names for number, names in found.items() if names is not None}
+
+
 def logins() -> dict[int, str]:
     return {number: login_account(number) for number in numbers() if _private(home(number))}
 
@@ -550,6 +573,7 @@ def _take(
     from scripts import master_logins
     from scripts.routing import reservation
 
+    prune_all()
     offered = _offered(bao)
     if not offered:
         with _locked(root()) as folder:
