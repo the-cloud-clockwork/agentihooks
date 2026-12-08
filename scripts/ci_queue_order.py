@@ -142,6 +142,14 @@ def admitted(
     return True
 
 
+def leg_current(repository: str, ref: str, head: str) -> bool:
+    raise NotImplementedError
+
+
+def leg_main() -> None:
+    raise NotImplementedError
+
+
 def main() -> None:
     if os.environ["GITHUB_EVENT_NAME"] != "merge_group":
         raise ValueError("Queue runner admission runs only on merge groups")
