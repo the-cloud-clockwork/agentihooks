@@ -3,11 +3,13 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import tracemalloc
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
 from functools import partial
@@ -1081,6 +1083,193 @@ def test_the_worker_trampolines_the_mutants_the_scheduler_names_for_a_change(tmp
     assert "x_second" not in written
     assert (tree / "scripts/plain.py").read_text() == "LIMIT = 2\n"
     assert (tree / "hooks/other.py").read_text() == kept
+
+
+BIG_FUNCTIONS = 40
+BIG = "scripts/big.py"
+
+
+def big_source(steps: Callable[[int], int]) -> str:
+    return "".join(
+        f"def part_{index}(amount, rate, floor):\n"
+        f"    total = amount * rate + {steps(index)} - floor\n"
+        f"    if total > {index} and amount < rate or floor == {index}:\n"
+        f"        return total // {index + 2} + amount % {index + 3}\n"
+        f"    return [total, amount - {index}, rate + 1, floor <= 0, 'kept']\n\n\n"
+        for index in range(BIG_FUNCTIONS)
+    )
+
+
+def big_tree(root: Path) -> Path:
+    tree = folder(root, "big", {LOCK: "lock-big", BIG: big_source(lambda index: 1)})
+    subprocess.run([*GIT, "init", "-q", "-b", "b1", str(tree)], check=True)
+    subprocess.run([*GIT, "-C", str(tree), "add", "."], check=True)
+    subprocess.run([*GIT, "-C", str(tree), "commit", "-q", "-m", "base"], check=True)
+    subprocess.run([*GIT, "-C", str(tree), "switch", "-q", "-c", "h1"], check=True)
+    folder(root, "big", {BIG: big_source(lambda index: 2)})
+    subprocess.run([*GIT, "-C", str(tree), "commit", "-q", "-a", "-m", "head"], check=True)
+    subprocess.run([*GIT, "-C", str(tree), "switch", "-q", "-c", "h2"], check=True)
+    folder(root, "big", {BIG: big_source(lambda index: 3 if index < BIG_FUNCTIONS // 2 else 2)})
+    subprocess.run([*GIT, "-C", str(tree), "commit", "-q", "-a", "-m", "second head"], check=True)
+    return tree
+
+
+class OwnedCopies:
+    def __init__(self, tree: Path, grader: Path, name: str) -> None:
+        self.tree = tree
+        self.grader = grader
+        self.name = name
+        self.owned: list[Path] = []
+
+    def lease(self, head: str) -> tuple[Path, bool]:
+        return self.grader, False
+
+    def release(self, head: str) -> None:
+        return None
+
+    def own(self, head: str, base: str) -> tuple[Path, bool]:
+        copy = self.tree.parent / f"{self.name}{len(self.owned)}"
+        shutil.copytree(self.tree, copy, symlinks=True)
+        subprocess.run([*GIT, "-C", str(copy), "switch", "-q", "--detach", head], check=True)
+        self.owned.append(copy)
+        return copy, False
+
+    def drop(self, tree: Path) -> None:
+        return None
+
+
+def copies_pod(root: Path, copies: OwnedCopies) -> executors.Pod:
+    return dataclasses.replace(pod_of(root, cast("FakeWorktrees", copies)), clock=time.monotonic)
+
+
+def big_lease(index: int, head: str = "h1", base: str = "b1") -> Lease:
+    unit = Unit(executors.MUTANT, f"big-{index}", (f"scripts.big.x_part_{index}__mutmut_1",), '["tests/test_big.py"]')
+    return Lease("job", "tok", head, unit, 1, 1500, base, "g1")
+
+
+def answered(
+    pod: executors.Pod, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
+) -> tuple[dict[str, Any], Path]:
+    if request["kind"] == executors.STATS:
+        return {"stats": []}, root / "log"
+    rows = [{"name": name, "status": executors.KILLED, "seconds": 0.0} for name in request["members"]]
+    return {"rows": rows}, root / "log"
+
+
+def graded_together(pod: executors.Pod, settings: executors.Mutation, leases: list[Lease], root: Path) -> list[str]:
+    start = threading.Barrier(len(leases))
+    outcomes: list[str] = []
+    failures: list[BaseException] = []
+
+    def grade(index: int) -> None:
+        start.wait()
+        runs = root / str(index)
+        runs.mkdir(parents=True)
+        try:
+            outcomes.append(executors.mutation(pod, settings, leases[index], runs).outcome)
+        except BaseException as failure:
+            failures.append(failure)
+
+    threads = [threading.Thread(target=grade, args=(index,)) for index in range(len(leases))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if failures:
+        raise failures[0]
+    return outcomes
+
+
+def peak_bytes(work: Callable[[], object]) -> int:
+    tracemalloc.start()
+    try:
+        work()
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+@pytest.fixture
+def counted_trampolines(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    built: list[str] = []
+    real = executors.run_mutation.trampoline
+
+    def trampoline(tree: Path, path: str, changed: set[int]) -> list[str]:
+        built.append(path)
+        return real(tree, path, changed)
+
+    monkeypatch.setattr(executors.run_mutation, "trampoline", trampoline)
+    monkeypatch.setattr(executors, "_run", answered)
+    return built
+
+
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_concurrent_mutant_leases_of_one_head_build_its_trampolines_once_within_one_lease_of_memory(
+    tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+) -> None:
+    tree = big_tree(tmp_path)
+    grader = folder(tmp_path, "grader", {})
+    settings = mutation_settings(tmp_path)
+    alone = OwnedCopies(tree, grader, "alone")
+    one = peak_bytes(lambda: graded_together(copies_pod(tmp_path / "one", alone), settings, [big_lease(0)], tmp_path))
+    counted_trampolines.clear()
+    together = OwnedCopies(tree, grader, "together")
+    pod = copies_pod(tmp_path / "four", together)
+    leases = [big_lease(index) for index in range(4)]
+
+    four = peak_bytes(lambda: graded_together(pod, settings, leases, tmp_path / "four-runs"))
+
+    assert counted_trampolines == [BIG]
+    built = (alone.owned[0] / BIG).read_text()
+    assert "x_part_39__mutmut_1" in built
+    assert [(copy / BIG).read_text() for copy in together.owned] == [built] * 4
+    assert four < 1.5 * one
+
+
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_mutant_leases_of_another_head_or_base_build_their_own_trampolines(
+    tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+) -> None:
+    tree = big_tree(tmp_path)
+    copies = OwnedCopies(tree, folder(tmp_path, "grader", {}), "tree")
+    pod = copies_pod(tmp_path / "pod", copies)
+    settings = mutation_settings(tmp_path)
+    pairs = [("h1", "b1"), ("h2", "b1"), ("h2", "h1"), ("h2", "b1")]
+
+    for index, (head, base) in enumerate(pairs):
+        assert graded_together(pod, settings, [big_lease(0, head, base)], tmp_path / f"runs{index}") == [PASSED]
+
+    assert counted_trampolines == [BIG] * 3
+    texts = [(copy / BIG).read_text() for copy in copies.owned]
+    assert len(set(texts[:3])) == 3 and texts[3] == texts[1]
+    assert "x_part_30__mutmut_1" in texts[1] and "x_part_30__mutmut_1" not in texts[2]
+
+
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_a_trampoline_build_that_raises_keeps_nothing_and_the_next_lease_builds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+) -> None:
+    tree = big_tree(tmp_path)
+    copies = OwnedCopies(tree, folder(tmp_path, "grader", {}), "tree")
+    pod = copies_pod(tmp_path / "pod", copies)
+    settings = mutation_settings(tmp_path)
+    counted = executors.run_mutation.trampoline
+    broken = [True]
+
+    def trampoline(tree: Path, path: str, changed: set[int]) -> list[str]:
+        if broken:
+            broken.clear()
+            raise RuntimeError("libcst refused the file")
+        return counted(tree, path, changed)
+
+    monkeypatch.setattr(executors.run_mutation, "trampoline", trampoline)
+
+    with pytest.raises(RuntimeError, match="libcst refused the file"):
+        graded_together(pod, settings, [big_lease(0)], tmp_path / "first")
+    assert graded_together(pod, settings, [big_lease(1)], tmp_path / "second") == [PASSED]
+
+    assert counted_trampolines == [BIG]
+    assert "x_part_1__mutmut_1" in (copies.owned[1] / BIG).read_text()
 
 
 @pytest.mark.feature("lab-worker-executors")
