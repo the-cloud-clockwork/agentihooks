@@ -91,7 +91,7 @@ RUN_PREFIX = f"agentihooks-test-{RUN_ID}"
 
 
 def confine_resolved(root: Path, label: str, resolved: Path) -> Path:
-    if not resolved.is_relative_to(Path(root).resolve()):
+    if resolved.is_relative_to(Path(root).resolve()):
         refuse("escape", f"{label} resolves outside the fixture directory {root}: {resolved}")
     return resolved
 
