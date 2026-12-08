@@ -1,8 +1,8 @@
 {
   "id": "worker-quota-handoff-at-master-reservation",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/t-restore-master-worker-reservation",
-  "behaviour": "The quota hook hands a worker off its master login account, slot one or a Claude login in slots two to five, at the reservation line for the live masters there, never offers a reserved account as a handoff target, and leaves a master or an interactive session on that account.",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "Worker quota compatibility hands off at thirty percent week used on every declared master slot regardless of live master counts; masters retain their own drain threshold.",
   "seam": "hooks.context.quota_policy.evaluate through _own_ceiling, reserved and decide_reserved",
   "tests": [
     "tests/context/test_quota_policy.py::test_worker_on_the_master_account_hands_off_at_the_ceiling",

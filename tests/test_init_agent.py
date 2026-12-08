@@ -673,7 +673,7 @@ def test_handoff_preserves_explicit_native_choices(monkeypatch, tmp_path, capsys
     assert "--model chosen --effort high" in launcher.read_text()
 
 
-def test_handoff_refuses_changed_effort_policy_before_terminal_launch(monkeypatch, tmp_path, capsys):
+def test_handoff_lowers_a_changed_effort_policy_before_terminal_launch(monkeypatch, tmp_path, capsys):
     assert (
         _handoff(
             monkeypatch,
@@ -682,12 +682,12 @@ def test_handoff_refuses_changed_effort_policy_before_terminal_launch(monkeypatc
             extra=["--dry-run"],
             env_extra={"AGENTIHOOKS_SWARM_LANE": "eng", "AGENTIHOOKS_SWARM_EFFORT_RANGE": "high:high"},
         )
-        == 2
+        == 0
     )
-    assert (
-        capsys.readouterr().err
-        == "agentihooks init-agent: unsupported quota transfer: saved effort is outside the current swarm range\n"
-    )
+    out = capsys.readouterr().out
+    assert "effort=high\n" in out
+    launcher = next((tmp_path / "runtime" / "agentihooks-claude-terminal").glob("*.sh"))
+    assert "--model opus --effort high" in launcher.read_text()
 
 
 def test_a_master_handoff_launches_at_the_nearest_effort_inside_the_swarm_range(monkeypatch, tmp_path, capsys):

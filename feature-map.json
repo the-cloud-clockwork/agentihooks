@@ -6704,6 +6704,19 @@
       ]
     },
     {
+      "id": "swarm-handoff-main-thread",
+      "origin": "regression",
+      "behaviour": "Only the main session emits context handoff directives. A child sharing its parent session identifier leaves preparation and hard gate markers untouched so the parent still receives its directive once.",
+      "seam": "context recycle directive and PreToolUse or PostToolUse hook payload routing",
+      "tests": [
+        "tests/context/test_handoff_main_thread.py::test_child_hook_preserves_the_directive_for_its_parent",
+        "tests/context/test_handoff_main_thread.py::test_recycle_wrapper_defaults_to_the_main_thread",
+        "tests/context/test_handoff_main_thread.py::test_missing_session_never_reads_usage_or_creates_a_marker"
+      ],
+      "semgrep_rule": "feature-handoff-main-thread",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-handoff-prep-not-delivered"
+    },
+    {
       "id": "swarm-handoff-preparation",
       "origin": "inventory",
       "behaviour": "A bound session reaching the compact limit gets the handoff preparation directive with its deadline, and the hard gate sits fifty thousand tokens above the limit.",
@@ -15940,6 +15953,17 @@
       ]
     },
     {
+      "id": "nats-consumer-confirmed-termination",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-ack-wait-race-proof",
+      "behaviour": "A consumer fetch that dead letters or hides a delivery returns only after the server has applied the termination, so consumer state read right after the fetch no longer counts the message pending even when the termination is slow to reach the server.",
+      "seam": "scripts.events.nats _term and NatsConsumer _fetch; semgrep incident rule nats-consumer-unconfirmed-term",
+      "tests": [
+        "tests/events/test_nats_undecodable.py::test_an_undecodable_head_is_no_longer_pending_once_fetch_returns_while_its_termination_is_slow",
+        "tests/events/test_nats_dead_units.py::test_a_termination_waits_for_the_server_answer_on_the_reply_subject_for_five_seconds"
+      ]
+    },
+    {
       "id": "lab-static-test-count-units",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-units-missing",
@@ -17771,7 +17795,7 @@
         "tests/swarm/test_review_affinity_quota.py::test_a_codex_only_review_lane_is_placed_only_on_codex_while_claude_has_room",
         "tests/swarm/test_review_affinity_quota.py::test_a_codex_only_review_lane_waits_while_codex_is_full",
         "tests/swarm/test_review_affinity_quota.py::test_an_unpinned_review_lane_still_takes_claude_seats_while_codex_is_full",
-        "tests/swarm/test_review_affinity_quota.py::test_the_review_lane_launches_with_its_codex_model_and_xhigh_effort",
+        "tests/swarm/test_review_affinity_quota.py::test_the_review_lane_launches_with_its_codex_model_and_high_effort",
         "tests/swarm/test_review_affinity_quota.py::test_a_stuck_codex_moves_the_review_lane_pin_to_claude_and_keeps_its_effort",
         "tests/swarm/test_review_affinity_quota.py::test_the_review_share_defaults_to_twenty_and_loads_for_existing_swarms",
         "tests/swarm/test_review_affinity_quota.py::test_a_review_share_outside_zero_to_one_hundred_is_refused",
@@ -18400,6 +18424,19 @@
       "semgrep_rule": "feature-hive-daemon-survives-catalog-read"
     },
     {
+      "id": "hive-catalog-failure-recorded",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-catalog-failure-recorded",
+      "behaviour": "A refused OpenBao shared settings catalog read during the hive daemon beat is listed in the hive record's daemon write failures as the config step with its error text and beat count, and is cleared on the next beat whose config publish succeeds.",
+      "seam": "hive daemon beat config publish step and the daemon write failure record on the hive registry",
+      "tests": [
+        "tests/hive/test_daemon_catalog_failure.py::test_a_refused_catalog_read_is_listed_on_the_hive_record",
+        "tests/hive/test_daemon_catalog_failure.py::test_the_catalog_failure_clears_on_the_next_good_read",
+        "tests/hive/test_daemon_catalog_failure.py::test_settle_records_counts_and_clears_one_named_step"
+      ],
+      "semgrep_rule": "feature-hive-catalog-failure-recorded"
+    },
+    {
       "id": "nats-loop-timeout",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-loop-run-timeout",
@@ -18429,6 +18466,46 @@
         "tests/hive/test_spoke_scope.py::test_a_hive_without_a_credential_or_with_an_unscoped_one_serves_every_swarm",
         "tests/hive/test_spoke_scope.py::test_the_scoped_store_passes_every_other_read_to_the_store",
         "tests/hive/test_spoke_scope.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant"
+      ]
+    },
+    {
+      "id": "scheduler-orphan-wake-reap",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-keys-unbounded",
+      "behaviour": "The owner scheduler drains historical persistent orphan wake lists with at most one SCAN page and one thousand candidates per pass, checks persistence atomically with unlink, refreshes live timer references under watched state and candidate keys, holds the dispatch lease during deletion, preserves foreign namespaces, and repeats hourly while idle. Live-only batches write no lease; contended batches remain pending while completed runs are collected. Existing member grants permit own scheduler unlink and refuse foreign writes.",
+      "seam": "Scheduler.run_due through scheduler_state.unlink_wakes and hive member Redis grant",
+      "semgrep_rule": "feature-scheduler-wake-reap-ttl-recheck",
+      "tests": [
+        "tests/scheduler/test_wake_reap.py::test_reap_drains_only_persistent_orphan_lists_in_own_namespace",
+        "tests/scheduler/test_wake_reap.py::test_idle_scheduler_reaps_hourly_without_dispatch_work",
+        "tests/scheduler/test_wake_reap.py::test_a_wake_list_gaining_expiry_before_unlink_survives",
+        "tests/hive/test_scheduler_wake_grant.py::test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes",
+        "tests/scheduler/test_wake_reap.py::test_expiry_gained_after_client_ttl_response_is_not_deleted",
+        "tests/scheduler/test_wake_reap.py::test_reap_accepts_binary_keys_and_arbitrary_timer_payloads",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_a_timer_registered_during_cleanup_keeps_its_wake_list",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wake_deletion_holds_the_dispatch_lease",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wakes_referenced_by_live_timers_write_no_lease",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_busy_or_conflicted_idle_cleanup_still_collects_completed_runs",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_discovery_limits_its_request_to_owner_lists",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_a_contended_batch_is_retried_before_the_next_hour",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_live_reference_discovery_continues_after_an_invalid_payload",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_deletes_only_persistent_lists",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_preserves_current_live_references",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_refreshes_references_after_a_state_write",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_defers_after_bounded_contention_then_retries",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_rejects_a_released_lease"
+      ]
+    },
+    {
+      "id": "scheduler-wake-reap-bounded-scan",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-keys-unbounded",
+      "behaviour": "Each owner wake cleanup pass reads at most one SCAN page, preserving its cursor across sparse pages while processing at most one thousand candidates.",
+      "seam": "Scheduler.run_due wake cleanup SCAN calls",
+      "semgrep_rule": "feature-scheduler-wake-reap-bounded-scan",
+      "tests": [
+        "tests/scheduler/test_wake_reap.py::test_a_sparse_namespace_reads_only_one_scan_page_per_pass",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_a_scan_page_larger_than_its_hint_still_deletes_at_most_one_thousand"
       ]
     },
     {
@@ -18470,6 +18547,22 @@
         "tests/swarm/test_queue_exit.py::test_failure_log_reads_are_charged_to_the_active_caller"
       ],
       "semgrep_rule": "feature-queue-requeue-assertion-evidence"
+    },
+    {
+      "id": "merge-queue-stale-group-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-requeue-after-stale-group",
+      "behaviour": "An unchanged pull request head may queue again when its latest merge group was cancelled only because the group went stale: a Gate Required job whose error lines are the queue group is no longer current line, optionally followed by the exit code 1 line and the operation was canceled line, counts as infrastructure, and a cancelled job that completed before it started never ran, so no log is read for it. Any other error line, any assertion, the same lines in another job, or a job that ran without a readable log still refuses.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner replaying the recorded merge group run",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_the_recorded_stale_group_cancel_lets_the_unchanged_head_queue",
+        "tests/swarm/test_queue_exit.py::test_a_unit_assertion_failure_in_the_stale_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_gate_required_stale_group_cancel_is_infrastructure",
+        "tests/swarm/test_queue_exit.py::test_a_stale_group_line_beside_any_other_evidence_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_completed_before_it_started_is_not_read",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses"
+      ],
+      "semgrep_rule": "feature-queue-exit-infrastructure-patterns-in-one-place"
     }
   ],
   "unmapped_rules": [

@@ -1,0 +1,15 @@
+{
+  "id": "sonar-proxy-body-upload-timeout",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-proxy-write-timeout",
+  "behaviour": "The Sonar coverage proxy sends a request body to the Sonar server under a socket timeout scaled to the body size, one second per UPLOAD_FLOOR bytes and never under UPSTREAM_TIMEOUT, so a 56 MB dev push report upload to api ce submit is not cut by a 504 write timeout after thirty seconds, while connect, GET requests and small bodies keep the thirty second timeout. The wait for the answer after a large body keeps the scaled timeout, since the end of the body is still in flight when the send returns.",
+  "seam": "the coverage proxy SonarProxy forwarding a POST through exchange and send_timeout, run against a local upstream that reads the body slowly",
+  "tests": [
+    "tests/test_ci_sonar_retry.py::test_a_large_body_read_slower_than_the_upstream_timeout_reaches_the_upstream_whole",
+    "tests/test_ci_sonar_retry.py::test_a_small_or_absent_body_keeps_the_upstream_timeout",
+    "tests/test_ci_sonar_retry.py::test_the_send_timeout_grows_with_the_body"
+  ],
+  "rules": [
+    "proxy-body-send-under-fixed-timeout"
+  ]
+}

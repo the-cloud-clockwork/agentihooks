@@ -1,0 +1,13 @@
+{
+  "id": "front-door-expired-slot-moves-to-next-login",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2991",
+  "behaviour": "A front door master launch on the claude ai route whose first ranked stored master login fails its native check or is revoked marks that slot failed and claims the next stored login that passes, so the recycled front door comes back on a claude ai login with Remote Control and no token; only when no stored login passes does it release the refused slot and take the token fallback. A check that could not run (native login unavailable) refuses as before and marks no slot failed.",
+  "seam": "routing.claude_ai._front through master_claude_login.move, and the deployed launch chain from scripts.swarm.runtime.HerdrRuntime.spawn through init_agent.main and install.cmd_claude",
+  "semgrep_rule": "feature-front-door-slot-move",
+  "tests": [
+    "tests/test_front_door_route.py::test_front_login_moves_a_refused_claim_to_the_next_stored_login",
+    "tests/test_front_door_route.py::test_front_login_keeps_an_unchecked_claim_off_the_failed_list_and_refuses",
+    "tests/swarm/test_front_door_launch_chain.py::test_an_expired_first_login_hands_the_front_door_launch_to_the_next_login_with_remote_control"
+  ]
+}

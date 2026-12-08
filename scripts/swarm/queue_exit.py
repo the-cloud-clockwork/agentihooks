@@ -20,6 +20,10 @@ INFRASTRUCTURE = re.compile(
     r"|The runner has lost communication with the server\."
     r"|The operation was canceled\."
 )
+GATE = "Gate — Required"
+STALE_GROUP = re.compile(
+    r"queue group is no longer current(?:\nProcess completed with exit code 1\.)?(?:\nThe operation was canceled\.)?"
+)
 DERIVED = re.compile(r'"rerun":\s*\[\s*\],\s*"reason":\s*"failed without a runner loss signature: ([^"]+)"')
 
 
@@ -55,10 +59,12 @@ def _failed(repo: str, item: dict, run: Callable[..., Any]) -> bool:
     )
 
 
-def _infrastructure_log(text: str, cancelled: bool) -> bool:
+def _infrastructure_log(text: str, cancelled: bool, gate: bool) -> bool:
     if ASSERTION.search(text):
         return False
     errors = [line.partition("##[error]")[2].strip() for line in text.splitlines() if "##[error]" in line]
+    if gate and STALE_GROUP.fullmatch("\n".join(errors)):
+        return True
     return (cancelled or bool(errors)) and all(INFRASTRUCTURE.fullmatch(error) for error in errors)
 
 
@@ -93,6 +99,11 @@ def _failure_logs(repo: str, jobs: list[dict[str, Any]], run: Callable[..., Any]
     return logs
 
 
+def _ran(job: dict[str, Any]) -> bool:
+    started = job["started_at"]
+    return started is not None and (job.get("completed_at") or started) >= started
+
+
 def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) -> bool:
     if item["conclusion"] in CLEAN and item["conclusion"] != "cancelled":
         return False
@@ -110,7 +121,7 @@ def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) ->
         job
         for job in jobs
         if job["name"] != SUMMARY
-        and (job["conclusion"] in FAILED_JOB or (job["conclusion"] == "cancelled" and job["started_at"] is not None))
+        and (job["conclusion"] in FAILED_JOB or (job["conclusion"] == "cancelled" and _ran(job)))
     ]
     if not failed:
         return item["conclusion"] != "cancelled"
@@ -118,7 +129,9 @@ def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) ->
     if logs is None:
         return True
     direct = {name: text for name, text in logs.items() if name != "unit-lost"}
-    if not direct or not all(_infrastructure_log(text, name in cancelled) for name, text in direct.items()):
+    if not direct or not all(
+        _infrastructure_log(text, name in cancelled, name == GATE) for name, text in direct.items()
+    ):
         return True
     if "unit-lost" in logs:
         text = logs["unit-lost"]
