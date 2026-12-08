@@ -120,4 +120,4 @@ def test_api_rollout_template_faults_are_rejected(tmp_path: Path, monkeypatch: p
         check=False,
     )
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "singleton strategy" in result.stdout or "multiple replica strategy" in result.stdout
+    assert "singleton strategy" in result.stderr or "multiple replica strategy" in result.stderr
