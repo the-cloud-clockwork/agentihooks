@@ -491,7 +491,7 @@ def _scan(tmp_path, cached, partial=False, checksum=None, node=""):
     return result, scanner, downloads
 
 
-def test_a_restored_scanner_runs_without_a_download(tmp_path):
+def test_a_restored_scanner_runs_without_a_download(tmp_path: Path) -> None:
     result, scanner, downloads = _scan(tmp_path, cached=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert downloads == ""
@@ -500,6 +500,7 @@ def test_a_restored_scanner_runs_without_a_download(tmp_path):
     ).stdout.strip()
     assert (tmp_path / "scan").read_text().split() == [
         f"{scanner}/bin/sonar-scanner",
+        "-Dsonar.scanner.socketTimeout=600",
         "-Dsonar.projectBaseDir=.",
         f"-Dsonar.python.analysis.threads={quota}",
         "-Dsonar.pullrequest.key=7",
