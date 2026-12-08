@@ -1,3 +1,4 @@
+import importlib
 import os
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from scripts.tick.deadline import Deadline
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 @pytest.mark.parametrize("restricted", [False, True])
 def test_worker_capacity_matches_the_current_numeric_decision(tmp_path: Path, restricted: bool) -> None:
-    from scripts.tick import quota_compute
+    quota_compute = importlib.import_module("scripts.tick.quota_compute")
 
     config = SwarmConfig(
         "quota",
@@ -49,7 +50,7 @@ def test_worker_capacity_matches_the_current_numeric_decision(tmp_path: Path, re
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 def test_quota_transport_rejects_an_environment_dictionary() -> None:
-    from scripts.tick import quota_compute
+    quota_compute = importlib.import_module("scripts.tick.quota_compute")
 
     with pytest.raises(ValueError, match="quota snapshot fields"):
         quota_compute.compute({"environment": {"HOME": "/unused"}})
@@ -57,7 +58,7 @@ def test_quota_transport_rejects_an_environment_dictionary() -> None:
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 def test_quota_snapshot_contains_only_declared_plain_fields(tmp_path: Path) -> None:
-    from scripts.tick import quota_compute
+    quota_compute = importlib.import_module("scripts.tick.quota_compute")
 
     config = SwarmConfig("quota", str(tmp_path), lanes={"master": {"agent": "codex"}})
     snapshot = quota_compute.snapshot(config, [], [], None, None, None, {})
