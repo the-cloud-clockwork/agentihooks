@@ -221,12 +221,11 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
 
 def _night_watch(slug: Any, store: Any, ledger: Any, runtime: Any, doc: Any, now_ms: Any, sleeping: Any) -> Any:
     from scripts.swarm.health import night_watch
-    from scripts.tick import night_watch_parent
 
     def respawn() -> Any:
         with tick.PLACING:
-            if not night_watch_parent.authorized():
-                return [night_watch_parent.STALE]
+            if not night_watch.authorized():
+                return [night_watch.STALE]
             if tick.master_start.read(store, slug).get("alerted"):
                 store.redis.delete(store.key(slug, "master-start"))
             return tick._master(slug, store.config(slug), store, runtime, now_ms, forced=True)

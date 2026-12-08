@@ -27,7 +27,7 @@ def _seat(snapshot: dict[str, Any], state: dict[str, Any]) -> list[tuple[str, ..
     episode.update(minutes=minutes, why=why)
     recent = [at for at in state.get("respawns", []) if now - at < watch.RESPAWN_WINDOW_MS]
     due = now - episode.get("respawned", episode["since"]) >= watch.SEAT_MS
-    actions = []
+    actions: list[tuple[str, ...]] = []
     if due and len(recent) < watch.RESPAWNS and snapshot["mode"] != "off":
         episode["respawned"] = now
         state["respawns"] = [*recent, now]
@@ -66,7 +66,8 @@ def _merge(snapshot: dict[str, Any], state: dict[str, Any]) -> list[tuple[str, .
     if not found:
         return _clear(state, watch.MERGE, watch.CLEARED.format(what="no merge finding stands"))
     kinds = sorted(finding["kind"] for finding in found)
-    episode, actions = state.get(watch.MERGE), []
+    episode: dict[str, Any] | None = state.get(watch.MERGE)
+    actions: list[tuple[str, ...]] = []
     if episode is None or not set(kinds) <= set(episode.get("kinds", ())):
         if (episode or {}).get("raised"):
             actions = [("close", watch.MERGE, watch.CLEARED.format(what="a new merge finding replaces it"))]
@@ -79,11 +80,17 @@ def _merge(snapshot: dict[str, Any], state: dict[str, Any]) -> list[tuple[str, .
 
 
 def decide(snapshot: dict[str, Any]) -> dict[str, Any]:
-    state, actions = deepcopy(snapshot["marks"]), []
+    state: dict[str, Any] = deepcopy(snapshot["marks"])
+    actions: list[tuple[str, ...]] = []
     if snapshot["now_ms"] - state.get("at", snapshot["now_ms"]) > watch.GAP_MS:
         for source in watch.SOURCES:
             actions += _clear(state, source, watch.GAP)
     state["at"] = snapshot["now_ms"]
     for decide_source in (_seat, _spawn, _merge):
         actions += decide_source(snapshot, state)
-    return {"generation": snapshot["marks"].get("generation", 0), "state": state, "actions": actions}
+    return {
+        "generation": snapshot["marks"].get("generation", 0),
+        "seats": snapshot["seats"],
+        "state": state,
+        "actions": actions,
+    }
