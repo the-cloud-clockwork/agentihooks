@@ -576,6 +576,26 @@ def test_a_large_body_read_slower_than_the_upstream_timeout_reaches_the_upstream
 
 
 @pytest.mark.feature("sonar-proxy-body-upload-timeout")
+def test_the_answer_to_a_large_body_keeps_the_upstream_timeout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class LateAnswer(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            time.sleep(2)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    with _serving(monkeypatch, ThreadingHTTPServer(("127.0.0.1", 0), LateAnswer), upstream_timeout=0.5) as port:
+        request = Request(f"http://127.0.0.1:{port}/api/ce/submit", data=bytes(16 * 1024 * 1024), method="POST")
+        with pytest.raises(HTTPError) as answer:
+            urlopen(request, timeout=60)
+    assert answer.value.code == 504
+    assert "POST /api/ce/submit got no upstream answer, sent 504" in capsys.readouterr().err
+
+
+@pytest.mark.feature("sonar-proxy-body-upload-timeout")
 @pytest.mark.parametrize("body", [None, b"", b"report"], ids=["get", "empty-post", "small-post"])
 def test_a_small_or_absent_body_keeps_the_upstream_timeout(body: bytes | None) -> None:
     module = _proxy_module()

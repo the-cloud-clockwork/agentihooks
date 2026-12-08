@@ -21,6 +21,11 @@ def fixed_short(connection: HTTPConnection, method: str, target: str, body: byte
     connection.request(method, target, body=body, headers={})
 
 
+def positional(connection: HTTPConnection, method: str, target: str, body: bytes | None) -> None:
+    # ruleid: proxy-body-send-under-fixed-timeout
+    connection.request(method, target, body)
+
+
 def scaled(connection: HTTPConnection, method: str, target: str, body: bytes | None, headers: dict[str, str]) -> None:
     if body is not None:
         connection.connect()

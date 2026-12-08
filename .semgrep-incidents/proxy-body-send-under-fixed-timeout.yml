@@ -11,7 +11,9 @@ rules:
         - /.github/coverage/proxy.py
         - proxy-body-send-under-fixed-timeout.py
     patterns:
-      - pattern: $CONN.request($METHOD, $URL, body=$BODY, ...)
+      - pattern-either:
+          - pattern: $CONN.request($METHOD, $URL, body=$BODY, ...)
+          - pattern: $CONN.request($METHOD, $URL, $BODY, ...)
       - pattern-not-inside: |
           if $BODY is not None:
               ...

@@ -33,6 +33,8 @@ def exchange(method: str, target: str, body: bytes | None, headers: dict[str, st
                 connection.connect()
                 connection.sock.settimeout(send_timeout(body))
             connection.request(method, urlsplit(origin).path + target, body=body, headers=headers)
+            if body is not None:
+                connection.sock.settimeout(UPSTREAM_TIMEOUT)
             response = connection.getresponse()
             payload = response.read()
         except Exception as error:
