@@ -70,6 +70,7 @@ MIN_FETCH_MS = 10
 LOOP_START_S = 5
 LOOP_STOP_S = 5
 LOOP_RUN_S = 30
+TERM_CONFIRM_S = 5
 FIRST_CONNECT_S = 2
 _log = logging.getLogger(__name__)
 ATTEMPT_BASE = "AgentiHooks-Delivery-Base"
@@ -282,6 +283,13 @@ def _undecodable(message: Msg) -> Envelope:
     )
 
 
+async def _term(message: Msg) -> None:
+    """Terminates ``message`` and returns once the server has applied the termination. ``Msg.term`` only publishes it,
+    and the server applies acks from a queue of their own, so consumer state read right after could still count the
+    message pending."""
+    await message._client.request(message.reply, Msg.Ack.Term, timeout=TERM_CONFIRM_S)
+
+
 class NatsConsumer:
     def __init__(
         self,
@@ -327,7 +335,7 @@ class NatsConsumer:
                         and msg.metadata.stream in dead_streams
                     ):
                         if delivery.event.type == "dead_payload_chunk":
-                            await msg.term()
+                            await _term(msg)
                             parts += 1
                             continue
                         delivery.event = await _hydrate_dead(self._js, msg, delivery.event)
@@ -341,7 +349,7 @@ class NatsConsumer:
                     event = delivery.event
                     attempts = self._policy.max_deliver
                 await _publish_dead(self._js, event, self._identity, attempts, self._swarm, self._credentials)
-                await msg.term()
+                await _term(msg)
             if deliveries or not parts:
                 return deliveries
             timeout = max(deadline - loop.time(), 0.001)
