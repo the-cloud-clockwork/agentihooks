@@ -8718,6 +8718,29 @@
       ]
     },
     {
+      "id": "home-master-quota",
+      "origin": "operator",
+      "operator_words": "On the ledger home page, near the metrics area, add Master Quota: the quota name, or API when the master runs on the API.",
+      "ordered_at": "2026-12-07",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-home-master-quota",
+      "semgrep_rule": "feature-home-master-quota",
+      "live_check": [
+        "python",
+        "-m",
+        "scripts.feature_checks.front_door_login"
+      ],
+      "behaviour": "The HOME Resource Monitor shows a Master Quota row for each swarm's front door master: the Claude account name when it landed on its claude ai login, the words claude ai login when that launch recorded no account, API when it runs on a pool token, an API key or a token fallback, none when no front door master works, and with several swarms a count over one sub row per swarm; the value comes from the master's launch record through the monitor read, ellipsized on one line with the full value in its title.",
+      "seam": "front_door.quota and front_door.quotas, the monitor read masters field and the HOME monitor Master Quota row",
+      "tests": [
+        "tests/test_swarm_v2_front_door.py::test_the_master_quota_names_the_login_account_or_api_for_the_front_door_only",
+        "tests/test_swarm_v2_front_door.py::test_the_master_quotas_list_every_swarms_front_door_by_swarm_name",
+        "tests/test_swarm_v2_front_door.py::test_the_master_quotas_name_each_swarms_own_lead_seat_when_it_holds_no_master_seat",
+        "tests/swarm_ledger/test_api_monitor.py::test_the_monitor_carries_each_front_door_masters_quota_from_the_front_door_read",
+        "tests/swarm_ledger/test_api_monitor.py::test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_record",
+        "tests/swarm_ledger/test_home_master_quota.py::test_home_shows_the_front_door_master_quota_from_the_monitor_read"
+      ]
+    },
+    {
       "id": "ledger-bin",
       "origin": "inventory",
       "behaviour": "A closed ledger goes to the bin at its close time, a restore keeps it out, and closing it again bins it again.",
