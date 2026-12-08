@@ -1,6 +1,7 @@
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -116,7 +117,7 @@ WORKER_ENV = {"AGENTIHOOKS_AGENT_NAME": "engineer@1"}
 def test_claude_routing_skips_the_master_account_for_workers_only(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "main"))
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "MAIN"))
     monkeypatch.setattr(
         balancer, "collect_results", lambda *a, **k: ([_result("MAIN", 75.0), _result("SPARE", 30.0)], "live")
     )
@@ -163,16 +164,66 @@ def test_worker_sources_reopen_a_slot_after_its_week_resets(harness: str) -> Non
 
 
 @pytest.mark.feature("worker-master-slot-gate")
-@pytest.mark.parametrize(("used", "refused"), [(29.0, False), (30.0, True)])
+@pytest.mark.parametrize(
+    ("used", "resets_at", "now", "refused"),
+    [(29.0, None, 0.0, False), (30.0, None, 0.0, True), (90.0, 100, 99.0, True), (90.0, 100, 101.0, False)],
+)
 def test_forced_codex_worker_routes_obey_the_slot_gate(
-    monkeypatch: pytest.MonkeyPatch, used: float, refused: bool
+    monkeypatch: pytest.MonkeyPatch, used: float, resets_at: int | None, now: float, refused: bool
 ) -> None:
     monkeypatch.setattr(reservation, "slot_gate", _gate_for("codex", "shared"))
     pool = [codex_router.CodexAccount("shared")]
-    quotas = {"shared": CodexQuota(0.0, "team", balancer.QuotaWindow(10.0), balancer.QuotaWindow(used))}
+    quotas = {"shared": CodexQuota(0.0, "team", balancer.QuotaWindow(10.0), balancer.QuotaWindow(used, resets_at))}
     if refused:
         with pytest.raises(codex_router.RoutingError, match="reserved master slot"):
-            codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=WORKER_ENV)
+            codex_router.select(pool, quotas, {}, now, route="shared", environ=WORKER_ENV)
     else:
-        assert codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=WORKER_ENV)[0].name == "shared"
-    assert codex_router.select(pool, quotas, {}, 0.0, route="shared", environ=MASTER_ENV)[0].name == "shared"
+        assert codex_router.select(pool, quotas, {}, now, route="shared", environ=WORKER_ENV)[0].name == "shared"
+    assert codex_router.select(pool, quotas, {}, now, route="shared", environ=MASTER_ENV)[0].name == "shared"
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+@pytest.mark.parametrize("route", ["shared", "named:shared", "named:AH_CC_TOKEN_shared"])
+@pytest.mark.parametrize(("used", "refused"), [(29.0, False), (30.0, True)])
+def test_forced_claude_worker_routes_obey_the_slot_gate(
+    monkeypatch: pytest.MonkeyPatch, route: str, used: float, refused: bool
+) -> None:
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "shared"))
+    collect = Mock(return_value=([_result("shared", used)], "cached"))
+    monkeypatch.setattr(balancer, "collect_results", collect)
+    environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture", "AH_CC_TOKEN_other": "other-fixture"}
+
+    def chosen(active_env: dict[str, str], selected_route: str) -> str:
+        decision = balancer.forced(active_env, selected_route)
+        assert decision.credential is not None
+        return decision.credential.account
+
+    if refused:
+        with pytest.raises(balancer.RoutingError, match="reserved master slot"):
+            chosen(environ, route)
+    else:
+        assert chosen(environ, route) == "shared"
+    collect.assert_called_once_with([balancer.Credential("AH_CC_TOKEN_shared", "fixture")], environ=environ)
+    collect.reset_mock()
+    assert chosen({**environ, **MASTER_ENV}, route) == "shared"
+    assert chosen(environ, "other") == "other"
+    collect.assert_not_called()
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+def test_forced_claude_worker_route_reopens_after_the_week_resets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "shared"))
+    reading = balancer.ProbeResult(
+        "shared", "allowed", "NORMAL", 10.0, balancer.QuotaWindow(10.0, 1000), balancer.QuotaWindow(90.0, 100)
+    )
+    monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([reading], "cached"))
+    environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture"}
+    monkeypatch.setattr(balancer.time, "time", lambda: 99.0)
+    with pytest.raises(balancer.RoutingError, match="reserved master slot") as refused:
+        balancer.forced(environ, "shared")
+    assert refused.value.results == [reading]
+    monkeypatch.setattr(balancer.time, "time", lambda: 101.0)
+    decision = balancer.forced(environ, "shared")
+    assert decision.credential is not None
+    assert decision.credential.account == "shared"
+    assert decision.source == "forced"

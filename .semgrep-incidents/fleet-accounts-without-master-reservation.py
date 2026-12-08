@@ -15,7 +15,6 @@ class AccountRoute:
         return offered(rows)
 
 
-class AccountRoute:
     # ok: fleet-accounts-without-slot-gate
     def seats(self, cap: int, lane: str = "") -> list[object]:
         rows = self.rows(cap)

@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
 MOUNT = "secret"
+AUTH_MOUNT = "auth"
 CODEX_CREDS = "agentihooks/codex-creds"
 CLAUDE_CREDS = "agentihooks/claude-creds"
 CODEX_PATH_ENV = "AGENTIHOOKS_CODEX_CREDS_PATH"
@@ -50,12 +51,19 @@ def _message(exc: urllib.error.HTTPError) -> str:
     return "; ".join(str(error) for error in errors) or str(exc.reason)
 
 
-def _call(bao: OpenBao, path: str, body: dict | None = None, area: str = "data", method: str | None = None) -> dict:
+def _call(
+    bao: OpenBao,
+    path: str,
+    body: dict | None = None,
+    area: str = "data",
+    method: str | None = None,
+    mount: str = MOUNT,
+) -> dict:
     data = None if body is None else json.dumps(body).encode()
     opener = bao.opener or urllib.request.urlopen
     try:
         headers = {"X-Vault-Token": bao.token, "Content-Type": "application/json"}
-        url = f"{bao.url.rstrip('/')}/v1/{MOUNT}/{area}/{path}"
+        url = f"{bao.url.rstrip('/')}/v1/{mount}/{area}/{path}"
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
         with opener(request, timeout=TIMEOUT_S) as response:
             raw = response.read()
@@ -130,6 +138,22 @@ def delete(bao: OpenBao, path: str) -> None:
     except OpenBaoError as exc:
         if exc.status != 404:
             raise
+
+
+def create_token(bao: OpenBao, role: str, body: Mapping[str, object]) -> tuple[str, str]:
+    """Create a token through the token role and return its client token and accessor."""
+    reply: dict[str, object] = _call(bao, f"create/{role}", dict(body), area="token", mount=AUTH_MOUNT)
+    granted = reply.get("auth")
+    found: dict[str, object] = granted if isinstance(granted, dict) else {}
+    token, accessor = found.get("client_token"), found.get("accessor")
+    if not token or not accessor:
+        raise OpenBaoError(0, f"the {role} token create reply holds no client token and accessor")
+    return str(token), str(accessor)
+
+
+def revoke_accessor(bao: OpenBao, accessor: str) -> None:
+    """Revoke the token behind accessor, with every token it created."""
+    _call(bao, "revoke-accessor", {"accessor": accessor}, area="token", mount=AUTH_MOUNT)
 
 
 def summary(path: str, names: Iterable[str], total: int) -> str:

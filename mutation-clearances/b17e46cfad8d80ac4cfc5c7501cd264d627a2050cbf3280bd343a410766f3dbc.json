@@ -1,0 +1,6 @@
+{
+  "scripts/ci_lab/executors.py:scripts.ci_lab.executors.x\u01c1Trampolines\u01c1put:fd58996de1a115dab0ac803a117b06b1d4d0dedda2a16b9b8297cb56117f5907": {
+    "reader": "standards-reader",
+    "reason": "Equivalent mutant: OrderedDict.popitem converts last to a boolean. False and None both select the oldest entry, preserving FIFO eviction."
+  }
+}

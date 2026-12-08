@@ -23,7 +23,7 @@ from scripts import operator_env, session_bands
 from scripts.claude_config import claude_home
 from scripts.routing import claude_api, envs, place
 from scripts.routing.envs import subscription_child
-from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION, Slot
+from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION, Slot, account_key
 
 if TYPE_CHECKING:
     from scripts.routing.master_account import MasterAccount
@@ -989,12 +989,30 @@ def forced(environ: Mapping[str, str], route: str) -> RouteDecision:
         credential = credential_for_slug(
             discover_credentials({key: value for key, value in environ.items() if key == name}), reference
         )
-        return RouteDecision(credential, None, "forced")
+        return _forced_credential(credential, environ)
     if route != API_ACCOUNT:
-        return RouteDecision(credential_for_slug(discover_credentials(environ), route), None, "forced")
+        return _forced_credential(credential_for_slug(discover_credentials(environ), route), environ)
     if not claude_api.provider(environ):
         raise RoutingError(f"account '{API_ACCOUNT}' needs an api endpoint; none is configured")
     return RouteDecision(None, None, "forced", kind=API)
+
+
+def _forced_credential(credential: Credential, environ: Mapping[str, str]) -> RouteDecision:
+    from scripts.routing import reservation
+
+    if not reservation.is_master_session(environ):
+        gate = reservation.slot_gate(HARNESS, environ)
+        if account_key(credential.account) in gate.accounts:
+            results, _ = collect_results([credential], environ=environ)
+            now = time.time()
+            if any(
+                gate.closes(
+                    credential.account, session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
+                )
+                for result in results
+            ):
+                raise RoutingError(gate.reason, results)
+    return RouteDecision(credential, None, "forced")
 
 
 def launch_environment(decision: RouteDecision, environ: Mapping[str, str]) -> dict[str, str]:

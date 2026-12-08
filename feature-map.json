@@ -4543,7 +4543,8 @@
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_store_publish_and_relay_what_the_full_rebuild_does_on_the_recorded_corpus",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_a_write_into_an_untouched_writer_task_past_the_write_methods_turns_the_equivalence_red",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_serialize_fewer_values_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus",
-        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus"
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus",
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_the_replayed_corpus_holds_at_most_kept_unnamed_tasks_followups_and_events"
       ]
     },
     {
@@ -6703,6 +6704,19 @@
       ]
     },
     {
+      "id": "swarm-handoff-main-thread",
+      "origin": "regression",
+      "behaviour": "Only the main session emits context handoff directives. A child sharing its parent session identifier leaves preparation and hard gate markers untouched so the parent still receives its directive once.",
+      "seam": "context recycle directive and PreToolUse or PostToolUse hook payload routing",
+      "tests": [
+        "tests/context/test_handoff_main_thread.py::test_child_hook_preserves_the_directive_for_its_parent",
+        "tests/context/test_handoff_main_thread.py::test_recycle_wrapper_defaults_to_the_main_thread",
+        "tests/context/test_handoff_main_thread.py::test_missing_session_never_reads_usage_or_creates_a_marker"
+      ],
+      "semgrep_rule": "feature-handoff-main-thread",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-handoff-prep-not-delivered"
+    },
+    {
       "id": "swarm-handoff-preparation",
       "origin": "inventory",
       "behaviour": "A bound session reaching the compact limit gets the handoff preparation directive with its deadline, and the hard gate sits fifty thousand tokens above the limit.",
@@ -8701,6 +8715,29 @@
         "tests/swarm_ledger/test_ledger_server.py::test_each_row_carries_title_kind_counts_swarm_state_and_last_activity",
         "tests/swarm_ledger/test_ledger_server.py::test_a_closed_ledger_shows_closed_and_a_reopen_button",
         "tests/swarm_ledger/test_ledger_server.py::test_the_bin_lists_days_left_and_a_restore_button"
+      ]
+    },
+    {
+      "id": "home-master-quota",
+      "origin": "operator",
+      "operator_words": "On the ledger home page, near the metrics area, add Master Quota: the quota name, or API when the master runs on the API.",
+      "ordered_at": "2026-12-07",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-home-master-quota",
+      "semgrep_rule": "feature-home-master-quota",
+      "live_check": [
+        "python",
+        "-m",
+        "scripts.feature_checks.front_door_login"
+      ],
+      "behaviour": "The HOME Resource Monitor shows a Master Quota row for each swarm's front door master: the Claude account name when it landed on its claude ai login, the words claude ai login when that launch recorded no account, API when it runs on a pool token, an API key or a token fallback, none when no front door master works, and with several swarms a count over one sub row per swarm; the value comes from the master's launch record through the monitor read, ellipsized on one line with the full value in its title.",
+      "seam": "front_door.quota and front_door.quotas, the monitor read masters field and the HOME monitor Master Quota row",
+      "tests": [
+        "tests/test_swarm_v2_front_door.py::test_the_master_quota_names_the_login_account_or_api_for_the_front_door_only",
+        "tests/test_swarm_v2_front_door.py::test_the_master_quotas_list_every_swarms_front_door_by_swarm_name",
+        "tests/test_swarm_v2_front_door.py::test_the_master_quotas_name_each_swarms_own_lead_seat_when_it_holds_no_master_seat",
+        "tests/swarm_ledger/test_api_monitor.py::test_the_monitor_carries_each_front_door_masters_quota_from_the_front_door_read",
+        "tests/swarm_ledger/test_api_monitor.py::test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_record",
+        "tests/swarm_ledger/test_home_master_quota.py::test_home_shows_the_front_door_master_quota_from_the_monitor_read"
       ]
     },
     {
@@ -15916,6 +15953,17 @@
       ]
     },
     {
+      "id": "nats-consumer-confirmed-termination",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-ack-wait-race-proof",
+      "behaviour": "A consumer fetch that dead letters or hides a delivery returns only after the server has applied the termination, so consumer state read right after the fetch no longer counts the message pending even when the termination is slow to reach the server.",
+      "seam": "scripts.events.nats _term and NatsConsumer _fetch; semgrep incident rule nats-consumer-unconfirmed-term",
+      "tests": [
+        "tests/events/test_nats_undecodable.py::test_an_undecodable_head_is_no_longer_pending_once_fetch_returns_while_its_termination_is_slow",
+        "tests/events/test_nats_dead_units.py::test_a_termination_waits_for_the_server_answer_on_the_reply_subject_for_five_seconds"
+      ]
+    },
+    {
       "id": "lab-static-test-count-units",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-units-missing",
@@ -18364,6 +18412,31 @@
       ]
     },
     {
+      "id": "hive-daemon-survives-catalog-read",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-daemon-survives-catalog-read",
+      "behaviour": "The hive daemon keeps heartbeating and consuming orders when the OpenBao shared settings catalog read is unavailable, forbidden or finds no catalog, and publishes no config snapshot until the read succeeds.",
+      "seam": "hive daemon run loop heartbeat and the hive config key over the OpenBao catalog read",
+      "tests": [
+        "tests/hive/test_daemon_catalog_read.py::test_the_daemon_keeps_beating_and_publishes_nothing_while_the_catalog_read_fails",
+        "tests/hive/test_daemon_catalog_read.py::test_the_snapshot_publishes_once_the_catalog_read_recovers"
+      ],
+      "semgrep_rule": "feature-hive-daemon-survives-catalog-read"
+    },
+    {
+      "id": "hive-catalog-failure-recorded",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-catalog-failure-recorded",
+      "behaviour": "A refused OpenBao shared settings catalog read during the hive daemon beat is listed in the hive record's daemon write failures as the config step with its error text and beat count, and is cleared on the next beat whose config publish succeeds.",
+      "seam": "hive daemon beat config publish step and the daemon write failure record on the hive registry",
+      "tests": [
+        "tests/hive/test_daemon_catalog_failure.py::test_a_refused_catalog_read_is_listed_on_the_hive_record",
+        "tests/hive/test_daemon_catalog_failure.py::test_the_catalog_failure_clears_on_the_next_good_read",
+        "tests/hive/test_daemon_catalog_failure.py::test_settle_records_counts_and_clears_one_named_step"
+      ],
+      "semgrep_rule": "feature-hive-catalog-failure-recorded"
+    },
+    {
       "id": "nats-loop-timeout",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-loop-run-timeout",
@@ -18409,6 +18482,47 @@
         "tests/inbox/test_hub_provision.py::test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor"
       ],
       "semgrep_rule": "hub-seat-inbox-provision"
+    },
+    {
+      "id": "merge-queue-infrastructure-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-requeue-after-timeout",
+      "behaviour": "An unchanged green pull request head may requeue when every failure in its latest merge group has complete infrastructure timeout or runner loss evidence without failed assertions. Derived unit lost refusal is accepted only with infrastructure evidence in its underlying unit job. Real, mixed, unknown and unreadable failures retain the freshness refusal.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_infrastructure_only_last_group_allows_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_timeout_with_derived_unit_lost_refusal_allows_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_unknown_or_assertion_failure_still_refuses_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_timeout_does_not_hide_another_failed_job",
+        "tests/swarm/test_queue_exit.py::test_incomplete_or_ambiguous_failed_jobs_refuse_requeue",
+        "tests/swarm/test_queue_exit.py::test_unit_lost_requires_only_the_proven_underlying_timeout",
+        "tests/swarm/test_queue_exit.py::test_executed_cancelled_jobs_cannot_hide_assertion_failures",
+        "tests/swarm/test_queue_exit.py::test_cancelled_jobs_without_assertion_failures_allow_requeue",
+        "tests/swarm/test_queue_exit.py::test_cancelled_job_without_execution_metadata_refuses_requeue",
+        "tests/swarm/test_queue_exit.py::test_infrastructure_recovery_requires_all_job_pages",
+        "tests/swarm/test_queue_exit.py::test_clean_group_conclusions_allow_requeue_without_failure_reads",
+        "tests/swarm/test_queue_exit.py::test_unknown_group_conclusions_refuse_requeue",
+        "tests/swarm/test_queue_exit.py::test_failed_log_read_cannot_use_partial_infrastructure_output",
+        "tests/swarm/test_queue_exit.py::test_unit_lost_refusal_must_name_a_unit_job",
+        "tests/swarm/test_queue_exit.py::test_failure_log_reads_are_charged_to_the_active_caller"
+      ],
+      "semgrep_rule": "feature-queue-requeue-assertion-evidence"
+    },
+    {
+      "id": "merge-queue-stale-group-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-requeue-after-stale-group",
+      "behaviour": "An unchanged pull request head may queue again when its latest merge group was cancelled only because the group went stale: a Gate Required job whose error lines are the queue group is no longer current line, optionally followed by the exit code 1 line and the operation was canceled line, counts as infrastructure, and a cancelled job that completed before it started never ran, so no log is read for it. Any other error line, any assertion, the same lines in another job, or a job that ran without a readable log still refuses.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner replaying the recorded merge group run",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_the_recorded_stale_group_cancel_lets_the_unchanged_head_queue",
+        "tests/swarm/test_queue_exit.py::test_a_unit_assertion_failure_in_the_stale_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_gate_required_stale_group_cancel_is_infrastructure",
+        "tests/swarm/test_queue_exit.py::test_a_stale_group_line_beside_any_other_evidence_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_completed_before_it_started_is_not_read",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses"
+      ],
+      "semgrep_rule": "feature-queue-exit-infrastructure-patterns-in-one-place"
     }
   ],
   "unmapped_rules": [

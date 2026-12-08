@@ -1,0 +1,62 @@
+rules:
+  - id: master-hive-list-bypass
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A master placement path must narrow its hives with placement.master_hosts, or refuse through
+      placement.master_home_refusal, because a path that skips the master hive list lets a master spill to a hive
+      outside it, as masters landed on the automation VM and the cluster hives through their master swarms entry on
+      6 December.
+    paths:
+      include:
+        - /scripts/hive/launch.py
+        - /scripts/swarm/master_move.py
+        - /scripts/swarm/controller.py
+        - /scripts/swarm/master_launch.py
+        - master-hive-list-bypass.py
+    patterns:
+      - pattern-either:
+          - pattern: |
+              def _select(...):
+                  ...
+          - pattern: |
+              def target(...):
+                  ...
+          - pattern: |
+              def _master_home(...):
+                  ...
+          - pattern: |
+              def _on_master_hive(...):
+                  ...
+      - pattern-not: |
+          def $FUNCTION(...):
+              ...
+              $HIVES = <... placement.master_hosts(...) ...>
+              ...
+      - pattern-not: |
+          def $FUNCTION(...):
+              ...
+              $HIVES, $LISTED = self._placeable(...)
+              ...
+      - pattern-not: |
+          def $FUNCTION(...):
+              ...
+              <... placement.master_home_refusal(...) ...>
+              ...
+  - id: master-hive-list-late
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A master placement path must apply placement.master_hosts before any exclusion, pin, hosting, route or account
+      filter, because a selector that runs on an already filtered list picks the first live listed hive the filters
+      left, which is a spill past the hive the list names first.
+    paths:
+      include:
+        - /scripts/hive/launch.py
+        - /scripts/swarm/master_move.py
+        - master-hive-list-bypass.py
+    patterns:
+      - pattern: |
+          $HIVES = [$HIVE for $HIVE in $SOURCE if $COND]
+          ...
+          $OUT = <... placement.master_hosts($HIVES, ...) ...>
