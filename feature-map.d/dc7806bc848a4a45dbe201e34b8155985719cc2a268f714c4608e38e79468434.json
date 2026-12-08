@@ -1,0 +1,14 @@
+{
+  "id": "front-door-next-slot",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-door-next-slot",
+  "behaviour": "A front door master launch through launch_claude whose claimed stored login fails its check or is rejected by the probe marks that slot failed, releases it and launches on the next stored slot whose login passes, with no token variable. Only when every stored slot fails does the launch release its claim and take the subscription token fallback, with every slot marked failed.",
+  "seam": "scripts.routing.claude_ai.launch_claude through _front and master_claude_login.move",
+  "tests": [
+    "tests/test_front_door_route.py::test_front_door_moves_from_a_slot_failing_its_check_to_the_next_stored_login",
+    "tests/test_front_door_route.py::test_front_door_takes_the_token_fallback_only_after_every_stored_login_fails_its_check"
+  ],
+  "rules": [
+    "feature-front-door-slot-move"
+  ]
+}
