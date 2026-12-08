@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -81,3 +82,33 @@ def test_api_rollout_keeps_probes_scheduling_resources_and_budget(replicas: int)
     assert ("PodDisruptionBudget" in docs) == (replicas > 1)
     if replicas > 1:
         assert docs["PodDisruptionBudget"]["spec"] == {"maxUnavailable": 1, "selector": spec["selector"]}
+
+
+@pytest.mark.feature("api-single-replica-rollout")
+@pytest.mark.parametrize("plant", ["ungated", "surge", "unavailable", "inverted", "removed"])
+def test_api_rollout_template_faults_are_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, plant: str) -> None:
+    chart = tmp_path / "chart"
+    shutil.copytree(CHART, chart, copy_function=shutil.copyfile)
+    template = chart / "templates/api.yaml"
+    source = template.read_text()
+    block = """  {{- if eq $replicas 1 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  {{- end }}
+"""
+    assert source.count(block) == 1
+    changes = {
+        "ungated": block.replace("  {{- if eq $replicas 1 }}\n", "").replace("  {{- end }}\n", ""),
+        "surge": block.replace("maxSurge: 0", "maxSurge: 1"),
+        "unavailable": block.replace("maxUnavailable: 1", "maxUnavailable: 0"),
+        "inverted": block.replace("if eq", "if ne"),
+        "removed": "",
+    }
+    template.write_text(source.replace(block, changes[plant]))
+    monkeypatch.setitem(globals(), "CHART", chart)
+    with pytest.raises((AssertionError, KeyError)):
+        for replicas in (1, 2, 3):
+            test_api_rollout_uses_no_surge_only_for_one_replica(replicas)

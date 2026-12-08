@@ -7,6 +7,7 @@
   "tests": [
     "tests/ci_charts/api_rollout.py::test_api_rollout_uses_no_surge_only_for_one_replica",
     "tests/ci_charts/api_rollout.py::test_api_rollout_keeps_probes_scheduling_resources_and_budget",
+    "tests/ci_charts/api_rollout.py::test_api_rollout_template_faults_are_rejected",
     "tests/test_swarm_chart_api.py::test_api_rollout_checker_accepts_only_the_replica_policy",
     "tests/test_swarm_chart_api.py::test_api_rollout_checker_rejects_an_explicit_null_multi_replica_strategy"
   ],
