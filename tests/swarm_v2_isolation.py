@@ -90,11 +90,14 @@ RUN_ID = uuid.uuid4().hex[:12]
 RUN_PREFIX = f"agentihooks-test-{RUN_ID}"
 
 
-def confine(root: Path, label: str, path: str | os.PathLike) -> Path:
-    resolved = Path(path).resolve()
+def confine_resolved(root: Path, label: str, resolved: Path) -> Path:
     if not resolved.is_relative_to(Path(root).resolve()):
         refuse("escape", f"{label} resolves outside the fixture directory {root}: {resolved}")
     return resolved
+
+
+def confine(root: Path, label: str, path: str | os.PathLike) -> Path:
+    return confine_resolved(root, label, Path(path).resolve())
 
 
 @dataclass(frozen=True)
