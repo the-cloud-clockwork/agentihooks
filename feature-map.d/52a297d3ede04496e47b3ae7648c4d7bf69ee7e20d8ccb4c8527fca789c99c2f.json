@@ -13,8 +13,8 @@
     "tests/test_ci_queue_order.py::test_leg_current_reraises_an_unclassified_error",
     "tests/test_ci_queue_order.py::test_leg_main_admits_a_current_group",
     "tests/test_ci_queue_order.py::test_leg_main_refuses_a_stale_group_with_the_plain_message",
-    "tests/test_ci_queue_order.py::test_leg_main_fails_open_on_an_unreadable_ref",
-    "tests/test_ci_queue_order.py::test_leg_main_fails_open_on_every_unreadable_ref_error",
+    "tests/test_ci_queue_order.py::test_leg_main_fails_closed_on_an_unreadable_ref",
+    "tests/test_ci_queue_order.py::test_leg_main_fails_closed_on_every_unreadable_ref_error",
     "tests/test_ci_dev_reuse.py::test_a_cancelled_queue_run_never_feeds_a_dev_push",
     "tests/test_ci_dev_reuse.py::test_a_queue_run_that_restored_requeued_legs_never_feeds_a_dev_push",
     "tests/swarm/test_queue_exit.py::test_a_leg_cancelled_for_an_obsolete_group_keeps_the_pull_request_requeueable",
@@ -61,7 +61,16 @@
     "tests/test_ci_requeue_reuse.py::test_the_leg_currency_step_runs_the_leg_order_entrypoint",
     "tests/test_ci_requeue_reuse.py::test_the_adopt_step_runs_before_run_tests_and_calls_the_requeue_entrypoint",
     "tests/test_ci_requeue_reuse.py::test_run_tests_also_waits_on_leg_adoption",
-    "tests/test_ci_requeue_reuse.py::test_every_merge_group_leg_still_runs_tests_when_split_publishes_no_restored_legs"
+    "tests/test_ci_requeue_reuse.py::test_every_merge_group_leg_still_runs_tests_when_split_publishes_no_restored_legs",
+    "tests/test_ci_requeue_reuse.py::test_same_inputs_accepts_a_changed_identity_with_equivalent_tested_inputs",
+    "tests/test_ci_requeue_reuse.py::test_same_inputs_refuses_missing_effective_input",
+    "tests/test_ci_requeue_reuse.py::test_same_inputs_preserves_unknown_effective_inputs",
+    "tests/test_ci_requeue_reuse.py::test_authenticated_cross_base_queue_offer_is_confirmed_and_adopted_with_provenance",
+    "tests/test_ci_requeue_reuse.py::test_authenticated_cross_base_offer_refuses_changed_tested_inputs",
+    "tests/test_ci_requeue_reuse.py::test_cross_base_offer_requires_authenticated_attempt_evidence",
+    "tests/test_ci_queue_reuse_currency.py::test_missing_queue_ref_checks_whether_live_dev_contains_the_tested_head",
+    "tests/test_ci_queue_reuse_currency.py::test_missing_queue_ref_never_turns_a_failed_live_dev_read_into_admission",
+    "tests/test_ci_queue_reuse_currency.py::test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group"
   ],
   "rules": [
     "requeue-reuse-skips-tree-or-inputs"
