@@ -1761,20 +1761,28 @@ jobs:
           - {python-version: *queue-floor, shard: 20}
           - {python-version: "${{ needs.split.outputs.source != '' && '3.12' || '' }}"}
     steps: &unit-steps
-      - name: Check out the queue currency check
-        if: github.event_name == 'merge_group'
+      # The action retries git fetch but not the lazy blob fetch inside git checkout; a silent connection there held a shard ten minutes.
+      - name: Check out the graded commit
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@v4
-        with:
+        env: &low-speed
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with: &unit-checkout
           ref: ${{ github.sha }}
-          path: .queue-currency
-          fetch-depth: 1
-          sparse-checkout: scripts
-          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Check out the graded commit, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *unit-checkout
 
       - name: Refuse an obsolete queue group before the heavy leg
         id: currency
         if: github.event_name == 'merge_group'
-        working-directory: .queue-currency
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m scripts.ci_queue_order leg
@@ -1800,25 +1808,6 @@ jobs:
           else
             echo "::warning::Cannot cancel the obsolete queue run; running the full leg"
           fi
-
-      # The action retries git fetch but not the lazy blob fetch inside git checkout; a silent connection there held a shard ten minutes.
-      - name: Check out the graded commit
-        id: checkout
-        continue-on-error: true
-        uses: actions/checkout@v4
-        env: &low-speed
-          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
-          GIT_HTTP_LOW_SPEED_TIME: "60"
-        with: &unit-checkout
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          filter: blob:none
-
-      - name: Check out the graded commit, attempt 2
-        if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
-        env: *low-speed
-        with: *unit-checkout
 
       - *python
 

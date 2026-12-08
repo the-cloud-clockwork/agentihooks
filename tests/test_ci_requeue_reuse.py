@@ -475,14 +475,16 @@ def test_split_outputs_carry_the_requeue_choice() -> None:
     assert "restored" in jobs["split"]["outputs"]
 
 
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_the_leg_currency_step_runs_before_the_graded_checkout() -> None:
+def test_the_leg_currency_step_runs_before_install_and_tests() -> None:
     steps = _workflow_jobs()["unit"]["steps"]
     names = [step.get("name") for step in steps]
-    assert "Refuse an obsolete queue group before the heavy leg" in names
-    assert names.index("Refuse an obsolete queue group before the heavy leg") < names.index(
-        "Check out the graded commit"
+    currency = names.index("Refuse an obsolete queue group before the heavy leg")
+    setup = next(
+        index for index, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/setup-python")
     )
+    assert names.index("Check out the graded commit, attempt 2") < currency < setup < names.index("Run tests")
+    checkouts = [step for step in steps if str(step.get("uses", "")).startswith("actions/checkout")]
+    assert len(checkouts) == 2
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")

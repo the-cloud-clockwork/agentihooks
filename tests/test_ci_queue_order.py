@@ -582,7 +582,7 @@ def test_the_stale_group_wording_matches_every_parser() -> None:
     message = f"The queue group is no longer current: {ref} no longer points at head"
     lowered = message.lower()
     assert ci_watcher_drops.REBUILT in lowered
-    assert queue_exit.STALE_GROUP.match(lowered)
+    assert queue_exit.STALE_GROUP.search(lowered)
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")

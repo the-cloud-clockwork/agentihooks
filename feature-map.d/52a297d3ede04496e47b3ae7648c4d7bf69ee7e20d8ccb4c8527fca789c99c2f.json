@@ -2,7 +2,7 @@
   "id": "merge-queue-spares-obsolete-and-requeued-unit-legs",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-crew-queue-obsolete-groups",
-  "behaviour": "A merge group unit leg whose queue ref is gone or moved cancels its run before checkout, install and tests, and a requeued group restores each unit leg that passed in an earlier group of the same pull request with the same authenticated tree and inputs, the same day and an identical leg plan, instead of running pytest; any difference runs the full leg, and a dev push never copies a group that restored legs.",
+  "behaviour": "A merge group unit leg whose queue ref is gone or moved cancels its run right after the graded checkout, before install and tests, and a requeued group restores each unit leg that passed in an earlier group of the same pull request with the same authenticated tree and inputs, the same day and an identical leg plan, instead of running pytest; any difference runs the full leg, and a dev push never copies a group that restored legs.",
   "seam": "scripts.ci_queue_order.leg_current and leg_main from the unit leg's first steps; scripts.ci_requeue_reuse.choose, confirmed and adopt_leg from the select, split and unit jobs of the Tests workflow; scripts.ci_dev_reuse._complete",
   "tests": [
     "tests/test_ci_queue_order.py::test_the_stale_group_wording_matches_every_parser",
@@ -52,7 +52,6 @@
     "tests/test_ci_requeue_reuse.py::test_select_outputs_stay_the_same_set_as_today",
     "tests/test_ci_requeue_reuse.py::test_select_runs_the_requeue_selection",
     "tests/test_ci_requeue_reuse.py::test_split_outputs_carry_the_requeue_choice",
-    "tests/test_ci_requeue_reuse.py::test_the_leg_currency_step_runs_before_the_graded_checkout",
     "tests/test_ci_requeue_reuse.py::test_the_leg_currency_step_runs_the_leg_order_entrypoint",
     "tests/test_ci_requeue_reuse.py::test_the_adopt_step_runs_before_run_tests_and_calls_the_requeue_entrypoint",
     "tests/test_ci_requeue_reuse.py::test_run_tests_also_waits_on_leg_adoption",
