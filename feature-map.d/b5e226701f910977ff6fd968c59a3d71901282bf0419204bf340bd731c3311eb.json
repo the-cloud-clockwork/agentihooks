@@ -10,5 +10,5 @@
     "tests/test_swarm_chart_api.py::test_api_rollout_checker_accepts_only_the_replica_policy",
     "tests/test_swarm_chart_api.py::test_api_rollout_checker_rejects_an_explicit_null_multi_replica_strategy"
   ],
-  "rules": []
+  "rules": ["feature-api-single-replica-rollout"]
 }
