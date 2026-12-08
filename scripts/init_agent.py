@@ -674,6 +674,8 @@ def _prepare_profile(args: argparse.Namespace, agent: str, flags: list[str], env
     if continuing and not args.profile:
         if agent == "codex" and args.handoff:
             return _plain_codex_handoff(flags, args.resume)
+        if not args.handoff:
+            return flags
         raise ValueError("unsupported continuation: original required profile is missing; pass --profile")
     if not args.profile:
         return flags
