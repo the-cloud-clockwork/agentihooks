@@ -475,6 +475,7 @@ def test_split_outputs_carry_the_requeue_choice() -> None:
     assert "restored" in jobs["split"]["outputs"]
 
 
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_the_leg_currency_step_runs_before_install_and_tests() -> None:
     steps = _workflow_jobs()["unit"]["steps"]
     names = [step.get("name") for step in steps]

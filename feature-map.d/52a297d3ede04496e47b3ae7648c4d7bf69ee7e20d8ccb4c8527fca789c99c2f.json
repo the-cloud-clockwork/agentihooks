@@ -52,6 +52,7 @@
     "tests/test_ci_requeue_reuse.py::test_select_outputs_stay_the_same_set_as_today",
     "tests/test_ci_requeue_reuse.py::test_select_runs_the_requeue_selection",
     "tests/test_ci_requeue_reuse.py::test_split_outputs_carry_the_requeue_choice",
+    "tests/test_ci_requeue_reuse.py::test_the_leg_currency_step_runs_before_install_and_tests",
     "tests/test_ci_requeue_reuse.py::test_the_leg_currency_step_runs_the_leg_order_entrypoint",
     "tests/test_ci_requeue_reuse.py::test_the_adopt_step_runs_before_run_tests_and_calls_the_requeue_entrypoint",
     "tests/test_ci_requeue_reuse.py::test_run_tests_also_waits_on_leg_adoption",
