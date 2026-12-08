@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
@@ -69,7 +70,11 @@ def seat(name: str, harness: str = "claude", hive: str = "", state: str = "worki
 
 
 def ports_for(
-    hives: list[dict[str, Any]], readings: dict[str, dict], here: str = "root", published: dict | None = None
+    hives: list[dict[str, Any]],
+    readings: dict[str, dict],
+    here: str = "root",
+    published: dict | None = None,
+    quotas: list[dict[str, str]] | None = None,
 ) -> tuple:
     registry = SimpleNamespace(
         hives=lambda redis: hives if isinstance(redis, Redis) else [],
@@ -80,7 +85,10 @@ def ports_for(
     )
     herdr_stats = SimpleNamespace(read=lambda redis, hive, now: published, MASTER="master")
     reports = SimpleNamespace(host=lambda agent: agent.runtime_target.get("host_id", ""))
-    swarm = SimpleNamespace(commands=SimpleNamespace(hive_id=lambda: here))
+    swarm = SimpleNamespace(
+        commands=SimpleNamespace(hive_id=lambda: here),
+        front_door=SimpleNamespace(quotas=lambda store: list(quotas or []) if isinstance(store, Store) else None),
+    )
     return (
         mock.patch.object(
             monitor.ports,
@@ -151,6 +159,60 @@ def test_cpu_memory_and_running_swarms_come_from_live_hives_and_the_store() -> N
     assert data["hives"]["measured"] == 2
     assert data["cpu"] == {"used": 7.5, "cores": 20.0}
     assert data["memory"] == {"used_mb": 24000, "total_mb": 48000}
+
+
+@pytest.mark.feature("home-master-quota")
+@pytest.mark.parametrize(
+    "quotas",
+    [
+        [{"swarm": "one", "quota": "nestor_home"}],
+        [{"swarm": "one", "quota": "API"}],
+        [],
+        [{"swarm": "one", "quota": "API"}, {"swarm": "two", "quota": "nestor_home"}],
+    ],
+)
+def test_the_monitor_carries_each_front_door_masters_quota_from_the_front_door_read(
+    quotas: list[dict[str, str]],
+) -> None:
+    data = viewed(Store({"one": "running", "two": "running"}), *ports_for([ROOT], {}, quotas=quotas))
+    assert data["masters"] == quotas
+
+
+@pytest.mark.feature("home-master-quota")
+def test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_record() -> None:
+    from scripts.swarm.store import AgentRecord
+    from scripts.swarm_v2 import front_door
+
+    login = AgentRecord(
+        "master@a1b2c3-0001",
+        "master",
+        "master",
+        harness="claude",
+        account="home",
+        seat="master@sw",
+        route_kind="master-login",
+    )
+    token = replace(login, name="master@d4e5f6-0001", seat="master@other", account="beta", route_kind="subscription")
+    agents = {"sw": [login], "other": [token]}
+    store = SimpleNamespace(
+        redis=Redis(),
+        slugs=lambda: list(agents),
+        config=lambda slug: SimpleNamespace(state="running"),
+        agents=lambda slug: agents[slug],
+    )
+    seats = {"sw": ["master@sw"], "other": ["master@other"]}
+    hive, _ = ports_for([], {})
+    swarm = SimpleNamespace(commands=SimpleNamespace(hive_id=lambda: "root"), front_door=front_door)
+
+    with (
+        hive,
+        mock.patch.object(monitor.ports, "swarm", return_value=swarm),
+        mock.patch.object(front_door, "held_seats", lambda found, slug: seats[slug] if found is store else []),
+    ):
+        assert monitor.view(store, NOW)["masters"] == [
+            {"swarm": "other", "quota": "API"},
+            {"swarm": "sw", "quota": "home"},
+        ]
 
 
 def test_an_unreachable_store_answers_503() -> None:
