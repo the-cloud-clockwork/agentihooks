@@ -73,6 +73,15 @@ def test_the_rank_plan_is_plain_data_naming_each_step_by_kind_lane_task_and_reas
     assert plan["landed"]["eng"] == ["c"]
 
 
+@pytest.mark.feature("rank-plan-reads-no-live-client")
+def test_a_proposing_rank_plan_names_each_raise_with_no_lane_or_reason(store: RedisStore) -> None:
+    store.update(pinned.SLUG, autonomy="assist")
+    found = dispatcher.rank_gather(pinned.SLUG, store.config(pinned.SLUG), store, pinned.doc(pinned.ladder()), 1)
+    plan = dispatcher.rank_plan(found)
+    assert plan["landed"] is None and plan["steps"]
+    assert {(row[0], row[1], row[3]) for row in plan["steps"]} == {(dispatcher.PROPOSES, "", "")}
+
+
 class _Branches:
     def __init__(self, pairs: set[tuple[str, str]]) -> None:
         self.dependency_branches = self

@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Iterator
 from multiprocessing import Pipe
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -102,7 +103,7 @@ def test_a_job_that_raises_fails_and_leaves_the_child_serving(worker: cpu_worker
 @pytest.mark.feature("bounded-cpu-worker")
 def test_a_job_past_its_deadline_reaps_its_child_and_a_fresh_one_starts_at_once(worker: cpu_worker.Worker) -> None:
     first = worker.run(PID, None, _soon()).value
-    with pytest.raises(cpu_worker.WorkerTimeout):
+    with pytest.raises(cpu_worker.WorkerTimeout, match=f"job {NAP} gave no reply before its deadline"):
         worker.run(NAP, 30.0, _soon(0.5))
     assert worker.live() == 1
     assert worker.run(PID, None, _soon()).value != first
@@ -111,7 +112,7 @@ def test_a_job_past_its_deadline_reaps_its_child_and_a_fresh_one_starts_at_once(
 @pytest.mark.feature("bounded-cpu-worker")
 def test_a_crashed_child_fails_its_job_and_a_fresh_one_starts_at_once(worker: cpu_worker.Worker) -> None:
     first = worker.run(PID, None, _soon()).value
-    with pytest.raises(cpu_worker.WorkerError):
+    with pytest.raises(cpu_worker.WorkerError, match=f"job {DIE} lost its worker"):
         worker.run(DIE, None, _soon())
     assert worker.live() == 1
     assert worker.run(PID, None, _soon()).value != first
@@ -120,7 +121,7 @@ def test_a_crashed_child_fails_its_job_and_a_fresh_one_starts_at_once(worker: cp
 @pytest.mark.feature("bounded-cpu-worker")
 def test_an_oversize_reply_fails_its_job_and_replaces_the_child(worker: cpu_worker.Worker) -> None:
     first = worker.run(PID, None, _soon()).value
-    with pytest.raises(cpu_worker.Oversize):
+    with pytest.raises(cpu_worker.Oversize, match=f"job {BIG} replied over the 4096 byte limit"):
         worker.run(BIG, 10_000, _soon())
     assert worker.live() == 1
     assert worker.run(PID, None, _soon()).value != first
@@ -129,7 +130,7 @@ def test_an_oversize_reply_fails_its_job_and_replaces_the_child(worker: cpu_work
 
 @pytest.mark.feature("bounded-cpu-worker")
 def test_an_oversize_payload_is_refused_before_it_reaches_a_child(worker: cpu_worker.Worker) -> None:
-    with pytest.raises(cpu_worker.Oversize):
+    with pytest.raises(cpu_worker.Oversize, match=f"job {ECHO} sends .* bytes, over the 4096 byte limit"):
         worker.run(ECHO, b"x" * 10_000, _soon())
     assert worker.live() == 0
 
@@ -169,7 +170,7 @@ def test_a_job_whose_deadline_passes_while_it_waits_for_the_single_flight_never_
 
 @pytest.mark.feature("bounded-cpu-worker")
 def test_an_expired_deadline_starts_no_job(worker: cpu_worker.Worker) -> None:
-    with pytest.raises(cpu_worker.Expired):
+    with pytest.raises(cpu_worker.Expired, match=f"job {ECHO} waited past its deadline for the worker"):
         worker.run(ECHO, 1, Deadline.after(0.0))
     assert worker.live() == 0
 
@@ -254,3 +255,10 @@ def test_the_child_loop_answers_each_job_with_its_status_pid_and_cpu_until_the_p
     parent.close()
     loop.join(10)
     assert not loop.is_alive()
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_job_s_cpu_counts_user_and_system_seconds_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    used = SimpleNamespace(ru_utime=2.0, ru_stime=0.5)
+    monkeypatch.setattr(cpu_worker.resource, "getrusage", lambda who: used)
+    assert cpu_worker._cpu_s() == 2.5
