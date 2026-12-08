@@ -2,7 +2,7 @@
   "id": "bounded-cpu-worker",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2995",
-  "behaviour": "The controller's CPU worker runs each named job on plain data in one child started with the spawn start method and returns its value, the child process id and the job's CPU seconds. Jobs share one single flight; a job whose deadline passes while it waits never starts, and a job it does not name is refused. A job past its deadline, a crashed child, an oversize or malformed reply terminate and reap the child, and the next job gets a fresh one; a payload over its byte limit never reaches a child; a job that raises fails while the child keeps serving. At most one child is alive, and stop reaps it. Opening a closed worker starts no child until its next job.",
+  "behaviour": "The controller's CPU worker runs each named job on plain data in one child started with the spawn start method and returns its value, the child process id and the job's CPU seconds. Jobs share one single flight; a job whose deadline passes while it waits never starts, and a job it does not name is refused. A job past its deadline, including one whose payload the child never reads or whose reply stalls midway, a crashed child, an oversize or malformed reply terminate and reap the child, and the next job gets a fresh one; a payload over its byte limit never reaches a child; a job that raises fails while the child keeps serving. At most one child is alive, and stop reaps it, waiting for a replacement in progress so no child is published after it returns. Opening a closed worker starts no child until its next job.",
   "seam": "scripts.tick.cpu_worker.Worker.run, live, open and stop, and the child loop scripts.tick.cpu_worker.serve",
   "semgrep_rule": "feature-cpu-worker-spawns",
   "tests": [
@@ -33,6 +33,10 @@
     "tests/tick/test_cpu_worker.py::test_a_closed_worker_refuses_a_job_with_its_exact_reason",
     "tests/tick/test_cpu_worker.py::test_a_live_child_without_its_connection_is_replaced",
     "tests/tick/test_cpu_worker.py::test_a_connection_without_its_child_is_replaced",
-    "tests/tick/test_cpu_worker.py::test_opening_a_closed_worker_clears_its_closed_flag_to_false"
+    "tests/tick/test_cpu_worker.py::test_opening_a_closed_worker_clears_its_closed_flag_to_false",
+    "tests/tick/test_cpu_worker.py::test_a_child_that_never_reads_a_large_payload_times_out_its_job_and_is_reaped",
+    "tests/tick/test_cpu_worker.py::test_a_child_that_stalls_midway_through_its_reply_times_out_its_job_and_is_reaped",
+    "tests/tick/test_cpu_worker.py::test_close_waits_for_a_paused_replacement_and_reaps_the_child_it_published",
+    "tests/tick/test_cpu_worker.py::test_a_job_that_replied_in_time_leaves_its_child_alive_after_its_deadline"
   ]
 }

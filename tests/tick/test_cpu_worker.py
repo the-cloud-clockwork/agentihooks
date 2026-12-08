@@ -2,15 +2,18 @@
 whose deadline passed before its turn and starts no child once closed."""
 
 import ast
+import gc
 import inspect
 import os
 import pickle
+import struct
 import sys
 import textwrap
 import threading
 import time
 from collections.abc import Iterator
-from multiprocessing import Pipe
+from multiprocessing import Pipe, get_context
+from multiprocessing.connection import Connection
 from multiprocessing.context import SpawnProcess
 from types import SimpleNamespace
 from typing import Any, cast
@@ -23,10 +26,14 @@ from scripts.tick.deadline import Deadline
 pytestmark = pytest.mark.unit
 
 HERE = "tests.tick.test_cpu_worker"
-ECHO, BOOM, NAP, DIE, BIG, PID, LOADED = (
-    f"{HERE}.{name}" for name in ("echo", "boom", "nap", "die", "big", "pid", "loaded")
+ECHO, BOOM, NAP, DIE, BIG, PID, LOADED, HALF = (
+    f"{HERE}.{name}" for name in ("echo", "boom", "nap", "die", "big", "pid", "loaded", "half")
 )
-JOBS = frozenset({ECHO, BOOM, NAP, DIE, BIG, PID, LOADED})
+JOBS = frozenset({ECHO, BOOM, NAP, DIE, BIG, PID, LOADED, HALF})
+STALL = "TICK_CPU_WORKER_TEST_STALL_S"
+
+if os.environ.get(STALL):
+    time.sleep(float(os.environ[STALL]))
 
 
 def echo(payload: Any) -> Any:
@@ -56,6 +63,12 @@ def pid(payload: Any) -> int:
 
 def loaded(module: str) -> bool:
     return module in sys.modules
+
+
+def half(size: int) -> None:
+    conn = next(found for found in gc.get_objects() if isinstance(found, Connection) and not found.closed)
+    conn._send(struct.pack("!i", size) + b"x" * 16)
+    time.sleep(60)
 
 
 @pytest.fixture
@@ -365,3 +378,82 @@ def test_opening_a_closed_worker_clears_its_closed_flag_to_false(worker: cpu_wor
     worker.close()
     worker.open()
     assert worker._closed is False
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_child_that_never_reads_a_large_payload_times_out_its_job_and_is_reaped(
+    worker: cpu_worker.Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(STALL, "60")
+    worker.payload_limit = 16 * 1024 * 1024
+    worker.start()
+    stalled = worker._child
+    started = time.monotonic()
+    with pytest.raises(cpu_worker.WorkerTimeout, match=f"^job {ECHO} gave no reply before its deadline$"):
+        worker.run(ECHO, b"x" * (8 * 1024 * 1024), _soon(1.0))
+    assert time.monotonic() - started < 15.0
+    assert stalled is not None and not stalled.is_alive()
+    assert worker._flight.acquire(blocking=False)
+    worker._flight.release()
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_child_that_stalls_midway_through_its_reply_times_out_its_job_and_is_reaped(
+    worker: cpu_worker.Worker,
+) -> None:
+    worker.start()
+    stalled = worker._child
+    started = time.monotonic()
+    with pytest.raises(cpu_worker.WorkerTimeout, match=f"^job {HALF} gave no reply before its deadline$"):
+        worker.run(HALF, 1000, _soon(1.0))
+    assert time.monotonic() - started < 15.0
+    assert stalled is not None and not stalled.is_alive()
+    assert worker.run(ECHO, 2, _soon()).value["echo"] == 2
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_close_waits_for_a_paused_replacement_and_reaps_the_child_it_published(
+    worker: cpu_worker.Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spawn = get_context("spawn")
+    started, go = threading.Event(), threading.Event()
+    made: list[Any] = []
+
+    class Paused:
+        def __init__(self, inner: Any) -> None:
+            self.inner = inner
+
+        def start(self) -> None:
+            self.inner.start()
+            started.set()
+            go.wait(30)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.inner, name)
+
+    def process(**kwargs: Any) -> Paused:
+        made.append(Paused(spawn.Process(**kwargs)))
+        return made[-1]
+
+    monkeypatch.setattr(cpu_worker, "get_context", lambda method: SimpleNamespace(Pipe=spawn.Pipe, Process=process))
+    replacing = threading.Thread(target=worker.start)
+    replacing.start()
+    assert started.wait(30)
+    closing = threading.Thread(target=worker.close)
+    closing.start()
+    closing.join(0.5)
+    assert closing.is_alive()
+    go.set()
+    replacing.join(30)
+    closing.join(30)
+    assert worker.live() == 0
+    assert (worker._child, worker._conn) == (None, None)
+    assert [found.inner.is_alive() for found in made] == [False]
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_job_that_replied_in_time_leaves_its_child_alive_after_its_deadline(worker: cpu_worker.Worker) -> None:
+    first = worker.run(PID, None, _soon(1.0)).value
+    time.sleep(2.0)
+    assert worker.live() == 1
+    assert worker.run(PID, None, _soon()).value == first

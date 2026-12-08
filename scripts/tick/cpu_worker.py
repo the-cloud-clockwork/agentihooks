@@ -62,6 +62,12 @@ def _job(name: str) -> Any:
     return getattr(importlib.import_module(module), attr)
 
 
+def _expire(child: BaseProcess | None, fired: threading.Event) -> None:
+    fired.set()
+    if child is not None:
+        child.terminate()
+
+
 def serve(conn: Connection, jobs: frozenset[str] = JOBS) -> None:
     """Import the modules of ``jobs``, then run each job the parent sends on ``conn`` and send back its status,
     value, process id and CPU seconds."""
@@ -93,6 +99,7 @@ class Worker:
         self.payload_limit = payload_limit
         self.reply_limit = reply_limit
         self._flight = threading.Lock()
+        self._life = threading.Lock()
         self._child: BaseProcess | None = None
         self._conn: Connection | None = None
         self._closed = False
@@ -115,6 +122,9 @@ class Worker:
         if len(data) > self.payload_limit:
             raise Oversize(f"job {name} sends {len(data)} bytes, over the {self.payload_limit} byte limit")
         conn = self._started()
+        fired = threading.Event()
+        timer = threading.Timer(deadline.remaining, _expire, (self._child, fired))
+        timer.start()
         try:
             conn.send_bytes(data)
             if not conn.poll(deadline.remaining):
@@ -122,19 +132,23 @@ class Worker:
             raw = conn.recv_bytes(self.reply_limit)
             status, value, pid, cpu_s = pickle.loads(raw)
         except Exception as exc:  # noqa: BLE001
-            error = self._failed(name, conn, exc)
+            error = self._failed(name, conn, exc, fired.is_set())
             if error is exc:
                 raise
             raise error from exc
+        finally:
+            timer.cancel()
         if status != "ok":
             raise WorkerError(f"job {name} failed in the worker: {value}")
         return Reply(value, pid, cpu_s)
 
-    def _failed(self, name: str, conn: Connection, exc: Exception) -> WorkerError:
+    def _failed(self, name: str, conn: Connection, exc: Exception, expired: bool) -> WorkerError:
         closed = conn.closed
         self._replace()
         if isinstance(exc, WorkerError):
             return exc
+        if expired:
+            return WorkerTimeout(f"job {name} gave no reply before its deadline")
         if closed:
             return WorkerError(f"job {name} lost its worker when the worker closed")
         if isinstance(exc, OSError) and not isinstance(exc, (BrokenPipeError, ConnectionError)):
@@ -159,15 +173,16 @@ class Worker:
             self._replace()
 
     def _replace(self) -> None:
-        self._drop()
-        if self._closed:
-            return
-        spawn = get_context("spawn")
-        parent, child = spawn.Pipe()
-        process = spawn.Process(target=serve, args=(child, self.jobs), name="tick-cpu-worker", daemon=True)
-        process.start()
-        child.close()
-        self._child, self._conn = process, parent
+        with self._life:
+            self._drop()
+            if self._closed:
+                return
+            spawn = get_context("spawn")
+            parent, child = spawn.Pipe()
+            process = spawn.Process(target=serve, args=(child, self.jobs), name="tick-cpu-worker", daemon=True)
+            process.start()
+            child.close()
+            self._child, self._conn = process, parent
 
     def live(self) -> int:
         """Return how many children this worker has alive: zero or one."""
@@ -175,8 +190,9 @@ class Worker:
 
     def close(self) -> None:
         """Close the worker: terminate and reap its child, failing a job still waiting on it, and start no other."""
-        self._closed = True
-        self._drop()
+        with self._life:
+            self._closed = True
+            self._drop()
 
     def _drop(self) -> None:
         child, conn = self._child, self._conn
