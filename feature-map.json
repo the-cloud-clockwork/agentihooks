@@ -15014,6 +15014,20 @@
       ]
     },
     {
+      "id": "lab-test-units-route-environment-tests",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-unit-route-env-tests",
+      "behaviour": "A CI lab test unit deselects every test marked network, browser or docker and grades the rest, a batch whose members are all deselected passes on one attempt, every marker a test module uses is registered, and the Actions unit job keeps running the marked tests.",
+      "seam": "scripts.ci_lab.expand_tests PYTEST_INVOCATION and ACTIONS_ONLY_MARKERS, scripts.ci_lab.run_tests run, and the pyproject pytest markers",
+      "tests": [
+        "tests/ci_lab/test_run_tests.py::test_a_lab_unit_deselects_tests_marked_for_network_browser_or_docker",
+        "tests/ci_lab/test_run_tests.py::test_a_lab_unit_whose_tests_are_all_marked_passes_on_one_attempt",
+        "tests/test_pytest_markers.py::test_every_marker_a_test_module_uses_is_registered",
+        "tests/test_pytest_markers.py::test_each_marker_the_lab_deselects_is_registered_in_pyproject",
+        "tests/test_pytest_markers.py::test_the_lab_invocation_deselects_every_actions_only_marker"
+      ]
+    },
+    {
       "id": "lab-fail-once-fixture",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-flake-plant-fixture",

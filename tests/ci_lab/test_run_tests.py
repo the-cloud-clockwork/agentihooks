@@ -3,6 +3,7 @@ import inspect
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -59,6 +60,35 @@ def test_unlisted():
 """
 
 
+ROUTED = """import pytest
+
+
+@pytest.mark.network
+def test_needs_network():
+    assert False, "network"
+
+
+@pytest.mark.browser
+def test_needs_browser():
+    assert False, "browser"
+
+
+@pytest.mark.docker
+def test_needs_docker():
+    assert False, "docker"
+
+
+def test_plain():
+    assert True
+"""
+EGRESS = """import socket
+
+
+def test_egress():
+    socket.create_connection(("1.1.1.1", 53), timeout=2).close()
+"""
+
+
 def _tree(folder: Path, files: dict[str, str]) -> Path:
     for path in SUPPORT:
         target = folder / path
@@ -88,6 +118,14 @@ def _lab(tmp_path: Path, manifest: dict[str, object], whitelist: dict[str, str])
         timeout=120,
         net=True,
     )
+
+
+def _bwrap_isolates() -> bool:
+    path = shutil.which("bwrap")
+    if path is None:
+        return False
+    probe = subprocess.run([path, "--dev-bind", "/", "/", "--unshare-net", "true"], capture_output=True, check=False)
+    return probe.returncode == 0
 
 
 @pytest.mark.feature("lab-report-flake-rows")
@@ -204,6 +242,45 @@ def test_a_batch_the_timeout_kills_is_red_on_both_attempts_without_durations(tmp
 
     assert (verdict.outcome, verdict.flaky, verdict.attempts, verdict.durations) == ("failed", False, 2, {})
     assert not lab.flakes.exists()
+
+
+@pytest.mark.feature("lab-test-units-route-environment-tests")
+def test_a_lab_unit_deselects_tests_marked_for_network_browser_or_docker(tmp_path: Path) -> None:
+    module = "tests/test_routed.py"
+    batch = tuple(f"{module}::test_{name}" for name in ("needs_network", "needs_browser", "needs_docker", "plain"))
+    tree = _tree(tmp_path / "tree", {module: ROUTED})
+    lab = _lab(tmp_path, _manifest(dict.fromkeys(batch, [])), {})
+
+    verdict = run_tests.run(batch, tree, VENV, 1, lab)
+
+    assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", False, 1)
+    assert set(verdict.durations) == {f"{module}::test_plain"}
+
+
+@pytest.mark.feature("lab-test-units-route-environment-tests")
+def test_a_lab_unit_whose_tests_are_all_marked_passes_on_one_attempt(tmp_path: Path) -> None:
+    module = "tests/test_routed.py"
+    batch = tuple(f"{module}::test_needs_{name}" for name in ("network", "browser", "docker"))
+    tree = _tree(tmp_path / "tree", {module: ROUTED})
+    lab = _lab(tmp_path, _manifest(dict.fromkeys(batch, [])), {})
+
+    verdict = run_tests.run(batch, tree, VENV, 1, lab)
+
+    assert (verdict.outcome, verdict.flaky, verdict.attempts, verdict.flakes) == ("passed", False, 1, ())
+    assert not lab.flakes.exists()
+
+
+def test_an_unmarked_test_that_reaches_the_network_fails_in_the_lab_sandbox(tmp_path: Path) -> None:
+    if not _bwrap_isolates():
+        pytest.skip("bubblewrap cannot create a network namespace on this runner")
+    test = "tests/test_egress.py::test_egress"
+    tree = _tree(tmp_path / "tree", {"tests/test_egress.py": EGRESS})
+    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: []}), {}), net=False)
+
+    verdict = run_tests.run((test,), tree, VENV, 1, lab)
+
+    assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("failed", False, 2)
+    assert "test_egress" in verdict.log.read_text()
 
 
 def test_the_environment_puts_the_venv_first_and_the_outputs_under_the_attempt_folder(tmp_path: Path) -> None:

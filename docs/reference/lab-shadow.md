@@ -201,6 +201,33 @@ For a window other than 50 the thresholds scale and round up, `scripts.ci_lab.sh
 Below 25 heads every head needs a lab verdict, on a pull request window inside the wait, and
 below 10 every lab verdict must also come first. Phase 4 of the grading lab plan uses the default 50.
 
+## Tests only Actions grades
+
+The lab sandbox has no public network, no Playwright browser and no docker socket. A test that
+needs one of them carries a marker, and the lab test units deselect it: `PYTEST_INVOCATION` in
+`scripts.ci_lab.expand_tests` carries `-m "not network and not browser and not docker"`, built from
+`ACTIONS_ONLY_MARKERS`. The Actions unit job passes no `-m` and runs every test, so Actions alone
+grades the marked set. A lab batch whose tests are all deselected exits 5 (no tests collected), and
+`scripts.ci_lab.run_tests.run` reads that as green on its first attempt.
+
+| Marker | Tests | Why the lab cannot run them |
+|---|---|---|
+| `network` | the three wheel build tests in `tests/test_clean_install_version.py` and `test_built_wheel_ships_every_packaged_dot_claude_file` | the isolated `uv build` fetches its build backend from the package index, refused under `--unshare-net` |
+| `browser` | every test in `tests/swarm_ledger/test_page_outline_addition.py` and the browser coverage child run in `tests/swarm_ledger/test_artifact_sanity_coverage.py` | Chromium is missing from the sandbox Playwright cache |
+| `docker` | every test in `tests/test_ledger_compose_tls.py` | `docker compose config` finds no docker socket |
+
+The list comes from the sixteen merge group heads whose lab unit verdicts disagreed with Actions.
+Each marked test failed in the lab with one of these errors and passed on the same head's Actions
+run.
+
+The shadow comparison stays per gate. It compares one lab verdict with one Actions verdict per head,
+never test by test, so a deselected test is no lab miss. The test count floor collects with no `-m`,
+so the marks leave its counts unchanged. A test that needs one of these but carries no marker still
+fails in the lab. `tests/test_pytest_markers.py` fails when a test module applies a marker that no
+plugin or `pyproject.toml` registers, through a `@pytest.mark` decorator, a `pytestmark` assignment
+or list, a module variable bound to a marker, or a `marks=` argument. It reads source lines, so an
+aliased `mark` import goes unchecked and a matching line inside a string counts as a use.
+
 ## Output
 
 A live run at dev `3be36adff` of

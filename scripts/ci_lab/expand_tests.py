@@ -18,6 +18,7 @@ from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation import scope
 
+ACTIONS_ONLY_MARKERS = ("network", "browser", "docker")
 PYTEST_INVOCATION = (
     "pytest",
     "--dist",
@@ -27,6 +28,8 @@ PYTEST_INVOCATION = (
     "tests.pass_record",
     "-p",
     "tests.flake_ledger",
+    "-m",
+    " and ".join(f"not {marker}" for marker in ACTIONS_ONLY_MARKERS),
 )
 BROAD_TREES = (*dep_manifest.MEASURED, "tests/")
 KIND = "test"

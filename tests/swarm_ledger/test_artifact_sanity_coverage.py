@@ -13,6 +13,7 @@ from scripts import account_names
 from scripts.swarm_ledger import artifact_sanity
 
 
+@pytest.mark.browser
 @pytest.mark.skipif(sys.version_info[:2] != (3, 12), reason="Browser coverage runs on Python 3.12")
 def test_only_browser_test_files_track_greenlets_and_record_only_executable_artifact_sanity_lines(
     tmp_path: Path,
