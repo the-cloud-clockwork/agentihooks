@@ -1291,6 +1291,83 @@ def test_a_trampoline_build_that_raises_keeps_nothing_and_the_next_lease_builds(
     assert "x_part_1__mutmut_1" in (copies.owned[1] / BIG).read_text()
 
 
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_a_failed_builder_keeps_the_gate_until_its_waiting_leases_finish(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+
+    store = executors.Trampolines()
+    first_running = threading.Event()
+    waiter_registered = threading.Event()
+    retry_running = threading.Event()
+    release_retry = threading.Event()
+    entries: list[object] = []
+    calls: list[Path] = []
+    failures: list[str] = []
+    results: list[list[str]] = []
+
+    class Gate:
+        def __init__(self) -> None:
+            self.lock = threading.Lock()
+
+        def __enter__(self) -> "Gate":
+            entries.append(self)
+            if len(entries) == 2:
+                waiter_registered.set()
+            if len(entries) == 3:
+                if self.lock.acquire(blocking=False):
+                    return self
+                release_retry.set()
+            self.lock.acquire()
+            return self
+
+        def __exit__(self, kind: object, value: object, traceback: object) -> None:
+            self.lock.release()
+            if value is not None:
+                assert retry_running.wait(10)
+
+    def build(tree: Path, base: str, head: str) -> list[str]:
+        calls.append(tree)
+        if len(calls) == 1:
+            first_running.set()
+            assert waiter_registered.wait(10)
+            raise RuntimeError("first build failed")
+        if len(calls) == 2:
+            retry_running.set()
+            assert release_retry.wait(10)
+        else:
+            release_retry.set()
+        return ["mutant"]
+
+    def grade() -> None:
+        try:
+            results.append(store.put(tmp_path, "base", "head"))
+        except RuntimeError as error:
+            failures.append(str(error))
+
+    monkeypatch.setattr(executors, "threading", SimpleNamespace(Lock=Gate))
+    monkeypatch.setattr(executors, "_trampolined", build)
+    monkeypatch.setattr(executors, "_rewritten", lambda tree: {})
+    first = threading.Thread(target=grade)
+    retry = threading.Thread(target=grade)
+    third = threading.Thread(target=grade)
+    first.start()
+    assert first_running.wait(10)
+    retry.start()
+    first.join(timeout=10)
+    assert not first.is_alive()
+    third.start()
+    retry.join(timeout=10)
+    third.join(timeout=10)
+
+    assert not retry.is_alive() and not third.is_alive()
+    assert failures == ["first build failed"]
+    assert results == [["mutant"], ["mutant"]]
+    assert len(calls) == 2
+    assert store.building == {}
+
+
 @pytest.mark.feature("lab-worker-executors")
 def test_covering_takes_each_test_a_stats_record_shows_reaching_the_function_with_its_seconds() -> None:
     records = [
