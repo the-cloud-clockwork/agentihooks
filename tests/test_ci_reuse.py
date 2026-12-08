@@ -585,6 +585,7 @@ def test_workflow_only_tested_tree_change_refuses_requeue_reuse(
     root, base, head, _ = reuse_repo
     original = tmp_path / "original.json"
     assert invoke(root, base, head, "merge_group", original).returncode == 0
+    git(root, "read-tree", head)
     (root / ".github/extra.yml").write_text("changed: true\n")
     git(root, "add", ".github/extra.yml")
     tested = git(root, "commit-tree", git(root, "write-tree"), "-p", head, input="workflow change\n")

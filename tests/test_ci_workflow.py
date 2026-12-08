@@ -81,13 +81,13 @@ def test_dev_extra_declares_test_plugin(plugin):
     assert any(dep.startswith(plugin) for dep in dev)
 
 
-def test_workflow_runs_whole_suite_in_parallel():
+def test_workflow_runs_whole_suite_in_parallel() -> None:
     command = _pytest_command()
     assert command.strip().startswith(
         (
-            "run: workers=$(",
-            "run: start=$SECONDS && status=0 && workers=$(",
-            'run: if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; '
+            "workers=$(",
+            "start=$SECONDS && status=0 && workers=$(",
+            'if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; '
             "start=$SECONDS && status=0 && workers=$(",
         )
     )
