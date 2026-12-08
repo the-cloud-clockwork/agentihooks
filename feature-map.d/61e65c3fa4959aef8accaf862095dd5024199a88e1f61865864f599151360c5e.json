@@ -1,0 +1,12 @@
+{
+  "id": "scheduler-wake-reap-drain-pace",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-wake-reap-batch-pace",
+  "behaviour": "While a wake list backlog remains, the owner scheduler runs the next wake cleanup batch only after a fixed thirty second drain interval following a batch that held keys, and a scheduler pass with due, pending, retired or abandoned work delivers and reaps its entries without running a wake cleanup batch inside the dispatch lease; the backlog drains on idle passes, where deletion takes its own dispatch lease.",
+  "seam": "WakeReaper.run pacing and Scheduler.run_due dispatch branch",
+  "tests": [
+    "tests/scheduler/test_wake_reap_pace.py::test_two_passes_inside_the_drain_interval_delete_only_one_batch",
+    "tests/scheduler/test_wake_reap_pace.py::test_a_backlog_waits_the_drain_interval_between_scheduler_passes",
+    "tests/scheduler/test_wake_reap_pace.py::test_a_pass_with_due_work_fires_its_timer_without_running_a_wake_batch"
+  ]
+}
