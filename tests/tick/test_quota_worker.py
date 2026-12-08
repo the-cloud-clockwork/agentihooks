@@ -1,0 +1,89 @@
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.swarm import capacity
+from scripts.swarm.store import AgentRecord, SwarmConfig
+from scripts.tick import cpu_worker
+from scripts.tick.deadline import Deadline
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+@pytest.mark.parametrize("restricted", [False, True])
+def test_worker_capacity_matches_the_current_numeric_decision(tmp_path: Path, restricted: bool) -> None:
+    from scripts.tick import quota_compute
+
+    config = SwarmConfig(
+        "quota",
+        str(tmp_path),
+        max_eng=3,
+        max_ci=1,
+        max_plan=0,
+        max_review=0,
+        lanes={"master": {"agent": "codex"}},
+    )
+    observations = [
+        capacity.Account("claude", "pool", "OPEN", 1, 90, 90, 3),
+        capacity.Account("codex", "other", "OPEN", 0, None, 90, 2),
+        capacity.Account("claude", "warned", "OPEN", 0, 5, 90, 3),
+    ]
+    agents = [AgentRecord("busy", "eng", "busy", harness="claude", account="pool")]
+    demand = {"eng": 2, "ci": 1, "plan": 0, "review": 0}
+    requirements = {"eng": [("claude", "codex"), ("claude",)], "ci": [("codex",)]}
+    allowed = {"eng": {0: {("codex", "other")}}} if restricted else None
+    warned = {("claude", "warned"): "five hour"}
+    expected = capacity.calculate(config, observations, agents, demand, requirements, allowed, warned)
+    snapshot = quota_compute.snapshot(config, observations, agents, demand, requirements, allowed, warned)
+    worker = cpu_worker.Worker(jobs=frozenset({quota_compute.JOB}))
+    try:
+        reply = worker.run(quota_compute.JOB, snapshot, Deadline.after(60))
+    finally:
+        worker.close()
+
+    assert reply.pid != os.getpid()
+    assert reply.value == expected
+    assert snapshot == quota_compute.snapshot(config, observations, agents, demand, requirements, allowed, warned)
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_quota_transport_rejects_an_environment_dictionary() -> None:
+    from scripts.tick import quota_compute
+
+    with pytest.raises(ValueError, match="quota snapshot fields"):
+        quota_compute.compute({"environment": {"HOME": "/unused"}})
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_quota_snapshot_contains_only_declared_plain_fields(tmp_path: Path) -> None:
+    from scripts.tick import quota_compute
+
+    config = SwarmConfig("quota", str(tmp_path), lanes={"master": {"agent": "codex"}})
+    snapshot = quota_compute.snapshot(config, [], [], None, None, None, {})
+
+    def plain(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                assert type(key) in {str, int}
+                plain(item)
+        elif isinstance(value, (tuple, list)):
+            for item in value:
+                plain(item)
+        else:
+            assert type(value) in {str, int, float, bool, type(None)}
+
+    plain(snapshot)
+    assert set(snapshot) == {
+        "configured",
+        "busy",
+        "shared",
+        "observations",
+        "seats",
+        "harnesses",
+        "demand",
+        "urgent",
+        "requirements",
+        "accounts",
+        "warned",
+    }
