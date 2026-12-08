@@ -283,7 +283,7 @@ def test_workflow_preserves_downstream_artifacts() -> None:
     jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())["jobs"]
     unit = jobs["unit"]
     steps = {step.get("name"): step for step in unit["steps"]}
-    assert steps["Run tests"]["if"] == "needs.split.outputs.source == ''"
+    assert steps["Run tests"]["if"] == "needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'"
     restored = steps["Restore every queue leg"]
     assert restored["with"]["run-id"] == "${{ needs.split.outputs.source }}"
     assert restored["with"]["pattern"] == "{durations,flakes,coverage}-${{ matrix.python-version }}-*"
@@ -700,4 +700,21 @@ def test_a_queue_reused_pull_request_that_reused_its_earlier_runs_never_feeds_a_
     _, _, source_folder = source_evidence(tmp_path, queue, record, folder)
     with (source_folder / "artifacts.jsonl").open("a") as items:
         items.write(json.dumps({"name": "reused-branch-3.12", "expired": False}) + "\n")
+    assert ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY) is None
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_a_cancelled_queue_run_never_feeds_a_dev_push(tmp_path):
+    run, _, _ = evidence(tmp_path)
+    run["conclusion"] = "cancelled"
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [run]}))
+    assert ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY) is None
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+@pytest.mark.parametrize("expired", [False, True])
+def test_a_queue_run_that_restored_requeued_legs_never_feeds_a_dev_push(tmp_path, expired):
+    _, _, folder = evidence(tmp_path)
+    with (folder / "artifacts.jsonl").open("a") as items:
+        items.write(json.dumps({"name": "reused-queue-3.12-1", "expired": expired}) + "\n")
     assert ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY) is None
