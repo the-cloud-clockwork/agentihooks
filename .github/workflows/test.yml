@@ -1780,28 +1780,29 @@ jobs:
         env: *low-speed
         with: *unit-checkout
 
-      - name: Refuse an obsolete queue group before the heavy leg
-        id: currency
+      - name: Mint the token that checks and cancels an obsolete queue group
+        id: app-token
         if: github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -m scripts.ci_queue_order leg
-
-      - name: Mint the token that cancels an obsolete queue run
-        id: cancel-token
-        if: github.event_name == 'merge_group' && steps.currency.outputs.current == 'false'
         uses: actions/create-github-app-token@v3.2.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
           repositories: ${{ github.event.repository.name }}
           permission-actions: write
+          permission-contents: read
+
+      - name: Refuse an obsolete queue group before the heavy leg
+        id: currency
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: python3 -m scripts.ci_queue_order leg
 
       - name: Cancel the obsolete queue run before its heavy steps
         if: github.event_name == 'merge_group' && steps.currency.outputs.current == 'false'
         timeout-minutes: 10
         env:
-          GH_TOKEN: ${{ steps.cancel-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           if gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; then
             sleep 600
