@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__untracked_terminal:6e84a0fd16feeb89b134a2f2cef0458a01b88cfe5a1905da6b2cefe1170651fd": {
+    "reader": "standards-reader (code-reviewer sub agent)",
+    "reason": "Independent Standards ruling on Tests 47201447332 at e804333b0: typing.cast returns its value unchanged at runtime, so the cursor map from json.loads reaches every later line unchanged and no output or side effect differs."
+  }
+}

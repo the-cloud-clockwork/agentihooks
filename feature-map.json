@@ -215,7 +215,7 @@
       ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-closes-with-pull",
-      "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews on terminal pull events or bounded hub state backfill, retires older release reviews of the same repository, and atomically preserves claimed work while keeping creation and replay behavior.",
+      "behaviour": "The review pass scopes out open unclaimed pull and merge group reviews on terminal pull events or bounded hub state backfill, reads GitHub in one bounded rotating document behind the fleet GitHub backoff for merge group pulls the hub does not track, resolves a merge group review without a stored group record by the pull its title names, retires older release reviews of the same repository, and atomically preserves claimed work while keeping creation and replay behavior.",
       "seam": "scripts.tick.steps.review.review_pass",
       "tests": [
         "tests/tick/steps/test_review_close.py::test_opened_pull_still_queues_one_review",
@@ -226,7 +226,7 @@
         "tests/tick/steps/test_review_close.py::test_newer_release_scopes_out_older_reviews_of_its_repository_only",
         "tests/tick/steps/test_review_close.py::test_backfill_closes_only_terminal_tracked_pulls_and_groups",
         "tests/tick/steps/test_review_close.py::test_backfill_bounds_state_reads_and_writes_and_reaches_beyond_open_pulls",
-        "tests/tick/steps/test_review_close.py::test_terminal_pull_matches_url_case_and_preserves_unresolved_or_foreign_groups",
+        "tests/tick/steps/test_review_close.py::test_terminal_pull_closes_url_case_and_title_named_reviews_and_keeps_foreign_or_unlinked_groups",
         "tests/tick/steps/test_review_close.py::test_invalid_release_events_preserve_existing_reviews",
         "tests/tick/steps/test_review_close.py::test_two_release_events_in_one_pass_retire_the_earlier_generated_review",
         "tests/swarm_ledger/test_ledger_agent_ops.py::test_scope_write_rejects_invalid_task_guards",
@@ -248,7 +248,27 @@
         "tests/tick/steps/test_review_close.py::test_merge_group_identity_requires_its_kind_and_complete_commit_url",
         "tests/tick/steps/test_review_close.py::test_merge_group_repository_can_contain_the_commit_segment",
         "tests/tick/steps/test_review_close.py::test_backfill_cursor_advances_after_an_open_pull",
-        "tests/tick/steps/test_review_close.py::test_backfill_fallback_deadline_limits_cursor_writes"
+        "tests/tick/steps/test_review_close.py::test_backfill_fallback_deadline_limits_cursor_writes",
+        "tests/tick/steps/test_review_close.py::test_step_closes_merge_group_reviews_of_pulls_the_hub_does_not_track",
+        "tests/tick/steps/test_review_close.py::test_backfill_asks_github_only_for_merge_group_pulls_without_hub_state",
+        "tests/tick/steps/test_review_close.py::test_backfill_without_untracked_merge_group_pulls_asks_github_nothing",
+        "tests/tick/steps/test_review_close.py::test_backfill_asks_github_for_at_most_ten_untracked_pulls_in_one_document",
+        "tests/tick/steps/test_review_close.py::test_open_untracked_pulls_rotate_through_the_ten_pull_cap_across_passes",
+        "tests/tick/steps/test_review_close.py::test_github_cursor_reaches_every_pull_across_multiple_backfill_windows",
+        "tests/tick/steps/test_review_close.py::test_github_cursor_keeps_rotating_when_a_window_head_closes_and_stays_one_bounded_key",
+        "tests/tick/steps/test_review_close.py::test_a_backfill_batch_starting_twenty_five_reviews_in_shares_the_first_windows_github_cursor",
+        "tests/tick/steps/test_review_close.py::test_last_backfill_window_keeps_its_github_cursor_when_the_review_count_rounds_down",
+        "tests/tick/steps/test_review_close.py::test_backfill_reads_nothing_from_github_and_keeps_its_cursor_during_a_backoff",
+        "tests/tick/steps/test_review_close.py::test_rate_limited_github_read_holds_the_graphql_backoff_under_the_step_deadline_and_closes_nothing",
+        "tests/tick/steps/test_review_close.py::test_a_refused_rate_limit_hold_keeps_the_batch_cleanup",
+        "tests/tick/steps/test_review_close.py::test_github_read_names_its_caller_and_waits_at_most_twenty_seconds",
+        "tests/tick/steps/test_review_close.py::test_refused_github_reads_close_only_what_their_body_shows_and_keep_the_pass",
+        "tests/tick/steps/test_review_close.py::test_github_bodies_without_a_terminal_state_close_nothing",
+        "tests/tick/steps/test_review_close.py::test_merge_group_reviews_without_a_group_record_resolve_the_pull_their_title_names",
+        "tests/tick/steps/test_review_close.py::test_backfill_closes_a_merge_group_review_without_a_group_record_whose_pull_merged",
+        "tests/tick/steps/test_review_close.py::test_backfill_queries_both_scheme_casings_in_its_first_window",
+        "tests/tick/steps/test_review_close.py::test_expired_records_of_distinct_open_pulls_do_not_supersede_each_other",
+        "tests/tick/steps/test_review_close.py::test_incomplete_commit_links_preserve_titled_reviews_without_graph_reads"
       ]
     },
     {
@@ -5803,6 +5823,8 @@
         "tests/tick/test_source_control.py::test_github_download_reads_raw_bytes_under_the_named_reader",
         "tests/tick/test_source_control.py::test_github_download_outside_a_named_reader_counts_as_the_port",
         "tests/tick/test_source_control.py::test_github_graph_returns_the_whole_body_under_the_named_reader",
+        "tests/tick/test_source_control.py::test_github_backoff_reads_and_holds_the_shared_swarm_backoff",
+        "tests/tick/test_source_control.py::test_github_hold_reads_the_reset_within_the_step_deadline_and_twenty_seconds",
         "tests/tick/test_source_control.py::test_github_graph_outside_a_named_reader_counts_as_the_port",
         "tests/tick/test_source_control.py::test_github_command_is_the_one_gh_command_line"
       ]

@@ -324,8 +324,12 @@ release is superseded.
 
 A hub `pull.merged` or `pull.closed` event scopes out the matching open,
 unclaimed pull request and merge group review tasks. A merge group review's
-commit link must resolve to a stored group record for that repository and pull
-request. An unresolved group or a link to another repository is left unchanged.
+commit link resolves to the pull request of its stored group record when that
+record names the same repository. A group with no stored record resolves to the
+pull request number its generated title names, when the title also names the
+commit link's repository. A group recorded for another repository, or an
+unrecorded group whose title names no pull request of that repository, is left
+unchanged.
 
 A newer merge group of the same repository and pull request scopes out its older
 open, unclaimed merge group reviews, newer meaning later in ledger order.
@@ -354,9 +358,23 @@ Each pass also reconciles existing review tasks. Pull and merge group reviews
 are checked against retained hub pull tracking state for `merged` or `closed`
 pulls. Merge group reviews also reconcile against newer persisted reviews of the
 same pull. Release reviews are compared with versions known from
-persisted release review tasks. This recovery path makes no GitHub API polling
-loop and leaves a review unchanged when its pull cannot be resolved or tracking
-state is missing.
+persisted release review tasks. For merge group pulls without hub tracking state,
+one GraphQL request checks at most ten pull requests per pass, within twenty
+seconds and under its own reader name. It is skipped while the fleet GitHub
+backoff holds, and a rate limited answer holds that backoff for every reader
+until the GraphQL quota resets, or one minute when that quota is not spent. The
+reset read stays within the step deadline, and a hold that fails leaves the
+pass and its other closes running.
+One `review-github` mark keeps a read cursor for each candidate window position,
+so open pulls cannot hold later reviews when a window's first review closes;
+positions past the current window count are dropped. A position follows the
+open review count, so closing earlier reviews can move a window onto a
+neighbouring cursor and delay some pulls by one rotation. Refused and rate
+limited reads leave the affected reviews open while other cleanup continues;
+the cursor still moves past them, so their pulls are checked again on the next
+rotation of that window. When a group record has
+expired, the pull number in the generated review title resolves its subject; the
+repository must match the commit link. Reviews without a resolved pull stay open.
 
 Reconciliation handles at most **50 candidates per pass**, shared across pull,
 merge group and superseded release reviews. A saved cursor advances past pulls

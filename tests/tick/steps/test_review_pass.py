@@ -16,5 +16,5 @@ def test_review_pass() -> None:
         "wrapper phases",
         "tick",
         "swarm-review-trigger",
-        frozenset({"ledger", "coordination"}),
+        frozenset({"ledger", "coordination", "source_control"}),
     )

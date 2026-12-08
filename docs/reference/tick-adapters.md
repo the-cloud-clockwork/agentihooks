@@ -21,7 +21,7 @@ Tick step modules never import the adapted implementations. A unit test in CI wa
 |---|---|---|---|
 | `Ledger` | `ledger.ClientLedger`, built with `ledger.resource_client` | `scripts.swarm_ledger.api.client.ResourceClient` running the ledger API's export and mutate routes in process over the shared database | `export` / `mutate` |
 | `Coordination` | `coordination.StoreCoordination` | `scripts.swarm.store.RedisStore`, `scripts.swarm.lease` and `scripts.routing.reservation.LaunchSlots` | `read`, `capacity` / `lease`, `lock`, `configure`, `mark` |
-| `SourceControl` | `github.GitHubSourceControl` | `scripts.swarm.github_reads.rest` (`gh api`) and `git ls-remote` | `change`, `checks`, `runs`, `queue_health`, `tags`, `capabilities`, `issue_state`, `rate_limit`, `issues_enabled`, `latest_runs`, `merged_at`, `open_changes`, `workflow_runs`, `download`, `graph` / `enqueue`, `merge`, `comment`, `close_issue`, `cancel_run` |
+| `SourceControl` | `github.GitHubSourceControl` | `scripts.swarm.github_reads.rest` (`gh api`) and `git ls-remote` | `change`, `checks`, `runs`, `queue_health`, `tags`, `capabilities`, `issue_state`, `rate_limit`, `issues_enabled`, `latest_runs`, `merged_at`, `open_changes`, `workflow_runs`, `download`, `graph`, `backing_off` / `enqueue`, `merge`, `comment`, `close_issue`, `cancel_run`, `hold` |
 | `Inbox` | `inbox.StoreInbox` | `scripts.inbox.store.InboxStore` | `read` / `send`, `close` |
 | `Llm` | `llm.ApiLlm` | `hooks.classifier.api.DecisionsApiBackend` | none / `classify` |
 | `Metrics` | `metrics.SpoolMetrics` | `scripts.swarm.metrics_outbox` spool and tables | none / `emit` |
@@ -387,7 +387,7 @@ releases = [tag.name for tag in port.tags(deadline=deadline) if tag.name.startsw
 | `capabilities()` | The same GraphQL queue read as `queue_health` | `Capabilities` |
 | `issue_state(reference)` | REST `repos/<repository>/issues/<number>` | The issue's state, `open` or `closed` |
 | `close_issue(reference)` | REST `PATCH repos/<repository>/issues/<number>` with `state=closed` | The state GitHub reports after the write |
-| `rate_limit()` | REST `rate_limit` | `RateLimit` for the core REST quota |
+| `rate_limit(resource="core")` | REST `rate_limit` | `RateLimit` for the named quota bucket, the core REST quota by default or `graphql` |
 | `issues_enabled()` | REST `repos/<repository>` | `has_issues`, `True` when the repository takes issues |
 | `latest_runs()` | REST `repos/<repository>/actions/runs?per_page=100`, one page | `tuple[RepositoryRun, ...]`, newest first |
 | `cancel_run(run_id)` | REST `POST repos/<repository>/actions/runs/<run_id>/cancel` | `None` |
@@ -396,6 +396,8 @@ releases = [tag.name for tag in port.tags(deadline=deadline) if tag.name.startsw
 | `workflow_runs(workflow, event, conclusion, since)` | REST `repos/<repository>/actions/workflows/<workflow>/runs?event=<event>&status=<conclusion>&exclude_pull_requests=true&created=>=<since>`, every page up to ten | `tuple[WorkflowRun, ...]` |
 | `download(path)` | REST `<path>`, the body kept as bytes | `bytes` |
 | `graph(document, variables)` | GraphQL `document` with each variable passed as a string | The whole decoded answer, `errors` included |
+| `backing_off()` | None; reads `run_wait.backing_off`, the shared swarm GitHub backoff | `True` while the backoff holds |
+| `hold(endpoint)` | `run_wait.hold`, which reads `rate_limit` for the bucket that refused (`graphql` for the `graphql` endpoint, core otherwise) within the deadline and at most 20 s, then holds the shared backoff until that bucket resets, or one minute when it still has quota or the read fails; a deadline already spent refuses the hold before it reads or writes anything | `None` |
 
 `download` and `graph` are charged to the reader in force, `github_reads.CALLER`, instead of `tick.source_control`,
 so a caller wraps them in `github_reads.calling("<reader>")` to keep its own line in the audit. Both run `gh` through
@@ -486,6 +488,7 @@ Every builder except `stack.origin_source_control` uses the current folder as `r
 | Ledger host facts | `merged_at` on the newest dev commit of the ledger checkout | 10 s | `None`; the age falls back to the reflog stamp |
 | CI speed sampler | `workflow_runs` on `test.yml` for one event, once per conclusion `success` and `failure`, in parallel | 60 s each | The error propagates to the sampler |
 | Run wait | `download` on a run or job endpoint under the caller's reader; `rate_limit` when GitHub answers with a rate limit, to time the backoff | 20 s each | `Unreachable("gh api <endpoint>: <stderr>")`, or `RateLimited` with the hold time on a rate limit |
+| Review pass untracked merge group pulls | `graph` under the reader `tick.review.untracked`, after `backing_off` | At most 20 s within the step deadline | An empty answer on a refusal; a rate limit calls `hold` for `graphql`, and a `hold` that fails leaves the pass running |
 | Pull request check views (`ledger_events.view` and the batched checks reader) | `graph` under the readers `swarm.checks.fresh` and `swarm.checks` | 20 s | `None` or an empty answer; a rate limit starts the run wait backoff |
 | `swarm merge queue` and `swarm merge priority` | `graph` for the pull request state and the `enqueuePullRequest`, `dequeuePullRequest` or `mergePullRequest` mutation, `download` for REST reads | 20 s each | `SwarmError` carrying GitHub's message |
 | Panic cancel in the tick | `change` on each `--fix` pull request for its `head_branch`, then per fleet repository `latest_runs` and `cancel_run` on every run in `queued`, `in_progress`, `waiting`, `pending` or `requested` on a branch one of the panicking swarm's agents cut, or a `workflow_run` run naming one, that is neither a `merge_group` or `release` run, on a release tag, on a fix branch, on a fix's merge queue commit, merge commit or merged integration branch head, nor a `workflow_run` run whose `display_title` names, after its last ` for `, a fix branch of its own repository, as the Gate Required status run name does | 60 s each | The pass reports `panic cancel failed: <error>` and retries a minute later |
@@ -1216,7 +1219,7 @@ The last line raises `UndeclaredEffect("host is not a declared effect")`.
 |---|---|---|
 | `ledger` | `export` | `mutate` |
 | `coordination` | `read`, `capacity` | `lease`, `lock`, `configure`, `mark` |
-| `source_control` | `change`, `checks`, `runs`, `queue_health`, `tags`, `capabilities`, `issue_state`, `rate_limit`, `issues_enabled`, `latest_runs`, `merged_at`, `open_changes`, `workflow_runs`, `download`, `graph` | `enqueue`, `merge`, `comment`, `close_issue`, `cancel_run` |
+| `source_control` | `change`, `checks`, `runs`, `queue_health`, `tags`, `capabilities`, `issue_state`, `rate_limit`, `issues_enabled`, `latest_runs`, `merged_at`, `open_changes`, `workflow_runs`, `download`, `graph`, `backing_off` | `enqueue`, `merge`, `comment`, `close_issue`, `cancel_run`, `hold` |
 | `inbox` | `read` | `send`, `close` |
 | `llm` | none | `classify` |
 | `metrics` | none | `emit` |
@@ -1403,7 +1406,8 @@ an answer for an operation it falls back as follows:
 | `capabilities` | `Capabilities(merge_queue=False)` | `Capabilities(merge_queue=True)` |
 | `checks`, `runs`, `tags` | `()` | `()` |
 | `change`, `merge`, `comment` | `None` | `None` |
-| `issue_state`, `close_issue`, `rate_limit`, `issues_enabled`, `latest_runs`, `cancel_run`, `merged_at`, `open_changes`, `workflow_runs`, `download`, `graph` | `None` | `None` |
+| `issue_state`, `close_issue`, `rate_limit`, `issues_enabled`, `latest_runs`, `cancel_run`, `merged_at`, `open_changes`, `workflow_runs`, `download`, `graph`, `hold` | `None` | `None` |
+| `backing_off` | `False` | `False` |
 
 An entry in `answers` always wins, with or without a queue. A step that must work on a provider without a merge
 queue is tested against the default fake; give every operation that falls back to `None` an answer whenever the step

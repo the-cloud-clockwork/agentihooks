@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__pull_of:8745fca1515e7b630e4057a11603b47e20723d9693555215fb9e82c06d17ae13": {
+    "reader": "standards-reader (/root/standards_reader)",
+    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: Production ledger review tasks always carry title, so the changed default is unused. Even for a missing title, neither empty nor XXXX matches the full generated-title regex, so both return empty without changing group reads."
+  }
+}

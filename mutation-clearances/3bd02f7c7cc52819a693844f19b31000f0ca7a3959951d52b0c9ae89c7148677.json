@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__superseded_groups:a83f4d6cdf0579be053510f482fc197e275ade013ede04d50469dedaa4b51eb2": {
+    "reader": "standards-reader (/root/standards_reader)",
+    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: The required group_of callback is supplied by _superseded_groups and _pull_of invokes it whenever it is not None. In that branch, _pull_of does not read store; record.group_of(store, slug, head) is the alternative branch only. Replacing this unused store argument by None leaves results and calls unchanged."
+  }
+}

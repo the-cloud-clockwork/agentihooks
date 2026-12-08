@@ -160,6 +160,8 @@ GITHUB_CALLS: dict[str, Callable[[GitHubSourceControl], object]] = {
     "workflow_runs": lambda port: port.workflow_runs("w.yml", "push", "failure", "2026-11-04", deadline=EXPIRED),
     "download": lambda port: port.download("path", deadline=EXPIRED),
     "graph": lambda port: port.graph("query", {}, deadline=EXPIRED),
+    "backing_off": lambda port: port.backing_off(deadline=EXPIRED),
+    "hold": lambda port: port.hold("graphql", deadline=EXPIRED),
 }
 
 
