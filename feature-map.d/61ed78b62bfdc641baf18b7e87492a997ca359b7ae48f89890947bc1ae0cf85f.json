@@ -1,0 +1,11 @@
+{
+  "id": "test-isolation-resolves-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-leg-margin",
+  "behaviour": "Every test keeps all live home and fixture confinement checks while resolving each home once per check rather than once per protected root.",
+  "seam": "tests.conftest._isolate_real_user_paths over real pathlib filesystem resolution",
+  "semgrep_rule": "feature-test-isolation-resolves-once",
+  "tests": [
+    "tests/test_isolation_cost.py::test_each_home_is_resolved_once_for_each_confinement_check"
+  ]
+}
