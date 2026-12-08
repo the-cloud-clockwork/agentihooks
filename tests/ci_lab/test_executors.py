@@ -1246,6 +1246,24 @@ def test_mutant_leases_of_another_head_or_base_build_their_own_trampolines(
 
 
 @pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_the_pod_keeps_the_trampolines_of_its_most_recent_pairs_only(
+    tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+) -> None:
+    tree = big_tree(tmp_path)
+    copies = OwnedCopies(tree, folder(tmp_path, "grader", {}), "tree")
+    pod = dataclasses.replace(copies_pod(tmp_path / "pod", copies), trampolines=executors.Trampolines(kept=2))
+    settings = mutation_settings(tmp_path)
+    pairs = [("h1", "b1"), ("h2", "b1"), ("h2", "b1"), ("h2", "h1"), ("h2", "b1"), ("h1", "b1")]
+
+    for index, (head, base) in enumerate(pairs):
+        assert graded_together(pod, settings, [big_lease(0, head, base)], tmp_path / f"runs{index}") == [PASSED]
+
+    assert counted_trampolines == [BIG] * 4
+    assert list(pod.trampolines.built) == [("h2", "h1"), ("h1", "b1")]
+    assert pod.trampolines.building == {}
+
+
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
 def test_a_trampoline_build_that_raises_keeps_nothing_and_the_next_lease_builds(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
 ) -> None:
@@ -1266,6 +1284,7 @@ def test_a_trampoline_build_that_raises_keeps_nothing_and_the_next_lease_builds(
 
     with pytest.raises(RuntimeError, match="libcst refused the file"):
         graded_together(pod, settings, [big_lease(0)], tmp_path / "first")
+    assert pod.trampolines.built == {} and pod.trampolines.building == {}
     assert graded_together(pod, settings, [big_lease(1)], tmp_path / "second") == [PASSED]
 
     assert counted_trampolines == [BIG]
