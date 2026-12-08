@@ -10,17 +10,23 @@ rules:
     pattern-either:
       - patterns:
           - pattern: |
-              def same_inputs(...):
+              def $FUNC(...):
                   ...
+          - metavariable-regex:
+              metavariable: $FUNC
+              regex: ^same_inputs
           - pattern-not: |
-              def same_inputs(...):
+              def $FUNC(...):
                   ...
                   return <... $A["tree"] == $B["tree"] ...>
       - patterns:
           - pattern: |
-              def same_inputs(...):
+              def $FUNC(...):
                   ...
+          - metavariable-regex:
+              metavariable: $FUNC
+              regex: ^same_inputs
           - pattern-not: |
-              def same_inputs(...):
+              def $FUNC(...):
                   ...
                   return <... $A["inputs"] == $B["inputs"] ...>

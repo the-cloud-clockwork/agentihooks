@@ -32,7 +32,7 @@
     "tests/test_ci_requeue_reuse.py::test_confirmed_returns_the_selection_when_digests_match",
     "tests/test_ci_requeue_reuse.py::test_confirmed_refuses_an_empty_selection",
     "tests/test_ci_requeue_reuse.py::test_confirmed_refuses_a_mismatched_digest",
-    "tests/test_ci_requeue_reuse.py::test_adopt_leg_copies_every_kind_and_reports_complete",
+    "tests/test_ci_requeue_reuse.py::test_adopt_leg_copies_every_kinds_files_flat_into_root_and_reports_complete",
     "tests/test_ci_requeue_reuse.py::test_adopt_leg_refuses_a_missing_kind_and_copies_nothing",
     "tests/test_ci_requeue_reuse.py::test_adopt_leg_refuses_a_durations_hash_mismatch_and_copies_nothing",
     "tests/test_ci_requeue_reuse.py::test_choose_picks_a_cancelled_earlier_run_with_matching_inputs",

@@ -192,12 +192,12 @@ def _restored_leg(tmp_path: Path, leg: int = 3, durations_hash: str = "abc123\n"
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_adopt_leg_copies_every_kind_and_reports_complete(tmp_path: Path) -> None:
+def test_adopt_leg_copies_every_kinds_files_flat_into_root_and_reports_complete(tmp_path: Path) -> None:
     restored, root = _restored_leg(tmp_path)
     assert requeue.adopt_leg(restored, 3, root) is True
-    assert (root / "durations-3.12-3" / "durations.json").is_file()
-    assert (root / "coverage-3.12-3" / ".coverage").is_file()
-    assert (root / "flakes-3.12-3" / "flakes.jsonl").is_file()
+    assert (root / "durations.json").is_file()
+    assert (root / ".coverage").is_file()
+    assert (root / "flakes.jsonl").is_file()
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
@@ -205,8 +205,8 @@ def test_adopt_leg_refuses_a_missing_kind_and_copies_nothing(tmp_path: Path) -> 
     restored, root = _restored_leg(tmp_path)
     shutil.rmtree(restored / "flakes-3.12-3")
     assert requeue.adopt_leg(restored, 3, root) is False
-    assert not (root / "durations-3.12-3").exists()
-    assert not (root / "coverage-3.12-3").exists()
+    assert not (root / "durations.json").exists()
+    assert not (root / ".coverage").exists()
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
@@ -214,7 +214,7 @@ def test_adopt_leg_refuses_a_durations_hash_mismatch_and_copies_nothing(tmp_path
     restored, root = _restored_leg(tmp_path)
     (restored / "durations-3.12-3" / "durations.sha256").write_text("different\n")
     assert requeue.adopt_leg(restored, 3, root) is False
-    assert not (root / "durations-3.12-3").exists()
+    assert not (root / "durations.json").exists()
 
 
 def _zip(path: Path, files: dict[str, str]) -> None:
