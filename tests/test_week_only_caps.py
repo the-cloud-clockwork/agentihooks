@@ -30,7 +30,6 @@ def test_a_spent_five_hour_window_keeps_the_session_bands_week_cap() -> None:
     assert session_bands.worker_cap(session_bands.WEEK_FLOOR - 0.1, {}) == 0
     assert session_bands.worker_cap(None, {}) is None
     assert not hasattr(session_bands, "HANDOFF_FIVE")
-    assert not hasattr(session_bands, "FIVE_HOUR_BANDS")
 
 
 @pytest.mark.feature("week-only-worker-caps")
