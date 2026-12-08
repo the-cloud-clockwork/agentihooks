@@ -1,3 +1,4 @@
+from copy import deepcopy
 from typing import Any
 
 from scripts.swarm import capacity, dispatcher, quota_notice, timing
@@ -12,7 +13,7 @@ def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms
         config, found["agents"], now_ms / 1000, found["demand"], found["requirements"]
     )
     return {
-        "prepared": found,
+        "prepared": deepcopy(found),
         "numeric": numeric,
         "details": details,
         "heads": store.redis.get(store.key(slug, dispatcher.HEAD)),

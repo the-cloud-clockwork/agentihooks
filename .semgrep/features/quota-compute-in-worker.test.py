@@ -14,12 +14,12 @@ def refresh(runtime, found, deadline):
 
 
 def compute(found):
-    # ruleid: feature-quota-child-no-environment
+    # ruleid: feature-quota-compute-in-worker
     env = os.environ
-    # ruleid: feature-quota-child-no-environment
+    # ruleid: feature-quota-compute-in-worker
     return capacity.apply(found)
 
 
 def compute(found):
-    # ok: feature-quota-child-no-environment
+    # ok: feature-quota-compute-in-worker
     return capacity._allocate(None, found)

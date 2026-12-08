@@ -1,5 +1,6 @@
 import importlib
 import os
+import pickle
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,11 @@ def test_worker_capacity_matches_the_current_numeric_decision(tmp_path: Path, re
     finally:
         worker.close()
 
+    payload_bytes = len(pickle.dumps(snapshot))
+    reply_bytes = len(pickle.dumps(reply.value))
+    assert payload_bytes < cpu_worker.PAYLOAD_LIMIT
+    assert reply_bytes < cpu_worker.REPLY_LIMIT
+    print(f"quota payload {payload_bytes} bytes; reply {reply_bytes} bytes; child CPU {reply.cpu_s:.6f}s")
     assert reply.pid != os.getpid()
     assert reply.value == expected
     assert snapshot == quota_compute.snapshot(config, observations, agents, demand, requirements, allowed, warned)

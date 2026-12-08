@@ -2,30 +2,33 @@ rules:
   - id: feature-quota-compute-in-worker
     languages: [python]
     severity: ERROR
-    message: Quota refresh waits only on the shared child and never computes capacity inline.
-    patterns:
-      - pattern-inside: |
-          def refresh(...):
-            ...
-      - pattern-either:
-          - pattern: $R.quota_capacity(...)
-          - pattern: quota_compute.compute(...)
-          - pattern: capacity.calculate(...)
+    message: Quota refresh computes only in the shared child; child arithmetic reads no environment or live authority.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              def refresh(...):
+                ...
+          - pattern-either:
+              - pattern: $R.quota_capacity(...)
+              - pattern: quota_compute.compute(...)
+              - pattern: capacity.calculate(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  def compute(...):
+                    ...
+              - pattern-inside: |
+                  def numeric_decision(...):
+                    ...
+          - pattern-either:
+              - pattern: os.environ
+              - pattern: $X.getenv(...)
+              - pattern: master_pin.pinned(...)
+              - pattern: capacity.apply(...)
+              - pattern: quota_handoff.warn(...)
     paths:
       include:
         - /scripts/tick/quota_path.py
-        - '*.test.py'
-  - id: feature-quota-child-no-environment
-    languages: [python]
-    severity: ERROR
-    message: Quota arithmetic receives declared numeric policy fields and never reads environment or live authority.
-    pattern-either:
-      - pattern: os.environ
-      - pattern: $X.getenv(...)
-      - pattern: master_pin.pinned(...)
-      - pattern: capacity.apply(...)
-      - pattern: quota_handoff.warn(...)
-    paths:
-      include:
         - /scripts/tick/quota_compute.py
+        - /scripts/swarm/capacity.py
         - '*quota-compute-in-worker.test.py'

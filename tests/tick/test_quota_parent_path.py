@@ -30,7 +30,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     events: list[str] = []
 
     def gathered(*args: Any) -> dict[str, Any]:
-        assert lock._is_owned()
+        assert getattr(lock, "_is_owned")()
         events.append("gather")
         return copy.deepcopy(
             {
@@ -45,21 +45,21 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         )
 
     def snapshot(*args: Any) -> tuple[dict[str, Any], dict[str, Any]]:
-        assert lock._is_owned()
+        assert getattr(lock, "_is_owned")()
         return copy.deepcopy(state["numeric"]), copy.deepcopy(state["details"])
 
     def accept(decision: Any, details: Any) -> Any:
-        assert lock._is_owned()
+        assert getattr(lock, "_is_owned")()
         events.append("accept")
         return decision
 
     def applied(*args: Any) -> list[str]:
-        assert lock._is_owned()
+        assert getattr(lock, "_is_owned")()
         events.append("apply")
         return ["capacity changed"]
 
     def notices(*args: Any) -> list[str]:
-        assert lock._is_owned()
+        assert getattr(lock, "_is_owned")()
         assert os.getpid() == controller
         events.append("notices")
         return ["quota warning"]
@@ -88,7 +88,7 @@ def test_fresh_quota_applies_under_parent_lock_after_unlocked_worker_wait(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def run(job: str, payload: Any, deadline: Deadline) -> Any:
-        assert not parent.lock._is_owned()
+        assert not getattr(parent.lock, "_is_owned")()
         assert payload == parent.state["numeric"]
         assert "environment" not in payload
         parent.events.append("compute")

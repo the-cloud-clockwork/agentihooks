@@ -18,5 +18,6 @@
     "tests/tick/test_quota_parent_path.py::test_changed_quota_authority_discards_reply_without_parent_application",
     "tests/tick/test_quota_parent_path.py::test_failed_quota_worker_has_no_inline_fallback_or_parent_writes",
     "tests/tick/test_quota_parent_path.py::test_closed_parent_pass_rejects_an_early_worker_reply"
-  ]
+  ],
+  "semgrep_rule": "feature-quota-compute-in-worker"
 }
