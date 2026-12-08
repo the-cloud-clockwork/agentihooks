@@ -27,4 +27,4 @@ rules:
               metavariable: $FUNC
               regex: ^same_inputs
           - pattern-not-regex: >-
-              (?s)(?:\["inputs"\]\s*==\s*\w+\["inputs"\]|required\s*=\s*\{"workflow",\s*"day"\}.*current_inputs\s*=\s*\{key:\s*value for key,\s*value in current\["inputs"\]\.items\(\) if key not in \{"base",\s*"grader"\}\}.*earlier_inputs\s*=\s*\{key:\s*value for key,\s*value in earlier\["inputs"\]\.items\(\) if key not in \{"base",\s*"grader"\}\}.*required <= current_inputs\.keys\(\).*required <= earlier_inputs\.keys\(\).*earlier_inputs == current_inputs)
+              (?s)(?:\["inputs"\]\s*==\s*\w+\["inputs"\]|required\s*=\s*\{"workflow",\s*"day"\}(?:(?!\n\S).)*current_inputs\s*=\s*\{key:\s*value for key,\s*value in current\["inputs"\]\.items\(\) if key not in \{"base",\s*"grader"\}\}(?:(?!\n\S).)*earlier_inputs\s*=\s*\{key:\s*value for key,\s*value in earlier\["inputs"\]\.items\(\) if key not in \{"base",\s*"grader"\}\}(?:(?!\n\S).)*required <= current_inputs\.keys\(\)(?:(?!\n\S).)*required <= earlier_inputs\.keys\(\)(?:(?!\n\S).)*earlier_inputs == current_inputs)

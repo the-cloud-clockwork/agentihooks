@@ -27,6 +27,14 @@ def same_inputs_without_workflow_evidence(current: dict[str, Any], earlier: dict
     return earlier["tree"] == current["tree"] and earlier_inputs == current_inputs and earlier["reused"] is False
 
 
+# ruleid: requeue-reuse-skips-tree-or-inputs
+def same_inputs_borrows_a_later_contract(current: dict[str, Any], earlier: dict[str, Any]) -> bool:
+    required = {"workflow", "day"}
+    current_inputs = {key: value for key, value in current["inputs"].items() if key not in {"base", "grader"}}
+    earlier_inputs = {key: value for key, value in earlier["inputs"].items() if key not in {"base", "grader"}}
+    return earlier["tree"] == current["tree"] and earlier_inputs == current_inputs and earlier["reused"] is False
+
+
 # ok: requeue-reuse-skips-tree-or-inputs
 def same_inputs_equivalent(current: dict[str, Any], earlier: dict[str, Any]) -> bool:
     required = {"workflow", "day"}
