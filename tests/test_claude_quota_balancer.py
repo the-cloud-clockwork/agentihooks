@@ -765,19 +765,21 @@ def test_equal_sessions_go_to_the_account_whose_week_resets_soonest(monkeypatch,
     assert _pick(env, tmp_path, {"A": 1, "B": 1, "C": 1}).result.account == "D"
 
 
-def test_an_account_at_the_five_hour_margin_spends_last_until_its_window_resets(monkeypatch, tmp_path):
+def test_the_five_hour_window_never_orders_the_pick_only_the_week_reset_does(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     week = balancer.QuotaWindow(used=50, resets_at=3000)
     other = balancer.ProbeResult(
         "B", "allowed", "NORMAL", 50, balancer.QuotaWindow(used=10), balancer.QuotaWindow(used=50, resets_at=90000)
     )
-    tired = balancer.ProbeResult("T", "allowed", "NORMAL", 5, balancer.QuotaWindow(used=95, resets_at=5000), week)
-    rested = balancer.ProbeResult("R", "allowed", "NORMAL", 50, balancer.QuotaWindow(used=97, resets_at=999), week)
-    env = {f"AH_CC_TOKEN_{name}": name.lower() for name in "BTR"}
+    tired = balancer.ProbeResult("T", "allowed", "NORMAL", 5, balancer.QuotaWindow(used=100), week)
+    env = {f"AH_CC_TOKEN_{name}": name.lower() for name in "BT"}
 
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([tired, other], "cached"))
-    assert _pick(env, tmp_path).result.account == "B"
+    assert _pick(env, tmp_path).result.account == "T"
+    rested = balancer.ProbeResult("T", "allowed", "NORMAL", 100, balancer.QuotaWindow(used=0), week)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([rested, other], "cached"))
-    assert _pick(env, tmp_path).result.account == "R"
+    assert _pick(env, tmp_path).result.account == "T"
 
 
 def test_every_account_at_its_band_cap_refuses_the_launch(monkeypatch, tmp_path):
@@ -909,10 +911,10 @@ def test_todays_accounts_get_band_caps_and_the_next_session_rotates(monkeypatch,
     assert order == ["nctcc", "nctcc", "nchotma", "nctcc"]
 
 
-def test_a_reset_window_counts_as_full_and_a_rejected_account_takes_no_session():
-    spent = _today("spent", 2, 50, 100)
+def test_a_reset_window_counts_as_full_and_a_rejected_account_takes_no_session() -> None:
+    spent = _today("spent", 2, 3, 4)
     assert balancer.account_cap(spent, NOW) == 0
-    assert balancer.account_cap(spent, NOW + 3 * 3600) == session_bands.OPEN
+    assert balancer.account_cap(spent, NOW + 5 * 3600) == session_bands.OPEN
     rejected = balancer.ProbeResult("x", "rejected", "BLOCKED", 0.0, TODAY[0].five_hour, TODAY[0].seven_day)
     assert balancer.account_cap(rejected, NOW) == 0
     assert balancer.account_cap(balancer._error_result("x", "failed"), NOW) is None

@@ -100,11 +100,11 @@ def test_a_handoff_stays_on_claude(monkeypatch, tmp_path, capsys):
     assert "unsupported quota transfer" in capsys.readouterr().err
 
 
-def test_one_claude_account_quota_comes_from_that_account_in_the_router_cache(monkeypatch):
+def test_one_claude_account_quota_comes_from_that_account_in_the_router_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.claude_quota_balancer import ProbeResult, QuotaWindow
 
     def result(account, left):
-        return ProbeResult(account, "allowed", "NORMAL", left, QuotaWindow(used=100 - left), QuotaWindow(used=0))
+        return ProbeResult(account, "allowed", "NORMAL", left, QuotaWindow(used=99.0), QuotaWindow(used=100 - left))
 
     now = time.time()
     seen = [(now, result("a", 2.0)), (now, result("b", 40.0)), (now - 901, result("old", 90.0))]

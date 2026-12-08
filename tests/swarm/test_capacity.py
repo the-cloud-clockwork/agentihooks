@@ -202,7 +202,7 @@ def test_accounts_judge_every_window_at_the_given_time_and_pass_the_environment(
         capacity.codex_router, "quotas", lambda p, environ: calls.append(("quotas", [a.name for a in p], environ)) or {}
     )
     assert capacity.accounts(env, now) == [
-        capacity.Account("claude", "a", "DRAIN", 0, 5.0, 100.0, OPEN, five_resets_at=now + 100),
+        capacity.Account("claude", "a", "OPEN", 0, 5.0, 100.0, OPEN, five_resets_at=now + 100),
         capacity.Account("codex", "default", "OPEN", 0, 60.0, 100.0, OPEN, five_resets_at=now + 100),
         capacity.Account("codex", "x", "UNKNOWN", 1, None, None, None),
     ]

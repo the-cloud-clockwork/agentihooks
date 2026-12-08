@@ -93,7 +93,7 @@ def test_a_stored_reading_past_the_freshness_window_or_never_read_is_not_drainin
     assert not drain_watch.draining(_read(closed, 100.0), Limits(), 100.0 + 901)
     assert not drain_watch.draining(closed, Limits(), 100.0)
     assert drain_watch.draining({**_read(closed, 100.0), "five_resets_at": 161, "week_resets_at": 161}, Limits(), 160)
-    assert not drain_watch.draining({**_read(closed, 100.0), "five_resets_at": 160}, Limits(), 160)
+    assert drain_watch.draining({**_read(closed, 100.0), "five_resets_at": 160}, Limits(), 160)
     assert not drain_watch.draining({**_read(closed, 100.0), "week_resets_at": 160}, Limits(), 160)
     store = _drain_swarm()
     old = {**DECISION, "accounts": [_read(row("alpha", "CLOSED", 1, 40.0, 7.5), 1_059.0)]}

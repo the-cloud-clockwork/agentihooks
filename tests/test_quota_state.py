@@ -26,7 +26,7 @@ def test_the_vocabulary_names_four_states_and_drains_at_ten_percent_routing_left
     assert quota_state.state(None, 5.0) == "UNKNOWN"
 
 
-def test_draining_takes_an_operator_limit_and_never_drains_an_unknown_reading():
+def test_draining_takes_an_operator_limit_and_never_drains_an_unknown_reading() -> None:
     assert quota_state.draining(10.0) and not quota_state.draining(10.5)
     assert quota_state.draining(12.0, 12) and not quota_state.draining(12.5, 12)
     assert not quota_state.draining(None)
@@ -69,14 +69,17 @@ def test_an_account_with_room_reads_open_everywhere() -> None:
     assert capacity._state(0, 30.0) == "CLOSED"
 
 
-def test_balance_reads_a_window_whose_reset_passed_as_full_like_capacity():
+def test_balance_reads_a_window_whose_reset_passed_as_full_like_capacity_and_drains_on_the_week_alone() -> None:
     now = 30_000.0
     result = ProbeResult("a", "allowed", "DRAIN", 7.0, QuotaWindow(93.0, 29_000), QuotaWindow(40.0, 90_000))
     [balance] = agents_quota.claude_rows([result], {}, "cached", {"a": now - 60}, now)
     assert balance.state == capacity._state(balance.cap, 60.0) == "OPEN"
     assert balance.routing_left == 60.0
     [held] = agents_quota.claude_rows([result], {}, "cached", {"a": 27_900.0}, 28_000.0)
-    assert held.state == "DRAIN"
+    assert (held.state, held.routing_left) == ("OPEN", 60.0)
     week_passed = ProbeResult("b", "allowed", "DRAIN", 5.0, QuotaWindow(50.0, 90_000), QuotaWindow(95.0, 29_000))
     [weekly] = agents_quota.claude_rows([week_passed], {}, "cached", {"b": now - 60}, now)
-    assert (weekly.state, weekly.routing_left) == ("OPEN", 50.0)
+    assert (weekly.state, weekly.routing_left) == ("OPEN", 100.0)
+    week_drained = ProbeResult("c", "allowed", "DRAIN", 90.0, QuotaWindow(1.0, 90_000), QuotaWindow(92.0, 90_000))
+    [drained] = agents_quota.claude_rows([week_drained], {}, "cached", {"c": now - 60}, now)
+    assert (drained.state, drained.routing_left) == ("DRAIN", 8.0)
