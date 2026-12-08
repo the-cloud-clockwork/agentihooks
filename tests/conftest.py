@@ -481,10 +481,14 @@ def _isolate_real_user_paths(
         ("herdr config", herdr_config_path()),
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
     ):
-        resolved = swarm_v2_isolation.confine(tmp_path, label, value)
+        resolved = Path(value).resolve()
         assert not any(resolved.is_relative_to(root) for root in installer_isolation.PROTECTED_PATHS), (
             f"{label}() still resolves to a live install path ({value}) — refusing to run"
         )
+        if not resolved.is_relative_to(tmp_path.resolve()):
+            swarm_v2_isolation.refuse(
+                "escape", f"{label} resolves outside the fixture directory {tmp_path}: {resolved}"
+            )
     before = swarm_v2_isolation.REJECTIONS.copy()
     yield
     delta = swarm_v2_isolation.REJECTIONS - before
