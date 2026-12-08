@@ -33,6 +33,7 @@
     "tests/tick/test_cpu_worker.py::test_a_closed_worker_refuses_a_job_with_its_exact_reason",
     "tests/tick/test_cpu_worker.py::test_a_live_child_without_its_connection_is_replaced",
     "tests/tick/test_cpu_worker.py::test_a_connection_without_its_child_is_replaced",
-    "tests/tick/test_cpu_worker.py::test_opening_a_closed_worker_clears_its_closed_flag_to_false"
+    "tests/tick/test_cpu_worker.py::test_opening_a_closed_worker_clears_its_closed_flag_to_false",
+    "tests/tick/test_cpu_worker.py::test_starting_a_child_leaves_the_process_default_start_method_unset"
   ]
 }
