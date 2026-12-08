@@ -114,7 +114,7 @@ def test_current_health_worker_reply_is_filtered_in_parent_then_published(monkey
 
 @pytest.mark.feature("tick-health-findings-worker")
 @pytest.mark.parametrize("stage", ["health gather", "worker", "health apply"])
-@pytest.mark.parametrize("stale", ["deadline", "view", "doc", "pass ended"])
+@pytest.mark.parametrize("stale", ["deadline", "view", "doc", "box", "pass ended"])
 def test_expired_or_stale_health_pass_never_publishes(monkeypatch: pytest.MonkeyPatch, stage: str, stale: str) -> None:
     state, calls, clock, record = _pass()
     parent = state["tools"].host.run
@@ -126,6 +126,8 @@ def test_expired_or_stale_health_pass_never_publishes(monkeypatch: pytest.Monkey
             state["view"] = object()
         elif stale == "doc":
             state["doc"] = {}
+        elif stale == "box":
+            state["box"] = {}
         else:
             record["end_ms"] = 1
 
@@ -176,7 +178,7 @@ def test_failed_health_worker_reply_runs_no_parent_apply_or_publication(
 @pytest.mark.feature("tick-health-findings-worker")
 def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypatch: pytest.MonkeyPatch) -> None:
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
-    config = SwarmConfig("sw", "/repo")
+    config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0)
     store.create(config)
     for detector in DETECTORS:
         monkeypatch.setattr(
