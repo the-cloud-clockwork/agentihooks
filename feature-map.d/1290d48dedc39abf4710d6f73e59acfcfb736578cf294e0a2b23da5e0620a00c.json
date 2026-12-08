@@ -2,7 +2,7 @@
   "id": "queue-head-runner-admission",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-head-runner-priority",
-  "behaviour": "A descendant merge group cannot request queue runners until all expected original shards of its live predecessor have started. The head proceeds immediately. Admission waits on the light pool and preserves early collection overlap, existing timeouts, rulesets and pull request behavior. Missing or failed Actions evidence never grants admission.",
+  "behaviour": "A descendant merge group cannot request queue runners until all expected original shards of its live predecessor have started. The head proceeds immediately. A descendant waits at most 11 minutes from its run's creation, then is admitted so its own work fits the 45 minute queue check timeout. Admission waits on the light pool and preserves early collection overlap, existing timeouts, rulesets and pull request behavior. Missing or failed Actions evidence never grants admission.",
   "seam": "Tests workflow prerequisite graph and queue admission over read only GitHub queue refs, ancestry, run attempts, expected shard plan and actual runner assignment",
   "tests": [
     "tests/test_ci_queue_order.py::test_later_queue_demand_requires_head_admission",
@@ -35,6 +35,11 @@
     "tests/test_ci_queue_order.py::test_a_different_unexpired_artifact_cannot_replace_the_split_plan",
     "tests/test_ci_queue_order.py::test_a_completed_old_attempt_cannot_release_a_retried_predecessor",
     "tests/test_ci_queue_order.py::test_failed_assigned_jobs_cannot_release_descendant_demand",
-    "tests/test_ci_queue_order.py::test_a_completed_success_requires_the_same_fresh_success_snapshot"
+    "tests/test_ci_queue_order.py::test_a_completed_success_requires_the_same_fresh_success_snapshot",
+    "tests/test_ci_queue_order.py::test_a_never_allocated_predecessor_admits_the_group_at_its_bound_from_creation",
+    "tests/test_ci_queue_order.py::test_a_waiting_group_first_polled_at_its_bound_is_admitted_without_sleeping",
+    "tests/test_ci_queue_order.py::test_a_failed_predecessor_still_fails_admission_after_the_bound",
+    "tests/test_ci_queue_order.py::test_the_admission_bound_leaves_the_groups_own_work_inside_the_queue_timeout",
+    "tests/test_ci_queue_order.py::test_a_removed_group_keeps_waiting_for_cancellation_after_the_bound"
   ]
 }

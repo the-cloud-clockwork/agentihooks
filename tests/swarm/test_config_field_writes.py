@@ -68,7 +68,7 @@ def test_an_update_writes_only_the_fields_it_changes(store: RedisStore, monkeypa
 @pytest.mark.parametrize("field", ["lanes", "effort_min", "effort_max"])
 def test_a_lane_or_effort_change_also_writes_both_effort_edges(field: str) -> None:
     config = SwarmConfig("sw", "/repo", 2, 1, "running")
-    assert set(_written(config, {field: getattr(config, field)})) == {field, "effort_min", "effort_max"}
+    assert set(_written(config, {field: getattr(config, field)})) == {"lanes", "effort_min", "effort_max"}
 
 
 @pytest.mark.feature("swarm-settings-survive-concurrent-writes")

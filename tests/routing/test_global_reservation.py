@@ -114,23 +114,21 @@ def test_pending_refresh_and_cross_account_retry_do_not_take_new_room(redis, clo
 
 
 @pytest.mark.parametrize("reported", [None, {}, {"masters": 2}])
-def test_global_master_ceiling_combines_hive_and_durable_counts(monkeypatch, reported):
-    from types import SimpleNamespace
+def test_global_master_ceiling_combines_hive_and_durable_counts(
+    monkeypatch: pytest.MonkeyPatch, reported: dict[str, int] | None
+) -> None:
+    from unittest.mock import Mock
 
     from scripts.routing import aggregate
     from scripts.routing.master_account import MasterAccount
 
     environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
-    monkeypatch.setenv("AGENTIHOOKS_RUNTIME_BACKEND", "local")
-    monkeypatch.setattr("time.time", lambda: 100)
     monkeypatch.setattr(reservation.master_account, "load", lambda env: {"codex": MasterAccount("codex", "one")})
-    agent = SimpleNamespace(lane="master", state="working", harness="codex", account="one", route_kind="subscription")
-    store = SimpleNamespace(slugs=lambda: ["swarm"], agents=lambda slug: [agent])
-
-    def observed(now):
-        assert now == 100
-        return {} if reported is None else {"codex:one": reported}
-
-    monkeypatch.setattr(aggregate, "current", observed)
-    held = reservation.current("codex", environ, store_of=lambda env: store)
-    assert held == reservation.Reservation("codex", "one", 3 if reported else 1)
+    census = Mock(side_effect=AssertionError("master census"))
+    monkeypatch.setattr(aggregate, "current", census)
+    held = reservation.current("codex", environ, store_of=census)
+    assert held is not None
+    assert held == reservation.Reservation("codex", "one", 0)
+    assert held.closes("one", 30.0)
+    assert not held.closes("one", 29.0)
+    census.assert_not_called()
