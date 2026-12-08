@@ -200,7 +200,9 @@ def test_closing_the_worker_fails_a_running_job_reaps_its_child_and_starts_no_ot
     time.sleep(1.0)
     worker.close()
     holder.join(30)
-    assert [type(exc) for exc in failures] == [cpu_worker.WorkerError]
+    assert [(type(exc), str(exc)) for exc in failures] == [
+        (cpu_worker.WorkerError, f"job {NAP} lost its worker when the worker closed")
+    ]
     assert worker.live() == 0
     with pytest.raises(cpu_worker.WorkerError, match="closed"):
         worker.run(ECHO, 1, _soon())
@@ -263,5 +265,22 @@ def test_the_child_loop_answers_each_job_with_its_status_pid_and_cpu_until_the_p
 @pytest.mark.feature("bounded-cpu-worker")
 def test_a_job_s_cpu_counts_user_and_system_seconds_together(monkeypatch: pytest.MonkeyPatch) -> None:
     used = SimpleNamespace(ru_utime=2.0, ru_stime=0.5)
-    monkeypatch.setattr(cpu_worker.resource, "getrusage", lambda who: used)
+    asked: list[Any] = []
+    monkeypatch.setattr(cpu_worker.resource, "getrusage", lambda who: asked.append(who) or used)
     assert cpu_worker._cpu_s() == 2.5
+    assert asked == [cpu_worker.resource.RUSAGE_SELF]
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_the_child_loop_imports_each_job_s_own_module_before_its_first_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(sys.modules, "json.tool", raising=False)
+    parent, child = Pipe()
+    parent.close()
+    cpu_worker.serve(child, frozenset({"json.tool.main"}))
+    assert "json.tool" in sys.modules
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_new_worker_is_open_and_has_no_child() -> None:
+    fresh = cpu_worker.Worker(JOBS)
+    assert (fresh._closed, fresh.live()) == (False, 0)

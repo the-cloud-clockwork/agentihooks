@@ -23,6 +23,8 @@
     "tests/tick/test_cpu_worker.py::test_the_worker_never_keeps_more_than_one_child_and_close_reaps_it",
     "tests/tick/test_cpu_worker.py::test_the_controller_starts_the_worker_in_its_run_and_closes_it_when_the_run_ends",
     "tests/tick/test_cpu_worker.py::test_the_child_loop_answers_each_job_with_its_status_pid_and_cpu_until_the_parent_closes",
-    "tests/tick/test_cpu_worker.py::test_a_job_s_cpu_counts_user_and_system_seconds_together"
+    "tests/tick/test_cpu_worker.py::test_a_job_s_cpu_counts_user_and_system_seconds_together",
+    "tests/tick/test_cpu_worker.py::test_the_child_loop_imports_each_job_s_own_module_before_its_first_job",
+    "tests/tick/test_cpu_worker.py::test_a_new_worker_is_open_and_has_no_child"
   ]
 }
