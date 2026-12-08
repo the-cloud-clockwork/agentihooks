@@ -26,16 +26,5 @@ rules:
           - metavariable-regex:
               metavariable: $FUNC
               regex: ^same_inputs
-          - pattern-not: |
-              def $FUNC(...):
-                  ...
-                  return <... $A["inputs"] == $B["inputs"] ...>
-          - pattern-not: |
-              def $FUNC(...):
-                  ...
-                  $REQUIRED = {"workflow", "day"}
-                  ...
-                  $CURRENT = {$KEY: $VALUE for $KEY, $VALUE in $A["inputs"].items() if $KEY not in {"base", "grader"}}
-                  $EARLIER = {$KEY2: $VALUE2 for $KEY2, $VALUE2 in $B["inputs"].items() if $KEY2 not in {"base", "grader"}}
-                  ...
-                  return <... $REQUIRED <= $CURRENT.keys() ... $REQUIRED <= $EARLIER.keys() ... $EARLIER == $CURRENT ...>
+          - pattern-not-regex: >-
+              (?s)(?:\["inputs"\]\s*==\s*\w+\["inputs"\]|required\s*=\s*\{"workflow",\s*"day"\}.*current_inputs\s*=\s*\{key:\s*value for key,\s*value in current\["inputs"\]\.items\(\) if key not in \{"base",\s*"grader"\}\}.*earlier_inputs\s*=\s*\{key:\s*value for key,\s*value in earlier\["inputs"\]\.items\(\) if key not in \{"base",\s*"grader"\}\}.*required <= current_inputs\.keys\(\).*required <= earlier_inputs\.keys\(\).*earlier_inputs == current_inputs)

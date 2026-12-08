@@ -12,5 +12,4 @@ rules:
           run: $SCRIPT
       - metavariable-regex:
           metavariable: $SCRIPT
-          regex: (?s).*pytest\.main.*--shard.*
-      - pattern-not-regex: (?s)scripts\.ci_queue_order leg\).*if ! grep -qx 'current=true' "\$GITHUB_OUTPUT"; then.*exit 1.*pytest\.main
+          regex: (?s)^(?!.*scripts\.ci_queue_order leg\).*if ! grep -qx 'current=true' "\$GITHUB_OUTPUT"; then.*exit 1.*pytest\.main).*pytest\.main.*--shard.*
