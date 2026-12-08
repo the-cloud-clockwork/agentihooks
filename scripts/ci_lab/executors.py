@@ -128,14 +128,15 @@ class Trampolines:
     kept: int = TREES
     lock: threading.Lock = field(default_factory=threading.Lock)
     built: OrderedDict[tuple[str, str], tuple[dict[str, str], list[str]]] = field(default_factory=OrderedDict)
-    building: dict[tuple[str, str], threading.Lock] = field(default_factory=dict[tuple[str, str], threading.Lock])
+    building: dict[tuple[str, str], tuple[threading.Lock, int]] = field(default_factory=dict)
 
     def put(self, tree: Path, base: str, head: str) -> list[str]:
         """Put the functions head changes against base behind their trampolines in tree, building them only when no
         earlier tree of the pair did, and return the names of the mutants written."""
         pair = (head, base)
         with self.lock:
-            gate = self.building.setdefault(pair, threading.Lock())
+            gate, users = self.building.get(pair, (threading.Lock(), 0))
+            self.building[pair] = (gate, users + 1)
         try:
             with gate:
                 with self.lock:
@@ -150,8 +151,11 @@ class Trampolines:
                     return names
         finally:
             with self.lock:
-                if self.building.get(pair) is gate:
+                gate, users = self.building[pair]
+                if users == 1:
                     del self.building[pair]
+                else:
+                    self.building[pair] = (gate, users - 1)
         files, names = found
         for path, text in files.items():
             (tree / path).write_text(text)
