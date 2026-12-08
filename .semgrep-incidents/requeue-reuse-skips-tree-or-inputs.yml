@@ -2,7 +2,7 @@ rules:
   - id: requeue-reuse-skips-tree-or-inputs
     languages: [python]
     severity: ERROR
-    message: A requeued merge group may restore unit legs only from an earlier group whose tested tree and inputs both equal its own; compare both, or changed inputs skip the full suite.
+    message: Queue reuse requires equal full tested trees and effective inputs, including protected workflow and day evidence; only base and grader identities may differ.
     paths:
       include:
         - /scripts/ci_requeue_reuse.py
@@ -30,3 +30,12 @@ rules:
               def $FUNC(...):
                   ...
                   return <... $A["inputs"] == $B["inputs"] ...>
+          - pattern-not: |
+              def $FUNC(...):
+                  ...
+                  $REQUIRED = {"workflow", "day"}
+                  ...
+                  $CURRENT = {$KEY: $VALUE for $KEY, $VALUE in $A["inputs"].items() if $KEY not in {"base", "grader"}}
+                  $EARLIER = {$KEY2: $VALUE2 for $KEY2, $VALUE2 in $B["inputs"].items() if $KEY2 not in {"base", "grader"}}
+                  ...
+                  return <... $REQUIRED <= $CURRENT.keys() ... $REQUIRED <= $EARLIER.keys() ... $EARLIER == $CURRENT ...>

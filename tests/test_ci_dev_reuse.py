@@ -605,7 +605,7 @@ def test_signed_mismatched_provenance_falls_back(tmp_path, field, value, capsys)
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_record_preserves_authenticated_tree_and_workflow_evidence(tmp_path: Path) -> None:
     run, record, folder = evidence(tmp_path)
-    record["inputs"].update(base="old-base", grader="old-grader", tested_workflow="tested-workflow")
+    record["inputs"].update(base="old-base", grader="old-grader")
     attest(folder, record)
     assert ci_dev_reuse._record(tmp_path, run) == record
     assert ci_dev_reuse._record(tmp_path, run)["tree"] == TREE

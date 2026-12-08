@@ -2,8 +2,8 @@
   "id": "merge-queue-spares-obsolete-and-requeued-unit-legs",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-crew-queue-obsolete-groups",
-  "behaviour": "A merge group unit leg whose queue ref is gone or moved cancels its run right after the graded checkout, before install and tests, and a requeued group restores each unit leg that passed in an earlier group of the same pull request with the same authenticated tree and inputs, the same day and an identical leg plan, instead of running pytest; any difference runs the full leg, and a dev push never copies a group that restored legs.",
-  "seam": "scripts.ci_queue_order.leg_current and leg_main from the unit leg's first steps; scripts.ci_requeue_reuse.choose, confirmed and adopt_leg from the select, split and unit jobs of the Tests workflow; scripts.ci_dev_reuse._complete",
+  "behaviour": "A merge group unit leg checks protected queue currency after checkout and immediately before tests. Missing refs admit only a head proven already merged into live dev; unreadable evidence fails closed. Requeued groups restore successful authenticated legs across changed base and grader identities only when full tested trees, protected workflow and day evidence, all remaining effective inputs and leg plans agree. Source and destination provenance remain available. A tested workflow only tree change refuses reuse, incomplete evidence runs the full leg, and a dev push never copies restored group legs.",
+  "seam": "scripts.ci_queue_order.leg_current and leg_main at setup and the unit execution boundary; scripts.ci_requeue_reuse.choose, confirmed and adopt_leg from select, split and unit jobs; scripts.ci_dev_reuse._complete",
   "tests": [
     "tests/test_ci_queue_order.py::test_the_stale_group_wording_matches_every_parser",
     "tests/test_ci_queue_order.py::test_leg_current_admits_a_ref_that_still_points_at_the_group_head",
@@ -72,10 +72,11 @@
     "tests/test_ci_queue_reuse_currency.py::test_missing_queue_ref_never_turns_a_failed_live_dev_read_into_admission",
     "tests/test_ci_queue_reuse_currency.py::test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group",
     "tests/test_ci_dev_reuse.py::test_record_preserves_authenticated_tree_and_workflow_evidence",
-    "tests/test_ci_reuse.py::test_record_distinguishes_tested_workflow_from_protected_workflow",
+    "tests/test_ci_reuse.py::test_workflow_only_tested_tree_change_refuses_requeue_reuse",
     "tests/test_ci_queue_reuse_currency.py::test_currency_extraction_executes_the_protected_base_instead_of_the_tested_head"
   ],
   "rules": [
-    "requeue-reuse-skips-tree-or-inputs"
+    "requeue-reuse-skips-tree-or-inputs",
+    "queue-tests-without-execution-currency"
   ]
 }

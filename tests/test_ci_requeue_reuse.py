@@ -24,7 +24,6 @@ def _record(**overrides: Any) -> dict[str, Any]:
             "base": "base-a",
             "grader": "grader-a",
             "workflow": "workflow-a",
-            "tested_workflow": "tested-workflow-a",
             "day": "2026-12-08",
         },
         "reused": False,
@@ -43,7 +42,7 @@ def test_same_inputs_refuses_a_different_tree() -> None:
     assert not requeue.same_inputs(_record(), _record(tree="tree-b"))
 
 
-@pytest.mark.parametrize("key", ["workflow", "tested_workflow", "day", "dependencies", "python", "shards", "unknown"])
+@pytest.mark.parametrize("key", ["workflow", "day", "dependencies", "python", "shards", "unknown"])
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_same_inputs_refuses_a_different_input(key: str) -> None:
     current = _record()
@@ -59,7 +58,7 @@ def test_same_inputs_accepts_a_changed_identity_with_equivalent_tested_inputs(ke
     assert requeue.same_inputs(current, earlier)
 
 
-@pytest.mark.parametrize("key", ["workflow", "tested_workflow", "day"])
+@pytest.mark.parametrize("key", ["workflow", "day"])
 @pytest.mark.parametrize("side", ["current", "earlier", "both"])
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_same_inputs_refuses_missing_effective_input(key: str, side: str) -> None:
@@ -379,7 +378,7 @@ def test_authenticated_cross_base_queue_offer_is_confirmed_and_adopted_with_prov
     assert confirmed["current"]["inputs"]["base"] == "base-b"
 
 
-@pytest.mark.parametrize("key", ["tree", "workflow", "tested_workflow", "dependencies", "day", "python", "shards"])
+@pytest.mark.parametrize("key", ["tree", "workflow", "dependencies", "day", "python", "shards"])
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_authenticated_cross_base_offer_refuses_changed_tested_inputs(tmp_path: Path, key: str) -> None:
     current, _, _ = _authenticated_queue_offer(tmp_path)

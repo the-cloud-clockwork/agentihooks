@@ -564,7 +564,6 @@ def test_the_record_names_every_trusted_grading_input(
             "base": git(root, "rev-parse", f"{base}^{{tree}}"),
             "grader": git(root, "rev-parse", f"{grader}^{{tree}}"),
             "workflow": git(root, "rev-parse", "HEAD:.github"),
-            "tested_workflow": git(root, "rev-parse", f"{head}:.github"),
             "day": "2026-01-02",
         },
         "reused": False,
@@ -578,21 +577,29 @@ def test_the_record_names_every_trusted_grading_input(
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_record_distinguishes_tested_workflow_from_protected_workflow(
+def test_workflow_only_tested_tree_change_refuses_requeue_reuse(
     reuse_repo: tuple[Path, str, str, str], tmp_path: Path
 ) -> None:
+    from scripts.ci_requeue_reuse import same_inputs
+
     root, base, head, _ = reuse_repo
+    original = tmp_path / "original.json"
+    assert invoke(root, base, head, "merge_group", original).returncode == 0
     (root / ".github/extra.yml").write_text("changed: true\n")
     git(root, "add", ".github/extra.yml")
     tested = git(root, "commit-tree", git(root, "write-tree"), "-p", head, input="workflow change\n")
-    output = tmp_path / "tested-workflow.json"
-    result = invoke(root, base, tested, "pull_request", output)
+    assert git(root, "diff", "--name-only", head, tested) == ".github/extra.yml"
+    output = tmp_path / "workflow-change.json"
+    result = invoke(root, base, tested, "merge_group", output)
     assert result.returncode == 0, result.stdout + result.stderr
-    record = json.loads(output.read_text())
-    assert record["tree"] == git(root, "rev-parse", f"{tested}^{{tree}}")
-    assert record["inputs"]["workflow"] == git(root, "rev-parse", "HEAD:.github")
-    assert record["inputs"]["tested_workflow"] == git(root, "rev-parse", f"{tested}:.github")
-    assert record["inputs"]["workflow"] != record["inputs"]["tested_workflow"]
+    earlier = json.loads(original.read_text())
+    current = json.loads(output.read_text())
+    assert current["tree"] == git(root, "rev-parse", f"{tested}^{{tree}}")
+    assert earlier["tree"] != current["tree"]
+    assert earlier["inputs"] == current["inputs"]
+    assert current["inputs"]["workflow"] == git(root, "rev-parse", "HEAD:.github")
+    assert same_inputs(earlier, earlier)
+    assert not same_inputs(current, earlier)
 
 
 def test_a_pull_request_record_names_the_merge_base_with_current_dev_not_the_frozen_event_base(reuse_repo, tmp_path):

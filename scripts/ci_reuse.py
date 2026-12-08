@@ -437,7 +437,6 @@ def _snapshot(args: argparse.Namespace) -> dict[str, Any]:
             "base": _git("rev-parse", f"{base}^{{tree}}"),
             "grader": _git("rev-parse", f"{grader}^{{tree}}"),
             "workflow": _git("rev-parse", "HEAD:.github"),
-            "tested_workflow": _git("rev-parse", f"{head}:.github"),
             "day": datetime.now(UTC).date().isoformat(),
         },
     }

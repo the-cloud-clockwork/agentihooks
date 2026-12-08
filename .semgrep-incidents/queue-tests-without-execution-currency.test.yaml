@@ -1,0 +1,23 @@
+steps:
+  - name: Early currency only
+    run: python3 -m scripts.ci_queue_order leg
+  - name: Tests without currency
+    # ruleid: queue-tests-without-execution-currency
+    run: python -c 'pytest.main()' --shard "$SHARD"
+  - name: Currency after tests
+    # ruleid: queue-tests-without-execution-currency
+    run: |
+      python -c 'pytest.main()' --shard "$SHARD"
+      (cd "$RUNNER_TEMP/currency-grader" && python3 -m scripts.ci_queue_order leg)
+      if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then exit 1; fi
+  - name: Unchecked currency
+    # ruleid: queue-tests-without-execution-currency
+    run: |
+      (cd "$RUNNER_TEMP/currency-grader" && python3 -m scripts.ci_queue_order leg)
+      python -c 'pytest.main()' --shard "$SHARD"
+  - name: Protected execution currency
+    # ok: queue-tests-without-execution-currency
+    run: |
+      (cd "$RUNNER_TEMP/currency-grader" && python3 -m scripts.ci_queue_order leg)
+      if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then exit 1; fi
+      python -c 'pytest.main()' --shard "$SHARD"
