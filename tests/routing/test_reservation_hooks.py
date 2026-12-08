@@ -57,7 +57,7 @@ def test_capacity_closes_the_master_account_for_workers() -> None:
         (6, "OPEN", ""),
         (6, "OPEN", ""),
     ]
-    assert capacity.reserve([_row(week_left=None)], ONE)[0].cap == 6
+    assert capacity.reserve([_row(week_left=None)], ONE)[0].cap == 0
     assert capacity.reserve([_row(kind="api")], ONE)[0].cap == 6
     assert capacity.reserve([_row()], None)[0].cap == 6
 
@@ -100,7 +100,7 @@ def test_codex_source_caps_workers_on_the_master_account() -> None:
     reading = CodexQuota(0.0, "pro", balancer.QuotaWindow(used=10.0), week)
     assert source._cap("default", reading, 0.0) == 0
     assert source._cap("spare", reading, 0.0) == codex_router.account_cap(reading, 0.0)
-    assert source._cap("default", None, 0.0) is None
+    assert source._cap("default", None, 0.0) == 0
     assert codex_router.CodexAccountSource()._cap("default", reading, 0.0) == codex_router.account_cap(reading, 0.0)
 
 
