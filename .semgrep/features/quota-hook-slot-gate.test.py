@@ -12,6 +12,15 @@ floor = reservation.LOWEST
 # ruleid: feature-quota-hook-slot-gate
 from scripts.routing.reservation import Reservation
 
+# ruleid: feature-quota-hook-slot-gate
+open_ = reservation.reached(70.0, 1)
+
+# ruleid: feature-quota-hook-slot-gate
+from scripts.routing.reservation import current
+
+# ruleid: feature-quota-hook-slot-gate
+from scripts.routing.reservation import ceiling
+
 # ok: feature-quota-hook-slot-gate
 gate = reservation.slot_gate("claude", environ)
 

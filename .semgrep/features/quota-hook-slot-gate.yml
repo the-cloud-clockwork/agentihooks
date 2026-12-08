@@ -4,7 +4,8 @@ rules:
     severity: ERROR
     message: >-
       The quota hook, the balance table and the master row marks read the slot gate. The master count
-      reservation API (current, other_logins, for_worker, other_logins_for_worker, LOWEST, Reservation)
+      reservation API (current, ceiling, reached, reason, other_logins, for_worker, other_logins_for_worker,
+      LOWEST, Reservation)
       is removed; read reservation.slot_gate instead.
     paths:
       include:
@@ -19,4 +20,14 @@ rules:
       - pattern: $R.other_logins_for_worker(...)
       - pattern: $R.LOWEST
       - pattern: $R.Reservation
+      - pattern: $R.ceiling(...)
+      - pattern: $R.reached(...)
+      - pattern: $R.reason(...)
       - pattern: from scripts.routing.reservation import Reservation
+      - pattern: from scripts.routing.reservation import current
+      - pattern: from scripts.routing.reservation import ceiling
+      - pattern: from scripts.routing.reservation import reached
+      - pattern: from scripts.routing.reservation import reason
+      - pattern: from scripts.routing.reservation import other_logins
+      - pattern: from scripts.routing.reservation import other_logins_for_worker
+      - pattern: from scripts.routing.reservation import LOWEST
