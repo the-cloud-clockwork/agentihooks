@@ -123,7 +123,8 @@ def _run(group: str, calls: list[tuple[Any, ...]], state: dict[str, Any], monkey
 
     tools = replace(fake_tools(), host=JobHost({}, {"health gather": health_gather, "health apply": health_apply}))
     monkeypatch.setattr(cpu_worker.WORKER, "run", health_worker)
-    return actions(engine.run_group(group, Context(_State(state), Deadline.after(60.0), tools), steps=report.STEPS))
+    report_steps = (*report.STEPS, next(step for step in registry.steps() if step.name == "progress heads"))
+    return actions(engine.run_group(group, Context(_State(state), Deadline.after(60.0), tools), steps=report_steps))
 
 
 def test_the_report_steps_sit_at_their_sites_in_legacy_order() -> None:
