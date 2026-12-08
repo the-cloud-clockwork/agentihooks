@@ -38,6 +38,6 @@ def compute(snapshot: Snapshot) -> list[Finding]:
         snapshot.green,
         snapshot.talk,
     )
-    found = calculated + snapshot.detected
+    found = snapshot.detected + calculated
     tasks = {task["id"]: task for task in ledger["tasks"]}
     return finding_rows.attach(found, ledger["_meta"]["events"], tasks, snapshot.rows)
