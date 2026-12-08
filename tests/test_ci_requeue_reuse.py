@@ -151,6 +151,16 @@ def test_passed_legs_drops_a_leg_whose_artifact_predates_its_job(tmp_path: Path)
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_passed_legs_drops_a_leg_with_no_job_at_all(tmp_path: Path) -> None:
+    folder = _passed_folder(tmp_path)
+    jobs = [json.loads(line) for line in (folder / "jobs.jsonl").read_text().splitlines()]
+    (folder / "jobs.jsonl").write_text(
+        "".join(json.dumps(job) + "\n" for job in jobs if job["name"] != "unit (3.12, 2)")
+    )
+    assert requeue.passed_legs(folder) == [1, 3]
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_confirmed_returns_the_selection_when_digests_match(tmp_path: Path) -> None:
     folder = _split_folder(tmp_path)
     selection = {"run": 50, "legs": [1, 2], "digests": requeue.plan_digests(folder)}
@@ -217,6 +227,25 @@ def test_adopt_leg_refuses_a_durations_hash_mismatch_and_copies_nothing(tmp_path
     assert not (root / "durations.json").exists()
 
 
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "durations-3.12-3/durations.json",
+        "durations-3.12-3/durations.sha256",
+        "coverage-3.12-3/.coverage",
+        "flakes-3.12-3/flakes.jsonl",
+    ],
+)
+def test_adopt_leg_refuses_when_one_required_file_is_missing_and_copies_nothing(tmp_path: Path, missing: str) -> None:
+    restored, root = _restored_leg(tmp_path)
+    (restored / missing).unlink()
+    assert requeue.adopt_leg(restored, 3, root) is False
+    assert not (root / "durations.json").exists()
+    assert not (root / ".coverage").exists()
+    assert not (root / "flakes.jsonl").exists()
+
+
 def _zip(path: Path, files: dict[str, str]) -> None:
     with zipfile.ZipFile(path, "w") as archive:
         for name, content in files.items():
@@ -260,7 +289,12 @@ def test_choose_picks_a_cancelled_earlier_run_with_matching_inputs(
     current = _record()
     _evidence_run(tmp_path, 50)
     (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [_workflow_run(50, "cancelled")]}))
-    monkeypatch.setattr(ci_dev_reuse, "_record", lambda evidence, run: current)
+
+    def fake_record(evidence: Path, run: dict[str, Any]) -> dict[str, Any]:
+        assert evidence == tmp_path
+        return current
+
+    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
     result = requeue.choose(tmp_path, current, 100)
     assert result["run"] == 50
     assert result["legs"] == [1, 2]
@@ -273,7 +307,12 @@ def test_choose_skips_runs_at_or_above_its_own_id(tmp_path: Path, monkeypatch: p
     _evidence_run(tmp_path, 50)
     _evidence_run(tmp_path, 100)
     (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [_workflow_run(50), _workflow_run(100)]}))
-    monkeypatch.setattr(ci_dev_reuse, "_record", lambda evidence, run: current)
+
+    def fake_record(evidence: Path, run: dict[str, Any]) -> dict[str, Any]:
+        assert evidence == tmp_path
+        return current
+
+    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
     result = requeue.choose(tmp_path, current, 100)
     assert result["run"] == 50
 
@@ -284,7 +323,12 @@ def test_choose_prefers_the_newest_matching_run(tmp_path: Path, monkeypatch: pyt
     _evidence_run(tmp_path, 30, legs=(1,))
     _evidence_run(tmp_path, 50, legs=(1, 2))
     (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [_workflow_run(30), _workflow_run(50)]}))
-    monkeypatch.setattr(ci_dev_reuse, "_record", lambda evidence, run: current)
+
+    def fake_record(evidence: Path, run: dict[str, Any]) -> dict[str, Any]:
+        assert evidence == tmp_path
+        return current
+
+    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
     result = requeue.choose(tmp_path, current, 100)
     assert result["run"] == 50
 
@@ -299,6 +343,7 @@ def test_choose_skips_a_run_whose_record_is_unusable_and_keeps_looking(
     (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [_workflow_run(40), _workflow_run(60)]}))
 
     def fake_record(evidence: Path, run: dict[str, Any]) -> dict[str, Any]:
+        assert evidence == tmp_path
         if run["id"] == 60:
             raise ValueError("dependency day changed")
         return current
@@ -314,8 +359,24 @@ def test_choose_returns_empty_when_nothing_qualifies(tmp_path: Path, monkeypatch
     current = _record()
     _evidence_run(tmp_path, 40)
     (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [_workflow_run(40)]}))
-    monkeypatch.setattr(ci_dev_reuse, "_record", lambda evidence, run: _record(tree="different"))
+
+    def fake_record(evidence: Path, run: dict[str, Any]) -> dict[str, Any]:
+        assert evidence == tmp_path
+        return _record(tree="different")
+
+    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
     assert requeue.choose(tmp_path, current, 100) == {}
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_choose_returns_empty_when_runs_json_is_missing(tmp_path: Path) -> None:
+    assert requeue.choose(tmp_path, _record(), 100) == {}
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_choose_returns_empty_when_runs_json_is_not_json(tmp_path: Path) -> None:
+    (tmp_path / "runs.json").write_text("not json")
+    assert requeue.choose(tmp_path, _record(), 100) == {}
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
@@ -329,7 +390,12 @@ def test_choose_skips_a_run_whose_archive_is_missing_or_torn(
     (tmp_path / "60" / archive).write_bytes(b"torn")
     runs = [_workflow_run(40), _workflow_run(60)]
     (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": runs}))
-    monkeypatch.setattr(ci_dev_reuse, "_record", lambda evidence, run: current)
+
+    def fake_record(evidence: Path, run: dict[str, Any]) -> dict[str, Any]:
+        assert evidence == tmp_path
+        return current
+
+    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
     assert requeue.choose(tmp_path, current, 100)["run"] == 40
     (tmp_path / "40" / archive).unlink()
     assert requeue.choose(tmp_path, current, 100) == {}
@@ -367,14 +433,14 @@ def test_main_select_writes_the_chosen_run_and_extracts_its_dev_durations(
     record_file.write_text(json.dumps(current))
     out = tmp_path / "out"
     out.mkdir()
-    monkeypatch.setattr(ci_dev_reuse, "_record", lambda evidence_path, run: current)
+
+    def fake_record(evidence_path: Path, run: dict[str, Any]) -> dict[str, Any]:
+        assert evidence_path == evidence
+        return current
+
+    monkeypatch.setattr(ci_dev_reuse, "_record", fake_record)
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
-    assert (
-        requeue.main(
-            ["select", "--evidence", str(evidence), "--record", str(record_file), "--run", "100", "--out", str(out)]
-        )
-        == 0
-    )
+    assert requeue.main(["select", str(evidence), str(record_file), "100", str(out)]) == 0
     selection = json.loads((out / "requeue.json").read_text())
     assert selection["run"] == 50
     assert (out / "dev-durations" / ".test_durations").is_file()
@@ -394,12 +460,7 @@ def test_main_select_writes_an_empty_run_when_nothing_qualifies(
     out = tmp_path / "out"
     out.mkdir()
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
-    assert (
-        requeue.main(
-            ["select", "--evidence", str(evidence), "--record", str(record_file), "--run", "100", "--out", str(out)]
-        )
-        == 0
-    )
+    assert requeue.main(["select", str(evidence), str(record_file), "100", str(out)]) == 0
     assert json.loads((out / "requeue.json").read_text()) == {}
     assert (tmp_path / "output").read_text() == "run=\n"
 
@@ -413,7 +474,7 @@ def test_main_plan_confirms_the_selection_and_writes_run_and_legs(
     selection_file = tmp_path / "requeue.json"
     selection_file.write_text(json.dumps(selection))
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
-    assert requeue.main(["plan", "--selection", str(selection_file), "--root", str(root)]) == 0
+    assert requeue.main(["plan", str(selection_file), str(root)]) == 0
     lines = dict(line.split("=", 1) for line in (tmp_path / "output").read_text().splitlines())
     assert lines["run"] == "50"
     assert json.loads(lines["legs"]) == [1, 2]
@@ -425,7 +486,7 @@ def test_main_plan_without_a_selection_file_writes_empty_outputs(
 ) -> None:
     root = _split_folder(tmp_path)
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
-    assert requeue.main(["plan", "--selection", str(tmp_path / "missing.json"), "--root", str(root)]) == 0
+    assert requeue.main(["plan", str(tmp_path / "missing.json"), str(root)]) == 0
     assert (tmp_path / "output").read_text() == "run=\nlegs=[]\n"
 
 
@@ -435,7 +496,7 @@ def test_main_adopt_writes_complete_true_when_every_file_matches(
 ) -> None:
     restored, root = _restored_leg(tmp_path)
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
-    assert requeue.main(["adopt", "--leg", "3", "--restored", str(restored), "--root", str(root)]) == 0
+    assert requeue.main(["adopt", "3", str(restored), str(root)]) == 0
     assert (tmp_path / "output").read_text() == "complete=true\n"
 
 
@@ -446,7 +507,7 @@ def test_main_adopt_writes_complete_false_when_a_kind_is_missing(
     restored, root = _restored_leg(tmp_path)
     shutil.rmtree(restored / "coverage-3.12-3")
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
-    assert requeue.main(["adopt", "--leg", "3", "--restored", str(restored), "--root", str(root)]) == 0
+    assert requeue.main(["adopt", "3", str(restored), str(root)]) == 0
     assert (tmp_path / "output").read_text() == "complete=false\n"
 
 

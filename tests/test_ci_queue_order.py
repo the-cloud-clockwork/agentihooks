@@ -651,7 +651,12 @@ def test_leg_main_admits_a_current_group(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     output = _leg_env(monkeypatch, tmp_path)
-    monkeypatch.setattr(order, "leg_current", lambda repository, ref, head: True)
+
+    def leg_current(repository: str, ref: str, head: str) -> bool:
+        assert (repository, ref, head) == ("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head")
+        return True
+
+    monkeypatch.setattr(order, "leg_current", leg_current)
     order.leg_main()
     assert capsys.readouterr().out == ""
     assert output.read_text() == "current=true\n"
@@ -663,7 +668,12 @@ def test_leg_main_refuses_a_stale_group_with_the_plain_message(
 ) -> None:
     ref = "refs/heads/gh-readonly-queue/dev/pr-2-base"
     output = _leg_env(monkeypatch, tmp_path, ref=ref)
-    monkeypatch.setattr(order, "leg_current", lambda repository, ref, head: False)
+
+    def leg_current(repository: str, checked_ref: str, head: str) -> bool:
+        assert (repository, checked_ref, head) == ("owner/repo", ref, "head")
+        return False
+
+    monkeypatch.setattr(order, "leg_current", leg_current)
     order.leg_main()
     out = capsys.readouterr().out
     assert out == f"The queue group is no longer current: {ref} no longer points at head\n"
@@ -678,6 +688,7 @@ def test_leg_main_fails_open_on_an_unreadable_ref(
     output = _leg_env(monkeypatch, tmp_path)
 
     def leg_current(repository: str, ref: str, head: str) -> bool:
+        assert (repository, ref, head) == ("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head")
         raise subprocess.CalledProcessError(1, ["gh"], stderr=b"gh: Forbidden (HTTP 403)\n")
 
     monkeypatch.setattr(order, "leg_current", leg_current)
@@ -698,6 +709,7 @@ def test_leg_main_fails_open_on_every_unreadable_ref_error(
     output = _leg_env(monkeypatch, tmp_path)
 
     def leg_current(repository: str, ref: str, head: str) -> bool:
+        assert (repository, ref, head) == ("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head")
         raise error
 
     monkeypatch.setattr(order, "leg_current", leg_current)

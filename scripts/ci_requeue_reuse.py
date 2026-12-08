@@ -1,13 +1,12 @@
-import argparse
 import hashlib
 import json
 import os
 import shutil
+import sys
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
-
-from scripts import ci_dev_reuse, ci_reuse
+from typing import Any
 
 KINDS = ("durations", "flakes", "coverage")
 
@@ -26,18 +25,16 @@ def plan_digests(folder: Path) -> dict[str, str]:
 
 def passed_legs(folder: Path) -> list[int]:
     lines = (folder / "split" / "queue-plan.txt").read_text().splitlines()
-    plans = [line.partition("=")[2] for line in lines if line.startswith("queue_312=")]
-    rows = [cast(dict[str, Any], row) for plan in plans for row in cast(list[Any], json.loads(f"[{plan}]"))]
-    shards = sorted({cast(int, row["shard"]) for row in rows})
+    plans = [line.removeprefix("queue_312=") for line in lines if line.startswith("queue_312=")]
+    rows: list[dict[str, Any]] = [row for plan in plans for row in json.loads(f"[{plan}]")]
+    shards = sorted({row["shard"] for row in rows})
     by_name: dict[str, list[dict[str, Any]]] = {}
     for line in (folder / "jobs.jsonl").read_text().splitlines():
         if line.strip():
-            job = cast(dict[str, Any], json.loads(line))
-            by_name.setdefault(cast(str, job["name"]), []).append(job)
-    artifacts = [
-        cast(dict[str, Any], json.loads(line))
-        for line in (folder / "artifacts.jsonl").read_text().splitlines()
-        if line.strip()
+            job: dict[str, Any] = json.loads(line)
+            by_name.setdefault(job["name"], []).append(job)
+    artifacts: list[dict[str, Any]] = [
+        json.loads(line) for line in (folder / "artifacts.jsonl").read_text().splitlines() if line.strip()
     ]
     passed: list[int] = []
     for leg in shards:
@@ -59,6 +56,8 @@ def passed_legs(folder: Path) -> list[int]:
 
 
 def _offer(evidence: Path, current: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
+    from scripts import ci_dev_reuse
+
     record = ci_dev_reuse._record(evidence, candidate)  # pyright: ignore[reportPrivateUsage]
     if not same_inputs(current, record):
         return {}
@@ -75,12 +74,13 @@ def _offer(evidence: Path, current: dict[str, Any], candidate: dict[str, Any]) -
 
 
 def choose(evidence: Path, current: dict[str, Any], run: int) -> dict[str, Any]:
+    from scripts import ci_reuse
+
     try:
-        runs = cast(list[Any], json.loads((evidence / "runs.json").read_text())["workflow_runs"])
+        runs: list[dict[str, Any]] = json.loads((evidence / "runs.json").read_text())["workflow_runs"]
     except ci_reuse.UNUSABLE + (TypeError,):
         return {}
-    listed = [cast(dict[str, Any], item) for item in runs if isinstance(item, dict)]
-    for candidate in sorted(listed, key=lambda item: cast(int, item["id"]), reverse=True):
+    for candidate in sorted(runs, key=lambda item: item["id"], reverse=True):
         if not (
             candidate["id"] < run
             and candidate.get("status") == "completed"
@@ -122,43 +122,32 @@ def adopt_leg(restored: Path, leg: int, root: Path) -> bool:
     return True
 
 
+def _select(evidence: str, record: str, run: str, out: str) -> dict[str, str]:
+    current = json.loads(Path(record).read_text())
+    selection = choose(Path(evidence), current, int(run))
+    (Path(out) / "requeue.json").write_text(json.dumps(selection))
+    if selection:
+        shutil.copytree(Path(evidence) / str(selection["run"]) / "dev-durations", Path(out) / "dev-durations")
+    return {"run": str(selection["run"]) if selection else ""}
+
+
+def _plan(selection: str, root: str) -> dict[str, str]:
+    path = Path(selection)
+    found = confirmed(json.loads(path.read_text()), Path(root)) if path.is_file() else {}
+    return {"run": str(found["run"]) if found else "", "legs": json.dumps(found.get("legs", []))}
+
+
+def _adopt(leg: str, restored: str, root: str) -> dict[str, str]:
+    complete = adopt_leg(Path(restored), int(leg), Path(root))
+    return {"complete": "true" if complete else "false"}
+
+
+COMMANDS: dict[str, Callable[..., dict[str, str]]] = {"select": _select, "plan": _plan, "adopt": _adopt}
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    select = sub.add_parser("select")
-    select.add_argument("--evidence", type=Path, required=True)
-    select.add_argument("--record", type=Path, required=True)
-    select.add_argument("--run", type=int, required=True)
-    select.add_argument("--out", type=Path, required=True)
-
-    plan = sub.add_parser("plan")
-    plan.add_argument("--selection", type=Path, required=True)
-    plan.add_argument("--root", type=Path, required=True)
-
-    adopt = sub.add_parser("adopt")
-    adopt.add_argument("--leg", type=int, required=True)
-    adopt.add_argument("--restored", type=Path, required=True)
-    adopt.add_argument("--root", type=Path, required=True)
-
-    args = parser.parse_args(argv)
-    outputs: dict[str, str] = {}
-    if args.command == "select":
-        current = json.loads(args.record.read_text())
-        selection = choose(args.evidence, current, args.run)
-        args.out.mkdir(parents=True, exist_ok=True)
-        (args.out / "requeue.json").write_text(json.dumps(selection))
-        if selection:
-            shutil.copytree(
-                args.evidence / str(selection["run"]) / "dev-durations", args.out / "dev-durations", dirs_exist_ok=True
-            )
-        outputs["run"] = str(selection["run"]) if selection else ""
-    elif args.command == "plan":
-        selection = confirmed(json.loads(args.selection.read_text()), args.root) if args.selection.is_file() else {}
-        outputs["run"] = str(selection["run"]) if selection else ""
-        outputs["legs"] = json.dumps(selection.get("legs", []))
-    else:
-        outputs["complete"] = "true" if adopt_leg(args.restored, args.leg, args.root) else "false"
+    command, *values = sys.argv[1:] if argv is None else argv
+    outputs = COMMANDS[command](*values)
     if destination := os.environ.get("GITHUB_OUTPUT"):
         with Path(destination).open("a") as output:
             output.write("".join(f"{key}={value}\n" for key, value in outputs.items()))

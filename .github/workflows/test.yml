@@ -694,9 +694,9 @@ jobs:
         env:
           RUN: ${{ github.run_id }}
         run: |
+          mkdir -p "$RUNNER_TEMP/requeue"
           "$RUNNER_TEMP/provenance-python/bin/python" -m scripts.ci_requeue_reuse select \
-            --evidence "$RUNNER_TEMP/requeue-evidence" --record "$RUNNER_TEMP/provenance.json" \
-            --run "$RUN" --out "$RUNNER_TEMP/requeue"
+            "$RUNNER_TEMP/requeue-evidence" "$RUNNER_TEMP/provenance.json" "$RUN" "$RUNNER_TEMP/requeue"
 
       - name: Fetch passed queue unit evidence for this dev commit
         if: github.event_name == 'push' && hashFiles('scripts/ci_dev_reuse.py') != ''
@@ -1631,7 +1631,7 @@ jobs:
       - name: Confirm the requeue plan
         id: confirm-requeue-plan
         if: github.event_name == 'merge_group'
-        run: python -m scripts.ci_requeue_reuse plan --selection "$RUNNER_TEMP/requeue/requeue.json" --root .
+        run: python -m scripts.ci_requeue_reuse plan "$RUNNER_TEMP/requeue/requeue.json" .
 
       - name: Mark the restored queue legs
         if: github.event_name == 'merge_group' && steps.confirm-requeue-plan.outputs.run != ''
@@ -1911,7 +1911,7 @@ jobs:
       - name: Adopt this leg's results from the requeued group
         id: requeued
         if: *requeued-leg
-        run: python -m scripts.ci_requeue_reuse adopt --leg "$LEG" --restored "$RUNNER_TEMP/requeued-leg" --root .
+        run: python -m scripts.ci_requeue_reuse adopt "$LEG" "$RUNNER_TEMP/requeued-leg" .
 
       - name: Mint the token that reads the dev coverage
         id: dev-token
