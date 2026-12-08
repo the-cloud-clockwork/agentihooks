@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1425 · 2026-12-08
+
+### 2026-12-07 · 1f1fa40b6a0b · #15463 · @agenticore-app
+
+**Hive daemon keeps heartbeating when the OpenBao catalog read fails**
+
+This change fixes a bug where the hive daemon would stop heartbeating and consuming orders whenever the OpenBao shared settings catalog read failed, whether from an outage, a 403, or a missing catalog, since neither the write-failures step nor the daemon run loop caught those exception types. Now `publish_config` catches `OpenBaoError` and `HiveError`, logs the failure once, and leaves the snapshot unpublished so the next refresh beat retries, keeping the daemon alive and the hive's heartbeat and order consumption running through catalog outages instead of dying silently.
+
 ## v2.17.1424 · 2026-12-08
 
 ### 2026-12-07 · aba157c8b0e2 · #15457 · @agenticore-app
