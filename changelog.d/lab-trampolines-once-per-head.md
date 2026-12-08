@@ -1,0 +1,1 @@
+The lab worker builds the mutation trampolines of a head and base once and shares them across that head's mutant leases, so several concurrent mutant leases of a large changed file no longer drive the worker pod past its memory limit.
