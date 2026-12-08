@@ -1,5 +1,5 @@
 {
- "scripts/swarm/cli.py": 7,
+ "scripts/swarm/cli.py": 6,
  "scripts/swarm/ledger_client.py": 1,
  "scripts/swarm/readiness.py": 1,
  "scripts/swarm/refresh_job.py": 1,
