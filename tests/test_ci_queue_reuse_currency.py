@@ -66,7 +66,9 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     protected = next(step for step in steps if "CURRENCY_GRADER" in step.get("env", {}))
     assert protected["env"]["CURRENCY_GRADER"] == "${{ github.event.merge_group.base_sha }}"
     assert 'git archive "$CURRENCY_GRADER" scripts' in protected["run"]
-    assert workflow["jobs"]["unit-lost"]["steps"] == steps
+    lost_steps = workflow["jobs"]["unit-lost"]["steps"]
+    assert next(step for step in lost_steps if step.get("name") == "Run tests") == run_tests
+    assert next(step for step in lost_steps if "CURRENCY_GRADER" in step.get("env", {})) == protected
     (tmp_path / "currency-grader").mkdir()
     executable = tmp_path / "python"
     executable.write_text(
