@@ -460,3 +460,33 @@ def test_a_job_that_replied_in_time_leaves_its_child_alive_after_its_deadline(wo
     time.sleep(2.0)
     assert worker.live() == 1
     assert worker.run(PID, None, _soon()).value == first
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_expiring_a_job_signals_expiry_and_terminates_its_child() -> None:
+    fired = threading.Event()
+    calls: list[str] = []
+    child = SimpleNamespace(terminate=lambda: calls.append("terminate"))
+    cpu_worker._expire(cast(Any, child), fired)
+    assert fired.is_set()
+    assert calls == ["terminate"]
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_expiring_a_job_without_a_child_still_signals_expiry() -> None:
+    fired = threading.Event()
+    cpu_worker._expire(None, fired)
+    assert fired.is_set()
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_an_expired_transport_replaces_the_child_and_preserves_its_timeout_reason(
+    worker: cpu_worker.Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(worker, "_replace", lambda: calls.append("replace"))
+    conn = cast(Connection, SimpleNamespace(closed=False))
+    error = worker._failed(ECHO, conn, EOFError(), expired=True)
+    assert type(error) is cpu_worker.WorkerTimeout
+    assert str(error) == f"job {ECHO} gave no reply before its deadline"
+    assert calls == ["replace"]
