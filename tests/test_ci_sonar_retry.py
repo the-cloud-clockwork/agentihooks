@@ -559,6 +559,7 @@ def _slow_reader(received: bytearray) -> ThreadingHTTPServer:
     return _NarrowWindow(("127.0.0.1", 0), SlowReader)
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("sonar-proxy-body-upload-timeout")
 def test_a_large_body_read_slower_than_the_upstream_timeout_reaches_the_upstream_whole(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
