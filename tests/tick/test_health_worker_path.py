@@ -91,7 +91,7 @@ def _pass() -> tuple[dict[str, Any], list[str], list[float], dict[str, Any]]:
     return state, calls, clock, record
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-health-findings-worker")
 def test_current_health_worker_reply_is_filtered_in_parent_then_published(monkeypatch: pytest.MonkeyPatch) -> None:
     state, calls, _, record = _pass()
 
@@ -112,7 +112,7 @@ def test_current_health_worker_reply_is_filtered_in_parent_then_published(monkey
     assert state["box"] == {"found": ["visible finding"]}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-health-findings-worker")
 @pytest.mark.parametrize("stage", ["health gather", "worker", "health apply"])
 @pytest.mark.parametrize("stale", ["deadline", "view", "doc", "pass ended"])
 def test_expired_or_stale_health_pass_never_publishes(monkeypatch: pytest.MonkeyPatch, stage: str, stale: str) -> None:
@@ -153,7 +153,7 @@ def test_expired_or_stale_health_pass_never_publishes(monkeypatch: pytest.Monkey
     assert calls == expected[: expected.index(stage) + 1]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-health-findings-worker")
 @pytest.mark.parametrize(
     "error", [cpu_worker.Expired, cpu_worker.WorkerTimeout, cpu_worker.Oversize, cpu_worker.WorkerError]
 )
@@ -173,7 +173,7 @@ def test_failed_health_worker_reply_runs_no_parent_apply_or_publication(
     assert "found" not in state["box"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-health-findings-worker")
 def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypatch: pytest.MonkeyPatch) -> None:
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     config = SwarmConfig("sw", "/repo")
@@ -203,7 +203,7 @@ def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypa
         worker.close()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("tick-health-findings-worker")
 def test_health_step_declares_parent_effects_and_feature() -> None:
     step = next(step for step in report.STEPS if step.name == "health findings")
     assert step.effects == frozenset({"coordination", "host"})
