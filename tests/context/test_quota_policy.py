@@ -911,9 +911,11 @@ def test_evaluate_reads_no_slot_gate_below_the_slot_line(monkeypatch: pytest.Mon
 
 
 def test_evaluate_decides_at_the_five_hour_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import reservation
+
     reads, decided = _evaluate(monkeypatch, qp.QUOTA_HANDOFF_5H_PCT, 10.0)
     assert reads == ["claude"]
-    assert [ceiling for ceiling, _ in decided] == [None]
+    assert [ceiling for ceiling, _ in decided] == [100 - reservation.WORKER_WEEK_LEFT]
 
 
 @pytest.mark.feature("worker-quota-handoff-at-master-reservation")
