@@ -574,3 +574,11 @@ def test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses(completed
         job["completed_at"] = completed
     with pytest.raises(SwarmError, match="push a new commit before queueing again"):
         queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", [job, gate_summary()], {}))
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_a_leg_cancelled_for_an_obsolete_group_keeps_the_pull_request_requeueable() -> None:
+    jobs: list[dict[str, Any]] = [{"id": 7, "name": UNIT, "conclusion": "cancelled", "started_at": COMMITTED}]
+    jobs.append(gate_summary())
+    logs: dict[int, str | None] = {7: "##[error]The operation was canceled."}
+    queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs))
