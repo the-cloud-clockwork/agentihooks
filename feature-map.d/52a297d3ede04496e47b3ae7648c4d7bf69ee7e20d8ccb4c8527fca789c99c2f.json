@@ -81,6 +81,5 @@
     "requeue-reuse-skips-tree-or-inputs",
     "queue-tests-without-execution-currency",
     "requeue-normalization-drops-evidence"
-  ],
-  "semgrep_rule": "requeue-normalization-drops-evidence"
+  ]
 }
