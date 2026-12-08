@@ -11,8 +11,9 @@ import threading
 import time
 from collections.abc import Iterator
 from multiprocessing import Pipe
+from multiprocessing.context import SpawnProcess
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -284,3 +285,83 @@ def test_the_child_loop_imports_each_job_s_own_module_before_its_first_job(monke
 def test_a_new_worker_is_open_and_has_no_child() -> None:
     fresh = cpu_worker.Worker(JOBS)
     assert (fresh._closed, fresh.live()) == (False, 0)
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_the_child_is_a_named_daemon_spawned_process(worker: cpu_worker.Worker) -> None:
+    worker.start()
+    child = worker._child
+    assert child is not None
+    assert (type(child), child.name, child.daemon) == (SpawnProcess, "tick-cpu-worker", True)
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_dropping_a_child_that_outlives_terminate_waits_the_reap_bound_before_and_after_kill() -> None:
+    calls: list[tuple[str, Any]] = []
+    child = SimpleNamespace(
+        terminate=lambda: calls.append(("terminate", None)),
+        join=lambda timeout: calls.append(("join", timeout)),
+        is_alive=lambda: True,
+        kill=lambda: calls.append(("kill", None)),
+    )
+    fresh = cpu_worker.Worker(JOBS)
+    fresh._child = cast(Any, child)
+    fresh._drop()
+    assert calls == [
+        ("terminate", None),
+        ("join", cpu_worker.REAP_S),
+        ("kill", None),
+        ("join", cpu_worker.REAP_S),
+    ]
+    assert (fresh._child, fresh._conn) == (None, None)
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_job_whose_deadline_passed_after_it_took_the_single_flight_names_itself(worker: cpu_worker.Worker) -> None:
+    with pytest.raises(cpu_worker.Expired, match=f"^job {ECHO} waited past its deadline for the worker$"):
+        worker._run(ECHO, 1, Deadline.after(-1.0))
+    assert worker.live() == 0
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_payload_exactly_at_the_limit_reaches_the_child(worker: cpu_worker.Worker) -> None:
+    worker.payload_limit = len(pickle.dumps((ECHO, "fits")))
+    assert worker.run(ECHO, "fits", _soon()).value["echo"] == "fits"
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_closed_worker_refuses_a_job_with_its_exact_reason(worker: cpu_worker.Worker) -> None:
+    worker.close()
+    with pytest.raises(cpu_worker.WorkerError, match="^the worker is closed$"):
+        worker.run(ECHO, 1, _soon())
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_live_child_without_its_connection_is_replaced(worker: cpu_worker.Worker) -> None:
+    worker.start()
+    old = worker._child
+    worker._conn = None
+    conn = worker._started()
+    assert conn is not None and conn is worker._conn
+    assert worker._child is not old and worker.live() == 1
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_connection_without_its_child_is_replaced(worker: cpu_worker.Worker) -> None:
+    worker.start()
+    old = worker._child
+    assert old is not None
+    worker._child = None
+    try:
+        conn = worker._started()
+        assert conn is worker._conn and worker.live() == 1
+    finally:
+        old.terminate()
+        old.join(cpu_worker.REAP_S)
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_opening_a_closed_worker_clears_its_closed_flag_to_false(worker: cpu_worker.Worker) -> None:
+    worker.close()
+    worker.open()
+    assert worker._closed is False
