@@ -789,11 +789,7 @@ def pins(
     return {"pins": found} if found else {}
 
 
-def apply(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> list[str]:
-    reader = getattr(runtime, "quota_capacity", None)
-    if reader is None:
-        return []
-    from scripts.swarm.ledger_client import LedgerRefused
+def prepare(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> dict[str, Any]:
     from scripts.swarm.tick import _ended
 
     rows, ready = ready_work(slug, store, freeze.watched(slug, store, ledger, pass_state(ledger, slug)))
@@ -808,7 +804,36 @@ def apply(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms:
     if hasattr(runtime, "quota_previous"):
         runtime.quota_previous(previous)
     feed_spent(runtime, store, now_ms)
-    decision = reader(config, agents, now_ms / 1000, demand, requirements)
+    return {
+        "rows": rows,
+        "ready": ready,
+        "demand": demand,
+        "requirements": requirements,
+        "agents": agents,
+        "previous": previous,
+        "skipped": skipped,
+    }
+
+
+def apply(
+    slug: str,
+    config: Any,
+    store: Any,
+    ledger: Any,
+    runtime: Any,
+    now_ms: int,
+    prepared: dict[str, Any] | None = None,
+) -> list[str]:
+    reader = getattr(runtime, "quota_capacity", None)
+    if reader is None:
+        return []
+    from scripts.swarm.ledger_client import LedgerRefused
+
+    found = prepared if prepared is not None else prepare(slug, config, store, ledger, runtime, now_ms)
+    rows, ready, previous = found["rows"], found["ready"], found["previous"]
+    decision = found.get("decision")
+    if decision is None:
+        decision = reader(config, found["agents"], now_ms / 1000, found["demand"], found["requirements"])
     decision["tasks"] = {
         ready[lane][slot["index"]]["id"]: slot["harness"]
         for lane, slots in decision["placements"].items()
@@ -829,4 +854,4 @@ def apply(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms:
                 ledger.comment(slug, task["id"], text, by="swarm")
         except LedgerRefused as exc:
             print(f"swarm notice dropped, the ledger refused it: {exc}", file=sys.stderr)
-    return skipped + ([text] if changed else [])
+    return found["skipped"] + ([text] if changed else [])

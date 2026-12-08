@@ -12,6 +12,11 @@
     "tests/tick/test_quota_worker.py::test_worker_capacity_matches_the_current_numeric_decision",
     "tests/tick/test_quota_worker.py::test_quota_transport_rejects_an_environment_dictionary",
     "tests/tick/test_quota_worker.py::test_quota_snapshot_contains_only_declared_plain_fields",
-    "tests/tick/test_quota_off_placer.py::test_quota_wait_frees_placement_but_keeps_dispatch_after_apply"
+    "tests/tick/test_quota_off_placer.py::test_quota_wait_frees_placement_but_keeps_dispatch_after_apply",
+    "tests/tick/steps/test_quota_notice.py::test_quota_notice",
+    "tests/tick/test_quota_parent_path.py::test_fresh_quota_applies_under_parent_lock_after_unlocked_worker_wait",
+    "tests/tick/test_quota_parent_path.py::test_changed_quota_authority_discards_reply_without_parent_application",
+    "tests/tick/test_quota_parent_path.py::test_failed_quota_worker_has_no_inline_fallback_or_parent_writes",
+    "tests/tick/test_quota_parent_path.py::test_closed_parent_pass_rejects_an_early_worker_reply"
   ]
 }
