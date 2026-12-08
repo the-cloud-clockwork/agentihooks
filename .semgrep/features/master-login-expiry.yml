@@ -1,0 +1,20 @@
+rules:
+  - id: feature-master-login-expiry-alert
+    languages: [python]
+    severity: ERROR
+    message: A stored master slot observed expired must notify its swarm master before raising the native login refusal.
+    patterns:
+      - pattern: |
+          if $CONDITION:
+            ...
+            raise LoginError(EXPIRED)
+      - pattern-not: |
+          if $CONDITION:
+            ...
+            login_expiry.notify(environ)
+            ...
+            raise LoginError(EXPIRED)
+    paths:
+      include:
+        - scripts/routing/native_login.py
+        - '*.test.py'

@@ -57,9 +57,9 @@ def main() -> int:
     setattr(balancer, "collect_results", collect)
     master = _live_master(environ)
     try:
-        held = reservation.current("claude", environ)
-        assert held is not None and held == reservation.Reservation("claude", ACCOUNT, 0), held
-        print(f"held: {held.reason}")
+        gate = reservation.slot_gate("claude", environ)
+        assert reservation.account_key(ACCOUNT) in gate.accounts, gate
+        print(f"held: {gate.reason}")
         assert _route(environ, "engineer@smoke", now) == "", "a worker routed onto the reserved master login"
         print(f"worker refused on {ACCOUNT} at {WEEK_USED:g}% of the week")
         assert _route(environ, "master@smoke", now) == ACCOUNT, "a master was refused its own login"

@@ -2,13 +2,14 @@ import json
 import os
 import threading
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
 from scripts import master_claude_login, master_logins, openbao_kv
-from scripts.hive import config, daemon, registry
+from scripts.hive import config, config_probes, daemon, registry
 from scripts.hive import master_login_recovery as recovery
 from scripts.hive.bundle_origin import SETTINGS_PATH
 
@@ -19,6 +20,7 @@ REAL_SETTINGS = config._settings
 def isolated_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recovery, "_snapshot", (0.0, {}))
     monkeypatch.setattr(config, "_settings", lambda environ, home, state: [])
+    monkeypatch.setattr(config_probes, "sections", lambda environ: {name: [] for name in config_probes.PROBES})
 
 
 @pytest.mark.feature("hive-recovery-master-logins")
@@ -75,7 +77,7 @@ def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
         worker.is_alive.return_value = True
         return worker
 
-    monkeypatch.setattr(daemon.threading, "Thread", thread)
+    monkeypatch.setattr(recovery, "threading", SimpleNamespace(Thread=thread))
     with pytest.raises(KeyboardInterrupt):
         daemon.run(lambda: (redis, redis))
     assert readers == [recovery.refresh]

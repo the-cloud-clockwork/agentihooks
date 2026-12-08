@@ -1,0 +1,18 @@
+rules:
+  - id: sonar-scanner-upload-with-default-socket-timeout
+    languages: [yaml]
+    severity: ERROR
+    message: The Sonar scanner socket timeout must be six hundred seconds because a healthy report upload through the coverage proxy takes more than the default sixty seconds.
+    paths:
+      include:
+        - '**/.github/workflows/*.yml'
+        - '**/sonar-scanner-upload-with-default-socket-timeout.test.yaml'
+    patterns:
+      - pattern: |
+          run: $SCRIPT
+      - metavariable-regex:
+          metavariable: $SCRIPT
+          regex: '(?s).*\$scanner/bin/sonar-scanner.*'
+      - metavariable-regex:
+          metavariable: $SCRIPT
+          regex: '(?s)^(?!.*-Dsonar\.scanner\.socketTimeout=600(?:\s|["'']|$)).*$'
