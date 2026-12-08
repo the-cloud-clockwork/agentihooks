@@ -53,6 +53,7 @@
     "tests/test_ci_requeue_reuse.py::test_main_plan_without_a_selection_file_writes_empty_outputs",
     "tests/test_ci_requeue_reuse.py::test_main_adopt_writes_complete_true_when_every_file_matches",
     "tests/test_ci_requeue_reuse.py::test_main_adopt_writes_complete_false_when_a_kind_is_missing",
+    "tests/test_ci_requeue_reuse.py::test_main_without_arguments_reads_the_command_after_the_program_name",
     "tests/test_ci_requeue_reuse.py::test_select_outputs_stay_the_same_set_as_today",
     "tests/test_ci_requeue_reuse.py::test_select_runs_the_requeue_selection",
     "tests/test_ci_requeue_reuse.py::test_split_outputs_carry_the_requeue_choice",
