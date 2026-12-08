@@ -71,6 +71,41 @@ def _spend_order_on_five_hours(five, resets_at):
     return session_bands.spend_by(five, resets_at)
 
 
+def _drain_on_the_five_hour_window(five):
+    # ruleid: week-only-worker-caps
+    return quota_state.draining(five, 5.0)
+
+
+def _drain_on_the_reading_five_hour_window(reading):
+    # ruleid: week-only-worker-caps
+    return quota_state.draining(reading.five_left)
+
+
+def _room_on_the_lower_window(five, week):
+    # ruleid: week-only-worker-caps
+    return min(five, week)
+
+
+def _reading_room_on_the_lower_window(reading):
+    # ruleid: week-only-worker-caps
+    return min(reading.five_left, reading.week_left)
+
+
+def _drain_freshness_on_the_five_hour_reset(account, now):
+    # ruleid: week-only-worker-caps
+    return quota_freshness.stale(account.get("observed_at"), (account.get("five_resets_at"), account.get("week_resets_at")), now)
+
+
+def _drain_on_the_week_window(week):
+    # ok: week-only-worker-caps
+    return quota_state.draining(week)
+
+
+def _drain_freshness_on_the_week_reset(account, now):
+    # ok: week-only-worker-caps
+    return quota_freshness.stale(account.get("observed_at"), (account.get("week_resets_at"),), now)
+
+
 def _worker_cap_on_the_week(week, environ):
     from scripts import session_bands
 

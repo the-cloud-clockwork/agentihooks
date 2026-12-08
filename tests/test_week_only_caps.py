@@ -67,6 +67,7 @@ def test_a_spent_five_hour_window_routes_on_the_week_and_does_not_drain() -> Non
     assert quota_view.routing_left(account) == WEEK_LEFT
     assert not drain_watch.draining(account, Limits(), 100.0)
     assert drain_watch.draining({**account, "week_left": 10.0}, Limits(), 100.0)
+    assert drain_watch.draining({**account, "week_left": 10.0, "five_resets_at": 50.0}, Limits(), 100.0)
 
 
 @pytest.mark.feature("week-only-worker-caps")

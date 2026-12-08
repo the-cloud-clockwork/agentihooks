@@ -58,6 +58,11 @@ rules:
       - pattern: session_bands.worker_cap($FIVE, $WEEK, $ENVIRON)
       - pattern: quota_state.claude_left(...)
       - pattern: quota_state.routing_left(...)
+      - pattern: quota_state.draining(five, ...)
+      - pattern: quota_state.draining($R.five_left, ...)
+      - pattern: min(five, ...)
+      - pattern: min($R.five_left, ...)
+      - pattern: quota_freshness.stale($OBSERVED, ($ACCOUNT.get("five_resets_at"), ...), $NOW)
     paths:
       include:
         - /scripts/session_bands.py
