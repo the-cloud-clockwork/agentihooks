@@ -416,4 +416,4 @@ def test_first_startup_as_the_member_login_keeps_an_unlisted_member_off_master_k
         _set_effort(member)
     assert admin.llen(f"{ROOT}:swarm:proof:masters-channel") == 0
     config = RedisStore(admin).config("proof")
-    assert (config.effort_min, config.effort_max) == ("medium", "xhigh")
+    assert (config.effort_min, config.effort_max) == ("medium", "high")
