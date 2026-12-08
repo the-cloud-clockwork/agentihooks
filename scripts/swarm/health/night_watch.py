@@ -74,6 +74,7 @@ def run(watch: Watch) -> list[str]:
     finally:
         try:
             if state is not None:
+                state["generation"] = state.get("generation", 0) + 1
                 client.set(watch.store.key(watch.slug, KEY), json.dumps(state))
         except RedisError as exc:
             budget.why = budget.why or f"Redis failed: {exc}"
