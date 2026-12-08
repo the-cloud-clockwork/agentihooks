@@ -13,13 +13,19 @@ KINDS = ("durations", "flakes", "coverage")
 
 def same_inputs(current: dict[str, Any], earlier: dict[str, Any]) -> bool:
     required = {"workflow", "day"}
-    current_inputs = {key: value for key, value in current["inputs"].items() if key not in {"base", "grader"}}
-    earlier_inputs = {key: value for key, value in earlier["inputs"].items() if key not in {"base", "grader"}}
+    current = {
+        **current,
+        "inputs": {key: value for key, value in current["inputs"].items() if key not in {"base", "grader"}},
+    }
+    earlier = {
+        **earlier,
+        "inputs": {key: value for key, value in earlier["inputs"].items() if key not in {"base", "grader"}},
+    }
     return (
         earlier["tree"] == current["tree"]
-        and required <= current_inputs.keys()
-        and required <= earlier_inputs.keys()
-        and earlier_inputs == current_inputs
+        and required <= current["inputs"].keys()
+        and required <= earlier["inputs"].keys()
+        and earlier["inputs"] == current["inputs"]
         and earlier["reused"] is False
     )
 

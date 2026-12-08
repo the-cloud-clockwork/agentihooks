@@ -2,7 +2,7 @@ rules:
   - id: requeue-reuse-skips-tree-or-inputs
     languages: [python]
     severity: ERROR
-    message: Queue reuse requires equal full tested trees and effective inputs, including protected workflow and day evidence; only base and grader identities may differ.
+    message: A requeued merge group may restore unit legs only from an earlier group whose tested tree and inputs both equal its own; compare both, or changed inputs skip the full suite.
     paths:
       include:
         - /scripts/ci_requeue_reuse.py
@@ -26,5 +26,7 @@ rules:
           - metavariable-regex:
               metavariable: $FUNC
               regex: ^same_inputs
-          - pattern-not-regex: >-
-              (?s)(?:\["inputs"\]\s*==\s*\w+\["inputs"\]|required\s*=\s*\{"workflow",\s*"day"\}(?:(?!\n\S).)*current_inputs\s*=\s*\{key:\s*value for key,\s*value in current\["inputs"\]\.items\(\) if key not in \{"base",\s*"grader"\}\}(?:(?!\n\S).)*earlier_inputs\s*=\s*\{key:\s*value for key,\s*value in earlier\["inputs"\]\.items\(\) if key not in \{"base",\s*"grader"\}\}(?:(?!\n\S).)*required <= current_inputs\.keys\(\)(?:(?!\n\S).)*required <= earlier_inputs\.keys\(\)(?:(?!\n\S).)*earlier_inputs == current_inputs)
+          - pattern-not: |
+              def $FUNC(...):
+                  ...
+                  return <... $A["inputs"] == $B["inputs"] ...>

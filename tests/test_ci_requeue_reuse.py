@@ -58,6 +58,15 @@ def test_same_inputs_accepts_a_changed_identity_with_equivalent_tested_inputs(ke
     assert requeue.same_inputs(current, earlier)
 
 
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_same_inputs_keeps_both_original_evidence_records_unchanged() -> None:
+    current = _record()
+    earlier = _record(inputs={**current["inputs"], "base": "base-b", "grader": "grader-b"})
+    saved = json.loads(json.dumps([current, earlier]))
+    assert requeue.same_inputs(current, earlier)
+    assert [current, earlier] == saved
+
+
 @pytest.mark.parametrize("key", ["workflow", "day"])
 @pytest.mark.parametrize("side", ["current", "earlier", "both"])
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")

@@ -73,10 +73,14 @@
     "tests/test_ci_queue_reuse_currency.py::test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group",
     "tests/test_ci_dev_reuse.py::test_record_preserves_authenticated_tree_and_workflow_evidence",
     "tests/test_ci_reuse.py::test_workflow_only_tested_tree_change_refuses_requeue_reuse",
-    "tests/test_ci_queue_reuse_currency.py::test_currency_extraction_executes_the_protected_base_instead_of_the_tested_head"
+    "tests/test_ci_queue_reuse_currency.py::test_currency_extraction_executes_the_protected_base_instead_of_the_tested_head",
+    "tests/test_ci_requeue_reuse.py::test_same_inputs_keeps_both_original_evidence_records_unchanged",
+    "tests/test_ci_queue_reuse_currency.py::test_missing_queue_ref_reports_unknown_ancestry"
   ],
   "rules": [
     "requeue-reuse-skips-tree-or-inputs",
-    "queue-tests-without-execution-currency"
-  ]
+    "queue-tests-without-execution-currency",
+    "requeue-normalization-drops-evidence"
+  ],
+  "semgrep_rule": "requeue-normalization-drops-evidence"
 }

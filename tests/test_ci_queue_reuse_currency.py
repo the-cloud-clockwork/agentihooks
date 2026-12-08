@@ -51,6 +51,18 @@ def test_missing_queue_ref_never_turns_a_failed_live_dev_read_into_admission(mon
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_missing_queue_ref_reports_unknown_ancestry(monkeypatch: pytest.MonkeyPatch) -> None:
+    def record(endpoint: str) -> dict[str, Any]:
+        if "/compare/" in endpoint:
+            return {"status": "unrecognized"}
+        raise subprocess.CalledProcessError(1, ["gh"], stderr=b"gh: Not Found (HTTP 404)")
+
+    monkeypatch.setattr(order, "record", record)
+    with pytest.raises(ValueError, match="Unknown queue head ancestry: unrecognized"):
+        order.leg_current("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head")
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 @pytest.mark.parametrize("currency, cancel_status", [("false", "0"), ("false", "1"), ("unknown", "0"), ("true", "0")])
 def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group(
     tmp_path: Path, currency: str, cancel_status: str
