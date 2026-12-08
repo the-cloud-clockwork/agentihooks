@@ -5,6 +5,7 @@ import subprocess
 import time
 import zipfile
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -13,6 +14,9 @@ from scripts.ci_gate_shards import api
 
 read_jobs = cast("Callable[[str, int], list[dict[str, Any]]]", scripts.ci_budget.jobs.read_jobs)
 POLL_SECONDS = 60
+QUEUE_CHECK_TIMEOUT_SECONDS = 45 * 60
+GROUP_WORK_SECONDS = 34 * 60
+ADMISSION_BOUND_SECONDS = QUEUE_CHECK_TIMEOUT_SECONDS - GROUP_WORK_SECONDS
 
 
 def record(endpoint: str) -> dict[str, Any]:
@@ -95,7 +99,9 @@ def planned(
     return expected
 
 
-def admitted(repository: str, base: str, ref: str, head: str, plans: dict[tuple[int, int], set[str] | None]) -> bool:
+def admitted(
+    repository: str, base: str, ref: str, head: str, plans: dict[tuple[int, int], set[str] | None]
+) -> bool | None:
     if not ref.startswith("refs/heads/gh-readonly-queue/dev/"):
         raise ValueError("Admission requires a development merge queue group")
     try:
@@ -104,7 +110,7 @@ def admitted(repository: str, base: str, ref: str, head: str, plans: dict[tuple[
         if "(HTTP 404)" not in str(error.stderr):
             raise
         print("The queue group has been removed; waiting for workflow cancellation")
-        return False
+        return None
     if current["ref"] != ref or current["object"]["sha"] != head:
         raise ValueError("The queue group is no longer current")
     comparison = record(f"repos/{repository}/compare/{base}...dev")
@@ -140,11 +146,21 @@ def main() -> None:
     if os.environ["GITHUB_EVENT_NAME"] != "merge_group":
         raise ValueError("Queue runner admission runs only on merge groups")
     group = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["merge_group"]
+    repository = os.environ["GITHUB_REPOSITORY"]
+    created = record(f"repos/{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}")["created_at"]
+    deadline = datetime.fromisoformat(created).timestamp() + ADMISSION_BOUND_SECONDS
     plans: dict[tuple[int, int], set[str] | None] = {}
-    bound = (os.environ["GITHUB_REPOSITORY"], group["base_sha"], group["head_ref"], group["head_sha"], plans)
-    while not admitted(*bound):
+    bound = (repository, group["base_sha"], group["head_ref"], group["head_sha"], plans)
+    while not (admission := admitted(*bound)):
+        left = POLL_SECONDS if admission is None else deadline - time.time()
+        if left <= 0:
+            print(
+                f"The {ADMISSION_BOUND_SECONDS // 60} minute admission bound since the group was created has passed;"
+                " admitting this group"
+            )
+            return
         print("Waiting for the predecessor queue group's runner allocation", flush=True)
-        time.sleep(POLL_SECONDS)
+        time.sleep(min(POLL_SECONDS, left))
     print("The predecessor has no unassigned queue demand; admitting this group", flush=True)
 
 

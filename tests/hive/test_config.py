@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -13,6 +14,18 @@ def redis():
     import fakeredis
 
     return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+
+
+PROBED = ("herdr", "gws", "openbao", "conditions", "crons")
+
+
+@pytest.fixture(autouse=True)
+def probes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
+    from scripts.hive import config_probes
+
+    found: dict[str, list[str]] = {section: [] for section in PROBED}
+    monkeypatch.setattr(config_probes, "sections", lambda environ: found)
+    return found
 
 
 def checkout(path, url):
@@ -78,6 +91,8 @@ def test_the_snapshot_names_the_configuration_without_values_or_host_paths(machi
         "mcp": ["agentihooks", "serena"],
         "deps": ["herdr"],
         "repos": ["github.com/owner/agentihooks"],
+        **{section: [] for section in PROBED},
+        "required": dict.fromkeys(config.required_names(), "missing"),
     }
     assert SENTINEL not in json.dumps(snapshot)
     assert str(home) not in json.dumps(snapshot)
@@ -100,7 +115,9 @@ def test_an_uninstalled_machine_reports_empty_sections(tmp_path, monkeypatch):
     from scripts.hive import config
 
     monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
-    assert config.snapshot({}, tmp_path, tmp_path / "state", []) == {section: [] for section in config.SECTIONS}
+    assert config.snapshot({}, tmp_path, tmp_path / "state", []) == {section: [] for section in config.SECTIONS} | {
+        "required": dict.fromkeys(config.required_names(member=False), "missing")
+    }
 
 
 @pytest.mark.parametrize(
@@ -132,20 +149,23 @@ def test_differences_name_every_missing_and_extra_entry_per_section():
     assert config.differences(base, base) == []
 
 
-def test_publish_writes_the_snapshot_once_until_it_expires(redis, tmp_path, monkeypatch):
+def test_publish_writes_the_snapshot_once_until_it_expires(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import os
 
     from scripts.hive import config, registry
 
     calls = []
 
-    def snapshot(environ, home, state, repos):
+    def snapshot(environ: dict[str, str], home: Path, state: Path, repos: list[str]) -> dict[str, list[str]]:
         calls.append((environ, home, state, repos))
         return {"accounts": [f"call-{len(calls)}"]}
 
     monkeypatch.setattr(config, "snapshot", snapshot)
     monkeypatch.setattr(config.Path, "home", lambda: tmp_path / "home")
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
+    registry.register(redis, "pod", "pod", ["github.com/owner/agentihooks"])
     config.publish(redis, "pod", ["github.com/owner/agentihooks"])
     key = f"{registry.key('pod')}:config"
     assert calls == [(os.environ, tmp_path / "home", tmp_path / "state", ["github.com/owner/agentihooks"])]
@@ -254,3 +274,93 @@ def test_compare_refuses_a_base_without_a_published_configuration(redis, monkeyp
     live(redis, "root", None)
     assert cli.main(["compare", "--base", "root"]) == 1
     assert "hive compare refused: live hive root published no configuration" in capsys.readouterr().err
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_the_snapshot_publishes_each_probe_section(
+    machine: tuple[dict[str, str], Path, Path], probes: dict[str, list[str]]
+) -> None:
+    from scripts.hive import config
+
+    environ, home, state = machine
+    probes |= {"herdr": ["server=answers", "version=0.9.4"], "crons": ["master@slug */30 * * * *"]}
+    found = config.snapshot(environ, home, state, [])
+    assert {section: found[section] for section in PROBED} == probes
+    assert set(PROBED) <= set(config.SECTIONS)
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_differences_read_a_section_an_older_release_never_published_as_empty() -> None:
+    from scripts.hive import config
+
+    base = full(crons=["master@slug */30 * * * *"], accounts=["a"])
+    older = {"accounts": ["a"], "settings": [], "bundle": [], "profiles": [], "rules": [], "skills": []}
+    assert config.differences(base, older) == ["crons missing master@slug */30 * * * *"]
+    assert config.differences(older, base) == ["crons extra master@slug */30 * * * *"]
+    assert config.summary(older).endswith("herdr=0 gws=0 openbao=0 conditions=0 crons=0")
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_differences_and_summary_grade_only_the_chosen_sections() -> None:
+    from scripts.hive import config
+
+    base = full(accounts=["a"], gws=["installed=yes", "login=ok"])
+    other = full(accounts=["b"], gws=["installed=yes", "login=signed out"])
+    assert config.differences(base, other, ("gws",)) == ["gws missing login=ok", "gws extra login=signed out"]
+    assert config.summary(base, ("gws", "crons")) == "gws=2 crons=0"
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_compare_names_a_missing_cron_and_exits_one(redis, monkeypatch, capsys) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", full(crons=["master@slug */30 * * * *"], herdr=["server=answers"]))
+    live(redis, "vm", full(herdr=["server=answers"]))
+    assert cli.main(["compare", "--base", "root"]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].endswith("herdr=1 gws=0 openbao=0 conditions=0 crons=1")
+    assert any(line.startswith("vm\tdiffers\t") for line in out)
+    assert "  crons missing master@slug */30 * * * *" in out
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_compare_sections_filter_ignores_accounts_and_exits_zero(redis, monkeypatch, capsys) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", full(accounts=["a"], crons=["c"], openbao=["address=set"]))
+    live(redis, "vm", full(accounts=["b"], crons=["c"], openbao=["address=set"]))
+    assert cli.main(["compare", "--base", "root", "--sections", "openbao,crons"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["root\tbase\topenbao=1 crons=1", "vm\tequal\topenbao=1 crons=1"]
+    assert cli.main(["compare", "--base", "root", "--sections", "accounts"]) == 1
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+@pytest.mark.parametrize(
+    ("chosen", "refusal"),
+    [("crons,nope,bad", "unknown section nope, bad; choose from {}"), (" , ", "name at least one section from {}")],
+)
+def test_compare_refuses_an_unknown_section(redis, monkeypatch, capsys, chosen: str, refusal: str) -> None:
+    from scripts.hive import cli, config
+
+    refusal = refusal.format(",".join(config.SECTIONS))
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["compare", "--sections", chosen])
+    assert exit_info.value.code == 2
+    assert refusal in capsys.readouterr().err
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_compare_help_describes_the_sections_filter(monkeypatch, capsys) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setenv("COLUMNS", "400")
+    with pytest.raises(SystemExit):
+        cli.main(["compare", "--help"])
+    assert (
+        " Comma separated sections to grade and summarise, such as herdr,gws,openbao,conditions,crons; "
+        "every one if omitted " in f" {' '.join(capsys.readouterr().out.split())} "
+    )

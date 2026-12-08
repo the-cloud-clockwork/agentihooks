@@ -14,8 +14,8 @@ pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 CODEX_MODEL = default_models.DEFAULTS["codex"]
-REVIEWER = {"agent": "codex", "model": CODEX_MODEL, "effort": "xhigh"}
-PIN = {"agent": "codex", "effort": "xhigh"}
+REVIEWER = {"agent": "codex", "model": CODEX_MODEL, "effort": "high"}
+PIN = {"agent": "codex", "effort": "high"}
 CODEX_ONLY = ("codex",)
 BOTH = ("claude", "codex")
 IDLE: autoscale.PendingRaise = {"target": None, "ticks": 0}
@@ -215,10 +215,10 @@ def test_an_unpinned_review_lane_still_takes_claude_seats_while_codex_is_full() 
 
 
 @pytest.mark.feature("swarm-review-affinity-quota")
-def test_the_review_lane_launches_with_its_codex_model_and_xhigh_effort() -> None:
+def test_the_review_lane_launches_with_its_codex_model_and_high_effort() -> None:
     config = SwarmConfig(SLUG, "/repo", 0, 0, lanes={"review": REVIEWER})
     picked = runtime._lane_default("review", "codex", REVIEWER, config)
-    assert picked == model_pick.ModelPick(CODEX_MODEL, "xhigh")
+    assert picked == model_pick.ModelPick(CODEX_MODEL, "high")
 
 
 @pytest.mark.feature("swarm-review-affinity-quota")
@@ -228,7 +228,7 @@ def test_a_stuck_codex_moves_the_review_lane_pin_to_claude_and_keeps_its_effort(
     text = bottleneck_remedy.MOVED.format(lane="review", source="codex", target="claude", targeted=stage.targeted)
     assert moved == dispatcher.Action(bottleneck_remedy.RULE, "apply", text, {})
     review = store.config(SLUG).lanes["review"]
-    assert (review["agent"], review["model"], review["effort"]) == ("claude", "auto", "xhigh")
+    assert (review["agent"], review["model"], review["effort"]) == ("claude", "auto", "high")
 
 
 @pytest.mark.feature("swarm-review-affinity-quota")

@@ -161,7 +161,7 @@ def test_a_call_step_keeps_the_lane_it_is_given() -> None:
 
 def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
-    box: dict[str, Any] = {}
+    box: dict[str, Any] = {"live": {"a", "b"}}
     monkeypatch.setattr(progress, "origin", lambda path: ("origin", path))
     found = _run("wrapper events", calls, _pass(box), monkeypatch)
     assert found == [f"ran {n}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13)]
@@ -215,7 +215,7 @@ def test_the_health_findings_read_no_tasks_or_events_from_an_empty_doc(monkeypat
 
 def test_the_stall_and_overrun_watches_share_the_live_agents(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
-    state = _pass()
+    state = _pass({"live": {"a", "b"}})
     _run("wrapper events", calls, state, monkeypatch)
     stall, overrun_call = calls[5], calls[6]
     assert (stall[0], stall[1], stall[3]) == ("skip", stall_watch.stall_pass, DOC)
@@ -271,8 +271,8 @@ def test_the_watches_and_findings_declare_the_steps_they_need() -> None:
         "progress checks": viewed,
         "waits end": viewed,
         "merge pass": viewed,
-        "stall watch": viewed | {"page relay"},
-        "overrun pass": frozenset({"stall watch"}),
+        "stall watch": viewed | {"live agents"},
+        "overrun pass": frozenset({"live agents"}),
         "priorities sweep": viewed,
         "health findings": viewed,
         "findings pass": frozenset({"health findings"}),

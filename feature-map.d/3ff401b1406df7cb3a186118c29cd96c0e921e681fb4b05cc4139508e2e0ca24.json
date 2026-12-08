@@ -1,0 +1,11 @@
+{
+  "id": "lab-static-semgrep-scan-worker-gates",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-semgrep-scans-parallel",
+  "behaviour": "On the real Semgrep scan job, whose last step runs the coordinator in parallel mode, the CI lab keeps the own rules gate offline, outside the exclusion catalog and with its plant, keeps only the findings gate excluded with its private tree and its merge base producer, and keys both worker gates on the coordinator script so a worker edit cannot reuse an old verdict.",
+  "seam": "scripts.ci_lab.static_gates.discover over the real test workflow and its reusable Semgrep workflow, and the static gate exclusion catalog",
+  "tests": [
+    "tests/ci_lab/test_static_gates.py::test_the_real_coordinator_keeps_the_own_rules_gate_offline_with_its_plant_and_excludes_only_the_baseline",
+    "tests/ci_lab/test_static_gates.py::test_each_real_worker_gate_keys_its_verdict_on_the_coordinator_script"
+  ]
+}

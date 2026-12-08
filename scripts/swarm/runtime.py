@@ -143,7 +143,13 @@ def _prefer(profile, avoid):
     return tuple(harness for harness in (order or agent_choice.AGENTS) if harness != avoid)
 
 
-def _model_args(agent, chosen, environ, bounds, preserve=False):
+def _model_args(
+    agent: str,
+    chosen: Mapping[str, Any],
+    environ: dict[str, str],
+    bounds: tuple[str, ...],
+    preserve: bool = False,
+) -> list[str]:
     from scripts.init_agent import model_effort, model_flags
 
     model, effort = model_effort(agent, [], environ)
@@ -155,9 +161,9 @@ def _model_args(agent, chosen, environ, bounds, preserve=False):
         and chosen.get("model") == model_pick.SONNET
         and effort != model_pick.SONNET_EFFORT
     ):
-        raise SpawnError("unsupported automatic Sonnet: the swarm range must allow xhigh", "unsupported")
-    if preserve and effort_range.rank(effort) != effort_range.rank(effort_range.named(agent, saved)):
-        raise SpawnError("unsupported transfer: saved effort is outside the current swarm range", "unsupported")
+        raise SpawnError(
+            f"unsupported automatic Sonnet: the swarm range must allow {model_pick.SONNET_EFFORT}", "unsupported"
+        )
     return model_flags(agent, _set(chosen.get("model")) or model, effort)
 
 
@@ -965,7 +971,7 @@ class HerdrRuntime:
                         agent,
                         picked.__dict__,
                         environ,
-                        effort_range.bounds(config, lane),
+                        effort_range.bounds(config, lane, front),
                         preserve=preserves_effort(bool(saved), lane),
                     ),
                     *mode,
@@ -1043,7 +1049,7 @@ class HerdrRuntime:
             agent.harness,
             picked.__dict__,
             dict(os.environ),
-            effort_range.bounds(config, agent.lane),
+            effort_range.bounds(config, agent.lane, front),
             preserve=preserves_effort(bool(agent.effort), agent.lane),
         )
         kind = "interactive" if login else agent.route_kind
@@ -1158,7 +1164,16 @@ class HerdrRuntime:
         argv += [arg for overlay in worn for arg in ("--overlay", overlay)]
         return [*argv, "--profile", profile, "--prompt-file", str(path)]
 
-    def _launch(self, config, lane, task_id, name, argv, predecessor=None, controller_epoch=None):
+    def _launch(
+        self,
+        config: Any,
+        lane: str,
+        task_id: str,
+        name: str,
+        argv: list[str],
+        predecessor: str | None = None,
+        controller_epoch: Any = None,
+    ) -> Placed:
         if controller_epoch is not None:
             from scripts.swarm import lease
 
@@ -1194,7 +1209,7 @@ class HerdrRuntime:
                     "AGENTIHOOKS_SWARM_AUTONOMY": config.autonomy,
                     "AGENTIHOOKS_SWARM_SPAWN": "1",
                     "AGENTIHOOKS_AGENT_NAME": name,
-                    effort_range.VARIABLE: ":".join(effort_range.bounds(config, lane)),
+                    effort_range.VARIABLE: ":".join(effort_range.child(config, lane, argv)),
                     **({"AGENTIHOOKS_COMPACT_LIMIT": str(config.compact_limit)} if config.compact_limit else {}),
                 },
             )

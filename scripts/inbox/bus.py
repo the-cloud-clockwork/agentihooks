@@ -26,6 +26,10 @@ def _identity(*parts: str) -> str:
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
+def _durable(swarm: str, address: str) -> str:
+    return f"inbox-{_identity(swarm, address)}"
+
+
 def _encode(value: dict) -> bytes:
     return json.dumps(value).encode()
 
@@ -85,6 +89,9 @@ class SeatInbox:
         publish_wake(self.bus, event)
         return event
 
+    def provision(self, address: str) -> None:
+        self.bus.events.consumer(_durable(self.swarm, address), _subject(self.swarm, address))
+
     def consumer(self, address: str, session: str) -> "SeatConsumer":
         if not address or not session:
             raise ValueError("a consumer needs a seat address and receiving session")
@@ -108,12 +115,12 @@ def _subject(swarm: str, address: str) -> str:
 
 
 class SeatConsumer:
-    def __init__(self, bus: Bus, state: StateStore, swarm: str, address: str, session: str):
+    def __init__(self, bus: Bus, state: StateStore, swarm: str, address: str, session: str) -> None:
         self._state = state
         self._swarm = swarm
         self._address = address
         self._session = session
-        self.durable = f"inbox-{_identity(swarm, address)}"
+        self.durable = _durable(swarm, address)
         self.subject = _subject(swarm, address)
         self._consumer = bus.events.consumer(self.durable, self.subject)
 
@@ -131,14 +138,17 @@ class SeatConsumer:
     def _claim(self, delivery: Delivery) -> Receipt | None:
         key = self._key(delivery.event.id)
         entry = self._state.get(key)
+        created = self._consumer.created
         if entry is not None:
             previous = json.loads(entry.value)
             if previous["confirmed"]:
                 delivery.ack()
                 return None
-            if previous["attempt"] >= delivery.attempt:
+            if previous.get("consumer_created") == created and previous["attempt"] >= delivery.attempt:
                 return None
-        value = _encode({"confirmed": False, "session": self._session, "attempt": delivery.attempt})
+        value = _encode(
+            {"confirmed": False, "session": self._session, "attempt": delivery.attempt, "consumer_created": created}
+        )
         try:
             revision = (
                 self._state.create(key, value) if entry is None else self._state.update(key, value, entry.revision)

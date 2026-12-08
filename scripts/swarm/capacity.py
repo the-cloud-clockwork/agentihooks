@@ -2,7 +2,7 @@ import json
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions
 from scripts import claude_quota_balancer as balancer
@@ -12,6 +12,9 @@ from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, account_key
 from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import AUTO_SCALING, AgentRecord, RedisStore, SwarmConfig
+
+if TYPE_CHECKING:
+    from scripts.routing.reservation import SlotGate
 
 LANES = ("eng", "ci", "plan", "review")
 SCALED_LANES = ("eng", "ci", "plan")
@@ -237,9 +240,20 @@ def accounts(environ: dict, now: float, refresh: bool = True, redis: Any = None)
     """
     from scripts.routing import aggregate
 
-    if redis is not None or aggregate.enabled(environ):
-        return _global(environ, now, redis)
-    return _claude(environ, now, refresh) + _codex(environ, now, refresh)
+    rows = (
+        _global(environ, now, redis)
+        if redis is not None or aggregate.enabled(environ)
+        else _claude(environ, now, refresh) + _codex(environ, now, refresh)
+    )
+    return reserved_accounts(rows, environ)
+
+
+def reserved_accounts(rows: list[Account], environ: Mapping[str, str]) -> list[Account]:
+    from scripts.routing import reservation
+
+    for harness in LABELS:
+        rows = reserve(rows, reservation.slot_gate(harness, environ))
+    return rows
 
 
 def hive_accounts(store: RedisStore) -> Callable[..., list[Account]]:
@@ -258,7 +272,18 @@ def worker_accounts(environ: dict[str, str], now: float, refresh: bool = True) -
 
     if aggregate.enabled(environ):
         return accounts(environ, now, refresh)
-    return _claude(environ, now, refresh, worker=True) + _codex(environ, now, refresh)
+    return reserved_accounts(_claude(environ, now, refresh, worker=True) + _codex(environ, now, refresh), environ)
+
+
+def reserve(rows: list[Account], held: "SlotGate | None") -> list[Account]:
+    if held is None:
+        return rows
+    return [
+        replace(row, state=quota_state.CLOSED, cap=0, reserved=held.reason, unreserved_cap=row.cap)
+        if held.closes_row(row.harness, row.kind, row.name, row.week_left)
+        else row
+        for row in rows
+    ]
 
 
 def unreserved(rows: list[Account]) -> list[Account]:

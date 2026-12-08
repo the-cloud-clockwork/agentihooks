@@ -84,8 +84,12 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
         if native_login.rejected(child, found):
             raise native_login.LoginError(native_login.EXPIRED)
     except native_login.LoginError as exc:
-        login.release(target, environ)
-        raise login.LoginRefused(str(exc)) from exc
+        moved = login.move(environ, cwd, target) if str(exc) == native_login.EXPIRED else None
+        if moved is None:
+            login.release(target, environ)
+            raise login.LoginRefused(str(exc)) from exc
+        target, found = moved
+        child = login.child(environ, target, found)
     number = next(number for number in login.numbers() if login.home(number) == target)
     return child, found, number
 
@@ -102,7 +106,7 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
         front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [])
         child, found, number = (_front if front else prepare)(environ, Path.cwd())
     except login.LoginRefused as exc:
-        if forced or (front and str(exc) == native_login.EXPIRED):
+        if forced or (front and (str(exc) == native_login.EXPIRED or login.drained_or_held(exc))):
             print(f"[agenti] claude ai login refused: {exc}", file=sys.stderr)
             return login.launch_token(binary, args, environ, report, forced=forced)
         raise RoutingError(str(exc)) from exc

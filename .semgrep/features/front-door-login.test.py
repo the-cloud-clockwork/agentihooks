@@ -29,6 +29,43 @@ def _front(environ, cwd):
     return login.launch_token(binary, args, environ, report)
 
 
+def _front(environ, cwd):
+    target, found = login.prepare(environ, cwd)
+    try:
+        native_login.check(child, found)
+    except native_login.LoginError as exc:
+        login.release(target, environ)
+        # ruleid: feature-front-door-slot-move
+        raise login.LoginRefused(str(exc)) from exc
+    return child, found, number
+
+
+def _front(environ, cwd):
+    target, found = login.prepare(environ, cwd)
+    try:
+        native_login.check(child, found)
+    except native_login.LoginError as exc:
+        moved = login.move(environ, cwd, target)
+        if moved is None:
+            login.release(target, environ)
+            # ok: feature-front-door-slot-move
+            raise login.LoginRefused(str(exc)) from exc
+        target, found = moved
+    return child, found, number
+
+
+def _front(environ, cwd):
+    target, found = login.prepare(environ, cwd)
+    try:
+        native_login.check(child, found)
+    except native_login.LoginError as exc:
+        moved = login.move(environ, cwd, target)
+        login.release(target, environ)
+        # ruleid: feature-front-door-slot-move
+        raise login.LoginRefused(str(exc)) from exc
+    return child, found, number
+
+
 def launch_claude(binary, args, environ, report):
     # ok: feature-front-door-no-token
     return execute("claude", found, child, invoke)
@@ -51,9 +88,15 @@ def launch_claude(binary, args, environ, report):
     try:
         child, found, number = _front(environ, cwd)
     except login.LoginRefused as exc:
+        if forced or (front and (str(exc) == native_login.EXPIRED or login.drained_or_held(exc))):
+            # ok: feature-front-door-no-token
+            return login.launch_token(binary, args, environ, report, forced=forced)
         if forced or (front and str(exc) == native_login.EXPIRED):
             # ok: feature-front-door-no-token
             return login.launch_token(binary, args, environ, report, forced=forced)
+        if front and login.drained_or_held(exc):
+            # ruleid: feature-front-door-no-token
+            return login.launch_token(binary, args, environ, report)
         if forced:
             # ruleid: feature-front-door-no-token
             return login.launch_token(binary, args, environ, report)

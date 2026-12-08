@@ -31,20 +31,26 @@ class WriteFailures:
         try:
             action()
         except ResponseError as exc:
-            previous = self.active.get(name)
-            self.active[name] = {
-                "step": name,
-                "error": _detail(exc),
-                "count": previous["count"] + 1 if previous else 1,
-            }
-            self.dirty = True
+            self.settle(name, exc)
             print(f"hive {name} failed ({_detail(exc)}); skipping this step", file=sys.stderr)
             if recovery is not None:
                 recovery.stop.wait(max(0, recovery.deadline - time.monotonic()))
             return False
-        if self.active.pop(name, None) is not None:
-            self.dirty = True
+        self.settle(name, None)
         return True
+
+    def settle(self, name: str, error: Exception | None) -> None:
+        if error is None:
+            if self.active.pop(name, None) is not None:
+                self.dirty = True
+            return
+        previous = self.active.get(name)
+        self.active[name] = {
+            "step": name,
+            "error": _detail(error),
+            "count": previous["count"] + 1 if previous else 1,
+        }
+        self.dirty = True
 
     def publish(self, redis: Any, local_id: str) -> None:
         if not self.dirty:
@@ -57,5 +63,5 @@ class WriteFailures:
             self.dirty = False
 
 
-def _detail(exc: ResponseError) -> str:
+def _detail(exc: Exception) -> str:
     return "; ".join((f"{type(exc).__name__}: {exc}", *getattr(exc, "__notes__", ())))

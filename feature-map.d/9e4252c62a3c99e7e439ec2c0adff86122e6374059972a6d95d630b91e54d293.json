@@ -1,0 +1,14 @@
+{
+  "id": "worker-quota-stop-at-slot-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-hook",
+  "behaviour": "A worker session on any master slot account gets the quota stop or handoff once its week left is at or below seventy percent, and is never handed to another slot account at that line; non slot accounts keep the plain handoff line and master seats keep their own line.",
+  "seam": "hooks.context.quota_policy.evaluate, _own_ceiling and reserved over scripts.routing.reservation.slot_gate",
+  "semgrep_rule": "feature-quota-hook-slot-gate",
+  "tests": [
+    "tests/context/test_quota_policy.py::test_a_worker_on_any_slot_account_gets_the_quota_stop_at_70_percent_left",
+    "tests/context/test_quota_policy.py::test_a_worker_on_a_non_slot_account_keeps_the_plain_handoff_line",
+    "tests/context/test_quota_policy.py::test_the_slot_line_spares_masters_and_interactive_sessions",
+    "tests/context/test_quota_policy.py::test_the_slot_gate_closes_handoff_targets_at_70_percent_left"
+  ]
+}
