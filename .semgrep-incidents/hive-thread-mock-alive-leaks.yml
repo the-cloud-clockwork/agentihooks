@@ -1,0 +1,32 @@
+rules:
+  - id: hive-thread-mock-alive-leaks
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This test replaces threading.Thread through a module's threading attribute, which is the one shared threading
+      module, with mock workers that report alive. Every module that starts a thread during the test gets the mock,
+      and a module that keeps its threads, such as the hive configuration probe running map, keeps a worker that
+      never dies. On 8 December the login recovery offer test did this; later probes skipped every name whose
+      worker read alive, and the real snapshot smoke test read OpenBao as unknown in a merge group unit shard.
+      Replace only the module under test's own name, monkeypatch.setattr(module, "threading",
+      SimpleNamespace(Thread=factory)), and stub the probes the test does not exercise.
+    paths:
+      include:
+        - /tests/
+        - hive-thread-mock-alive-leaks.py
+    patterns:
+      - pattern: $MP.setattr($MOD.threading, "Thread", $FACTORY)
+      - pattern-either:
+          - pattern-inside: |
+              def $TEST(...):
+                  ...
+                  def $FACTORY(...):
+                      ...
+                      $WORKER.is_alive.return_value = True
+                      ...
+                  ...
+          - pattern-inside: |
+              def $TEST(...):
+                  ...
+                  $WORKER.is_alive.return_value = True
+                  ...
