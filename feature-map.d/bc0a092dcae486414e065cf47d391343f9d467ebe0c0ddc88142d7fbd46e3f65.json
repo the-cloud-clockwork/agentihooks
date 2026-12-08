@@ -1,0 +1,21 @@
+{
+  "id": "master-effort-front-door",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-effort-rule-regression",
+  "behaviour": "Only the front door master runs at xhigh: a master in the front door seat, or one with no seat, runs at xhigh, never below or above it, on launch, handoff and resume, while every other master seat launches, hands off and resumes at high whatever its saved effort or the swarm range.",
+  "seam": "effort_range.bounds with the front door flag, HerdrRuntime.spawn and resume at the harness arguments, master_launch.fill, successor_fill.task and the handoff envelope master launch",
+  "tests": [
+    "tests/swarm/test_master_effort_front_door.py::test_a_second_master_seat_launches_at_high",
+    "tests/swarm/test_master_effort_front_door.py::test_a_resumed_master_runs_xhigh_only_in_the_front_door_seat",
+    "tests/swarm/test_master_effort_front_door.py::test_bounds_hold_a_second_master_at_high_and_lift_the_front_door_to_xhigh",
+    "tests/swarm/test_master_effort_front_door.py::test_a_master_child_range_is_pinned_to_the_effort_its_seat_launched_at",
+    "tests/swarm/test_master_effort_front_door.py::test_fill_gives_a_second_master_high_and_the_front_door_xhigh",
+    "tests/swarm/test_master_effort_front_door.py::test_the_handoff_envelope_carries_high_for_a_second_master_and_xhigh_at_the_front_door",
+    "tests/swarm/test_master_effort_front_door.py::test_a_master_successor_fill_names_its_own_seat_effort",
+    "tests/swarm/test_master_effort_front_door.py::test_a_master_successor_with_no_seat_is_the_front_door_and_fills_xhigh",
+    "tests/swarm/test_master_effort_front_door.py::test_a_master_task_fills_its_assignment_and_handoff_launch_by_its_own_seat"
+  ],
+  "rules": [
+    "worker-effort-above-high"
+  ]
+}

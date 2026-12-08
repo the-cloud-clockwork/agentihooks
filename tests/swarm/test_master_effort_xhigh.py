@@ -32,7 +32,7 @@ def test_master_defaults_and_saved_lower_efforts_start_at_xhigh(
 def test_new_and_handoff_master_launches_pass_xhigh_to_the_harness(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str, expected: list[str], handoff: bool
 ) -> None:
-    task = {"id": "master", "description": "Coordinate the swarm"}
+    task = {"id": "master", "description": "Coordinate the swarm", "seat": "master@sw"}
     if handoff:
         task["handoff"] = "Continue the master seat"
     assert _launched(tmp_path, monkeypatch, "master", task, harness=harness)[-len(expected) :] == expected

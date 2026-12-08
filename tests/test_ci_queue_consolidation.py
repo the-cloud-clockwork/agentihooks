@@ -38,7 +38,8 @@ def test_container_proofs_share_one_runner_without_losing_commands() -> None:
         "bash scripts/packaging/swarm-smoke-parallel.sh scripts/packaging/hive-launch-smoke.sh"
         " scripts/packaging/swarm-smoke.sh scripts/packaging/hive-join-smoke.sh scripts/packaging/compose-hive-smoke.sh"
         " scripts/packaging/compose-task-smoke.sh scripts/packaging/compose-recovery-drill.sh"
-        " scripts/packaging/compose-master-drill.sh scripts/packaging/swarm-init-smoke.sh"
+        " scripts/packaging/compose-master-drill.sh scripts/packaging/compose-effort-drill.sh"
+        " scripts/packaging/swarm-init-smoke.sh"
         " scripts/packaging/stability-smoke.sh scripts/packaging/master-reservation-smoke.sh",
         "bash scripts/packaging/hive-launch-attestation-proof.sh",
         "bash scripts/packaging/swarm-image-clients.sh local/agentihooks-swarm:clients-check",
