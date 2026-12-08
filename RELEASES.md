@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1424 · 2026-12-08
+
+### 2026-12-07 · aba157c8b0e2 · #15457 · @agenticore-app
+
+**Replay the trimmed ledger corpus in the corpus replay fixtures**
+
+The ledger corpus replay fixtures now point at the trimmed() corpus instead of the full recorded one, keeping all 43 ops but cutting tasks, followups, stamps and events down to the named essentials plus KEPT markers. This shrinks the replayed state from 8.6 MB and lowers per-op fingerprint and snapshot costs, fixing the queue shard timing regression where a worker died mid-run and pushed the Python 3.12 shard past the 12 minute CI limit. No production code changed; a new bound test guards against the trimmed corpus silently growing back toward the full dataset's size.
+
+### 2026-12-07 · 7e41fa0e83cd · #15479 · @agenticore-app
+
+**Env key name parsing never emits a line of a multi line secret value**
+
+`dotenv_keys` previously scanned env files line by line, so a base64 line inside a quoted multi line secret (like a PEM key) could be misread as a key name and leaked. It now parses key statements across the whole file, correctly consuming single and double quoted values with continuation lines and escaped quotes, matching python-dotenv's own reading. This stops secrets such as `GITHUB_APP_PRIVATE_KEY` from being exposed in hive config snapshots and hive compare transcripts, with no change to callers' interfaces.
+
 ## v2.17.1420 · 2026-12-07
 
 ### 2026-12-07 · f005f07bac79 · #15402 · @agenticore-app
