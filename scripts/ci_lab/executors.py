@@ -136,22 +136,22 @@ class Trampolines:
         pair = (head, base)
         with self.lock:
             gate = self.building.setdefault(pair, threading.Lock())
-        with gate:
-            with self.lock:
-                found = self.built.get(pair)
-            if found is None:
-                try:
+        try:
+            with gate:
+                with self.lock:
+                    found = self.built.get(pair)
+                if found is None:
                     names = _trampolined(tree, base, head)
                     files = _rewritten(tree)
                     with self.lock:
                         self.built[pair] = (files, names)
                         while len(self.built) > self.kept:
                             self.built.popitem(last=False)
-                finally:
-                    with self.lock:
-                        if self.building.get(pair) is gate:
-                            del self.building[pair]
-                return names
+                    return names
+        finally:
+            with self.lock:
+                if self.building.get(pair) is gate:
+                    del self.building[pair]
         files, names = found
         for path, text in files.items():
             (tree / path).write_text(text)
