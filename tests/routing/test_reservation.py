@@ -69,6 +69,7 @@ def test_interactive_sessions_count_the_slug_marker(tmp_path: Path) -> None:
     assert reservation.interactive_sessions("claude", "main", tmp_path) == 2
 
 
+@pytest.mark.feature("worker-master-slot-gate")
 def test_slot_gate_reads_the_declared_login_for_each_harness(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reservation.master_account, "load_logins", lambda env: (MasterAccount("claude", "slot"),))
     gate = reservation.slot_gate("claude", {})

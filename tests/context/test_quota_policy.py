@@ -905,6 +905,7 @@ def _evaluate(
     return reads, decided
 
 
+@pytest.mark.feature("worker-quota-handoff-at-master-reservation")
 def test_evaluate_reads_no_slot_gate_below_the_slot_line(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _evaluate(monkeypatch, 10.0, 29.9) == ([], [])
 

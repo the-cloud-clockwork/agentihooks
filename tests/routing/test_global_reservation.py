@@ -113,6 +113,7 @@ def test_pending_refresh_and_cross_account_retry_do_not_take_new_room(redis, clo
     assert slots.counts() == {"codex:one": 1, "claude:one": 1}
 
 
+@pytest.mark.feature("worker-master-slot-gate")
 def test_slot_gate_ignores_the_master_census(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 

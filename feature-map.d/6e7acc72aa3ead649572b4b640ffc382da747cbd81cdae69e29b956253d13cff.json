@@ -9,6 +9,7 @@
     "tests/context/test_quota_policy.py::test_reserved_candidates_take_no_handoff",
     "tests/context/test_quota_policy.py::test_evaluate_hands_a_worker_off_at_the_slot_line",
     "tests/context/test_quota_policy.py::test_evaluate_leaves_a_master_on_its_account_at_the_slot_line",
-    "tests/context/test_quota_policy.py::test_an_interactive_session_on_a_slot_account_ignores_the_slot_line"
+    "tests/context/test_quota_policy.py::test_an_interactive_session_on_a_slot_account_ignores_the_slot_line",
+    "tests/context/test_quota_policy.py::test_evaluate_reads_no_slot_gate_below_the_slot_line"
   ]
 }
