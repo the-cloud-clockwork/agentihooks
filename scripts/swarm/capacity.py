@@ -10,12 +10,11 @@ from scripts import codex_router, quota_state, session_bands
 from scripts.routing import claude_api, codex_api, master_account, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, account_key
 from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt
-from scripts.swarm.keyspace import ROOT
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import AUTO_SCALING, AgentRecord, RedisStore, SwarmConfig
 
 if TYPE_CHECKING:
-    from scripts.routing.reservation import Reservation
+    from scripts.routing.reservation import SlotGate
 
 LANES = ("eng", "ci", "plan", "review")
 SCALED_LANES = ("eng", "ci", "plan")
@@ -250,14 +249,10 @@ def accounts(environ: dict, now: float, refresh: bool = True, redis: Any = None)
 
 
 def reserved_accounts(rows: list[Account], environ: Mapping[str, str]) -> list[Account]:
-    """Close each harness's reserved master account for workers at the ceiling the quota hook enforces."""
     from scripts.routing import reservation
 
-    store = reservation._store(environ)
     for harness in LABELS:
-        held = reservation.current(harness, environ)
-        for each in (held, *reservation.other_logins(harness, environ)):
-            rows = latch(reserve(rows, each), each, store)
+        rows = reserve(rows, reservation.slot_gate(harness, environ))
     return rows
 
 
@@ -280,7 +275,7 @@ def worker_accounts(environ: dict[str, str], now: float, refresh: bool = True) -
     return reserved_accounts(_claude(environ, now, refresh, worker=True) + _codex(environ, now, refresh), environ)
 
 
-def reserve(rows: list[Account], held: "Reservation | None") -> list[Account]:
+def reserve(rows: list[Account], held: "SlotGate | None") -> list[Account]:
     if held is None:
         return rows
     return [
@@ -289,38 +284,6 @@ def reserve(rows: list[Account], held: "Reservation | None") -> list[Account]:
         else row
         for row in rows
     ]
-
-
-def latch(rows: list[Account], held: "Reservation | None", store: RedisStore | None) -> list[Account]:
-    """Keep the reserved account closed for workers until its week resets."""
-    from redis.exceptions import RedisError
-
-    if held is None or store is None:
-        return rows
-    key = f"{ROOT}:reserved-closed:{held.harness}:{held.slug}"
-    index = next(
-        (
-            i
-            for i, row in enumerate(rows)
-            if row.harness == held.harness and account_key(row.name) == account_key(held.slug) and row.kind != API
-        ),
-        None,
-    )
-    if index is None:
-        return rows
-    row = rows[index]
-    try:
-        if row.reserved:
-            if row.week_resets_at:
-                store.redis.set(key, row.reserved, exat=row.week_resets_at)
-            return rows
-        reason = store.redis.get(key)
-    except (RedisError, OSError):
-        return rows
-    if not reason:
-        return rows
-    closed = replace(row, state=quota_state.CLOSED, cap=0, reserved=reason, unreserved_cap=row.cap)
-    return [*rows[:index], closed, *rows[index + 1 :]]
 
 
 def unreserved(rows: list[Account]) -> list[Account]:

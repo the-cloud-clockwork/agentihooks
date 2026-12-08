@@ -1,0 +1,14 @@
+{
+  "id": "worker-slot-gate-fail-closed",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-fail-closed",
+  "behaviour": "Subscription workers are refused when master login inventory cannot be read, with a named reason, and forced Claude and Codex routes refuse protected accounts without weekly readings. Masters, API routes and other harness rows retain their exemptions.",
+  "seam": "reservation.slot_gate, SlotGate.closes, claude_quota_balancer.forced and select_credential, codex_router.select",
+  "semgrep_rule": "feature-worker-slot-gate-fail-closed",
+  "tests": [
+    "tests/routing/test_reservation_hooks.py::test_forced_claude_worker_refuses_a_missing_week_reading",
+    "tests/routing/test_reservation_hooks.py::test_forced_codex_worker_refuses_a_missing_week_reading",
+    "tests/routing/test_reservation_hooks.py::test_claude_worker_refuses_an_unreadable_master_login_list",
+    "tests/routing/test_reservation_hooks.py::test_codex_worker_refuses_an_unreadable_master_login_list"
+  ]
+}

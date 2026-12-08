@@ -1,12 +1,11 @@
 rules:
-  - id: worker-routing-without-master-reservation
+  - id: worker-routing-without-slot-gate
     languages: [python]
     severity: ERROR
     message: >-
-      Worker routing offered a master login account without the master reservation check, so workers drain every
-      master login account and every front door master starts on a spent login. Claude routing builds ClaudeTokenSource with the held and other login
-      reservations, Codex routing builds CodexAccountSource with the held reservation, and capacity returns worker
-      rows through reserved_accounts.
+      Worker admission must use the shared slot gate at seventy percent week left for every configured master
+      login account, independent of live master counts. Both token sources receive that gate and capacity
+      applies it before offering worker rows.
     paths:
       include:
         - /scripts/claude_quota_balancer.py
@@ -18,12 +17,14 @@ rules:
           - pattern-inside: |
               def select_credential(...):
                   ...
-          - pattern: ClaudeTokenSource($OPTIONS, $LIVE, $EXCLUDED)
+          - pattern: ClaudeTokenSource(...)
+          - pattern-not: ClaudeTokenSource($OPTIONS, $LIVE, $EXCLUDED, $GATE)
       - patterns:
           - pattern-inside: |
               def select(...):
                   ...
-          - pattern: CodexAccountSource(sessions=$SESSIONS)
+          - pattern: CodexAccountSource(...)
+          - pattern-not: CodexAccountSource(..., gate=$GATE, ...)
       - patterns:
           - pattern-either:
               - pattern-inside: |
@@ -35,3 +36,19 @@ rules:
           - pattern-either:
               - pattern: return _claude(...) + _codex(...)
               - pattern: return _global(...)
+      - patterns:
+          - pattern: |
+              def reserved_accounts(...):
+                  ...
+          - pattern-not: |
+              def reserved_accounts(...):
+                  ...
+                  for $HARNESS in $HARNESSES:
+                      $ROWS = reserve($ROWS, $MODULE.slot_gate($HARNESS, $ENV))
+                  ...
+      - patterns:
+          - pattern-inside: |
+              def forced(...):
+                  ...
+          - pattern: return RouteDecision($CREDENTIAL, None, "forced")
+          - pattern-not: return RouteDecision(None, None, "forced", kind=API)

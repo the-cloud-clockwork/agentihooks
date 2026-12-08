@@ -1,14 +1,18 @@
 {
   "id": "master-login-reservation-latch",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/t-restore-master-worker-reservation",
-  "behaviour": "Once capacity closes a master login account for workers it remembers the closure in Redis until that account's week resets, so a dip in live masters does not reopen it; an account below the line is never closed, the closure reaches no other harness or api row, and a Redis failure leaves the live reservation in charge.",
-  "seam": "capacity.accounts and capacity.worker_accounts through capacity.reserved_accounts and capacity.latch",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "Capacity closes master slot accounts solely from current weekly quota left, preserves the refusal reason and unreserved capacity, and reopens after a reset without persistent closure memory.",
+  "seam": "capacity.reserved_accounts",
   "tests": [
-    "tests/swarm/test_reserved_latch.py::test_a_reserved_account_stays_closed_for_workers_when_the_live_master_count_dips",
-    "tests/swarm/test_reserved_latch.py::test_the_closure_lasts_until_the_account_week_resets",
-    "tests/swarm/test_reserved_latch.py::test_an_account_below_its_worker_stop_is_never_closed",
-    "tests/swarm/test_reserved_latch.py::test_the_closure_never_reaches_another_harness_or_an_api_row",
-    "tests/swarm/test_reserved_latch.py::test_a_redis_failure_leaves_the_live_reservation_in_charge"
-  ]
+    "tests/swarm/test_reserved_latch.py::test_capacity_uses_week_left_without_persistent_closure",
+    "tests/swarm/test_reserved_latch.py::test_a_reset_reading_reopens_capacity_without_a_latch",
+    "tests/swarm/test_reserved_latch.py::test_redeclaring_slots_releases_the_old_account",
+    "tests/swarm/test_reserved_latch.py::test_slot_capacity_never_closes_another_harness_or_an_api_row",
+    "tests/swarm/test_reserved_latch.py::test_missing_week_reset_does_not_change_the_slot_gate"
+  ],
+  "rules": [
+    "worker-routing-without-slot-gate"
+  ],
+  "semgrep_rule": "feature-worker-master-slot-gate"
 }
