@@ -66,7 +66,8 @@ def test_the_placing_steps_of_the_place_and_masters_modules_but_quota_notice_and
     placing = {step.name for step in declared if getattr(step, "placing", False)}
     kept = {step.name for step in declared if getattr(step, "kept", False)}
 
-    assert kept == placing - {"quota notice", "dispatch seat"}
+    assert kept - {"rank pass"} == placing - {"quota notice", "dispatch seat"}
+    assert "rank pass" not in placing
     assert kept == {
         "master down",
         "tick master",
