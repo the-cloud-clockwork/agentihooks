@@ -1,0 +1,10 @@
+rules:
+  - id: feature-hive-container-env-mcp-keys
+    languages: [generic]
+    severity: ERROR
+    message: The worker container env capture must keep MCP_KEY_ variables, or agent panes over the hive sshd send an empty gateway bearer.
+    paths:
+      include:
+        - /deploy/worker/start.sh
+        - hive-container-env-mcp-keys.test.sh
+    pattern-regex: '(?m)^keep = re\.compile\((?![^\n]*\bMCP_KEY_)[^\n]*'

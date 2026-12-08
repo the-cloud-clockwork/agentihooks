@@ -2,6 +2,7 @@ import io
 import json
 import subprocess
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import yaml
 from scripts import ci_queue_order as order
 
 ROOT = Path(__file__).resolve().parents[1]
+CREATED = datetime(2026, 12, 3, 9, tzinfo=UTC).timestamp()
 
 
 @pytest.mark.feature("queue-head-runner-admission")
@@ -82,6 +84,7 @@ def queue(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             "workflow_runs": [run]
         },
         f"{root}/actions/runs/10": run.copy(),
+        f"{root}/actions/runs/11": {"id": 11, "created_at": "2026-12-03T09:00:00Z"},
         f"{root}/actions/runs/10/attempts/1/jobs": jobs,
         f"{root}/actions/runs/10/artifacts?per_page=100&name=split-3.12": {
             "artifacts": [{"id": 20, "name": "split-3.12", "expired": False, "created_at": started}]
@@ -109,7 +112,7 @@ def queue(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return responses
 
 
-def _admitted(queue: dict[str, Any], plans: dict[tuple[int, int], set[str] | None] | None = None) -> bool:
+def _admitted(queue: dict[str, Any], plans: dict[tuple[int, int], set[str] | None] | None = None) -> bool | None:
     return order.admitted(
         "owner/repo", "base", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head", {} if plans is None else plans
     )
@@ -270,6 +273,8 @@ def test_the_admission_entrypoint_waits_without_holding_a_queue_runner(
     monkeypatch.setenv("GITHUB_EVENT_NAME", "merge_group")
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "11")
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + 60)
     sleeps = []
 
     def sleep(seconds: float) -> None:
@@ -293,6 +298,8 @@ def test_a_removed_group_waits_for_cancellation_without_failing_or_admitting(
     monkeypatch.setenv("GITHUB_EVENT_NAME", "merge_group")
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "11")
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + 60)
     sleeps = []
 
     def sleep(seconds: float) -> None:
@@ -331,6 +338,97 @@ def test_admission_rejects_non_queue_events(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
     with pytest.raises(ValueError, match="only on merge groups"):
         order.main()
+
+
+def _queue_entrypoint(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    event = tmp_path / "event.json"
+    ref = "refs/heads/gh-readonly-queue/dev/pr-2-base"
+    event.write_text(json.dumps({"merge_group": {"base_sha": "base", "head_sha": "head", "head_ref": ref}}))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "merge_group")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "11")
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_never_allocated_predecessor_admits_the_group_at_its_bound_from_creation(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _queue_entrypoint(monkeypatch, tmp_path)
+    clock = [CREATED + 59.5]
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        assert len(sleeps) < 60, "The predecessor wait has no bound"
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(order.time, "time", lambda: clock[0])
+    monkeypatch.setattr(order.time, "sleep", sleep)
+    order.main()
+    assert clock[0] == CREATED + order.ADMISSION_BOUND_SECONDS
+    assert sleeps == [60] * 10 + [0.5]
+    assert "repos/owner/repo/actions/runs/11" in queue["calls"]
+    output = capsys.readouterr().out.splitlines()
+    assert output[-1] == "The 11 minute admission bound since the group was created has passed; admitting this group"
+    assert "The predecessor has no unassigned queue demand; admitting this group" not in output
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_waiting_group_first_polled_at_its_bound_is_admitted_without_sleeping(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _queue_entrypoint(monkeypatch, tmp_path)
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + order.ADMISSION_BOUND_SECONDS)
+    monkeypatch.setattr(order.time, "sleep", lambda seconds: pytest.fail(f"A group at its bound slept {seconds}s"))
+    order.main()
+    output = capsys.readouterr().out.splitlines()
+    assert output == ["The 11 minute admission bound since the group was created has passed; admitting this group"]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_removed_group_keeps_waiting_for_cancellation_after_the_bound(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _queue_entrypoint(monkeypatch, tmp_path)
+    endpoint = "repos/owner/repo/git/ref/heads/gh-readonly-queue/dev/pr-2-base"
+    queue[endpoint] = subprocess.CalledProcessError(
+        1, ["gh", "api", endpoint], stderr=b"gh: Reference does not exist (HTTP 404)\n"
+    )
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise KeyboardInterrupt("workflow cancelled")
+
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + order.ADMISSION_BOUND_SECONDS + 600)
+    monkeypatch.setattr(order.time, "sleep", sleep)
+    with pytest.raises(KeyboardInterrupt, match="workflow cancelled"):
+        order.main()
+    assert sleeps == [60, 60]
+    assert "admitting this group" not in capsys.readouterr().out
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_failed_predecessor_still_fails_admission_after_the_bound(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _queue_entrypoint(monkeypatch, tmp_path)
+    runs = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"]
+    runs["workflow_runs"][0].update(status="completed", conclusion="failure")
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + order.ADMISSION_BOUND_SECONDS + 60)
+    with pytest.raises(ValueError, match="did not succeed"):
+        order.main()
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_the_admission_bound_leaves_the_groups_own_work_inside_the_queue_timeout() -> None:
+    rules = json.loads((ROOT / ".github/rulesets/dev-no-delete.json").read_text())["rules"]
+    timeout = next(rule["parameters"] for rule in rules if rule["type"] == "merge_queue")
+    assert order.QUEUE_CHECK_TIMEOUT_SECONDS == timeout["check_response_timeout_minutes"] * 60
+    assert order.GROUP_WORK_SECONDS == 34 * 60, "Green groups took 33.4 minutes at p95 from queue order to the gate"
+    assert order.ADMISSION_BOUND_SECONDS == 11 * 60
 
 
 @pytest.mark.feature("queue-head-runner-admission")

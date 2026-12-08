@@ -1,0 +1,12 @@
+{
+  "id": "hub-refusal-hold-lifts-on-range-or-release",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-hold-lifts-on-range",
+  "behaviour": "A spawn refusal hold the hub keeps for a task on a hive lifts on the next ask after the swarm effort range changes or the hive reports a different release, as it does after a hive capacity change, so a widened range or a hive rolled onto a release that no longer refuses offers the held task again at once; rewriting the same range and the same release keeps the task held.",
+  "seam": "Admission.reopen and Admission.admit over the refusal hold",
+  "semgrep_rule": "feature-hub-refusal-hold-compares-range-and-release",
+  "tests": [
+    "tests/hub/test_refusal_hold_range.py::test_a_held_task_is_admitted_once_the_swarm_effort_range_or_hive_release_changes",
+    "tests/hub/test_refusal_hold_range.py::test_a_held_task_stays_held_when_the_range_and_release_are_rewritten_unchanged"
+  ]
+}

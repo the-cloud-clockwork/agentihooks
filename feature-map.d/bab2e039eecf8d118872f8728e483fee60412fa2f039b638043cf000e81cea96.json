@@ -1,0 +1,11 @@
+{
+  "id": "hive-container-env-mcp-keys",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-three-gateway-401",
+  "behaviour": "A hive worker start copies every MCP_KEY_ variable of the pod into the container env file, so agent sessions spawned over the hive sshd expand the gateway tools MCP bearer to a real key instead of an empty one.",
+  "seam": "deploy/worker/start.sh container env capture written to hive-container.env",
+  "tests": [
+    "tests/deployment/test_worker_hive.py::test_the_container_env_carries_mcp_gateway_keys_to_sshd_sessions"
+  ],
+  "semgrep_rule": "feature-hive-container-env-mcp-keys"
+}
