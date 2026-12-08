@@ -1,0 +1,41 @@
+def _health_findings(cli: object, get: object) -> None:
+    # ruleid: feature-health-findings-worker
+    value = findings(store, slug, config, tasks, events, view)
+    # ruleid: feature-health-findings-worker
+    box["found"] = value
+
+
+def _health_findings(cli: object, get: object) -> None:
+    # ruleid: feature-health-findings-worker
+    value = health_compute.compute(snapshot)
+    if _health_current(get, deadline, doc, view, current, box):
+        # ok: feature-health-findings-worker
+        box["found"] = value
+
+
+def _health_findings(cli: object, get: object) -> None:
+    # ok: feature-health-findings-worker
+    value = cpu_worker.WORKER.run(cpu_worker.HEALTH, snapshot, deadline).value
+    if _health_current(get, deadline, doc, view, current, box):
+        # ok: feature-health-findings-worker
+        box["found"] = value
+
+
+def compute(snapshot: object) -> object:
+    # ruleid: feature-health-findings-worker
+    store.redis.get("state")
+    # ruleid: feature-health-findings-worker
+    placement_waits.prune(store, slug, tasks, at)
+    # ruleid: feature-health-findings-worker
+    checks.cached(client, prefix)
+    # ruleid: feature-health-findings-worker
+    verdicts.visible(found, at, cooldown)
+    # ruleid: feature-health-findings-worker
+    os.getenv("HEALTH_LIMIT")
+    # ruleid: feature-health-findings-worker
+    get_redis()
+
+
+def compute(snapshot: object) -> object:
+    # ok: feature-health-findings-worker
+    return finding_rows.attach(health.findings(snapshot), events, tasks, rows)

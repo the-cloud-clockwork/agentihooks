@@ -1,0 +1,40 @@
+rules:
+  - id: feature-health-findings-worker
+    languages: [python]
+    severity: ERROR
+    message: Compute health in the worker, keep effects in parent adapters, and guard found publication with the current pass and deadline.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              def _health_findings(...):
+                ...
+          - pattern-either:
+              - pattern: findings(...)
+              - pattern: $S.findings(...)
+              - pattern: $S.compute(...)
+              - pattern: $TIMING.call(findings, ...)
+      - patterns:
+          - pattern-inside: |
+              def _health_findings(...):
+                ...
+          - pattern: $BOX["found"] = $VALUE
+          - pattern-not-inside: |
+              if _health_current(...):
+                ...
+      - patterns:
+          - pattern-inside: |
+              def compute(...):
+                ...
+          - pattern-either:
+              - pattern: $STORE.redis
+              - pattern: get_redis(...)
+              - pattern: $STORE.prune(...)
+              - pattern: $CHECKS.cached(...)
+              - pattern: $VERDICTS.visible(...)
+              - pattern: os.getenv(...)
+              - pattern: os.environ
+    paths:
+      include:
+        - /scripts/tick/steps/report.py
+        - /scripts/swarm/health/compute.py
+        - '*.test.py'

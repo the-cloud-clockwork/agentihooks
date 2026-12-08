@@ -9,6 +9,11 @@
     "tests/tick/test_health_worker_path.py::test_expired_or_stale_health_pass_never_publishes",
     "tests/tick/test_health_worker_path.py::test_failed_health_worker_reply_runs_no_parent_apply_or_publication",
     "tests/tick/test_health_worker_path.py::test_shared_health_worker_preserves_all_detector_findings_and_order",
-    "tests/tick/test_health_worker_path.py::test_health_step_declares_parent_effects_and_feature"
-  ]
+    "tests/tick/test_health_worker_path.py::test_health_step_declares_parent_effects_and_feature",
+    "tests/tick/steps/test_health_findings.py::test_health_findings",
+    "tests/tick/test_health_worker_path.py::test_parent_health_reads_and_pruning_require_declared_ports",
+    "tests/tick/test_health_worker_path.py::test_health_worker_records_child_cpu_and_process",
+    "tests/tick/test_health_worker_path.py::test_health_pass_already_expired_or_ended_never_gathers"
+  ],
+  "semgrep_rule": "feature-health-findings-worker"
 }

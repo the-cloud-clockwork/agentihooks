@@ -3,6 +3,7 @@ found on the same inputs, in the same order, and finds it again in a spawned pro
 
 import os
 import pickle
+from collections.abc import Iterator
 from multiprocessing import get_context
 from typing import Any
 
@@ -18,6 +19,11 @@ pytestmark = pytest.mark.unit
 
 MASTER = "master@a1b2c3-0001"
 WORKERS = [f"engineer@a1b2c3-{n:04d}" for n in range(2, 6)]
+
+
+class _MembershipOnly(frozenset[str]):
+    def __iter__(self) -> Iterator[str]:
+        raise AssertionError("health sets support membership only")
 
 
 def _tasks(count: int) -> list[dict[str, Any]]:
@@ -128,8 +134,8 @@ def test_the_snapshot_compute_reads_the_waiting_and_green_sets_only_by_membershi
         snapshot.rows,
         snapshot.activity,
         snapshot.limits,
-        frozenset(sorted(snapshot.waiting, reverse=True)),
-        frozenset(sorted(snapshot.green)),
+        _MembershipOnly(snapshot.waiting),
+        _MembershipOnly(snapshot.green),
         snapshot.talk,
         snapshot.detected,
     )

@@ -34,6 +34,7 @@ DETECTORS = (
     "order_waiting",
     "ordering_dependencies",
     "placement_waits",
+    "master_hive_findings",
     "standing",
     "early_ends",
     "hive_writes",

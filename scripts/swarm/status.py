@@ -4,6 +4,7 @@ import json
 import os
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
@@ -125,9 +126,15 @@ def verdict_store(store, slug):
     return verdicts.VerdictStore(store.redis, store.key(slug, "findings"))
 
 
-def findings(
+@dataclass(frozen=True)
+class Gathered:
+    snapshot: health_compute.Snapshot
+    agents: list[AgentRecord]
+
+
+def gather_findings(
     store: Any, slug: str, config: Any, tasks: list[dict[str, Any]], events: list[Any], view: Any = None
-) -> list[Any]:
+) -> Gathered:
     agents, limits = store.agents(slug), health.limits()
     if view is None:
         pending = checks.cached(store.redis, store.key(slug, "checks"), approval=config.autonomy == ASSIST)
@@ -186,13 +193,22 @@ def findings(
         + quiet_hives.findings(store.redis, now_ms())
         + restore_wait.findings(store, slug, now_ms())
     )
-    found = health_compute.compute(
-        health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
-    )
-    found = outage.hold_findings(store, slug, found, agents)
+    return Gathered(health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected), agents)
+
+
+def apply_findings(store: Any, slug: str, gathered: Gathered, found: list[health.Finding]) -> list[Any]:
+    found = outage.hold_findings(store, slug, found, gathered.agents)
     if ledger_probe.holding(store, slug):
         found = [f for f in found if f.kind not in PAUSED_WHILE_SLOW]
+    limits = gathered.snapshot.limits
     return verdict_store(store, slug).visible(found, now_ms(), limits.cooldown_minutes * 60_000)
+
+
+def findings(
+    store: Any, slug: str, config: Any, tasks: list[dict[str, Any]], events: list[Any], view: Any = None
+) -> list[Any]:
+    gathered = gather_findings(store, slug, config, tasks, events, view)
+    return apply_findings(store, slug, gathered, health_compute.compute(gathered.snapshot))
 
 
 def _health_rows(store, slug, agents, quiet, at):

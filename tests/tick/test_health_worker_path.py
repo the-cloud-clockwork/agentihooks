@@ -1,4 +1,7 @@
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -12,8 +15,10 @@ from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick import cpu_worker
 from scripts.tick.adapters.calls import SpawnStoreCalls
 from scripts.tick.adapters.coordination import StoreCoordination
+from scripts.tick.adapters.fakes import fake_tools
 from scripts.tick.adapters.host import local_host
 from scripts.tick.deadline import Deadline
+from scripts.tick.ports import UndeclaredEffect
 from scripts.tick.steps import report
 
 pytestmark = pytest.mark.unit
@@ -203,6 +208,72 @@ def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypa
         assert worker._child is not None and worker._child.pid != os.getpid()
     finally:
         worker.close()
+
+
+@pytest.mark.feature("tick-health-findings-worker")
+@pytest.mark.parametrize("effects", [frozenset({"host"}), frozenset({"coordination"})])
+def test_parent_health_reads_and_pruning_require_declared_ports(
+    monkeypatch: pytest.MonkeyPatch, effects: frozenset[str]
+) -> None:
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0)
+    store.create(config)
+
+    def prune(proxy: Any, *args: Any) -> None:
+        proxy.redis.set("health-pruned", "yes")
+
+    monkeypatch.setattr(status.placement_waits, "prune", prune)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", lambda *args: pytest.fail("worker ran before parent authority"))
+    tools = replace(
+        fake_tools(), host=local_host(store, "sw", {}), coordination=StoreCoordination(store, "sw", "health")
+    ).for_effects(effects)
+    state = {
+        "slug": "sw",
+        "config": config,
+        "doc": {},
+        "view": None,
+        "box": {},
+        "tools": tools,
+        "deadline": Deadline.after(10),
+    }
+    with pytest.raises(UndeclaredEffect):
+        report._health_findings(SimpleNamespace(), state.get)
+    assert "found" not in state["box"]
+    assert not store.redis.exists("health-pruned")
+
+
+@pytest.mark.feature("tick-health-findings-worker")
+def test_health_worker_records_child_cpu_and_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    state, _, _, _ = _pass()
+    measured: dict[str, Any] = {}
+
+    @contextmanager
+    def step(name: str) -> Iterator[dict[str, Any]]:
+        assert name == "health worker"
+        yield measured
+
+    monkeypatch.setattr(timing, "step", step)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", lambda *args: cpu_worker.Reply(["child finding"], 123, 0.02))
+    report._health_findings(SimpleNamespace(), state.get)
+    assert measured == {"worker_pid": 123, "worker_cpu_s": 0.02}
+
+
+@pytest.mark.feature("tick-health-findings-worker")
+@pytest.mark.parametrize("ended", [False, True])
+def test_health_pass_already_expired_or_ended_never_gathers(monkeypatch: pytest.MonkeyPatch, ended: bool) -> None:
+    state, calls, clock, record = _pass()
+    if ended:
+        record["end_ms"] = 1
+    else:
+        clock[0] = 10
+    monkeypatch.setattr(cpu_worker.WORKER, "run", lambda *args: pytest.fail("worker ran for a closed pass"))
+    token = timing.PASS.set(record)
+    try:
+        report._health_findings(SimpleNamespace(), state.get)
+    finally:
+        timing.PASS.reset(token)
+    assert not calls
+    assert "found" not in state["box"]
 
 
 @pytest.mark.feature("tick-health-findings-worker")
