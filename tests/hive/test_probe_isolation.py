@@ -34,7 +34,9 @@ def _passed(stdout: str) -> list[str]:
 @pytest.mark.feature("hive-probe-state-isolated-per-test")
 def test_each_hive_test_starts_with_an_empty_probe_map() -> None:
     assert config_probes.RUNNING == {}
-    config_probes.RUNNING["openbao"] = Mock(**{"is_alive.return_value": True})
+    live = Mock()
+    live.is_alive.return_value = True
+    config_probes.RUNNING["openbao"] = live
 
 
 @pytest.mark.feature("hive-probe-state-isolated-per-test")
