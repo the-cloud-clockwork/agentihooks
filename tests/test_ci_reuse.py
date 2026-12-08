@@ -537,12 +537,14 @@ def test_an_identical_queue_tree_prints_the_source_run_outputs(full_source, tmp_
     assert destination.read_text() == "earlier=kept\n" + outputs
 
 
-def test_the_record_names_every_trusted_grading_input(reuse_repo, tmp_path, monkeypatch):
+def test_the_record_names_every_trusted_grading_input(
+    reuse_repo: tuple[Path, str, str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts import ci_reuse
 
     class Clock:
         @staticmethod
-        def now(zone):
+        def now(zone: Any) -> datetime:
             return datetime(2026, 1, 2, tzinfo=UTC) if zone is UTC else datetime(1999, 1, 1)
 
     root, base, head, _ = reuse_repo
@@ -562,6 +564,7 @@ def test_the_record_names_every_trusted_grading_input(reuse_repo, tmp_path, monk
             "base": git(root, "rev-parse", f"{base}^{{tree}}"),
             "grader": git(root, "rev-parse", f"{grader}^{{tree}}"),
             "workflow": git(root, "rev-parse", "HEAD:.github"),
+            "tested_workflow": git(root, "rev-parse", f"{head}:.github"),
             "day": "2026-01-02",
         },
         "reused": False,
@@ -572,6 +575,24 @@ def test_the_record_names_every_trusted_grading_input(reuse_repo, tmp_path, monk
         result.stdout
         == f"required-tree-sha256={digest}\nreused=false\nrun=\nattempt=\ngrader={grader}\nrecorded=true\n"
     )
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_record_distinguishes_tested_workflow_from_protected_workflow(
+    reuse_repo: tuple[Path, str, str, str], tmp_path: Path
+) -> None:
+    root, base, head, _ = reuse_repo
+    (root / ".github/extra.yml").write_text("changed: true\n")
+    git(root, "add", ".github/extra.yml")
+    tested = git(root, "commit-tree", git(root, "write-tree"), "-p", head, input="workflow change\n")
+    output = tmp_path / "tested-workflow.json"
+    result = invoke(root, base, tested, "pull_request", output)
+    assert result.returncode == 0, result.stdout + result.stderr
+    record = json.loads(output.read_text())
+    assert record["tree"] == git(root, "rev-parse", f"{tested}^{{tree}}")
+    assert record["inputs"]["workflow"] == git(root, "rev-parse", "HEAD:.github")
+    assert record["inputs"]["tested_workflow"] == git(root, "rev-parse", f"{tested}:.github")
+    assert record["inputs"]["workflow"] != record["inputs"]["tested_workflow"]
 
 
 def test_a_pull_request_record_names_the_merge_base_with_current_dev_not_the_frozen_event_base(reuse_repo, tmp_path):
