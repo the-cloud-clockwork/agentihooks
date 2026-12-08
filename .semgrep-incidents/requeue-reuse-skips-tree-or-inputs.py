@@ -32,7 +32,12 @@ def same_inputs_borrows_a_later_contract(current: dict[str, Any], earlier: dict[
     required = {"workflow", "day"}
     current_inputs = {key: value for key, value in current["inputs"].items() if key not in {"base", "grader"}}
     earlier_inputs = {key: value for key, value in earlier["inputs"].items() if key not in {"base", "grader"}}
-    return earlier["tree"] == current["tree"] and earlier_inputs == current_inputs and earlier["reused"] is False
+    return (
+        bool(required)
+        and earlier["tree"] == current["tree"]
+        and earlier_inputs == current_inputs
+        and earlier["reused"] is False
+    )
 
 
 # ok: requeue-reuse-skips-tree-or-inputs
