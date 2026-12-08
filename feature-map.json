@@ -6704,6 +6704,19 @@
       ]
     },
     {
+      "id": "swarm-handoff-main-thread",
+      "origin": "regression",
+      "behaviour": "Only the main session emits context handoff directives. A child sharing its parent session identifier leaves preparation and hard gate markers untouched so the parent still receives its directive once.",
+      "seam": "context recycle directive and PreToolUse or PostToolUse hook payload routing",
+      "tests": [
+        "tests/context/test_handoff_main_thread.py::test_child_hook_preserves_the_directive_for_its_parent",
+        "tests/context/test_handoff_main_thread.py::test_recycle_wrapper_defaults_to_the_main_thread",
+        "tests/context/test_handoff_main_thread.py::test_missing_session_never_reads_usage_or_creates_a_marker"
+      ],
+      "semgrep_rule": "feature-handoff-main-thread",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-handoff-prep-not-delivered"
+    },
+    {
       "id": "swarm-handoff-preparation",
       "origin": "inventory",
       "behaviour": "A bound session reaching the compact limit gets the handoff preparation directive with its deadline, and the hard gate sits fifty thousand tokens above the limit.",
