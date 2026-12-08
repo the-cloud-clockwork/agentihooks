@@ -1,5 +1,6 @@
 import time
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -87,16 +88,16 @@ def test_a_redis_failure_records_a_skip_instead_of_failing_the_tick(capsys):
 
 
 class SetRefused(Stalled):
-    def __getattr__(self, name):
-        if name != "set":
-            return getattr(self.client, name)
+    def __getattr__(self, name: str) -> Any:
+    if name not in ("set", "eval"):
+        return getattr(self.client, name)
 
-        def refused(*args, **kwargs):
-            from redis.exceptions import ConnectionError as RedisConnectionError
+    def refused(*args: Any, **kwargs: Any) -> None:
+        from redis.exceptions import ConnectionError as RedisConnectionError
 
-            raise RedisConnectionError("Connection reset by peer")
+        raise RedisConnectionError("Connection reset by peer")
 
-        return refused
+    return refused
 
 
 def test_a_failed_state_save_records_a_skip(monkeypatch, capsys):

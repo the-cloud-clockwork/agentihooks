@@ -50,7 +50,7 @@ def test_parent_rejects_a_decision_after_authority_changes(
             marks["newer"] = True
             store.redis.set(store.key(SLUG, night_watch.KEY), json.dumps(marks))
         elif changed == "seat":
-            store.put_agent(SLUG, AgentRecord("replacement", "master", "master", generation=2, seat="master@sw"))
+            store.put_agent(SLUG, AgentRecord("replacement", "master", "master", seat="master@sw"))
         elif changed == "lease":
             current[0] = lease.Lease("successor", 2, initial.expires_at)
         else:
@@ -92,3 +92,41 @@ def test_a_worker_timeout_has_no_parent_effect_and_the_next_pass_recovers(
     run(store, rig, NOW + 10 * MINUTE)
     run(store, rig, NOW + 11 * MINUTE)
     assert rig.respawned == [NOW + 10 * MINUTE]
+
+
+@pytest.mark.feature("night-watch-decisions-deterministic")
+@pytest.mark.parametrize("mode", ["enforce", "observe", "off"])
+def test_worker_decisions_match_the_recorded_in_process_watch(store: RedisStore, mode: str) -> None:
+    import os
+    from copy import deepcopy
+
+    store.update(SLUG, gates={"nightwatch": mode})
+    marks = {"at": NOW + 9 * MINUTE, night_watch.SEAT: {"since": NOW}}
+    store.redis.set(store.key(SLUG, night_watch.KEY), json.dumps(marks))
+    expected_rig, actual_rig = Rig(), Rig()
+    at = NOW + 10 * MINUTE
+    expected_watch = night_watch.Watch(
+        store,
+        SLUG,
+        expected_rig.ledger,
+        expected_rig.runtime,
+        {"tasks": []},
+        at,
+        False,
+        lambda: ["respawned the master"],
+        {},
+    )
+    expected_marks, expected_actions = deepcopy(marks), []
+    night_watch._run(expected_watch, expected_marks, expected_actions)
+    snapshot = night_watch.gather(expected_watch, marks)
+    snapshot["seats"] = night_watch.authority(expected_watch)[2]
+    first = cpu_worker.WORKER.run(cpu_worker.NIGHT_WATCH, snapshot, Deadline.after(10))
+    second = cpu_worker.WORKER.run(cpu_worker.NIGHT_WATCH, snapshot, Deadline.after(10))
+    assert first.pid != os.getpid()
+    assert first.value == second.value
+    actual_actions = run(store, actual_rig, at)
+    actual_marks = night_watch.read(store, SLUG)
+    actual_marks.pop("generation")
+    assert actual_actions == expected_actions
+    assert actual_marks == expected_marks
+    assert actual_rig.ledger.alerts == expected_rig.ledger.alerts

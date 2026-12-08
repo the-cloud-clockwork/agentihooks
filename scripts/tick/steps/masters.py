@@ -344,7 +344,10 @@ STEPS = (
         _held(_night_watch_step),
         LISTED | {"sleeping"},
         pass_domains("doc", "sleeping"),
+        writes=frozenset({"night watch marks", "master records", "ledger alerts"}),
         lane=SLOW,
+        effects=frozenset({"coordination", "ledger", "runtime", "processes", "source_control"}),
+        feature="night-watch-worker-freshness",
     ),
     CallStep("master alarm", WATCH, _held(_master_alarm), lane=SLOW),
 )

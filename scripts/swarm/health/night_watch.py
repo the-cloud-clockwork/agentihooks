@@ -221,7 +221,7 @@ def run(watch: Watch) -> list[str]:
     budget = redis_budget.Budget(client, BUDGET_S)
     bound = replace(watch, store=redis_budget.bounded(watch.store, budget))
     deadline = Deadline.after(BUDGET_S)
-    actions = []
+    actions, marks, expected = [], None, None
     try:
         expected = bound.store.redis.get(bound.store.key(watch.slug, KEY))
         marks = json.loads(expected) if expected else {}
@@ -233,8 +233,16 @@ def run(watch: Watch) -> list[str]:
             if record is not None:
                 record.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
         actions = apply(bound, reply.value, expected, observed, deadline)
-    except (redis_budget.Spent, RedisError, cpu_worker.WorkerError) as exc:
-        budget.why = budget.why or str(exc)
+    except (redis_budget.Spent, RedisError) as exc:
+        budget.why = budget.why or f"Redis failed: {exc}"
+        if marks is not None:
+            marks.update(at=watch.now_ms, generation=marks.get("generation", 0) + 1)
+            try:
+                client.eval(CAS, 1, watch.store.key(watch.slug, KEY), expected or "", json.dumps(marks))
+            except RedisError as failed:
+                budget.why = budget.why or f"Redis failed: {failed}"
+    except cpu_worker.WorkerError as exc:
+        budget.why = str(exc)
     finally:
         redis_budget.release(client, watch.store.redis)
     if budget.why:
