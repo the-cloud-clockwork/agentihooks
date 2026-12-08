@@ -1291,6 +1291,37 @@ def test_a_trampoline_build_that_raises_keeps_nothing_and_the_next_lease_builds(
     assert "x_part_1__mutmut_1" in (copies.owned[1] / BIG).read_text()
 
 
+class RetryingGate:
+    def __init__(
+        self,
+        entries: list[object],
+        waiter_registered: threading.Event,
+        retry_running: threading.Event,
+        release_retry: threading.Event,
+    ) -> None:
+        self.lock = threading.Lock()
+        self.entries = entries
+        self.waiter_registered = waiter_registered
+        self.retry_running = retry_running
+        self.release_retry = release_retry
+
+    def __enter__(self) -> "RetryingGate":
+        self.entries.append(self)
+        if len(self.entries) == 2:
+            self.waiter_registered.set()
+        if len(self.entries) == 3:
+            if self.lock.acquire(blocking=False):
+                return self
+            self.release_retry.set()
+        self.lock.acquire()
+        return self
+
+    def __exit__(self, kind: object, value: object, traceback: object) -> None:
+        self.lock.release()
+        if value is not None:
+            assert self.retry_running.wait(10)
+
+
 @pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
 def test_a_failed_builder_keeps_the_gate_until_its_waiting_leases_finish(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1307,25 +1338,8 @@ def test_a_failed_builder_keeps_the_gate_until_its_waiting_leases_finish(
     failures: list[str] = []
     results: list[list[str]] = []
 
-    class Gate:
-        def __init__(self) -> None:
-            self.lock = threading.Lock()
-
-        def __enter__(self) -> "Gate":
-            entries.append(self)
-            if len(entries) == 2:
-                waiter_registered.set()
-            if len(entries) == 3:
-                if self.lock.acquire(blocking=False):
-                    return self
-                release_retry.set()
-            self.lock.acquire()
-            return self
-
-        def __exit__(self, kind: object, value: object, traceback: object) -> None:
-            self.lock.release()
-            if value is not None:
-                assert retry_running.wait(10)
+    def gate() -> RetryingGate:
+        return RetryingGate(entries, waiter_registered, retry_running, release_retry)
 
     def build(tree: Path, base: str, head: str) -> list[str]:
         calls.append(tree)
@@ -1346,7 +1360,7 @@ def test_a_failed_builder_keeps_the_gate_until_its_waiting_leases_finish(
         except RuntimeError as error:
             failures.append(str(error))
 
-    monkeypatch.setattr(executors, "threading", SimpleNamespace(Lock=Gate))
+    monkeypatch.setattr(executors, "threading", SimpleNamespace(Lock=gate))
     monkeypatch.setattr(executors, "_trampolined", build)
     monkeypatch.setattr(executors, "_rewritten", lambda tree: {})
     first = threading.Thread(target=grade)
