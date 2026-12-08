@@ -302,6 +302,8 @@ jobs:
         run: |
           python -m pip install --constraint .github/test-requirements.lock pytest
           python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/api_rollout.py
+          python tests/chart_api.py deploy/helm/agentihooks-swarm
+          python tests/ci_charts/api_checker_mutation.py
 
       - name: Check out the protected grader
         env:

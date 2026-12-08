@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -112,3 +113,11 @@ def test_api_rollout_template_faults_are_rejected(tmp_path: Path, monkeypatch: p
     with pytest.raises((AssertionError, KeyError)):
         for replicas in (1, 2, 3):
             test_api_rollout_uses_no_surge_only_for_one_replica(replicas)
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve().parents[1] / "chart_api.py"), str(chart)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "singleton strategy" in result.stdout or "multiple replica strategy" in result.stdout
