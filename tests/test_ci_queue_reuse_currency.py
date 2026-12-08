@@ -64,7 +64,7 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     assert run_tests["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
     assert 'cd "$RUNNER_TEMP/currency-grader"' in run_tests["run"]
     protected = next(step for step in steps if "CURRENCY_GRADER" in step.get("env", {}))
-    assert protected["env"]["CURRENCY_GRADER"] == "${{ needs.reuse.outputs.grader }}"
+    assert protected["env"]["CURRENCY_GRADER"] == "${{ github.event.merge_group.base_sha }}"
     assert 'git archive "$CURRENCY_GRADER" scripts' in protected["run"]
     assert workflow["jobs"]["unit-lost"]["steps"] == steps
     (tmp_path / "currency-grader").mkdir()
