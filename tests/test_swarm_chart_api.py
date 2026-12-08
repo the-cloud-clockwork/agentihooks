@@ -240,3 +240,40 @@ def test_api_mirrors_the_database_but_not_the_ledgers_private_home(
         assert any("AGENTIHOOKS_SWARM_DATABASE_URL" in problem for problem in found)
     else:
         assert found == []
+
+
+@pytest.mark.feature("api-single-replica-rollout")
+@pytest.mark.parametrize(
+    ("replicas", "strategy", "accepted"),
+    [
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}, True),
+        (2, None, True),
+        (3, None, True),
+        (1, None, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 1}}, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 0}}, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": "0", "maxUnavailable": 1}}, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": "1"}}, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": False, "maxUnavailable": 1}}, False),
+        (1, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": True}}, False),
+        (1, {"type": "Recreate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}, False),
+        (2, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}, False),
+        (3, {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}, False),
+    ],
+)
+def test_api_rollout_checker_accepts_only_the_replica_policy(
+    monkeypatch: pytest.MonkeyPatch, replicas: int, strategy: dict | None, accepted: bool
+) -> None:
+    monkeypatch.setitem(sys.modules, "chart_ledger_rollout", _load_chart_checker("chart_ledger_rollout"))
+    checker = _load_chart_checker("chart_api")
+    spec = {"replicas": replicas}
+    if strategy is not None:
+        spec["strategy"] = strategy
+    assert (checker.rollout_spec_problems("api", spec) == []) is accepted
+
+
+@pytest.mark.feature("api-single-replica-rollout")
+def test_api_rollout_checker_rejects_an_explicit_null_multi_replica_strategy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "chart_ledger_rollout", _load_chart_checker("chart_ledger_rollout"))
+    checker = _load_chart_checker("chart_api")
+    assert checker.rollout_spec_problems("api", {"replicas": 2, "strategy": None})
