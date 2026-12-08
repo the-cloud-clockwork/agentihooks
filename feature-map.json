@@ -8238,6 +8238,26 @@
       ]
     },
     {
+      "id": "gate-protected-grades-an-edited-body",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-protected-body-edited-land",
+      "behaviour": "Gate Protected grades a pull request into dev again when its body is edited, so a corrected body passes without a reopen or a new push. An edit that leaves the body alone, such as a title or base change, waits in a separate metadata concurrency group and skips the grade, so it never cancels a grade in flight, and a new head still cancels the grade of the head before it. The Gate Required status reader passes over a skipped protected run, so such an edit leaves the grade before it deciding, and reads a cancelled protected run as pending, so a grade superseded by a body edit never reads as refused and never lets an older grade decide: the reader keeps waiting for the grade that replaces it, and a head whose only protected run was cancelled stays pending. A cancelled Tests aggregator run still refuses the head.",
+      "seam": "gate-protected.yml pull_request_target types, concurrency group and grade job if, and gate_required_status.latest as protected_result calls it",
+      "tests": [
+        "tests/test_gate_protected.py::test_the_protected_grader_runs_only_from_the_base_on_pull_requests_into_dev",
+        "tests/test_gate_protected_lab_queue.py::test_a_new_head_grades_in_the_pull_request_group_and_cancels_the_grade_in_flight",
+        "tests/test_gate_protected_lab_queue.py::test_only_an_edit_that_leaves_the_body_alone_waits_in_the_metadata_group",
+        "tests/test_gate_protected_lab_queue.py::test_an_edit_grades_the_head_again_only_when_the_body_changed",
+        "tests/test_gate_required_status.py::test_a_newer_refused_protected_grade_refuses_the_head",
+        "tests/test_gate_required_status.py::test_a_skipped_protected_run_leaves_the_grade_before_it_deciding",
+        "tests/test_gate_required_status.py::test_a_cancelled_protected_run_waits_for_the_grade_that_replaces_it_to_decide",
+        "tests/test_gate_required_status.py::test_a_head_whose_only_protected_run_was_cancelled_waits_for_the_grade_that_replaces_it",
+        "tests/test_gate_required_status.py::test_a_cancelled_aggregator_run_newer_than_a_passed_one_still_refuses_the_head",
+        "tests/test_gate_required_status.py::test_a_skipped_aggregator_run_newer_than_a_passed_one_still_refuses_the_head",
+        "tests/test_gate_required_status.py::test_a_head_with_no_protected_run_stays_pending"
+      ]
+    },
+    {
       "id": "split-starts-on-the-early-collection-upload",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-first-shard-lead",

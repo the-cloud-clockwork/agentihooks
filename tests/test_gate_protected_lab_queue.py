@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts import ci_gate_queue, ci_reuse, ci_runner_trust, ci_wiring, gate_protected
+from scripts.ci_lab import expressions
 from tests.ci.lab_wiring import legacy_lab_wiring
 
 pytestmark = pytest.mark.unit
@@ -558,3 +560,60 @@ def test_the_merge_group_converter_preserves_the_direct_job_contract() -> None:
         assert convert(partial) == unchanged
         assert partial == unchanged
     assert convert(None) is None
+
+
+def _protected_workflow() -> dict[Any, Any]:
+    return yaml.safe_load((_ROOT / ".github/workflows/gate-protected.yml").read_text(encoding="utf-8"))
+
+
+def _event(action: str, body_changed: bool) -> dict[str, str]:
+    """Return a pull request event context; the lab's expression subset reads an empty ``changes.body`` as null."""
+    return {
+        "github.event.pull_request.number": "42",
+        "github.event.action": action,
+        "github.event.changes.body": "previous body" if body_changed else "",
+    }
+
+
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+def test_a_new_head_grades_in_the_pull_request_group_and_cancels_the_grade_in_flight() -> None:
+    concurrency = _protected_workflow()["concurrency"]
+    assert concurrency["cancel-in-progress"] is True
+    assert expressions.interpolate(concurrency["group"], _event("synchronize", False)) == "gate-protected-42"
+
+
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+@pytest.mark.parametrize(
+    ("action", "body_changed", "group"),
+    [
+        ("opened", False, "gate-protected-42"),
+        ("synchronize", False, "gate-protected-42"),
+        ("reopened", False, "gate-protected-42"),
+        ("edited", True, "gate-protected-42"),
+        ("edited", False, "gate-protected-42-metadata"),
+    ],
+)
+def test_only_an_edit_that_leaves_the_body_alone_waits_in_the_metadata_group(
+    action: str, body_changed: bool, group: str
+) -> None:
+    concurrency = _protected_workflow()["concurrency"]
+    assert expressions.interpolate(concurrency["group"], _event(action, body_changed)) == group
+
+
+@pytest.mark.feature("gate-protected-grades-an-edited-body")
+@pytest.mark.parametrize(
+    ("action", "body_changed", "grades"),
+    [
+        ("opened", False, True),
+        ("synchronize", False, True),
+        ("reopened", False, True),
+        ("edited", True, True),
+        ("edited", False, False),
+    ],
+)
+def test_an_edit_grades_the_head_again_only_when_the_body_changed(
+    action: str, body_changed: bool, grades: bool
+) -> None:
+    workflow = _protected_workflow()
+    assert action in workflow[True]["pull_request_target"]["types"]
+    assert expressions.holds(workflow["jobs"]["grade"].get("if", ""), _event(action, body_changed)) is grades
