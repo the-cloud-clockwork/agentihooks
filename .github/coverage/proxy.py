@@ -29,7 +29,7 @@ def exchange(method: str, target: str, body: bytes | None, headers: dict[str, st
             pooled = IDLE.pop() if method == "GET" and IDLE else None
         connection = upstream(origin) if pooled is None else pooled
         try:
-            if body is not None:
+            if body is None:
                 connection.connect()
                 connection.sock.settimeout(send_timeout(body))
             connection.request(method, urlsplit(origin).path + target, body=body, headers=headers)
