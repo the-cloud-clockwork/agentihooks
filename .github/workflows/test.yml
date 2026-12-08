@@ -639,6 +639,65 @@ jobs:
             fi
           done <<< "$listed"
 
+      - name: Fetch earlier merge group evidence for a requeue
+        id: fetch-requeue-evidence
+        if: github.event_name == 'merge_group'
+        working-directory: ${{ github.workspace }}/provenance-grader
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          RUN: ${{ github.run_id }}
+        run: |
+          evidence="$RUNNER_TEMP/requeue-evidence"
+          mkdir -p "$evidence"
+          echo '{"workflow_runs":[]}' > "$evidence/runs.json"
+          [[ "$QUEUE_REF" =~ ^refs/heads/(gh-readonly-queue/.+/pr-[0-9]+-)[0-9a-f]+$ ]] || { echo "::warning::Unrecognised merge queue ref $QUEUE_REF"; exit 0; }
+          prefix="${BASH_REMATCH[1]}"
+          today="$(date -u +%Y-%m-%d)"
+          if ! body="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?event=merge_group&created=$today&per_page=100" --jq '.workflow_runs[]')"; then
+            echo "::warning::Cannot list earlier merge group runs for this queue"
+            exit 0
+          fi
+          if ! runs="$(jq -s --arg prefix "$prefix" --argjson run "$RUN" '[.[] | select(.head_branch | startswith($prefix)) | select(.id < $run)] | sort_by(.id) | reverse | .[0:3]' <<< "$body")"; then
+            echo "::warning::Cannot read the earlier merge group runs for this queue"
+            exit 0
+          fi
+          jq -n --argjson runs "$runs" '{workflow_runs: $runs}' > "$evidence/runs.json" || exit 0
+          fetch() {
+            local folder="$evidence/$1"
+            mkdir -p "$folder/split"
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$1/artifacts?per_page=100" --jq '.artifacts[]' > "$folder/artifacts.jsonl" || return 0
+            tree="$(jq -r 'select((.name | startswith("required-tree-")) and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || tree=""
+            [[ -z "$tree" ]] || gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$tree/zip" > "$folder/proof.zip" || true
+            collected="$(jq -r 'select(.name == "collected-3.12" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || collected=""
+            [[ -z "$collected" ]] || gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$collected/zip" > "$folder/collected.zip" || true
+            split="$(jq -r 'select(.name == "split-3.12" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || split=""
+            if [[ -n "$split" ]] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$split/zip" > "$folder/split.zip"; then
+              python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract("queue-plan.txt", sys.argv[2])' "$folder/split.zip" "$folder/split" || true
+            fi
+            durations="$(jq -r 'select(.name == "dev-durations" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || durations=""
+            [[ -z "$durations" ]] || gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$durations/zip" > "$folder/dev-durations.zip" || true
+            python3 -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs" --page-size 5 > "$folder/jobs.jsonl" || return 0
+            job="$(jq -r 'select(.name == "select" and .conclusion == "success") | .id' "$folder/jobs.jsonl" | head -n 1)" || job=""
+            [[ -n "$job" ]] || return 0
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$folder/reuse.log" || return 0
+          }
+          while read -r id; do
+            [[ -n "$id" ]] || continue
+            fetch "$id"
+          done < <(jq -r '.[].id' <<< "$runs")
+
+      - name: Select unit results to requeue
+        id: requeue-select
+        if: github.event_name == 'merge_group' && hashFiles('provenance-grader/scripts/ci_requeue_reuse.py') != ''
+        working-directory: ${{ github.workspace }}/provenance-grader
+        env:
+          RUN: ${{ github.run_id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/requeue"
+          "$RUNNER_TEMP/provenance-python/bin/python" -m scripts.ci_requeue_reuse select \
+            "$RUNNER_TEMP/requeue-evidence" "$RUNNER_TEMP/provenance.json" "$RUN" "$RUNNER_TEMP/requeue"
+
       - name: Fetch passed queue unit evidence for this dev commit
         if: github.event_name == 'push' && hashFiles('scripts/ci_dev_reuse.py') != ''
         env:
@@ -774,6 +833,12 @@ jobs:
         uses: actions/download-artifact@v8.0.2
         with: *select-download-the-dev-durations
 
+      - name: Adopt the earlier group's dev durations when one was chosen
+        if: github.event_name == 'merge_group' && steps.requeue-select.outputs.run != ''
+        run: |
+          rm -rf ~/dev-durations
+          mv "$RUNNER_TEMP/requeue/dev-durations" ~/dev-durations
+
       - name: Download the dispatched base's coverage baseline
         if: github.event_name == 'workflow_dispatch'
         id: download-the-dispatched-bases-coverage-baseline
@@ -817,6 +882,15 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload the requeue selection
+        if: github.event_name == 'merge_group'
+        uses: ./.upload-action/.github/actions/retry-upload
+        with:
+          name: requeue-3.12
+          path: ${{ runner.temp }}/requeue/requeue.json
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Republish the dispatched base's coverage baseline
         if: github.event_name == 'workflow_dispatch'
@@ -1392,6 +1466,8 @@ jobs:
       commit: ${{ steps.plan.outputs.commit }}
       queue_312: ${{ steps.queue-size.outputs.queue_312 }}
       queue_legs: ${{ steps.queue-legs.outputs.queue_legs }}
+      requeue: ${{ steps.confirm-requeue-plan.outputs.run }}
+      restored: ${{ steps.confirm-requeue-plan.outputs.legs }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1538,6 +1614,34 @@ jobs:
           python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inputs queue-input
           cat queue-plan.txt >> "$GITHUB_OUTPUT"
 
+      - name: Restore the requeue selection
+        id: restore-requeue-selection
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/requeue"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=requeue-3.12&per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .id // empty')" || id=""
+          if [[ -n "$id" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/requeue.zip" &&
+              python3 -m zipfile -e "$RUNNER_TEMP/requeue.zip" "$RUNNER_TEMP/requeue" || true
+          fi
+
+      - name: Confirm the requeue plan
+        id: confirm-requeue-plan
+        if: github.event_name == 'merge_group'
+        run: python -m scripts.ci_requeue_reuse plan "$RUNNER_TEMP/requeue/requeue.json" .
+
+      - name: Mark the restored queue legs
+        if: github.event_name == 'merge_group' && steps.confirm-requeue-plan.outputs.run != ''
+        uses: ./.github/actions/retry-upload
+        with:
+          name: reused-queue-3.12
+          path: ${{ runner.temp }}/requeue/requeue.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Map each push leg onto a queue shard
         id: queue-legs
         if: needs.select.outputs.source != ''
@@ -1676,6 +1780,36 @@ jobs:
         env: *low-speed
         with: *unit-checkout
 
+      - name: Mint the token that checks and cancels an obsolete queue group
+        id: app-token
+        if: github.event_name == 'merge_group'
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: write
+          permission-contents: read
+
+      - name: Refuse an obsolete queue group before the heavy leg
+        id: currency
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: python3 -m scripts.ci_queue_order leg
+
+      - name: Cancel the obsolete queue run before its heavy steps
+        if: github.event_name == 'merge_group' && steps.currency.outputs.current == 'false'
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          if gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; then
+            sleep 600
+          else
+            echo "::warning::Cannot cancel the obsolete queue run; running the full leg"
+          fi
+
       - *python
 
       - *day
@@ -1740,6 +1874,44 @@ jobs:
           name: reused-${{ matrix.python-version }}
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+      - name: Mint the token that restores this leg from the requeued group
+        id: requeue-token
+        if: needs.split.outputs.source == '' && needs.split.outputs.requeue != '' && contains(fromJSON(needs.split.outputs.restored || '[]'), matrix.shard)
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+
+      - name: Restore this leg from the requeued group
+        if: &requeued-leg needs.split.outputs.source == '' && needs.split.outputs.requeue != '' && contains(fromJSON(needs.split.outputs.restored || '[]'), matrix.shard)
+        id: restore-requeued-leg
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &unit-restore-requeued-leg
+          pattern: "{durations,flakes,coverage}-${{ matrix.python-version }}-${{ matrix.shard }}"
+          path: ${{ runner.temp }}/requeued-leg
+          run-id: ${{ needs.split.outputs.requeue }}
+          github-token: ${{ steps.requeue-token.outputs.token }}
+
+      - name: Restore this leg from the requeued group, wait before attempt 2
+        if: steps.restore-requeued-leg.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Restore this leg from the requeued group failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Restore this leg from the requeued group, attempt 2
+        if: steps.restore-requeued-leg.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *unit-restore-requeued-leg
+
+      - name: Adopt this leg's results from the requeued group
+        id: requeued
+        if: *requeued-leg
+        run: python -m scripts.ci_requeue_reuse adopt "$LEG" "$RUNNER_TEMP/requeued-leg" .
 
       - name: Mint the token that reads the dev coverage
         id: dev-token
@@ -1812,7 +1984,7 @@ jobs:
       # are allowed to delete — never ran in CI at all.
       - name: Run tests
         id: tests
-        if: needs.split.outputs.source == ''
+        if: needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'
         timeout-minutes: 12
         env:
           PYTHONUNBUFFERED: "1"
@@ -2893,7 +3065,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             export SONAR_SCANNER_JAVA_OPTS="$SONAR_SCANNER_JAVA_OPTS -XX:ActiveProcessorCount=$threads"
           fi
-          bash "$GITHUB_WORKSPACE/.github/coverage/sonar-retry.sh" --unless .scannerwork/report-task.txt "SonarQube Scan" -- "$scanner/bin/sonar-scanner" -Dsonar.projectBaseDir=. -Dsonar.python.analysis.threads="$threads" "${extra[@]}"
+          bash "$GITHUB_WORKSPACE/.github/coverage/sonar-retry.sh" --unless .scannerwork/report-task.txt "SonarQube Scan" -- "$scanner/bin/sonar-scanner" -Dsonar.scanner.socketTimeout=600 -Dsonar.projectBaseDir=. -Dsonar.python.analysis.threads="$threads" "${extra[@]}"
           [[ ! -s "$RUNNER_TEMP/sonar-gc.log" ]] || awk '/Pause/ { n++; sub(/ms$/, "", $NF); t += $NF } END { printf "GC pauses %d, %.0f ms\n", n, t }' "$RUNNER_TEMP/sonar-gc.log"
 
       - name: Upload coverage and analysis evidence

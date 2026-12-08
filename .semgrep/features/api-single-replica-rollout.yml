@@ -1,0 +1,10 @@
+rules:
+  - id: feature-api-single-replica-rollout
+    languages: [generic]
+    severity: ERROR
+    message: Keep the API singleton rolling update conditional with numeric zero surge and one unavailable, leaving multiple replicas on Kubernetes defaults.
+    paths:
+      include:
+        - /deploy/helm/agentihooks-swarm/templates/api.yaml
+        - api-single-replica-rollout.tpl
+    pattern-regex: 'replicas: \{\{ \$replicas \}\}(?!\s*\{\{- if eq \$replicas 1 \}\}\s*strategy:\s*type: RollingUpdate\s*rollingUpdate:\s*maxSurge: 0\s*maxUnavailable: 1\s*\{\{- end \}\})'

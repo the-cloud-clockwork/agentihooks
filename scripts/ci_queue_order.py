@@ -2,6 +2,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import time
 import zipfile
 from collections.abc import Callable
@@ -142,6 +143,39 @@ def admitted(
     return True
 
 
+def leg_current(repository: str, ref: str, head: str) -> bool:
+    try:
+        current = record(f"repos/{repository}/git/ref/{ref.removeprefix('refs/')}")
+    except subprocess.CalledProcessError as error:
+        if "(HTTP 404)" not in str(error.stderr):
+            raise
+        return False
+    return current["ref"] == ref and current["object"]["sha"] == head
+
+
+def leg_main() -> None:
+    repository = os.environ["GITHUB_REPOSITORY"]
+    ref = os.environ["GITHUB_REF"]
+    head = os.environ["GITHUB_SHA"]
+    try:
+        current = leg_current(repository, ref, head)
+    except (
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+        KeyError,
+        IndexError,
+        ValueError,
+        OSError,
+    ) as error:
+        print(f"::warning::Cannot read the queue group's ref; admitting this leg: {error}")
+        current = True
+    if not current:
+        print(f"The queue group is no longer current: {ref} no longer points at {head}")
+    if destination := os.environ.get("GITHUB_OUTPUT"):
+        with Path(destination).open("a") as output:
+            output.write(f"current={'true' if current else 'false'}\n")
+
+
 def main() -> None:
     if os.environ["GITHUB_EVENT_NAME"] != "merge_group":
         raise ValueError("Queue runner admission runs only on merge groups")
@@ -165,4 +199,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["leg"]:
+        leg_main()
+    else:
+        main()
