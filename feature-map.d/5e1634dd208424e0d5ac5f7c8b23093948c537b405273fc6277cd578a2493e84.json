@@ -8,6 +8,9 @@
     "tests/tick/test_quota_characterisation.py::test_numeric_capacity_keeps_the_missing_master_reservation",
     "tests/tick/test_quota_characterisation.py::test_numeric_capacity_keeps_fixed_successor_account_choices",
     "tests/tick/test_quota_characterisation.py::test_numeric_capacity_keeps_running_workers_when_quota_closes",
-    "tests/tick/test_quota_characterisation.py::test_numeric_notice_thresholds_keep_the_harness_window_policy"
+    "tests/tick/test_quota_characterisation.py::test_numeric_notice_thresholds_keep_the_harness_window_policy",
+    "tests/tick/test_quota_worker.py::test_worker_capacity_matches_the_current_numeric_decision",
+    "tests/tick/test_quota_worker.py::test_quota_transport_rejects_an_environment_dictionary",
+    "tests/tick/test_quota_worker.py::test_quota_snapshot_contains_only_declared_plain_fields"
   ]
 }
