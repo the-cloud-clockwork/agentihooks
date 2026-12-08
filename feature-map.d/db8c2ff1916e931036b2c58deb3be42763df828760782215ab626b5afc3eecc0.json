@@ -1,0 +1,21 @@
+{
+  "id": "hive-master-key-grants",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-master-key-grants",
+  "behaviour": "A hive member whose id the hive endpoint's deployment lists in AGENTIHOOKS_HIVE_MASTER_MEMBERS gets the Redis write grants of every master command family (swarm, seat, seat-of, seat-legacy, seat-learned, culture, names, inbox) on member setup, refresh and regrant, the swarm settings record included. Every other member keeps the traced worker keys. The list lives in the hive credential store, outside every member login, so a member writing its own registry record, exclusions or capabilities never widens its grant; an endpoint started without the setting keeps the stored list, and a list without the member removes its master grants while its password, flags, channels and categories stay.",
+  "seam": "scripts.hive.auth.settle_masters, scripts.hive.auth.masters, scripts.hive.auth.listed_masters, scripts.hive.auth._acl_keys, scripts.hive.auth._set_user and scripts.hive.auth.regrant, observed through member Redis logins",
+  "tests": [
+    "tests/hive/test_master_key_grants.py::test_a_worker_only_member_keeps_master_keys_unwritable",
+    "tests/hive/test_master_key_grants.py::test_a_master_capable_member_can_append_and_read_the_masters_channel",
+    "tests/hive/test_master_key_grants.py::test_a_master_capable_member_writes_the_traced_master_keys_only",
+    "tests/hive/test_master_key_grants.py::test_regrant_updates_master_capability_without_widening_worker_members",
+    "tests/hive/test_master_key_grants.py::test_settling_without_the_member_removes_its_master_grants",
+    "tests/hive/test_master_key_grants.py::test_an_endpoint_without_the_setting_keeps_the_stored_master_members",
+    "tests/hive/test_master_key_grants.py::test_a_malformed_master_member_list_is_refused_before_any_write",
+    "tests/hive/test_master_key_grants.py::test_listed_masters_names_each_comma_separated_member_id",
+    "tests/hive/test_master_key_grants.py::test_a_refused_master_member_write_names_the_underlying_refusal",
+    "tests/hive/test_master_key_grants.py::test_refresh_preserves_the_members_role_grants",
+    "tests/hive/test_master_key_grants.py::test_worker_owned_records_cannot_authorize_master_grants"
+  ],
+  "semgrep_rule": "feature-hive-master-key-grants"
+}

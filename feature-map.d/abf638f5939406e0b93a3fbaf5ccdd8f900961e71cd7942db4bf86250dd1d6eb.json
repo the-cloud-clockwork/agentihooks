@@ -1,0 +1,11 @@
+{
+  "id": "hive-master-grant-startup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-master-key-grants",
+  "behaviour": "On first startup a cluster hive pod is granted as the hive endpoint settled it, with no manual regrant: hive serve stores the deployment's master members and regrants before it serves, the pod's join refresh mints its credential from that list, and the pod's hive set runs with the restricted member login. A listed member then posts to the masters channel and sets the swarm effort range; an unlisted member is refused both and the settings record stays unchanged.",
+  "seam": "scripts.hive.cli serve and set and the hive endpoint's refresh grant in scripts.hive.server, run in the order a worker pod starts: endpoint start, member refresh, then hive set with the member login",
+  "tests": [
+    "tests/hive/test_master_key_grants.py::test_first_startup_as_the_member_login_lets_a_listed_master_post_and_set_the_effort_range",
+    "tests/hive/test_master_key_grants.py::test_first_startup_as_the_member_login_keeps_an_unlisted_member_off_master_keys"
+  ]
+}

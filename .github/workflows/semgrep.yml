@@ -298,6 +298,13 @@ jobs:
         with:
           version: v3.18.6
 
+      - name: API singleton rollouts need no surge capacity
+        run: |
+          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/api_rollout.py
+          python tests/chart_api.py deploy/helm/agentihooks-swarm
+          python tests/ci_charts/api_checker_mutation.py
+
       - name: Check out the protected grader
         env:
           BASE: ${{ inputs.base }}
