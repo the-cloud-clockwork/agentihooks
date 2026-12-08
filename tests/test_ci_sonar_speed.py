@@ -507,6 +507,15 @@ def test_a_restored_scanner_runs_without_a_download(tmp_path):
     ]
 
 
+@pytest.mark.feature("sonar-scanner-upload-socket-timeout")
+def test_the_scanner_waits_for_the_large_report_upload_answer(tmp_path: Path) -> None:
+    result, _, _ = _scan(tmp_path, cached=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    arguments = (tmp_path / "scan").read_text().split()
+    assert arguments.count("-Dsonar.scanner.socketTimeout=600") == 1
+    assert not any(argument.startswith("-Dsonar.scanner.responseTimeout=") for argument in arguments)
+
+
 def test_the_scanner_heap_is_raised_and_its_pauses_logged():
     opts = _step("SonarQube Scan")["env"]["SONAR_SCANNER_JAVA_OPTS"].split()
     assert "-Xmx3g" in opts
