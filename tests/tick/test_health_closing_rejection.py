@@ -3,8 +3,8 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import cli, command_runner, status
-from scripts.tick import cpu_worker, timing
+from scripts.swarm import cli, command_runner, status, timing
+from scripts.tick import cpu_worker
 from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.deadline import Deadline
 from scripts.tick.steps import host, report
