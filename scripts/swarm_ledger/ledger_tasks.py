@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import Any, cast, TypeGuard
+from typing import Any, TypeGuard, cast
 
 import ledger_comments
 import ledger_kinds
