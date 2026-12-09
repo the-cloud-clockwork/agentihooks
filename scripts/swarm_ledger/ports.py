@@ -35,6 +35,7 @@ class Swarm(Protocol):
     masters: Any
     task_specs: Any
     authority: Any
+    delivery_relations: Any
 
 
 @runtime_checkable
