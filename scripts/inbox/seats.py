@@ -87,6 +87,7 @@ class SeatRegistry:
                     pipe.rpush(f"{key}:history", json.dumps(entry))
                     pipe.set(f"{PREFIX}-of:{occupant}", address)
                     pipe.sadd(self.seat_index(address.rpartition("@")[2]), address)
+                    pipe.hset(self.key(f"exit-candidates@{address.rpartition('@')[2]}"), occupant, generation)
                     if legacy := naming.legacy_slug(occupant):
                         pipe.sadd(f"{PREFIX}-legacy:{legacy}", occupant)
                     pipe.execute()
@@ -130,6 +131,34 @@ class SeatRegistry:
         seated = [(name, seat) for name, seat in zip(named, seats[len(old) :]) if seat]
         return legacy + seated
 
+    def pending_exits(self, slug: str) -> dict[str, str]:
+        return self.redis.hgetall(self.key(f"exit-candidates@{slug}"))
+
+    def track_live(self, slug: str, names: list[str]) -> None:
+        if names:
+            with self.redis.pipeline() as pipe:
+                for name in names:
+                    pipe.hsetnx(self.key(f"exit-candidates@{slug}"), name, "live")
+                pipe.execute()
+
+    def candidate_seats(self, slug: str, names: list[str]) -> list[tuple[str, str]]:
+        return [(name, seat) for name, seat in zip(names, self._known_seats(names)) if seat.rpartition("@")[2] == slug]
+
+    def forget_exits(self, slug: str, versions: dict[str, str]) -> None:
+        if versions:
+            self.redis.eval(
+                """
+                for i = 1, #ARGV, 2 do
+                    if redis.call('HGET', KEYS[1], ARGV[i]) == ARGV[i + 1] then
+                        redis.call('HDEL', KEYS[1], ARGV[i])
+                    end
+                end
+                """,
+                1,
+                self.key(f"exit-candidates@{slug}"),
+                *(part for entry in versions.items() for part in entry),
+            )
+
     def _legacy_names(self, slug: str) -> list[str]:
         """The swarm's names from before the registry: scanned from the keyspace once, then kept in a set that
         seating a name of that style adds to."""
@@ -164,7 +193,11 @@ class SeatRegistry:
         record = {"seat": seat, "reason": reason, "generation": generation}
         earlier = self.exit_of(name)
         replace = bool(earlier) and earlier.get("generation") != generation
-        self.redis.set(f"{PREFIX}-of:{name}:exit", json.dumps(record), nx=not replace)
+        with self.redis.pipeline() as pipe:
+            pipe.set(f"{PREFIX}-of:{name}:exit", json.dumps(record), nx=not replace)
+            if address := held or seat:
+                pipe.hset(self.key(f"exit-candidates@{address.rpartition('@')[2]}"), name, generation)
+            pipe.execute()
 
     def exit_of(self, name: str) -> dict[str, str]:
         return json.loads(self.redis.get(f"{PREFIX}-of:{name}:exit") or "{}")

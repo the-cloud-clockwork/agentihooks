@@ -84,6 +84,10 @@ def test_history_growth_does_not_expand_a_steady_sweep(monkeypatch: pytest.Monke
     inbox.send("sender", "eng-1@sw", "live contract")
     exits.sweep(inbox, "sw", store, dict)
     exits.sweep(inbox, "sw", store, dict)
+    from scripts.inbox import open_mailboxes
+
+    while not redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED)):
+        open_mailboxes.discover(inbox)
     before = measured_sweep(redis, store, inbox, monkeypatch)
     for index in range(1, 1001):
         store.next_name("sw", "eng")
@@ -92,3 +96,104 @@ def test_history_growth_does_not_expand_a_steady_sweep(monkeypatch: pytest.Monke
     after = measured_sweep(redis, store, inbox, monkeypatch)
     print({"history": [0, 1000], "before": before, "after": after})
     assert after == before
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_legacy_read_mail_is_bootstrapped_once_and_late_mail_is_rediscovered(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox import open_mailboxes
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    inbox = InboxStore(redis)
+    item = inbox.send("sender", "old-life", "read contract")
+    inbox.read(item.id, "old-life")
+    closed = inbox.send("sender", "closed-life", "finished contract")
+    inbox.close(closed.id, "closed-life", "done", "finished")
+    redis.delete(inbox.key(open_mailboxes.ADDRESSES), inbox.key("open", "old-life"))
+    redis.srem(inbox.key("open-indexed"), "old-life")
+    while not redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED)):
+        open_mailboxes.discover(inbox)
+    assert open_mailboxes.discover(inbox) == {"old-life"}
+
+    def no_scan(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a warm discovery must not scan historical keys")
+
+    monkeypatch.setattr(redis, "scan", no_scan)
+    inbox.close(item.id, "old-life", "done", "finished")
+    assert open_mailboxes.discover(inbox) == set()
+    late = inbox.send("sender", "old-life", "late contract")
+    assert open_mailboxes.discover(inbox) == {"old-life"}
+    assert inbox.get(late.id).state == "pending"
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_a_send_during_quiet_pruning_keeps_the_mailbox(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox import open_mailboxes
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    inbox = InboxStore(redis)
+    item = inbox.send("sender", "old-life", "contract")
+    assert open_mailboxes.discover(inbox) == {"old-life"}
+    inbox.close(item.id, "old-life", "done", "finished")
+    evaluate = redis.eval
+
+    def send_first(script: str, *args: Any) -> Any:
+        monkeypatch.setattr(redis, "eval", evaluate)
+        inbox.send("sender", "old-life", "concurrent contract")
+        return evaluate(script, *args)
+
+    monkeypatch.setattr(redis, "eval", send_first)
+    assert open_mailboxes.discover(inbox) == {"old-life"}
+    assert open_mailboxes.discover(inbox) == {"old-life"}
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable() -> None:
+    from scripts.inbox import open_mailboxes
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    inbox = InboxStore(redis)
+    member = InboxStore(redis, world="member")
+    assert open_mailboxes.discover(inbox) == set()
+    assert open_mailboxes.discover(member) == set()
+    item = inbox.send("sender", "first-life", "contract")
+    assert open_mailboxes.discover(inbox) == {"first-life"}
+    inbox.redirect(item.id, "sender", "second-life", "handed over")
+    assert open_mailboxes.discover(inbox) == {"second-life"}
+    answer = inbox.reply(item.id, "second-life", "answer")
+    assert open_mailboxes.discover(inbox) == {"sender"}
+    inbox.reopen(answer, "swarm", "work continues")
+    assert open_mailboxes.discover(inbox) == {"sender", "second-life"}
+    moved = inbox.move_world(item.id, member, "swarm", "host changed")
+    assert moved is not None
+    assert open_mailboxes.discover(inbox) == {"sender"}
+    assert open_mailboxes.discover(member) == {"second-life"}
+    _, shared = member.keys_at(["second-life"])
+    assert shared[member.key(open_mailboxes.ADDRESSES)] == ["second-life"]
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_a_vanished_live_agent_is_discovered_without_an_exit_record() -> None:
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    store, inbox = RedisStore(redis), InboxStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
+    store.put_agent("sw", AgentRecord("sw-eng-1", "eng", "task", seat="eng-1@sw"))
+    exits.sweep(inbox, "sw", store, dict)
+    store.drop_agent("sw", "sw-eng-1")
+    exits.sweep(inbox, "sw", store, dict)
+    assert store.seats.exit_of("sw-eng-1")["reason"] == "exited"
+    exits.sweep(inbox, "sw", store, dict)
+    assert store.seats.pending_exits("sw") == {}
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_pruning_an_old_exit_candidate_preserves_a_new_occupancy() -> None:
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    store = RedisStore(redis)
+    store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
+    earlier = store.seats.pending_exits("sw")
+    store.seats.occupy("eng-1@sw", "sw-eng-1", 2)
+    store.seats.forget_exits("sw", earlier)
+    assert store.seats.pending_exits("sw") == {"sw-eng-1": "2"}
+    store.seats.forget_exits("sw", {"sw-eng-1": "2"})
+    assert store.seats.pending_exits("sw") == {}

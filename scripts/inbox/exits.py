@@ -168,20 +168,28 @@ def notice_address(inbox: "InboxStore", item) -> str:
 
 
 def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Callable[[], dict]") -> list[str]:
-    """live_rows reads the ledger's tasks at sweep time: a task closed after the tick's own read settles as closed.
-    Returns a line for each world skipped this pass because its Redis timed out or dropped."""
-    seats = store.seats.agent_seats(slug)
+    from scripts.inbox import open_mailboxes
+    from scripts.inbox.seats import is_seat
+
+    versions = store.seats.pending_exits(slug)
+    worlds = _WorldPass(inbox.worlds())
+    addresses: set[str] = set()
+    for world in list(worlds.up):
+        if (opened := worlds.run(world, open_mailboxes.discover)) is not None:
+            addresses.update(opened)
+    names = sorted(set(versions) | {address for address in addresses if not is_seat(address)})
+    seats = store.seats.candidate_seats(slug, names)
     live = [agent for agent in store.agents(slug) if agent.state != "finished"]
     active = {agent.name for agent in live}
+    store.seats.track_live(slug, sorted(active - set(versions)))
     tasks = {row.get("claimed_by"): row for row in live_rows().values()}
-    worlds = _WorldPass(inbox.worlds())
-    settled = _settled_everywhere(worlds)
+    settled = _settled_everywhere(worlds, names)
     gone = [(name, seat) for name, seat in seats if name not in active and name not in settled]
     outcomes = store.seats.exits([name for name, _ in gone])
     pending = gone
     for _ in range(len(gone)):
-        names = [name for name, _ in pending]
-        quiets = [q for world in list(worlds.up) if (q := worlds.run(world, lambda w: w.quiet(names))) is not None]
+        waiting = [name for name, _ in pending]
+        quiets = [q for world in list(worlds.up) if (q := worlds.run(world, lambda w: w.quiet(waiting))) is not None]
         quiet = set.intersection(*quiets) if quiets else set()
         due = [(name, seat) for name, seat in pending if not (outcomes[name] and name in quiet)]
         if not due:
@@ -191,15 +199,18 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
             goes_to, exit_text = _gone_exit(seat, tasks.get(name, {}).get("state"), outcomes[name])
             settle(inbox, name, goes_to, exit_text, worlds)
     _mark_settled(worlds, [name for name, _ in pending])
+    if worlds.up and not worlds.skipped:
+        finished = settled | {name for name, _ in pending}
+        store.seats.forget_exits(slug, {name: version for name, version in versions.items() if name in finished})
     _move_seat_mail(inbox, worlds, live)
+    seat_mail = [("", address) for address in addresses if is_seat(address) and address.rpartition("@")[2] == slug]
     for world in list(worlds.up):
-        worlds.run(world, lambda w: _settle_world_seats(w, slug, store, seats, live, active))
+        worlds.run(world, lambda w: _settle_world_seats(w, slug, store, seats + seat_mail, live, active))
     return worlds.skipped
 
 
-def _settled_everywhere(worlds: "_WorldPass") -> set[str]:
-    """Gone agents every reachable world already found settled, which the sweep does not read again."""
-    found = [s for world in list(worlds.up) if (s := worlds.run(world, lambda w: w.settled_exits())) is not None]
+def _settled_everywhere(worlds: "_WorldPass", names: list[str]) -> set[str]:
+    found = [s for world in list(worlds.up) if (s := worlds.run(world, lambda w: w.settled_exits(names))) is not None]
     return set.intersection(*found) if found else set()
 
 

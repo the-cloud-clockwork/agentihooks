@@ -6,6 +6,12 @@
   "seam": "scripts.inbox.exits.sweep and InboxStore mailbox lifecycle",
   "tests": [
     "tests/inbox/test_exit_discovery.py::test_historical_direct_and_taken_seat_mail_keep_their_settlement",
-    "tests/inbox/test_exit_discovery.py::test_history_growth_does_not_expand_a_steady_sweep"
-  ]
+    "tests/inbox/test_exit_discovery.py::test_history_growth_does_not_expand_a_steady_sweep",
+    "tests/inbox/test_exit_discovery.py::test_legacy_read_mail_is_bootstrapped_once_and_late_mail_is_rediscovered",
+    "tests/inbox/test_exit_discovery.py::test_a_send_during_quiet_pruning_keeps_the_mailbox",
+    "tests/inbox/test_exit_discovery.py::test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable",
+    "tests/inbox/test_exit_discovery.py::test_a_vanished_live_agent_is_discovered_without_an_exit_record",
+    "tests/inbox/test_exit_discovery.py::test_pruning_an_old_exit_candidate_preserves_a_new_occupancy"
+  ],
+  "semgrep_rule": "feature-inbox-exits-bounded-discovery"
 }
