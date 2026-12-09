@@ -478,8 +478,9 @@ class HerdrRuntime:
         )
         host = capacity.granted(capacity.host_room(config, inputs), previous, inputs.now_ms)
         config, scaled = capacity.autoscaled(config, inputs, host)
+        config = master_pin.with_declared(replace(config, lanes={"master": {}, **config.lanes}), os.environ)
         numeric = quota_compute.snapshot(
-            master_pin.with_declared(replace(config, lanes={"master": {}, **config.lanes}), os.environ),
+            config,
             self._quota_accounts,
             agents,
             demand,
@@ -487,7 +488,11 @@ class HerdrRuntime:
             accounts,
             warned,
         )
-        details = {"host": host, "held": dict(self._quota_held)}
+        details = {
+            "host": host,
+            "held": dict(self._quota_held),
+            "master_account": (master_pin.lane(config) or {}).get("account", ""),
+        }
         if scaled:
             details["autoscale"] = scaled
         return numeric, details

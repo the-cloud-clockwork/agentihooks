@@ -1,7 +1,7 @@
 from copy import deepcopy
 from typing import Any
 
-from scripts.swarm import capacity, dispatcher, quota_notice, timing
+from scripts.swarm import capacity, dispatcher, preempt, quota_notice, timing
 from scripts.tick import cpu_worker, quota_compute
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
@@ -17,7 +17,28 @@ def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms
         "numeric": numeric,
         "details": details,
         "heads": store.redis.get(store.key(slug, dispatcher.HEAD)),
+        "reservations": reservation_authority(store, slug),
     }
+
+
+def reservation_authority(store: Any, slug: str) -> list[Any]:
+    waiting = sorted(store.redis.smembers(store.key(slug, preempt.WAITING)))
+    if not waiting:
+        return []
+    keys = [store.key(slug, field, task) for task in waiting for field in (preempt.EPISODE, preempt.LANE)]
+    return [waiting, store.redis.mget(keys)]
+
+
+def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
+    details = {**found["details"], "host": host_authority(found["details"]["host"])}
+    if "autoscale" in details:
+        scaled = details["autoscale"]
+        details["autoscale"] = {**scaled, "host": host_authority(scaled["host"])}
+    return {**found, "details": details}
+
+
+def host_authority(host: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in host.items() if key != "reason"}
 
 
 def refresh(
@@ -44,7 +65,7 @@ def refresh(
         if store.config(slug) != config or tick.panic.state(store, slug) != authority:
             raise RevisionConflict("quota placement authority changed")
         fresh = gather(slug, config, store, ledger, runtime, now_ms)
-        if fresh != found:
+        if snapshot_authority(fresh) != snapshot_authority(found):
             raise RevisionConflict("quota inputs changed while computing")
         deadline.live()
         timing.keep()

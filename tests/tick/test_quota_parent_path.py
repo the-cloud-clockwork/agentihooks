@@ -75,7 +75,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     store = SimpleNamespace(
         config=lambda slug: state["config"],
         key=lambda *args: "heads",
-        redis=SimpleNamespace(get=lambda key: state["heads"]),
+        redis=SimpleNamespace(get=lambda key: state["heads"], smembers=lambda key: set()),
     )
     runtime = SimpleNamespace(
         quota_capacity=Mock(side_effect=AssertionError("inline computation")),
