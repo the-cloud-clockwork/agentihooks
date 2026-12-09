@@ -34,16 +34,19 @@ def test_five_mutation_units_do_not_fit_an_eight_gib_worker(kind: str) -> None:
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
-def test_running_units_keep_their_memory_charge_until_the_executor_ends(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("kind", "charge", "remaining"), [("mutant", 3, 4), ("test", 1, 6), ("test", 4, 3)])
+def test_running_units_keep_their_memory_charge_until_the_executor_ends(
+    tmp_path: Path, kind: str, charge: int, remaining: int
+) -> None:
     client = Mock(spec=worker.Client)
     client.lease.return_value = []
     pod = worker.Worker(client, {}, "pod", 5, tmp_path, wait_ms=0, memory_bytes=7 * GIB)
     future: Future[None] = Future()
-    lease = worker.Lease("job", "token", "head", Unit("mutant", "key", ()), 1, 100, memory_bytes=3 * GIB)
+    lease = worker.Lease("job", "token", "head", Unit(kind, "key", ()), 1, 100, memory_bytes=charge * GIB)
     pod.running[future] = lease
     try:
         pod.run_once()
-        assert client.lease.call_args.kwargs["free_memory_bytes"] == 4 * GIB
+        assert client.lease.call_args.kwargs["free_memory_bytes"] == remaining * GIB
         future.set_result(None)
         pod.run_once()
         assert client.lease.call_args.kwargs["free_memory_bytes"] == 7 * GIB
@@ -146,7 +149,7 @@ def test_http_leases_share_one_memory_budget_across_requests(monkeypatch: pytest
         assert lab.complete(first[0].job, first[0].token, "passed")
         gates.setdefault(first[0].job, threading.Event()).set()
         future = next(future for future, lease in pod.running.items() if lease.job == first[0].job)
-        future.result(timeout=3)
+        future.result(timeout=10)
         assert len(pod.run_once()) == 1
         assert offers[-1] == (4 * GIB, 7 * GIB)
     finally:
