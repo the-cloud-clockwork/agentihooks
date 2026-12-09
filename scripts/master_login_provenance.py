@@ -10,6 +10,7 @@ FILENAME = "provenance.json"
 NUMBERS = (
     "login_completed_at",
     "login_epoch",
+    "removed_epoch",
     "publication_at",
     "publication_epoch",
     "publication_generation",
@@ -76,6 +77,7 @@ def _load(folder: Path) -> dict[str, Any]:
 
 def read(folder: Path, now: float | None = None) -> dict[str, Any]:
     record = _load(folder)
+    record.pop("removed_epoch")
     expires = record["access_expires_at"]
     record["expiry_class"] = "unknown"
     if expires:
@@ -104,10 +106,13 @@ def _update(folder: Path, changes: dict[str, Any], reset: bool = False, epoch: i
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (folder / "provenance.lock").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        record = _empty() if reset else _load(folder)
-        if epoch is not None and (record["login_epoch"] or 0) > epoch:
+        record = _load(folder)
+        if epoch is not None and (
+            (record["login_epoch"] or 0) > epoch
+            or (record["removed_epoch"] is not None and epoch <= record["removed_epoch"])
+        ):
             return
-        _write(folder, {**record, **changes})
+        _write(folder, {**(_empty() if reset else record), **changes})
 
 
 def completed(folder: Path, epoch: int) -> None:
@@ -115,6 +120,7 @@ def completed(folder: Path, epoch: int) -> None:
         folder,
         {"login_completed_at": time.time(), "login_epoch": epoch, "publication_result": "pending"},
         reset=True,
+        epoch=epoch,
     )
 
 
@@ -152,7 +158,9 @@ def recovery_store(folder: Path, result: Literal["unconfigured", "loaded", "fail
     _update(folder, {"recovery_store_result": result, "recovery_store_at": time.time()})
 
 
-def clear(folder: Path) -> None:
+def clear(folder: Path, epoch: int = 0) -> None:
     with (folder / "provenance.lock").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        (folder / FILENAME).unlink(missing_ok=True)
+        record = _load(folder)
+        barrier = max(epoch, record["removed_epoch"] or 0, record["login_epoch"] or 0)
+        _write(folder, {**_empty(), "removed_epoch": barrier})

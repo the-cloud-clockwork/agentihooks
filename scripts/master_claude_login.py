@@ -220,7 +220,7 @@ def remove(number: int, bao: openbao_kv.OpenBao | None) -> str:
         if bao is not None:
             openbao_kv.merge(bao, creds(number), {}, RECORD_KEYS)
         shutil.rmtree(folder / "claude")
-        master_login_provenance.clear(folder)
+        master_login_provenance.clear(folder, int(_read(folder / OWNER).get("epoch", 0)))
     return found
 
 
