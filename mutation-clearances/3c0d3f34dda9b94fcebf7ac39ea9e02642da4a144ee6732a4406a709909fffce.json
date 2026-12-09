@@ -1,0 +1,6 @@
+{
+  "scripts/inbox/seats.py:scripts.inbox.seats.x\u01c1SeatRegistry\u01c1occupy:48a41722ac85b4efb59d36a782b9f8257cb1dcd38535b7c4d185c5c985b05597": {
+    "reader": "standards-reader",
+    "reason": "Valid generated seat labels and validated ledger slugs contain no at sign, so every valid seat address has exactly one separator and partition and rpartition return the same suffix. Observed early survivor identities joined from Tests 48292825959 and source Proofs 48297522449; independently ruled in the task Standards continuation."
+  }
+}

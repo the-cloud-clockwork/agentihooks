@@ -1,0 +1,6 @@
+{
+  "scripts/inbox/open_mailboxes.py:scripts.inbox.open_mailboxes.x__bootstrap:bf6044a42dddae090aaee961270f8f2133f286bf913e91f0b4e67570299db06a": {
+    "reader": "standards-reader",
+    "reason": "The bootstrap completion marker is consumed only through EXISTS. Values one and two both create the same persistent existence marker, and no production reader consumes its value. Observed early survivor from Tests 48292825959 joined to source Proofs 48297522449 and independently ruled in the task Standards continuation."
+  }
+}

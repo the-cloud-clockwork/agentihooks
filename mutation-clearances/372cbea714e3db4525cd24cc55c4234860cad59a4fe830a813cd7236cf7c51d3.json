@@ -1,0 +1,6 @@
+{
+  "scripts/inbox/open_mailboxes.py:scripts.inbox.open_mailboxes.x__bootstrap:fd94e9dd4203d565e0c98dc89f9a745ab14a997ef3c60342d274b3aa31b94f9a": {
+    "reader": "standards-reader",
+    "reason": "Redis Pipeline.execute selects the same nontransactional execution branch for False and None because both are falsey and these ZCARD reads never start an explicit transaction. Observed early survivor from Tests 48292825959 joined to source Proofs 48297522449 and independently ruled in the task Standards continuation."
+  }
+}
