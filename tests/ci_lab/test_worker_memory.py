@@ -95,25 +95,65 @@ def test_worker_startup_reads_its_cgroup_budget(monkeypatch: pytest.MonkeyPatch,
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
-def test_http_leases_share_one_memory_budget_across_requests() -> None:
+def test_http_leases_share_one_memory_budget_across_requests(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import fakeredis
 
     jobs = queue.Queue(fakeredis.FakeRedis(decode_responses=True))
     units = [Unit("mutant", str(index), ()) for index in range(5)]
     jobs.enqueue(units, "head", queue.charged(units))
     lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
+    offers: list[tuple[int, int]] = []
+    original = lab.lease
+
+    def offered(
+        name: str, slots: int, capabilities: frozenset[str], wait_ms: int, free_memory_bytes: int, memory_bytes: int
+    ) -> list[leases.Grant]:
+        offers.append((free_memory_bytes, memory_bytes))
+        return original(name, slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
+
+    def read(path: Path) -> int:
+        return {"memory.max": 8 * GIB, "memory.current": GIB}.get(path.name, 0)
+
+    gates: dict[str, threading.Event] = {}
+
+    def held(self: worker.Worker, lease: worker.Lease) -> None:
+        gates.setdefault(lease.job, threading.Event()).wait(30)
+
+    monkeypatch.setattr(lab, "lease", offered)
+    monkeypatch.setattr(requirements, "_read", read)
+    monkeypatch.setattr(worker.Worker, "_unit", held)
     server = lease_api.serve("127.0.0.1", 0, lab, Mock())
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
+    pod: worker.Worker | None = None
     try:
-        client = worker.Client(f"http://127.0.0.1:{server.server_address[1]}")
-        first = client.lease("pod", 5, frozenset(), 0, 7 * GIB, 7 * GIB)
+        pod = worker.build(
+            {"CI_LAB_SCHEDULER_URL": f"http://127.0.0.1:{server.server_address[1]}", "CI_LAB_SLOTS": "5"},
+            {},
+            "pod",
+            16,
+            5.0,
+            tmp_path,
+        )
+        pod.wait_ms = 0
+        assert pod.slots == 5
+        assert pod.memory_bytes == 7 * GIB
+        first = pod.run_once()
         assert len(first) == 2
         assert [lease.memory_bytes for lease in first] == [3 * GIB, 3 * GIB]
-        assert client.lease("pod", 5, frozenset(), 0, 7 * GIB, 7 * GIB) == []
+        assert pod.run_once() == []
+        assert offers == [(7 * GIB, 7 * GIB), (GIB, 7 * GIB)]
         assert lab.complete(first[0].job, first[0].token, "passed")
-        assert len(client.lease("pod", 4, frozenset(), 0, 4 * GIB, 7 * GIB)) == 1
+        gates.setdefault(first[0].job, threading.Event()).set()
+        future = next(future for future, lease in pod.running.items() if lease.job == first[0].job)
+        future.result(timeout=3)
+        assert len(pod.run_once()) == 1
+        assert offers[-1] == (4 * GIB, 7 * GIB)
     finally:
+        if pod is not None:
+            for lease in pod.running.values():
+                gates.setdefault(lease.job, threading.Event()).set()
+            pod.pool.shutdown()
         server.shutdown()
         thread.join()
         server.server_close()

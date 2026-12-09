@@ -211,7 +211,9 @@ def _reached_source(path: Path) -> str:
 
 
 def _native_runs() -> list[tuple[str, Path]]:
-    return [(step.get("run", ""), here) for _, step, here in _all_steps()]
+    return [
+        (f"{step.get('run', '')}\n{step.get('env', {}).get('BASH_ENV', '')}", here) for _, step, here in _all_steps()
+    ]
 
 
 def test_no_script_a_step_runs_calls_the_api() -> None:
