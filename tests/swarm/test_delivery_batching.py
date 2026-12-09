@@ -519,7 +519,7 @@ def test_queue_admission_uses_explicit_journal_swarm(monkeypatch: pytest.MonkeyP
     if has_sibling:
         with pytest.raises(SwarmError, match="sibling"):
             merge_queue.operate("queue", URL, github, journal=journal)
-        assert not github.queued
+        assert not github.enqueued
     else:
         assert merge_queue.operate("queue", URL, github, journal=journal)["queued"]
     assert seen == ["explicit", "explicit"]
