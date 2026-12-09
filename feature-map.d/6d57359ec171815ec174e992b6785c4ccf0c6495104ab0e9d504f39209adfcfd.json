@@ -10,6 +10,7 @@
     "tests/tick/test_health_compute.py::test_a_spawned_process_finds_the_same_ordered_findings_from_the_pickled_snapshot",
     "tests/tick/test_health_compute.py::test_a_nine_hundred_task_snapshot_and_its_findings_fit_the_worker_byte_limits",
     "tests/tick/test_health_compute.py::test_a_nine_thousand_task_ledger_with_long_fields_fits_the_health_payload",
-    "tests/tick/test_health_compute.py::test_compact_health_inputs_keep_identical_ordered_findings_and_rows"
+    "tests/tick/test_health_compute.py::test_compact_health_inputs_keep_identical_ordered_findings_and_rows",
+    "tests/tick/test_health_compute.py::test_compact_health_inputs_preserve_empty_detector_metadata"
   ]
 }

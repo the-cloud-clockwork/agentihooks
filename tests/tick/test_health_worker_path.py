@@ -5,7 +5,6 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import status, timing
@@ -182,6 +181,8 @@ def test_failed_health_worker_reply_runs_no_parent_apply_or_publication(
 
 @pytest.mark.feature("tick-health-findings-worker")
 def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0)
     store.create(config)
@@ -192,8 +193,11 @@ def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypa
             lambda *args, _name=detector, **kwargs: [Finding(_name, "subject", _name, (_name,), "threshold", 1)],
         )
     tasks = [{"id": "sample", "state": "open", "description": "unused long details"}]
-    expected = status.findings(store, "sw", config, tasks, [])
-    gathered = status.gather_findings(store, "sw", config, tasks, [])
+    view = object()
+    monkeypatch.setattr(status.checks, "from_view", lambda *args, **kwargs: (set(), set()))
+    monkeypatch.setattr(status.checks, "cached", lambda *args, **kwargs: pytest.fail("cached view was lost"))
+    expected = status.findings(store, "sw", config, tasks, [], view=view)
+    gathered = status.gather_findings(store, "sw", config, tasks, [], view=view)
     assert gathered.snapshot.ledger["tasks"] == [{"id": "sample", "state": "open", "pr_url": False}]
     deadline = Deadline.after(30)
     tools = SimpleNamespace(
@@ -205,7 +209,7 @@ def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypa
         "slug": "sw",
         "config": config,
         "doc": {"tasks": tasks},
-        "view": None,
+        "view": view,
         "box": {},
         "tools": tools,
         "deadline": deadline,
@@ -226,6 +230,8 @@ def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypa
 def test_parent_health_reads_and_pruning_require_declared_ports(
     monkeypatch: pytest.MonkeyPatch, effects: frozenset[str]
 ) -> None:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0)
     store.create(config)

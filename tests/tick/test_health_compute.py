@@ -176,8 +176,11 @@ def test_a_nine_thousand_task_ledger_with_long_fields_fits_the_health_payload() 
 
 
 @pytest.mark.feature("swarm-health-compute-snapshot")
-def test_compact_health_inputs_keep_identical_ordered_findings_and_rows() -> None:
+@pytest.mark.parametrize("with_reviews", [True, False])
+def test_compact_health_inputs_keep_identical_ordered_findings_and_rows(with_reviews: bool) -> None:
     snapshot = _snapshot()
+    if not with_reviews:
+        snapshot.ledger.pop("review_rounds")
     for number, task in enumerate(snapshot.ledger["tasks"]):
         task["description"] = "unused task details"
         task["proof"] = {"command": "measure", "output": "observed" if number % 3 else ""}
@@ -195,7 +198,7 @@ def test_compact_health_inputs_keep_identical_ordered_findings_and_rows() -> Non
         input_ticks=6,
         input_prompt="continue?",
         desired_route_kind="interactive",
-        route_kind="subscription",
+        route_kind="pool",
         remote_control_failure={"at": 2, "message": "control failed", "unused": "details"},
         profile_decision={"master_placement": {"headless": True, "hive": "hive-one", "unused": "details"}},
     )
@@ -247,6 +250,9 @@ def test_compact_health_inputs_keep_identical_ordered_findings_and_rows() -> Non
         }
         for number in range(2)
     )
+    snapshot.ledger["_meta"]["events"].append(
+        {"kind": "comment added", "by": WORKERS[0], "target": "phases/p1", "at": 500000, "text": "phase update"}
+    )
     compact = health_compute.compact(snapshot)
     original = _inline(snapshot)
     assert _plain(health_compute.compute(compact)) == _plain(original)
@@ -266,3 +272,20 @@ def test_compact_health_inputs_keep_identical_ordered_findings_and_rows() -> Non
     assert compact.rows[0]["remote_control_failure"] == {"at": 2, "message": "control failed"}
     assert compact.rows[0]["profile_decision"] == {"master_placement": {"headless": True, "hive": "hive-one"}}
     assert compact.detected == snapshot.detected
+
+
+@pytest.mark.feature("swarm-health-compute-snapshot")
+@pytest.mark.parametrize("value", [None, {}])
+def test_compact_health_inputs_preserve_empty_detector_metadata(value: Any) -> None:
+    snapshot = _snapshot()
+    snapshot.rows[0].update(remote_control_failure=value, profile_decision=value)
+    compact = health_compute.compact(snapshot)
+    assert compact.rows[0]["remote_control_failure"] == value
+    assert compact.rows[0]["profile_decision"] == value
+    if value is None:
+        with pytest.raises(AttributeError):
+            _inline(snapshot)
+        with pytest.raises(AttributeError):
+            health_compute.compute(compact)
+    else:
+        assert _plain(health_compute.compute(compact)) == _plain(_inline(snapshot))

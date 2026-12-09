@@ -66,16 +66,17 @@ def _agent(row: dict[str, Any]) -> dict[str, Any]:
             "route_kind",
             "quiet_minutes",
             "last_nudge_minutes",
-            "remote_control_failure",
-            "profile_decision",
         ),
     )
-    if row.get("remote_control_failure"):
-        projected["remote_control_failure"] = _fields(row["remote_control_failure"], ("at", "message"))
-    if row.get("profile_decision"):
-        decision = _fields(row["profile_decision"], ("master_placement",))
-        if decision.get("master_placement"):
-            decision["master_placement"] = _fields(decision["master_placement"], ("headless", "hive"))
+    if "remote_control_failure" in row:
+        failed = row["remote_control_failure"]
+        projected["remote_control_failure"] = _fields(failed, ("at", "message")) if failed else failed
+    if "profile_decision" in row:
+        decision = row["profile_decision"]
+        if decision:
+            decision = _fields(decision, ("master_placement",))
+            if decision.get("master_placement"):
+                decision["master_placement"] = _fields(decision["master_placement"], ("headless", "hive"))
         projected["profile_decision"] = decision
     return projected
 
