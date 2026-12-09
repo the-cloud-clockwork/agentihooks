@@ -92,14 +92,14 @@ def test_a_newer_group_event_retires_the_older_open_review_of_its_pull(monkeypat
     bus, ledger, found = open_bus(BusConfig()), ClosingLedger(), store()
     oldest, old, other = group(found, "oldest"), group(found, "old"), group(found, "other", 8)
     calls: list[str] = []
-    original = record.group_of
+    original = record.groups_of
 
-    def measured(found: Any, slug: str, head: str) -> record.Group | None:
-        calls.append(head)
-        return original(found, slug, head)
+    def measured(found: Any, slug: str, heads: list[str]) -> dict[str, record.Group | None]:
+        calls.extend(heads)
+        return original(found, slug, heads)
 
     monkeypatch.setattr(review(), "BATCH", 1)
-    monkeypatch.setattr(record, "group_of", measured)
+    monkeypatch.setattr(record, "groups_of", measured)
     publish(bus, "merge_group.requested", requested("new"), "new")
     actions = run(bus, ledger, doc(oldest, old, other), found)
     assert len(actions) == 3
@@ -157,17 +157,17 @@ def test_group_supersede_skips_history_before_its_oldest_eligible_review(
     history += [group(found, f"scoped-{i}", 8, out_of_scope=True) for i in range(60)]
     older, newer = group(found, "older", number), group(found, "newer", state="done")
     calls: list[str] = []
-    original = record.group_of
+    original = record.groups_of
 
-    def measured(found: Any, slug: str, head: str) -> record.Group | None:
-        calls.append(head)
-        return original(found, slug, head)
+    def measured(found: Any, slug: str, heads: list[str]) -> dict[str, record.Group | None]:
+        calls.extend(heads)
+        return original(found, slug, heads)
 
     monkeypatch.setattr(review(), "BATCH", 1)
-    monkeypatch.setattr(record, "group_of", measured)
+    monkeypatch.setattr(record, "groups_of", measured)
     review().review_pass(bus, SLUG, doc(*history, older, newer), ledger, 0, found)
     assert scoped(ledger) == ({path(older)} if number else set())
-    assert calls == ["older", "newer"]
+    assert calls == ["newer", "older"]
 
 
 @pytest.mark.feature("review-group-supersede")
@@ -180,10 +180,10 @@ def test_group_supersede_reads_no_groups_without_an_eligible_review(monkeypatch:
         task("pr", {"url": PULL}),
     ]
 
-    def unexpected(found: Any, slug: str, head: str) -> record.Group | None:
+    def unexpected(found: Any, slug: str, heads: list[str]) -> dict[str, record.Group | None]:
         pytest.fail("Historical group records must not be read without an eligible group review")
 
-    monkeypatch.setattr(record, "group_of", unexpected)
+    monkeypatch.setattr(record, "groups_of", unexpected)
     assert review().review_pass(bus, SLUG, doc(*rows), ledger, 0, found) == []
     assert ledger.writes == []
 
