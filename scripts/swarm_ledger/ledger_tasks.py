@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any, TypeGuard, cast
 
 import ledger_comments
 import ledger_kinds
@@ -61,11 +61,15 @@ UPDATABLE = (
     "needs",
     "covers_job",
     "doc_items",
+    "repository_ids",
+    "seams",
+    "intended_files",
     "watchdog",
     "enhances",
     "recovery",
     "review_rounds",
     "review_readers",
+    "batching_outage",
 )
 BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
@@ -93,6 +97,9 @@ LIST_FIELDS = (
     "repositories",
     "needs",
     "doc_items",
+    "repository_ids",
+    "seams",
+    "intended_files",
     "review_readers",
 )
 OVERLAY_CAP = 3
@@ -100,7 +107,16 @@ BRANCH_RE = re.compile(r"^(?!-)\S*$")
 COMMIT_RE = re.compile(r"^([0-9a-f]{7,64})?$")
 RELEASE_RE = re.compile(r"^(v?\d+\.\d+\.\d+)?$")
 APPLIED_RE = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)?")
-OBJECT_FIELDS = ("contract", "proof", "recovery", "repository_branches", "pull_scopes", "watchdog", "review_rounds")
+OBJECT_FIELDS = (
+    "contract",
+    "proof",
+    "recovery",
+    "repository_branches",
+    "pull_scopes",
+    "watchdog",
+    "review_rounds",
+    "batching_outage",
+)
 PULL_SCOPE_KINDS = ("stage", "prerequisite")
 URL_FIELDS = ("issue_url", "pr_url", "plan_url")
 URL_RE = re.compile(r"^https?://[^\s]+$")
@@ -187,6 +203,7 @@ def check(op: dict[str, Any]) -> None:
     fields = op.get("fields")
     if not ITEM_RE.match(str(op.get("item"))) or not isinstance(fields, dict) or not fields:
         raise ValueError("task_update needs item tasks/<id> and fields")
+    _check_outage(by, fields)
     check_difficulty(fields)
     typed = LIST_FIELDS + OBJECT_FIELDS + BOOL_FIELDS + NUMBER_FIELDS + (GENERATION,)
     strings = {k: v for k, v in fields.items() if k not in typed}
@@ -211,6 +228,21 @@ def check(op: dict[str, Any]) -> None:
     check_urls(fields)
     check_rank(fields)
     ledger_kinds.check(fields)
+
+
+def _check_outage(by: str, fields: dict[str, Any]) -> None:
+    if "batching_outage" not in fields:
+        return
+    delivery_batching = ports.swarm().delivery_batching
+
+    value = fields["batching_outage"]
+    if not isinstance(value, dict):
+        raise ValueError("outage admission evidence must be an object")
+    proof = cast(dict[str, Any], value)
+    if not by.startswith("master@") or proof.get("approved_by") != by:
+        raise ValueError("only the current master may record outage admission evidence")
+    if not delivery_batching.outage(fields, str(proof.get("head", ""))):
+        raise ValueError("outage admission needs an incident, proof, exact head and master approval")
 
 
 def check_guards(op: dict) -> None:
@@ -362,12 +394,15 @@ def check_pull_scopes(fields: dict) -> None:
 
 
 def check_lists(fields: dict[str, Any]) -> None:
+    delivery_relations = ports.swarm().delivery_relations
+
     check_repository_branches(fields)
     check_pull_scopes(fields)
     for key in LIST_FIELDS:
         value = fields.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
             raise ValueError(f"{key} must be a list of nonempty strings")
+    delivery_relations.validate(fields)
     if not all(Path(repo).is_absolute() for repo in fields.get("repositories", [])):
         raise ValueError("repositories must list absolute local repository paths")
     if len(set(fields.get("overlays", []))) > OVERLAY_CAP:
@@ -501,6 +536,10 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "not_duplicate",
         "repositories",
         "repository_branches",
+        "repository_ids",
+        "doc_items",
+        "seams",
+        "intended_files",
         "slice",
         "follow_up",
         "critical",
@@ -790,6 +829,16 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
         return False
     if _held_block(task, op, ctx) or _guarded(task, op) or task_dependencies.held(task, op, doc["tasks"], ctx.slug):
         return True
+    delivery_batching = ports.swarm().delivery_batching
+
+    claiming = {**task, "state": "claimed"}
+    if (
+        op["fields"].get("state") == "claimed"
+        and task.get("state") != "claimed"
+        and delivery_batching.held(claiming, {row["id"]: claiming if row is task else row for row in doc["tasks"]})
+    ):
+        ctx.refused.append("related sibling delivery must fold under one owner before claim")
+        return False
     if refusal := update_refusal(doc, op, ctx.meta):
         ctx.refused.append(refusal)
         return False

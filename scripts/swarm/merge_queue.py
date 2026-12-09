@@ -6,7 +6,14 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from scripts.swarm import github_reads, ledger_events, queue_admission, run_wait, staged_compatibility
+from scripts.swarm import (
+    delivery_batching,
+    github_reads,
+    ledger_events,
+    queue_admission,
+    run_wait,
+    staged_compatibility,
+)
 from scripts.swarm.store import SwarmError
 from scripts.tick.adapters.github import GitHubSourceControl
 from scripts.tick.deadline import Deadline
@@ -15,7 +22,7 @@ FRESHNESS = """query($url: URI!) { resource(url: $url) { ... on PullRequest {
     repository { nameWithOwner }
     baseRefName baseRef { branchProtectionRule { requiredStatusCheckContexts requiredStatusChecks { context app { databaseId } } } }
 } } }"""
-FIELDS = 'id state headRefOid baseRefName mergeQueueEntry { id position state } isDraft mergeable mergeStateStatus reviewDecision repository { mergeQueue(branch: "dev") { id } } body'
+FIELDS = 'id state headRefOid baseRefName mergeQueueEntry { id position state } isDraft mergeable mergeStateStatus reviewDecision repository { nameWithOwner mergeQueue(branch: "dev") { id } } changedFiles body'
 STATE = "query($url: URI!) { resource(url: $url) { ... on PullRequest { " + FIELDS + " } } }"
 QUEUE = """mutation($id: ID!, $head: GitObjectID!) {
     enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) { mergeQueueEntry { id } }
@@ -200,6 +207,29 @@ def _prioritized(priority: Callable[[], Any]) -> dict[str, Any]:
         return {"priority_error": str(exc)}
 
 
+def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> dict[str, Any]:
+    import os
+
+    from scripts.swarm.ledger_client import LedgerClient
+
+    slug = (getattr(journal, "context", None) or {}).get("swarm") or os.environ.get("AGENTIHOOKS_SWARM", "")
+    rows: list[dict[str, Any]] = []
+    subjects: list[dict[str, Any]] = []
+    if slug:
+        ledger = LedgerClient()
+        try:
+            subjects = ledger.tasks_targeting(slug, url)
+            if not subjects:
+                raise SwarmError("sibling evidence has no task owning this pull request")
+            selected: dict[str, dict[str, Any]] = {}
+            for task in subjects:
+                selected.update((row["id"], row) for row in ledger.delivery_siblings(slug, task["id"]))
+            rows = list(selected.values())
+        except (OSError, ValueError, KeyError) as exc:
+            raise SwarmError(f"sibling evidence is unreadable: {exc}") from exc
+    return delivery_batching.admission(raw, rows, {task["id"] for task in subjects})
+
+
 def operate(
     action: str,
     url: str,
@@ -214,7 +244,8 @@ def operate(
         raise SwarmError("GitHub URL does not identify a pull request")
     if action != "state" and raw["baseRefName"] != "dev":
         raise SwarmError("swarm merge queue operations require a pull request into dev")
-    merged = {}
+    merged: dict[str, Any] = {}
+    evidence: dict[str, Any] = {}
     if action == "queue" and raw["mergeQueueEntry"] is None:
         staged_compatibility.require(url, raw["headRefOid"], raw.get("body") or "", run)
         if admit is not None:
@@ -223,14 +254,17 @@ def operate(
             if raw["isDraft"] or raw["reviewDecision"] not in (None, "APPROVED"):
                 raise SwarmError("squash merge requires a ready pull request with green checks and no pending review")
             settle(url, raw["headRefOid"], run, attempts)
+            evidence = batching_admission(url, raw, journal)
             merged = {"merge_commit": squash(raw, run)}
         else:
             require_green(url, raw["headRefOid"], run)
             variables = {"id": raw["id"], "head": raw["headRefOid"]}
-            queued = queue_admission.enqueue(
-                lambda: building(url, run),
-                lambda: journaled(journal, "queue", url, raw["headRefOid"], lambda: graphql(QUEUE, variables, run)),
-            )
+
+            def enqueue() -> dict[str, Any]:
+                evidence.update(batching_admission(url, raw, journal))
+                return journaled(journal, "queue", url, raw["headRefOid"], lambda: graphql(QUEUE, variables, run))
+
+            queued = queue_admission.enqueue(lambda: building(url, run), enqueue)
             merged = queued if queued.get("waiting") else {}
             if priority is not None and not merged:
                 merged = _prioritized(priority)
@@ -244,6 +278,7 @@ def operate(
         "head": raw["headRefOid"],
         "queued": raw["mergeQueueEntry"] is not None,
         "entry": raw["mergeQueueEntry"],
+        **({"batching": evidence} if "members" in evidence else {}),
         **merged,
     }
 

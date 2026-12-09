@@ -96,9 +96,11 @@ def test_init_ends_with_the_delivery_requirements_summary(
     monkeypatch.setattr(sys, "argv", ["agentihooks", "init", "--profile", "default"])
     install.main()
     last = capsys.readouterr().out.splitlines()[-1]
-    assert last.startswith("Delivery requirements: deliver each change as one complete pull request.")
-    assert "Split it in two only when it changes more than 20 files" in last
-    assert last.endswith("never a workaround the user did not ask for.")
+    assert last.startswith("Delivery requirements: one complete pull request for related work,")
+    assert "ten to twenty changed files without padding." in last
+    assert "Fold open and in flight siblings before claim with fenced ownership." in last
+    assert "Small deliveries require checked isolation or outage evidence." in last
+    assert last.endswith("Deliver the source root fix.")
 
 
 @pytest.mark.parametrize("stored_profile", ["engineer", "package:engineer", "engineer,brain", "anton,brain"])

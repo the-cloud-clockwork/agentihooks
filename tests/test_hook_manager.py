@@ -326,9 +326,11 @@ def test_every_session_start_carries_the_delivery_requirements_summary(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     context = _start_context(target, _session_start_stdout(target, start_seat, monkeypatch, capsys))
-    assert "Delivery requirements: deliver each change as one complete pull request." in context
-    assert "Split it in two only when it changes more than 20 files" in context
-    assert "Always deliver or offer the source root fix, never a workaround the user did not ask for." in context
+    assert "Delivery requirements: one complete pull request for related work," in context
+    assert "ten to twenty changed files without padding." in context
+    assert "Fold open and in flight siblings before claim with fenced ownership." in context
+    assert "Small deliveries require checked isolation or outage evidence." in context
+    assert "Deliver the source root fix." in context
 
 
 @pytest.mark.feature("herdr-native-resume")

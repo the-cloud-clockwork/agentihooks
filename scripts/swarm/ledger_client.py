@@ -250,6 +250,13 @@ class LedgerClient:
         rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{urlencode(query)}")
         return rows
 
+    def delivery_siblings(self, slug: str, task_id: str) -> list[dict[str, Any]]:
+        from scripts.swarm.delivery_relations import FIELDS
+
+        query = urlencode({"siblings": task_id, "fields": ",".join(FIELDS)})
+        rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{query}")
+        return rows
+
     def freezes(self, slug: str) -> list[dict[str, Any]]:
         """The ledger's freeze and focus records, read without its tasks."""
         return self._resource(slug, "freezes", collection=True)
@@ -470,8 +477,18 @@ class LedgerClient:
             op.pop("by")
         self._call(slug, [op])
 
-    def group_tasks(self, slug, lead, members):
-        self._call(slug, [_op("task_group", "swarm", item=f"tasks/{lead}", members=list(members))])
+    def group_tasks(
+        self,
+        slug: str,
+        lead: str,
+        members: Iterable[str],
+        if_match: dict[str, Any] | None = None,
+        transfers: dict[str, Any] | None = None,
+    ) -> None:
+        guards = {"if_match": if_match} if if_match is not None else {}
+        if transfers is not None:
+            guards["transfers"] = transfers
+        self._call(slug, [_op("task_group", "swarm", item=f"tasks/{lead}", members=list(members), **guards)])
 
     def ungroup_tasks(self, slug: str, lead: str, if_match: dict[str, list[str]] | None = None) -> None:
         guard = {} if if_match is None else {"if_match": if_match}

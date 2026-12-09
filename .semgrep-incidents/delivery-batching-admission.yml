@@ -1,0 +1,127 @@
+rules:
+  - id: delivery-cli-journal-scope-bypass
+    paths:
+      include:
+        - /scripts/swarm/cli.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Task queue journals must carry the declared swarm into sibling admission.
+    patterns:
+      - pattern-inside: |
+          def cmd_merge(...):
+              ...
+      - pattern: queue_record.Journal($URL, context=$CONTEXT)
+      - pattern-not-inside: |
+          def cmd_merge(...):
+              ...
+              $CONTEXT = {"swarm": $SLUG, **$SCOPE} if $GUARD else None
+              ...
+  - id: delivery-squash-batching-bypass
+    paths:
+      include:
+        - /scripts/swarm/merge_queue.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Squash admission must check the observed delivery before mutation.
+    patterns:
+      - pattern-inside: |
+          def operate(...):
+              ...
+      - pattern: squash($RAW, $RUN)
+      - pattern-not-inside: |
+          $EVIDENCE = batching_admission($URL, $RAW, ...)
+          ...
+          squash($RAW, $RUN)
+  - id: delivery-enqueue-batching-bypass
+    paths:
+      include:
+        - /scripts/swarm/merge_queue.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Enqueue must check sibling and size evidence inside its final mutation callback.
+    patterns:
+      - pattern-inside: |
+          def enqueue(...):
+              ...
+      - pattern: graphql(QUEUE, $VARIABLES, $RUN)
+      - pattern-not-inside: |
+          def enqueue(...):
+              ...
+              $EVIDENCE.update(batching_admission($URL, $RAW, ...))
+              return journaled(..., lambda: graphql(QUEUE, $VARIABLES, $RUN))
+  - id: delivery-claim-batching-bypass
+    paths:
+      include:
+        - /scripts/swarm/readiness.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Claim readiness must retain shared delivery admission.
+    patterns:
+      - pattern: |
+          def ready(...):
+              ...
+      - pattern-not: |
+          def ready(...):
+              return (... and not delivery_batching.held($TASK, $ROWS) and ...)
+  - id: delivery-transfer-fence-bypass
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger_groups.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Delivery folds must retain owner and scope fences before changing membership.
+    patterns:
+      - pattern: |
+          def _group(...):
+              ...
+      - pattern-not: |
+          def _group(...):
+              ...
+              if $REASON := _fence_error($GROUP, $OP) or _transfer_error($GROUP, $OP, $KNOWN) or ...:
+                  ...
+                  return False
+              ...
+  - id: delivery-atomic-claim-bypass
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger_tasks.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Authoritative claims must recheck the sibling delivery before mutation.
+    patterns:
+      - pattern: |
+          def _gated(...):
+              ...
+      - pattern-not: |
+          def _gated(...):
+              ...
+              if ... and delivery_batching.held($TASK, $ROWS):
+                  ...
+                  return False
+              ...
+  - id: delivery-snapshot-fold-bypass
+    paths:
+      include:
+        - /scripts/swarm/grouping.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: A successful fold must update the original claim snapshot rather than relation index copies.
+    patterns:
+      - pattern: |
+          def _apply(...):
+              ...
+      - pattern-not: |
+          def _apply(...):
+              ...
+              $KNOWN[$LEAD]["group_members"] = $MEMBERS
+              ...
+              for $MEMBER in ...:
+                  $KNOWN[$MEMBER]["merged_into"] = $LEAD
+              ...
