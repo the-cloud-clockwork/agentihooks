@@ -65,8 +65,6 @@ def refresh(
         if store.config(slug) != config or tick.panic.state(store, slug) != authority:
             raise RevisionConflict("quota placement authority changed")
         fresh = gather(slug, config, store, ledger, runtime, now_ms)
-        if snapshot_authority(fresh) != snapshot_authority(found):
-            raise RevisionConflict("quota inputs changed while computing")
         deadline.live()
         timing.keep()
         prepared = fresh["prepared"]
