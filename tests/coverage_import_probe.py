@@ -100,7 +100,7 @@ def test_import_startup(tmp_path: Path, variant: str) -> None:
     data = coverage.Coverage(data_file=str(tree / ".coverage"))
     data.load()
     measured = {
-        name: data.get_data().lines(str(tree / name)) for name in ("scripts/__init__.py", "scripts/gh_config.py")
+        name: data.get_data().lines(name) for name in ("scripts/__init__.py", "scripts/gh_config.py")
     }
     report = {
         "variant": variant,
