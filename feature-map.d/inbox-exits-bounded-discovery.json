@@ -1,0 +1,11 @@
+{
+  "id": "inbox-exits-bounded-discovery",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3006",
+  "behaviour": "Inbox exit sweeps preserve historical mailbox settlement while resolving only live or unsettled occupants and open mailboxes; fixed workloads perform the same Redis commands when minted and legacy history grows.",
+  "seam": "scripts.inbox.exits.sweep and InboxStore mailbox lifecycle",
+  "tests": [
+    "tests/inbox/test_exit_discovery.py::test_historical_direct_and_taken_seat_mail_keep_their_settlement",
+    "tests/inbox/test_exit_discovery.py::test_history_growth_does_not_expand_a_steady_sweep"
+  ]
+}
