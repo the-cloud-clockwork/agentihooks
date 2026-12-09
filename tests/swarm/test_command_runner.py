@@ -8,6 +8,8 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_wake import FakeHerdr
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
+pytestmark = pytest.mark.usefixtures("tick_github")
+
 
 @pytest.fixture
 def store():
@@ -18,11 +20,24 @@ def store():
     return saved
 
 
-def test_tick_executes_queued_control_then_publishes_its_result(store, monkeypatch):
+@pytest.mark.feature("tick-tests-no-live-github")
+@pytest.mark.parametrize("live_state", ["red-promotion", "timeout"])
+def test_tick_executes_queued_control_then_publishes_its_result(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, tick_github: Mock, live_state: str
+) -> None:
+    from scripts.swarm import promotion_watch
+
     monkeypatch.setenv("SWARM_HIVE_ID", "home")
+    live = Mock(
+        return_value=subprocess.CompletedProcess(
+            ["gh"], 0, '{"id": 42, "conclusion": "failure", "head_sha": "dev"}', ""
+        ),
+        side_effect=subprocess.TimeoutExpired("gh", 60) if live_state == "timeout" else None,
+    )
+    monkeypatch.setattr(promotion_watch.refresh, "__defaults__", (live,))
     calls = []
 
-    def run(argv, env):
+    def run(argv: list[str], env: dict[str, str]) -> str:
         calls.append((argv, env))
         store.update("sw", max_eng=2)
         return ""
@@ -38,6 +53,8 @@ def test_tick_executes_queued_control_then_publishes_its_result(store, monkeypat
     assert commands.rows(store, "sw")[0]["state"] == "acknowledged"
     cli.run_tick(store, "sw", FakeLedger([]), FakeRuntime(), FakeHerdr({}))
     assert len(calls) == 1
+    assert any(call.args[0] == "swarm.dev_red" and call.args[2] is live for call in tick_github.rest.call_args_list)
+    live.assert_not_called()
 
 
 def test_other_hive_cannot_tick_or_accept_commands(store, monkeypatch):
