@@ -76,6 +76,12 @@ def test_shared_checks_follow_live_file_and_symlink_changes(tmp_path: Path) -> N
 
 
 @pytest.mark.feature("dep-tail-finalization")
+def test_invalid_and_missing_input_names_stay_excluded(tmp_path: Path) -> None:
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    assert recorder.relative({str(tmp_path / "missing.txt"), str(tmp_path / "\0.txt")}) == []
+
+
+@pytest.mark.feature("dep-tail-finalization")
 def test_internal_file_checks_skip_metadata_instrumentation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorder = recorded(tmp_path, 1)
     calls = []
