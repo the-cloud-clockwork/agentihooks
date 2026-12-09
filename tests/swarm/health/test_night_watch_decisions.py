@@ -1,4 +1,3 @@
-import fakeredis
 import pytest
 
 from scripts.swarm.health import night_watch
@@ -10,6 +9,8 @@ pytestmark = pytest.mark.unit
 
 
 def _fresh(source: RedisStore) -> RedisStore:
+    import fakeredis
+
     copy = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     copy.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, max_plan=0, scaling=MANUAL_SCALING))
     copy.update(SLUG, state="running", gates=source.config(SLUG).gates)
