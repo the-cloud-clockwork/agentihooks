@@ -22,9 +22,7 @@ def test_night_watch(store: RedisStore, monkeypatch: pytest.MonkeyPatch, changed
     rig = Rig()
     for minute in (0, 4, 8):
         run(store, rig, NOW + minute * MINUTE)
-    store.put_agent(
-        SLUG, AgentRecord("boss", "master", "master", started_at=NOW, state="starting", seat="master@sw")
-    )
+    store.put_agent(SLUG, AgentRecord("boss", "master", "master", started_at=NOW, state="starting", seat="master@sw"))
     current = [lease.Lease("first", 1, NOW + 100 * MINUTE)]
     monkeypatch.setattr(lease, "current", lambda *_: current[0])
     started = []
