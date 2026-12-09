@@ -24,12 +24,13 @@ from scripts.swarm import (
     waits,
 )
 from scripts.swarm.health import early_ends, step_starvation
-from scripts.swarm.status import findings  # pyright: ignore[reportUnknownVariableType]
-from scripts.tick import registry
+from scripts.tick import cpu_worker, registry
+from scripts.tick.adapters.calls import SpawnStoreCalls
+from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW, cadence_s, interval_s
 from scripts.tick.pool import CLOSING_LANE
 from scripts.tick.step import Lane
-from scripts.tick.steps import CallStep, hook_domains, pass_domains
+from scripts.tick.steps import DEADLINE, CallStep, DeclaredBox, hook_domains, pass_domains
 from scripts.tick.steps.host import held, viewed
 
 Get = Callable[[str], Any]
@@ -162,17 +163,56 @@ def _priorities(cli: Any, get: Get) -> Any:
     )
 
 
-def _health_findings(cli: Any, get: Get) -> None:
-    doc = get("doc")
-    get("box")["found"] = timing.call(  # pyright: ignore[reportUnknownMemberType]
-        findings,
-        get("store"),
-        get("slug"),
-        get("config"),
-        doc.get("tasks", []),
-        doc.get("_meta", {}).get("events", []),
-        get("view"),
+def _health_current(get: Get, deadline: Deadline, doc: Any, view: Any, record: Any, box: Any) -> bool:
+    current_box = get("box")
+    captured = box.box if isinstance(box, DeclaredBox) else box
+    current = current_box.box if isinstance(current_box, DeclaredBox) else current_box
+    return (
+        not deadline.expired
+        and current is captured
+        and get("doc") is doc
+        and get("view") is view
+        and timing.PASS.get() is record
+        and (record is None or "end_ms" not in record)
     )
+
+
+def _health_findings(cli: Any, get: Get) -> None:
+    doc, view, box = get("doc"), get("view"), get("box")
+    box["health attempted"] = True
+    try:
+        deadline, current = get(DEADLINE), timing.PASS.get()
+        if not _health_current(get, deadline, doc, view, current, box):
+            return
+        tools = get("tools")
+        store = SpawnStoreCalls(tools.coordination, deadline, tools.inbox)
+        gathered = tools.host.run(
+            {
+                "job": "health gather",
+                "store": store,
+                "config": get("config"),
+                "tasks": doc.get("tasks", []),
+                "events": doc.get("_meta", {}).get("events", []),
+                "view": view,
+            },
+            deadline=deadline,
+        )
+        if not _health_current(get, deadline, doc, view, current, box):
+            return
+        with timing.step("health worker") as sample:
+            reply = cpu_worker.WORKER.run(cpu_worker.HEALTH, gathered.snapshot, deadline)
+            if sample is not None:
+                sample.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
+        if not _health_current(get, deadline, doc, view, current, box):
+            return
+        found = tools.host.run(
+            {"job": "health apply", "store": store, "gathered": gathered, "found": reply.value}, deadline=deadline
+        )
+        if _health_current(get, deadline, doc, view, current, box):
+            box["found"] = found
+    except Exception as failure:
+        box["health failure"] = failure
+        raise
 
 
 def _findings_pass(cli: Any, get: Get) -> Any:
@@ -236,13 +276,16 @@ def early_end(store: Any, slug: str, missing: KeyError, left: list[str]) -> list
 
 
 def _status_publish(cli: Any, get: Get) -> None:
-    """Publish the tick status with the health findings this pass found. A passing pass whose health step stored none
-    publishes those of the last published status, so the closing lane never rebuilds them under its own budget; a
-    failed pass, or a swarm with no published findings yet, leaves them for the report to build."""
-    found = get("box").get("found")
-    if found is None and get("failure") is None:
+    box = get("box")
+    found, failure = box.get("found"), get("failure")
+    rejected = (
+        box.get("health attempted") and (failure is None or failure is box.get("health failure"))
+    ) or isinstance(failure, cpu_worker.WorkerError)
+    if found is None and (failure is None or rejected):
         found = commands.published_findings(get("store"), get("slug"))
-    cli._publish_tick_status(get("store"), get("slug"), get("doc"), get("view"), get("failure"), found)
+    if found is None and rejected:
+        found = []
+    cli._publish_tick_status(get("store"), get("slug"), get("doc"), get("view"), failure, found)
 
 
 CLOSING_GROUP = "closing"
@@ -319,8 +362,10 @@ STEPS = (
         held(_health_findings),
         VIEWED,
         VIEW | CONFIGURED,
-        pass_domains("found"),
+        pass_domains("found", "health attempted", "health failure"),
         lane=SLOW,
+        effects=frozenset({"coordination", "host"}),
+        feature="tick-health-findings-worker",
     ),
     CallStep("findings pass", "wrapper events", held(_findings_pass), FOUND, pass_domains("found") | DOC, lane=SLOW),
     CallStep(
@@ -343,7 +388,7 @@ STEPS = (
         CLOSING_GROUP,
         held(_status_publish),
         FOUND,
-        pass_domains("found", "view") | DOC,
+        pass_domains("found", "view", "health attempted", "health failure") | DOC,
         lane=CLOSING,
         kept=True,
         feature="tick-status-publish-last-findings",

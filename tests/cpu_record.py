@@ -29,6 +29,7 @@ class CpuRecord:
     def __init__(self, path: Path | None) -> None:
         self.path = path
         self.totals: dict[str, float] = {}
+        self.durations: dict[str, float] = {}
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
@@ -44,9 +45,15 @@ class CpuRecord:
         return report
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        from scripts.ci_leg_evidence import append_completed
+
+        self.durations[report.nodeid] = self.durations.get(report.nodeid, 0.0) + report.duration
         for name, value in report.user_properties:
             if name == PROPERTY and isinstance(value, (int, float)):
                 self.totals[report.nodeid] = self.totals.get(report.nodeid, 0.0) + value
+                seconds = self.durations.pop(report.nodeid)
+                if self.path is not None:
+                    append_completed(self.path.with_suffix(".jsonl"), report.nodeid, seconds, value)
 
     def pytest_sessionfinish(self) -> None:
         if self.path is not None:

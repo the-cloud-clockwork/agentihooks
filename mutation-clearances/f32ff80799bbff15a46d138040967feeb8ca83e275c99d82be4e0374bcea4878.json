@@ -1,0 +1,6 @@
+{
+  "scripts/tick/quota_compute.py:scripts.tick.quota_compute.x__mapping:46964e4102a29f6b8a8c3214a872ef6e5d67f0dc78e612d9f98d9d045205a496": {
+    "reader": "master@323133-1510 independent Standards reader",
+    "reason": "Independent Standards ruling delivered in message b4c08b057c47 on run 48274266192: replacing only the first argument of typing.cast with None leaves its second argument and every runtime value unchanged. No behavioral mutation is cleared."
+  }
+}

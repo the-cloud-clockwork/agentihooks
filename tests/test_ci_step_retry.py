@@ -495,7 +495,8 @@ def _alive(pid):
             "Upload durations",
             {
                 "name": "durations-${{ matrix.python-version }}-${{ matrix.shard }}",
-                "path": "durations.json\ncpu.json\ndurations.sha256\nelapsed.json\n",
+                "path": "durations.json\ncpu.json\ncpu.jsonl\nleg-evidence/\ndurations.sha256\nelapsed.json\n",
+                "after-cancel": "true",
                 "retention-days": 14,
             },
         ),
