@@ -40,6 +40,23 @@ def test_tick_executes_queued_control_then_publishes_its_result(store, monkeypat
     assert len(calls) == 1
 
 
+@pytest.mark.feature("tick-tests-no-live-github")
+@pytest.mark.parametrize("live_state", ["red-promotion", "timeout"])
+def test_tick_github_fake_refuses_the_live_runner(tick_github: Mock, live_state: str) -> None:
+    from scripts.swarm import github_reads
+
+    live = Mock(
+        return_value=subprocess.CompletedProcess(
+            ["gh"], 0, '{"id": 42, "conclusion": "failure", "head_sha": "dev"}', ""
+        ),
+        side_effect=subprocess.TimeoutExpired("gh", 60) if live_state == "timeout" else None,
+    )
+    with pytest.raises(FileNotFoundError):
+        github_reads.rest("swarm.dev_red", ["api", "repos/owner/repo/actions/runs"], live)
+    assert github_reads.rest is tick_github
+    live.assert_not_called()
+
+
 def test_other_hive_cannot_tick_or_accept_commands(store, monkeypatch):
     commands.bind(store, "sw", "home")
     monkeypatch.setenv("SWARM_HIVE_ID", "other")

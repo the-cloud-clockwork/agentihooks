@@ -63,9 +63,11 @@ def test_missing_queue_ref_reports_unknown_ancestry(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+@pytest.mark.feature("tick-tests-no-live-github")
 @pytest.mark.parametrize("currency, cancel_status", [("false", "0"), ("false", "1"), ("unknown", "0"), ("true", "0")])
+@pytest.mark.parametrize("event", ["merge_group", "pull_request", "push"])
 def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group(
-    tmp_path: Path, currency: str, cancel_status: str
+    tmp_path: Path, currency: str, cancel_status: str, event: str
 ) -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     steps = workflow["jobs"]["unit"]["steps"]
@@ -73,7 +75,8 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     run_tests = next(step for step in steps if step.get("name") == "Run tests")
     assert "scripts.ci_queue_order leg" in early["run"]
     assert "scripts.ci_queue_order leg" in run_tests["run"]
-    assert run_tests["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+    for environment in (workflow.get("env", {}), workflow["jobs"]["unit"].get("env", {}), run_tests["env"]):
+        assert not {"GH_TOKEN", "GITHUB_TOKEN"} & environment.keys()
     assert 'cd "$RUNNER_TEMP/currency-grader"' in run_tests["run"]
     protected = next(step for step in steps if "CURRENCY_GRADER" in step.get("env", {}))
     assert protected["env"]["CURRENCY_GRADER"] == "${{ github.event.merge_group.base_sha }}"
@@ -86,26 +89,35 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     executable.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
         'if [[ "$*" == *"scripts.ci_queue_order leg"* ]]; then\n'
+        '  [[ -n "${GH_TOKEN:-}" ]] || exit 9\n'
         '  echo checked >> "$CHECKS"\n'
         '  [[ "$CURRENCY" != unknown ]] || exit 7\n'
         '  echo "current=$CURRENCY" >> "$GITHUB_OUTPUT"\n'
-        'elif [[ "$*" == *"scripts.ci_cpu_quota"* ]]; then\n'
-        "  echo 1\n"
-        'elif [[ "$*" == *"pytest"* ]]; then\n'
-        '  touch "$PYTEST_RAN"\n'
         "else\n"
-        "  exit 8\n"
+        '  [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] || exit 9\n'
+        '  if [[ "$*" == *"scripts.ci_cpu_quota"* ]]; then\n'
+        "    echo 1\n"
+        '  elif [[ "$*" == *"pytest"* ]]; then\n'
+        '    touch "$PYTEST_RAN"\n'
+        "  else\n"
+        "    exit 8\n"
+        "  fi\n"
         "fi\n"
     )
     executable.chmod(0o755)
     (tmp_path / "python3").symlink_to(executable)
     gh = tmp_path / "gh"
-    gh.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf "%s\\n" "$*" >> "$CANCELS"\nexit "$CANCEL_STATUS"\n')
+    gh.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        '[[ -n "${GH_TOKEN:-}" ]] || exit 9\n'
+        'printf "%s\\n" "$*" >> "$CANCELS"\n'
+        'exit "$CANCEL_STATUS"\n'
+    )
     gh.chmod(0o755)
     environment = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if key not in {"GH_TOKEN", "GITHUB_TOKEN"}},
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "GITHUB_EVENT_NAME": "merge_group",
+        "GITHUB_EVENT_NAME": event,
         "GITHUB_REPOSITORY": "owner/repo",
         "GITHUB_RUN_ID": "42",
         "GITHUB_OUTPUT": str(tmp_path / "outputs"),
@@ -118,18 +130,23 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
         "CANCELS": str(tmp_path / "cancels"),
         "PYTEST_RAN": str(tmp_path / "pytest-ran"),
     }
+    script = run_tests["run"].replace("${{ steps.app-token.outputs.token }}", "present")
     result = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", run_tests["run"]],
+        ["bash", "-e", "-o", "pipefail", "-c", script],
         cwd=tmp_path,
         env=environment,
         capture_output=True,
         text=True,
         timeout=5,
     )
-    assert (tmp_path / "checks").read_text() == "checked\n"
-    assert (tmp_path / "pytest-ran").exists() is (currency == "true")
-    assert (result.returncode == 0) is (currency == "true"), result.stdout + result.stderr
-    if currency == "false":
+    if event == "merge_group":
+        assert (tmp_path / "checks").read_text() == "checked\n"
+    else:
+        assert not (tmp_path / "checks").exists()
+    runs_tests = event != "merge_group" or currency == "true"
+    assert (tmp_path / "pytest-ran").exists() is runs_tests
+    assert (result.returncode == 0) is runs_tests, result.stdout + result.stderr
+    if event == "merge_group" and currency == "false":
         assert (tmp_path / "cancels").read_text() == "run cancel 42 -R owner/repo\n"
 
 

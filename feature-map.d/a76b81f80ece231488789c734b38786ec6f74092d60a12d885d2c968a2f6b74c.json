@@ -1,0 +1,11 @@
+{
+  "id": "tick-tests-no-live-github",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-tests-no-live-github",
+  "behaviour": "Unit test subprocesses inherit no GitHub credential while queue currency and cancellation retain authentication. Tick control tests use fake GitHub reads independent of red promotion or timed out live runners.",
+  "seam": "Tests workflow Run tests shell and tick GitHub read test fixture",
+  "tests": [
+    "tests/test_ci_queue_reuse_currency.py::test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group",
+    "tests/swarm/test_command_runner.py::test_tick_github_fake_refuses_the_live_runner"
+  ]
+}
