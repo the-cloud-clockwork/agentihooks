@@ -61,7 +61,7 @@ def test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume(
     thread.start()
     try:
         client = worker.Client(f"http://127.0.0.1:{server.server_address[1]}")
-        leases = client.lease("worker", 4, frozenset(), 0)
+        leases = client.lease("worker", 4, frozenset(), 0, free_memory_bytes=100 * 1024**3, memory_bytes=100 * 1024**3)
     finally:
         server.shutdown()
         server.server_close()

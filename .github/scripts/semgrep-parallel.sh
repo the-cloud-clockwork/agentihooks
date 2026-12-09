@@ -9,10 +9,6 @@ work=""
 fixtures() {
   local scanner shebang interpreter=()
   scanner="$(type -P semgrep)"
-  if [[ -z "${CI_LAB_UNIT_SLOTS:-}" ]]; then
-    "$scanner" "$@"
-    return
-  fi
   IFS= read -r shebang < "$scanner"
   read -r -a interpreter <<< "${shebang#\#!}"
   "${interpreter[@]}" - "$scanner" "$@" <<'PY'
@@ -28,13 +24,32 @@ with patch.object(multiprocessing, "cpu_count", return_value=int(os.environ["CI_
 PY
 }
 
+semgrep() {
+  local arg
+  if [[ -z "${CI_LAB_UNIT_SLOTS:-}" ]]; then
+    command semgrep "$@"
+    return
+  fi
+  if [[ "${1:-}" == scan ]]; then
+    command semgrep "$@" --jobs "$CI_LAB_UNIT_SLOTS"
+    return
+  fi
+  for arg in "$@"; do
+    if [[ "$arg" == --test || "$arg" == test ]]; then
+      fixtures "$@"
+      return
+    fi
+  done
+  command semgrep "$@"
+}
+
 own() {
   local copy
   copy="$(mktemp -d -p "$RUNNER_TEMP")"
   cp -r "$RULES" "$copy/rules"
   : > "$copy/.semgrepignore"
-  (cd "$copy" && fixtures --metrics off --test --strict --config rules rules)
-  semgrep scan --jobs "${CI_LAB_UNIT_SLOTS:-4}" --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .
+  (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
+  semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .
 }
 
 baseline() {
@@ -43,7 +58,7 @@ baseline() {
   args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")
   for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "$rule"); done
   scan() {
-    semgrep scan --jobs "${CI_LAB_UNIT_SLOTS:-4}" --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report"
+    semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report"
   }
   scan || code=$?
   if [[ "$code" != 0 ]] && jq -e '(.results | length) == 0 and (.errors | length) > 0 and all(.errors[]; .type == "Timeout")' "$report" > /dev/null 2>&1; then
@@ -155,8 +170,9 @@ parallel() {
   [[ "${codes[own]}" == 0 && "${codes[baseline]}" == 0 ]]
 }
 
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return; fi
+
 case "${1:-}" in
-  fixtures) shift; fixtures "$@" ;;
   own | baseline | parallel) "$1" ;;
   *)
     echo "usage: $0 own|baseline|parallel" >&2
