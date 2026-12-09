@@ -37,4 +37,4 @@ rules:
               ...
           - metavariable-regex:
               metavariable: $SCRIPT
-              regex: (?m)^[^\n]*?(?<!env -u CI_QUEUE_TOKEN )python(?:3)?[ \t]+(?:-c\b[^\n]*pytest\.main|-m[ \t]+pytest\b)
+              regex: (?ms).*?^[^\n]*?(?<!env -u CI_QUEUE_TOKEN )python(?:3)?[ \t]+(?:-c\b[^\n]*pytest\.main|-m[ \t]+pytest\b)
