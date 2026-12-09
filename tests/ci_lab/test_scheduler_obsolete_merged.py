@@ -112,7 +112,7 @@ def test_completed_registered_replacement_survives_restart_and_missing_origins(t
     assert run.grade(HEAD_B).conclusion == "success"
     run.lab.client.delete(scheduler.ORIGINS)
     if legacy:
-        run.lab.client.delete("lab:merged:replacements")
+        run.lab.client.delete(f"{scheduler.PREFIX}merged:replacements")
     run = Run(run.lab, run.lab.build(0, Policy()))
     expander.merged.add(HEAD_A)
     run.tick(1300)

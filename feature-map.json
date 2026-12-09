@@ -18644,7 +18644,8 @@
         "tests/ci_lab/test_queue_retirement.py::test_exact_retirement_drops_only_selected_pending_jobs",
         "tests/ci_lab/test_queue_retirement.py::test_reap_rechecks_retirement_before_requeue",
         "tests/ci_lab/test_queue_retirement.py::test_retry_rechecks_retirement_after_successful_late_finish"
-      ]
+      ],
+      "semgrep_rule": "lab-merged-retirement-without-proof-or-ownership"
     }
   ],
   "unmapped_rules": [

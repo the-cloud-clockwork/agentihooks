@@ -95,6 +95,16 @@ redis.call('SREM', KEYS[3], ARGV[1])
 return 1
 """
 
+RETIRE = """
+if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+redis.call('HSET', KEYS[1], 'retired', '1')
+if redis.call('HGET', KEYS[1], 'state') ~= 'pending' then return 0 end
+if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
+redis.call('SREM', KEYS[3], ARGV[1])
+redis.call('DEL', KEYS[1])
+return 1
+"""
+
 CLAIM = """
 if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
 redis.call('HSET', KEYS[1], 'state', 'leased', 'worker', ARGV[2], 'token', ARGV[3], 'leased_ms', ARGV[5])
@@ -132,7 +142,7 @@ local expires = redis.call('ZSCORE', KEYS[2], ARGV[1])
 if not expires or tonumber(expires) > tonumber(ARGV[2]) then return '' end
 local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or 0)
 redis.call('ZREM', KEYS[2], ARGV[1])
-if attempts < tonumber(ARGV[3]) then
+if attempts < tonumber(ARGV[3]) and redis.call('HGET', KEYS[1], 'retired') ~= '1' then
   redis.call('HINCRBY', KEYS[1], 'attempts', 1)
   redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'token', '')
   redis.call('ZADD', KEYS[3], score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
@@ -151,7 +161,7 @@ return 'lost'
 RETRY = (
     SCORE
     + """
-if redis.call('HGET', KEYS[1], 'state') ~= 'done' then return 0 end
+if redis.call('HGET', KEYS[1], 'state') ~= 'done' or redis.call('HGET', KEYS[1], 'retired') == '1' then return 0 end
 redis.call('HINCRBY', KEYS[1], 'attempts', 1)
 redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'outcome', '')
 redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
@@ -239,6 +249,7 @@ class Queue:
         self.client = client
         self._enqueue = client.register_script(ENQUEUE)
         self._drop = client.register_script(DROP)
+        self._retire = client.register_script(RETIRE)
         self._claim = client.register_script(CLAIM)
         self._extend = client.register_script(EXTEND)
         self._finish = client.register_script(FINISH)
@@ -311,6 +322,20 @@ class Queue:
         for job in jobs:
             self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
         return [job for job, dropped in zip(jobs, pipe.execute()) if dropped]
+
+    def retire(self, jobs: Sequence[str]) -> list[str]:
+        names = sorted(set(jobs))
+        pipe = self.client.pipeline()
+        for job in names:
+            head = job.split(":", 1)[0]
+            self._retire(keys=[_job(job), _key("pending"), _head(head, "pending")], args=[job], client=pipe)
+        return [job for job, dropped in zip(names, pipe.execute()) if dropped]
+
+    def retain(self, jobs: Sequence[str]) -> None:
+        pipe = self.client.pipeline()
+        for job in jobs:
+            pipe.hdel(_job(job), "retired")
+        pipe.execute()
 
     def demote(self, head: str) -> list[str]:
         """Mark every job of the head ranked in the queue class with LAG, half a class band, and move its pending
