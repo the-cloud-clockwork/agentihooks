@@ -167,7 +167,9 @@ def notice_address(inbox: "InboxStore", item) -> str:
     return master
 
 
-def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Callable[[], dict]") -> list[str]:
+def _discover(
+    inbox: "InboxStore", slug: str, store: "RedisStore"
+) -> "tuple[_WorldPass, dict[str, str], list[tuple[str, str]], set[str]]":
     from scripts.inbox import open_mailboxes
     from scripts.inbox.seats import is_seat
 
@@ -178,7 +180,14 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
         if (opened := worlds.run(world, open_mailboxes.discover)) is not None:
             addresses.update(opened)
     names = sorted(set(versions) | {address for address in addresses if not is_seat(address)})
-    seats = store.seats.candidate_seats(slug, names)
+    return worlds, versions, store.seats.candidate_seats(slug, names), addresses
+
+
+def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Callable[[], dict]") -> list[str]:
+    from scripts.inbox.seats import is_seat
+
+    worlds, versions, seats, addresses = _discover(inbox, slug, store)
+    names = [name for name, _ in seats]
     live = [agent for agent in store.agents(slug) if agent.state != "finished"]
     active = {agent.name for agent in live}
     store.seats.track_live(slug, sorted(active - set(versions)))
