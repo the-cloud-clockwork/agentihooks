@@ -19,6 +19,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
 
+from tests.gate_workflow_forms import legacy_gate_workflows
+
+
 def _workflow():
     from scripts.ci_branch_lanes import GROUP
 
@@ -271,7 +274,7 @@ def test_main_refuses_an_unknown_head(repo):
 def test_the_repository_grades_itself_green():
     from scripts import ci_runner_trust
 
-    workflows = ci_wiring.load(_ROOT)
+    workflows = legacy_gate_workflows(ci_wiring.load(_ROOT))
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
     assert gate_protected.grade(workflows, config, workflows, config, actors) == []
@@ -1109,7 +1112,7 @@ def test_a_head_switching_to_a_lab_aggregation_is_green(form: dict[str, bool]) -
 def test_the_repository_aggregator_rendered_for_the_lab_grades_green() -> None:
     from scripts import ci_reuse, ci_runner_trust
 
-    workflows = ci_wiring.load(_ROOT)
+    workflows = legacy_gate_workflows(ci_wiring.load(_ROOT))
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
     step = workflows["test.yml"]["jobs"]["gate-required"]["steps"][0]
@@ -1141,7 +1144,7 @@ def _repository_lab_form() -> tuple[dict[str, Any], dict[str, Any], ci_wiring.Wi
     """Return the repository workflows, a head copy of them, the wiring config and the actors."""
     from scripts import ci_runner_trust
 
-    workflows = ci_wiring.load(_ROOT)
+    workflows = legacy_gate_workflows(ci_wiring.load(_ROOT))
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
     return workflows, copy.deepcopy(workflows), config, actors
@@ -1708,7 +1711,7 @@ fi
 
 @pytest.mark.parametrize("diagnostic", [False, True])
 def test_selection_diagnostic_preserves_the_current_required_gate(diagnostic):
-    base = ci_wiring.load(_ROOT)
+    base = legacy_gate_workflows(ci_wiring.load(_ROOT))
     legacy = base["test.yml"]["jobs"]["gate-required"]["steps"][0]
     legacy["run"] = _without_forwarded_stats(legacy["run"])
     head = copy.deepcopy(base)
@@ -2577,7 +2580,7 @@ def _with_forwarded_stats(run):
 
 
 def test_the_current_required_gate_accepts_the_forwarded_statistics_form():
-    base = ci_wiring.load(_ROOT)
+    base = legacy_gate_workflows(ci_wiring.load(_ROOT))
     head = copy.deepcopy(base)
     step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
     step["run"] = _with_forwarded_stats(step["run"])
@@ -2615,7 +2618,7 @@ def _with_collected_stats(run: str) -> str:
 
 
 def test_the_required_gate_accepts_a_stats_skip_when_the_plan_collected() -> None:
-    base = ci_wiring.load(_ROOT)
+    base = legacy_gate_workflows(ci_wiring.load(_ROOT))
     head = copy.deepcopy(base)
     step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
     step["run"] = _with_collected_stats(step["run"])

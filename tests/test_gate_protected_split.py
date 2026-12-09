@@ -24,6 +24,9 @@ STEPS = "The head's Gate — Required changes its steps; the protected branch gr
 ALONE = "The head's Gate — Required needs {} without {}; the split jobs are required together."
 
 
+from tests.gate_workflow_forms import legacy_gate_workflows
+
+
 def _workflow(steps: list[dict[str, Any]] | None = None) -> Workflow:
     return {
         "concurrency": {"group": GROUP, "queue": "max", "cancel-in-progress": False},
@@ -101,7 +104,9 @@ def test_split_admission_refuses_both_jobs_over_an_aggregation_without_the_three
 @pytest.mark.parametrize("job", ["collect", "lint-actions"])
 @pytest.mark.feature("gate-required-split-jobs")
 def test_the_repository_gate_refuses_one_split_job_through_the_early_queue_gate(job: str) -> None:
-    base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    base = legacy_gate_workflows(
+        {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    )
     head = copy.deepcopy(base)
     gate = head["test.yml"]["jobs"]["gate-required"]
     gate["needs"] = sorted(set(gate["needs"]) - ci_gate_queue.SPLIT | {job})
