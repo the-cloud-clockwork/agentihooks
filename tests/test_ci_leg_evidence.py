@@ -80,7 +80,7 @@ def test_capture_records_counters_signals_threads_and_releases_timer(tmp_path: P
         patch("scripts.ci_leg_evidence.time.monotonic", return_value=100.0),
         patch("scripts.ci_leg_evidence.time.sleep") as sleep,
     ):
-        evidence = LegEvidence(tmp_path / "evidence", 110.0, "gw0")
+        evidence = LegEvidence(tmp_path / "nested" / "evidence", 110.0, "gw0")
         process.assert_called_once_with(
             [
                 sys.executable,
@@ -105,13 +105,19 @@ def test_capture_records_counters_signals_threads_and_releases_timer(tmp_path: P
         assert snapshot["deadline"] == 110.0
         assert snapshot["elapsed"] == 0.0
         assert "usage_usec" in snapshot["cgroup"]["cpu.stat"]
-        assert "some" in snapshot["cgroup"]["cpu.pressure"]
+        assert set(snapshot["cgroup"]) == {"cpu.stat", "cpu.pressure", "memory.pressure", "io.pressure"}
+        assert all("some" in snapshot["cgroup"][name] for name in ("cpu.pressure", "memory.pressure", "io.pressure"))
         kill.assert_called_once_with(os.getpid(), signal.SIGUSR2)
+        sleep.reset_mock()
+        evidence.capture(evidence.directory, 90.0, "gw0", os.getpid(), 100.0)
+        sleep.assert_called_once_with(0.0)
         evidence.pytest_unconfigure()
         process.return_value.terminate.assert_called_once_with()
         process.return_value.wait.assert_called_once_with(timeout=10)
         unregister.assert_called_once_with(signal.SIGUSR2)
         assert evidence.stack.closed
+        again = LegEvidence(evidence.directory, 110.0, "gw0")
+        again.pytest_unconfigure()
 
 
 @pytest.mark.feature("queue-leg-live-evidence")
@@ -136,6 +142,6 @@ def test_configuration_shares_controller_deadline_and_stays_disabled_without_opt
         evidence.assert_called_once_with(tmp_path, 120.0, "controller")
         config.pluginmanager.register.assert_called_once_with(evidence.return_value, "ci-leg-evidence")
         evidence.reset_mock()
-        config.workerinput = {"workerid": "gw1", "ci_leg_deadline": 120.0}
+        config.workerinput = {"workerid": "gw1", "ci_leg_deadline": 115.0}
         pytest_configure(config)
-        evidence.assert_called_once_with(tmp_path, 120.0, "gw1")
+        evidence.assert_called_once_with(tmp_path, 115.0, "gw1")

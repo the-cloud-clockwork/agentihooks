@@ -55,6 +55,8 @@
   "proofs.yml/tests-plan": "light",
   "publish-pypi.yml/publish": "hosted",
   "publish-pypi.yml/verify": "hosted",
+  "queue-evidence-proof.yml/killed-leg": "light",
+  "queue-evidence-proof.yml/verify": "light",
   "queue-retry.yml/retry": "hosted",
   "release.yml/release": "hosted",
   "runner-trust.yml/actors": "hosted",

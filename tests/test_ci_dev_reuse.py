@@ -346,7 +346,10 @@ def test_the_copy_job_sets_up_the_python_its_layout_runs_and_skips_every_leg_upl
         assert steps[name]["if"] == "needs.split.outputs.source == '' && matrix.python-version == '3.12'"
     for name in ("Record flaky tests", "Upload the flake report"):
         assert steps[name]["if"] == "${{ !cancelled() && needs.split.outputs.source == '' }}"
-    assert steps["Upload durations"]["if"] == "${{ !cancelled() && hashFiles('durations.json') != '' }}"
+    assert (
+        steps["Upload durations"]["if"]
+        == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
+    )
 
 
 def _summarized(tmp_path: Path, *, reused: bool, failing: int | None = None) -> tuple[int, list[str], Path, Path]:
