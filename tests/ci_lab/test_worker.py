@@ -878,13 +878,20 @@ def test_the_lease_request_body_carries_exactly_worker_free_slots_capabilities_a
     _serving(server)
     try:
         client = worker.Client(f"http://127.0.0.1:{server.server_address[1]}")
-        client.lease("pod-1", 2, frozenset({"net"}), 10)
+        client.lease("pod-1", 2, frozenset({"net"}), 10, free_memory_bytes=4 * 1024**3, memory_bytes=7 * 1024**3)
     finally:
         server.shutdown()
         server.server_close()
 
     [raw] = seen
-    assert json.loads(raw) == {"worker": "pod-1", "free_slots": 2, "capabilities": ["net"], "wait_ms": 10}
+    assert json.loads(raw) == {
+        "worker": "pod-1",
+        "free_slots": 2,
+        "capabilities": ["net"],
+        "wait_ms": 10,
+        "free_memory_bytes": 4 * 1024**3,
+        "memory_bytes": 7 * 1024**3,
+    }
 
 
 @pytest.mark.feature("lab-worker-pod-loop")

@@ -33,6 +33,7 @@ class Settings:
     whitelist: Mapping[str, str]
     timeout: float
     context: Mapping[str, str] = field(default_factory=dict[str, str])
+    slots: int = 1
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,7 @@ def _sandbox(settings: Settings, trees: tuple[Path, Path, Path], folder: Path, e
         TYPE_WORKERS: "1",
         **settings.whitelist,
         **env,
+        "CI_LAB_UNIT_SLOTS": str(settings.slots),
         "RUNNER_TEMP": str(folder),
         "GITHUB_WORKSPACE": str(head_tree),
         SUMMARY: str(folder / SUMMARY),

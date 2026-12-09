@@ -5,6 +5,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
+from scripts.ci_lab import requirements
 from scripts.ci_lab.outcomes import COMPLETED
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Queue
@@ -42,6 +43,7 @@ class Grant:
     base: str = ""
     grader: str = ""
     graded_commit: str = ""
+    memory_bytes: int = 0
 
 
 @dataclass
@@ -67,35 +69,58 @@ class Leases:
             return False
         return not found.running.endswith(f"@{wanted}")
 
-    def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[Grant]:
+    def lease(
+        self,
+        worker: str,
+        free_slots: int,
+        capabilities: frozenset[str],
+        wait_ms: int,
+        free_memory_bytes: int = requirements.UNBOUNDED,
+        memory_bytes: int = requirements.UNBOUNDED,
+    ) -> list[Grant]:
         """Grant fitting pending jobs, polling until some are granted or the wait ends; the worker's offer is its free
         slots while it waits and what its grants leave once it returns, and a poll that grants marks its pod busy. A
         worker that holds a solo unit is granted no other one, so its memory never holds two; the test reads the unit
         when the lease is taken, whenever the job was enqueued."""
         self.queue.offer(worker, free_slots, self.clock())
-        grants = self._poll(worker, free_slots, capabilities, wait_ms)
+        grants = self._poll(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
         self.queue.offer(worker, free_slots - sum(grant.slots for grant in grants), self.clock())
         if grants:
             self.pods(worker, True)
         return grants
 
-    def _poll(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[Grant]:
+    def _poll(
+        self,
+        worker: str,
+        free_slots: int,
+        capabilities: frozenset[str],
+        wait_ms: int,
+        free_memory_bytes: int,
+        memory_bytes: int,
+    ) -> list[Grant]:
         deadline = self.clock() + wait_ms
-        while not (grants := self._take(worker, free_slots, capabilities)):
+        while not (grants := self._take(worker, free_slots, capabilities, free_memory_bytes, memory_bytes)):
             left = deadline - self.clock()
             if left <= 0:
                 return []
             self.sleep(min(self.poll_ms, left))
         return grants
 
-    def _take(self, worker: str, free_slots: int, capabilities: frozenset[str]) -> list[Grant]:
+    def _take(
+        self,
+        worker: str,
+        free_slots: int,
+        capabilities: frozenset[str],
+        free_memory_bytes: int = requirements.UNBOUNDED,
+        memory_bytes: int = requirements.UNBOUNDED,
+    ) -> list[Grant]:
         grants: list[Grant] = []
         if free_slots <= 0:
             return grants
         held: bool | None = None
         for job_id in self.queue.ordered():
             job = self.queue.job(job_id)
-            if job is None or job.requirement.slots > free_slots:
+            if job is None or job.requirement.slots > free_slots or job.requirement.memory_bytes > free_memory_bytes:
                 continue
             token = secrets.token_hex(16)
             now = self.clock()
@@ -107,7 +132,7 @@ class Leases:
                 if held:
                     continue
             unit = replace(job.unit, manifest=self.manifests(job.unit))
-            if not self.queue.claim(job, worker, token, expires_ms, now):
+            if not self.queue.claim(job, worker, token, expires_ms, now, memory_bytes):
                 continue
             grants.append(
                 Grant(
@@ -120,10 +145,12 @@ class Leases:
                     job.base,
                     job.grader,
                     job.graded_commit,
+                    job.requirement.memory_bytes,
                 )
             )
             held = True if solo(job.unit) else held
             free_slots -= job.requirement.slots
+            free_memory_bytes -= job.requirement.memory_bytes
             if free_slots <= 0:
                 break
         return grants

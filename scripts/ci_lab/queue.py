@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from itertools import batched
 from typing import Any
 
+from scripts.ci_lab import requirements
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.outcomes import LOST, UNGRADED
 from scripts.ci_lab.units import Unit
@@ -27,6 +28,11 @@ RETENTION_MS = 6 * 60 * 60 * 1000
 class Requirement:
     slots: int = 1
     capabilities: frozenset[str] = frozenset()
+    memory_bytes: int = 0
+
+
+def charged(units: Sequence[Unit]) -> dict[str, Requirement]:
+    return {unit.key: Requirement(memory_bytes=requirements.memory_for(unit.kind)) for unit in units}
 
 
 DEFAULT = Requirement()
@@ -96,7 +102,16 @@ return 1
 """
 
 CLAIM = """
+local used = 0
+for _, job in ipairs(redis.call('ZRANGE', KEYS[3], 0, -1)) do
+  local key = ARGV[8] .. job
+  if redis.call('HGET', key, 'worker') == ARGV[2] then
+    used = used + tonumber(redis.call('HGET', key, 'memory_bytes') or ARGV[9])
+  end
+end
+if used + tonumber(ARGV[7]) > tonumber(ARGV[6]) then return 0 end
 if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
+redis.call('HSET', KEYS[1], 'memory_bytes', ARGV[7])
 redis.call('HSET', KEYS[1], 'state', 'leased', 'worker', ARGV[2], 'token', ARGV[3], 'leased_ms', ARGV[5])
 redis.call('ZADD', KEYS[3], ARGV[4], ARGV[1])
 redis.call('SMOVE', KEYS[4], KEYS[5], ARGV[1])
@@ -219,7 +234,11 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
             members=tuple(json.loads(record["members"])),
             manifest_digest=record.get("manifest_digest", ""),
         ),
-        requirement=Requirement(slots=int(record["slots"]), capabilities=frozenset(json.loads(record["capabilities"]))),
+        requirement=Requirement(
+            slots=int(record["slots"]),
+            capabilities=frozenset(json.loads(record["capabilities"])),
+            memory_bytes=max(int(record.get("memory_bytes", 0)), requirements.memory_for(record["kind"])),
+        ),
         state=record["state"],
         attempts=int(record["attempts"]),
         worker=record["worker"],
@@ -279,6 +298,7 @@ class Queue:
                 "members": json.dumps(unit.members),
                 "manifest_digest": unit.manifest_digest,
                 "slots": need.slots,
+                "memory_bytes": max(need.memory_bytes, requirements.memory_for(unit.kind)),
                 "capabilities": json.dumps(sorted(need.capabilities)),
                 "state": "pending",
                 "attempts": 0,
@@ -381,10 +401,32 @@ class Queue:
     def token(self, job: str) -> str:
         return str(self.client.hget(_job(job), "token") or "")
 
-    def claim(self, job: Job, worker: str, token: str, expires_ms: int, leased_ms: int) -> bool:
-        """Lease a pending job to the worker from leased_ms; only one caller ever wins it."""
+    def claim(
+        self,
+        job: Job,
+        worker: str,
+        token: str,
+        expires_ms: int,
+        leased_ms: int,
+        memory_bytes: int = requirements.UNBOUNDED,
+    ) -> bool:
         keys = [_job(job.id), _key("pending"), _key("leased"), _head(job.head, "pending"), _head(job.head, "leased")]
-        return bool(self._claim(keys=keys, args=[job.id, worker, token, expires_ms, leased_ms]))
+        return bool(
+            self._claim(
+                keys=keys,
+                args=[
+                    job.id,
+                    worker,
+                    token,
+                    expires_ms,
+                    leased_ms,
+                    memory_bytes,
+                    job.requirement.memory_bytes,
+                    _job(""),
+                    requirements.memory_for("static"),
+                ],
+            )
+        )
 
     def tally(self, job: Job) -> bool:
         """Mark the job's finished attempt counted; True only for the first caller of that attempt."""

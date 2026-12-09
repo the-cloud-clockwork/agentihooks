@@ -9,7 +9,7 @@ from types import MappingProxyType
 from scripts.ci_lab import evidence
 from scripts.ci_lab.audit import Cached, Regrade
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path, upload_path
-from scripts.ci_lab.queue import Job, Queue
+from scripts.ci_lab.queue import Job, Queue, charged
 from scripts.ci_lab.scheduler import GRADES, Slot, State, grade_evidence
 from scripts.ci_lab.store import Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
@@ -94,7 +94,7 @@ class Lab:
         added = self.execution.queue.enqueue(
             fresh,
             self.source.head,
-            {},
+            charged(fresh),
             self.source.merge_base or self.source.base,
             self.source.grader,
             int(tier),

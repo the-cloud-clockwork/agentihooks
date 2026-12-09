@@ -311,7 +311,7 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
         found = gate(grader, lease.unit.members[0])
         venv, built = venvs.venv_for(lockfile_digest(head), head, pod.venvs, pod.build)
         context = _context(lease, found, pod.secrets)
-        options = run_static.Settings(root, venv, pod.ports, pod.whitelist, pod.timeout, context)
+        options = run_static.Settings(root, venv, pod.ports, pod.whitelist, pod.timeout, context, slots=lease.slots)
         tree = private.enter_context(pod.trees.owned(reading, lease.base))[0] if found.rewrites_tree else head
         started = pod.clock()
         result = run_static.run(found, tree, base, grader, options)

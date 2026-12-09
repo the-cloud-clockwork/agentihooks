@@ -78,6 +78,8 @@ def found(jobs: queue.Queue, job: str) -> queue.Job:
 
 
 def post(lab: leases.Leases, signer: Signer, path: str, body: object) -> tuple[int, dict[str, Any]]:
+    if path == "/lease" and isinstance(body, dict):
+        body = {"memory_bytes": 100 * 1024**3, "free_memory_bytes": 100 * 1024**3, **body}
     return lease_api.respond(lab, signer, "POST", path, json.dumps(body).encode())
 
 
@@ -103,6 +105,7 @@ def test_lease_returns_the_grant_payload(lab: leases.Leases, signer: Signer, job
         "key": "a",
         "members": ["tests/a.py::t"],
         "slots": 1,
+        "memory_bytes": 1024**3,
         "expires_ms": 1500,
     }
 
@@ -131,6 +134,7 @@ def test_lease_ignores_a_request_field_it_does_not_know(lab: leases.Leases, sign
         "key": "a",
         "members": ["tests/a.py::t"],
         "slots": 1,
+        "memory_bytes": 1024**3,
         "expires_ms": 1500,
     }
 

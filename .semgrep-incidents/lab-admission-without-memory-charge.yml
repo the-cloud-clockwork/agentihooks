@@ -1,0 +1,9 @@
+rules:
+  - id: lab-admission-without-memory-charge
+    languages: [python]
+    severity: ERROR
+    message: Lab admission must carry a memory charge and a worker memory budget.
+    pattern-either:
+      - pattern: self.queue.enqueue($UNITS, $HEAD, {}, ...)
+      - pattern: self.execution.queue.enqueue($UNITS, $HEAD, {}, ...)
+      - pattern: self.queue.claim($JOB, $WORKER, $TOKEN, $EXPIRY, $NOW)
