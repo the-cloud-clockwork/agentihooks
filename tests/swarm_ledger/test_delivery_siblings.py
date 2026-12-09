@@ -294,6 +294,18 @@ def test_territory_relations_stay_inside_declared_phase() -> None:
 
 
 @pytest.mark.feature("delivery-sibling-query")
+def test_seam_relations_require_the_same_declared_phase() -> None:
+    rows = [
+        row("lead", seams=["queue"], phase="one"),
+        row("same", seams=["queue"], phase="one"),
+        row("other", seams=["queue"], phase="two"),
+        row("missing", seams=["queue"], phase=""),
+    ]
+    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "same"}
+    assert {item["id"] for item in delivery_relations.select(rows, "missing")} == {"missing"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
 def test_document_and_complete_plan_identity_cross_phase() -> None:
     rows = [
         row("lead", doc_items=["doc:item"], phase="one"),
