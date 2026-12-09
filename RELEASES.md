@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1436 · 2026-12-09
+
+### 2026-12-09 · dc8b10034a74 · #15573 · @agenticore-app
+
+**Pin hive master settings keys in grant regression tests**
+
+This change updates the existing master permission and worker refusal regression tests to explicitly pin three focus push settings keys—focus-push-off, focus-push-pending, and focus-push-pending-off—that were already being granted to authorized masters by a previously merged prerequisite but were missing from the test's lock list. No production code, worker grants, or runtime behavior changes; this purely tightens test coverage so that future regressions in these grant keys would be caught, closing a gap identified through source tracing of focus_push.store_settings.
+
 ## v2.17.1435 · 2026-12-09
 
 ### 2026-12-09 · cdb9cf999bc4 · #15589 · @agenticore-app
