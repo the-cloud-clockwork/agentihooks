@@ -192,7 +192,7 @@ class SizedGitHub(GitHub):
         self.count = count
 
     def __call__(self, command: list[str], **kwargs: Any) -> Any:
-        if command[2] == "graphql" and command[4] == f"query={merge_queue.BUILDING}":
+        if command[2] == "graphql" and command[4] == f"query={merge_queue.ENTRIES}":
             return self.answer(
                 command, {"data": {"resource": {"repository": {"mergeQueue": {"entries": {"nodes": []}}}}}}
             )
