@@ -498,7 +498,7 @@ def test_queue_capacity_admission_precedes_the_unit_matrix() -> None:
     assert "split" in jobs["gate-required"]["needs"]
 
 
-def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_version(tmp_path):
+def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_version(tmp_path: Path) -> None:
     import hashlib
     import os
     import subprocess
@@ -533,6 +533,17 @@ def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_v
         'exec "$REAL_PYTHON" "$@"\n'
     )
     python.chmod(0o755)
+    gh = binaries / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        'if [[ "${1:-}" == api ]]; then\n'
+        '  echo \'{"workflow_runs":[{"id":1}]}\'\n'
+        "else\n"
+        '  mkdir -p "${@: -1}"\n'
+        '  cp "$HOME/dev-durations/.test_durations" "${@: -1}/.test_durations"\n'
+        "fi\n"
+    )
+    gh.chmod(0o755)
     output = tmp_path / "output"
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
@@ -545,6 +556,7 @@ def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_v
             "REAL_PYTHON": sys.executable,
             "PYTHON_VERSION": "3.12",
             "GITHUB_OUTPUT": str(output),
+            "GITHUB_REPOSITORY": "owner/repo",
         },
         capture_output=True,
         text=True,
