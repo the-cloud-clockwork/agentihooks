@@ -1,0 +1,6 @@
+{
+  "scripts/ci_lab/worker.py:scripts.ci_lab.worker.x__lease:6ee182a44d498bc4cc822d7bc3300c2893ef3a739690d9eaa3bdd26b9b580308": {
+    "reader": "standards-reader",
+    "reason": "Equivalent mutant. Changing the missing memory_bytes default from zero to one affects only grants lacking that field. memory_for returns at least 1073741824 for every supported kind and 3221225472 for unknown kinds, so max selects the identical kind charge with either default. Grants containing memory_bytes are unchanged."
+  }
+}
