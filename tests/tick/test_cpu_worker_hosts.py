@@ -51,6 +51,7 @@ if __name__ == "__main__":
 """
 
 
+@pytest.mark.feature("cpu-worker-host-independent")
 @pytest.mark.parametrize("mode", ["stdin", "command", "file", "module"])
 def test_worker_jobs_ignore_the_host_entry_point(tmp_path: Path, mode: str) -> None:
     sentinel = tmp_path / "imports"
