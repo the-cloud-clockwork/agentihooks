@@ -11,9 +11,11 @@ import pytest
 
 @pytest.mark.feature("queue-leg-live-evidence")
 @pytest.mark.parametrize("workers", ["0", "2"])
-def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, workers: str) -> None:
+@pytest.mark.parametrize("hold_gil", [False, True])
+def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, workers: str, hold_gil: bool) -> None:
     root = Path(__file__).resolve().parents[1]
-    (tmp_path / "test_wait.py").write_text("import time\ndef test_wait():\n    time.sleep(90)\n")
+    wait = "__import__('ctypes').PyDLL(None).sleep(90)" if hold_gil else "__import__('time').sleep(90)"
+    (tmp_path / "test_wait.py").write_text(f"def test_wait():\n    {wait}\ndef test_wait_again():\n    {wait}\n")
     env = {key: value for key, value in os.environ.items() if not key.startswith(("COV_CORE_", "COVERAGE_", "PYTEST_"))}
     env.update(PYTHONPATH=str(root), CI_LEG_CAPTURE_SECONDS="3", CI_LEG_EVIDENCE=str(tmp_path / "evidence"))
     process = subprocess.Popen(
@@ -36,6 +38,7 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
                 break
             time.sleep(0.05)
         assert len(stacks) == expected
+        assert all("Thread" in path.read_text() or "thread" in path.read_text() for path in stacks)
         assert process.poll() is None
     finally:
         os.killpg(process.pid, signal.SIGKILL)
@@ -45,3 +48,93 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
     assert {row["role"] for row in snapshots} == ({"controller"} if workers == "0" else {"controller", "gw0", "gw1"})
     assert len({row["deadline"] for row in snapshots}) == 1
     assert all(row["elapsed"] >= 0 and "cpu.stat" in row["cgroup"] for row in snapshots)
+
+
+@pytest.mark.feature("queue-leg-live-evidence")
+def test_completed_records_append_without_replacing_prior_attempts(tmp_path: Path) -> None:
+    from scripts.ci_leg_evidence import append_completed
+
+    path = tmp_path / "attempts.jsonl"
+    append_completed(path, "a", 0.2, 0.1)
+    append_completed(path, "a", 0.4, 0.3)
+    assert path.read_text().endswith("\n")
+    assert [json.loads(line) for line in path.read_text().splitlines()] == [
+        {"nodeid": "a", "seconds": 0.2, "cpu_seconds": 0.1},
+        {"nodeid": "a", "seconds": 0.4, "cpu_seconds": 0.3},
+    ]
+
+
+@pytest.mark.feature("queue-leg-live-evidence")
+def test_capture_records_counters_signals_threads_and_releases_timer(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from scripts.ci_leg_evidence import LegEvidence
+
+    with (
+        patch("scripts.ci_leg_evidence.subprocess.Popen") as process,
+        patch("scripts.ci_leg_evidence.faulthandler.register") as register,
+        patch("scripts.ci_leg_evidence.faulthandler.unregister") as unregister,
+        patch("scripts.ci_leg_evidence.os.kill") as kill,
+        patch("scripts.ci_leg_evidence.time.monotonic", return_value=100.0),
+        patch("scripts.ci_leg_evidence.time.sleep") as sleep,
+    ):
+        evidence = LegEvidence(tmp_path / "evidence", 110.0, "gw0")
+        process.assert_called_once_with(
+            [
+                sys.executable,
+                "-m",
+                "scripts.ci_leg_evidence",
+                str(evidence.directory),
+                "110.0",
+                "gw0",
+                str(os.getpid()),
+                "100.0",
+            ]
+        )
+        register.assert_called_once_with(signal.SIGUSR2, file=evidence.stack, all_threads=True)
+        node = SimpleNamespace(workerinput={})
+        evidence.pytest_configure_node(node)
+        assert node.workerinput == {"ci_leg_deadline": 110.0}
+        evidence.capture(evidence.directory, 110.0, "gw0", os.getpid(), 100.0)
+        sleep.assert_called_once_with(10.0)
+        snapshot = json.loads((evidence.directory / f"snapshot-{os.getpid()}.json").read_text())
+        assert snapshot["pid"] == os.getpid()
+        assert snapshot["role"] == "gw0"
+        assert snapshot["deadline"] == 110.0
+        assert snapshot["elapsed"] == 0.0
+        assert "usage_usec" in snapshot["cgroup"]["cpu.stat"]
+        assert "some" in snapshot["cgroup"]["cpu.pressure"]
+        kill.assert_called_once_with(os.getpid(), signal.SIGUSR2)
+        evidence.pytest_unconfigure()
+        process.return_value.terminate.assert_called_once_with()
+        process.return_value.wait.assert_called_once_with(timeout=10)
+        unregister.assert_called_once_with(signal.SIGUSR2)
+        assert evidence.stack.closed
+
+
+@pytest.mark.feature("queue-leg-live-evidence")
+def test_configuration_shares_controller_deadline_and_stays_disabled_without_opt_in(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from unittest.mock import Mock, patch
+
+    from scripts.ci_leg_evidence import pytest_configure
+
+    config = Mock(spec=pytest.Config)
+    monkeypatch.delenv("CI_LEG_CAPTURE_SECONDS", raising=False)
+    pytest_configure(config)
+    config.pluginmanager.register.assert_not_called()
+    monkeypatch.setenv("CI_LEG_CAPTURE_SECONDS", "20")
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    with (
+        patch("scripts.ci_leg_evidence.LegEvidence") as evidence,
+        patch("scripts.ci_leg_evidence.time.monotonic", return_value=100.0),
+    ):
+        pytest_configure(config)
+        evidence.assert_called_once_with(tmp_path, 120.0, "controller")
+        config.pluginmanager.register.assert_called_once_with(evidence.return_value, "ci-leg-evidence")
+        evidence.reset_mock()
+        config.workerinput = {"workerid": "gw1", "ci_leg_deadline": 120.0}
+        pytest_configure(config)
+        evidence.assert_called_once_with(tmp_path, 120.0, "gw1")

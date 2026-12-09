@@ -21,13 +21,16 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/queue-evidence"
           cat > "$RUNNER_TEMP/queue-evidence/test_slow.py" <<'PY'
+          import ctypes
           import time
           def test_completed():
               started = time.process_time()
               while time.process_time() - started < 0.05:
                   pass
           def test_slow():
-              time.sleep(1200)
+              ctypes.PyDLL(None).sleep(1200)
+          def test_slow_again():
+              ctypes.PyDLL(None).sleep(1200)
           PY
       - name: Kill the planted leg with the unchanged step timeout
         id: planted

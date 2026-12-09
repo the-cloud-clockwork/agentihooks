@@ -2,7 +2,8 @@ import faulthandler
 import json
 import os
 import signal
-import threading
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -18,18 +19,27 @@ def append_completed(path: Path, nodeid: str, seconds: float, cpu_seconds: float
 
 class LegEvidence:
     def __init__(self, directory: Path, deadline: float, role: str) -> None:
-        self.started = time.monotonic()
-        self.deadline = deadline
-        self.role = role
         self.directory = directory
+        self.deadline = deadline
         directory.mkdir(parents=True, exist_ok=True)
         self.stack = (directory / f"stacks-{os.getpid()}.txt").open("w")
         faulthandler.register(signal.SIGUSR2, file=self.stack, all_threads=True)
-        self.timer = threading.Timer(max(0.0, deadline - time.monotonic()), self.capture)
-        self.timer.daemon = True
-        self.timer.start()
+        self.process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "scripts.ci_leg_evidence",
+                str(directory),
+                str(deadline),
+                role,
+                str(os.getpid()),
+                str(time.monotonic()),
+            ]
+        )
 
-    def capture(self) -> None:
+    @staticmethod
+    def capture(directory: Path, deadline: float, role: str, pid: int, started: float) -> None:
+        time.sleep(max(0.0, deadline - time.monotonic()))
         cgroup = Path("/sys/fs/cgroup")
         counters = {
             name: (cgroup / name).read_text()
@@ -37,22 +47,22 @@ class LegEvidence:
             if (cgroup / name).is_file()
         }
         snapshot = {
-            "pid": os.getpid(),
-            "role": self.role,
-            "deadline": self.deadline,
-            "elapsed": time.monotonic() - self.started,
+            "pid": pid,
+            "role": role,
+            "deadline": deadline,
+            "elapsed": time.monotonic() - started,
             "cgroup": counters,
         }
-        (self.directory / f"snapshot-{os.getpid()}.json").write_text(json.dumps(snapshot) + "\n")
-        os.kill(os.getpid(), signal.SIGUSR2)
+        (directory / f"snapshot-{pid}.json").write_text(json.dumps(snapshot) + "\n")
+        os.kill(pid, signal.SIGUSR2)
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_configure_node(self, node: Any) -> None:
         node.workerinput["ci_leg_deadline"] = self.deadline
 
     def pytest_unconfigure(self) -> None:
-        self.timer.cancel()
-        self.timer.join()
+        self.process.terminate()
+        self.process.wait(timeout=10)
         faulthandler.unregister(signal.SIGUSR2)
         self.stack.close()
 
@@ -69,3 +79,7 @@ def pytest_configure(config: pytest.Config) -> None:
         LegEvidence(Path(os.environ["CI_LEG_EVIDENCE"]), deadline, worker.get("workerid", "controller")),
         "ci-leg-evidence",
     )
+
+
+if __name__ == "__main__":
+    LegEvidence.capture(Path(sys.argv[1]), float(sys.argv[2]), sys.argv[3], int(sys.argv[4]), float(sys.argv[5]))
