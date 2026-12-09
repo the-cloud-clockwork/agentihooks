@@ -515,10 +515,10 @@ def test_a_refused_group_write_goes_on_to_the_next_set(asked, store):
     asked(0.9, 0.9)
 
     class Refusing(GroupLedger):
-        def group_tasks(self, slug, lead, members):
+        def group_tasks(self, slug: Any, lead: Any, members: Any, **guards: Any) -> None:
             if lead == "a":
                 raise LedgerRefused("no")
-            super().group_tasks(slug, lead, members)
+            super().group_tasks(slug, lead, members, **guards)
 
     ledger = Refusing([])
     tasks = doc(task("a"), task("b"), task("c", territory=["docs"]), task("d", territory=["docs"]))

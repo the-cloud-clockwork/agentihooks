@@ -1339,7 +1339,7 @@ def test_a_phase_focus_admits_only_the_urgent_tasks_of_its_phase_to_the_stall_ro
     seen = stalled_master(monkeypatch, tmp_path, rows, focus=(f"phases/{phase}",))
     assert cli.main(["sw", "merge", "queue", URL]) == (0 if queued else 1)
     assert [kwargs["journal"].context for kwargs in seen] == (
-        [{"route": "spawn stall", "task": "t1"}] if queued else []
+        [{"swarm": "sw", "route": "spawn stall", "task": "t1"}] if queued else []
     )
 
 

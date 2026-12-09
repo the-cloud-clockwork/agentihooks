@@ -18695,7 +18695,8 @@
         "tests/swarm/test_delivery_batching.py::test_active_member_requires_current_transfer_acknowledgment",
         "tests/swarm/test_delivery_batching.py::test_changed_descendant_scope_refuses_a_stale_transfer",
         "tests/swarm/test_delivery_batching.py::test_queue_admission_uses_explicit_journal_swarm",
-        "tests/swarm/test_delivery_batching.py::test_large_component_folds_in_bounded_writes_without_an_intermediate_claim"
+        "tests/swarm/test_delivery_batching.py::test_large_component_folds_in_bounded_writes_without_an_intermediate_claim",
+        "tests/swarm/test_delivery_batching.py::test_each_owner_or_scope_change_invalidates_a_captured_fence"
       ],
       "semgrep_rule": "delivery-enqueue-batching-bypass",
       "rules": [
