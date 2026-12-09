@@ -477,13 +477,13 @@ def test_group_records_resolve_once_per_review_pass(monkeypatch: pytest.MonkeyPa
     for head, number in zip(heads[:2], (7, 11), strict=True):
         record.remember_group(found, SLUG, record.Group(REPO, head, "dev", number))
     calls: list[str] = []
-    original = record.groups_of
+    original = record.group_of
 
-    def measured(found: Any, slug: str, heads: list[str]) -> dict[str, record.Group | None]:
-        calls.extend(heads)
-        return original(found, slug, heads)
+    def measured(found: Any, slug: str, head: str) -> record.Group | None:
+        calls.append(head)
+        return original(found, slug, head)
 
-    monkeypatch.setattr(record, "groups_of", measured)
+    monkeypatch.setattr(record, "group_of", measured)
     for kind, number in (("pull.merged", 8), ("pull.closed", 9), ("pull.merged", 10)):
         publish(bus, kind, {"url": f"{REPO}/pull/{number}"})
     assert run(bus, ledger, doc(*rows, foreign), found) == []
