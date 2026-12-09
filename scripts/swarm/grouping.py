@@ -1,15 +1,12 @@
 """The tick step that groups small open tasks so one agent delivers them in one pull request."""
 
 import math
-from collections import defaultdict
 from collections.abc import Iterator
-from dataclasses import dataclass
-from itertools import chain, islice
+from itertools import islice
 from typing import Any
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from scripts.inbox.store import InboxStore
-from scripts.swarm import difficulty
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import RedisStore, SwarmConfig
@@ -197,61 +194,10 @@ def _eligible(task: dict[str, Any], known: dict[str, dict[str, Any]]) -> bool:
     return not task.get("out_of_scope") and not ledger_groups.refusal([task], known, room)
 
 
-@dataclass(frozen=True)
-class _Index:
-    """The pool positions of each normalised area, of each area's ancestors, of tasks wholly on the page and of tasks
-    without a territory by phase, with each pool task's areas and their ancestors."""
-
-    areas: list[set[str]]
-    ancestors: list[set[str]]
-    exact: dict[str, set[int]]
-    under: dict[str, set[int]]
-    page: set[int]
-    phases: dict[Any, set[int]]
-
-
-def _index(pool: list[dict[str, Any]]) -> _Index:
-    """Return the index of ``pool`` that ``_near_at`` reads, normalising each territory entry once."""
-    from scripts.swarm.tick import _area
-
-    areas = [{_area(entry) for entry in task.get("territory") or []} for task in pool]
-    ancestors = [set(chain.from_iterable(map(_ancestors, found))) for found in areas]
-    index = _Index(areas, ancestors, defaultdict(set), defaultdict(set), set(), defaultdict(set))
-    for at, task in enumerate(pool):
-        for area in areas[at]:
-            index.exact[area].add(at)
-        for folder in ancestors[at]:
-            index.under[folder].add(at)
-        territory = task.get("territory") or []
-        if _on_page(territory):
-            index.page.add(at)
-        elif not territory and task.get("phase"):
-            index.phases[task["phase"]].add(at)
-    return index
-
-
 def _ancestors(area: str) -> list[str]:
     """Return ``area`` and every folder path above it, the outer areas ``_nested`` finds it in."""
     parts = area.split("/")
     return ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
-
-
-def _near_at(index: _Index, pool: list[dict[str, Any]], at: int) -> list[int]:
-    """Return, in pool order, the positions of the other pool tasks near the task at ``at``: an area of one equal to or
-    nested in an area of the other, both wholly on the page, or both without a territory in its phase."""
-    task = pool[at]
-    if task.get("territory"):
-        outer = [index.exact.get(line, set()) for line in index.ancestors[at]]
-        inner = [index.under[area] for area in index.areas[at]]
-        found = set(chain.from_iterable([*outer, *inner, index.page if at in index.page else set()]))
-    else:
-        found = set(index.phases.get(task.get("phase"), set()))
-    found.discard(at)
-    return sorted(found)
-
-
-def _on_page(territory):
-    return bool(territory) and all(difficulty.on_page(str(area)) for area in territory)
 
 
 def _named(group):

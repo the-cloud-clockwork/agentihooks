@@ -65,9 +65,6 @@ class Snapshot:
             return None
         return admitted
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "rows", delivery_batching.ClaimRows(self.rows))
-
 
 def _classes(doc: dict[str, Any]) -> Classes:
     """Class tasks with the shared claim priority decision."""
@@ -115,7 +112,7 @@ class Source:
         self._store = self._store or connect()
         config = self._store.config(slug)
         doc = self.state(slug)
-        rows = {task["id"]: task for task in doc["tasks"]}
+        rows = delivery_batching.ClaimRows({task["id"]: task for task in doc["tasks"]})
         owned = {agent.task for agent in self._store.agents(slug) if agent.state != "finished"}
         released = release_wait.checker(config)
         applied = apply_wait.checker(config, rows)

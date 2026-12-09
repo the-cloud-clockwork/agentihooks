@@ -831,10 +831,11 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
         return True
     delivery_batching = ports.swarm().delivery_batching
 
+    claiming = {**task, "state": "claimed"}
     if (
         op["fields"].get("state") == "claimed"
         and task.get("state") != "claimed"
-        and delivery_batching.held(task, {row["id"]: row for row in doc["tasks"]})
+        and delivery_batching.held(claiming, {row["id"]: claiming if row is task else row for row in doc["tasks"]})
     ):
         ctx.refused.append("related sibling delivery must fold under one owner before claim")
         return False

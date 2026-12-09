@@ -1,4 +1,22 @@
 rules:
+  - id: delivery-cli-journal-scope-bypass
+    paths:
+      include:
+        - /scripts/swarm/cli.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Task queue journals must carry the declared swarm into sibling admission.
+    patterns:
+      - pattern-inside: |
+          def cmd_merge(...):
+              ...
+      - pattern: queue_record.Journal($URL, context=$CONTEXT)
+      - pattern-not-inside: |
+          def cmd_merge(...):
+              ...
+              $CONTEXT = {"swarm": $SLUG, **$SCOPE} if $GUARD else None
+              ...
   - id: delivery-squash-batching-bypass
     paths:
       include:

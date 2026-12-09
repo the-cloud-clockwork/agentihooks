@@ -79,7 +79,10 @@ class ClaimRows(dict[str, dict[str, Any]]):
 def held(task: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]) -> bool:
     if task.get("kind", "code") not in ("code", "ci"):
         return False
-    admitted = rows.admitted if isinstance(rows, ClaimRows) else claim_view(list(rows.values()))
+    if isinstance(rows, ClaimRows) and task["id"] in rows:
+        admitted = rows.admitted
+    else:
+        admitted = claim_view(list({**rows, task["id"]: task}.values()))
     return task["id"] not in admitted
 
 
