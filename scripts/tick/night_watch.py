@@ -37,7 +37,7 @@ def _seat(snapshot: dict[str, Any], state: dict[str, Any]) -> list[tuple[str, ..
     return actions + _alert(episode, watch.SEAT, text, snapshot["mode"])
 
 
-def _spawn(snapshot: dict[str, Any], state: dict[str, Any]) -> list[tuple[str, ...]]:
+def _spawn_decisions(snapshot: dict[str, Any], state: dict[str, Any]) -> list[tuple[str, ...]]:
     if not snapshot["running"]:
         return _clear(state, watch.SPAWN, watch.CLEARED.format(what="the swarm is not running"))
     waiting, now = snapshot["waiting"], snapshot["now_ms"]
@@ -86,7 +86,7 @@ def decide(snapshot: dict[str, Any]) -> dict[str, Any]:
         for source in watch.SOURCES:
             actions += _clear(state, source, watch.GAP)
     state["at"] = snapshot["now_ms"]
-    for decide_source in (_seat, _spawn, _merge):
+    for decide_source in (_seat, _spawn_decisions, _merge):
         actions += decide_source(snapshot, state)
     return {
         "generation": snapshot["marks"].get("generation", 0),

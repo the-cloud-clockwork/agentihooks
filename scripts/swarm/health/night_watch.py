@@ -152,8 +152,7 @@ def _respawn(watch: Watch, reason: str, why: str) -> list[str]:
         return [LOGGED.format(action=f"respawn the front door master, {reason}")]
     if not authorized():
         return [STALE]
-    finished = tick_master.finish_dead_starting(watch.store, watch.slug, watch.runtime, watch.now_ms)
-    return finished + (watch.respawn() or [f"front door respawn refused: {why}"])
+    return watch.respawn() or [f"front door respawn refused: {why}"]
 
 
 def _effect(watch: Watch, state: dict[str, Any], action: tuple[str, ...]) -> list[str]:

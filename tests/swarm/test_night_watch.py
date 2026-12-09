@@ -69,12 +69,20 @@ class Rig:
         self.refused, self.respawns = refused, list(respawns)
 
 
-def run(store, rig, at, doc=None, sleeping=False, environ=None):
-    def respawn():
+def run(
+    store: RedisStore,
+    rig: Rig,
+    at: int,
+    doc: dict | None = None,
+    sleeping: bool = False,
+    environ: dict | None = None,
+) -> list[str]:
+    def respawn() -> list[str]:
+        finished = night_watch.tick_master.finish_dead_starting(store, SLUG, rig.runtime, at)
         rig.respawned.append(at)
-        return list(rig.respawns)
+        return finished + list(rig.respawns)
 
-    def mail(subject, text, env, repo):
+    def mail(subject: str, text: str, env: dict, repo: str) -> str:
         rig.mailed.append((subject, text, repo))
         rig.envs.append(env)
         return rig.refused

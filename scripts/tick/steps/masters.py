@@ -226,9 +226,10 @@ def _night_watch(slug: Any, store: Any, ledger: Any, runtime: Any, doc: Any, now
         with tick.PLACING:
             if not night_watch.authorized():
                 return [night_watch.STALE]
+            finished = night_watch.tick_master.finish_dead_starting(store, slug, runtime, now_ms)
             if tick.master_start.read(store, slug).get("alerted"):
                 store.redis.delete(store.key(slug, "master-start"))
-            return tick._master(slug, store.config(slug), store, runtime, now_ms, forced=True)
+            return finished + tick._master(slug, store.config(slug), store, runtime, now_ms, forced=True)
 
     return night_watch.run(night_watch.Watch(store, slug, ledger, runtime, doc, now_ms, sleeping, respawn))
 
