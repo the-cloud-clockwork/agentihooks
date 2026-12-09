@@ -10,7 +10,6 @@ FILENAME = "provenance.json"
 NUMBERS = (
     "login_completed_at",
     "login_epoch",
-    "removed_epoch",
     "publication_at",
     "publication_epoch",
     "publication_generation",
@@ -50,7 +49,7 @@ RESULTS = {
 
 
 def _empty() -> dict[str, Any]:
-    return {**dict.fromkeys(NUMBERS), **dict.fromkeys(RESULTS, "unknown"), "recovery_forced": None}
+    return {**dict.fromkeys(NUMBERS), **dict.fromkeys(RESULTS, "unknown"), "recovery_forced": None, "removed_epoch": None}
 
 
 def _load(folder: Path) -> dict[str, Any]:
@@ -63,7 +62,7 @@ def _load(folder: Path) -> dict[str, Any]:
     if not isinstance(doc, dict):
         return record
     doc = cast(dict[str, Any], doc)
-    for key in NUMBERS:
+    for key in (*NUMBERS, "removed_epoch"):
         value = doc.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 2**53:
             record[key] = value
