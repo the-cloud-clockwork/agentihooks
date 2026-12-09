@@ -42,6 +42,28 @@ class Runtime:
         return set(self.live)
 
 
+@pytest.fixture(autouse=True, params=["worker", "inline"])
+def decision_execution(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.param == "worker":
+        return
+
+    import os
+    from typing import Any
+
+    from scripts.tick import cpu_worker
+    from scripts.tick import night_watch as decisions
+    from scripts.tick.deadline import Deadline
+
+    original = cpu_worker.WORKER.run
+
+    def execute(name: str, payload: Any, deadline: Deadline) -> cpu_worker.Reply:
+        if name != cpu_worker.NIGHT_WATCH:
+            return original(name, payload, deadline)
+        return cpu_worker.Reply(decisions.decide(payload), os.getpid(), 0.0)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", execute)
+
+
 @pytest.fixture
 def store(monkeypatch, tmp_path):
     import fakeredis
