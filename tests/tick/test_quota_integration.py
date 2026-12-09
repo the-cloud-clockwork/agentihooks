@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.routing.master_account import MasterAccount
-from scripts.swarm import capacity, master_pin, quota_notice
+from scripts.swarm import capacity, master_pin, preempt, quota_notice
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick import cpu_worker, quota_compute
@@ -125,7 +125,7 @@ def test_worker_refresh_keeps_parent_notice_dedupe_and_escalation(real_parent: S
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
-@pytest.mark.parametrize("changed", ["quota", "declared master"])
+@pytest.mark.parametrize("changed", ["quota", "declared master", "reservation"])
 def test_real_parent_snapshot_rejects_changed_quota_and_master_authority(
     real_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
@@ -136,8 +136,12 @@ def test_real_parent_snapshot_rejects_changed_quota_and_master_authority(
         decision = quota_compute.compute(payload)
         if changed == "quota":
             parent.readings[0] = replace(parent.readings[0], week_left=1, state="CLOSED", cap=0)
-        else:
+        elif changed == "declared master":
             parent.declared["name"] = "other"
+        else:
+            parent.store.redis.sadd(parent.store.key("sw", preempt.WAITING), "waiting")
+            parent.store.redis.set(parent.store.key("sw", preempt.EPISODE, "waiting"), 1000)
+            parent.store.redis.set(parent.store.key("sw", preempt.LANE, "waiting"), "eng")
         return SimpleNamespace(value=decision, pid=1, cpu_s=0.1)
 
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)

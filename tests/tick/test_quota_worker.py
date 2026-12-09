@@ -94,3 +94,21 @@ def test_quota_snapshot_contains_only_declared_plain_fields(tmp_path: Path) -> N
         "accounts",
         "warned",
     }
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+@pytest.mark.parametrize("field", ["configured", "observations", "seats", "requirements", "accounts"])
+def test_nested_quota_transport_rejects_undeclared_policy(tmp_path: Path, field: str) -> None:
+    quota_compute = importlib.import_module("scripts.tick.quota_compute")
+    config = SwarmConfig("quota", str(tmp_path), max_eng=2, max_ci=1, lanes={"master": {"agent": "codex"}})
+    payload = quota_compute.snapshot(config, [], [], None, None, None, {})
+    injected = {"UNDECLARED": "value"}
+    if field in {"observations", "seats"}:
+        payload[field] = [{"name": injected}]
+    elif field == "configured":
+        payload[field]["eng"] = injected
+    else:
+        payload[field] = {"eng": {0: injected}}
+
+    with pytest.raises(ValueError, match="quota snapshot"):
+        quota_compute.compute(payload)

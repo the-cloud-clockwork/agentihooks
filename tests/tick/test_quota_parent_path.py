@@ -1,16 +1,18 @@
 import copy
 import os
-from threading import RLock
+from threading import Event, RLock
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from scripts.tick.step import Context, Result
 
 from scripts.swarm import capacity, quota_notice, tick, timing
-from scripts.tick import cpu_worker, quota_path
+from scripts.tick import cpu_worker, engine, pool, quota_path, registry
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
+from tests.tick.test_quota_off_placer import View
 
 
 @pytest.fixture
@@ -166,3 +168,50 @@ def test_host_description_changes_keep_fresh_numeric_capacity(
 
     assert actions == ["capacity changed", "quota warning"]
     assert parent.events[-3:] == ["accept", "apply", "notices"]
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_actual_quota_refresh_frees_expert_and_applies_before_dispatch(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registered = {step.name: step for wave in registry.waves() for step in wave}
+    quota, expert, dispatch = (registered[name] for name in ("quota notice", "expert seats", "dispatch seat"))
+    computing, placed = Event(), Event()
+    order: list[str] = []
+
+    def worker(job: str, payload: Any, deadline: Deadline) -> Any:
+        assert not getattr(parent.lock, "_is_owned")()
+        computing.set()
+        assert placed.wait(10.0)
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    def refresh(ctx: Context) -> Result:
+        getattr(quota_notice, "refresh")("quota", "same", parent.store, None, parent.runtime, 1000, ctx.deadline)
+        order.append("quota applied")
+        return Result()
+
+    def seats(ctx: Context) -> Result:
+        assert computing.wait(10.0)
+        with parent.lock:
+            order.append("expert placed")
+            placed.set()
+        return Result()
+
+    def dispatches(ctx: Context) -> Result:
+        with parent.lock:
+            assert "apply" in parent.events
+            order.append("dispatched")
+        return Result()
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", worker)
+    monkeypatch.setitem(quota.__dict__, "run", refresh)
+    monkeypatch.setitem(expert.__dict__, "run", seats)
+    monkeypatch.setitem(dispatch.__dict__, "run", dispatches)
+    with pool.running(workers=3, critical_s=30.0, slow_s=30.0):
+        records = engine.run_graph((quota, expert, dispatch), Context(View(), Deadline.after(30.0)))
+
+    assert order == ["expert placed", "quota applied", "dispatched"]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]
+    assert {row.name: row.outcome for row in records} == dict.fromkeys(
+        ("quota notice", "expert seats", "dispatch seat"), engine.OK
+    )
