@@ -188,7 +188,8 @@ def test_repository_spelling_does_not_split_the_same_identity() -> None:
 @pytest.mark.feature("delivery-sibling-query")
 def test_api_task_creation_persists_relation_evidence(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm_ledger import ledger_core as core
-    from scripts.swarm_ledger import legacy_page, new_ledger
+    from scripts.swarm_ledger import new_ledger
+    from tests.swarm_ledger import legacy_page
 
     monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
     monkeypatch.setitem(core.EXTENSION_OPS, "task_add", ledger_tasks)
