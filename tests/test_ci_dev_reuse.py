@@ -602,6 +602,16 @@ def test_signed_mismatched_provenance_falls_back(tmp_path, field, value, capsys)
         assert capsys.readouterr().out == "No dev unit reuse from run 123: provenance does not describe this attempt\n"
 
 
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_record_preserves_authenticated_tree_and_workflow_evidence(tmp_path: Path) -> None:
+    run, record, folder = evidence(tmp_path)
+    record["inputs"].update(base="old-base", grader="old-grader")
+    attest(folder, record)
+    assert ci_dev_reuse._record(tmp_path, run) == record
+    assert ci_dev_reuse._record(tmp_path, run)["tree"] == TREE
+    assert ci_dev_reuse._record(tmp_path, run)["inputs"] == record["inputs"]
+
+
 @pytest.mark.parametrize("mismatch", ["head", "commit", "source_id", "source_event", "source_tree", "source_inputs"])
 def test_unusable_newest_candidate_does_not_hide_a_passed_candidate(tmp_path, mismatch):
     bad, record, folder = evidence(tmp_path, reused=mismatch.startswith("source"), run_id=789)
