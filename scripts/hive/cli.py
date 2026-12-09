@@ -676,7 +676,7 @@ def _required_report(hive_id: str, found: dict[str, Any] | None, member: bool) -
     return bool(missing)
 
 
-def _inventory_report(hive_id: str, snapshot: dict, sections: tuple[str, ...]) -> list[str]:
+def _inventory_report(hive_id: str, snapshot: dict[str, Any], sections: tuple[str, ...]) -> list[str]:
     from scripts.hive import config_inventory
 
     errors = config_inventory.errors(snapshot, sections)
@@ -690,7 +690,7 @@ def _inventory_report(hive_id: str, snapshot: dict, sections: tuple[str, ...]) -
     return errors
 
 
-def _report(hive_id: str, base: dict, other: dict | None, sections: tuple[str, ...]) -> bool:
+def _report(hive_id: str, base: dict[str, Any], other: dict[str, Any] | None, sections: tuple[str, ...]) -> bool:
     from scripts.hive import config, config_inventory
 
     if other is None:

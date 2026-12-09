@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any
 
 from hooks.context import profile_chain
-from hooks.targets import split_global
 
 
 @dataclass(frozen=True)
@@ -137,12 +136,18 @@ def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str
     return found, errors, represented
 
 
+def _global_chain(installed: Mapping[str, Any]) -> str:
+    global_state = installed.get("targets", {}).get("global", {})
+    record = global_state if isinstance(global_state.get("profile"), str) else global_state.get("claude", {})
+    profile = record.get("profile", "")
+    return profile if isinstance(profile, str) else ""
+
+
 def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, list[str]]:
     sources = _sources(installed)
     profiles, unmanaged = _profiles(sources)
     role_installs, errors, represented = _roles(state, sources)
-    record = split_global(installed.get("targets", {}).get("global", {})).get("claude", {})
-    chain = record.get("profile", "")
+    chain = _global_chain(installed)
     if not chain:
         errors.append("global profile unknown")
     errors.extend(f"global profile missing {name}" for name in _missing_profiles(sources, chain))

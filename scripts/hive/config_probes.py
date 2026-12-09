@@ -78,7 +78,7 @@ def crons(environ: Mapping[str, str]) -> list[str]:
     from hooks.lifecycle import timer
     from scripts.swarm import scheduled_tick, seat_crons
 
-    scripts.scheduler.Scheduler().records()
+    scripts.scheduler.Scheduler().records()  # pyright: ignore[reportUnknownMemberType]
     return sorted(
         {
             "scheduler=ready",
