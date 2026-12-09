@@ -38,7 +38,11 @@
     "tests/test_master_login_provenance.py::test_numeric_metadata_accepts_safe_boundaries",
     "tests/test_master_login_provenance.py::test_metadata_directory_is_private",
     "tests/test_master_login_provenance.py::test_atomic_replace_stays_on_the_slot_filesystem",
-    "tests/test_master_login_provenance.py::test_removal_and_publication_take_the_same_slot_lock"
+    "tests/test_master_login_provenance.py::test_removal_and_publication_take_the_same_slot_lock",
+    "tests/test_master_login_provenance.py::test_stale_completion_preserves_newer_or_removed_provenance",
+    "tests/test_master_login_provenance.py::test_removal_preserves_the_highest_recorded_epoch",
+    "tests/test_master_login_provenance.py::test_removing_unknown_history_accepts_the_first_publication",
+    "tests/test_master_login_provenance.py::test_removing_a_legacy_slot_does_not_invent_an_owner_epoch"
   ],
   "semgrep_rule": "feature-master-login-provenance-passive"
 }

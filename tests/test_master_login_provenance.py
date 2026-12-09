@@ -647,3 +647,53 @@ def test_removal_and_publication_take_the_same_slot_lock(
     provenance.clear(isolated)
     provenance.clear(isolated)
     assert locked.call_count == 3
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+@pytest.mark.parametrize("removed", [False, True])
+def test_stale_completion_preserves_newer_or_removed_provenance(
+    isolated: Path, provenance: Any, removed: bool
+) -> None:
+    provenance.completed(isolated, 9)
+    if removed:
+        provenance.clear(isolated, 9)
+    before = provenance.read(isolated)
+    provenance.completed(isolated, 8)
+    assert provenance.read(isolated) == before
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+@pytest.mark.parametrize("already_removed", [False, True])
+def test_removal_preserves_the_highest_recorded_epoch(
+    isolated: Path, provenance: Any, already_removed: bool
+) -> None:
+    provenance.completed(isolated, 9)
+    if already_removed:
+        provenance.clear(isolated, 9)
+    provenance.clear(isolated, 1)
+    before = provenance.read(isolated)
+    provenance.publication(isolated, "published", 9, 2000)
+    assert provenance.read(isolated) == before
+    provenance.publication(isolated, "published", 10, 3000)
+    assert provenance.read(isolated)["publication_epoch"] == 10
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+def test_removing_unknown_history_accepts_the_first_publication(
+    isolated: Path, provenance: Any
+) -> None:
+    isolated.mkdir(parents=True)
+    provenance.clear(isolated)
+    provenance.publication(isolated, "published", 1, 2000)
+    assert provenance.read(isolated)["publication_epoch"] == 1
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+def test_removing_a_legacy_slot_does_not_invent_an_owner_epoch(
+    isolated: Path, provenance: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _target(isolated)
+    monkeypatch.setattr(login, "holders", lambda folder: {})
+    login.remove(2, None)
+    provenance.publication(isolated, "published", 1, 2000)
+    assert provenance.read(isolated)["publication_epoch"] == 1
