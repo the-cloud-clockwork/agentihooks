@@ -2,11 +2,12 @@ from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from hooks.context import delivery_requirements
-from scripts.swarm import delivery_batching, grouping, ledger_client, merge_queue, readiness
+from scripts.swarm import delivery_batching, delivery_relations, grouping, ledger_client, merge_queue, readiness
 from scripts.swarm.store import SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_groups, ledger_tasks
 from tests.swarm.client_class import client_class
@@ -14,6 +15,7 @@ from tests.swarm.test_grouping import GroupLedger, doc, ids, task
 from tests.swarm.test_grouping import store as store
 from tests.swarm.test_merge_queue_direct import URL, GitHub
 from tests.swarm.test_merge_queue_direct import no_sleep as no_sleep
+from tests.swarm_ledger.test_delivery_siblings import row
 
 pytestmark = pytest.mark.feature("related-delivery-batching")
 
@@ -604,3 +606,22 @@ def test_each_owner_or_scope_change_invalidates_a_captured_fence(field: str, val
     assert not ledger_groups.apply(document, op, context)
     assert document == before
     assert context.refused
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_client_uses_one_projected_relation_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def resource(self: Any, slug: str, path: str) -> list[dict[str, Any]]:
+        calls.append((slug, path))
+        return [row("lead")]
+
+    monkeypatch.setattr(ledger_client.LedgerClient, "_resource", resource)
+    client = ledger_client.LedgerClient()
+    result = client.delivery_siblings("sw", "lead")
+    assert result[0]["id"] == "lead"
+    assert len(calls) == 1
+    assert calls[0][0] == "sw"
+    target = urlsplit(calls[0][1])
+    assert target.path == "tasks"
+    assert parse_qs(target.query) == {"siblings": ["lead"], "fields": [",".join(delivery_relations.FIELDS)]}

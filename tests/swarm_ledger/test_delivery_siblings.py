@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import delivery_relations, ledger_client
+from scripts.swarm import delivery_relations
 from scripts.swarm_ledger import ledger_tasks
 from scripts.swarm_ledger.api import schemas, task_list
 
@@ -106,24 +106,6 @@ def test_query_schema_accepts_only_a_bounded_subject() -> None:
     assert not task_list.selection("phases", {"siblings": "lead"})
     with pytest.raises(Exception):
         schemas.validate(schemas.PAGINATION, {"siblings": "x" * 201})
-
-
-@pytest.mark.feature("delivery-sibling-query")
-def test_client_uses_one_projected_relation_query(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[str, str]] = []
-
-    def resource(self: Any, slug: str, path: str) -> list[dict[str, Any]]:
-        calls.append((slug, path))
-        return [row("lead")]
-
-    monkeypatch.setattr(ledger_client.LedgerClient, "_resource", resource)
-    client = ledger_client.LedgerClient()
-    result = getattr(client, "delivery_siblings")("sw", "lead")
-    assert result[0]["id"] == "lead"
-    assert len(calls) == 1
-    assert calls[0][0] == "sw"
-    assert "siblings=lead" in calls[0][1]
-    assert "fields=" in calls[0][1]
 
 
 @pytest.mark.feature("delivery-sibling-query")
