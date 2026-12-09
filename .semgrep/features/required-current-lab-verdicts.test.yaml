@@ -1,0 +1,18 @@
+unsafe:
+  steps:
+    # ruleid: feature-required-current-lab-verdicts
+    - name: Require every gate to succeed
+      env:
+        NEEDS: ${{ toJSON(needs) }}
+safe:
+  steps:
+    # ok: feature-required-current-lab-verdicts
+    - name: Require every gate to succeed
+      env:
+        NEEDS: ${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}
+reader:
+  steps:
+    # ok: feature-required-current-lab-verdicts
+    - name: Read current authoritative lab verdicts
+      env:
+        NEEDS: ${{ toJSON(needs) }}

@@ -477,4 +477,5 @@ def test_the_job_publishes_a_result_for_every_declared_lab_gate() -> None:
 def test_gate_required_grades_the_lab_verdict() -> None:
     gate = jobs()["gate-required"]
     assert "lab-verdict" in gate["needs"]
-    assert ci_reuse.QUEUE_LAB_VERDICT in gate["steps"][0]["run"]
+    aggregate = next(step for step in gate["steps"] if step.get("name") == "Require every gate to succeed")
+    assert ci_reuse.QUEUE_LAB_VERDICT in aggregate["run"]
