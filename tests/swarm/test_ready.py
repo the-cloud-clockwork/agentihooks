@@ -720,6 +720,7 @@ def test_the_merge_pass_squash_merges_without_a_queue_or_tests_workflow(
         "state": "OPEN",
         "headRefOid": HEAD,
         "baseRefName": "dev",
+        "changedFiles": 10,
         "baseRef": {"branchProtectionRule": None},
         "mergeQueueEntry": None,
         "isDraft": False,

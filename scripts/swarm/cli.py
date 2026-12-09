@@ -2204,6 +2204,7 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
         stalled = master_queue.route(store, args.slug, args.url, LedgerClient()) if master else None
         tasked = caller is not None and not hotfix and stalled is None and caller.lane != expert_launch.LANE
         agent = _worker(store, args) if tasked else None
+        context = {"swarm": args.slug, **(stalled or {"task": agent.task})} if agent or stalled else None
         if agent is not None:
             done_gate.require_local(store, args.slug, agent.task)
             _require_target(store, args, agent)
@@ -2215,9 +2216,7 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
                     admit=lambda head: review_gate.queue_admit(
                         store, args, agent, _me(store, args), head, _queue_intent, stalled
                     ),
-                    journal=queue_record.Journal(
-                        args.url, context={"swarm": args.slug, **(stalled or (agent and {"task": agent.task}) or {})}
-                    ),
+                    journal=queue_record.Journal(args.url, context=context),
                     attempts=merge_queue.ATTEMPTS,
                     priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
                 )
