@@ -119,8 +119,8 @@ def test_uncertain_or_ineligible_replacement_preserves_merged_grade(tmp_path: Pa
 
 
 @pytest.mark.feature("lab-obsolete-merged-retirement")
-@pytest.mark.parametrize("legacy", [False, True])
-def test_completed_registered_replacement_survives_restart_and_missing_origins(tmp_path: Path, legacy: bool) -> None:
+@pytest.mark.parametrize("missing", ["none", "all", "proof"])
+def test_completed_registered_replacement_survives_restart_and_missing_origins(tmp_path: Path, missing: str) -> None:
     run, expander, old = prepared(tmp_path)
     run.push(HEAD_B, lane="dev")
     run.tick(1100)
@@ -130,8 +130,11 @@ def test_completed_registered_replacement_survives_restart_and_missing_origins(t
     run.tick(1200)
     assert run.grade(HEAD_B).conclusion == "success"
     run.lab.client.delete(scheduler.ORIGINS)
-    if legacy:
-        run.lab.client.delete(merged_retirement.REPLACEMENTS, merged_retirement.REGISTERED)
+    assert run.lab.client.hget(merged_retirement.REGISTERED, REPO) == run.grade(HEAD_B).run
+    if missing != "none":
+        run.lab.client.delete(merged_retirement.REPLACEMENTS)
+    if missing == "all":
+        run.lab.client.delete(merged_retirement.REGISTERED)
         run.lab.client.hset(
             merged_retirement.REPLACEMENTS,
             "unrelated",
