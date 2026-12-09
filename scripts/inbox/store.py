@@ -251,6 +251,7 @@ class InboxStore:
             pipe.hset(key, mapping=_fields(item))
             pipe.zadd(self.key("address", address), {item.id: at})
             pipe.zadd(self.key("open", address), {item.id: at})
+            pipe.sadd(self.key("open-addresses"), address)
             pipe.srem(self.key(SETTLED_EXITS), address)
             pipe.incr(self.key("open-size", address))
             if masters:
@@ -343,9 +344,12 @@ class InboxStore:
             if not opened and (total == 0 or _index_current(indexed, size, total))
         }
 
-    def settled_exits(self) -> set[str]:
-        """Gone agents whose exit this world settled, with no mail opened at any of them since."""
-        return set(self.redis.smembers(self.key(SETTLED_EXITS)))
+    def settled_exits(self, names: list[str] | None = None) -> set[str]:
+        if names is None:
+            return set(self.redis.smembers(self.key(SETTLED_EXITS)))
+        if not names:
+            return set()
+        return {name for name, settled in zip(names, self.redis.smismember(self.key(SETTLED_EXITS), names)) if settled}
 
     def mark_exits_settled(self, names: list[str]) -> None:
         """Mark names settled, then clear the mark of any not quiet: mail that opens after the mark clears it too."""
@@ -382,6 +386,7 @@ class InboxStore:
             pipe.delete(self.key("open", address))
             if opened:
                 pipe.zadd(self.key("open", address), opened)
+                pipe.sadd(self.key("open-addresses"), address)
             pipe.sadd(self.key("open-indexed"), address)
             pipe.set(self.key("open-size", address), len(ids) - len(gone))
             pipe.execute()
@@ -565,7 +570,7 @@ class InboxStore:
             keys += self.pool.keys_of(address) + self._journal_keys(address)
         members = {
             self.key(shared): [a for a in addresses if self.redis.sismember(self.key(shared), a)]
-            for shared in ("waiting", "indexed", "open-indexed")
+            for shared in ("waiting", "indexed", "open-indexed", "open-addresses")
         }
         members[wake] = wake_ids
         return keys, {key: found for key, found in members.items() if found}
@@ -687,7 +692,9 @@ class InboxStore:
         home = self.home(address)
         return self if home == self.world else InboxStore(self.redis, persist=self.persist, world=home)
 
-    def _relocate(self, pipe, item, moved, dest, by, last, pooled):
+    def _relocate(
+        self, pipe: Any, item: Item, moved: Item, dest: "InboxStore", by: str, last: bool, pooled: bool
+    ) -> Item:
         """Move item out of this inbox into dest's, pending at moved.address with its history."""
         history, entry = self.key("history", item.id), self.key("entry", item.id)
         pipe.watch(history, entry)
@@ -709,6 +716,7 @@ class InboxStore:
             pipe.set(dest.key("entry", item.id), about)
         pipe.zadd(dest.key("address", moved.address), {item.id: item.created_at})
         pipe.zadd(dest.key("open", moved.address), {item.id: item.created_at})
+        pipe.sadd(dest.key("open-addresses"), moved.address)
         pipe.srem(dest.key(SETTLED_EXITS), moved.address)
         pipe.incr(dest.key("open-size", moved.address))
         pipe.zadd(dest.key("pending", moved.address), {item.id: item.created_at})
@@ -730,7 +738,7 @@ class InboxStore:
                 continue
         raise InboxError(f"message {item_id} changed meanwhile; run the command again")
 
-    def _try_move_world(self, item_id, target, by, reason):
+    def _try_move_world(self, item_id: str, target: "InboxStore", by: str, reason: str) -> Item | None:
         key, history = self.key("item", item_id), self.key("history", item_id)
         with self.redis.pipeline() as pipe:
             pipe.watch(key, history, self.key("entry", item_id))
@@ -758,6 +766,7 @@ class InboxStore:
                 pipe.set(target.key("entry", item_id), entry)
             pipe.zadd(target.key("address", item.address), {item_id: item.created_at})
             pipe.zadd(target.key("open", item.address), {item_id: item.created_at})
+            pipe.sadd(target.key("open-addresses"), item.address)
             pipe.srem(target.key(SETTLED_EXITS), item.address)
             pipe.incr(target.key("open-size", item.address))
             pipe.zadd(target.key("pending", item.address), {item_id: item.created_at})
@@ -768,11 +777,12 @@ class InboxStore:
             pipe.execute()
             return moved
 
-    def _move_address(self, pipe, item, address):
+    def _move_address(self, pipe: Any, item: Item, address: str) -> None:
         """pipe is in MULTI: move item's address and open entries, and the open counts, to address."""
         pipe.zrem(self.key("address", item.address), item.id)
         pipe.zadd(self.key("address", address), {item.id: item.created_at})
         pipe.zadd(self.key("open", address), {item.id: item.created_at})
+        pipe.sadd(self.key("open-addresses"), address)
         pipe.srem(self.key(SETTLED_EXITS), address)
         if address != item.address:
             pipe.zrem(self.key("open", item.address), item.id)
@@ -940,7 +950,7 @@ class InboxStore:
                 continue
         raise Contended(f"message {answer.ref} changed meanwhile; run the command again")
 
-    def _try_reopen(self, answer, by, reason):
+    def _try_reopen(self, answer: Item, by: str, reason: str) -> Item | None:
         key = self.key("item", answer.ref)
         with self.redis.pipeline() as pipe:
             pipe.watch(key)
@@ -955,6 +965,7 @@ class InboxStore:
             pipe.hset(key, mapping=_fields(moved))
             pipe.hdel(key, f"reply:{answer.sender}")
             pipe.zadd(self.key("open", item.address), {item.id: item.created_at})
+            pipe.sadd(self.key("open-addresses"), item.address)
             pipe.srem(self.key(SETTLED_EXITS), item.address)
             pipe.rpush(self.key("history", item.id), _entry("read", by, reason, moved.updated_at))
             pipe.publish(NOTIFY, item.address)

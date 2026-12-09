@@ -560,12 +560,12 @@ def test_the_sweep_skips_a_settled_agent_until_mail_reaches_it_again(redis, monk
     assert (inbox.get(late.id).address, inbox.get(late.id).state) == ("eng-1@sw", "pending")
 
 
-def test_the_sweep_reads_the_swarms_seats_once(redis, monkeypatch):
+def test_the_sweep_reads_the_swarms_seats_once(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
-    reads, seated = [], store.seats.agent_seats
-    monkeypatch.setattr(store.seats, "agent_seats", lambda slug: reads.append(slug) or seated(slug))
+    reads, seated = [], store.seats.candidate_seats
+    monkeypatch.setattr(store.seats, "candidate_seats", lambda slug, names: reads.append(slug) or seated(slug, names))
     exits.sweep(inbox, "sw", store, dict)
     assert reads == ["sw"]
 
@@ -651,7 +651,9 @@ def test_the_sweep_settles_a_closed_tasks_agent_with_its_task_outcome(redis, sta
     assert inbox.get(item.id).reason == f"cancelled: sw-eng-1 {exit_text} before closing it"
 
 
-def test_a_sweep_of_settled_agents_reads_the_open_index_once_per_settle_step(redis, monkeypatch):
+def test_a_sweep_of_settled_agents_reads_the_open_index_once_per_settle_step(
+    redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     for n in (1, 2, 3):
@@ -1130,7 +1132,7 @@ def test_a_later_sweep_runs_no_quiet_check_or_exit_read_for_an_agent_found_settl
     exits.sweep(inbox, "sw", store, dict)
     assert inbox.settled_exits() == {"sw-eng-1", "sw-eng-2", "sw-eng-3"}
     assert exited == [[]]
-    assert reads == [["eng-1@sw", "eng-2@sw", "eng-3@sw"], ["eng-1@sw", "eng-2@sw", "eng-3@sw"]]
+    assert reads == []
 
 
 def test_an_agent_the_sweep_had_to_settle_stays_unmarked_until_a_sweep_finds_it_quiet(redis: Any) -> None:

@@ -1,0 +1,14 @@
+rules:
+  - id: feature-inbox-exits-bounded-discovery
+    languages: [python]
+    severity: ERROR
+    message: Exit discovery resolves only live or unsettled occupants and open mailboxes; never expand historical names.
+    paths:
+      include:
+        - /scripts/inbox/exits.py
+        - /scripts/inbox/open_mailboxes.py
+        - inbox-exits-bounded-discovery.test.py
+    pattern-either:
+      - pattern: $REGISTRY.agent_seats(...)
+      - pattern: $REGISTRY.names(...)
+      - pattern: $REGISTRY._legacy_names(...)

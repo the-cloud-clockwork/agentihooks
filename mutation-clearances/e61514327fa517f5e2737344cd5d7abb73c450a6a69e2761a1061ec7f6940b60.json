@@ -1,0 +1,6 @@
+{
+  "scripts/inbox/exits.py:scripts.inbox.exits.x_sweep:5c43869defbb0cae03677ee6908d9f01847e68f50d36e7302280c96afb12a4c6": {
+    "reader": "standards-reader",
+    "reason": "Both consumers in _settle_world_seats discard the first tuple component. Changing its unused string leaves every address, settlement call and write unchanged. Observed early survivor from Tests 48292825959 joined to source Proofs 48297522449 and independently ruled in the task Standards continuation."
+  }
+}

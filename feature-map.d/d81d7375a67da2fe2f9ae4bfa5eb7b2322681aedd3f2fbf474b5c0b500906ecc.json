@@ -1,0 +1,28 @@
+{
+  "id": "inbox-exits-bounded-discovery",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3006",
+  "behaviour": "Inbox exit sweeps preserve historical mailbox settlement while resolving only live or unsettled occupants and open mailboxes; fixed workloads perform the same Redis commands when minted and legacy history grows.",
+  "seam": "scripts.inbox.exits.sweep and InboxStore mailbox lifecycle",
+  "tests": [
+    "tests/inbox/test_exit_discovery.py::test_historical_direct_and_taken_seat_mail_keep_their_settlement",
+    "tests/inbox/test_exit_discovery.py::test_history_growth_does_not_expand_a_steady_sweep",
+    "tests/inbox/test_exit_discovery.py::test_legacy_read_mail_is_bootstrapped_once_and_late_mail_is_rediscovered",
+    "tests/inbox/test_exit_discovery.py::test_a_send_during_quiet_pruning_keeps_the_mailbox",
+    "tests/inbox/test_exit_discovery.py::test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable",
+    "tests/inbox/test_exit_discovery.py::test_a_vanished_live_agent_is_discovered_without_an_exit_record",
+    "tests/inbox/test_exit_discovery.py::test_pruning_an_old_exit_candidate_preserves_a_new_occupancy",
+    "tests/inbox/test_exit_discovery.py::test_a_stale_exit_read_cannot_replace_a_new_occupancy_candidate",
+    "tests/inbox/test_exit_discovery.py::test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass",
+    "tests/inbox/test_exit_discovery.py::test_open_mailbox_pruning_batches_fixed_work",
+    "tests/inbox/test_exit_discovery.py::test_a_persisted_bootstrap_checkpoint_prevents_a_new_history_scan",
+    "tests/inbox/test_exit_discovery.py::test_legacy_bootstrap_resumes_its_cursor_and_restores_indexed_open_mail",
+    "tests/inbox/test_exit_discovery.py::test_rebuilding_a_legacy_open_index_restores_discovery_membership",
+    "tests/inbox/test_exit_discovery.py::test_recording_an_exit_restores_its_pending_candidate",
+    "tests/inbox/test_exit_discovery.py::test_an_unreachable_world_keeps_a_settled_exit_candidate",
+    "tests/inbox/test_exit_discovery.py::test_open_seat_notices_are_settled_without_historical_occupants",
+    "tests/inbox/test_exit_discovery.py::test_settlement_reads_return_only_current_exit_candidates",
+    "tests/inbox/test_exit_discovery.py::test_live_tracking_preserves_generations_and_rejects_foreign_legacy_names"
+  ],
+  "semgrep_rule": "feature-inbox-exits-bounded-discovery"
+}
