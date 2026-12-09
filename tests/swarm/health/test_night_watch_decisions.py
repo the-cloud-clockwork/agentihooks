@@ -57,3 +57,68 @@ def test_every_saved_pass_advances_the_mark_generation(store: RedisStore) -> Non
     enforce(store)
     _, marks = _passes(store, NOW + 4 * MINUTE)
     assert [mark["generation"] for mark in marks] == [1, 2, 3]
+
+
+@pytest.mark.feature("night-watch-decisions-deterministic")
+@pytest.mark.parametrize("source", ["spawn", "merge"])
+@pytest.mark.parametrize(
+    "mode,episode,alerts",
+    [
+        ("enforce", {}, True),
+        ("observe", {}, True),
+        ("off", {}, False),
+        ("enforce", {"raised": True}, False),
+        ("observe", {"raised": True}, False),
+        ("off", {"raised": True}, False),
+        ("enforce", {"logged": True}, True),
+        ("observe", {"logged": True}, False),
+        ("off", {"logged": True}, False),
+    ],
+)
+def test_decisions_preserve_alert_suppression_and_exact_mail_actions(
+    source: str, mode: str, episode: dict[str, bool], alerts: bool
+) -> None:
+    from copy import deepcopy
+
+    from scripts.tick import night_watch as decisions
+
+    snapshot = {
+        "slug": SLUG,
+        "now_ms": NOW,
+        "marks": {
+            "at": NOW,
+            "generation": 9,
+            source: {"since": NOW - 30 * MINUTE, "launch": 0, "kinds": ["merge stall"], **episode},
+        },
+        "mode": mode,
+        "running": True,
+        "sleeping": False,
+        "seat_clear": True,
+        "seat_reason": "",
+        "waiting": 1 if source == "spawn" else 0,
+        "launch": 0,
+        "hold": ("host room", "host full"),
+        "merge": (
+            [{"kind": "merge stall", "summary": "Queue is stalled", "evidence": ["Queue length: 3"]}]
+            if source == "merge"
+            else []
+        ),
+        "seats": [("boss", 4)],
+    }
+    original = deepcopy(snapshot)
+    result = decisions.decide(snapshot)
+    expected = []
+    if alerts:
+        text = (
+            "Swarm sw has had 1 ready tasks and no agent launch for 30 minutes, held by host room: host full"
+            if source == "spawn"
+            else "Swarm sw dev merges are stuck: Queue is stalled. Queue length: 3"
+        )
+        expected = [("alert", source, text)]
+        if source == "merge":
+            expected.append(("mail", text, "Queue is stalled"))
+    assert result["actions"] == expected
+    assert result["generation"] == 9
+    assert result["seats"] == [("boss", 4)]
+    assert result["state"][source].items() >= episode.items()
+    assert snapshot == original

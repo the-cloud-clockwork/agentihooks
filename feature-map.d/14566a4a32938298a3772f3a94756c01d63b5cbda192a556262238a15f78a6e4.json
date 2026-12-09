@@ -7,6 +7,7 @@
   "tests": [
     "tests/tick/test_night_watch_worker.py::test_worker_decisions_match_the_recorded_in_process_watch",
     "tests/swarm/health/test_night_watch_decisions.py::test_identical_snapshots_give_identical_watch_decisions_and_marks",
-    "tests/swarm/health/test_night_watch_decisions.py::test_an_empty_seat_leaves_respawn_and_alert_marks_capped_at_three_an_hour"
+    "tests/swarm/health/test_night_watch_decisions.py::test_an_empty_seat_leaves_respawn_and_alert_marks_capped_at_three_an_hour",
+    "tests/swarm/health/test_night_watch_decisions.py::test_decisions_preserve_alert_suppression_and_exact_mail_actions"
   ]
 }
