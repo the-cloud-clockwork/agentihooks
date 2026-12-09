@@ -151,3 +151,46 @@ def test_configuration_shares_controller_deadline_and_stays_disabled_without_opt
         config.workerinput = {"workerid": "gw1", "ci_leg_deadline": 115.0}
         pytest_configure(config)
         evidence.assert_called_once_with(tmp_path, 115.0, "gw1")
+
+
+@pytest.mark.feature("queue-leg-capture-step-deadline")
+def test_delayed_configuration_keeps_step_deadline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+
+    from scripts.ci_leg_evidence import STATE, pytest_configure, pytest_configure_node
+
+    config = Mock(spec=["stash", "add_cleanup"])
+    config.stash = {}
+    monkeypatch.setenv("CI_LEG_CAPTURE_DEADLINE", "660.0")
+    monkeypatch.setenv("CI_LEG_CAPTURE_SECONDS", "660")
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    with (
+        patch("scripts.ci_leg_evidence.LegEvidence") as evidence,
+        patch("scripts.ci_leg_evidence.time.monotonic", return_value=70.0),
+    ):
+        pytest_configure(config)
+        evidence.assert_called_once_with(tmp_path, 660.0, "controller")
+        evidence.return_value.deadline = 660.0
+        node = SimpleNamespace(config=config, workerinput={})
+        pytest_configure_node(node)
+        assert node.workerinput == {"ci_leg_deadline": 660.0}
+        config.workerinput = {**node.workerinput, "workerid": "gw0"}
+        monkeypatch.setenv("CI_LEG_CAPTURE_DEADLINE", "999.0")
+        evidence.reset_mock()
+        pytest_configure(config)
+        evidence.assert_called_once_with(tmp_path, 660.0, "gw0")
+        assert config.stash[STATE] is evidence.return_value
+
+
+@pytest.mark.feature("queue-leg-capture-step-deadline")
+def test_run_tests_records_deadline_before_preamble() -> None:
+    import yaml
+
+    workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())
+    steps = workflow["jobs"]["test"]["steps"]
+    step = next(step for step in steps if step.get("name") == "Run tests")
+    assert step["timeout-minutes"] == 12
+    first = step["run"].splitlines()[0]
+    assert first.startswith("export CI_LEG_CAPTURE_DEADLINE=")
+    assert "time.monotonic() + 660" in first
