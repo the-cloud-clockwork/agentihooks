@@ -30,8 +30,8 @@ def test_quota_notice_uses_its_named_budget(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(budgets, "floored", bounded)
     values = {key: object() for key in ("slug", "config", "store", "ledger", "runtime", "now_ms")}
     values[DEADLINE] = deadline
-    skip = Mock(return_value=["quota refreshed"])
-    tick = SimpleNamespace(skip_refused=skip)
+    invoke = Mock(return_value=["quota refreshed"])
+    tick = SimpleNamespace(skip_refused=invoke)
 
     actions = getattr(place, "_quota_notice")(tick, values.__getitem__)
 
@@ -39,7 +39,7 @@ def test_quota_notice_uses_its_named_budget(monkeypatch: pytest.MonkeyPatch) -> 
     floor.assert_called_once_with("quota notice")
     bounded.assert_called_once_with("quota notice", 5)
     deadline.child.assert_called_once_with(7)
-    skip.assert_called_once_with(
+    invoke.assert_called_once_with(
         quota_notice.refresh,
         *(values[key] for key in ("slug", "config", "store", "ledger", "runtime", "now_ms")),
         child,
