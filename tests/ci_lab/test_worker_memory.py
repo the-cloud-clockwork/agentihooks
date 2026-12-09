@@ -11,10 +11,9 @@ from scripts.ci_lab import leases, queue, worker
 from scripts.ci_lab.units import Unit
 
 GIB = 1024**3
-FEATURE = "lab-worker-memory-admission"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-worker-memory-admission")
 @pytest.mark.parametrize("kind", ["stats", "mutant"])
 def test_five_mutation_units_do_not_fit_an_eight_gib_worker(kind: str) -> None:
     jobs = queue.Queue(fakeredis.FakeRedis(decode_responses=True))
@@ -28,7 +27,7 @@ def test_five_mutation_units_do_not_fit_an_eight_gib_worker(kind: str) -> None:
     assert len(jobs.pending()) == 3
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-worker-memory-admission")
 def test_running_units_keep_their_memory_charge_until_the_executor_ends(tmp_path: Path) -> None:
     client = Mock(spec=worker.Client)
     client.lease.return_value = []
