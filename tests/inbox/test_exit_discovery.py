@@ -206,7 +206,9 @@ def test_a_vanished_live_agent_is_discovered_without_an_exit_record() -> None:
     name = store.next_name("sw", "eng")
     store.seats.occupy("eng-1@sw", name, 1)
     store.put_agent("sw", AgentRecord(name, "eng", "task", seat="eng-1@sw"))
+    redis.delete(store.seats.key("exit-candidates@sw"))
     exits.sweep(inbox, "sw", store, dict)
+    assert store.seats.pending_exits("sw") == {name: "live"}
     store.drop_agent("sw", name)
     exits.sweep(inbox, "sw", store, dict)
     assert store.seats.exit_of(name)["reason"] == "exited"
