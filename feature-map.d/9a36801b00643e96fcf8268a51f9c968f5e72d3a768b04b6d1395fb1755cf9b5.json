@@ -1,0 +1,13 @@
+{
+  "id": "coverage-proxy-mutation-discovery",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3003",
+  "behaviour": "Executable coverage consumers enter mutation discovery, planning and workspace sources, and dynamic proxy loader tests are selected.",
+  "seam": "Mutation scope, planning and workspace configuration",
+  "tests": [
+    "tests/test_ci_proxy_mutation_scope.py::test_coverage_consumers_are_discovered_and_planned",
+    "tests/test_ci_proxy_mutation_scope.py::test_proxy_dynamic_loader_tests_are_selected",
+    "tests/test_ci_proxy_mutation_scope.py::test_mutation_workspace_registers_the_real_coverage_consumers"
+  ],
+  "rules": []
+}
