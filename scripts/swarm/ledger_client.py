@@ -481,7 +481,7 @@ class LedgerClient:
         self,
         slug: str,
         lead: str,
-        members: list[str],
+        members: Iterable[str],
         if_match: dict[str, Any] | None = None,
         transfers: dict[str, Any] | None = None,
     ) -> None:

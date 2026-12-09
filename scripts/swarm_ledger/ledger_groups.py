@@ -106,7 +106,10 @@ def _transfer_error(group: list[dict[str, Any]], op: dict[str, Any]) -> str:
 def _scope_error(group: list[dict[str, Any]], known: dict[str, dict[str, Any]]) -> str:
     from scripts.swarm import delivery_batching
 
-    compatible = [{**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""} for row in group]
+    compatible = [
+        cast(dict[str, Any], {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""})
+        for row in group
+    ]
     if reason := refusal(compatible, known, FOLD_CEILING):
         return reason
     included = {row["id"]: row for row in group}

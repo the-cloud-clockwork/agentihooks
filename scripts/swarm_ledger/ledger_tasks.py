@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any, cast, TypeGuard
 
 import ledger_comments
 import ledger_kinds
@@ -203,14 +203,7 @@ def check(op: dict[str, Any]) -> None:
     fields = op.get("fields")
     if not ITEM_RE.match(str(op.get("item"))) or not isinstance(fields, dict) or not fields:
         raise ValueError("task_update needs item tasks/<id> and fields")
-    if "batching_outage" in fields:
-        from scripts.swarm import delivery_batching
-
-        proof = fields["batching_outage"]
-        if not by.startswith("master@") or not isinstance(proof, dict) or proof.get("approved_by") != by:
-            raise ValueError("only the current master may record outage admission evidence")
-        if not delivery_batching.outage(fields, str(proof.get("head", ""))):
-            raise ValueError("outage admission needs an incident, proof, exact head and master approval")
+    _check_outage(by, fields)
     check_difficulty(fields)
     typed = LIST_FIELDS + OBJECT_FIELDS + BOOL_FIELDS + NUMBER_FIELDS + (GENERATION,)
     strings = {k: v for k, v in fields.items() if k not in typed}
@@ -235,6 +228,21 @@ def check(op: dict[str, Any]) -> None:
     check_urls(fields)
     check_rank(fields)
     ledger_kinds.check(fields)
+
+
+def _check_outage(by: str, fields: dict[str, Any]) -> None:
+    if "batching_outage" not in fields:
+        return
+    from scripts.swarm import delivery_batching
+
+    value = fields["batching_outage"]
+    if not isinstance(value, dict):
+        raise ValueError("outage admission evidence must be an object")
+    proof = cast(dict[str, Any], value)
+    if not by.startswith("master@") or proof.get("approved_by") != by:
+        raise ValueError("only the current master may record outage admission evidence")
+    if not delivery_batching.outage(fields, str(proof.get("head", ""))):
+        raise ValueError("outage admission needs an incident, proof, exact head and master approval")
 
 
 def check_guards(op: dict) -> None:

@@ -366,3 +366,55 @@ def test_intended_file_count_is_a_union_and_missing_estimates_preserve_claims() 
     assert delivery_batching.intended([first, second]) == {"scripts/one.py", "scripts/two.py"}
     first.pop("intended_files")
     assert delivery_batching.claim_view([first]) == {"first"}
+
+
+@pytest.mark.feature("related-delivery-batching")
+@pytest.mark.parametrize("has_sibling", [False, True])
+def test_atomic_claim_rechecks_known_siblings(has_sibling: bool) -> None:
+    from scripts.swarm_ledger import new_ledger
+
+    first = task("first", territory=["scripts/swarm"], phase="phase")
+    rows = [first]
+    if has_sibling:
+        rows.append(
+            task("late", territory=["scripts/swarm/queue.py"], phase="phase", state="pr", claimed_by="engineer@two")
+        )
+    document = new_ledger.build_doc({"title": "Proof", "overview": "o", "sources": [], "phases": []})
+    document["tasks"] = rows
+    before = deepcopy(document)
+    op = {
+        "op": "task_update",
+        "id": "fresh-claim",
+        "by": "swarm",
+        "item": "tasks/first",
+        "fields": {"state": "claimed", "claimed_by": "engineer@one"},
+        "if_state": "open",
+        "if_match": {"claimed_by": ""},
+    }
+    context = cast(
+        Any,
+        SimpleNamespace(
+            at=1,
+            rev=1,
+            events=[],
+            refused=[],
+            dropped=[],
+            unstored=set(),
+            meta={},
+            slug="sw",
+            dirty=False,
+            stamps={},
+            record=lambda *args, **kwargs: None,
+            author=lambda name: name,
+            stamp=lambda *args: None,
+        ),
+    )
+    accepted = ledger_tasks.apply(document, op, context)
+    if has_sibling:
+        assert not accepted
+        assert document == before
+        assert any("sibling" in reason for reason in context.refused)
+    else:
+        assert accepted
+        assert first["state"] == "claimed"
+        assert first["claimed_by"] == "engineer@one"
