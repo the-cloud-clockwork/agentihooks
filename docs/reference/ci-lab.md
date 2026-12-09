@@ -2789,7 +2789,7 @@ soon as the group's own Actions run ends, so a head that merged with its group, 
 reaches, keeps grading to its verdict. `Expander.dev_reaches` answers from the dev head fetched into
 the mirror alone. Each uncarried head is asked until it answers yes, and a yes is remembered for the
 life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A merged
-head whose group's ref is gone always keeps grading to its verdict once dev reaches it.
+head whose group's ref is gone keeps grading until a registered newer development grade replaces it.
 The first yes from `Expander.dev_reaches` demotes every queue class job of a merged head, as does
 each later admission of its held units, so its pending units lease after every live group's units,
 in enqueue order among themselves. A closed grade's document and origin are deleted, the run leaves
@@ -2804,6 +2804,28 @@ names it in a `cannot list the merge groups of <repo>` action and still retires 
 every other repository. A live grade with no
 origin, one that started before this step existed, gets one from its document on the next pass,
 and the origin of a run that is no longer live is removed.
+
+After successful intake and before held work is admitted, `merged_retirement.retire` retires a
+merged queue grade only when a successfully expanded and durably registered promotion grade in
+the same repository names a strictly newer descendant. Persisted replacement identities survive
+completion and restart. The development lane and its persisted grade provide migration evidence
+for grades registered before this policy existed. Equal, older or unrelated heads, failed
+expansion, explicit grade refs and unknown ancestry authorize no retirement. Git ancestry checks
+distinguish a negative answer from an error and are bounded by `GROUPS_TIMEOUT_S`.
+Registered identities have a repository index and a persisted cursor. Each pass considers at
+most eight grade and replacement pairs per repository, starting with recent registrations and
+resuming after restart. Registration order only schedules the lookup; confirmed strict ancestry
+authorizes retirement. Older completed identities remain available without scanning all history.
+
+The retirement journal keeps the run, repository, head, lane and exact candidate job identifiers
+before cleanup. Current ownership comes from every remaining live grade across classes and
+repositories, including held and carried jobs. Cleanup subtracts those exact owners, atomically
+removes only pending jobs, and leaves active lease tokens and worker state intact. Retired
+unowned leases cannot reenter pending through retry or reap. A new durable owner may retain the
+same job. Cleanup removes the retired grade, origin, revision and demand and clears its lane only
+if the lane still names that run. Journal replay runs before admission after interruption or
+restart, so obsolete held work cannot return. Retirement posts no verdict, passing tree or
+graded count, and preserves useful cached results.
 
 The lab also ends the work of pull request heads nobody wants graded any more, in three ways.
 
