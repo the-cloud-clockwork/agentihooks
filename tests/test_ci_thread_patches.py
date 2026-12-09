@@ -64,3 +64,94 @@ def test_shared_thread_scan_refuses_errors_and_an_empty_scan(
     monkeypatch.setattr(module.subprocess, "run", run)
     with pytest.raises(ValueError, match="did not complete"):
         module.scan(tmp_path, "rule.yml")
+
+
+@pytest.mark.feature("shared-thread-patches-baseline")
+@pytest.mark.parametrize(
+    "found,baseline,previous,expected",
+    [
+        ({"kept"}, {"kept": "reason"}, {"kept": "reason"}, ""),
+        ({"new"}, {"kept": "reason"}, {"kept": "reason"}, "new shared Thread patch"),
+        ({"kept", "new"}, {"kept": "reason", "new": "reason"}, {"kept": "reason"}, "baseline grew"),
+        (set(), {"kept": "reason"}, {"kept": "reason"}, "stale"),
+        (set(), {}, {"kept": "reason"}, ""),
+        ({"kept"}, {"kept": "reason"}, None, ""),
+    ],
+)
+def test_cli_uses_the_protected_baseline_and_reports_every_site(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    found: set[str],
+    baseline: dict[str, str],
+    previous: dict[str, str] | None,
+    expected: str,
+) -> None:
+    import json
+    import subprocess
+    import sys
+
+    module = import_module("scripts.ci_thread_patches")
+    subprocess.run(["git", "init", "-q", "-b", "dev", str(tmp_path)], check=True)
+    path = tmp_path / module.BASELINE
+    path.parent.mkdir(parents=True)
+    (tmp_path / "fixture").write_text("base")
+    if previous is not None:
+        path.write_text(json.dumps(previous))
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "base"],
+        cwd=tmp_path,
+        check=True,
+    )
+    path.write_text(json.dumps(baseline))
+    report = tmp_path / "report.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "thread-patches",
+            "--root",
+            str(tmp_path),
+            "--base",
+            "HEAD",
+            "--rule",
+            "head",
+            "--rule",
+            "protected",
+            "--report",
+            str(report),
+        ],
+    )
+    calls = []
+
+    def scan(root: Path, rule: str) -> set[str]:
+        assert root == tmp_path
+        calls.append(rule)
+        return found if rule == "head" else set()
+
+    monkeypatch.setattr(module, "scan", scan)
+    if expected:
+        with pytest.raises(SystemExit, match=expected):
+            module.main()
+    else:
+        module.main()
+    assert calls == ["head", "protected"]
+    assert set(json.loads(report.read_text())) == found
+
+
+@pytest.mark.feature("shared-thread-patches-baseline")
+@pytest.mark.parametrize("baseline", [[], {"kept": ""}, {"kept": " "}, {"kept": 3}])
+def test_cli_refuses_unreviewed_baseline_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, baseline: object
+) -> None:
+    import json
+    import sys
+
+    module = import_module("scripts.ci_thread_patches")
+    path = tmp_path / module.BASELINE
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(baseline))
+    monkeypatch.setattr(sys, "argv", ["thread-patches", "--root", str(tmp_path)])
+    monkeypatch.setattr(module, "scan", lambda root, rule: {"kept"})
+    with pytest.raises(ValueError, match="requires a review reason"):
+        module.main()

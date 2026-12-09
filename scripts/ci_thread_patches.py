@@ -75,7 +75,6 @@ def main() -> None:
     parser.add_argument("--base", default="origin/dev")
     parser.add_argument("--rule", action="append")
     parser.add_argument("--report", type=Path)
-    parser.add_argument("--write-baseline", action="store_true")
     args = parser.parse_args()
     found = set[str]().union(*(scan(args.root, rule) for rule in args.rule or [RULE]))
     if args.report:
@@ -90,13 +89,6 @@ def main() -> None:
             + "\n"
         )
     path = args.root / BASELINE
-    if args.write_baseline:
-        baseline = {
-            site: "Existing fixture shared Thread patch; preserve its current behavior." for site in sorted(found)
-        }
-        path.write_text(json.dumps(baseline, indent=2) + "\n")
-        print(f"Recorded {len(found)} exact shared Thread patch sites")
-        return
     baseline = json.loads(path.read_text())
     if not isinstance(baseline, dict) or any(
         not isinstance(reason, str) or not reason.strip() for reason in cast(dict[str, object], baseline).values()
