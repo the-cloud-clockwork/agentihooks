@@ -29,7 +29,16 @@
     "tests/test_master_login_provenance.py::test_read_uses_the_current_clock_without_a_cached_time",
     "tests/test_master_login_provenance.py::test_zero_expiry_stays_unknown",
     "tests/test_master_login_provenance.py::test_failed_atomic_publication_keeps_the_old_record_and_removes_temporary_files",
-    "tests/test_master_login_provenance.py::test_a_slot_lock_serializes_metadata_updates"
+    "tests/test_master_login_provenance.py::test_a_slot_lock_serializes_metadata_updates",
+    "tests/test_master_login_provenance.py::test_passive_command_accepts_boundary_slots",
+    "tests/test_master_login_provenance.py::test_passive_command_help_names_the_slot",
+    "tests/test_master_login_provenance.py::test_removed_slot_rejects_delayed_publication_from_any_previous_claim",
+    "tests/test_master_login_provenance.py::test_missing_and_identical_restore_preserve_force",
+    "tests/test_master_login_provenance.py::test_restore_without_cached_expiry_preserves_unknown_metadata",
+    "tests/test_master_login_provenance.py::test_numeric_metadata_accepts_safe_boundaries",
+    "tests/test_master_login_provenance.py::test_metadata_directory_is_private",
+    "tests/test_master_login_provenance.py::test_atomic_replace_stays_on_the_slot_filesystem",
+    "tests/test_master_login_provenance.py::test_removal_and_publication_take_the_same_slot_lock"
   ],
   "semgrep_rule": "feature-master-login-provenance-passive"
 }
