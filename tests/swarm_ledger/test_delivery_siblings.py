@@ -213,8 +213,10 @@ def test_api_task_creation_persists_relation_evidence(tmp_path: Any, monkeypatch
     }
     schemas.validate(schemas.operation_schema("task_add"), op)
     core.check_op(op)
-    result = core.sync(slug, ops=[op])
-    assert result["refused"] == []
-    saved = next(item for item in core.sync(slug)["doc"]["tasks"] if item["id"] == "lead")
+    _, rejected = core.sync(slug, ops=[op])
+    assert rejected == []
+    state, rejected = core.sync(slug)
+    assert rejected == []
+    saved = next(item for item in state["tasks"] if item["id"] == "lead")
     for key, value in evidence.items():
         assert saved[key] == value
