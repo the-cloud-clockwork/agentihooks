@@ -376,6 +376,7 @@ def test_recording_an_exit_restores_its_pending_candidate(held: bool, legacy: bo
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     store = RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
     name = "sw-eng-1" if legacy else store.next_name("sw", "eng")
     seat = "eng-1@sw"
     if held:
