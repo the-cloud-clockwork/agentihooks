@@ -135,7 +135,7 @@ def test_quota_transport_reports_the_invalid_declared_field(
     tmp_path: Path, field: str, invalid: Any, message: str
 ) -> None:
     quota_compute = importlib.import_module("scripts.tick.quota_compute")
-    config = SwarmConfig("quota", str(tmp_path), lanes={"master": {"agent": "codex"}})
+    config = SwarmConfig("quota", str(tmp_path), max_eng=2, max_ci=1, lanes={"master": {"agent": "codex"}})
     payload = quota_compute.snapshot(config, [], [], None, None, None, {})
     payload[field] = invalid
 
@@ -153,7 +153,7 @@ def test_quota_snapshot_forwards_urgent_demand(tmp_path: Path, monkeypatch: pyte
     urgent = {"eng": 1, "ci": 0, "plan": 0, "review": 0}
     read = Mock(return_value=urgent)
     monkeypatch.setattr(capacity.autoscale, "urgent_counts", read)
-    config = SwarmConfig("quota", str(tmp_path), lanes={"master": {"agent": "codex"}})
+    config = SwarmConfig("quota", str(tmp_path), max_eng=2, max_ci=1, lanes={"master": {"agent": "codex"}})
 
     payload = quota_compute.snapshot(config, [], [], demand, None, None, {})
 
@@ -166,10 +166,16 @@ def test_runtime_snapshot_retains_the_declared_master_account(tmp_path: Path, mo
     from scripts.swarm.runtime import HerdrRuntime
 
     monkeypatch.setattr(capacity.master_pin, "with_declared", lambda config, environ: config)
-    runtime = HerdrRuntime(home=tmp_path, quota_accounts=lambda environ, now, refresh: [])
+    runtime = HerdrRuntime(home=tmp_path)
+    monkeypatch.setattr(runtime, "quota_accounts", lambda environ, now, refresh: [])
     monkeypatch.setattr(runtime, "host", lambda: None)
     config = SwarmConfig(
-        "quota", str(tmp_path), scaling="manual", lanes={"master": {"agent": "codex", "account": "declared"}}
+        "quota",
+        str(tmp_path),
+        max_eng=2,
+        max_ci=1,
+        scaling="manual",
+        lanes={"master": {"agent": "codex", "account": "declared"}},
     )
 
     numeric, details = runtime.quota_snapshot(config, [], 1.0)
