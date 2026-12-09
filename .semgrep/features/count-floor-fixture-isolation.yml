@@ -21,9 +21,13 @@ rules:
     severity: ERROR
     message: The admission fixture calls the floor directly; dedicated CLI tests retain subprocess coverage.
     patterns:
-      - pattern-inside: |
-          def _floor(...):
-            ...
+      - pattern-either:
+          - pattern-inside: |
+              def _floor(...):
+                ...
+          - pattern-inside: |
+              def _recorded_floor(...):
+                ...
       - pattern: subprocess.run([$PYTHON, "-m", "tests.count_floor", ...], ...)
     paths:
       include:

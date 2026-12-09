@@ -24,3 +24,18 @@ def _floor() -> int:
 
     # ok: feature-count-floor-fixture-cli-startup
     return main(["--base", "base"])
+
+
+def _recorded_floor() -> object:
+    import subprocess
+    import sys
+
+    # ruleid: feature-count-floor-fixture-cli-startup
+    return subprocess.run([sys.executable, "-m", "tests.count_floor", "--record", "record.json"])
+
+
+def _recorded_floor() -> int:
+    from tests.count_floor import main
+
+    # ok: feature-count-floor-fixture-cli-startup
+    return main(["--record", "record.json"])
