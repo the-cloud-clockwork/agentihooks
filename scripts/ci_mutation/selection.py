@@ -799,7 +799,6 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
                 "    try:\n"
                 "        _mutmut_os.chdir(_mutmut_root)\n"
                 "        _mutmut_config = _mutmut_Config.get()\n"
-                # A test that copies the mutated tree elsewhere imports it from a folder without a mutmut config.
                 "    except FileNotFoundError:\n"
                 f"        _mutmut_root = _mutmut_Path({str((Path.cwd() / 'mutants').resolve())!r})\n"
                 "        _mutmut_os.chdir(_mutmut_root)\n"

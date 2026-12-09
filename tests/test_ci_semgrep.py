@@ -906,7 +906,7 @@ def test_no_semgrep_job_or_step_can_pass_on_a_skip_or_an_error() -> None:
             assert "continue-on-error" not in step
             if "if" in step:
                 assert step["name"] == "Retain every shared Thread patch identity"
-                assert step["uses"] == "actions/upload-artifact@v4"
+                assert step["uses"] == "./.github/actions/retry-upload"
                 assert step["if"] == "always()"
                 assert step["with"]["if-no-files-found"] == "error"
 

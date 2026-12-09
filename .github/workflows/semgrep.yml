@@ -63,11 +63,12 @@ jobs:
 
       - name: Retain every shared Thread patch identity
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/retry-upload
         with:
           name: shared-thread-patches
           path: ${{ runner.temp }}/thread-patches.json
           if-no-files-found: error
+          retention-days: 7
 
       - name: Outage rules for tests hold on every test file
         env:
