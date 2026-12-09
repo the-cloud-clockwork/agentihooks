@@ -34,6 +34,7 @@ def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path,
     return home, state, installed
 
 
+@pytest.mark.feature("hive-config-managed-artifacts")
 def test_unmanaged_leftovers_are_information_and_do_not_change_global_parity(
     installation: tuple[Path, Path, dict[str, Any]],
 ) -> None:
@@ -53,6 +54,7 @@ def test_unmanaged_leftovers_are_information_and_do_not_change_global_parity(
     assert str(home) not in json.dumps(found)
 
 
+@pytest.mark.feature("hive-config-managed-artifacts")
 def test_missing_managed_artifact_is_an_installation_failure(
     installation: tuple[Path, Path, dict[str, Any]],
 ) -> None:
@@ -65,6 +67,7 @@ def test_missing_managed_artifact_is_an_installation_failure(
     assert found["artifact_errors"] == ["global rules missing shared.md"]
 
 
+@pytest.mark.feature("hive-config-managed-artifacts")
 def test_role_skill_output_is_graded_against_its_own_chain(
     installation: tuple[Path, Path, dict[str, Any]],
 ) -> None:
@@ -90,6 +93,7 @@ def test_role_skill_output_is_graded_against_its_own_chain(
     assert complete["role_installs"] == ["claude engineer complete"]
 
 
+@pytest.mark.feature("hive-config-managed-artifacts")
 def test_missing_global_install_metadata_is_not_a_complete_inventory(
     installation: tuple[Path, Path, dict[str, Any]],
 ) -> None:
