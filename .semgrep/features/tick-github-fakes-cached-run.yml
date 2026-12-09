@@ -1,0 +1,19 @@
+rules:
+  - id: tick-github-fakes-cached-run
+    languages: [python]
+    severity: ERROR
+    message: Include the cached Actions run adapter in the tick GitHub fake.
+    paths:
+      include:
+        - /tests/conftest.py
+        - '*.test.py'
+    patterns:
+      - pattern-inside: |
+          def tick_github(...):
+              ...
+      - pattern: |
+          for $NAME in (...):
+              ...
+      - pattern-not: |
+          for $NAME in (..., "run", ...):
+              ...
