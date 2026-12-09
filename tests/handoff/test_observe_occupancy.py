@@ -7,7 +7,7 @@ import pytest
 from scripts.handoff import transfers
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("handoff-observe-occupants")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -40,6 +40,7 @@ def put_transfer(
 
 @pytest.mark.parametrize("generation", [-1, 0, 1, 2, 3])
 @pytest.mark.parametrize("occupant", ["successor", "different"])
+@pytest.mark.feature("handoff-observe-occupants")
 def test_observe_requires_the_current_occupant_and_exact_generation(
     store: RedisStore, generation: int, occupant: str
 ) -> None:
@@ -57,6 +58,7 @@ def test_observe_requires_the_current_occupant_and_exact_generation(
         assert result == row
 
 
+@pytest.mark.feature("handoff-observe-occupants")
 def test_observe_keeps_a_transfer_for_a_missing_seat_unchanged(store: RedisStore) -> None:
     row = put_transfer(store, "transfer", "eng-1@sw", 0)
     transfers.observe(store, "sw", {"successor"})
@@ -64,6 +66,7 @@ def test_observe_keeps_a_transfer_for_a_missing_seat_unchanged(store: RedisStore
 
 
 @pytest.mark.parametrize("state", ["starting", "launching"])
+@pytest.mark.feature("handoff-observe-occupants")
 def test_observe_keeps_an_unlaunched_successor_pending(store: RedisStore, state: str) -> None:
     seat = "eng-1@sw"
     store.seats.occupy(seat, "successor", 1)
@@ -73,6 +76,7 @@ def test_observe_keeps_an_unlaunched_successor_pending(store: RedisStore, state:
     assert transfers.get(store, "sw", row["id"]) == row
 
 
+@pytest.mark.feature("handoff-observe-occupants")
 def test_observe_preserves_a_live_binding_after_the_occupant_changes(store: RedisStore) -> None:
     seat = "eng-1@sw"
     row = put_transfer(store, "transfer", seat, 1, binding="live")
