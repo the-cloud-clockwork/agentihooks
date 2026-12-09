@@ -256,7 +256,16 @@ def test_the_bundle_route_answers_the_bundle_of_a_commit_the_scheduler_store_nev
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api = f"http://127.0.0.1:{servers[0].server_address[1]}"
     try:
-        body = json.dumps({"worker": "w", "free_slots": 1, "capabilities": [], "wait_ms": 0}).encode()
+        body = json.dumps(
+            {
+                "worker": "w",
+                "free_slots": 1,
+                "free_memory_bytes": 100 * 1024**3,
+                "memory_bytes": 100 * 1024**3,
+                "capabilities": [],
+                "wait_ms": 0,
+            }
+        ).encode()
         leased = json.loads(_read(f"{api}/lease", body))["leases"]
         job, token = leased[0]["job"], leased[0]["token"]
         reply = json.loads(_read(f"{api}/bundle", json.dumps({"job": job, "token": token}).encode()))

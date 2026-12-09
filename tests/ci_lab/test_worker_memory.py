@@ -196,3 +196,4 @@ def test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap() -> None:
     record = jobs.job(identity)
     assert record is not None
     assert record.state == "lost"
+    assert record.lease_history == tuple(history)

@@ -26,6 +26,7 @@ def budget(root: Path = Path("/sys/fs/cgroup")) -> int:
         ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes"),
     ):
         ceiling = _read(root / limit)
-        if ceiling:
-            return max(0, ceiling - max(OVERHEAD, _read(root / usage)))
+        current = _read(root / usage)
+        if ceiling and current:
+            return max(0, ceiling - max(OVERHEAD, current))
     return 0

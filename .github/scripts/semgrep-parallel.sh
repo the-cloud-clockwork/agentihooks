@@ -6,13 +6,35 @@ groups=()
 script=""
 work=""
 
+fixtures() {
+  local scanner shebang interpreter=()
+  scanner="$(type -P semgrep)"
+  if [[ -z "${CI_LAB_UNIT_SLOTS:-}" ]]; then
+    "$scanner" "$@"
+    return
+  fi
+  IFS= read -r shebang < "$scanner"
+  read -r -a interpreter <<< "${shebang#\#!}"
+  "${interpreter[@]}" - "$scanner" "$@" <<'PY'
+import multiprocessing
+import os
+import runpy
+import sys
+from unittest.mock import patch
+
+sys.argv = sys.argv[1:]
+with patch.object(multiprocessing, "cpu_count", return_value=int(os.environ["CI_LAB_UNIT_SLOTS"])):
+    runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+}
+
 own() {
   local copy
   copy="$(mktemp -d -p "$RUNNER_TEMP")"
   cp -r "$RULES" "$copy/rules"
   : > "$copy/.semgrepignore"
-  (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
-  semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .
+  (cd "$copy" && fixtures --metrics off --test --strict --config rules rules)
+  semgrep scan --jobs "${CI_LAB_UNIT_SLOTS:-4}" --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .
 }
 
 baseline() {
@@ -21,7 +43,7 @@ baseline() {
   args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")
   for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "$rule"); done
   scan() {
-    semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report"
+    semgrep scan --jobs "${CI_LAB_UNIT_SLOTS:-4}" --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report"
   }
   scan || code=$?
   if [[ "$code" != 0 ]] && jq -e '(.results | length) == 0 and (.errors | length) > 0 and all(.errors[]; .type == "Timeout")' "$report" > /dev/null 2>&1; then
@@ -134,6 +156,7 @@ parallel() {
 }
 
 case "${1:-}" in
+  fixtures) shift; fixtures "$@" ;;
   own | baseline | parallel) "$1" ;;
   *)
     echo "usage: $0 own|baseline|parallel" >&2

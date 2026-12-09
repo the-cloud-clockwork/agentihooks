@@ -166,9 +166,9 @@ class Leases:
         return bool(stored) and hmac.compare_digest(stored.encode(), token.encode())
 
     def heartbeat(self, job: str, token: str) -> int | None:
-        """Extend the lease and return its new expiry, or None when the token does not hold it."""
-        expires_ms = self.clock() + self.ttl_ms
-        return expires_ms if self.queue.extend(job, token, expires_ms) else None
+        now_ms = self.clock()
+        expires_ms = now_ms + self.ttl_ms
+        return expires_ms if self.queue.extend(job, token, expires_ms, now_ms) else None
 
     def complete(self, job: str, token: str, outcome: str) -> bool:
         """Record the outcome of a job whose live lease the token holds, refusing an outcome no worker reports."""

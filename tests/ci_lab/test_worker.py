@@ -211,6 +211,7 @@ def pod(
         wait_ms=0,
         heartbeat_s=heartbeat_s,
         grace_s=grace_s,
+        memory_bytes=100 * 1024**3,
     )
 
 
@@ -826,7 +827,7 @@ def test_the_client_speaks_the_lease_api_and_reads_a_refused_token_as_none(
 
     [lease] = client.lease("pod-1", 1, CAPABILITIES, 0)
 
-    assert lease == worker.Lease("h1:test:a", lease.token, "h1", UNIT_A, 1, 1500, "b1", "g1")
+    assert lease == worker.Lease("h1:test:a", lease.token, "h1", UNIT_A, 1, 1500, "b1", "g1", memory_bytes=1024**3)
     assert client.heartbeat(lease.job, "wrong") is None
     assert client.upload_url(lease.job, "wrong", "report") is None
     assert client.complete(lease.job, "wrong", "passed") is False

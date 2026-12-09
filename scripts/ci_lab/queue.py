@@ -53,6 +53,7 @@ class Job:
     leased_ms: int = 0
     rank: int = UNRANKED
     graded_commit: str = ""
+    lease_history: tuple[dict[str, int | str], ...] = ()
 
 
 SCORE = f"""
@@ -112,7 +113,7 @@ end
 if used + tonumber(ARGV[7]) > tonumber(ARGV[6]) then return 0 end
 if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
 redis.call('HSET', KEYS[1], 'memory_bytes', ARGV[7])
-redis.call('HSET', KEYS[1], 'state', 'leased', 'worker', ARGV[2], 'token', ARGV[3], 'leased_ms', ARGV[5])
+redis.call('HSET', KEYS[1], 'state', 'leased', 'worker', ARGV[2], 'token', ARGV[3], 'leased_ms', ARGV[5], 'heartbeat_ms', 0, 'expires_ms', ARGV[4])
 redis.call('ZADD', KEYS[3], ARGV[4], ARGV[1])
 redis.call('SMOVE', KEYS[4], KEYS[5], ARGV[1])
 return 1
@@ -127,6 +128,7 @@ EXTEND = """
 if ARGV[2] == '' or redis.call('HGET', KEYS[1], 'token') ~= ARGV[2] then return 0 end
 if not redis.call('ZSCORE', KEYS[2], ARGV[1]) then return 0 end
 redis.call('ZADD', KEYS[2], ARGV[3], ARGV[1])
+redis.call('HSET', KEYS[1], 'heartbeat_ms', ARGV[4], 'expires_ms', ARGV[3])
 return 1
 """
 
@@ -145,6 +147,14 @@ REAP = (
     + """
 local expires = redis.call('ZSCORE', KEYS[2], ARGV[1])
 if not expires or tonumber(expires) > tonumber(ARGV[2]) then return '' end
+local history = cjson.decode(redis.call('HGET', KEYS[1], 'lease_history') or '[]')
+table.insert(history, {
+  leased_ms = tonumber(redis.call('HGET', KEYS[1], 'leased_ms') or 0),
+  heartbeat_ms = tonumber(redis.call('HGET', KEYS[1], 'heartbeat_ms') or 0),
+  expires_ms = tonumber(expires), reaped_ms = tonumber(ARGV[2]),
+  worker = redis.call('HGET', KEYS[1], 'worker') or ''
+})
+redis.call('HSET', KEYS[1], 'lease_history', cjson.encode(history), 'expires_ms', expires)
 local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or 0)
 redis.call('ZREM', KEYS[2], ARGV[1])
 if attempts < tonumber(ARGV[3]) then
@@ -248,6 +258,7 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
         leased_ms=int(record.get("leased_ms", 0)),
         rank=int(record.get("rank", UNRANKED)),
         graded_commit=record.get("graded_commit", ""),
+        lease_history=tuple(json.loads(record.get("lease_history", "[]"))),
     )
 
 
@@ -432,9 +443,8 @@ class Queue:
         """Mark the job's finished attempt counted; True only for the first caller of that attempt."""
         return bool(self._tally(keys=[_job(job.id)], args=[job.attempts]))
 
-    def extend(self, job: str, token: str, expires_ms: int) -> bool:
-        """Move the expiry of a lease the token holds."""
-        return bool(self._extend(keys=[_job(job), _key("leased")], args=[job, token, expires_ms]))
+    def extend(self, job: str, token: str, expires_ms: int, heartbeat_ms: int = 0) -> bool:
+        return bool(self._extend(keys=[_job(job), _key("leased")], args=[job, token, expires_ms, heartbeat_ms]))
 
     def finish(self, job: Job, token: str, outcome: str, retention_ms: int = RETENTION_MS) -> bool:
         """Record the outcome of a lease the token holds, its record and its head's done set expiring retention_ms
