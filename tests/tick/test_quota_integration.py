@@ -94,7 +94,7 @@ def test_runtime_snapshot_preserves_absent_and_explicit_master_reservations(
     monkeypatch.setattr(runtime, "_quota_warned", lambda: {})
     monkeypatch.setattr(master_pin, "declared", lambda environ: "")
     demand = {"eng": 3}
-    expected = base_capacity.calculate(config, rows, [], demand)
+    expected = base_capacity.calculate(replace(config, lanes={"master": {}, **config.lanes}), rows, [], demand)
 
     numeric, _ = runtime.quota_snapshot(config, [], 5.0, demand)
 

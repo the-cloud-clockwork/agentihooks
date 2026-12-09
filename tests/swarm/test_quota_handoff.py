@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import capacity, quota_compute, quota_handoff, quota_notice, runtime
+from scripts.swarm import capacity, quota_handoff, quota_notice, runtime
+from scripts.tick import quota_compute
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import tick

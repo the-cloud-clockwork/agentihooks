@@ -478,7 +478,7 @@ class HerdrRuntime:
         )
         host = capacity.granted(capacity.host_room(config, inputs), previous, inputs.now_ms)
         config, scaled = capacity.autoscaled(config, inputs, host)
-        config = master_pin.with_declared(config, os.environ)
+        config = master_pin.with_declared(replace(config, lanes={"master": {}, **config.lanes}), os.environ)
         numeric = quota_compute.snapshot(
             config,
             self._quota_accounts,
