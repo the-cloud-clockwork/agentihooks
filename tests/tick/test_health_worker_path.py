@@ -113,7 +113,7 @@ def test_current_health_worker_reply_is_filtered_in_parent_then_published(monkey
     finally:
         timing.PASS.reset(token)
     assert calls == ["health gather", "worker", "health apply"]
-    assert state["box"] == {"found": ["visible finding"]}
+    assert state["box"] == {"health attempted": True, "found": ["visible finding"]}
 
 
 @pytest.mark.feature("tick-health-findings-worker")

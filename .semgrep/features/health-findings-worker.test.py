@@ -64,6 +64,28 @@ def _status_publish(cli, get):
     # ok: feature-health-findings-worker
     if found is None and (failure is None or isinstance(failure, cpu_worker.WorkerError)):
         found = commands.published_findings(get("store"), get("slug"))
+    # ruleid: feature-health-findings-worker
     if found is None and isinstance(failure, cpu_worker.WorkerError):
         found = []
     cli._publish_tick_status(found)
+
+
+def _status_publish(cli, get):
+    found, failure = get("box").get("found"), get("failure")
+    attempted = get("box").get("health attempted") or isinstance(failure, cpu_worker.WorkerError)
+    # ok: feature-health-findings-worker
+    if found is None and (failure is None or attempted):
+        found = commands.published_findings(get("store"), get("slug"))
+    if found is None and attempted:
+        found = []
+    cli._publish_tick_status(found)
+
+
+def run_tick():
+    # ruleid: feature-health-findings-worker
+    published: dict[str, Any] = PassBox()
+
+
+def run_tick():
+    # ok: feature-health-findings-worker
+    published: dict[str, Any] = PassBox({"health attempted": box.get("health attempted")})

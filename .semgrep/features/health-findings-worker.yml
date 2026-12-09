@@ -15,6 +15,9 @@ rules:
               - pattern: |
                   if $FOUND is None and $FAILURE is None:
                     ...
+              - pattern: |
+                  if $FOUND is None and isinstance($FAILURE, cpu_worker.WorkerError):
+                    ...
       - patterns:
           - pattern-inside: |
               def _health_findings(...):
@@ -32,6 +35,11 @@ rules:
           - pattern-not-inside: |
               if _health_current(...):
                 ...
+      - patterns:
+          - pattern-inside: |
+              def run_tick(...):
+                ...
+          - pattern: $PUBLISHED = PassBox()
       - patterns:
           - pattern-inside: |
               def gather_findings(...):
@@ -53,6 +61,7 @@ rules:
     paths:
       include:
         - /scripts/tick/steps/report.py
+        - /scripts/swarm/cli.py
         - /scripts/swarm/health/compute.py
         - /scripts/swarm/status.py
         - '*.test.py'
