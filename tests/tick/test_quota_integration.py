@@ -120,8 +120,15 @@ def real_parent(store: RedisStore, tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
-def test_worker_refresh_keeps_parent_notice_dedupe_and_escalation(real_parent: SimpleNamespace) -> None:
+def test_worker_refresh_keeps_parent_notice_dedupe_and_escalation(
+    real_parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     parent = real_parent
+
+    def no_inline(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("precomputed capacity must be applied without recomputation")
+
+    monkeypatch.setattr(parent.runtime, "quota_capacity", no_inline)
     config = parent.store.config("sw")
     try:
         first = quota_notice.refresh(

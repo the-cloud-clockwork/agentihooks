@@ -19,6 +19,7 @@ from tests.tick.test_quota_off_placer import View
 @pytest.fixture
 def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     lock = RLock()
+    ledger = object()
     state: dict[str, Any] = {
         "numeric": {"quota": 80, "reservation": 1, "account": "pool"},
         "details": {"host": {"room": 2}, "held": {}},
@@ -33,7 +34,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     events: list[str] = []
 
     def gathered(*args: Any) -> dict[str, Any]:
-        assert args == ("quota", "same", store, None, runtime, 1000)
+        assert args == ("quota", "same", store, ledger, runtime, 1000)
         assert getattr(lock, "_is_owned")()
         events.append("gather")
         return copy.deepcopy(
@@ -61,7 +62,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return decision
 
     def applied(*args: Any) -> list[str]:
-        assert args[:6] == ("quota", "same", store, None, runtime, 1000)
+        assert args[:6] == ("quota", "same", store, ledger, runtime, 1000)
         assert args[6] == {
             "rows": state["rows"],
             "ready": state["ready"],
@@ -110,7 +111,9 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         quota_snapshot=snapshot,
         quota_accept=accept,
     )
-    return SimpleNamespace(state=state, events=events, store=store, runtime=runtime, lock=lock, controller=controller)
+    return SimpleNamespace(
+        state=state, events=events, store=store, runtime=runtime, lock=lock, controller=controller, ledger=ledger
+    )
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
@@ -134,7 +137,9 @@ def test_fresh_quota_applies_under_parent_lock_after_unlocked_worker_wait(
         return SimpleNamespace(value={"capacity": 2}, pid=parent.controller + 1, cpu_s=0.1)
 
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
-    actions = getattr(quota_notice, "refresh")("quota", "same", parent.store, None, parent.runtime, 1000, budget)
+    actions = getattr(quota_notice, "refresh")(
+        "quota", "same", parent.store, parent.ledger, parent.runtime, 1000, budget
+    )
 
     assert actions == ["capacity changed", "quota warning"]
     assert parent.events == ["gather", "compute", "gather", "accept", "apply", "notices"]
@@ -153,13 +158,13 @@ def test_legacy_quota_runtime_forwards_parent_calls_under_lock(
 
     def apply(*args: Any) -> list[str]:
         assert getattr(parent.lock, "_is_owned")()
-        assert args == ("quota", "same", parent.store, None, legacy, 1000)
+        assert args == ("quota", "same", parent.store, parent.ledger, legacy, 1000)
         return ["legacy capacity"]
 
     monkeypatch.setattr(capacity, "apply", apply)
     monkeypatch.setattr(cpu_worker.WORKER, "run", worker)
 
-    actions = quota_path.refresh("quota", "same", parent.store, None, legacy, 1000, Deadline.after(10))
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, legacy, 1000, Deadline.after(10))
 
     assert actions == ["legacy capacity", "quota warning"]
     assert parent.events == ["notices"]
@@ -189,7 +194,7 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
         else "quota inputs changed while computing"
     )
     with pytest.raises(RevisionConflict, match=f"^{message}$"):
-        quota_path.refresh("quota", "same", parent.store, None, parent.runtime, 1000, Deadline.after(10))
+        quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
 
     assert not {"accept", "apply", "notices"}.intersection(parent.events)
     parent.runtime.quota_capacity.assert_not_called()
@@ -202,7 +207,7 @@ def test_failed_quota_worker_has_no_inline_fallback_or_parent_writes(
 ) -> None:
     monkeypatch.setattr(cpu_worker.WORKER, "run", Mock(side_effect=error("failed")))
     with pytest.raises(error):
-        quota_path.refresh("quota", "same", parent.store, None, parent.runtime, 1000, Deadline.after(10))
+        quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
 
     assert parent.events == ["gather"]
     parent.runtime.quota_capacity.assert_not_called()
@@ -215,7 +220,7 @@ def test_closed_parent_pass_rejects_an_early_worker_reply(
     monkeypatch.setattr(cpu_worker.WORKER, "run", Mock(return_value=SimpleNamespace(value={}, pid=1, cpu_s=0.1)))
     monkeypatch.setattr(timing, "keep", Mock(side_effect=TimeoutError("pass closed")))
     with pytest.raises(TimeoutError, match="pass closed"):
-        quota_path.refresh("quota", "same", parent.store, None, parent.runtime, 1000, Deadline.after(10))
+        quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
 
     assert not {"accept", "apply", "notices"}.intersection(parent.events)
 
@@ -237,7 +242,7 @@ def test_quota_deadline_rejects_before_parent_effects(
         parent.state["clock"] = 10.0
 
     with pytest.raises(cpu_worker.Expired, match=f"^quota {stage} deadline ended$"):
-        quota_path.refresh("quota", "same", parent.store, None, parent.runtime, 1000, deadline)
+        quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, deadline)
 
     assert parent.events == ([] if stage == "snapshot" else ["gather"])
     if stage == "snapshot":
@@ -255,7 +260,7 @@ def test_host_description_changes_keep_fresh_numeric_capacity(
         return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
 
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
-    actions = quota_path.refresh("quota", "same", parent.store, None, parent.runtime, 1000, Deadline.after(10))
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
 
     assert actions == ["capacity changed", "quota warning"]
     assert parent.events[-3:] == ["accept", "apply", "notices"]
@@ -277,7 +282,9 @@ def test_actual_quota_refresh_frees_expert_and_applies_before_dispatch(
         return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
 
     def refresh(ctx: Context) -> Result:
-        getattr(quota_notice, "refresh")("quota", "same", parent.store, None, parent.runtime, 1000, ctx.deadline)
+        getattr(quota_notice, "refresh")(
+            "quota", "same", parent.store, parent.ledger, parent.runtime, 1000, ctx.deadline
+        )
         order.append("quota applied")
         return Result()
 
@@ -306,3 +313,59 @@ def test_actual_quota_refresh_frees_expert_and_applies_before_dispatch(
     assert {row.name: row.outcome for row in records} == dict.fromkeys(
         ("quota notice", "expert seats", "dispatch seat"), engine.OK
     )
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_quota_authority_reads_sorted_reservation_and_placement_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import dispatcher, preempt
+
+    prepared = {"agents": [], "demand": {}, "requirements": {}}
+    numeric = {"capacity": 2}
+    details = {"host": {"room": 2}, "held": {}}
+    redis = SimpleNamespace(
+        smembers=Mock(return_value={"second", "first"}),
+        mget=Mock(return_value=[1000, "eng", 2000, "ci"]),
+        get=Mock(return_value="placement generation"),
+    )
+    store = SimpleNamespace(redis=redis, key=lambda *parts: ":".join(parts))
+    runtime = SimpleNamespace(quota_snapshot=Mock(return_value=(numeric, details)))
+    ledger = object()
+    prepare = Mock(return_value=prepared)
+    monkeypatch.setattr(capacity, "prepare", prepare)
+
+    found = quota_path.gather("quota", "config", store, ledger, runtime, 1000)
+
+    prepare.assert_called_once_with("quota", "config", store, ledger, runtime, 1000)
+    runtime.quota_snapshot.assert_called_once_with("config", [], 1.0, {}, {})
+    redis.smembers.assert_called_once_with(store.key("quota", preempt.WAITING))
+    redis.mget.assert_called_once_with(
+        [store.key("quota", field, task) for task in ("first", "second") for field in (preempt.EPISODE, preempt.LANE)]
+    )
+    redis.get.assert_called_once_with(store.key("quota", dispatcher.HEAD))
+    assert found == {
+        "prepared": prepared,
+        "numeric": numeric,
+        "details": details,
+        "heads": "placement generation",
+        "reservations": [["first", "second"], [1000, "eng", 2000, "ci"]],
+    }
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_autoscale_authority_ignores_only_host_description() -> None:
+    found = {
+        "numeric": {"capacity": 2},
+        "details": {
+            "host": {"room": 2, "reason": "first sample"},
+            "autoscale": {"eng": 2, "host": {"room": 2, "reason": "second sample"}},
+        },
+    }
+    original = copy.deepcopy(found)
+
+    authority = quota_path.snapshot_authority(found)
+
+    assert found == original
+    assert authority == {
+        "numeric": {"capacity": 2},
+        "details": {"host": {"room": 2}, "autoscale": {"eng": 2, "host": {"room": 2}}},
+    }
