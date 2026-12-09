@@ -1,0 +1,15 @@
+{
+  "id": "queue-leg-live-evidence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-leg-live-evidence",
+  "behaviour": "Completed test duration and CPU attempt records survive termination before pytest session finish. Queue timeout diagnostics retain controller and worker stacks and cgroup counters without changing the execution budget.",
+  "seam": "tests.cpu_record.CpuRecord completed reports and queue unit leg evidence",
+  "tests": [
+    "tests/test_cpu_record.py::test_completed_duration_and_cpu_records_survive_a_killed_session",
+    "tests/test_ci_leg_evidence.py::test_deadline_captures_every_pytest_process_before_kill",
+    "tests/test_ci_leg_evidence.py::test_completed_records_append_without_replacing_prior_attempts",
+    "tests/test_ci_leg_evidence.py::test_capture_records_counters_signals_threads_and_releases_timer",
+    "tests/test_ci_leg_evidence.py::test_configuration_shares_controller_deadline_and_stays_disabled_without_opt_in"
+  ],
+  "semgrep_rule": "feature-queue-leg-live-evidence"
+}
