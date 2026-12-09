@@ -57,6 +57,46 @@ def test_tick_executes_queued_control_then_publishes_its_result(
     live.assert_not_called()
 
 
+@pytest.mark.feature("tick-tests-no-live-github")
+def test_tick_actions_wait_uses_fake_cached_run_read(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, tick_github: Mock
+) -> None:
+    from scripts.swarm import idle, run_wait, waits
+
+    monkeypatch.setenv("SWARM_HIVE_ID", "home")
+    now = cli.now_ms()
+    agent = AgentRecord("engineer@a1b2c3-0009", "eng", "t1", started_at=now)
+    store.put_agent("sw", agent)
+    runtime = FakeRuntime()
+    runtime.live.add(agent.name)
+    target = "https://github.com/acme/repo/actions/runs/42"
+    idle.declare_wait(store.redis, "sw", agent.name, now + 600000, "checks", now, on=waits.on("checks", target))
+    download = Mock(return_value=b'{"status":"in_progress","conclusion":null}')
+    login = Mock(return_value=Mock(download=download))
+    monkeypatch.setattr(run_wait.stack, "login_source_control", login)
+    ledger = FakeLedger([{"id": "t1", "state": "claimed", "claimed_by": agent.name}])
+
+    cli.run_tick(store, "sw", ledger, runtime, FakeHerdr({}))
+
+    assert any(call.args[0] == "repos/acme/repo/actions/runs/42" for call in tick_github.run.call_args_list)
+    login.assert_not_called()
+    download.assert_not_called()
+    assert idle.wait(store.redis, "sw", agent.name)["on"] == waits.on("checks", target)
+
+
+@pytest.mark.feature("tick-tests-run-read")
+def test_tick_fake_blocks_cached_run_fetch(tick_github: Mock) -> None:
+    from scripts.swarm import github_reads
+
+    fetch = Mock(return_value={"status": "in_progress"})
+    endpoint = "repos/acme/repo/actions/runs/42"
+    with pytest.raises(FileNotFoundError, match="GitHub is offline in tick tests"):
+        github_reads.run(endpoint, 1, fetch)
+
+    tick_github.run.assert_called_once_with(endpoint, 1, fetch)
+    fetch.assert_not_called()
+
+
 def test_other_hive_cannot_tick_or_accept_commands(store, monkeypatch):
     commands.bind(store, "sw", "home")
     monkeypatch.setenv("SWARM_HIVE_ID", "other")
