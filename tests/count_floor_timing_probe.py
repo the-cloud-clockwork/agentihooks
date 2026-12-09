@@ -27,6 +27,7 @@ def _assertions(source: str) -> dict[str, list[str]]:
 
 
 @pytest.mark.unit
+@pytest.mark.wall_clock
 def test_count_floor_fixture_timing(tmp_path: Path) -> None:
     revision = (
         os.environ.get("COUNT_FLOOR_TIMING_BASE")
