@@ -291,7 +291,13 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
     assert "queue-baseline" not in jobs
     assert not any("queue-baseline" in job.get("needs", []) for job in jobs.values())
     options = {"consolidated": True} if DURATION_JOB == "select" else {}
-    steps = jobs["gate-required"]["steps"]
+    aggregate = next(
+        step for step in jobs["gate-required"]["steps"] if step.get("name") == "Require every gate to succeed"
+    )
+    aggregate = {**aggregate, "env": dict(aggregate["env"])}
+    if aggregate["env"]["NEEDS"] == "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}":
+        aggregate["env"]["NEEDS"] = "${{ toJSON(needs) }}"
+    steps = [aggregate]
     if "sonar-prepare" in jobs["gate-required"]["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
         assert steps is not None
