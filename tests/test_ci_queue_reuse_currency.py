@@ -101,9 +101,13 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
         '  echo "current=$CURRENCY" >> "$GITHUB_OUTPUT"\n'
         "else\n"
         '  [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${CI_QUEUE_TOKEN:-}" ]] || exit 9\n'
-        '  if [[ "$*" == *"scripts.ci_cpu_quota"* ]]; then\n'
+        '  if [[ "$*" == *"time.monotonic()"* ]]; then\n'
+        "    echo 660\n"
+        '  elif [[ "$*" == *"scripts.ci_cpu_quota"* ]]; then\n'
+        '    [[ "$CI_LEG_CAPTURE_DEADLINE" == 660 ]] || exit 8\n'
         "    echo 1\n"
         '  elif [[ "$*" == *"pytest"* ]]; then\n'
+        '    [[ "$CI_LEG_CAPTURE_DEADLINE" == 660 ]] || exit 8\n'
         '    touch "$PYTEST_RAN"\n'
         "  else\n"
         "    exit 8\n"
@@ -139,7 +143,7 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     }
     script = run_tests["run"]
     if fault:
-        command = "python -m scripts.ci_cpu_quota" if fault == "workers" else "python -c"
+        command = "python -m scripts.ci_cpu_quota" if fault == "workers" else "python -c 'import os, shlex, sys, pytest;"
         target = f"env -u CI_QUEUE_TOKEN {command}"
         assert target in script
         script = script.replace(target, command, 1)
