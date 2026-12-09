@@ -43,9 +43,17 @@ class Counted(leases.Leases):
         default_factory=list[tuple[str, int, frozenset[str], int]]
     )
 
-    def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[leases.Grant]:
+    def lease(
+        self,
+        worker: str,
+        free_slots: int,
+        capabilities: frozenset[str],
+        wait_ms: int,
+        free_memory_bytes: int = 2**63 - 1,
+        memory_bytes: int = 2**63 - 1,
+    ) -> list[leases.Grant]:
         self.asked.append((worker, free_slots, capabilities, wait_ms))
-        return super().lease(worker, free_slots, capabilities, wait_ms)
+        return super().lease(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
 
     def heartbeat(self, job: str, token: str) -> int | None:
         self.beats.append(job)
@@ -628,10 +636,18 @@ def test_a_lease_call_the_scheduler_does_not_answer_backs_off_and_leases_again(
     ]
 
     class Rolling(worker.Client):
-        def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[worker.Lease]:
+        def lease(
+            self,
+            worker: str,
+            free_slots: int,
+            capabilities: frozenset[str],
+            wait_ms: int,
+            free_memory_bytes: int | None = None,
+            memory_bytes: int | None = None,
+        ) -> list[worker.Lease]:
             if unanswered and (error := unanswered.pop(0)) is not None:
                 raise error
-            return super().lease(worker, free_slots, capabilities, wait_ms)
+            return super().lease(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
 
     executors: dict[str, worker.Executor] = {}
     paced = Paced()
@@ -685,7 +701,15 @@ def test_a_lease_call_the_scheduler_answers_426_stops_the_worker_without_raising
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     class Stale(worker.Client):
-        def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[worker.Lease]:
+        def lease(
+            self,
+            worker: str,
+            free_slots: int,
+            capabilities: frozenset[str],
+            wait_ms: int,
+            free_memory_bytes: int | None = None,
+            memory_bytes: int | None = None,
+        ) -> list[worker.Lease]:
             raised = email.message.Message()
             raise urllib.error.HTTPError("http://scheduler:8800/lease", 426, "Upgrade Required", raised, None)
 
@@ -714,10 +738,18 @@ def test_a_stale_restart_lets_a_running_unit_finish_within_the_grace_then_run_re
         return finished(tmp_path, lease)
 
     class Stale(worker.Client):
-        def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[worker.Lease]:
+        def lease(
+            self,
+            worker: str,
+            free_slots: int,
+            capabilities: frozenset[str],
+            wait_ms: int,
+            free_memory_bytes: int | None = None,
+            memory_bytes: int | None = None,
+        ) -> list[worker.Lease]:
             calls[0] += 1
             if calls[0] == 1:
-                return super().lease(worker, free_slots, capabilities, wait_ms)
+                return super().lease(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
             raised = email.message.Message()
             raise urllib.error.HTTPError(f"{scheduler}/lease", 426, "Upgrade Required", raised, None)
 
@@ -737,7 +769,15 @@ def test_a_stale_restart_lets_a_running_unit_finish_within_the_grace_then_run_re
 @pytest.mark.feature("lab-worker-pod-loop")
 def test_stop_ends_a_lease_backoff_at_once(tmp_path: Path) -> None:
     class Down(worker.Client):
-        def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[worker.Lease]:
+        def lease(
+            self,
+            worker: str,
+            free_slots: int,
+            capabilities: frozenset[str],
+            wait_ms: int,
+            free_memory_bytes: int | None = None,
+            memory_bytes: int | None = None,
+        ) -> list[worker.Lease]:
             threading.Timer(0.1, down.stop).start()
             raise ConnectionRefusedError(111, "Connection refused")
 

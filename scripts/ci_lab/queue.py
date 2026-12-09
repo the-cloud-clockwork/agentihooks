@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from itertools import batched
 from typing import Any
 
-from scripts.ci_lab import requirements
+from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.outcomes import LOST, UNGRADED
 from scripts.ci_lab.units import Unit
@@ -32,7 +32,7 @@ class Requirement:
 
 
 def charged(units: Sequence[Unit]) -> dict[str, Requirement]:
-    return {unit.key: Requirement(memory_bytes=requirements.memory_for(unit.kind)) for unit in units}
+    return {unit.key: Requirement(memory_bytes=resources.memory_for(unit.kind)) for unit in units}
 
 
 DEFAULT = Requirement()
@@ -237,7 +237,7 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
         requirement=Requirement(
             slots=int(record["slots"]),
             capabilities=frozenset(json.loads(record["capabilities"])),
-            memory_bytes=max(int(record.get("memory_bytes", 0)), requirements.memory_for(record["kind"])),
+            memory_bytes=max(int(record.get("memory_bytes", 0)), resources.memory_for(record["kind"])),
         ),
         state=record["state"],
         attempts=int(record["attempts"]),
@@ -298,7 +298,7 @@ class Queue:
                 "members": json.dumps(unit.members),
                 "manifest_digest": unit.manifest_digest,
                 "slots": need.slots,
-                "memory_bytes": max(need.memory_bytes, requirements.memory_for(unit.kind)),
+                "memory_bytes": max(need.memory_bytes, resources.memory_for(unit.kind)),
                 "capabilities": json.dumps(sorted(need.capabilities)),
                 "state": "pending",
                 "attempts": 0,
@@ -408,7 +408,7 @@ class Queue:
         token: str,
         expires_ms: int,
         leased_ms: int,
-        memory_bytes: int = requirements.UNBOUNDED,
+        memory_bytes: int = resources.UNBOUNDED,
     ) -> bool:
         keys = [_job(job.id), _key("pending"), _key("leased"), _head(job.head, "pending"), _head(job.head, "leased")]
         return bool(
@@ -423,7 +423,7 @@ class Queue:
                     memory_bytes,
                     job.requirement.memory_bytes,
                     _job(""),
-                    requirements.memory_for("static"),
+                    resources.memory_for("static"),
                 ],
             )
         )
