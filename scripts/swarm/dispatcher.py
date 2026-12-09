@@ -21,7 +21,7 @@ import math
 from collections import Counter
 from collections.abc import Callable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
@@ -233,6 +233,63 @@ def rank_gather(
     if not resolved:
         return Gathered(slug, config, doc, now_ms, head, named, decision)
     return Gathered(slug, config, doc, now_ms, head, named, decision, _tags(config, doc), _published(doc, slug))
+
+
+def _rank_record(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    projected = {key: row[key] for key in fields if key in row}
+    for key, field in (("contract", "after_at"), ("ordered", "at"), ("review", "state")):
+        if isinstance(projected.get(key), dict):
+            projected[key] = {field: projected[key][field]} if field in projected[key] else {}
+    return projected
+
+
+def rank_payload(found: Gathered) -> Gathered:
+    task_fields = (
+        "id",
+        "state",
+        "done",
+        "out_of_scope",
+        "merged_into",
+        "depends_on",
+        "parked_on",
+        "phase",
+        "slice",
+        "kind",
+        "lane",
+        "enhances",
+        "enhancement",
+        "pr_url",
+        "awaiting",
+        "contract",
+        "rank",
+        "profile",
+        "follow_up",
+        "ordered",
+        "applied_at",
+        "after_release",
+    )
+    doc = {key: found.doc[key] for key in ("watched_focus", "frozen_ids") if key in found.doc}
+    for key, fields in (
+        ("tasks", task_fields),
+        ("plans", ("id", "depends_on")),
+        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "planning", "review", "ordered", "title")),
+        ("slices", ("id", "phase", "depends_on")),
+        ("freezes", ("target", "verb", "by", "quote")),
+    ):
+        if key in found.doc:
+            doc[key] = [
+                row if key == "tasks" and row.get("state") != "done" else _rank_record(row, fields)
+                for row in found.doc[key]
+            ]
+    stamps = found.doc.get("_meta", {}).get("stamps", {})
+    doc["_meta"] = {
+        "stamps": {
+            key: _rank_record(stamp, ("by",))
+            for key, stamp in stamps.items()
+            if key.startswith("tasks/") and key.endswith("/rank")
+        }
+    }
+    return replace(found, doc=doc)
 
 
 def _tags(config: SwarmConfig, doc: dict[str, Any]) -> list[str]:
