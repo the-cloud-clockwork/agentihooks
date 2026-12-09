@@ -20,7 +20,10 @@ def recorded(root: Path, count: int = 8) -> DepInputs:
     fixture_log.write_text(str(root / "child.txt") + "\n")
     for index in range(count):
         test = f"test_sample.py::test_{index}"
-        recorder.tests[test] = [{str(root / "own.txt")}, {"test.reason"} if index % 2 else set()]
+        recorder.tests[test] = [
+            {str(root / "own.txt"), str(root / "shared.txt")},
+            {"test.reason"} if index % 2 else set(),
+        ]
         recorder.fixtures[test] = {"fixture"}
         recorder.escaping["fixture"] = {"fixture.reason"}
         recorder.fixture_inputs[test] = [[{str(root / "fixture.txt")}, set(), {fixture_log}]]

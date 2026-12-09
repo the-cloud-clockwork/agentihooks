@@ -11,6 +11,7 @@ from time import perf_counter
 import pytest
 from coverage import CoverageData
 
+from tests.ci import test_dep_tail
 from tests.ci.test_dep_tail import recorded
 from tests.dep_inputs import DepInputs
 
@@ -177,3 +178,77 @@ def test_recorded_dependency_tail_is_equivalent_and_faster(tmp_path: Path) -> No
         assert statistics.median(row[field] for row in timings["after"]) < statistics.median(
             row[field] for row in timings["before"]
         ), report
+
+
+def test_finalization_faults_are_killed(tmp_path: Path) -> None:
+    source = (ROOT / "tests/dep_inputs.py").read_text()
+    plants = [
+        ("accept nonfiles", "stat.S_ISREG(self.stat(path).st_mode)", "True"),
+        ("reject files", "stat.S_ISREG(self.stat(path).st_mode)", "False"),
+        (
+            "uncaught invalid paths",
+            "except (OSError, ValueError):\n            found = False",
+            "except OSError:\n            found = False",
+        ),
+        (
+            "uncaught missing paths",
+            "except (OSError, ValueError):\n            found = False",
+            "except ValueError:\n            found = False",
+        ),
+        ("skip cached results", "if checked is not None and path in checked:", "if False:"),
+        ("invert cached results", "return checked[path]", "return not checked[path]"),
+        (
+            "skip cache writes",
+            "if checked is not None:\n            checked[path] = found",
+            "if False:\n            checked[path] = found",
+        ),
+        ("invert cache writes", "checked[path] = found", "checked[path] = not found"),
+        ("trace internal metadata", "self.stat(path).st_mode", "os.stat(path).st_mode"),
+        ("drop relative memo", "if self.file(full, checked)", "if self.file(full)"),
+        ("drop record memo", "self.relative(opened, checked)", "self.relative(opened)"),
+        ("drop shared memo", 'f"{os.getpid()}-shared"), checked)', 'f"{os.getpid()}-shared"))'),
+        ("drop flush memo", "self.line(test, shared, checked)", "self.line(test, shared)"),
+        ("trace shared metadata", "if self.file(full)}", "if os.path.isfile(full)}"),
+        ("trace relative metadata", "if self.file(full, checked)}", "if os.path.isfile(full)}"),
+        (
+            "retain memo across flushes",
+            "checked: dict[str, bool] = {}",
+            'checked = getattr(self, "_checked", {})\n        self._checked = checked',
+        ),
+    ]
+    cases = [
+        ("test_finalization_keeps_complete_and_incremental_records", False),
+        ("test_shared_checks_follow_live_file_and_symlink_changes", False),
+        ("test_invalid_and_missing_input_names_stay_excluded", False),
+        ("test_internal_file_checks_skip_metadata_instrumentation", True),
+        ("test_final_flush_checks_each_overlapping_path_once", True),
+    ]
+
+    def exercise(kind: type[DepInputs], folder: Path) -> None:
+        for index, (name, patches) in enumerate(cases):
+            root = folder / str(index)
+            root.mkdir(parents=True)
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(test_dep_tail, "DepInputs", kind)
+                function = getattr(test_dep_tail, name)
+                function(root, patch) if patches else function(root)
+
+    exercise(DepInputs, tmp_path / "clean")
+    rows = []
+    for index, (name, original, replacement) in enumerate(plants):
+        assert source.count(original) == 1, (name, original)
+        module = types.ModuleType(f"tests.dep_tail_plant_{index}")
+        module.__file__ = str(ROOT / "tests/dep_inputs.py")
+        exec(compile(source.replace(original, replacement), module.__file__, "exec"), module.__dict__)
+        try:
+            exercise(module.DepInputs, tmp_path / f"plant-{index}")
+        except (AssertionError, OSError, ValueError) as error:
+            rows.append({"name": name, "status": "killed", "error": type(error).__name__})
+        else:
+            rows.append({"name": name, "status": "survived"})
+    report = {"baseline": "passed", "mutants": rows, "survivors": sum(row["status"] == "survived" for row in rows)}
+    folder = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path))) / "dependency-tail-mutation"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report, sort_keys=True))
+    assert report["survivors"] == 0, report
