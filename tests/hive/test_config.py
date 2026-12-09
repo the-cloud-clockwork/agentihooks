@@ -35,8 +35,8 @@ def checkout(path, url):
 
 
 @pytest.fixture
-def machine(tmp_path, monkeypatch):
-    from scripts import deps_preflight
+def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, str], Path, Path]:
+    from scripts import deps_preflight, install
 
     home, state = tmp_path / "home", tmp_path / "home" / ".agentihooks"
     state.mkdir(parents=True)
@@ -45,19 +45,30 @@ def machine(tmp_path, monkeypatch):
     (state / "hive.env").write_text(f"AGENTIHOOKS_HIVE_ID={SENTINEL}\n")
     bundle = checkout(tmp_path / "bundle", "git@github.com:Owner/Bundle.git")
     for name in ("frontend", "brain"):
-        (bundle / "profiles" / name).mkdir(parents=True)
+        profile = bundle / "profiles" / name
+        profile.mkdir(parents=True)
+        (profile / "CLAUDE.md").write_text(name)
+    linked = tmp_path / "brain"
+    linked.mkdir()
+    (linked / "CLAUDE.md").write_text("brain")
     (state / "state.json").write_text(
         json.dumps(
             {
                 "bundle": {"path": str(bundle)},
-                "linked_profiles": [{"name": "brain", "path": str(tmp_path / "brain")}],
+                "linked_profiles": [{"name": "brain", "path": str(linked)}],
                 "managed_mcp_servers": ["serena", "agentihooks"],
+                "targets": {"global": {"claude": {"profile": "frontend"}}},
             }
         )
     )
-    for folder, names in (("rules", ["worktrees.md", "durability.md"]), ("skills", ["handoff", "dev-cycle"])):
-        for name in names:
-            (home / ".claude" / folder / name).mkdir(parents=True)
+    for root in (home / ".claude", bundle / "profiles" / "frontend" / ".claude"):
+        for name in ("worktrees.md", "durability.md"):
+            (root / "rules").mkdir(parents=True, exist_ok=True)
+            (root / "rules" / name).write_text(name)
+        for name in ("handoff", "dev-cycle"):
+            (root / "skills" / name).mkdir(parents=True)
+            (root / "skills" / name / "SKILL.md").write_text(name)
+    monkeypatch.setattr(install, "PACKAGE_FEATURES_DIR", tmp_path / "features")
     manifest = tmp_path / "deps.json"
     manifest.write_text(
         json.dumps(
@@ -93,6 +104,10 @@ def test_the_snapshot_names_the_configuration_without_values_or_host_paths(machi
         "repos": ["github.com/owner/agentihooks"],
         **{section: [] for section in PROBED},
         "required": dict.fromkeys(config.required_names(), "missing"),
+        "unmanaged": [],
+        "role_installs": [],
+        "artifact_errors": [],
+        "global_profiles": {"claude": "frontend", "codex": "uninstalled"},
     }
     assert SENTINEL not in json.dumps(snapshot)
     assert str(home) not in json.dumps(snapshot)
@@ -110,13 +125,18 @@ def test_snapshot_keeps_linked_profiles_outside_the_bundle(machine: tuple[dict[s
     assert config.snapshot(environ, home, state, [])["profiles"] == ["brain", "frontend", "linked-only"]
 
 
-def test_an_uninstalled_machine_reports_empty_sections(tmp_path, monkeypatch):
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_an_uninstalled_machine_reports_empty_sections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import deps_preflight
     from scripts.hive import config
 
     monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
     assert config.snapshot({}, tmp_path, tmp_path / "state", []) == {section: [] for section in config.SECTIONS} | {
-        "required": dict.fromkeys(config.required_names(member=False), "missing")
+        "required": dict.fromkeys(config.required_names(member=False), "missing"),
+        "unmanaged": [],
+        "role_installs": [],
+        "artifact_errors": ["global profile unknown"],
+        "global_profiles": {"claude": "uninstalled", "codex": "uninstalled"},
     }
 
 
@@ -197,10 +217,16 @@ def registry_now():
     return int(time.time() * 1000)
 
 
-def full(**sections):
+def full(**sections: Any) -> dict[str, Any]:
     from scripts.hive import config
 
-    return {section: [] for section in config.SECTIONS} | sections
+    return (
+        {section: [] for section in config.SECTIONS}
+        | {
+            "global_profiles": {"claude": "default", "codex": "default"},
+        }
+        | sections
+    )
 
 
 def test_compare_lists_the_base_and_each_live_hive_with_its_differences(redis, monkeypatch, capsys):
@@ -223,7 +249,11 @@ def test_compare_lists_the_base_and_each_live_hive_with_its_differences(redis, m
     assert not any(line.startswith("gone") for line in out)
 
 
-def test_compare_passes_when_every_live_hive_matches_the_local_base(redis, monkeypatch, capsys):
+def test_compare_passes_when_every_live_hive_matches_the_local_base(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     from scripts.hive import cli
 
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
@@ -231,7 +261,7 @@ def test_compare_passes_when_every_live_hive_matches_the_local_base(redis, monke
     live(redis, "root", full(accounts=["a"]))
     live(redis, "pod", full(accounts=["a"]))
     assert cli.main(["compare"]) == 0
-    assert capsys.readouterr().out.splitlines()[1].startswith("pod\tequal\t")
+    assert any(line.startswith("pod\tequal\t") for line in capsys.readouterr().out.splitlines())
 
 
 @pytest.mark.parametrize(("other", "code"), [(None, 1), (full(accounts=["b"]), 1), (full(accounts=["a"]), 0)])
@@ -295,8 +325,20 @@ def test_differences_read_a_section_an_older_release_never_published_as_empty() 
 
     base = full(crons=["master@slug */30 * * * *"], accounts=["a"])
     older = {"accounts": ["a"], "settings": [], "bundle": [], "profiles": [], "rules": [], "skills": []}
-    assert config.differences(base, older) == ["crons missing master@slug */30 * * * *"]
-    assert config.differences(older, base) == ["crons extra master@slug */30 * * * *"]
+    assert config.differences(base, older) == [
+        "crons missing master@slug */30 * * * *",
+        "profiles global claude missing default",
+        "profiles global claude extra unavailable",
+        "profiles global codex missing default",
+        "profiles global codex extra unavailable",
+    ]
+    assert config.differences(older, base) == [
+        "crons extra master@slug */30 * * * *",
+        "profiles global claude missing unavailable",
+        "profiles global claude extra default",
+        "profiles global codex missing unavailable",
+        "profiles global codex extra default",
+    ]
     assert config.summary(older).endswith("herdr=0 gws=0 openbao=0 conditions=0 crons=0")
 
 
@@ -322,6 +364,119 @@ def test_compare_names_a_missing_cron_and_exits_one(redis, monkeypatch, capsys) 
     assert out[0].endswith("herdr=1 gws=0 openbao=0 conditions=0 crons=1")
     assert any(line.startswith("vm\tdiffers\t") for line in out)
     assert "  crons missing master@slug */30 * * * *" in out
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize("section", ["profiles", "rules", "skills"])
+def test_compare_lists_unmanaged_and_role_information_without_global_differences(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], section: str
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", full(unmanaged=["rules local.md"], role_installs=["claude engineer complete"]))
+    live(redis, "vm", full(unmanaged=[], role_installs=["codex master complete"]))
+    assert cli.main(["compare", "--base", "root", "--sections", section]) == 0
+    out = capsys.readouterr().out
+    assert "vm\tequal\t" in out
+    assert "root info unmanaged rules local.md" in out
+    assert "root info role claude engineer complete" in out
+    assert "role codex master complete" in out
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize("broken", ["root", "vm"])
+def test_compare_fails_on_source_traced_installation_errors_even_when_names_match(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], broken: str
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    for name in ("root", "vm"):
+        live(redis, name, full(artifact_errors=["global rules missing shared.md"] if name == broken else []))
+    assert cli.main(["compare", "--base", "root"]) == 1
+    assert "global rules missing shared.md" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_compare_rejects_matching_unknown_cron_capability(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    for name in ("root", "vm"):
+        live(redis, name, full(crons=["unknown"]))
+    assert cli.main(["compare", "--base", "root", "--sections", "crons"]) == 1
+    assert "crons scheduler capability unknown" in capsys.readouterr().out
+    assert cli.main(["compare", "--base", "root", "--sections", "herdr"]) == 0
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_cron_capability_failures_name_unknown_and_accept_absent_older_data() -> None:
+    from scripts.hive import config
+
+    assert config.failures({}, ("crons",)) == []
+    assert config.failures({"crons": ["unknown"]}, ("crons",)) == ["crons scheduler capability unknown"]
+    assert config.failures({"crons": ["unknown"]}, ("herdr",)) == []
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_compare_rejects_unavailable_declared_source_even_when_names_match(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", full())
+    live(redis, "vm", full(artifact_errors=["global source shared_bundle unavailable"]))
+    assert cli.main(["compare", "--base", "root", "--sections", "skills"]) == 1
+    assert "global source shared_bundle unavailable" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_compare_reads_global_profiles_without_upgrading_a_hive(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.hive import cli, config
+
+    def publish(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("comparison attempted a hive write")
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    monkeypatch.setattr(config, "publish", publish)
+    live(redis, "root", full(global_profiles={"claude": "anton,brain", "codex": "anton,brain"}))
+    live(redis, "vm", full(global_profiles={"claude": "default", "codex": "engineer,brain"}))
+    assert cli.main(["compare", "--base", "root", "--sections", "profiles"]) == 1
+    out = capsys.readouterr().out
+    assert "vm global claude default" in out
+    assert "vm global codex engineer,brain" in out
+    assert "profiles global claude missing anton,brain" in out
+    assert "profiles global codex extra engineer,brain" in out
+    assert cli.main(["compare", "--base", "root", "--sections", "herdr"]) == 0
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_compare_names_an_older_global_profile_report_as_unavailable(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    older = full()
+    older.pop("global_profiles")
+    live(redis, "root", full())
+    live(redis, "vm", older)
+    assert cli.main(["compare", "--base", "root", "--sections", "profiles"]) == 1
+    assert "profiles global codex unavailable" in capsys.readouterr().out
 
 
 @pytest.mark.feature("hive-config-parity-sections")

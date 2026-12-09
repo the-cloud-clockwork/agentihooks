@@ -25,8 +25,15 @@ def redis() -> Any:
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config_probes
+
     monkeypatch.setattr(config, "_deps", lambda: [])
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
+    monkeypatch.setattr(
+        config_probes,
+        "sections",
+        lambda environ: {section: ["scheduler=ready"] if section == "crons" else [] for section in config.PROBED},
+    )
 
 
 def fleet(redis: Any, repo: str = REPO) -> None:
@@ -56,6 +63,18 @@ def publish_host(
     home = root / hive_id
     state = home / ".agentihooks"
     state.mkdir(parents=True)
+    profile = home / "profile-source"
+    profile.mkdir()
+    (profile / "CLAUDE.md").write_text("parity fixture")
+    (profile / "profile.yml").write_text("package_features: false\n")
+    (state / "state.json").write_text(
+        json.dumps(
+            {
+                "linked_profiles": [{"name": "parity", "path": str(profile)}],
+                "targets": {"global": {"claude": {"profile": "parity"}}},
+            }
+        )
+    )
     for name, content in files.items():
         target = home / name
         target.parent.mkdir(parents=True, exist_ok=True)

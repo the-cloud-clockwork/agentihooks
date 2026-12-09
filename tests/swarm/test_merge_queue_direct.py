@@ -1,5 +1,6 @@
 import json
 import subprocess
+from typing import Any
 
 import pytest
 
@@ -32,7 +33,7 @@ class GitHub:
         self.merged = []
         self.enqueued = []
 
-    def pull(self):
+    def pull(self) -> dict[str, Any]:
         state = "MERGED" if self.merged else "OPEN"
         entry = {"id": "MQ_one", "position": 1, "state": "QUEUED"} if self.enqueued else None
         merge_state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
@@ -41,6 +42,7 @@ class GitHub:
             "state": state,
             "headRefOid": self.heads.pop(0) if len(self.heads) > 1 else self.heads[0],
             "baseRefName": "dev",
+            "changedFiles": 10,
             "mergeQueueEntry": entry,
             "isDraft": False,
             "mergeable": "MERGEABLE",
