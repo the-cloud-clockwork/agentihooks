@@ -96,6 +96,12 @@ class DepInputs:
         self.registered_log: Path | None = None
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
+        self.commands = {}
+        self.native_traces = {}
+        self.native_processes = {}
+        self.native_arguments = {}
+        self.native_read_cache = {}
+        self.collection_commands = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
         self.shared_key = None
@@ -135,13 +141,74 @@ class DepInputs:
             supplied = bound.arguments.get("env")
             environment: dict[Any, Any] = dict(os.environ) if supplied is None else dict(supplied)
             binary = any(isinstance(key, bytes) for key in environment)
+            if os.environ.get("DEP_INPUTS_NATIVE_TRACED"):
+                environment["DEP_INPUTS_NATIVE_TRACED"] = "1"
             environment.pop(self.hint, None)
             environment.pop(os.fsencode(self.hint), None)
             environment[os.fsencode(self.hint) if binary else self.hint] = os.fsencode(log) if binary else str(log)
             bound.arguments["env"] = environment
+            original = bound.arguments.get("args")
+            directory = Path(bound.arguments.get("cwd") or os.getcwd())
+            self.native_probe(bound.arguments, log)
+            wrapped = bound.arguments.get("args")
+            trace = None
+            if isinstance(wrapped, (list, tuple)) and wrapped is not original:
+                trace = Path(wrapped[wrapped.index("-o") + 1])
+                self.native_arguments[str(trace)] = original
+            known = (
+                isinstance(original, (list, tuple)) and original and os.path.basename(os.fsdecode(original[0])) == "git"
+            )
+            self.native_processes.setdefault(log, []).append((process, trace if known else None, directory))
             initialize(*bound.args, **bound.kwargs)
 
         self.metadata_patches.setattr(subprocess.Popen, "__init__", start)
+
+    def native_probe(self, options: dict[str, object], log: Path) -> None:
+        import shutil
+
+        folder = os.environ.get("DEP_INPUTS_NATIVE_TRACE_REPORT")
+        arguments = options.get("args")
+        native_git = (
+            isinstance(arguments, (list, tuple))
+            and bool(arguments)
+            and os.path.basename(os.fsdecode(arguments[0])) == "git"
+        )
+        if not folder and native_git:
+            folder = str(self.folder / "native")
+        arguments = options.get("args")
+        if (
+            not folder
+            or os.environ.get("DEP_INPUTS_NATIVE_TRACED")
+            or not isinstance(arguments, (list, tuple))
+            or not arguments
+            or options.get("shell")
+            or options.get("executable") is not None
+            or not (tracer := shutil.which("strace"))
+        ):
+            return
+        environment = options.get("env")
+        if isinstance(environment, dict):
+            environment["DEP_INPUTS_NATIVE_TRACED"] = "1"
+        destination = Path(folder)
+        destination.mkdir(parents=True, exist_ok=True)
+        trace = destination / f"{uuid.uuid4().hex}.trace"
+        command = self.command("subprocess.Popen", (arguments[0], arguments, options.get("cwd"), {}))
+        trace.with_suffix(".json").write_text(json.dumps({"command": command, "owner": log.name}))
+        self.native_traces.setdefault(log, set()).add(str(trace))
+        options["args"] = [
+            tracer,
+            "-f",
+            "-qq",
+            "-yy",
+            "-s",
+            "4096",
+            "-e",
+            "trace=%file,%process,%network,getdents64",
+            "-o",
+            str(trace),
+            "--",
+            *arguments,
+        ]
 
     def metadata(self, operation: Callable[..., object], path: object, *args: object, **options: object) -> object:
         source = isinstance(path, (str, bytes, os.PathLike)) and os.fsdecode(path).endswith((".py", ".pyc"))
@@ -298,13 +365,85 @@ class DepInputs:
         path = Path(os.fsdecode(hint))
         return path if path.parent == self.children else self.child_log
 
+    def command(self, event: str, args: tuple) -> tuple[str, str, tuple[str, ...], str]:
+        known = {"git", "cat", "sh", "bash", "env", "uname", "which", "true", "false", "echo", "date"}
+        words = {
+            "ls-files",
+            "rev-parse",
+            "show",
+            "diff",
+            "status",
+            "config",
+            "log",
+            "init",
+            "add",
+            "commit",
+            "HEAD",
+            "dev",
+            "main",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "-z",
+            "-c",
+            "-m",
+            "--name-only",
+            "--show-toplevel",
+            "--git-dir",
+            "--is-inside-work-tree",
+            "--verify",
+            "--quiet",
+            "--short",
+            "--version",
+            "--local",
+            "--global",
+            "--get",
+            "--get-regexp",
+            "--porcelain",
+            "--untracked-files=no",
+            "--no-ext-diff",
+            "--no-renames",
+            "--exit-code",
+            "--stat",
+            "--list",
+        }
+        executable, arguments, cwd = "<unknown>", (), "<unknown>"
+        if event in {"subprocess.Popen", "os.posix_spawn"} and len(args) >= 3:
+            raw = args[0]
+            name = os.path.basename(os.fsdecode(raw)) if isinstance(raw, (str, bytes, os.PathLike)) else ""
+            executable = "python" if name.startswith("python") else name if name in known else "<unknown>"
+            argv = args[1]
+            if isinstance(argv, (list, tuple)):
+                arguments = tuple(
+                    os.fsdecode(value)
+                    if isinstance(value, (str, bytes)) and os.fsdecode(value) in words
+                    else "<argument>"
+                    for value in argv[1:25]
+                ) + (("<truncated>",) if len(argv) > 25 else ())
+            else:
+                arguments = ("<opaque>",)
+            directory = args[2] if event == "subprocess.Popen" else None
+            if directory is None or isinstance(directory, (str, bytes, os.PathLike)):
+                path = os.path.abspath(os.fsdecode(directory) if directory is not None else os.getcwd())
+                cwd = "." if path + os.sep == self.root else "<outside>"
+        return event, executable, arguments, cwd
+
     def escape(self, reasons: set[Reason], event: str, frame: FrameType | None, args: tuple = ()) -> None:
+        if event == "subprocess.Popen" and len(args) >= 3 and isinstance(args[1], (list, tuple)):
+            argv = args[1]
+            if "-o" in argv and (original := self.native_arguments.get(str(argv[argv.index("-o") + 1]))):
+                args = (original[0], original, *args[2:])
         owners = self.fixture_owners(frame)
         if event.startswith(("subprocess.", "os.")):
             log = self.child_destination(event, args)
+            if not self.collecting:
+                self.commands.setdefault(log, set()).add(self.command(event, args))
             for fixture in owners:
                 self.fixture_reads[fixture][2].add(log)
         reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
+        if self.collecting and event.startswith(("subprocess.", "os.")):
+            self.collection_commands.setdefault(reason, set()).add(self.command(event, args))
         if not owners:
             reasons.add(reason)
         for fixture in owners:
@@ -456,7 +595,26 @@ class DepInputs:
     def relative(self, opened: set[str]) -> list[str]:
         return sorted({relative for full, relative in self.kept(opened).items() if os.path.isfile(full)})
 
-    def line(self, test: str, shared: set[str]) -> str:
+    def native_inputs(self, logs: set[Path]) -> set[str] | None:
+        from scripts.ci_mutation.native_reads import native_reads
+
+        reads = set()
+        for log in logs:
+            children = self.native_processes.get(log, [])
+            if self.commands.get(log) and not children:
+                return None
+            for process, trace, cwd in children:
+                if trace is None or process.poll() is None:
+                    return None
+                if trace not in self.native_read_cache:
+                    self.native_read_cache[trace] = native_reads(trace, cwd, self.roots, self.folder)
+                found = self.native_read_cache[trace]
+                if found is None:
+                    return None
+                reads.update(found)
+        return reads
+
+    def line(self, test: str, shared: set[str], include_commands: bool = False) -> str:
         opened, reasons = self.tests[test]
         fixtures = self.fixture_inputs.get(test, ())
         opened = opened.union(
@@ -467,7 +625,25 @@ class DepInputs:
             *(fixture[1] for fixture in fixtures),
             *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()),
         )
+        logs = {self.children / f"{os.getpid()}-shared"}
+        if test in self.logs:
+            logs.add(self.logs[test])
+        logs.update(log for fixture in fixtures for log in fixture[2])
+        if (native := self.native_inputs(logs)) is not None:
+            opened.update(native)
+            reasons = {
+                reason for reason in reasons if reason[0] != "subprocess.Popen" or reason in self.collection_commands
+            }
         found = {"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": bool(reasons)}
+        commands = set().union(*(self.commands.get(log, set()) for log in logs))
+        commands.update(*(self.collection_commands.get(reason, set()) for reason in reasons))
+        if include_commands and (traces := set().union(*(self.native_traces.get(log, set()) for log in logs))):
+            found["native_traces"] = sorted(traces)
+        if commands and include_commands:
+            found["commands"] = [
+                {"event": event, "executable": executable, "arguments": arguments, "cwd": cwd}
+                for event, executable, arguments, cwd in sorted(commands)
+            ]
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
     def shared_relative(self) -> set[str]:
@@ -488,7 +664,7 @@ class DepInputs:
         with self.finished.open("a") as finished:
             finished.write(self.line(test, self.shared_relative()) + "\n")
 
-    def pytest_sessionfinish(self, session):
+    def pytest_sessionfinish(self, session: pytest.Session | None) -> None:
         if not self.tests:
             return
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -497,6 +673,12 @@ class DepInputs:
             self.tests[test][0].update(self.child_reads(log))
         lines = [self.line(test, shared) for test in self.tests]
         (self.folder / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
+        if report := os.environ.get("DEP_INPUTS_COMMAND_REPORT"):
+            destination = Path(report)
+            destination.mkdir(parents=True, exist_ok=True)
+            (destination / f"{uuid.uuid4().hex}.jsonl").write_text(
+                "".join(self.line(test, shared, include_commands=True) + "\n" for test in self.tests)
+            )
 
 
 def pytest_configure(config: pytest.Config) -> None:
