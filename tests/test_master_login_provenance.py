@@ -1,7 +1,8 @@
+import importlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -19,9 +20,7 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def provenance() -> Any:
-    from scripts import master_login_provenance
-
-    return master_login_provenance
+    return importlib.import_module("scripts.master_login_provenance")
 
 
 def _target(folder: Path, expires: int = 2000, refresh: bool = True) -> Path:
@@ -52,7 +51,7 @@ def test_existing_publication_contract_stays_exact(isolated: Path, monkeypatch: 
     monkeypatch.setattr(openbao_kv, "read", lambda *args: ({}, 0))
     merge = Mock()
     monkeypatch.setattr(openbao_kv, "merge", merge)
-    assert login.publish("bao", target, 4) is True
+    assert login.publish(cast(openbao_kv.OpenBao, "bao"), target, 4) is True
     entries = merge.call_args.args[2]
     assert set(entries) == {"grant", "account", "epoch", "generation"}
     assert entries["epoch"] == "4"
@@ -165,7 +164,7 @@ def test_publication_records_each_existing_outcome(
     monkeypatch.setattr(openbao_kv, "read", lambda *args: (stored, 0))
     merge = Mock()
     monkeypatch.setattr(openbao_kv, "merge", merge)
-    assert login.publish("bao", target, 4) is changed
+    assert login.publish(cast(openbao_kv.OpenBao, "bao"), target, 4) is changed
     record = provenance.read(isolated, now=1)
     assert record["publication_result"] == result
     assert record["publication_at"] == 100
@@ -183,9 +182,9 @@ def test_publication_failure_records_only_a_fixed_result(
 ) -> None:
     target = _target(isolated)
     monkeypatch.setattr(openbao_kv, "read", lambda *args: ({}, 0))
-    monkeypatch.setattr(openbao_kv, operation, Mock(side_effect=openbao_kv.OpenBaoError("synthetic-secret-error")))
+    monkeypatch.setattr(openbao_kv, operation, Mock(side_effect=openbao_kv.OpenBaoError(503, "synthetic-secret-error")))
     with pytest.raises(openbao_kv.OpenBaoError):
-        login.publish("bao", target, 4)
+        login.publish(cast(openbao_kv.OpenBao, "bao"), target, 4)
     record = provenance.read(isolated)
     assert record["publication_result"] == "failed"
     assert record["publication_epoch"] == 4
