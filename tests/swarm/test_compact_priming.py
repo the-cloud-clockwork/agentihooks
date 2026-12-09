@@ -155,7 +155,7 @@ def test_deferred_bodies_are_not_traced_as_delivered_inline() -> None:
 
 
 @pytest.mark.feature("seat-brief")
-def test_the_same_continuity_still_renders_as_the_complete_five_part_brief() -> None:
+def test_the_same_continuity_still_renders_as_the_complete_six_part_brief() -> None:
     task = _task("eng", "claude")
     brief = Brief(
         task["seat"],
@@ -168,6 +168,6 @@ def test_the_same_continuity_still_renders_as_the_complete_five_part_brief() -> 
     assert seat_brief.render(brief) == (
         f"Seat eng-1@sw.\nCulture:\n{SENTINELS[1]}\nHandoff:\n{task['handoff'].strip()}\n"
         f"Latest recap:\n{SENTINELS[2]}\nCanon notes:\nnone\nLearned notes:\n- note: {SENTINELS[4]}\n"
-        "0 notes omitted; read them with agentihooks seat notes."
+        "Checkpoints:\nnone\n0 notes omitted; read them with agentihooks seat notes."
     )
     assert SENTINELS[3] not in seat_brief.render(brief)

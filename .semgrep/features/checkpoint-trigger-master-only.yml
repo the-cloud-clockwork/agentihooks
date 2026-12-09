@@ -1,0 +1,14 @@
+rules:
+  - id: checkpoint-trigger-master-only
+    languages: [python]
+    severity: ERROR
+    message: checkpoint_trigger.observe must gate on master_coding.is_master before matching the trigger word, or the single typed "checkpoint" word injects the swarm-checkpoint directive into every session, not only a master pane.
+    patterns:
+      - pattern: |
+          def observe(...):
+              ...
+      - pattern-not-regex: master_coding\.is_master\(
+    paths:
+      include:
+        - /hooks/context/checkpoint_trigger.py
+        - '*.test.py'

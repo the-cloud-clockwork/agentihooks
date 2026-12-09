@@ -34,6 +34,7 @@ class Reads:
     culture: str
     handoff: str = "agentihooks seat handoff"
     recap: str = "agentihooks seat recap"
+    checkpoint: str = ""
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Brief:
     recap: str
     learned: Learned
     reads: Reads
+    checkpoint_open: str = ""
 
 
 class SeatSource(Protocol):
@@ -98,6 +100,18 @@ def seat_notes(notes: list[dict[str, Any]], seat: str) -> Learned:
     )
 
 
+def checkpoint_lines(checkpoints: list[dict[str, Any]]) -> str:
+    """The newest checkpoint's open items, one per unresolved item; empty when there is no checkpoint."""
+    if not checkpoints:
+        return ""
+    lines = [
+        f"- {item['text']} (owner: {item.get('owner') or 'unassigned'})"
+        for item in checkpoints[-1].get("open", [])
+        if not item.get("resolved")
+    ]
+    return "\n".join(lines)
+
+
 def quick_notes(text: str) -> Learned:
     separator = r"(?m)(?=^[-*+] )" if re.search(r"(?m)^[-*+] ", text) else r"\n\s*\n"
     blocks = tuple(block.strip() for block in reversed(re.split(separator, text)) if block.strip())
@@ -122,6 +136,7 @@ class RedisSeat:
         if agent is None or not agent.seat:
             return None
         recaps: list[dict[str, Any]] = store.memory.recaps(agent.seat)
+        checkpoints = store.memory.checkpoints(agent.seat)
         held = priming_trace.withhold(
             self.slug,
             {
@@ -130,13 +145,19 @@ class RedisSeat:
                 "learned": store.memory.scoped(self.slug, agent.seat),
             },
         )
+        checkpoint_read = (
+            f"agentihooks swarm {self.slug} checkpoint show {len(checkpoints)}"
+            if checkpoints
+            else f"agentihooks swarm {self.slug} checkpoint list"
+        )
         return Brief(
             seat=agent.seat,
             handoff=store.handoff(self.slug, agent.task) or transfers.last_handoff(store, self.slug, agent.task),  # pyright: ignore[reportUnknownMemberType]
             culture=held["culture"],
             recap=recaps[0]["text"] if recaps else "",
             learned=seat_notes(held["learned"], agent.seat),
-            reads=Reads(culture=f"agentihooks swarm {self.slug} culture show"),
+            reads=Reads(culture=f"agentihooks swarm {self.slug} culture show", checkpoint=checkpoint_read),
+            checkpoint_open=checkpoint_lines(checkpoints),
         )
 
 

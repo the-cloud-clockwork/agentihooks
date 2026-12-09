@@ -726,6 +726,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     typed = bool(run("operator_words", _operator_words, payload))
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
+    run("checkpoint_trigger", _checkpoint_trigger, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id)
     run("signals", _prompt_signals, payload, session_id, typed)
     if typed:
@@ -1280,6 +1281,18 @@ def _master_coding(payload: dict, typed: bool) -> None:
             inject_context(master_coding.NOTICES[state], also_log=False, skip_compression=True, kind="alert")
     except Exception as e:
         log("master coding window failed", {"error": str(e)})
+
+
+def _checkpoint_trigger(payload: dict, typed: bool) -> None:
+    try:
+        from hooks.common import inject_context
+        from hooks.context import checkpoint_trigger
+
+        text = checkpoint_trigger.observe(payload.get("session_id"), payload.get("prompt"), typed)
+        if text:
+            inject_context(text, also_log=False, skip_compression=True, kind="alert")
+    except Exception as e:
+        log("checkpoint trigger failed", {"error": str(e)})
 
 
 def _operator_question(payload: dict) -> str:

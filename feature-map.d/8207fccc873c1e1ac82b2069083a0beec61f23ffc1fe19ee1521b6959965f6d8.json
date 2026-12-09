@@ -1,0 +1,17 @@
+{
+  "id": "checkpoint-word-triggers-the-swarm-checkpoint-skill",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/master-323133-1502",
+  "behaviour": "The operator's prompt that is exactly the single word checkpoint (any case, surrounding whitespace trimmed), typed in a session bound to a master seat, injects a directive to run the swarm-checkpoint skill. The same word embedded in a longer sentence, an untyped or relayed prompt, or a non-master session injects nothing.",
+  "seam": "hooks.context.checkpoint_trigger.observe wired into hooks.hook_manager._prompt_steps through hook_manager._checkpoint_trigger",
+  "tests": [
+    "tests/context/test_checkpoint_trigger.py::test_the_sole_typed_word_checkpoint_in_a_master_pane_injects_the_directive",
+    "tests/context/test_checkpoint_trigger.py::test_the_word_checkpoint_inside_a_longer_prompt_injects_nothing",
+    "tests/context/test_checkpoint_trigger.py::test_an_untyped_relayed_checkpoint_prompt_injects_nothing",
+    "tests/context/test_checkpoint_trigger.py::test_a_non_master_session_typing_checkpoint_injects_nothing"
+  ],
+  "semgrep_rule": "checkpoint-trigger-master-only",
+  "rules": [
+    "checkpoint-trigger-master-only"
+  ]
+}

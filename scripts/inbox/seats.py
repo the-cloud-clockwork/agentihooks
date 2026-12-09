@@ -24,7 +24,7 @@ DEFAULT_LEARNED_CAP = 200
 SCAN_PAGE = 1000
 LEARNED_RESCAN_S = 3600  # pragma: no mutate
 LEARNED_CLAIM_S = 60  # pragma: no mutate
-MEMORY_KINDS = ("history", "recaps", "learned")
+MEMORY_KINDS = ("history", "recaps", "learned", "checkpoints")
 MATURITIES = ("data", "note", "insight", "canon")
 DEFAULT_MATURITY = "note"
 CANON = "canon"
@@ -370,6 +370,79 @@ class SeatMemory:
         self.redis.lset(key, number - 1, json.dumps(entry))
         return entry
 
+    def checkpoints(self, address: str) -> list[dict[str, Any]]:
+        """Every checkpoint of the seat, oldest first; the newest is last."""
+        return [_checkpoint_entry(raw) for raw in self.redis.lrange(self.key(address, "checkpoints"), 0, -1)]
+
+    def add_checkpoint(
+        self,
+        address: str,
+        occupant: str,
+        at: int,
+        asked: str,
+        decisions: list[str] | None = None,
+        reversed_decisions: list[str] | None = None,
+        resolved: list[dict[str, str]] | None = None,
+        open_items: list[dict[str, str]] | None = None,
+        next_actions: list[str] | None = None,
+    ) -> int:
+        """Append a checkpoint snapshot for the seat and return its 1 based number."""
+        entry = _checkpoint_fields(
+            occupant, at, asked, decisions, reversed_decisions, resolved, open_items, next_actions
+        )
+        return self.redis.rpush(self.key(address, "checkpoints"), json.dumps(entry))
+
+    def update_checkpoint(
+        self,
+        address: str,
+        number: int,
+        occupant: str,
+        at: int,
+        decisions: list[str] | None = None,
+        reversed_decisions: list[str] | None = None,
+        resolved: list[dict[str, str]] | None = None,
+        open_items: list[dict[str, str]] | None = None,
+        next_actions: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Extend an existing checkpoint's lists, keeping a record of who extended it and when."""
+        key = self.key(address, "checkpoints")
+        raw = self.redis.lindex(key, number - 1) if number > 0 else None
+        if raw is None:
+            raise SeatError(f"seat {address} has no checkpoint {number}")
+        entry = _checkpoint_entry(raw)
+        entry["decisions"].extend(decisions or [])
+        entry["reversed"].extend(reversed_decisions or [])
+        entry["resolved"].extend(resolved or [])
+        entry["open"].extend(open_items or [])
+        if next_actions:
+            entry["next"] = list(next_actions)
+        entry.setdefault("updates", []).append({"by": occupant, "at": at})
+        self.redis.lset(key, number - 1, json.dumps(entry))
+        return entry
+
+    def resolve_checkpoint_item(
+        self, address: str, number: int, item: int, by: str, evidence: str, at: int, linked: int
+    ) -> dict[str, Any]:
+        """Mark open item `item` (1 based) of checkpoint `number` resolved, with a link to where it was resolved."""
+        key = self.key(address, "checkpoints")
+        raw = self.redis.lindex(key, number - 1) if number > 0 else None
+        if raw is None:
+            raise SeatError(f"seat {address} has no checkpoint {number}")
+        entry = _checkpoint_entry(raw)
+        opens = entry["open"]
+        if not 1 <= item <= len(opens):
+            raise SeatError(f"checkpoint {number} has no open item {item}")
+        target = opens[item - 1]
+        if target.get("resolved"):
+            raise SeatError(f"checkpoint {number} open item {item} is already resolved")
+        if not evidence.strip():
+            raise SeatError("a resolution needs evidence")
+        resolution = {"by": by, "evidence": evidence, "at": at, "linked_checkpoint": linked}
+        opens[item - 1] = {**target, "resolved": resolution}
+        entry["resolved"] = [*entry["resolved"], {"text": target["text"], "evidence": evidence}]
+        self.redis.lset(key, number - 1, json.dumps(entry))
+        return opens[item - 1]
+
 
 class SwarmCulture:
     """One shared text per swarm, kept apart from the swarm's own keys so it outlives a swarm remove."""
@@ -425,6 +498,32 @@ def _known(maturity):
 
 def _entry(raw):
     return {"maturity": DEFAULT_MATURITY, **json.loads(raw)}
+
+
+def _checkpoint_fields(
+    occupant: str,
+    at: int,
+    asked: str,
+    decisions: list[str] | None,
+    reversed_decisions: list[str] | None,
+    resolved: list[dict[str, str]] | None,
+    open_items: list[dict[str, str]] | None,
+    next_actions: list[str] | None,
+) -> dict[str, Any]:
+    return {
+        "occupant": occupant,
+        "at": at,
+        "asked": asked,
+        "decisions": list(decisions or []),
+        "reversed": list(reversed_decisions or []),
+        "resolved": list(resolved or []),
+        "open": list(open_items or []),
+        "next": list(next_actions or []),
+    }
+
+
+def _checkpoint_entry(raw: str) -> dict[str, Any]:
+    return _checkpoint_fields("", 0, "", None, None, None, None, None) | json.loads(raw)
 
 
 def _occupancy(raw):

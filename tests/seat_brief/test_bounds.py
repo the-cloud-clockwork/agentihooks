@@ -86,7 +86,7 @@ def test_a_budget_with_no_room_for_a_clip_line_names_the_setting(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store.culture.set("sw", "c" * 600)
-    budget = len((seat_brief.body(SEAT, [seat_brief.NONE] * 5) + seat_brief.footer(0) + "\n").encode()) + 10
+    budget = len((seat_brief.body(SEAT, [seat_brief.NONE] * 6) + seat_brief.footer(0) + "\n").encode()) + 10
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)}) == 1
     assert capsys.readouterr().err == "seat brief: AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES is too small for the clip lines\n"
 

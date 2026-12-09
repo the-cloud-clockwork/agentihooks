@@ -66,6 +66,7 @@ def _part(out: str, label: str) -> str:
         "Handoff": "Latest recap",
         "Latest recap": "Canon notes",
         "Canon notes": "Learned notes",
+        "Learned notes": "Checkpoints",
     }
     text = out.split(f"\n{label}:\n", 1)[1]
     return text.split(f"\n{following[label]}:\n", 1)[0] if label in following else text.rsplit("\n", 2)[0]
@@ -116,7 +117,7 @@ def test_a_swarm_seat_with_nothing_kept_names_each_part_as_none(
 
     assert capsys.readouterr().out == (
         f"Seat {SEAT}.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\nLearned notes:\nnone\n"
-        "0 notes omitted; read them with agentihooks seat notes.\n"
+        "Checkpoints:\nnone\n0 notes omitted; read them with agentihooks seat notes.\n"
     )
 
 
@@ -184,7 +185,7 @@ def test_a_quick_seat_with_empty_files_names_each_part_as_none(
 
     assert capsys.readouterr().out == (
         "Seat eng-1 of quick swarm quick-abc.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\n"
-        "Canon notes:\nnone\nLearned notes:\nnone\n"
+        "Canon notes:\nnone\nLearned notes:\nnone\nCheckpoints:\nnone\n"
         "0 notes omitted; read them with agentihooks seat notes.\n"
     )
 

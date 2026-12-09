@@ -12,6 +12,8 @@ agentihooks swarm <id> learned [--all]  caller notes and shared guidance; --all 
 agentihooks swarm <id> learned TEXT [--maturity data|note|insight|canon]
 agentihooks swarm <id> promote SEAT NUMBER insight|canon --reason TEXT | retire SEAT NUMBER --reason TEXT
 agentihooks swarm <id> culture add TEXT | culture set FILE | culture show | reindex
+agentihooks swarm <id> checkpoint add --asked TEXT [--decision T]... [--open TEXT|OWNER]... [--resolved TEXT|EVIDENCE]... [--next T]...
+agentihooks swarm <id> checkpoint list | show [NUMBER] [--since N] | update NUMBER ... | resolve NUMBER ITEM --evidence TEXT
 Agent identity comes from --as or AGENTIHOOKS_AGENT_NAME.
 Agent work: issue URL | pr URL | branch | publish | review | done | block NOTE | progress | wait
 Continuity: handoff DOC | park DOC | ready DOC | restack | confirm-handoff | restore-decision
@@ -2682,6 +2684,31 @@ def _swarm_seat(slug, seat):
     if not address.endswith(f"@{slug}"):
         raise SwarmError(f"{seat} is not a seat of swarm {slug}")
     return address
+
+
+def _master_seat(slug: str) -> str:
+    return seat_address(slug, MASTER)
+
+
+def cmd_checkpoint(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import checkpoint_cli
+
+    seat = _master_seat(args.slug)
+    if args.action == "list":
+        store.config(args.slug)
+        checkpoint_cli.listing(store, seat)
+        return
+    if args.action == "show":
+        store.config(args.slug)
+        checkpoint_cli.show(store, seat, args.number or None, args.since)
+        return
+    by = _master_or_operator(store, args, "only the master or the operator keeps checkpoints")
+    if args.action == "add":
+        checkpoint_cli.add(store, seat, by, args, now_ms())
+    elif args.action == "update":
+        checkpoint_cli.update(store, seat, args.number, by, args, now_ms())
+    elif args.action == "resolve":
+        checkpoint_cli.resolve(store, seat, args.number, args.item, by, args.evidence, now_ms(), args.linked)
 
 
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
