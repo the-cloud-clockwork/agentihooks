@@ -167,3 +167,18 @@ steps:
       env -u CI_QUEUE_TOKEN \
         python3 -c 'pytest.main()'
       python -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      echo ready
+      python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      echo ready
+      env -u CI_QUEUE_TOKEN \
+        python -m pytest tests
