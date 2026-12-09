@@ -14,7 +14,7 @@ import pytest
 @pytest.mark.parametrize("hold_gil", [False, True])
 def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, workers: str, hold_gil: bool) -> None:
     root = Path(__file__).resolve().parents[1]
-    wait = "__import__('ctypes').PyDLL(None).sleep(90)" if hold_gil else "__import__('time').sleep(90)"
+    wait = "while True: __import__('ctypes').PyDLL(None).sleep(90)" if hold_gil else "__import__('time').sleep(90)"
     (tmp_path / "test_wait.py").write_text(f"def test_wait():\n    {wait}\ndef test_wait_again():\n    {wait}\n")
     env = {key: value for key, value in os.environ.items() if not key.startswith(("COV_CORE_", "COVERAGE_", "PYTEST_"))}
     env.update(PYTHONPATH=str(root), CI_LEG_CAPTURE_SECONDS="3", CI_LEG_EVIDENCE=str(tmp_path / "evidence"))
@@ -39,6 +39,7 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
             time.sleep(0.05)
         assert len(stacks) == expected
         assert all("Thread" in path.read_text() or "thread" in path.read_text() for path in stacks)
+        assert any("test_wait" in path.read_text() for path in stacks)
         assert process.poll() is None
     finally:
         os.killpg(process.pid, signal.SIGKILL)
@@ -121,7 +122,7 @@ def test_configuration_shares_controller_deadline_and_stays_disabled_without_opt
 
     from scripts.ci_leg_evidence import pytest_configure
 
-    config = Mock(spec=pytest.Config)
+    config = Mock(spec=["pluginmanager"])
     monkeypatch.delenv("CI_LEG_CAPTURE_SECONDS", raising=False)
     pytest_configure(config)
     config.pluginmanager.register.assert_not_called()

@@ -28,9 +28,11 @@ jobs:
               while time.process_time() - started < 0.05:
                   pass
           def test_slow():
-              ctypes.PyDLL(None).sleep(1200)
+              while True:
+                  ctypes.PyDLL(None).sleep(1200)
           def test_slow_again():
-              ctypes.PyDLL(None).sleep(1200)
+              while True:
+                  ctypes.PyDLL(None).sleep(1200)
           PY
       - name: Kill the planted leg with the unchanged step timeout
         id: planted
