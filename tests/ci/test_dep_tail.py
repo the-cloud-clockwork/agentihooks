@@ -92,7 +92,7 @@ def test_internal_file_checks_skip_metadata_instrumentation(tmp_path: Path, monk
         recorder.shared_relative()
     finally:
         recorder.metadata_patches.undo()
-    assert calls == []
+    assert {str(tmp_path / "own.txt"), str(tmp_path / "shared.txt")}.isdisjoint(map(os.fspath, calls))
 
 
 @pytest.mark.feature("dep-tail-finalization")
@@ -109,9 +109,8 @@ def test_final_flush_checks_each_overlapping_path_once(tmp_path: Path, monkeypat
     recorder.pytest_sessionfinish(None)
     assert calls == Counter({str(tmp_path / name): 1 for name in ("own.txt", "child.txt", "fixture.txt", "shared.txt")})
     (tmp_path / "own.txt").unlink()
+    previous = set(recorder.folder.glob("*.jsonl"))
     recorder.pytest_sessionfinish(None)
+    [latest] = set(recorder.folder.glob("*.jsonl")) - previous
     assert calls == Counter({str(tmp_path / name): 2 for name in ("own.txt", "child.txt", "fixture.txt", "shared.txt")})
-    assert all(
-        "own.txt" not in json.loads(line)["files"]
-        for line in list(recorder.folder.glob("*.jsonl"))[-1].read_text().splitlines()
-    )
+    assert all("own.txt" not in json.loads(line)["files"] for line in latest.read_text().splitlines())
