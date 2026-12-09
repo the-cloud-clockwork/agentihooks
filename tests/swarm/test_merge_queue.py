@@ -951,7 +951,7 @@ def test_a_claimant_queues_two_pull_requests_of_its_task_in_order_and_a_third_pa
         merge_queue, "operate", lambda verb, url, **kwargs: seen.append((url, kwargs["journal"].context)) or {}
     )
     assert [cli.main(["sw", "merge", "queue", url]) for url in (stage, own, third)] == [0, 0, 1]
-    assert seen == [(stage, {"task": "t1"}), (own, {"task": "t1"})]
+    assert seen == [(stage, {"swarm": "sw", "task": "t1"}), (own, {"swarm": "sw", "task": "t1"})]
     assert reads == [own, third]
     assert capsys.readouterr().err.endswith("swarm: final integration must target this task's recorded pull request\n")
 

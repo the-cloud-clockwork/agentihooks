@@ -66,7 +66,8 @@
         "tests/swarm/test_delivery_batching.py::test_intended_file_count_is_a_union_and_missing_estimates_preserve_claims",
         "tests/swarm/test_delivery_batching.py::test_atomic_claim_rechecks_known_siblings",
         "tests/swarm/test_delivery_batching.py::test_active_member_requires_current_transfer_acknowledgment",
-        "tests/swarm/test_delivery_batching.py::test_changed_descendant_scope_refuses_a_stale_transfer"
+        "tests/swarm/test_delivery_batching.py::test_changed_descendant_scope_refuses_a_stale_transfer",
+        "tests/swarm/test_delivery_batching.py::test_queue_admission_uses_explicit_journal_swarm"
       ],
       "semgrep_rule": "delivery-enqueue-batching-bypass",
       "rules": [

@@ -493,3 +493,33 @@ def test_changed_descendant_scope_refuses_a_stale_transfer() -> None:
     assert not ledger_groups.apply(document, op, context)
     assert document == before
     assert context.refused
+
+
+@pytest.mark.feature("related-delivery-batching")
+@pytest.mark.parametrize("has_sibling", [False, True])
+def test_queue_admission_uses_explicit_journal_swarm(monkeypatch: pytest.MonkeyPatch, has_sibling: bool) -> None:
+    rows = [related("first", pr_url=URL)]
+    if has_sibling:
+        rows.append(related("second"))
+    seen: list[str] = []
+
+    class ScopedLedger(BatchLedger):
+        def tasks_targeting(self, slug: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+            seen.append(slug)
+            return super().tasks_targeting(slug, *args, **kwargs)
+
+        def delivery_siblings(self, slug: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+            seen.append(slug)
+            return super().delivery_siblings(slug, *args, **kwargs)
+
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "wrong")
+    monkeypatch.setattr(ledger_client, "LedgerClient", lambda **_: ScopedLedger(rows))
+    journal = SimpleNamespace(context={"swarm": "explicit"}, groups=lambda: [], write=lambda *args, **kwargs: {})
+    github = SizedGitHub(9)
+    if has_sibling:
+        with pytest.raises(SwarmError, match="sibling"):
+            merge_queue.operate("queue", URL, github, journal=journal)
+        assert not github.queued
+    else:
+        assert merge_queue.operate("queue", URL, github, journal=journal)["queued"]
+    assert seen == ["explicit", "explicit"]
