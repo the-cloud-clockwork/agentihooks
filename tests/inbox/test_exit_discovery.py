@@ -92,8 +92,8 @@ def test_history_growth_does_not_expand_a_steady_sweep(monkeypatch: pytest.Monke
     exits.sweep(inbox, "sw", store, dict)
     from scripts.inbox import open_mailboxes
 
-    while not redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED)):
-        open_mailboxes.discover(inbox)
+    open_mailboxes.discover(inbox)
+    assert redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
     before = measured_sweep(redis, store, inbox, monkeypatch)
     for index in range(1, 1001):
         store.next_name("sw", "eng")
@@ -131,8 +131,8 @@ def test_legacy_read_mail_is_bootstrapped_once_and_late_mail_is_rediscovered(mon
     inbox.close(closed.id, "closed-life", "done", "finished")
     redis.delete(inbox.key(open_mailboxes.ADDRESSES), inbox.key("open", "old-life"))
     redis.srem(inbox.key("open-indexed"), "old-life")
-    while not redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED)):
-        open_mailboxes.discover(inbox)
+    open_mailboxes.discover(inbox)
+    assert redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
     assert open_mailboxes.discover(inbox) == {"old-life"}
 
     def no_scan(*args: Any, **kwargs: Any) -> Any:
