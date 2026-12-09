@@ -1,6 +1,8 @@
 import json
+import os
 from collections import Counter
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import fakeredis
@@ -108,6 +110,10 @@ def test_history_growth_does_not_expand_a_steady_sweep(
         "excludes": ["MULTI", "EXEC"],
     }
     record_property("exit_sweep_redis_commands", json.dumps(report, sort_keys=True))
+    if folder := os.environ.get("PROOF_REPORT_DIR"):
+        destination = Path(folder)
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / "exit-sweep-redis-commands.json").write_text(json.dumps(report, sort_keys=True))
     print(report)
     assert after == before
 
