@@ -18650,11 +18650,15 @@
         "tests/swarm_ledger/test_delivery_siblings.py::test_shared_relation_read_preserves_input_scope_and_proof",
         "tests/swarm_ledger/test_delivery_siblings.py::test_live_territory_scope_needs_no_new_metadata",
         "tests/swarm_ledger/test_delivery_siblings.py::test_live_plan_slices_match_only_their_own_plan",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_live_scope_is_not_required_metadata"
+        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_live_scope_is_not_required_metadata",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_territory_relations_stay_inside_declared_phase",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_document_and_complete_plan_identity_cross_phase",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_seam_relations_require_the_same_declared_phase"
       ],
       "semgrep_rule": "delivery-sibling-query-bypass",
       "rules": [
-        "delivery-sibling-query-bypass"
+        "delivery-sibling-query-bypass",
+        "delivery-phase-scope-bypass"
       ]
     },
     {
@@ -18697,7 +18701,8 @@
         "delivery-squash-batching-bypass",
         "delivery-enqueue-batching-bypass",
         "delivery-claim-batching-bypass",
-        "delivery-transfer-fence-bypass"
+        "delivery-transfer-fence-bypass",
+        "delivery-atomic-claim-bypass"
       ]
     }
   ],

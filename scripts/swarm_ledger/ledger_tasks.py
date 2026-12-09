@@ -829,6 +829,15 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
         return False
     if _held_block(task, op, ctx) or _guarded(task, op) or task_dependencies.held(task, op, doc["tasks"], ctx.slug):
         return True
+    from scripts.swarm import delivery_batching
+
+    if (
+        op["fields"].get("state") == "claimed"
+        and task.get("state") != "claimed"
+        and delivery_batching.held(task, {row["id"]: row for row in doc["tasks"]})
+    ):
+        ctx.refused.append("related sibling delivery must fold under one owner before claim")
+        return False
     if refusal := update_refusal(doc, op, ctx.meta):
         ctx.refused.append(refusal)
         return False

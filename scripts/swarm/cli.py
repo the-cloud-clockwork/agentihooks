@@ -2215,7 +2215,9 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
                     admit=lambda head: review_gate.queue_admit(
                         store, args, agent, _me(store, args), head, _queue_intent, stalled
                     ),
-                    journal=queue_record.Journal(args.url, context=stalled or (agent and {"task": agent.task})),
+                    journal=queue_record.Journal(
+                        args.url, context={"swarm": args.slug, **(stalled or (agent and {"task": agent.task}) or {})}
+                    ),
                     attempts=merge_queue.ATTEMPTS,
                     priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
                 )

@@ -6,7 +6,7 @@ from typing import Any, cast
 import pytest
 
 from hooks.context import delivery_requirements
-from scripts.swarm import grouping, ledger_client, merge_queue, readiness
+from scripts.swarm import delivery_batching, grouping, ledger_client, merge_queue, readiness
 from scripts.swarm.store import SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_groups, ledger_tasks
 from tests.swarm.test_grouping import GroupLedger, doc, ids, task
@@ -99,6 +99,8 @@ def test_task_contract_accepts_structured_batching_evidence() -> None:
 
 @pytest.mark.feature("related-delivery-batching")
 def test_in_flight_fold_requires_and_preserves_a_fenced_transfer() -> None:
+    owner = related("owner", state="claimed", claimed_by="engineer@one", branch="owner")
+    waiting = related("waiting")
     op = {
         "op": "task_group",
         "id": "fold",
@@ -106,8 +108,8 @@ def test_in_flight_fold_requires_and_preserves_a_fenced_transfer() -> None:
         "item": "tasks/owner",
         "members": ["waiting"],
         "if_match": {
-            "owner": {"claimed_by": "engineer@one", "claim_generation": 1, "branch": "owner", "state": "claimed"},
-            "waiting": {"claimed_by": "", "claim_generation": 0, "branch": "", "state": "open"},
+            "owner": delivery_batching.fence(owner),
+            "waiting": delivery_batching.fence(waiting),
         },
     }
     ledger_groups.check(op)
@@ -133,8 +135,8 @@ def test_fenced_fold_applies_without_losing_scope_and_replays_idempotently() -> 
         "item": "tasks/owner",
         "members": ["waiting"],
         "if_match": {
-            "owner": {"claimed_by": "engineer@one", "claim_generation": 1, "branch": "owner", "state": "claimed"},
-            "waiting": {"claimed_by": "", "claim_generation": 0, "branch": "", "state": "open"},
+            "owner": delivery_batching.fence(owner),
+            "waiting": delivery_batching.fence(waiting),
         },
     }
     context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
@@ -165,8 +167,10 @@ def test_stale_transfer_refuses_without_changing_any_scope() -> None:
         "item": "tasks/owner",
         "members": ["waiting"],
         "if_match": {
-            "owner": {"claimed_by": "engineer@one", "claim_generation": 1, "branch": "owner", "state": "claimed"},
-            "waiting": {"claimed_by": "", "claim_generation": 0, "branch": "", "state": "open"},
+            "owner": delivery_batching.fence(
+                {**owner, "claimed_by": "engineer@one", "claim_generation": 1, "branch": "owner"}
+            ),
+            "waiting": delivery_batching.fence(waiting),
         },
     }
     context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))

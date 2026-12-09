@@ -80,6 +80,7 @@ class Keys:
     scopes: frozenset[str]
     relations: tuple[tuple[str, str], ...]
     areas: tuple[str, ...]
+    phase: str
 
 
 def keys(row: Mapping[str, Any]) -> Keys:
@@ -87,22 +88,31 @@ def keys(row: Mapping[str, Any]) -> Keys:
         *map(repository, strings(row, "repository_ids")),
         *(f"path:{value.rstrip('/')}" for value in strings(row, "repositories")),
     }
-    relations = [(key, value) for key in ("doc_items", "seams") for value in strings(row, key)]
-    for key in ("doc_item", "slice"):
-        value = row.get(key)
-        if isinstance(value, str) and value.strip():
-            relations.append(("doc_items" if key == "doc_item" else key, value))
-    parent, part = row.get("plan_url") or row.get("phase"), row.get("plan_slice")
+    phase = row.get("phase") or ""
+    relations = [("doc_items", value) for value in strings(row, "doc_items")]
+    if phase:
+        relations.extend((f"seams:{phase}", value) for value in strings(row, "seams"))
+    value = row.get("doc_item")
+    if isinstance(value, str) and value.strip():
+        relations.append(("doc_items", value))
+    parent, part = row.get("plan_url") or phase, row.get("plan_slice")
     if isinstance(parent, str) and isinstance(part, str) and parent.strip() and part.strip():
         relations.append(("plan_slice", f"{parent}#{part}"))
-    return Keys(frozenset(scopes or {""}), tuple(relations), tuple(map(area, strings(row, "territory"))))
+    value = row.get("slice")
+    if isinstance(value, str) and value.strip():
+        if "#" in value:
+            relations.append(("plan_slice", value))
+        elif phase:
+            relations.append((f"slice:{phase}", value))
+    areas = tuple(map(area, strings(row, "territory"))) if phase else ()
+    return Keys(frozenset(scopes or {""}), tuple(relations), areas, phase)
 
 
 @dataclass
 class Index:
     rows: dict[str, dict[str, Any]]
     exact: dict[tuple[str, str, str], set[str]]
-    below: dict[tuple[str, str], set[str]]
+    below: dict[tuple[str, str, str], set[str]]
     links: dict[str, set[str]]
     unknown: list[str]
     keys: dict[str, Keys]
@@ -115,8 +125,8 @@ class Index:
                 found.update(self.exact.get((repo, key, value), ()))
             for path in values.areas:
                 for parent in (path, *map(str, PurePosixPath(path).parents)):
-                    found.update(self.exact.get((repo, "territory", parent), ()))
-                found.update(self.below.get((repo, path), ()))
+                    found.update(self.exact.get((repo, f"territory:{values.phase}", parent), ()))
+                found.update(self.below.get((repo, values.phase, path), ()))
         return found
 
     def component(self, task_id: str) -> set[str]:
@@ -145,9 +155,9 @@ def index(rows: Sequence[Mapping[str, Any]]) -> Index:
             for key, value in values.relations:
                 result.exact[repo, key, value].add(task_id)
             for value in values.areas:
-                result.exact[repo, "territory", value].add(task_id)
+                result.exact[repo, f"territory:{values.phase}", value].add(task_id)
                 for parent in (value, *map(str, PurePosixPath(value).parents)):
-                    result.below[repo, parent].add(task_id)
+                    result.below[repo, values.phase, parent].add(task_id)
     return result
 
 

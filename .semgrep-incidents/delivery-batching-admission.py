@@ -46,8 +46,33 @@ def bad_transfer():
 def good_transfer():
     # ok: delivery-transfer-fence-bypass
     def _group(group, op, known):
+        if reason := _fence_error(group, op) or _transfer_error(group, op, known) or _scope_error(group, known):
+            refused.append(reason)
+            return False
+        known[op["members"][0]]["merged_into"] = group[0]["id"]
+        return True
+
+
+def missing_transfer():
+    # ruleid: delivery-transfer-fence-bypass
+    def _group(group, op, known):
         if reason := _fence_error(group, op) or _scope_error(group, known):
             refused.append(reason)
             return False
         known[op["members"][0]]["merged_into"] = group[0]["id"]
         return True
+
+
+def missing_atomic_claim():
+    # ruleid: delivery-atomic-claim-bypass
+    def _gated(doc, op, ctx, task):
+        return None
+
+
+def protected_atomic_claim():
+    # ok: delivery-atomic-claim-bypass
+    def _gated(doc, op, ctx, task):
+        if op["fields"].get("state") == "claimed" and task.get("state") != "claimed" and delivery_batching.held(task, rows):
+            ctx.refused.append("related sibling delivery must fold under one owner before claim")
+            return False
+        return None

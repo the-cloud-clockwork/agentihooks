@@ -1324,7 +1324,7 @@ def test_a_planted_spawn_stall_lets_the_master_queue_a_focused_urgent_pull_reque
     seen = stalled_master(monkeypatch, tmp_path, [STALL_TASK, OTHER_TASK], focus=("t1",))
     assert cli.main(["sw", "merge", "queue", URL]) == 0
     journal = seen[0]["journal"]
-    assert journal.context == {"route": stall_queue.ROUTE, "task": "t1"}
+    assert journal.context == {"swarm": "sw", "route": stall_queue.ROUTE, "task": "t1"}
     journal.write("queue", URL, "abc", [], [])
     record = json.loads((tmp_path / "merge-queue-events.jsonl").read_text().splitlines()[-1])
     assert (record["route"], record["task"], record["pull"]) == ("spawn stall", "t1", URL)
@@ -1349,7 +1349,7 @@ def test_with_no_focus_open_every_urgent_task_counts_as_focused_for_the_stall_ro
 ) -> None:
     seen = stalled_master(monkeypatch, tmp_path, [STALL_TASK, OTHER_TASK])
     assert cli.main(["sw", "merge", "queue", URL]) == 0
-    assert seen[0]["journal"].context == {"route": "spawn stall", "task": "t1"}
+    assert seen[0]["journal"].context == {"swarm": "sw", "route": "spawn stall", "task": "t1"}
 
 
 @pytest.mark.feature("stall-master-queue")
@@ -1398,7 +1398,7 @@ def test_the_master_queues_a_focused_urgent_pull_request_on_any_branch_with_no_s
     assert cli.main(["sw", "merge", "queue", URL]) == 0
     assert reads == []
     journal = seen[0]["journal"]
-    assert journal.context == {"route": "focused urgent", "task": "t1"}
+    assert journal.context == {"swarm": "sw", "route": "focused urgent", "task": "t1"}
     journal.write("queue", URL, "abc", [], [])
     record = json.loads((tmp_path / "merge-queue-events.jsonl").read_text().splitlines()[-1])
     assert (record["route"], record["task"], record["pull"]) == ("focused urgent", "t1", URL)
@@ -1411,7 +1411,7 @@ def test_with_no_focus_open_the_master_queues_any_urgent_pull_request_with_no_sp
 ) -> None:
     seen = stalled_master(monkeypatch, tmp_path, [STALL_TASK, OTHER_TASK], minutes=minutes)
     assert cli.main(["sw", "merge", "queue", URL]) == 0
-    assert seen[0]["journal"].context == {"route": "focused urgent", "task": "t1"}
+    assert seen[0]["journal"].context == {"swarm": "sw", "route": "focused urgent", "task": "t1"}
 
 
 @pytest.mark.feature("focused-urgent-master-queue")
@@ -1456,7 +1456,7 @@ def test_the_stall_route_skips_an_earlier_urgent_task_outside_the_focus(
     rows = [{**STALL_TASK, "id": "t0", "phase": "p2"}, {**STALL_TASK, "id": "t1", "phase": "p1"}]
     seen = stalled_master(monkeypatch, tmp_path, rows, focus=("phases/p1",))
     assert cli.main(["sw", "merge", "queue", URL]) == 0
-    assert seen[0]["journal"].context == {"route": stall_queue.ROUTE, "task": "t1"}
+    assert seen[0]["journal"].context == {"swarm": "sw", "route": stall_queue.ROUTE, "task": "t1"}
 
 
 FROZEN_TASK = {"id": "t1", "rank": "normal", "state": "open", "pr_url": URL}
@@ -1520,7 +1520,7 @@ def test_the_master_seat_queues_a_sub_agent_pull_request_for_a_task_a_master_fro
     assert cli.main(["sw", "merge", "queue", URL]) == 0
     assert reads == [URL]
     journal = seen[0]["journal"]
-    assert journal.context == {"route": master_queue.ROUTE, "task": "t1"}
+    assert journal.context == {"swarm": "sw", "route": master_queue.ROUTE, "task": "t1"}
     journal.write("queue", URL, "abc", [], [])
     record = json.loads((tmp_path / "merge-queue-events.jsonl").read_text().splitlines()[-1])
     assert (record["route"], record["task"], record["pull"]) == ("master freeze", "t1", URL)
@@ -1533,7 +1533,7 @@ def test_the_freeze_route_takes_the_frozen_task_among_the_tasks_naming_the_pull_
     rows = [{**FROZEN_TASK, "id": "t0"}, FROZEN_TASK]
     seen, _ = frozen_master(monkeypatch, tmp_path, rows, [master_freeze()])
     assert cli.main(["sw", "merge", "queue", URL]) == 0
-    assert seen[0]["journal"].context == {"route": "master freeze", "task": "t1"}
+    assert seen[0]["journal"].context == {"swarm": "sw", "route": "master freeze", "task": "t1"}
 
 
 @pytest.mark.feature("master-freeze-queue")

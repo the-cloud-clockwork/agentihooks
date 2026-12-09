@@ -13,7 +13,7 @@ rules:
               ...
       - pattern: squash($RAW, $RUN)
       - pattern-not-inside: |
-          $EVIDENCE = batching_admission($URL, $RAW)
+          $EVIDENCE = batching_admission($URL, $RAW, ...)
           ...
           squash($RAW, $RUN)
   - id: delivery-enqueue-batching-bypass
@@ -32,7 +32,7 @@ rules:
       - pattern-not-inside: |
           def enqueue(...):
               ...
-              $EVIDENCE.update(batching_admission($URL, $RAW))
+              $EVIDENCE.update(batching_admission($URL, $RAW, ...))
               return journaled(..., lambda: graphql(QUEUE, $VARIABLES, $RUN))
   - id: delivery-claim-batching-bypass
     paths:
@@ -64,7 +64,26 @@ rules:
       - pattern-not: |
           def _group(...):
               ...
-              if $REASON := _fence_error($GROUP, $OP) or ...:
+              if $REASON := _fence_error($GROUP, $OP) or _transfer_error($GROUP, $OP, $KNOWN) or ...:
+                  ...
+                  return False
+              ...
+  - id: delivery-atomic-claim-bypass
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger_tasks.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Authoritative claims must recheck the sibling delivery before mutation.
+    patterns:
+      - pattern: |
+          def _gated(...):
+              ...
+      - pattern-not: |
+          def _gated(...):
+              ...
+              if ... and delivery_batching.held($TASK, $ROWS):
                   ...
                   return False
               ...

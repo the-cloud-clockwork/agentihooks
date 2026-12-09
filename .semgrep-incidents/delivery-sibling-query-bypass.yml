@@ -29,3 +29,46 @@ rules:
                   ...
                   $ROWS = delivery_relations.select($ROWS, $QUERY["siblings"])
                   ...
+  - id: delivery-phase-scope-bypass
+    languages: [python]
+    severity: ERROR
+    message: Local seam and territory relations require a declared phase.
+    paths:
+      include:
+        - /scripts/swarm/delivery_relations.py
+        - delivery-sibling-query-bypass.py
+    patterns:
+      - pattern: |
+          def keys($ROW):
+              ...
+      - pattern-not: |
+          def keys($ROW):
+              ...
+              $PHASE = $ROW.get("phase") or ""
+              ...
+              if $PHASE:
+                  $RELATIONS.extend((f"seams:{$PHASE}", $VALUE) for $VALUE in strings($ROW, "seams"))
+              ...
+              $AREAS = tuple(map(area, strings($ROW, "territory"))) if $PHASE else ()
+              ...
+  - id: delivery-summary-batching-bypass
+    languages: [python]
+    severity: ERROR
+    message: The installed delivery summary must retain the shared batching contract.
+    paths:
+      include:
+        - /hooks/context/delivery_requirements.py
+        - delivery-sibling-query-bypass.py
+    patterns:
+      - pattern: |
+          def render(...):
+              ...
+      - pattern-not: |
+          def render(...):
+              ...
+              return (
+                  f"Delivery requirements: one complete pull request for related work, ten to {$CAP} changed files without padding. "
+                  "Fold open and in flight siblings before claim with fenced ownership. "
+                  "Small deliveries require checked isolation or outage evidence. "
+                  "Split above the cap or across repositories at recorded boundaries. Deliver the source root fix."
+              )

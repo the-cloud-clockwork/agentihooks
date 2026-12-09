@@ -64,7 +64,7 @@ def _check_transfer(op: dict[str, Any], lead: str, members: list[str]) -> None:
         if not isinstance(value, dict):
             raise ValueError("task_group if_match must fence every task")
         expected = cast(dict[str, Any], value)
-        if set(expected) != {lead, *members}:
+        if not {lead, *members}.issubset(expected):
             raise ValueError("task_group if_match must fence every task")
         for match in expected.values():
             if not isinstance(match, dict) or set(cast(dict[str, Any], match)) != set(FENCE):
@@ -76,9 +76,11 @@ def _check_transfer(op: dict[str, Any], lead: str, members: list[str]) -> None:
 def _fence_error(group: list[dict[str, Any]], op: dict[str, Any]) -> str:
     from scripts.swarm import delivery_batching, delivery_relations
 
+    if group[0].get("merged_into"):
+        return "a grouped sibling cannot replace its delivery owner"
     if any(not delivery_relations.active(row) for row in group):
         return "only active in scope siblings can fold"
-    if any(row.get("merged_into") not in (None, "", group[0]["id"]) for row in group):
+    if any(row.get("merged_into") not in (None, "", *(member["id"] for member in group)) for row in group):
         return "a sibling belongs to another delivery; refresh its owner"
     needs = any(
         row.get("state") != "open" or row.get("claimed_by") or row.get("branch") or row.get("group_members")
@@ -89,8 +91,12 @@ def _fence_error(group: list[dict[str, Any]], op: dict[str, Any]) -> str:
     return ""
 
 
-def _transfer_error(group: list[dict[str, Any]], op: dict[str, Any]) -> str:
+def _transfer_error(group: list[dict[str, Any]], op: dict[str, Any], known: dict[str, dict[str, Any]]) -> str:
+    from scripts.swarm import delivery_batching
+
     for member in group[1:]:
+        if delivery_batching.owner(member["id"], known) == group[0]["id"]:
+            continue
         if not (member.get("claimed_by") or member.get("branch")):
             continue
         transfer = op.get("transfers", {}).get(member["id"], {})
@@ -112,16 +118,10 @@ def _scope_error(group: list[dict[str, Any]], known: dict[str, dict[str, Any]]) 
     ]
     if reason := refusal(compatible, known, FOLD_CEILING):
         return reason
-    included = {row["id"]: row for row in group}
-    pending = list(included.values())
-    while pending:
-        for member in pending.pop().get("group_members", []):
-            if member not in known:
-                return "group scope contains a missing member"
-            if member not in included:
-                included[member] = known[member]
-                pending.append(known[member])
-    files = delivery_batching.intended(list(included.values()))
+    included = delivery_batching.scope(group, known)
+    if included is None:
+        return "group scope contains a missing member"
+    files = delivery_batching.intended(included)
     if files is not None and len(files) > delivery_batching.MAX_FILES:
         return "task group exceeds twenty intended files; record a coherent partition"
     return ""
@@ -173,16 +173,22 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
 
 
 def _group(known: dict[str, dict[str, Any]], op: dict[str, Any], ctx: OpContext) -> bool:
+    from scripts.swarm import delivery_batching
+
     lead_id = op["item"].split("/")[1]
     if any(task_id not in known for task_id in (lead_id, *op["members"])):
-        return False
-    group = [known[lead_id], *(known[m] for m in op["members"])]
-    if reason := _fence_error(group, op) or _transfer_error(group, op) or _scope_error(group, known):
-        ctx.refused.append(f"{op['item']} cannot lead this group: {reason}")
         return False
     previous = known[lead_id].get("group_members", [])
     if set(op["members"]).issubset(previous) and all(known[m].get("merged_into") == lead_id for m in op["members"]):
         return True
+    group = [known[lead_id], *(known[m] for m in op["members"])]
+    included = delivery_batching.scope(group, known)
+    if included is None:
+        ctx.refused.append("group scope contains a missing member")
+        return False
+    if reason := _fence_error(included, op) or _transfer_error(included, op, known) or _scope_error(group, known):
+        ctx.refused.append(f"{op['item']} cannot lead this group: {reason}")
+        return False
     known[lead_id]["group_members"] = list(dict.fromkeys([*previous, *op["members"]]))
     ctx.stamp(f"{op['item']}/group_members", op["by"])
     for member in op["members"]:

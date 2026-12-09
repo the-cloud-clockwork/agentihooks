@@ -14,6 +14,7 @@ def row(task_id: str, **fields: Any) -> dict[str, Any]:
     return {
         "id": task_id,
         "state": "open",
+        "phase": "phase",
         "repository_ids": ["github.com/o/r"],
         "doc_items": [],
         "seams": [],
@@ -246,7 +247,13 @@ def test_shared_relation_read_preserves_input_scope_and_proof() -> None:
 def test_live_territory_scope_needs_no_new_metadata() -> None:
     rows = [
         {"id": "lead", "state": "open", "repositories": ["/repos/r"], "territory": ["scripts/swarm"], "phase": "phase"},
-        {"id": "sibling", "state": "pr", "repositories": ["/repos/r"], "territory": ["scripts/swarm/queue.py"]},
+        {
+            "id": "sibling",
+            "state": "pr",
+            "repositories": ["/repos/r"],
+            "territory": ["scripts/swarm/queue.py"],
+            "phase": "phase",
+        },
         {"id": "foreign", "state": "open", "repositories": ["/repos/other"], "territory": ["scripts/swarm"]},
         {"id": "phase-only", "state": "open", "repositories": ["/repos/r"], "phase": "phase"},
     ]
@@ -272,3 +279,43 @@ def test_live_plan_slices_match_only_their_own_plan() -> None:
 def test_missing_live_scope_is_not_required_metadata() -> None:
     rows = [{"id": "lead", "state": "open"}, {"id": "other", "state": "claimed"}]
     assert delivery_relations.select(rows, "lead") == [rows[0]]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_territory_relations_stay_inside_declared_phase() -> None:
+    rows = [
+        row("lead", territory=["scripts/swarm"], phase="one"),
+        row("same-phase", territory=["scripts/swarm/queue.py"], phase="one"),
+        row("other-phase", territory=["scripts/swarm"], phase="two"),
+        row("unphased", territory=["scripts/swarm"], phase=""),
+    ]
+    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "same-phase"}
+    assert delivery_relations.select(rows, "unphased") == [rows[3]]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_seam_relations_require_the_same_declared_phase() -> None:
+    rows = [
+        row("lead", seams=["queue"], phase="one"),
+        row("same", seams=["queue"], phase="one"),
+        row("other", seams=["queue"], phase="two"),
+        row("missing", seams=["queue"], phase=""),
+    ]
+    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "same"}
+    assert {item["id"] for item in delivery_relations.select(rows, "missing")} == {"missing"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_document_and_complete_plan_identity_cross_phase() -> None:
+    rows = [
+        row("lead", doc_items=["doc:item"], phase="one"),
+        row("document", doc_items=["doc:item"], phase="two"),
+        row("other", doc_items=["doc:other"], phase="two"),
+    ]
+    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "document"}
+    rows = [
+        row("lead", plan_url="https://github.com/o/r/issues/1", plan_slice="queue", phase="one"),
+        row("slice", plan_url="https://github.com/o/r/issues/1", plan_slice="queue", phase="two"),
+        row("other", plan_url="https://github.com/o/r/issues/2", plan_slice="queue", phase="two"),
+    ]
+    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "slice"}

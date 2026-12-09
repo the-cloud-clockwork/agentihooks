@@ -1,4 +1,5 @@
 from collections.abc import Collection, Mapping, Sequence
+from copy import deepcopy
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -7,7 +8,27 @@ from scripts.swarm.store import SwarmError
 
 MIN_FILES = 10
 MAX_FILES = 20
-FENCE = ("state", "claimed_by", "claim_generation", "branch")
+FENCE = (
+    "state",
+    "claimed_by",
+    "claim_generation",
+    "branch",
+    "group_members",
+    "merged_into",
+    "territory",
+    "repository_ids",
+    "repositories",
+    "doc_items",
+    "doc_item",
+    "seams",
+    "phase",
+    "plan_url",
+    "plan_slice",
+    "slice",
+    "intended_files",
+    "description",
+    "contract",
+)
 
 
 def owner(task_id: str, rows: Mapping[str, Mapping[str, Any]]) -> str:
@@ -62,13 +83,26 @@ def held(task: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]) -> bool
     return task["id"] not in admitted
 
 
+def scope(group: Sequence[dict[str, Any]], known: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]] | None:
+    included = {row["id"]: row for row in group}
+    pending = list(included.values())
+    while pending:
+        for member in pending.pop().get("group_members", []):
+            if member not in known:
+                return None
+            if member not in included:
+                included[member] = known[member]
+                pending.append(known[member])
+    return list(included.values())
+
+
 def fence(row: Mapping[str, Any]) -> dict[str, Any]:
     defaults: dict[str, Any] = {"state": "open", "claimed_by": "", "claim_generation": 0, "branch": ""}
-    return {key: row.get(key, defaults[key]) for key in FENCE}
+    return deepcopy({key: row.get(key, defaults.get(key)) for key in FENCE})
 
 
 def fenced(rows: Sequence[Mapping[str, Any]], expected: Mapping[str, Any]) -> bool:
-    return all(expected.get(row["id"]) == fence(row) for row in rows)
+    return set(expected) == {row["id"] for row in rows} and all(expected.get(row["id"]) == fence(row) for row in rows)
 
 
 def secure_url(value: Any) -> bool:

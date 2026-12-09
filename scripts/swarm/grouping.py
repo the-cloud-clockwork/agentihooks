@@ -31,28 +31,29 @@ TOLD = "For your information: the swarm grouped tasks {members} under task {lead
 
 
 def group_pass(slug: str, config: SwarmConfig, store: RedisStore, ledger: Any, doc: dict[str, Any]) -> list[str]:
+    from scripts.swarm import delivery_batching
+
     seen = store.key(slug, SEEN)
     asked = set(store.redis.hkeys(seen))
     fresh = list(islice((g for g in candidates(doc) if key(g) not in asked), PER_TICK))
     if not fresh:
         return []
-    verdicts = [True] * len(fresh)
+    known = {row["id"]: row for row in doc["tasks"]}
     mail, actions = Mail(InboxStore(store.redis), store, slug), []
-    for group, yes in zip(fresh, verdicts):
-        if not yes:
-            store.redis.hset(seen, key(group), "declined")
-            continue
+    for group in fresh:
+        included = delivery_batching.scope(group, known)
+        applies = (
+            config.autonomy in APPLIES
+            and included is not None
+            and not any(row.get("claimed_by") or row.get("branch") for row in included)
+        )
         try:
-            actions += (
-                _apply(slug, ledger, mail, group)
-                if config.autonomy in APPLIES and not any(t.get("claimed_by") or t.get("branch") for t in group)
-                else _propose(slug, ledger, mail, group)
-            )
+            actions += _apply(slug, ledger, mail, group, known) if applies else _propose(slug, ledger, mail, group)
         except LedgerRefused:
             actions.append(f"skipped grouping under task {group[0]['id']}: the ledger refused its write")
             store.redis.hset(seen, key(group), "refused")
             continue
-        store.redis.hset(seen, key(group), "applied" if config.autonomy in APPLIES else "proposed")
+        store.redis.hset(seen, key(group), "applied" if applies else "proposed")
     return actions
 
 
@@ -107,14 +108,15 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
             continue
         group = sorted(
             (lookup.rows[root] for root in roots),
-            key=lambda row: (not bool(row.get("claimed_by") or row.get("branch")), ledger_rank.order(row)),
+            key=lambda row: (not bool(row.get("claimed_by") or row.get("branch")), ledger_rank.order(row), row["id"]),
         )
-        if len({tuple(sorted(row.get("repository_ids", []))) for row in group}) != 1:
+        if len({lookup.keys[row["id"]].scopes for row in group}) != 1:
             continue
         flattened = [lookup.rows[member] for member in component]
         files = delivery_batching.intended(flattened)
         if files is not None and len(files) > delivery_batching.MAX_FILES:
             continue
+        group = group[: ledger_groups.MAX_TASKS]
         compatible = [
             {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""} for row in group
         ]
@@ -157,12 +159,17 @@ def key(group):
     return ",".join(sorted(t["id"] for t in group))
 
 
-def _apply(slug: str, ledger: Any, mail: Any, group: list[dict[str, Any]]) -> list[str]:
+def _apply(
+    slug: str, ledger: Any, mail: Any, group: list[dict[str, Any]], known: dict[str, dict[str, Any]]
+) -> list[str]:
     from scripts.swarm import delivery_batching
 
     lead, members = group[0]["id"], [t["id"] for t in group[1:]]
     if any(row.get("group_members") for row in group):
-        ledger.group_tasks(slug, lead, members, if_match={row["id"]: delivery_batching.fence(row) for row in group})
+        included = delivery_batching.scope(group, known)
+        if included is None:
+            raise LedgerRefused
+        ledger.group_tasks(slug, lead, members, if_match={row["id"]: delivery_batching.fence(row) for row in included})
     else:
         ledger.group_tasks(slug, lead, members)
     group[0]["group_members"] = list(dict.fromkeys([*group[0].get("group_members", []), *members]))
