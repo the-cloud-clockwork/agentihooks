@@ -2,6 +2,32 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1435 · 2026-12-09
+
+### 2026-12-09 · cdb9cf999bc4 · #15589 · @agenticore-app
+
+**Batch handoff observation seat reads per pass**
+
+This change fixes historical transfer observation so it no longer rereads the same seat's registry data one at a time for every eligible transfer; instead it collects each distinct eligible seat and reads them all in a single fresh batch, binding only the exact current occupant and generation. On the measured synthetic workload this cut 1222 sequential seat reads down to one batch of 62 commands, with no change to obsolete transfers or seat occupy/confirm behavior, which matters because the per-transfer synchronous reads were pushing the observer past its tick budget as traffic grew.
+
+### 2026-12-09 · 01508a5cfd50 · #15570 · @agenticore-app
+
+**Name failed queue units before skipped shard checkers**
+
+This change fixes the merge queue's diagnostic logic so a skipped bare shard-check job is retained in inventory instead of being rejected outright, and reorders verification to report failed original units before checking required results. Previously, GitHub's bare skipped shard-checker caused an "Unexpected shard checker" error that masked the real failing unit, so timeout investigations couldn't identify which shard leg actually failed. Now failed merge groups correctly name the true failing unit, letting troubleshooting target the right shard instead of being blocked by a crash, while existing rejection of malformed, duplicate, or mismatched checkers remains intact.
+
+### 2026-12-09 · 2c839b70cc8c · #15197 · @agenticore-app
+
+**Prepare protected current lab verdict acceptance**
+
+This change updates the required status-gate comparison so it strips only the exact, reviewed current-lab-verdict prefix before comparing fresh aggregation results against accepted forms, fixing stale captured outputs being treated as valid after checks have changed. The production workflow itself is untouched; this only prepares exact matching logic for the frozen candidate blob announced separately, ahead of the actual workflow cutover. It was validated against 243–244 passing cases, confirmed to correctly fail on the old fixture, and reviewed with zero outstanding findings, so it's a safe, isolated correctness fix rather than a behavioral change to production gating yet.
+
+### 2026-12-09 · 66046aef3a70 · #15447 · @agenticore-app
+
+**Detach tick master launch from the placement worker**
+
+This change stops the tick placement worker from blocking on a slow master login by moving the master launch into a detached child process, reserving and dispatching it rather than waiting inline, so the worker stays free for the next placement step while a later pass checks startup and launch completion. The detached child still runs the original launch under its launch lock and controller lease, preserving existing startup, retry, and fencing behavior, with a bounded Redis record tracking each in-flight launch so delayed children and forced outages are handled correctly.
+
 ## v2.17.1434 · 2026-12-09
 
 ### 2026-12-09 · f84fde7e24ce · #15580 · @agenticore-app
