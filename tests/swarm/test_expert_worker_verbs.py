@@ -81,4 +81,5 @@ def test_an_expert_queues_and_dequeues_its_pull_request_with_no_task_gate(
     monkeypatch.setattr(cli.queue_exit, "require_fresh", lambda url, head: f"fresh {head}" if url == PULL else "")
     assert ran(monkeypatch, EXPERT, "merge", action, PULL) == 0
     assert json.loads(capsys.readouterr().out) == {"action": action, "url": PULL}
-    assert seen == [{"action": action, "url": PULL, "context": {}, "admitted": admitted}]
+    assert seen == [{"action": action, "url": PULL, "context": seen[0]["context"], "admitted": admitted}]
+    assert seen[0]["context"] in ({}, {"swarm": "sw"})

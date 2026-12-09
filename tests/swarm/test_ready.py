@@ -715,11 +715,19 @@ def test_the_merge_pass_squash_merges_without_a_queue_or_tests_workflow(
     merging.store.create(SwarmConfig("sw", TOP, 1, 1))
     merging.pulls[URL] = GREEN
     monkeypatch.setattr(merge_queue.ledger_events, "view", read_pull)
+    monkeypatch.setattr(
+        "scripts.swarm.ledger_client.LedgerClient",
+        lambda: SimpleNamespace(
+            tasks_targeting=lambda slug, url: [merging.rows["t1"]],
+            delivery_siblings=lambda slug, task_id: [merging.rows["t1"]],
+        ),
+    )
     pull = {
         "id": "PR_one",
         "state": "OPEN",
         "headRefOid": HEAD,
         "baseRefName": "dev",
+        "changedFiles": 10,
         "baseRef": {"branchProtectionRule": None},
         "mergeQueueEntry": None,
         "isDraft": False,
