@@ -53,6 +53,7 @@ def measure_groups(redis: Any, monkeypatch: pytest.MonkeyPatch) -> GroupCommands
     return counts
 
 
+@pytest.mark.feature("review-group-supersede")
 def test_review_groups_batch_only_the_live_supersession_window(monkeypatch: pytest.MonkeyPatch) -> None:
     bus, found, ledger = open_bus(BusConfig()), store(), ClosingLedger()
     history = [group(found, f"history-{i}", 7, state="done") for i in range(120)]
