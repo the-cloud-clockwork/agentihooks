@@ -14,12 +14,10 @@ import yaml
 from scripts import ci_frozen, ci_wiring, gate_protected
 from scripts.ci_lab import expressions
 from tests.ci.lab_wiring import edited_lab_condition
+from tests.gate_workflow_forms import legacy_gate_workflows
 
 _ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
-
-
-from tests.gate_workflow_forms import legacy_gate_workflows
 
 
 def _workflow():
@@ -1141,7 +1139,6 @@ def test_a_hand_edited_lab_aggregation_is_red(edit: tuple[str, str]) -> None:
 
 
 def _repository_lab_form() -> tuple[dict[str, Any], dict[str, Any], ci_wiring.Wiring, dict[str, Any]]:
-    """Return the repository workflows, a head copy of them, the wiring config and the actors."""
     from scripts import ci_runner_trust
 
     workflows = legacy_gate_workflows(ci_wiring.load(_ROOT))
@@ -1710,7 +1707,7 @@ fi
 
 
 @pytest.mark.parametrize("diagnostic", [False, True])
-def test_selection_diagnostic_preserves_the_current_required_gate(diagnostic):
+def test_selection_diagnostic_preserves_the_current_required_gate(diagnostic: bool) -> None:
     base = legacy_gate_workflows(ci_wiring.load(_ROOT))
     legacy = base["test.yml"]["jobs"]["gate-required"]["steps"][0]
     legacy["run"] = _without_forwarded_stats(legacy["run"])
@@ -2579,7 +2576,7 @@ def _with_forwarded_stats(run):
     return _SELECTION_DIAGNOSTIC + _FORWARDED_STATS + _without_forwarded_stats(run)
 
 
-def test_the_current_required_gate_accepts_the_forwarded_statistics_form():
+def test_the_current_required_gate_accepts_the_forwarded_statistics_form() -> None:
     base = legacy_gate_workflows(ci_wiring.load(_ROOT))
     head = copy.deepcopy(base)
     step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
