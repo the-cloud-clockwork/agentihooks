@@ -8,6 +8,9 @@
     "tests/handoff/test_observe_occupancy.py::test_observe_requires_the_current_occupant_and_exact_generation",
     "tests/handoff/test_observe_occupancy.py::test_observe_keeps_a_transfer_for_a_missing_seat_unchanged",
     "tests/handoff/test_observe_occupancy.py::test_observe_keeps_an_unlaunched_successor_pending",
-    "tests/handoff/test_observe_occupancy.py::test_observe_preserves_a_live_binding_after_the_occupant_changes"
+    "tests/handoff/test_observe_occupancy.py::test_observe_preserves_a_live_binding_after_the_occupant_changes",
+    "tests/handoff/test_observe_occupancy.py::test_observe_batches_the_historical_workload_once_per_distinct_seat",
+    "tests/handoff/test_observe_occupancy.py::test_observe_refreshes_the_seat_snapshot_on_each_pass",
+    "tests/handoff/test_observe_occupancy.py::test_observe_does_not_read_seats_without_eligible_transfers"
   ]
 }
