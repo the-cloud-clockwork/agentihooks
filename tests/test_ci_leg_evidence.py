@@ -17,7 +17,11 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
     wait = "while True: __import__('ctypes').PyDLL(None).sleep(90)" if hold_gil else "__import__('time').sleep(90)"
     (tmp_path / "test_wait.py").write_text(f"def test_wait():\n    {wait}\ndef test_wait_again():\n    {wait}\n")
     env = {key: value for key, value in os.environ.items() if not key.startswith(("COV_CORE_", "COVERAGE_", "PYTEST_"))}
-    env.update(PYTHONPATH=str(root), CI_LEG_CAPTURE_SECONDS="3", CI_LEG_EVIDENCE=str(tmp_path / "evidence"))
+    env.update(
+        PYTHONPATH=str(root),
+        CI_LEG_CAPTURE_DEADLINE=str(time.monotonic() + 6),
+        CI_LEG_EVIDENCE=str(tmp_path / "evidence"),
+    )
     process = subprocess.Popen(
         [sys.executable, "-m", "pytest", "-q", "-p", "scripts.ci_leg_evidence", "-n", workers, "test_wait.py"],
         cwd=tmp_path,
@@ -104,6 +108,7 @@ def test_capture_records_counters_signals_threads_and_releases_timer(tmp_path: P
         assert snapshot["role"] == "gw0"
         assert snapshot["deadline"] == 110.0
         assert snapshot["elapsed"] == 0.0
+        assert snapshot["captured_at"] == 100.0
         assert "usage_usec" in snapshot["cgroup"]["cpu.stat"]
         assert set(snapshot["cgroup"]) == {"cpu.stat", "cpu.pressure", "memory.pressure", "io.pressure"}
         assert all("some" in snapshot["cgroup"][name] for name in ("cpu.pressure", "memory.pressure", "io.pressure"))
@@ -131,13 +136,13 @@ def test_configuration_shares_controller_deadline_and_stays_disabled_without_opt
 
     config = Mock(spec=["stash", "add_cleanup"])
     config.stash = {}
-    monkeypatch.delenv("CI_LEG_CAPTURE_SECONDS", raising=False)
+    monkeypatch.delenv("CI_LEG_CAPTURE_DEADLINE", raising=False)
     pytest_configure(config)
     config.add_cleanup.assert_not_called()
     node = SimpleNamespace(config=config, workerinput={})
     pytest_configure_node(node)
     assert node.workerinput == {}
-    monkeypatch.setenv("CI_LEG_CAPTURE_SECONDS", "20")
+    monkeypatch.setenv("CI_LEG_CAPTURE_DEADLINE", "120.0")
     monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
     with (
         patch("scripts.ci_leg_evidence.LegEvidence") as evidence,
@@ -163,7 +168,6 @@ def test_delayed_configuration_keeps_step_deadline(monkeypatch: pytest.MonkeyPat
     config = Mock(spec=["stash", "add_cleanup"])
     config.stash = {}
     monkeypatch.setenv("CI_LEG_CAPTURE_DEADLINE", "660.0")
-    monkeypatch.setenv("CI_LEG_CAPTURE_SECONDS", "660")
     monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
     with (
         patch("scripts.ci_leg_evidence.LegEvidence") as evidence,
