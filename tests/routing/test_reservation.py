@@ -23,7 +23,7 @@ def test_slot_gate_matches_only_its_harness_subscription_and_normalized_account(
 
 
 @pytest.mark.feature("worker-master-slot-gate")
-def test_slot_gate_lists_all_login_slots_without_master_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_slot_gate_lists_only_login_slots_with_a_live_master(monkeypatch: pytest.MonkeyPatch) -> None:
     accounts = (
         MasterAccount("claude", "first"),
         MasterAccount("claude", "next_slot", slot=2),
@@ -32,10 +32,45 @@ def test_slot_gate_lists_all_login_slots_without_master_reads(monkeypatch: pytes
     load = Mock(return_value=accounts)
     monkeypatch.setattr(reservation.master_account, "load_logins", load)
     monkeypatch.setattr(reservation, "interactive_sessions", Mock(side_effect=AssertionError("master census")))
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, environ: frozenset({"first"}))
     environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
-    assert reservation.slot_gate("claude", environ) == reservation.SlotGate("claude", frozenset({"first", "next-slot"}))
-    assert reservation.slot_gate("codex", environ).accounts == frozenset({"cx"})
+    assert reservation.slot_gate("claude", environ) == reservation.SlotGate("claude", frozenset({"first"}))
     load.assert_called_with(environ)
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+def test_slot_gate_closes_nothing_with_no_live_master_anywhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = (MasterAccount("claude", "first"), MasterAccount("claude", "second", slot=2))
+    monkeypatch.setattr(reservation.master_account, "load_logins", Mock(return_value=accounts))
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, environ: frozenset())
+    gate = reservation.slot_gate("claude", {})
+    assert gate.accounts == frozenset()
+    assert not gate.closes("first", 50.0)
+    assert not gate.closes("second", 50.0)
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+def test_slot_gate_leaves_the_account_without_a_live_master_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = (MasterAccount("claude", "first"), MasterAccount("claude", "second", slot=2))
+    monkeypatch.setattr(reservation.master_account, "load_logins", Mock(return_value=accounts))
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, environ: frozenset({"first"}))
+    gate = reservation.slot_gate("claude", {})
+    assert gate.closes("first", 50.0)
+    assert not gate.closes("second", 50.0)
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+def test_live_master_accounts_reads_the_published_hive_census(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import aggregate
+
+    rows = {
+        "claude:first": {"masters": 1},
+        "claude:second": {"masters": 0},
+        "codex:default": {"masters": 2},
+    }
+    monkeypatch.setattr(aggregate, "current", lambda now: rows)
+    assert reservation.live_master_accounts("claude", {}) == frozenset({"first"})
+    assert reservation.live_master_accounts("codex", {}) == frozenset({"default"})
 
 
 @pytest.mark.feature("worker-master-slot-gate")
@@ -72,6 +107,7 @@ def test_interactive_sessions_count_the_slug_marker(tmp_path: Path) -> None:
 @pytest.mark.feature("worker-master-slot-gate")
 def test_slot_gate_reads_the_declared_login_for_each_harness(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reservation.master_account, "load_logins", lambda env: (MasterAccount("claude", "slot"),))
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, environ: frozenset({"slot"}))
     gate = reservation.slot_gate("claude", {})
     assert gate.accounts == frozenset({"slot"})
     assert gate.closes("slot", 30.0)

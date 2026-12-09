@@ -1,0 +1,13 @@
+{
+  "id": "master-login-reservation-live-master",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "The slot gate reads the live hive session census and keeps in its closed set only a declared master login account that census shows a live master on now; an account with no live master anywhere stays open to workers at every week reading.",
+  "seam": "reservation.slot_gate, reservation.live_master_accounts and scripts.routing.aggregate.current",
+  "tests": [
+    "tests/routing/test_master_login_ceiling.py::test_slot_gate_closes_only_the_login_with_a_live_master",
+    "tests/routing/test_master_login_ceiling.py::test_slot_gate_closes_nothing_with_no_live_master",
+    "tests/routing/test_master_login_ceiling.py::test_slot_gate_reads_hive_master_counts"
+  ],
+  "semgrep_rule": "feature-worker-master-slot-gate"
+}

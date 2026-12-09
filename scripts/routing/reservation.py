@@ -8,7 +8,7 @@ from scripts.routing import master_account
 from scripts.routing.slots import API, account_key
 
 WORKER_WEEK_LEFT = 70.0
-WORKER_REASON = "reserved master slot: workers stop at 70% of the week left"
+WORKER_REASON = "a master runs on this account: workers stop at 70% of the week left"
 MASTER_LEAVES = 98.0
 MASTER_NAME = "master@"
 AGENT_NAME = "AGENTIHOOKS_AGENT_NAME"
@@ -95,9 +95,25 @@ def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
 
     try:
         accounts = master_account.load_logins(environ)
-        return SlotGate(harness, frozenset(account_key(each.slug) for each in accounts if each.harness == harness))
+        declared = frozenset(account_key(each.slug) for each in accounts if each.harness == harness)
+        return SlotGate(harness, declared & live_master_accounts(harness, environ))
     except (OSError, RedisError):
         return SlotGate(harness, frozenset())
+
+
+def live_master_accounts(harness: str, environ: Mapping[str, str]) -> frozenset[str]:
+    """Every account with a live master right now, from the same live hive session reports `aggregate` already
+    publishes: each live hive's report carries an `interactive:<harness>:<account>` count of master claude ai login
+    or Codex interactive sessions on it, written by the hive daemon from `interactive_sessions`."""
+    import time
+
+    from scripts.routing import aggregate
+
+    prefix = f"{harness}:"
+    rows = aggregate.current(time.time())
+    return frozenset(
+        slot.removeprefix(prefix) for slot, row in rows.items() if slot.startswith(prefix) and row.get("masters", 0) > 0
+    )
 
 
 def _session(harness: str, pid: int, proc: Path) -> bool:

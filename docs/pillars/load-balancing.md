@@ -334,46 +334,47 @@ other declaration in place; `--clear` without a harness clears both. These
 commands declare an identity; sign in separately using the
 [master login procedure](../reference/account-login.md#master-claude-ai-login).
 
-The declared account keeps weekly headroom according to how many masters are
-live on it, across swarms. The 70/60/50 rule is a ceiling on **weekly quota
-used**, not the percentage left and not a session cap:
+The declared account keeps weekly headroom only while a master is live on it,
+right now, across swarms. The 70 percent rule is a ceiling on **weekly quota
+used**, not the percentage left and not a session cap, and it applies only to
+an account with a live master:
 
-| Live masters on the declared account | Worker ceiling: week used | Headroom left at the ceiling |
+| Live master on the declared account | Worker ceiling: week used | Headroom left at the ceiling |
 |---|---|---|
-| 0 | No master reservation | Normal quota rules apply |
-| 1 | 70% | 30% |
-| 2 | 60% | 40% |
-| 3 or more | 50% | 50% |
+| none | No master reservation | Normal quota rules apply |
+| one or more | 70% | 30% |
 
 The reservation covers every declared master login account: each harness's
 first slot (`master-account-claude`, `master-account-codex`) and the Claude
 login slots two to five (`master-account-claude-2` to `master-account-claude-5`).
-Each account counts its own live masters (interactive sessions marked for it,
-swarm master agents on it and the masters the hive reports name) and closes on
-its own ceiling.
+Each account is checked against the live hive session census (interactive
+sessions marked for it, swarm master agents on it and the masters the hive
+reports name); an account the census shows no live master on stays open to
+workers at every week reading, and one it shows live closes at the ceiling.
 
-At or above the ceiling, new workers and worker quota handoffs cannot select
-that account, on every worker route: workstation Claude and Codex routing, the
-hive launch, hub admission and the controller's fleet accounts. A running
-worker's quota policy uses the same ceiling and hands the worker off. Masters
-are exempt from the worker reservation; their normal account eligibility and
-quota limits still apply. Other accounts keep their normal routing rules, and
-workers can use their tokens or the configured API capacity.
+At or above the ceiling, on an account with a live master, new workers and
+worker quota handoffs cannot select that account, on every worker route:
+workstation Claude and Codex routing, the hive launch, hub admission and the
+controller's fleet accounts. A running worker's quota policy uses the same
+ceiling and hands the worker off. Masters are exempt from the worker
+reservation; their normal account eligibility and quota limits still apply.
+Other accounts, and a declared account with no live master, keep their normal
+routing rules, and workers can use their tokens or the configured API
+capacity.
 
-For example, with one master and 65% of its account's week used, workers may
-still use that account. A second master lowers the ceiling to 60%, so the same
-65% reading now closes it to workers. With three masters, workers stop selecting
-it at 50% used. When the count drops, the next reservation reading uses the
-corresponding ceiling; with no live master the reservation disappears.
+For example, with a live master and 65% of its account's week used, workers
+may still use that account below 70%, and are refused at 70% and above. Once
+every master on that account leaves, the next reservation reading finds no
+live master and the reservation disappears, whatever the week used reads.
 
 A master placed on a token route sees the declared account with its original
-session cap and quota state. With one live master, the declared account at 72%
+session cap and quota state. With a live master, the declared account at 72%
 of the week used with five hour room left, and every other account spent, a
 worker is refused, while a new or handed off master on fallback auth is placed
 on the declared account.
 
 The account report includes the reason, for example
-`reserved for 2 live masters: workers stop at 60% of the week`. Use
+`a master runs on this account: workers stop at 70% of the week left`. Use
 `agentihooks balance` and `agentihooks quota` to inspect the declaration and
 reservation. See [Interactive masters and Remote Control](swarm.md#interactive-masters-and-remote-control)
 for launch authentication, fallback and phone access.
@@ -448,7 +449,8 @@ closes when all of these hold:
 - its harness and account match the declared master account of that harness;
 - it is not an api row;
 - its week left is known; a week whose reset time has passed counts as reset;
-- the week used reaches the ceiling for the live master count.
+- a live master is on the account now, and the week used reaches the 70%
+  ceiling.
 
 A closed row shows state `CLOSED`, cap `0` and `(reserved)` after the account
 name and its `MASTER <tier>` mark. One line per closed row under the table
@@ -461,8 +463,8 @@ $ agentihooks balance
 1  claude   home MASTER Max (reserved)     subscription  CLOSED  2/0       -       0    -             90%      -         30%      -         -
 2  codex    default MASTER Pro (reserved)  subscription  CLOSED  1/0       -       0    -             90%      -         20%      -         -
 3  codex    spare                          subscription  NORMAL  0/6       -       6    -             90%      -         80%      -         -
-claude home: reserved for 2 live masters: workers stop at 60% of the week
-codex default: reserved for 1 live master: workers stop at 70% of the week
+claude home: a master runs on this account: workers stop at 70% of the week left
+codex default: a master runs on this account: workers stop at 70% of the week left
 ```
 
 With `--fable` the table lists Claude rows only, so only the Claude line
@@ -490,9 +492,9 @@ Swarm capacity, the account list the swarm tick, hive launches and agent
 choice place agents from, keeps the declared master account closed for
 workers from the first reading that closes it until that account's week
 resets. A later reading that would reopen it under the live rule does not
-reopen it. The live ceiling moves with the live master count, so without this
-closure a lane agent could be placed on the account between two readings that
-both close it.
+reopen it. The live rule follows whether a master is live on the account right
+now, so without this closure a lane agent could be placed on the account
+between two readings that both close it.
 
 On each capacity read, for each harness with a declared master account:
 
@@ -519,20 +521,20 @@ The closure ends when any of these happens:
 - the declaration names another account; declaring the first account again
   before its reset brings the closure back, since the key is still there.
 
-A live master count that drops, to zero included, does not end it. The closure
-applies only to the declared account's non api row on its own harness. A row
-with no known week reset is never stored, and a Redis read or write failure
-leaves only the live rule in charge for that read, so a count drop during the
+The last master on the account leaving does not end it. The closure applies
+only to the declared account's non api row on its own harness. A row with no
+known week reset is never stored, and a Redis read or write failure leaves
+only the live rule in charge for that read, so a master leaving during the
 failure can still reopen the row for workers.
 
-Example: `home` is the declared Claude master account, its week is 61% used
-and two masters are live, so the live rule closes it at the 60% ceiling and the
-key is written. One master ends. Under the live rule the ceiling rises to 70%
-and `home` would reopen, but swarm capacity still shows it closed:
+Example: `home` is the declared Claude master account, its week is 71% used
+and a master is live on it, so the live rule closes it at the 70% ceiling and
+the key is written. The master ends. Under the live rule `home` would reopen
+at once, but swarm capacity still shows it closed:
 
 ```text
 $ agentihooks swarm <slug> status | grep "quota account claude home"
-quota account claude home  closed  routing 39% left, reserved for 2 live masters: workers stop at 60% of the week, read 0m ago  sessions 1
+quota account claude home  closed  routing 29% left, a master runs on this account: workers stop at 70% of the week left, read 0m ago  sessions 1
 ```
 
 `agentihooks balance` reads the live rule only, so for the same reading it
