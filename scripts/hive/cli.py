@@ -677,9 +677,9 @@ def _required_report(hive_id: str, found: dict[str, Any] | None, member: bool) -
 
 
 def _inventory_report(hive_id: str, snapshot: dict[str, Any], sections: tuple[str, ...]) -> list[str]:
-    from scripts.hive import config_inventory
+    from scripts.hive import config
 
-    errors = config_inventory.errors(snapshot, sections)
+    errors = config.failures(snapshot, sections)
     if {"profiles", "rules", "skills"}.intersection(sections):
         for entry in snapshot.get("unmanaged", []):
             print(f"  {hive_id} info unmanaged {entry}")
@@ -691,13 +691,13 @@ def _inventory_report(hive_id: str, snapshot: dict[str, Any], sections: tuple[st
 
 
 def _report(hive_id: str, base: dict[str, Any], other: dict[str, Any] | None, sections: tuple[str, ...]) -> bool:
-    from scripts.hive import config, config_inventory
+    from scripts.hive import config
 
     if other is None:
         print(f"{hive_id}\tno configuration published")
         return True
     lines = config.differences(base, other, sections)
-    failed = bool(lines or config_inventory.errors(other, sections))
+    failed = bool(lines or config.failures(other, sections))
     print(f"{hive_id}\t{'differs' if failed else 'equal'}\t{config.summary(other, sections)}")
     for line in lines:
         print(f"  {line}")

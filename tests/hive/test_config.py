@@ -374,6 +374,37 @@ def test_compare_fails_on_source_traced_installation_errors_even_when_names_matc
 
 
 @pytest.mark.feature("hive-config-parity-sections")
+def test_compare_rejects_matching_unknown_cron_capability(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    for name in ("root", "vm"):
+        live(redis, name, full(crons=["unknown"]))
+    assert cli.main(["compare", "--base", "root", "--sections", "crons"]) == 1
+    assert "crons scheduler capability unknown" in capsys.readouterr().out
+    assert cli.main(["compare", "--base", "root", "--sections", "herdr"]) == 0
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_compare_rejects_unavailable_declared_source_even_when_names_match(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", full())
+    live(redis, "vm", full(artifact_errors=["global source shared_bundle unavailable"]))
+    assert cli.main(["compare", "--base", "root", "--sections", "skills"]) == 1
+    assert "global source shared_bundle unavailable" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-config-parity-sections")
 def test_compare_sections_filter_ignores_accounts_and_exits_zero(redis, monkeypatch, capsys) -> None:
     from scripts.hive import cli
 

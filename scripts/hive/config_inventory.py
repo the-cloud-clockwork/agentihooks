@@ -42,6 +42,20 @@ def _missing_profiles(sources: Sources, chain: str) -> list[str]:
     return sorted(name for name in chain.split(",") if name and name not in resolved)
 
 
+def _source_errors(sources: Sources) -> list[str]:
+    errors = [
+        f"global source {name} unavailable"
+        for name, path in (("bundle", sources.bundle), ("shared_bundle", sources.shared), ("user_bundle", sources.user))
+        if path is not None and not path.is_dir()
+    ]
+    errors.extend(
+        f"global source linked profile {name} unavailable"
+        for name in sources.registered
+        if name not in sources.linked or not _profile(sources.linked[name])
+    )
+    return errors
+
+
 def _features(sources: Sources, chain: str, kind: str, target: str = "claude") -> dict[str, Path]:
     from scripts import install
 
@@ -147,6 +161,7 @@ def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, 
     sources = _sources(installed)
     profiles, unmanaged = _profiles(sources)
     role_installs, errors, represented = _roles(state, sources)
+    errors.extend(_source_errors(sources))
     chain = _global_chain(installed)
     if not chain:
         errors.append("global profile unknown")
@@ -176,5 +191,8 @@ def errors(snapshot: Mapping[str, Any], sections: tuple[str, ...]) -> list[str]:
         entry
         for entry in snapshot.get("artifact_errors", [])
         if any(f" {section} " in entry for section in sections)
-        or (" profile " in entry and bool({"profiles", "rules", "skills"}.intersection(sections)))
+        or (
+            (" profile " in entry or " source " in entry)
+            and bool({"profiles", "rules", "skills", "mcp", "conditions"}.intersection(sections))
+        )
     ]

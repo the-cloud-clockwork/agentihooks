@@ -128,6 +128,15 @@ def differences(base: dict[str, Any], other: dict[str, Any], sections: tuple[str
     return lines
 
 
+def failures(found: Mapping[str, Any], sections: tuple[str, ...]) -> list[str]:
+    from scripts.hive import config_inventory
+
+    errors = config_inventory.errors(found, sections)
+    if "crons" in sections and config_probes.UNKNOWN in found.get("crons", []):
+        errors.append("crons scheduler capability unknown")
+    return errors
+
+
 def summary(found: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> str:
     return " ".join(f"{section}={len(found.get(section, []))}" for section in sections)
 

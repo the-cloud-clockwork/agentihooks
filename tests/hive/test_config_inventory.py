@@ -121,6 +121,33 @@ def test_unavailable_profile_source_fails_instead_of_grading_an_empty_install(
 
 
 @pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize("kind", ["bundle", "shared_bundle", "user_bundle"])
+def test_declared_bundle_source_must_remain_available(
+    installation: tuple[Path, Path, dict[str, Any]],
+    tmp_path: Path,
+    kind: str,
+) -> None:
+    home, state, installed = installation
+    installed[kind] = {"path": str(tmp_path / "unavailable")}
+    assert f"global source {kind} unavailable" in collect(home, state, installed)["artifact_errors"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize("has_path", [False, True])
+def test_registered_linked_source_must_remain_available_outside_the_active_chain(
+    installation: tuple[Path, Path, dict[str, Any]],
+    tmp_path: Path,
+    has_path: bool,
+) -> None:
+    home, state, installed = installation
+    entry = {"name": "brain"}
+    if has_path:
+        entry["path"] = str(tmp_path / "missing-linked")
+    installed["linked_profiles"] = [entry]
+    assert collect(home, state, installed)["artifact_errors"] == ["global source linked profile brain unavailable"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
 @pytest.mark.parametrize("kind", ["shared_bundle", "user_bundle"])
 def test_declared_bundle_layers_grade_their_managed_outputs(
     installation: tuple[Path, Path, dict[str, Any]],
