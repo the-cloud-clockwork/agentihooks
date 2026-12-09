@@ -377,7 +377,12 @@ def test_atomic_claim_rechecks_known_siblings(has_sibling: bool) -> None:
         "first",
         territory=["scripts/swarm"],
         phase="phase",
-        description="Build atomic claim admission. Seam: ledger_tasks.apply. Verify sibling refusal without mutation.",
+        description=(
+            "Build atomic claim admission at the ledger mutation boundary for code work. "
+            "The ledger_tasks.apply seam refuses an unfurled sibling and accepts an isolated task. "
+            "Preserve the complete document on refusal and keep normal ownership assignment on acceptance. "
+            "Done when tests prove both cases through the public mutation command without side effects."
+        ),
     )
     rows = [first]
     if has_sibling:
