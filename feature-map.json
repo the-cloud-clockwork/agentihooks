@@ -17,7 +17,16 @@
         "tests/swarm_ledger/test_delivery_siblings.py::test_missing_query_subject_is_refused",
         "tests/swarm_ledger/test_delivery_siblings.py::test_query_schema_accepts_only_a_bounded_subject",
         "tests/swarm_ledger/test_delivery_siblings.py::test_client_uses_one_projected_relation_query",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_task_update_preserves_structured_relation_and_file_evidence"
+        "tests/swarm_ledger/test_delivery_siblings.py::test_task_update_preserves_structured_relation_and_file_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_invalid_batching_evidence_is_rejected",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_selected_members_keep_their_evidence_marker",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_sibling_query_cannot_hide_work_with_other_filters",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_explicit_out_of_scope_and_closed_rows_are_excluded",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_repository_spelling_does_not_split_the_same_identity"
+      ],
+      "semgrep_rule": "delivery-sibling-query-bypass",
+      "rules": [
+        "delivery-sibling-query-bypass"
       ]
     },
     {

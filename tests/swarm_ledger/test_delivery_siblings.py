@@ -136,3 +136,50 @@ def test_task_update_preserves_structured_relation_and_file_evidence() -> None:
             },
         }
     )
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"repository_ids": ["https://user:password@github.com/o/r"]},
+        {"repository_ids": ["o/r"]},
+        {"intended_files": ["../outside.py"]},
+        {"intended_files": ["/outside.py"]},
+        {"intended_files": ["."]},
+    ],
+)
+def test_invalid_batching_evidence_is_rejected(fields: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        ledger_tasks.check_lists(fields)
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_unknown_selected_members_keep_their_evidence_marker() -> None:
+    rows = [row("owner", group_members=["lead"]), row("lead", seams=["queue"], group_members=["missing"])]
+    result = task_list.selecting(rows, {"siblings": "lead", "fields": "state"})["data"]
+    assert next(item for item in result if item["id"] == "lead")["batching_unknown"] == 1
+    assert "batching_unknown" not in next(item for item in result if item["id"] == "owner")
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_sibling_query_cannot_hide_work_with_other_filters() -> None:
+    assert not task_list.selection("tasks", {"siblings": "lead", "states": "open"})
+    assert not task_list.selection("tasks", {"siblings": "lead", "ids": "lead"})
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_explicit_out_of_scope_and_closed_rows_are_excluded() -> None:
+    rows = [
+        row("lead", seams=["queue"]),
+        row("closed", state="closed", seams=["queue"]),
+        row("cancelled", state="cancelled", seams=["queue"]),
+        row("outside", out_of_scope=True, seams=["queue"]),
+    ]
+    assert [item["id"] for item in task_list.selecting(rows, {"siblings": "lead"})["data"]] == ["lead"]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_repository_spelling_does_not_split_the_same_identity() -> None:
+    rows = [row("lead", seams=["queue"]), row("same", repository_ids=["GitHub.com/O/R.git"], seams=["queue"])]
+    assert {item["id"] for item in task_list.selecting(rows, {"siblings": "lead"})["data"]} == {"lead", "same"}

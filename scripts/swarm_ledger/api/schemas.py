@@ -74,6 +74,7 @@ PAGINATION = {
         "offset": {"type": "integer", "minimum": 0, "maximum": 1000000},
         "q": {"type": "string", "maxLength": 200},
         "targets": {"type": "string", "minLength": 1, "maxLength": 500},
+        "siblings": {"type": "string", "minLength": 1, "maxLength": 200},
         "task": {"type": "string", "minLength": 1, "maxLength": 200},
         "ids": {"type": "string", "maxLength": 8000},
         "states": {"type": "string", "maxLength": 200},

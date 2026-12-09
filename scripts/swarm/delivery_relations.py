@@ -1,0 +1,134 @@
+import re
+from collections import defaultdict, deque
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Any
+
+REPOSITORY = re.compile(r"[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
+CLOSED = frozenset({"done", "closed", "cancelled"})
+RELATIONS = ("doc_items", "seams", "territory")
+FIELDS = (
+    "state",
+    "repository_ids",
+    "doc_items",
+    "seams",
+    "territory",
+    "intended_files",
+    "group_members",
+    "merged_into",
+    "claimed_by",
+    "claim_generation",
+    "branch",
+    "branch_repo",
+    "pr_url",
+    "out_of_scope",
+    "kind",
+    "lane",
+    "profile",
+    "difficulty",
+    "depends_on",
+)
+
+
+def repository(value: str) -> str:
+    return value.lower().removesuffix(".git") if REPOSITORY.fullmatch(value) else ""
+
+
+def strings(row: Mapping[str, Any], key: str) -> list[str]:
+    value = row.get(key)
+    return value if isinstance(value, list) and all(isinstance(item, str) and item.strip() for item in value) else []
+
+
+def area(value: str) -> str:
+    path = PurePosixPath(value)
+    return "" if path.is_absolute() or ".." in path.parts else path.as_posix().rstrip("/")
+
+
+def active(row: Mapping[str, Any]) -> bool:
+    return row.get("state") not in CLOSED and row.get("out_of_scope") is not True
+
+
+def complete(row: Mapping[str, Any]) -> bool:
+    return (
+        bool(strings(row, "repository_ids"))
+        and all(repository(value) for value in strings(row, "repository_ids"))
+        and all(isinstance(row.get(key), list) and len(strings(row, key)) == len(row[key]) for key in RELATIONS)
+        and all(area(value) for value in strings(row, "territory"))
+    )
+
+
+def validate(fields: Mapping[str, Any]) -> None:
+    if any(not repository(value) for value in fields.get("repository_ids", [])):
+        raise ValueError("repository_ids must name a host, owner and repository without credentials")
+    if any(not area(value) or area(value) == "." for value in fields.get("intended_files", [])):
+        raise ValueError("intended_files must name relative files without parent traversal")
+
+
+@dataclass
+class Index:
+    rows: dict[str, dict[str, Any]]
+    exact: dict[tuple[str, str, str], set[str]]
+    below: dict[tuple[str, str], set[str]]
+    links: dict[str, set[str]]
+    unknown: list[str]
+
+    def neighbours(self, task_id: str) -> set[str]:
+        row = self.rows[task_id]
+        found = set(self.links.get(task_id, ()))
+        for repo in map(repository, strings(row, "repository_ids")):
+            for key in ("doc_items", "seams"):
+                for value in strings(row, key):
+                    found.update(self.exact.get((repo, key, value), ()))
+            for path in map(area, strings(row, "territory")):
+                for parent in (path, *map(str, PurePosixPath(path).parents)):
+                    found.update(self.exact.get((repo, "territory", parent), ()))
+                found.update(self.below.get((repo, path), ()))
+        return found
+
+    def component(self, task_id: str) -> set[str]:
+        found, pending = {task_id}, deque([task_id])
+        while pending:
+            added = self.neighbours(pending.popleft()) - found
+            found.update(added)
+            pending.extend(added)
+        return found
+
+
+def index(rows: Sequence[Mapping[str, Any]]) -> Index:
+    existing = {row["id"]: row for row in rows}
+    known = {task_id: dict(row) for task_id, row in existing.items() if active(row)}
+    result = Index(known, defaultdict(set), defaultdict(set), defaultdict(set), [])
+    for task_id, row in known.items():
+        members = [*strings(row, "group_members"), *([row["merged_into"]] if row.get("merged_into") else [])]
+        if not complete(row) or any(member not in existing for member in members):
+            result.unknown.append(task_id)
+        for member in members:
+            if member in known:
+                result.links[task_id].add(member)
+                result.links[member].add(task_id)
+        for repo in map(repository, strings(row, "repository_ids")):
+            for key in RELATIONS:
+                for value in strings(row, key):
+                    value = area(value) if key == "territory" else value
+                    result.exact[repo, key, value].add(task_id)
+                    if key == "territory":
+                        for parent in (value, *map(str, PurePosixPath(value).parents)):
+                            result.below[repo, parent].add(task_id)
+    return result
+
+
+def select(rows: Sequence[Mapping[str, Any]], subject: str) -> list[dict[str, Any]]:
+    lookup = index(rows)
+    if subject not in lookup.rows:
+        raise ValueError("sibling query subject is absent or no longer active")
+    selected = lookup.component(subject)
+    unknown = [task_id for task_id in lookup.unknown if task_id not in selected]
+    result = [
+        {**row, **({"batching_unknown": 1} if task_id in lookup.unknown else {})}
+        for task_id, row in lookup.rows.items()
+        if task_id in selected
+    ]
+    if unknown:
+        result.append({"id": unknown[0], "batching_unknown": len(unknown)})
+    return result
