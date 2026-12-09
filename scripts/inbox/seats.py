@@ -195,6 +195,8 @@ class SeatRegistry:
 
     def record_exit(self, name: str, seat: str, reason: str) -> None:
         """The first exit of each occupancy stands; a life seated again records its next exit."""
+        from scripts.hive import scope
+
         held = self.known_seat(name)
         generation = self.occupant(held).generation if held else 0
         record = {"seat": seat, "reason": reason, "generation": generation}
@@ -202,7 +204,7 @@ class SeatRegistry:
         replace = bool(earlier) and earlier.get("generation") != generation
         with self.redis.pipeline() as pipe:
             pipe.set(f"{PREFIX}-of:{name}:exit", json.dumps(record), nx=not replace)
-            if (address := held or seat) and _sweep_name(name, address.rpartition("@")[2]):
+            if not scope.member() and (address := held or seat) and _sweep_name(name, address.rpartition("@")[2]):
                 pipe.hsetnx(self.key(f"exit-candidates@{address.rpartition('@')[2]}"), name, generation)
             pipe.execute()
 
