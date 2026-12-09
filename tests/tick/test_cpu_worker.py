@@ -307,7 +307,7 @@ def test_the_child_is_a_named_daemon_spawned_process(worker: cpu_worker.Worker) 
     child = worker._child
     assert child is not None
     assert isinstance(child, Popen)
-    assert child.args[:3] == [sys.executable, "-c", cpu_worker.ENTRYPOINT]
+    assert cast(list[str], child.args)[:3] == [sys.executable, "-c", cpu_worker.ENTRYPOINT]
     assert worker.run(PID, None, _soon()).value == child.pid
     worker.close()
     assert child.poll() is not None
@@ -431,7 +431,7 @@ def test_close_waits_for_a_paused_replacement_and_reaps_the_child_it_published(
     made: list[Popen[bytes]] = []
 
     def process(*args: Any, **kwargs: Any) -> Popen[bytes]:
-        child = Popen(*args, **kwargs)
+        child = cast(Popen[bytes], Popen(*args, **kwargs))
         made.append(child)
         started.set()
         go.wait(30)
