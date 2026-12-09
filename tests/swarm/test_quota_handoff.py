@@ -8,10 +8,10 @@ import pytest
 
 from scripts.inbox.store import InboxStore
 from scripts.swarm import capacity, quota_handoff, quota_notice, runtime
-from scripts.tick import quota_compute
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
+from scripts.tick import quota_compute
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 LAUNCH = {"profile": "engineer", "harness": "claude", "model": "opus", "effort": "high", "account": "old"}
