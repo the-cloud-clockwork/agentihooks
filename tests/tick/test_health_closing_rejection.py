@@ -25,7 +25,7 @@ def test_rejected_health_attempt_closes_without_synchronous_rebuild(
     state, calls, clock, record = _pass()
     parent = state["tools"].host.run
     original_box = state["box"]
-    coordination = StoreCoordination(state["store"])
+    coordination = StoreCoordination(state["store"], "sw", "health test")
     state["tools"].coordination = coordination
 
     def reject() -> None:
