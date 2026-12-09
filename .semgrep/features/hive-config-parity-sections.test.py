@@ -46,3 +46,11 @@ def catalog_names(bao):
     # ok: feature-hive-config-parity-sections
     catalog, version = openbao_kv.read(bao, SETTINGS_PATH)
     return sorted(catalog)
+
+
+def crons(records: list[dict[str, str]]) -> list[str]:
+    return [
+        # ruleid: feature-hive-config-parity-sections
+        record["owner"]
+        for record in records
+    ]

@@ -35,8 +35,8 @@ def checkout(path, url):
 
 
 @pytest.fixture
-def machine(tmp_path, monkeypatch):
-    from scripts import deps_preflight
+def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, str], Path, Path]:
+    from scripts import deps_preflight, install
 
     home, state = tmp_path / "home", tmp_path / "home" / ".agentihooks"
     state.mkdir(parents=True)
@@ -45,19 +45,30 @@ def machine(tmp_path, monkeypatch):
     (state / "hive.env").write_text(f"AGENTIHOOKS_HIVE_ID={SENTINEL}\n")
     bundle = checkout(tmp_path / "bundle", "git@github.com:Owner/Bundle.git")
     for name in ("frontend", "brain"):
-        (bundle / "profiles" / name).mkdir(parents=True)
+        profile = bundle / "profiles" / name
+        profile.mkdir(parents=True)
+        (profile / "CLAUDE.md").write_text(name)
+    linked = tmp_path / "brain"
+    linked.mkdir()
+    (linked / "CLAUDE.md").write_text("brain")
     (state / "state.json").write_text(
         json.dumps(
             {
                 "bundle": {"path": str(bundle)},
-                "linked_profiles": [{"name": "brain", "path": str(tmp_path / "brain")}],
+                "linked_profiles": [{"name": "brain", "path": str(linked)}],
                 "managed_mcp_servers": ["serena", "agentihooks"],
+                "targets": {"global": {"claude": {"profile": "frontend"}}},
             }
         )
     )
-    for folder, names in (("rules", ["worktrees.md", "durability.md"]), ("skills", ["handoff", "dev-cycle"])):
-        for name in names:
-            (home / ".claude" / folder / name).mkdir(parents=True)
+    for root in (home / ".claude", bundle / "profiles" / "frontend" / ".claude"):
+        for name in ("worktrees.md", "durability.md"):
+            (root / "rules").mkdir(parents=True, exist_ok=True)
+            (root / "rules" / name).write_text(name)
+        for name in ("handoff", "dev-cycle"):
+            (root / "skills" / name).mkdir(parents=True)
+            (root / "skills" / name / "SKILL.md").write_text(name)
+    monkeypatch.setattr(install, "PACKAGE_FEATURES_DIR", tmp_path / "features")
     manifest = tmp_path / "deps.json"
     manifest.write_text(
         json.dumps(
@@ -93,6 +104,9 @@ def test_the_snapshot_names_the_configuration_without_values_or_host_paths(machi
         "repos": ["github.com/owner/agentihooks"],
         **{section: [] for section in PROBED},
         "required": dict.fromkeys(config.required_names(), "missing"),
+        "unmanaged": [],
+        "role_installs": [],
+        "artifact_errors": [],
     }
     assert SENTINEL not in json.dumps(snapshot)
     assert str(home) not in json.dumps(snapshot)
@@ -335,7 +349,7 @@ def test_compare_lists_unmanaged_and_role_information_without_global_differences
     live(redis, "vm", full(unmanaged=[], role_installs=["codex master complete"]))
     assert cli.main(["compare", "--base", "root"]) == 0
     out = capsys.readouterr().out
-    assert "vm\\tequal\\t" in out
+    assert "vm\tequal\t" in out
     assert "unmanaged rules local.md" in out
     assert "role claude engineer complete" in out
     assert "role codex master complete" in out

@@ -109,3 +109,50 @@ def test_missing_global_install_metadata_is_not_a_complete_inventory(
     home, state, installed = installation
     installed.pop("targets")
     assert collect(home, state, installed)["artifact_errors"] == ["global profile unknown"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_unavailable_profile_source_fails_instead_of_grading_an_empty_install(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    home, state, installed = installation
+    installed["targets"]["global"]["claude"]["profile"] = "missing"
+    assert collect(home, state, installed)["artifact_errors"] == ["global profile missing missing"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize("kind", ["shared_bundle", "user_bundle"])
+def test_declared_bundle_layers_grade_their_managed_outputs(
+    installation: tuple[Path, Path, dict[str, Any]],
+    tmp_path: Path,
+    kind: str,
+) -> None:
+    home, state, installed = installation
+    root = tmp_path / kind
+    (root / ".claude" / "rules").mkdir(parents=True)
+    (root / ".claude" / "rules" / "overlay.md").write_text("overlay")
+    installed[kind] = {"path": str(root)}
+    assert collect(home, state, installed)["artifact_errors"] == ["global rules missing overlay.md"]
+    (home / ".claude" / "rules" / "overlay.md").write_text("overlay")
+    assert collect(home, state, installed)["artifact_errors"] == []
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_codex_role_output_grades_native_skills_without_requiring_claude_rules(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    from hooks.context import profile_chain
+
+    home, state, installed = installation
+    profile = Path(installed["bundle"]["path"]) / "profiles" / "anton"
+    (profile / ".codex" / "skills" / "native").mkdir(parents=True)
+    (profile / ".codex" / "skills" / "native" / "SKILL.md").write_text("native")
+    scoped = state / "profiles" / "anton" / "codex"
+    (scoped / "skills" / "shared-skill").mkdir(parents=True)
+    (scoped / "skills" / "shared-skill" / "SKILL.md").write_text("shared")
+    (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["anton"]}))
+    assert collect(home, state, installed)["artifact_errors"] == ["role codex anton skills missing native"]
+    (scoped / "skills" / "native").mkdir()
+    assert collect(home, state, installed)["artifact_errors"] == ["role codex anton skills missing native"]
+    (scoped / "skills" / "native" / "SKILL.md").write_text("native")
+    assert collect(home, state, installed)["artifact_errors"] == []

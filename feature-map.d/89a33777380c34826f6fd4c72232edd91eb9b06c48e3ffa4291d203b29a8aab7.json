@@ -10,7 +10,10 @@
     "tests/hive/test_config_inventory.py::test_role_skill_output_is_graded_against_its_own_chain",
     "tests/hive/test_config_inventory.py::test_missing_global_install_metadata_is_not_a_complete_inventory",
     "tests/hive/test_config.py::test_compare_lists_unmanaged_and_role_information_without_global_differences",
-    "tests/hive/test_config.py::test_compare_fails_on_source_traced_installation_errors_even_when_names_match"
+    "tests/hive/test_config.py::test_compare_fails_on_source_traced_installation_errors_even_when_names_match",
+    "tests/hive/test_config_inventory.py::test_unavailable_profile_source_fails_instead_of_grading_an_empty_install",
+    "tests/hive/test_config_inventory.py::test_declared_bundle_layers_grade_their_managed_outputs",
+    "tests/hive/test_config_inventory.py::test_codex_role_output_grades_native_skills_without_requiring_claude_rules"
   ],
   "semgrep_rule": "feature-hive-config-managed-artifacts"
 }
