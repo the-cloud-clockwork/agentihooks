@@ -201,14 +201,14 @@ jobs:
 
       - name: Operator feature regressions and passing fixtures
         run: |
-          source .github/scripts/semgrep-parallel.sh
+          source .github/scripts/semgrep-concurrency.sh
           semgrep --metrics off --test --strict .semgrep/features
 
       # Each rule matches a pattern behind an outage; the scan job fails only instances new against the base.
       - name: Outage rules fire on their planted faults and pass their clean cases
         run: |
           copy="$(mktemp -d -p "$RUNNER_TEMP")"
-          source .github/scripts/semgrep-parallel.sh
+          source .github/scripts/semgrep-concurrency.sh
           cp -r .semgrep-incidents "$copy/rules"
           : > "$copy/.semgrepignore"
           cd "$copy"
