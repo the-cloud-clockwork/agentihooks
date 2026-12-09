@@ -1,0 +1,15 @@
+{
+  "id": "night-watch-worker-freshness",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2999",
+  "behaviour": "Night watch decisions cross the real CPU worker transport. The parent refuses a result after marks, seat generation, lease or gate authority changes. Worker timeout leaves marks and effects unchanged; the next live pass launches the master once.",
+  "seam": "scripts.swarm.health.night_watch.run parent application of CPU worker replies",
+  "semgrep_rule": "feature-night-watch-worker-pure",
+  "tests": [
+    "tests/tick/steps/test_night_watch.py::test_night_watch",
+    "tests/tick/steps/test_night_watch.py::test_a_child_reply_after_the_step_deadline_has_no_parent_effect",
+    "tests/tick/steps/test_night_watch.py::test_the_parent_deadline_scope_is_reset",
+    "tests/tick/test_night_watch_worker.py::test_parent_rejects_a_decision_after_authority_changes",
+    "tests/tick/test_night_watch_worker.py::test_a_worker_timeout_has_no_parent_effect_and_the_next_pass_recovers"
+  ]
+}
