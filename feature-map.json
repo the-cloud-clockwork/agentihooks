@@ -8,7 +8,8 @@
       "behaviour": "Synthetic count floor fixture trees collect real tests in separate processes without loading unrelated installed pytest plugins.",
       "seam": "count floor synthetic collection environment fixture",
       "tests": [
-        "tests/test_count_floor.py::test_synthetic_collectors_skip_unrelated_plugin_autoload"
+        "tests/test_count_floor.py::test_synthetic_collectors_skip_unrelated_plugin_autoload",
+        "tests/test_count_floor.py::test_fixture_collection_reuses_only_successful_identical_inputs"
       ]
     },
     {

@@ -59,6 +59,44 @@ def test_synthetic_collectors_skip_unrelated_plugin_autoload(tmp_path: Path) -> 
     assert [(tmp_path / side / "plugin-autoload").read_text() for side in ("base", "head")] == ["1", "1"]
 
 
+@pytest.mark.feature("count-floor-synthetic-collection-isolation")
+def test_fixture_collection_reuses_only_successful_identical_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.count_floor import collect_all
+
+    calls = []
+
+    def collect(trees: dict[str, Path], tests: str) -> dict[str, list[str] | None]:
+        calls.append(tuple(trees))
+        return collect_all(trees, tests)
+
+    root = _tree(tmp_path / "tree", {"test_a.py": SUITE})
+    cached = {}
+    first = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
+    expected = {"head": ["tests/test_a.py::test_a", "tests/test_a.py::test_b[1]", "tests/test_a.py::test_b[2]"]}
+    assert first == expected
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == expected
+    assert calls == [("head",)]
+    assert first["head"] is not None
+    first["head"].clear()
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == expected
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k absent")
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == {"head": []}
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == {"head": []}
+    assert len(calls) == 3
+    monkeypatch.delenv("PYTEST_ADDOPTS")
+    (root / "tests/test_a.py").write_text(SUITE + OTHER)
+    changed = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
+    assert len(changed["head"] or []) == 4
+    (root / "conftest.py").write_text(
+        "from pathlib import Path\np=Path('runs')\np.write_text(p.read_text()+'x' if p.exists() else 'x')\n"
+    )
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
+    assert (root / "runs").read_text() == "xx"
+
+
 def _floor(
     tmp_path: Path,
     base: dict[str, str],
