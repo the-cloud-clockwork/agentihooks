@@ -186,6 +186,4 @@ def test_historical_replacement_lookup_is_bounded_and_resumes_after_restart(tmp_
         before = len(expander.checks)
         run.tick(at)
         assert len(expander.checks) - before <= 8
-        if run.engine.grade(old) is None:
-            break
     assert run.engine.grade(old) is None
