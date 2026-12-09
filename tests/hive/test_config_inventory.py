@@ -10,7 +10,11 @@ pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-config-managed-artifac
 @pytest.fixture
 def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, dict[str, Any]]:
     from hooks.context import profile_chain
-    from scripts import install
+    from scripts import deps_preflight, install
+    from scripts.hive import config_probes
+
+    monkeypatch.setattr(config_probes, "sections", lambda environ: {})
+    monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
 
     home = tmp_path / "home"
     state = home / ".agentihooks"
@@ -34,18 +38,24 @@ def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path,
     return home, state, installed
 
 
+def collect(home: Path, state: Path, installed: dict[str, Any]) -> dict[str, list[str] | dict[str, str]]:
+    from scripts.hive import config
+
+    (state / "state.json").write_text(json.dumps(installed))
+    return config.snapshot({}, home, state, [])
+
+
 @pytest.mark.feature("hive-config-managed-artifacts")
 def test_unmanaged_leftovers_are_information_and_do_not_change_global_parity(
     installation: tuple[Path, Path, dict[str, Any]],
 ) -> None:
-    from scripts.hive import config_inventory
 
     home, state, installed = installation
-    baseline = config_inventory.collect(home, state, installed)
+    baseline = collect(home, state, installed)
     (Path(installed["bundle"]["path"]) / "profiles" / "leftover").mkdir()
     (home / ".claude" / "rules" / "local.md").write_text("local")
     (home / ".claude" / "skills" / "local-skill").mkdir()
-    found = config_inventory.collect(home, state, installed)
+    found = collect(home, state, installed)
     assert found["profiles"] == baseline["profiles"] == ["anton"]
     assert found["rules"] == baseline["rules"] == ["shared.md"]
     assert found["skills"] == baseline["skills"] == ["shared-skill"]
@@ -58,11 +68,10 @@ def test_unmanaged_leftovers_are_information_and_do_not_change_global_parity(
 def test_missing_managed_artifact_is_an_installation_failure(
     installation: tuple[Path, Path, dict[str, Any]],
 ) -> None:
-    from scripts.hive import config_inventory
 
     home, state, installed = installation
     (home / ".claude" / "rules" / "shared.md").unlink()
-    found = config_inventory.collect(home, state, installed)
+    found = collect(home, state, installed)
     assert found["rules"] == []
     assert found["artifact_errors"] == ["global rules missing shared.md"]
 
@@ -72,7 +81,6 @@ def test_role_skill_output_is_graded_against_its_own_chain(
     installation: tuple[Path, Path, dict[str, Any]],
 ) -> None:
     from hooks.context import profile_chain
-    from scripts.hive import config_inventory
 
     home, state, installed = installation
     role = profile_chain.PACKAGE_ROLES / "engineer"
@@ -84,11 +92,11 @@ def test_role_skill_output_is_graded_against_its_own_chain(
     scoped = state / "profiles" / "engineer" / "claude"
     (scoped / "skills").mkdir(parents=True)
     (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["engineer"]}))
-    found = config_inventory.collect(home, state, installed)
+    found = collect(home, state, installed)
     assert found["skills"] == ["shared-skill"]
     assert found["artifact_errors"] == ["role claude engineer skills missing role-skill"]
     (scoped / "skills" / "role-skill").symlink_to(source, target_is_directory=True)
-    complete = config_inventory.collect(home, state, installed)
+    complete = collect(home, state, installed)
     assert complete["artifact_errors"] == []
     assert complete["role_installs"] == ["claude engineer complete"]
 
@@ -97,8 +105,7 @@ def test_role_skill_output_is_graded_against_its_own_chain(
 def test_missing_global_install_metadata_is_not_a_complete_inventory(
     installation: tuple[Path, Path, dict[str, Any]],
 ) -> None:
-    from scripts.hive import config_inventory
 
     home, state, installed = installation
     installed.pop("targets")
-    assert config_inventory.collect(home, state, installed)["artifact_errors"] == ["global profile unknown"]
+    assert collect(home, state, installed)["artifact_errors"] == ["global profile unknown"]
