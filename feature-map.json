@@ -18629,7 +18629,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3009",
       "behaviour": "A bounded projected relation query retains active repository scoped siblings, transitive group ownership and explicit unknown evidence without exporting the active ledger.",
-      "seam": "LedgerClient.delivery_siblings and task_list.selecting",
+      "seam": "task_list.selecting and delivery_relations.select through the ledger swarm port",
       "tests": [
         "tests/swarm_ledger/test_delivery_siblings.py::test_query_selects_repository_scoped_siblings",
         "tests/swarm_ledger/test_delivery_siblings.py::test_query_keeps_each_active_state_and_excludes_completed_work",
@@ -18639,7 +18639,6 @@
         "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_repository_evidence_is_bounded_and_explicit",
         "tests/swarm_ledger/test_delivery_siblings.py::test_missing_query_subject_is_refused",
         "tests/swarm_ledger/test_delivery_siblings.py::test_query_schema_accepts_only_a_bounded_subject",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_client_uses_one_projected_relation_query",
         "tests/swarm_ledger/test_delivery_siblings.py::test_task_update_preserves_structured_relation_and_file_evidence",
         "tests/swarm_ledger/test_delivery_siblings.py::test_invalid_batching_evidence_is_rejected",
         "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_selected_members_keep_their_evidence_marker",

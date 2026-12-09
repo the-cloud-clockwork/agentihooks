@@ -250,13 +250,6 @@ class LedgerClient:
         rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{urlencode(query)}")
         return rows
 
-    def delivery_siblings(self, slug: str, task_id: str) -> list[dict[str, Any]]:
-        from scripts.swarm.delivery_relations import FIELDS
-
-        query = urlencode({"siblings": task_id, "fields": ",".join(FIELDS)})
-        rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{query}")
-        return rows
-
     def freezes(self, slug: str) -> list[dict[str, Any]]:
         """The ledger's freeze and focus records, read without its tasks."""
         return self._resource(slug, "freezes", collection=True)
