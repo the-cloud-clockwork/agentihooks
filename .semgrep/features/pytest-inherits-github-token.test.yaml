@@ -75,3 +75,48 @@ steps:
     run: |
       env -u CI_QUEUE_TOKEN python -c 'pytest.main()'
       env -u CI_QUEUE_TOKEN python3 -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      python -c '
+      import pytest
+      pytest.main()
+      '
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      python \
+        -m \
+        pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      python3 \
+        -c \
+        "
+      import pytest
+      pytest.main()
+      "
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN python \
+        -m \
+        pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN python -c '
+      import pytest
+      pytest.main()
+      '
