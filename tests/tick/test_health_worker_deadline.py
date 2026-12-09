@@ -34,20 +34,22 @@ def slow_health(snapshot: health_compute.Snapshot) -> list[Finding]:
 
 
 @pytest.mark.feature("tick-health-findings-worker")
+@pytest.mark.parametrize("current", [None, [], [{"kind": "current finding"}]])
 @pytest.mark.parametrize("cached", [None, [], [{"kind": "last published finding"}]])
 @pytest.mark.parametrize(
     "error", [cpu_worker.WorkerError, cpu_worker.WorkerTimeout, cpu_worker.Expired, cpu_worker.Oversize]
 )
 def test_closing_after_worker_failure_never_requests_parent_health_compute(
-    monkeypatch: pytest.MonkeyPatch, cached: Any, error: type[cpu_worker.WorkerError]
+    monkeypatch: pytest.MonkeyPatch, cached: Any, current: Any, error: type[cpu_worker.WorkerError]
 ) -> None:
     published: list[Any] = []
     failure = error("health worker failed")
     monkeypatch.setattr(report.commands, "published_findings", lambda *args: cached)
     monkeypatch.setattr(cli, "_publish_tick_status", lambda *args: published.append((args[-2], args[-1])))
-    state = {"box": {}, "failure": failure, "store": object(), "slug": "sw", "doc": {}, "view": None}
+    state = {"box": {"found": current}, "failure": failure, "store": object(), "slug": "sw", "doc": {}, "view": None}
     report._status_publish(cli, state.get)
-    assert published == [(failure, [] if cached is None else cached)]
+    expected = current if current is not None else ([] if cached is None else cached)
+    assert published == [(failure, expected)]
 
 
 @pytest.mark.feature("tick-health-findings-worker")

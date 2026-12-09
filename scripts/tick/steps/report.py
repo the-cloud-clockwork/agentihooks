@@ -271,13 +271,14 @@ def early_end(store: Any, slug: str, missing: KeyError, left: list[str]) -> list
 
 
 def _status_publish(cli: Any, get: Get) -> None:
-    """Publish the tick status with the health findings this pass found. A passing pass whose health step stored none
-    publishes those of the last published status, so the closing lane never rebuilds them under its own budget; a
-    failed pass, or a swarm with no published findings yet, leaves them for the report to build."""
+    """Publish current or cached findings without rebuilding after a worker failure."""
     found = get("box").get("found")
-    if found is None and get("failure") is None:
+    failure = get("failure")
+    if found is None and (failure is None or isinstance(failure, cpu_worker.WorkerError)):
         found = commands.published_findings(get("store"), get("slug"))
-    cli._publish_tick_status(get("store"), get("slug"), get("doc"), get("view"), get("failure"), found)
+    if found is None and isinstance(failure, cpu_worker.WorkerError):
+        found = []
+    cli._publish_tick_status(get("store"), get("slug"), get("doc"), get("view"), failure, found)
 
 
 CLOSING_GROUP = "closing"

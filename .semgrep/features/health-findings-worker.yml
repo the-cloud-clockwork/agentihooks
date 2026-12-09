@@ -6,6 +6,17 @@ rules:
     pattern-either:
       - patterns:
           - pattern-inside: |
+              def _status_publish(...):
+                ...
+          - pattern-either:
+              - pattern: |
+                  if $FOUND is None and get("failure") is None:
+                    ...
+              - pattern: |
+                  if $FOUND is None and $FAILURE is None:
+                    ...
+      - patterns:
+          - pattern-inside: |
               def _health_findings(...):
                 ...
           - pattern-either:
