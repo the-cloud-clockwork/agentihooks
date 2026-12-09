@@ -1,0 +1,138 @@
+from typing import Any
+
+import pytest
+
+from scripts.swarm import ledger_client
+from scripts.swarm_ledger import ledger_tasks
+from scripts.swarm_ledger.api import schemas, task_list
+
+FEATURE = "delivery-sibling-query"
+
+
+def row(task_id: str, **fields: Any) -> dict[str, Any]:
+    return {
+        "id": task_id,
+        "state": "open",
+        "repository_ids": ["github.com/o/r"],
+        "doc_items": [],
+        "seams": [],
+        "territory": [],
+        **fields,
+    }
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize("relation", ["doc_items", "seams", "territory"])
+def test_query_selects_repository_scoped_siblings(relation: str) -> None:
+    rows = [row("lead", **{relation: ["scripts/swarm"]}), row("sibling", **{relation: ["scripts/swarm"]})]
+    rows += [
+        row("other", **{relation: ["elsewhere"]}),
+        row("foreign", repository_ids=["github.com/other/r"], **{relation: ["scripts/swarm"]}),
+    ]
+    result = task_list.selecting(rows, {"siblings": "lead", "fields": "state"})
+    assert {item["id"] for item in result["data"]} == {"lead", "sibling"}
+    assert all(set(item) == {"id", "state"} for item in result["data"])
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize("state", ["open", "claimed", "parked", "pr", "blocked"])
+def test_query_keeps_each_active_state_and_excludes_completed_work(state: str) -> None:
+    rows = [
+        row("lead", seams=["queue"]),
+        row("active", seams=["queue"], state=state),
+        row("done", seams=["queue"], state="done"),
+    ]
+    assert {item["id"] for item in task_list.selecting(rows, {"siblings": "lead"})["data"]} == {"lead", "active"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_territory_nesting_matches_without_false_prefixes() -> None:
+    rows = [
+        row("lead", territory=["./scripts/swarm/"]),
+        row("child", territory=["scripts/swarm/queue.py"]),
+        row("prefix", territory=["scripts/swarmish"]),
+    ]
+    assert {item["id"] for item in task_list.selecting(rows, {"siblings": "lead"})["data"]} == {"lead", "child"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_query_resolves_transitive_and_hidden_group_members() -> None:
+    rows = [
+        row("lead", doc_items=["item"]),
+        row("member", doc_items=["item"], merged_into="owner"),
+        row("owner", group_members=["member"], seams=["queue"]),
+        row("late", seams=["queue"]),
+    ]
+    assert {item["id"] for item in task_list.selecting(rows, {"siblings": "lead"})["data"]} == {
+        "lead",
+        "member",
+        "owner",
+        "late",
+    }
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_query_does_not_infer_siblings_from_phase() -> None:
+    rows = [row("lead", phase="same"), row("other", phase="same")]
+    assert [item["id"] for item in task_list.selecting(rows, {"siblings": "lead"})["data"]] == ["lead"]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_unknown_repository_evidence_is_bounded_and_explicit() -> None:
+    rows = [row("lead", seams=["queue"])]
+    rows += [{"id": f"unknown{index}", "state": "open", "description": "x" * 10000} for index in range(500)]
+    result = task_list.selecting(rows, {"siblings": "lead", "fields": "state,seams,repository_ids"})
+    assert len(result["data"]) == 2
+    unknown = next(item for item in result["data"] if item["id"] != "lead")
+    assert unknown["batching_unknown"] == 500
+    assert "description" not in unknown
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_missing_query_subject_is_refused() -> None:
+    with pytest.raises(ValueError, match="subject"):
+        task_list.selecting([row("other")], {"siblings": "missing"})
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_query_schema_accepts_only_a_bounded_subject() -> None:
+    schemas.validate(schemas.PAGINATION, {"siblings": "lead", "fields": "state"})
+    assert task_list.selection("tasks", {"siblings": "lead"})
+    assert not task_list.selection("phases", {"siblings": "lead"})
+    with pytest.raises(Exception):
+        schemas.validate(schemas.PAGINATION, {"siblings": "x" * 201})
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_client_uses_one_projected_relation_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def resource(self: Any, slug: str, path: str) -> list[dict[str, Any]]:
+        calls.append((slug, path))
+        return [row("lead")]
+
+    monkeypatch.setattr(ledger_client.LedgerClient, "_resource", resource)
+    client = ledger_client.LedgerClient()
+    result = getattr(client, "delivery_siblings")("sw", "lead")
+    assert result[0]["id"] == "lead"
+    assert len(calls) == 1
+    assert calls[0][0] == "sw"
+    assert "siblings=lead" in calls[0][1]
+    assert "fields=" in calls[0][1]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_task_update_preserves_structured_relation_and_file_evidence() -> None:
+    ledger_tasks.check(
+        {
+            "op": "task_update",
+            "id": "evidence",
+            "by": "swarm",
+            "item": "tasks/lead",
+            "fields": {
+                "repository_ids": ["github.com/o/r"],
+                "seams": ["queue.operate"],
+                "intended_files": ["scripts/a.py"],
+            },
+        }
+    )
