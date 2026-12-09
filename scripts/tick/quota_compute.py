@@ -123,4 +123,4 @@ def validate(found: dict[str, Any]) -> None:
 
 def compute(found: dict[str, Any]) -> dict[str, Any]:
     validate(found)
-    return capacity.numeric_decision(found)
+    return capacity.numeric_decision({**found, "warned": []})
