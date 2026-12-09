@@ -90,7 +90,10 @@ def test_count_floor_fixture_timing(tmp_path: Path) -> None:
             (report / "measurements.json").write_text(json.dumps(measurements, indent=2))
             print(json.dumps({key: value for key, value in entry.items() if key != "cases"}), flush=True)
             assert result.returncode == 0, result.stdout + result.stderr
-        identities = [{case["name"] for case in entry["cases"]} & set(original) for entry in measurements]
+        identities = [
+            {case["name"] for case in entry["cases"] if case["name"].split("[", 1)[0] in original}
+            for entry in measurements
+        ]
         assert all(identity == identities[0] for identity in identities)
     finally:
         subject.unlink(missing_ok=True)

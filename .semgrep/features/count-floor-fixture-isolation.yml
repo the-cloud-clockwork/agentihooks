@@ -1,0 +1,18 @@
+rules:
+  - id: feature-count-floor-fixture-isolation
+    languages: [python]
+    severity: ERROR
+    message: Synthetic count floor collectors must disable unrelated installed pytest plugins.
+    patterns:
+      - pattern: |
+          def _synthetic_collection_environment(...):
+            ...
+      - pattern-not: |
+          def _synthetic_collection_environment(...):
+            ...
+            $ENV.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+            ...
+    paths:
+      include:
+        - /tests/test_count_floor.py
+        - '*.test.py'

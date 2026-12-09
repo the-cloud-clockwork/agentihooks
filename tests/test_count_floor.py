@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,12 @@ OTHER = """
 def test_c():
     pass
 """
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_collection_environment(monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setattr(sys.modules[__name__], "_floor", partial(_floor, capture=capfd))
 
 
 def _tree(root: Path, files: dict[str, str]) -> Path:
@@ -52,26 +59,26 @@ def test_synthetic_collectors_skip_unrelated_plugin_autoload(tmp_path: Path) -> 
     assert [(tmp_path / side / "plugin-autoload").read_text() for side in ("base", "head")] == ["1", "1"]
 
 
-def _floor(tmp_path, base: dict[str, str], head: dict[str, str], sources: dict[str, dict[str, str]] | None = None):
+def _floor(
+    tmp_path: Path,
+    base: dict[str, str],
+    head: dict[str, str],
+    sources: dict[str, dict[str, str]] | None = None,
+    *,
+    capture: pytest.CaptureFixture[str],
+) -> subprocess.CompletedProcess[str]:
+    from tests.count_floor import main
+
     for side, files in (sources or {}).items():
         for name, text in files.items():
             path = tmp_path / side / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
-    return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "tests.count_floor",
-            "--base",
-            str(_tree(tmp_path / "base", base)),
-            "--head",
-            str(_tree(tmp_path / "head", head)),
-        ],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-    )
+    arguments = ["--base", str(_tree(tmp_path / "base", base)), "--head", str(_tree(tmp_path / "head", head))]
+    capture.readouterr()
+    returncode = main(arguments)
+    output = capture.readouterr()
+    return subprocess.CompletedProcess(arguments, returncode, output.out, output.err)
 
 
 def _collection_tree(tmp_path):
