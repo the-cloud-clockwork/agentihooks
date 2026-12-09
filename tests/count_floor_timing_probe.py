@@ -20,7 +20,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 def _assertions(source: str) -> dict[str, list[str]]:
     return {
-        node.name: [ast.dump(item) for item in ast.walk(node) if isinstance(item, ast.Assert)]
+        node.name: [ast.dump(node)]
         for node in ast.parse(source).body
         if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
     }
@@ -82,6 +82,10 @@ def test_count_floor_fixture_timing(tmp_path: Path) -> None:
                 "command": command,
                 "elapsed": elapsed,
                 "worker_seconds": sum(case["seconds"] for case in cases),
+                "original_worker_seconds": sum(
+                    case["seconds"] for case in cases if case["name"].split("[", 1)[0] in original
+                ),
+                "original_cases": sum(case["name"].split("[", 1)[0] in original for case in cases),
                 "child_cpu": finished.ru_utime + finished.ru_stime - usage.ru_utime - usage.ru_stime,
                 "returncode": result.returncode,
                 "cases": cases,

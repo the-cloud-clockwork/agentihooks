@@ -93,6 +93,9 @@ def test_fixture_collection_reuses_only_successful_identical_inputs(
     assert calls == [("head",)]
     assert first["head"] is not None
     first["head"].clear()
+    borrowed = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
+    assert borrowed["head"] is not None
+    borrowed["head"].clear()
     assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == expected
     monkeypatch.setenv("PYTEST_ADDOPTS", "-k absent")
     assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == {"head": []}
@@ -102,12 +105,19 @@ def test_fixture_collection_reuses_only_successful_identical_inputs(
     (root / "tests/test_a.py").write_text(SUITE + OTHER)
     changed = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
     assert len(changed["head"] or []) == 4
+    entries = len(cached)
     (root / "conftest.py").write_text(
         "from pathlib import Path\np=Path('runs')\np.write_text(p.read_text()+'x' if p.exists() else 'x')\n"
     )
     assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
     assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
     assert (root / "runs").read_text() == "xx"
+    assert len(cached) == entries
+    (root / "conftest.py").unlink()
+    (root / "tests/test_link.py").symlink_to(root / "tests/test_a.py")
+    linked = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
+    assert len(linked["head"] or []) == 8
+    assert len(cached) == entries
 
 
 def _collect_fixtures(
