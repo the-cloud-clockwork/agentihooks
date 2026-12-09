@@ -18,7 +18,9 @@
     "tests/inbox/test_exit_discovery.py::test_a_persisted_bootstrap_checkpoint_prevents_a_new_history_scan",
     "tests/inbox/test_exit_discovery.py::test_legacy_bootstrap_resumes_its_cursor_and_restores_indexed_open_mail",
     "tests/inbox/test_exit_discovery.py::test_rebuilding_a_legacy_open_index_restores_discovery_membership",
-    "tests/inbox/test_exit_discovery.py::test_recording_an_exit_restores_its_pending_candidate"
+    "tests/inbox/test_exit_discovery.py::test_recording_an_exit_restores_its_pending_candidate",
+    "tests/inbox/test_exit_discovery.py::test_an_unreachable_world_keeps_a_settled_exit_candidate",
+    "tests/inbox/test_exit_discovery.py::test_open_seat_notices_are_settled_without_historical_occupants"
   ],
   "semgrep_rule": "feature-inbox-exits-bounded-discovery"
 }

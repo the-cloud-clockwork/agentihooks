@@ -256,7 +256,9 @@ def test_a_stale_exit_read_cannot_replace_a_new_occupancy_candidate(monkeypatch:
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
 @pytest.mark.parametrize("total", [16, 17, 20])
-def test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass(monkeypatch: pytest.MonkeyPatch, total: int) -> None:
+def test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass(
+    monkeypatch: pytest.MonkeyPatch, total: int
+) -> None:
     import fakeredis
 
     from scripts.inbox import open_mailboxes
@@ -380,5 +382,49 @@ def test_recording_an_exit_restores_its_pending_candidate(held: bool, legacy: bo
         store.seats.occupy(seat, name, 7)
         redis.delete(store.seats.key("exit-candidates@sw"))
     store.seats.record_exit(name, seat, "exited")
-    assert store.seats.pending_exits("sw") == {name: "7" if held else "0"}
+    assert store.seats.pending_exits("sw") == {name: "1" if held else "0"}
     assert store.seats.exit_of(name)["seat"] == seat
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_an_unreachable_world_keeps_a_settled_exit_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+    from redis.exceptions import TimeoutError as RedisTimeoutError
+
+    from scripts.inbox import open_mailboxes
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    store, inbox = RedisStore(redis), InboxStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
+    remote = InboxStore(redis, world="offline")
+    monkeypatch.setattr(inbox, "worlds", lambda: [inbox, remote])
+    original = open_mailboxes.discover
+
+    def reachable(world: InboxStore) -> set[str]:
+        if world is remote:
+            raise RedisTimeoutError("unreachable world")
+        return original(world)
+
+    monkeypatch.setattr(open_mailboxes, "discover", reachable)
+    for _ in range(3):
+        assert exits.sweep(inbox, "sw", store, dict)
+    assert store.seats.pending_exits("sw") == {"sw-eng-1": "1"}
+    monkeypatch.setattr(inbox, "worlds", lambda: [inbox])
+    assert exits.sweep(inbox, "sw", store, dict) == []
+    assert store.seats.pending_exits("sw") == {}
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_open_seat_notices_are_settled_without_historical_occupants() -> None:
+    import fakeredis
+
+    from scripts.gates.push_stop import TEMPLATE
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    store, inbox = RedisStore(redis), InboxStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    notice = inbox.send("swarm", "eng-1@sw", TEMPLATE)
+    assert store.seats.pending_exits("sw") == {}
+    assert exits.sweep(inbox, "sw", store, dict) == []
+    assert inbox.get(notice.id).reason == f"done: {exits.UNKNOWN_OWNER}"
