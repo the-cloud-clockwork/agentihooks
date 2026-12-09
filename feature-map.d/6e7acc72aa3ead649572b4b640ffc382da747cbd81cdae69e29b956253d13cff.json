@@ -1,17 +1,17 @@
 {
   "id": "worker-quota-handoff-at-master-reservation",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/t-restore-master-worker-reservation",
-  "behaviour": "The quota hook hands a worker off its master login account, slot one or a Claude login in slots two to five, at the reservation line for the live masters there, never offers a reserved account as a handoff target, and leaves a master or an interactive session on that account.",
-  "seam": "hooks.context.quota_policy.evaluate through _own_ceiling, reserved and decide_reserved",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "A worker session hands off at thirty percent week used on every master slot account read from the slot gate, regardless of live master counts; masters and interactive sessions keep their own drain threshold.",
+  "seam": "hooks.context.quota_policy.evaluate through _own_ceiling, reserved and decide_reserved over scripts.routing.reservation.slot_gate",
   "tests": [
     "tests/context/test_quota_policy.py::test_worker_on_the_master_account_hands_off_at_the_ceiling",
     "tests/context/test_quota_policy.py::test_reserved_candidates_take_no_handoff",
-    "tests/context/test_quota_policy.py::test_second_master_logins_are_closed_handoff_targets",
-    "tests/context/test_quota_policy.py::test_a_master_session_ignores_the_ceiling",
-    "tests/context/test_quota_policy.py::test_evaluate_hands_a_worker_off_at_the_ceiling",
-    "tests/context/test_quota_policy.py::test_evaluate_hands_a_worker_off_a_second_master_login_at_the_ceiling",
-    "tests/context/test_quota_policy.py::test_evaluate_leaves_a_master_on_its_account_at_the_ceiling",
-    "tests/context/test_quota_policy.py::test_an_interactive_session_on_the_reserved_account_ignores_the_ceiling"
+    "tests/context/test_quota_policy.py::test_evaluate_hands_a_worker_off_at_the_slot_line",
+    "tests/context/test_quota_policy.py::test_evaluate_leaves_a_master_on_its_account_at_the_slot_line",
+    "tests/context/test_quota_policy.py::test_an_interactive_session_on_a_slot_account_ignores_the_slot_line",
+    "tests/context/test_quota_policy.py::test_evaluate_reads_no_slot_gate_below_the_slot_line",
+    "tests/context/test_quota_policy.py::test_own_ceiling_reads_the_slot_gate",
+    "tests/context/test_quota_policy.py::test_reserved_marks_only_slot_accounts_at_the_gate_line"
   ]
 }

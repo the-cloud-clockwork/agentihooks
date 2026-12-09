@@ -2,6 +2,30 @@
   "fragments": true,
   "features": [
     {
+      "id": "master-login-expiry-alert",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-login-expires-after-login",
+      "behaviour": "An existing native status check that reads a stored master login slot expired immediately sends the active swarm master an inbox alert, without credential contents or extra probes, while preserving the original refusal and retrying failed notification delivery.",
+      "seam": "scripts.routing.native_login.check and master inbox delivery",
+      "tests": [
+        "tests/routing/test_login_expiry.py::test_an_expired_master_slot_notifies_its_master",
+        "tests/routing/test_login_expiry.py::test_a_valid_slot_has_no_expiry_notice",
+        "tests/routing/test_login_expiry.py::test_an_unavailable_check_has_no_expiry_notice",
+        "tests/routing/test_login_expiry.py::test_an_expired_check_without_swarm_identity_keeps_its_refusal",
+        "tests/routing/test_login_expiry.py::test_an_expired_non_slot_check_has_no_master_notice",
+        "tests/routing/test_login_expiry.py::test_a_notice_outage_preserves_expiry_and_retries",
+        "tests/routing/test_login_expiry.py::test_secure_storage_identifies_the_slot_before_the_config_home",
+        "tests/routing/test_login_expiry.py::test_the_config_home_identifies_a_slot_without_a_storage_selector",
+        "tests/routing/test_login_expiry.py::test_repeated_expiry_uses_one_inbox_item_until_a_fresh_login",
+        "tests/routing/test_login_expiry.py::test_an_already_recorded_missing_login_alert_is_not_sent_again",
+        "tests/routing/test_login_expiry.py::test_notice_failure_does_not_replace_the_login_refusal"
+      ],
+      "semgrep_rule": "feature-master-login-expiry-alert",
+      "rules": [
+        "feature-master-login-expiry-alert"
+      ]
+    },
+    {
       "id": "master-fallback-hive-master",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fallback-sees-hive-master",
@@ -4198,7 +4222,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-20",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-seat-durable-crons",
-      "behaviour": "Swarm start and the front door master's orchestrator join keep one code owned list of standing master seat crons on the host agentihooks scheduler, aimed at the front door seat inbox so they outlive every master recycle: the master loop and the safety nudge always, the progress sheet while its master seat script exists and the progress email due check while its state is enabled. A rerun adds nothing, a live cron already aimed at the seat on a listed schedule is adopted and its duplicates cancelled, a retired drift check cron aimed at the seat is cancelled because release, green promotion and hive drain seat items carry its rollout checks, while crons on other schedules or at other seats stay, a backend master's join adds none, a stopping or stopped swarm keeps none, swarm stop, stop now and close cancel every cron aimed at the front door seat, and a scheduler or store this host cannot reach leaves a warning without failing the command.",
+      "behaviour": "Swarm start and the front door master's orchestrator join keep one code owned list of standing master seat crons on the host agentihooks scheduler, aimed at the front door seat inbox so they outlive every master recycle: the master loop and the safety nudge always, the progress sheet, stall drive and resource check while their payloads exist in the swarm's master duty folder and the progress email due check while its state is enabled. A duty whose payload is missing keeps its live cron and is reported instead of cancelled. A rerun adds nothing, a live cron already aimed at the seat on the master loop or safety nudge schedule is adopted and its duplicates cancelled, a retired drift check cron aimed at the seat is cancelled because release, green promotion and hive drain seat items carry its rollout checks, while crons on other schedules or at other seats stay, a backend master's join adds none, a stopping or stopped swarm keeps none, swarm stop, stop now and close cancel every cron aimed at the front door seat, and a scheduler or store this host cannot reach leaves a warning without failing the command.",
       "seam": "agentihooks swarm <slug> start|stop|close and agentihooks api join --role orchestrator, observed through the open crons agentihooks cron list shows aimed at master@<slug>",
       "tests": [
         "tests/swarm/test_seat_crons.py::test_start_puts_the_standing_seat_crons_on_the_scheduler",
@@ -4217,6 +4241,24 @@
         "tests/swarm/test_seat_crons.py::test_ensure_holds_the_seat_crons_lock",
         "tests/swarm/test_seat_crons.py::test_an_unreachable_scheduler_warns_and_start_and_stop_go_on",
         "tests/swarm/test_seat_crons.py::test_an_unreachable_swarm_store_warns_and_the_join_goes_on"
+      ]
+    },
+    {
+      "id": "master-seat-duties-portable",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2980",
+      "behaviour": "The master seat duty crons run from released source on any host: the progress sheet script, the stall plan and readings and the resource check readings resolve under the per swarm folder of the agentihooks home, the progress email keeps the email skill's own state folder so due check and mark sent share one history, and the sheet runs with the released agentihooks interpreter. A duty whose payload file or declared executable is missing on this host keeps every live cron on its schedule, adds none and is reported at swarm start and front door join; only an explicit email off or an ended swarm cancels. Once the payload is ready a carried workstation duty cron is replaced by the code owned text, and the resource check targets this host and the cluster.",
+      "seam": "scripts.swarm.seat_crons.place under a fresh home, and agentihooks swarm <slug> start or the front door master join, observed through the open crons aimed at master@<slug>, their texts and the stderr readiness warning",
+      "tests": [
+        "tests/swarm/test_seat_crons.py::test_place_resolves_the_duty_payloads_under_the_agentihooks_home",
+        "tests/swarm/test_seat_crons.py::test_a_fresh_home_keeps_every_carried_duty_cron_and_reports_what_it_lacks",
+        "tests/swarm/test_seat_crons.py::test_a_fresh_home_with_no_duty_cron_adds_none_and_reports_nothing",
+        "tests/swarm/test_seat_crons.py::test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_code_owned_ones",
+        "tests/swarm/test_seat_crons.py::test_the_placed_sheet_command_runs_the_per_swarm_script_with_the_released_interpreter",
+        "tests/swarm/test_seat_crons.py::test_the_stall_drive_and_resource_check_follow_their_per_swarm_files",
+        "tests/swarm/test_seat_crons.py::test_a_host_missing_a_declared_executable_keeps_the_live_cron_and_names_it",
+        "tests/swarm/test_seat_crons.py::test_an_explicit_email_off_cancels_and_ensure_leaves_the_email_history_as_it_was",
+        "tests/swarm/test_seat_crons.py::test_an_email_state_without_an_explicit_off_keeps_the_live_email_cron"
       ]
     },
     {
@@ -4543,7 +4585,8 @@
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_store_publish_and_relay_what_the_full_rebuild_does_on_the_recorded_corpus",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_a_write_into_an_untouched_writer_task_past_the_write_methods_turns_the_equivalence_red",
         "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_serialize_fewer_values_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus",
-        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus"
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus",
+        "tests/swarm_ledger/test_partial_rebuild_corpus.py::test_the_replayed_corpus_holds_at_most_kept_unnamed_tasks_followups_and_events"
       ]
     },
     {
@@ -6703,6 +6746,19 @@
       ]
     },
     {
+      "id": "swarm-handoff-main-thread",
+      "origin": "regression",
+      "behaviour": "Only the main session emits context handoff directives. A child sharing its parent session identifier leaves preparation and hard gate markers untouched so the parent still receives its directive once.",
+      "seam": "context recycle directive and PreToolUse or PostToolUse hook payload routing",
+      "tests": [
+        "tests/context/test_handoff_main_thread.py::test_child_hook_preserves_the_directive_for_its_parent",
+        "tests/context/test_handoff_main_thread.py::test_recycle_wrapper_defaults_to_the_main_thread",
+        "tests/context/test_handoff_main_thread.py::test_missing_session_never_reads_usage_or_creates_a_marker"
+      ],
+      "semgrep_rule": "feature-handoff-main-thread",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-handoff-prep-not-delivered"
+    },
+    {
       "id": "swarm-handoff-preparation",
       "origin": "inventory",
       "behaviour": "A bound session reaching the compact limit gets the handoff preparation directive with its deadline, and the hard gate sits fifty thousand tokens above the limit.",
@@ -8701,6 +8757,29 @@
         "tests/swarm_ledger/test_ledger_server.py::test_each_row_carries_title_kind_counts_swarm_state_and_last_activity",
         "tests/swarm_ledger/test_ledger_server.py::test_a_closed_ledger_shows_closed_and_a_reopen_button",
         "tests/swarm_ledger/test_ledger_server.py::test_the_bin_lists_days_left_and_a_restore_button"
+      ]
+    },
+    {
+      "id": "home-master-quota",
+      "origin": "operator",
+      "operator_words": "On the ledger home page, near the metrics area, add Master Quota: the quota name, or API when the master runs on the API.",
+      "ordered_at": "2026-12-07",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-home-master-quota",
+      "semgrep_rule": "feature-home-master-quota",
+      "live_check": [
+        "python",
+        "-m",
+        "scripts.feature_checks.front_door_login"
+      ],
+      "behaviour": "The HOME Resource Monitor shows a Master Quota row for each swarm's front door master: the Claude account name when it landed on its claude ai login, the words claude ai login when that launch recorded no account, API when it runs on a pool token, an API key or a token fallback, none when no front door master works, and with several swarms a count over one sub row per swarm; the value comes from the master's launch record through the monitor read, ellipsized on one line with the full value in its title.",
+      "seam": "front_door.quota and front_door.quotas, the monitor read masters field and the HOME monitor Master Quota row",
+      "tests": [
+        "tests/test_swarm_v2_front_door.py::test_the_master_quota_names_the_login_account_or_api_for_the_front_door_only",
+        "tests/test_swarm_v2_front_door.py::test_the_master_quotas_list_every_swarms_front_door_by_swarm_name",
+        "tests/test_swarm_v2_front_door.py::test_the_master_quotas_name_each_swarms_own_lead_seat_when_it_holds_no_master_seat",
+        "tests/swarm_ledger/test_api_monitor.py::test_the_monitor_carries_each_front_door_masters_quota_from_the_front_door_read",
+        "tests/swarm_ledger/test_api_monitor.py::test_the_monitor_reads_the_login_account_or_api_from_each_front_door_launch_record",
+        "tests/swarm_ledger/test_home_master_quota.py::test_home_shows_the_front_door_master_quota_from_the_monitor_read"
       ]
     },
     {
@@ -11500,7 +11579,7 @@
       "rules": [
         "tick-step-takes-placement-lock-in-its-call"
       ],
-      "behaviour": "The eight tick steps that place agents (quota notice, codex hook order, rank pass, master down, tick master, master scale, seat alarm, dispatch seat) declare the host placement lock; the step runs its call holding tick.PLACING and the engine runs it on the pass's one placement worker, so lock taking steps run one at a time and a step waiting for the lock never holds one of the pass's shared step workers while an ordinary ready step waits for one.",
+      "behaviour": "The eight tick steps that place agents (quota notice, codex hook order, master down, tick master, master scale, seat alarm, dispatch seat, expert seats) declare the host placement lock; the step runs its call holding tick.PLACING and the engine runs it on the pass's one placement worker, so lock taking steps run one at a time and a step waiting for the lock never holds one of the pass's shared step workers while an ordinary ready step waits for one.",
       "seam": "CallStep and WriteStep placing declaration and run, pool.Pass.executor and its placement worker, engine._eager submission",
       "tests": [
         "tests/tick/test_placement_worker.py::test_a_step_ready_beside_more_lock_takers_than_workers_starts_while_they_wait_for_the_lock",
@@ -11509,7 +11588,7 @@
         "tests/tick/test_placement_worker.py::test_a_lock_taking_step_on_the_slow_lane_runs_on_the_placement_worker",
         "tests/tick/test_placement_worker.py::test_a_call_step_that_declares_the_placement_lock_runs_its_call_holding_it",
         "tests/tick/test_placement_worker.py::test_a_write_step_that_declares_the_placement_lock_runs_its_call_holding_it",
-        "tests/tick/test_placement_worker.py::test_the_nine_steps_that_place_agents_declare_the_placement_lock"
+        "tests/tick/test_placement_worker.py::test_the_eight_steps_that_place_agents_declare_the_placement_lock"
       ]
     },
     {
@@ -11519,7 +11598,7 @@
       "rules": [
         "kept-step-queues-behind-ready-sibling"
       ],
-      "behaviour": "A sweep of the pass scheduler submits its ready kept steps before its other ready steps, so every placing step of the placement site but quota notice and dispatch seat (master down, tick master, master scale, seat alarm, codex hook order and rank pass) is kept and, ready in the same sweep as quota notice, runs first on the pass's one placement worker instead of queueing behind quota notice's whole body and being skipped when the critical lane ends; dispatch seat stays unkept, because its routing check reads the capacity decision quota notice writes each pass, so it starts after quota notice in site order.",
+      "behaviour": "A sweep of the pass scheduler submits its ready kept steps before its other ready steps, so every placing step of the placement site but quota notice and dispatch seat (master down, tick master, master scale, seat alarm and codex hook order) is kept and, ready in the same sweep as quota notice, runs first on the pass's one placement worker instead of queueing behind quota notice's whole body and being skipped when the critical lane ends; dispatch seat stays unkept, because its routing check reads the capacity decision quota notice writes each pass, so it starts after quota notice in site order.",
       "seam": "engine._eager submission order through engine._kept_first, pool.Pass.placer; the kept declaration of CallStep and WriteStep",
       "tests": [
         "tests/tick/test_placement_worker.py::test_a_kept_lock_taking_step_ready_beside_a_slower_one_ahead_of_it_runs_first_on_the_placement_worker",
@@ -15916,6 +15995,17 @@
       ]
     },
     {
+      "id": "nats-consumer-confirmed-termination",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-ack-wait-race-proof",
+      "behaviour": "A consumer fetch that dead letters or hides a delivery returns only after the server has applied the termination, so consumer state read right after the fetch no longer counts the message pending even when the termination is slow to reach the server.",
+      "seam": "scripts.events.nats _term and NatsConsumer _fetch; semgrep incident rule nats-consumer-unconfirmed-term",
+      "tests": [
+        "tests/events/test_nats_undecodable.py::test_an_undecodable_head_is_no_longer_pending_once_fetch_returns_while_its_termination_is_slow",
+        "tests/events/test_nats_dead_units.py::test_a_termination_waits_for_the_server_answer_on_the_reply_subject_for_five_seconds"
+      ]
+    },
+    {
       "id": "lab-static-test-count-units",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-units-missing",
@@ -17747,7 +17837,7 @@
         "tests/swarm/test_review_affinity_quota.py::test_a_codex_only_review_lane_is_placed_only_on_codex_while_claude_has_room",
         "tests/swarm/test_review_affinity_quota.py::test_a_codex_only_review_lane_waits_while_codex_is_full",
         "tests/swarm/test_review_affinity_quota.py::test_an_unpinned_review_lane_still_takes_claude_seats_while_codex_is_full",
-        "tests/swarm/test_review_affinity_quota.py::test_the_review_lane_launches_with_its_codex_model_and_xhigh_effort",
+        "tests/swarm/test_review_affinity_quota.py::test_the_review_lane_launches_with_its_codex_model_and_high_effort",
         "tests/swarm/test_review_affinity_quota.py::test_a_stuck_codex_moves_the_review_lane_pin_to_claude_and_keeps_its_effort",
         "tests/swarm/test_review_affinity_quota.py::test_the_review_share_defaults_to_twenty_and_loads_for_existing_swarms",
         "tests/swarm/test_review_affinity_quota.py::test_a_review_share_outside_zero_to_one_hundred_is_refused",
@@ -18364,6 +18454,46 @@
       ]
     },
     {
+      "id": "hive-daemon-survives-catalog-read",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-daemon-survives-catalog-read",
+      "behaviour": "The hive daemon keeps heartbeating and consuming orders when the OpenBao shared settings catalog read is unavailable, forbidden or finds no catalog, and publishes no config snapshot until the read succeeds.",
+      "seam": "hive daemon run loop heartbeat and the hive config key over the OpenBao catalog read",
+      "tests": [
+        "tests/hive/test_daemon_catalog_read.py::test_the_daemon_keeps_beating_and_publishes_nothing_while_the_catalog_read_fails",
+        "tests/hive/test_daemon_catalog_read.py::test_the_snapshot_publishes_once_the_catalog_read_recovers"
+      ],
+      "semgrep_rule": "feature-hive-daemon-survives-catalog-read"
+    },
+    {
+      "id": "hive-catalog-failure-recorded",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-catalog-failure-recorded",
+      "behaviour": "A refused OpenBao shared settings catalog read during the hive daemon beat is listed in the hive record's daemon write failures as the config step with its error text and beat count, and is cleared on the next beat whose config publish succeeds.",
+      "seam": "hive daemon beat config publish step and the daemon write failure record on the hive registry",
+      "tests": [
+        "tests/hive/test_daemon_catalog_failure.py::test_a_refused_catalog_read_is_listed_on_the_hive_record",
+        "tests/hive/test_daemon_catalog_failure.py::test_the_catalog_failure_clears_on_the_next_good_read",
+        "tests/hive/test_daemon_catalog_failure.py::test_settle_records_counts_and_clears_one_named_step"
+      ],
+      "semgrep_rule": "feature-hive-catalog-failure-recorded"
+    },
+    {
+      "id": "nats-loop-timeout",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-loop-run-timeout",
+      "behaviour": "A NATS coroutine that never completes cannot hold the caller forever: the loop runner times out within thirty seconds, cancels its future and raises TimeoutError; inbox sends retain pending Redis delivery and defer to the Redis recheck. Healthy results and coroutine errors still propagate.",
+      "seam": "scripts.events.nats._Loop.run and InboxStore.send through SeatPublisher.publish",
+      "tests": [
+        "tests/events/test_nats_loop_timeout.py::test_the_default_runner_bound_preserves_ten_second_requests",
+        "tests/events/test_nats_loop_timeout.py::test_a_never_completing_coroutine_times_out_and_is_cancelled",
+        "tests/events/test_nats_loop_timeout.py::test_healthy_results_and_coroutine_errors_still_reach_the_caller",
+        "tests/events/test_nats_loop_timeout.py::test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout",
+        "tests/events/test_nats_loop_timeout.py::test_an_expired_future_is_bounded_cancelled_and_reraised"
+      ],
+      "semgrep_rule": "feature-nats-loop-timeout"
+    },
+    {
       "id": "hive-spoke-scope",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/hp-nats-doctor-stream",
@@ -18379,6 +18509,102 @@
         "tests/hive/test_spoke_scope.py::test_the_scoped_store_passes_every_other_read_to_the_store",
         "tests/hive/test_spoke_scope.py::test_every_stream_opened_by_the_spokes_has_a_stream_info_grant"
       ]
+    },
+    {
+      "id": "scheduler-orphan-wake-reap",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-keys-unbounded",
+      "behaviour": "The owner scheduler drains historical persistent orphan wake lists with at most one SCAN page and one thousand candidates per pass, checks persistence atomically with unlink, refreshes live timer references under watched state and candidate keys, holds the dispatch lease during deletion, preserves foreign namespaces, and repeats hourly while idle. Live-only batches write no lease; contended batches remain pending while completed runs are collected. Existing member grants permit own scheduler unlink and refuse foreign writes.",
+      "seam": "Scheduler.run_due through scheduler_state.unlink_wakes and hive member Redis grant",
+      "semgrep_rule": "feature-scheduler-wake-reap-ttl-recheck",
+      "tests": [
+        "tests/scheduler/test_wake_reap.py::test_reap_drains_only_persistent_orphan_lists_in_own_namespace",
+        "tests/scheduler/test_wake_reap.py::test_idle_scheduler_reaps_hourly_without_dispatch_work",
+        "tests/scheduler/test_wake_reap.py::test_a_wake_list_gaining_expiry_before_unlink_survives",
+        "tests/hive/test_scheduler_wake_grant.py::test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes",
+        "tests/scheduler/test_wake_reap.py::test_expiry_gained_after_client_ttl_response_is_not_deleted",
+        "tests/scheduler/test_wake_reap.py::test_reap_accepts_binary_keys_and_arbitrary_timer_payloads",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_a_timer_registered_during_cleanup_keeps_its_wake_list",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wake_deletion_holds_the_dispatch_lease",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wakes_referenced_by_live_timers_write_no_lease",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_busy_or_conflicted_idle_cleanup_still_collects_completed_runs",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_discovery_limits_its_request_to_owner_lists",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_a_contended_batch_is_retried_before_the_next_hour",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_live_reference_discovery_continues_after_an_invalid_payload",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_deletes_only_persistent_lists",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_preserves_current_live_references",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_refreshes_references_after_a_state_write",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_defers_after_bounded_contention_then_retries",
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_rejects_a_released_lease"
+      ]
+    },
+    {
+      "id": "scheduler-wake-reap-bounded-scan",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-wake-keys-unbounded",
+      "behaviour": "Each owner wake cleanup pass reads at most one SCAN page, preserving its cursor across sparse pages while processing at most one thousand candidates.",
+      "seam": "Scheduler.run_due wake cleanup SCAN calls",
+      "semgrep_rule": "feature-scheduler-wake-reap-bounded-scan",
+      "tests": [
+        "tests/scheduler/test_wake_reap.py::test_a_sparse_namespace_reads_only_one_scan_page_per_pass",
+        "tests/scheduler/test_wake_reap_concurrency.py::test_a_scan_page_larger_than_its_hint_still_deletes_at_most_one_thousand"
+      ]
+    },
+    {
+      "id": "hub-seat-inbox-provision",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-bus-consumer-missing",
+      "behaviour": "The privileged hub prepares each seat inbox durable before publication and recreates a missing durable so restricted hive members can bind without consumer creation grants.",
+      "seam": "InboxWake.flush through SeatInbox provisioning to a scoped member receiver",
+      "tests": [
+        "tests/inbox/test_hub_provision.py::test_the_hub_provisions_before_publish_and_a_member_rebinds_after_loss",
+        "tests/hub/test_inbox_provision.py::test_a_readdressed_item_prepares_its_new_seat_before_retrying",
+        "tests/hub/test_inbox_provision.py::test_failed_consumer_preparation_publishes_nothing_and_keeps_the_retry",
+        "tests/hub/test_inbox_provision.py::test_direct_agent_mail_publishes_without_preparing_a_seat",
+        "tests/inbox/test_hub_provision.py::test_a_recreated_consumer_delivers_unconfirmed_mail_to_its_successor"
+      ],
+      "semgrep_rule": "hub-seat-inbox-provision"
+    },
+    {
+      "id": "merge-queue-infrastructure-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-requeue-after-timeout",
+      "behaviour": "An unchanged green pull request head may requeue when every failure in its latest merge group has complete infrastructure timeout or runner loss evidence without failed assertions. Derived unit lost refusal is accepted only with infrastructure evidence in its underlying unit job. Real, mixed, unknown and unreadable failures retain the freshness refusal.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_infrastructure_only_last_group_allows_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_timeout_with_derived_unit_lost_refusal_allows_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_unknown_or_assertion_failure_still_refuses_unchanged_head",
+        "tests/swarm/test_queue_exit.py::test_timeout_does_not_hide_another_failed_job",
+        "tests/swarm/test_queue_exit.py::test_incomplete_or_ambiguous_failed_jobs_refuse_requeue",
+        "tests/swarm/test_queue_exit.py::test_unit_lost_requires_only_the_proven_underlying_timeout",
+        "tests/swarm/test_queue_exit.py::test_executed_cancelled_jobs_cannot_hide_assertion_failures",
+        "tests/swarm/test_queue_exit.py::test_cancelled_jobs_without_assertion_failures_allow_requeue",
+        "tests/swarm/test_queue_exit.py::test_cancelled_job_without_execution_metadata_refuses_requeue",
+        "tests/swarm/test_queue_exit.py::test_infrastructure_recovery_requires_all_job_pages",
+        "tests/swarm/test_queue_exit.py::test_clean_group_conclusions_allow_requeue_without_failure_reads",
+        "tests/swarm/test_queue_exit.py::test_unknown_group_conclusions_refuse_requeue",
+        "tests/swarm/test_queue_exit.py::test_failed_log_read_cannot_use_partial_infrastructure_output",
+        "tests/swarm/test_queue_exit.py::test_unit_lost_refusal_must_name_a_unit_job",
+        "tests/swarm/test_queue_exit.py::test_failure_log_reads_are_charged_to_the_active_caller"
+      ],
+      "semgrep_rule": "feature-queue-requeue-assertion-evidence"
+    },
+    {
+      "id": "merge-queue-stale-group-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-requeue-after-stale-group",
+      "behaviour": "An unchanged pull request head may queue again when its latest merge group was cancelled only because the group went stale: a Gate Required job whose error lines are the queue group is no longer current line, optionally followed by the exit code 1 line and the operation was canceled line, counts as infrastructure, and a cancelled job that completed before it started never ran, so no log is read for it. Any other error line, any assertion, the same lines in another job, or a job that ran without a readable log still refuses.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner replaying the recorded merge group run",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_the_recorded_stale_group_cancel_lets_the_unchanged_head_queue",
+        "tests/swarm/test_queue_exit.py::test_a_unit_assertion_failure_in_the_stale_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_gate_required_stale_group_cancel_is_infrastructure",
+        "tests/swarm/test_queue_exit.py::test_a_stale_group_line_beside_any_other_evidence_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_completed_before_it_started_is_not_read",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses"
+      ],
+      "semgrep_rule": "feature-queue-exit-infrastructure-patterns-in-one-place"
     }
   ],
   "unmapped_rules": [

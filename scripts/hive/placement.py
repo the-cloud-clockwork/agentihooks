@@ -22,6 +22,9 @@ UI_HIVE = MASTER_NAME
 LOCAL_MACHINE = "local machine"
 LOCAL_FULL = ", and the local machine runs "
 HAS_ROOM = "has room"
+MASTER_HIVE_WAIT = "no listed master hive "
+NO_MASTER_HIVE = MASTER_HIVE_WAIT + "is live: {hives}"
+OFF_MASTER_HIVE = MASTER_HIVE_WAIT + "is this host: {host} is not {hive}"
 NEEDS_WORKSTATION = "the task needs the workstation, so no remote hive takes it"
 NEEDS_CAPABILITY = "the task needs a hive with {needs}, and no hive declares it"
 NEEDS_TOGETHER = "the task needs a hive with {needs}, and no single hive declares all of them"
@@ -142,6 +145,27 @@ def for_swarm(hives: list[dict], slug: str) -> list[dict]:
         else hive
         for hive in hives
     ]
+
+
+def master_hosts(hives: list[dict[str, Any]], listed: list[str], now: int) -> list[dict[str, Any]] | Wait:
+    """The hives a master may take: all of them with no list, else only the first live listed hive, master admitted."""
+    if not listed:
+        return hives
+    found = {hive["id"]: hive for hive in hives}
+    chosen = next((found[name] for name in listed if name in found and live(found[name], now)), None)
+    if chosen is None:
+        return Wait(NO_MASTER_HIVE.format(hives=", ".join(listed)), MASTER)
+    return [{**chosen, "excluded": [role for role in chosen["excluded"] if role != MASTER]}]
+
+
+def master_home_refusal(hives: list[dict[str, Any]], listed: list[str], host: str, now: int) -> str:
+    """Why a master may not start on this host under the master hive list, empty when it may."""
+    chosen = master_hosts(hives, listed, now)
+    if isinstance(chosen, Wait):
+        return chosen.reason
+    if listed and chosen[0]["id"] != host:
+        return OFF_MASTER_HIVE.format(host=host, hive=chosen[0]["id"])
+    return ""
 
 
 def round_robin(hives: list[dict[str, Any]], nodes: int, repo: str, now: int) -> list[dict[str, Any]]:

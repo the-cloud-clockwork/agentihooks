@@ -34,10 +34,12 @@ def host_hold(slug: str, store, now_ms: int, what: str) -> str:
 
 
 def room_refused(error: BaseException) -> bool:
-    from scripts.hive.placement import HAS_ROOM, LOCAL_FULL
+    from scripts.hive.placement import HAS_ROOM, LOCAL_FULL, MASTER_HIVE_WAIT
     from scripts.swarm.tick import SpawnError
 
-    marks = rf"no hive for \S+ {HAS_ROOM}: |(?:no hive {HAS_ROOM})?{re.escape(LOCAL_FULL)}"
+    marks = (
+        rf"no hive for \S+ {HAS_ROOM}: |(?:no hive {HAS_ROOM})?{re.escape(LOCAL_FULL)}|{re.escape(MASTER_HIVE_WAIT)}"
+    )
     return isinstance(error, SpawnError) and re.match(marks, str(error)) is not None
 
 

@@ -1,0 +1,6 @@
+{
+  "scripts/scheduler/wake_reap.py:scripts.scheduler.wake_reap.x\u01c1WakeReaper\u01c1run:1fd0cce3220c2766f99464a26d7e4ce5b58a27460d1587343bb8766b3baf1c2c": {
+    "reader": "standards-reader",
+    "reason": "Redis SCAN TYPE resolves built-in type names with strcasecmp, so list and LIST select the same Redis list type. The cursor, matching keys and downstream cleanup behavior are unchanged."
+  }
+}

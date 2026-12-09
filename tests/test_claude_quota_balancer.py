@@ -1528,7 +1528,7 @@ def test_agenti_outside_a_swarm_launches_on_the_account_with_the_fewest_sessions
     monkeypatch.setattr("scripts.deps_preflight.ensure", lambda: None)
     monkeypatch.setattr(install.shutil, "which", lambda name: "/opt/claude")
     monkeypatch.setattr(balancer, "route_requires_fable", lambda *args: False)
-    monkeypatch.setattr(reservation, "for_worker", lambda harness, environ: None)
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: reservation.SlotGate(harness, frozenset()))
     monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"BEST": 6, "MID": 6, "LOW": 5})
     launched: dict[str, str] = {}
 

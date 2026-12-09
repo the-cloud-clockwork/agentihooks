@@ -235,13 +235,14 @@ def _unlist(member: str) -> list[str]:
 
 
 def _revoke_member(redis: "Redis", member_id: str) -> None:
+    from scripts import openbao_kv
     from scripts.hive import root_bus
     from scripts.swarm.probe import ROOT
 
     if member_id == ROOT:
         root_bus.remove(registry.home())
         return
-    auth.revoke(redis, member_id)
+    auth.revoke(redis, member_id, openbao_kv.from_env(os.environ))
 
 
 def _retire(args: argparse.Namespace) -> str:
@@ -354,7 +355,7 @@ def _serve(args: argparse.Namespace) -> int:
         raise auth.HiveError("--tls-cert and --tls-key go together")
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
     redis = redis_client()
-    auth.regrant(redis)
+    auth.settle_masters(redis, os.environ)
     _signer()
     httpd = server.make_server(
         redis,
@@ -369,6 +370,19 @@ def _serve(args: argparse.Namespace) -> int:
     print(f"hive endpoint on {scheme}://{args.host}:{httpd.server_address[1]}{server.REFRESH_PATH}", flush=True)
     httpd.serve_forever()
     return 0
+
+
+def _sections(text: str) -> tuple[str, ...]:
+    from scripts.hive import config
+
+    chosen = tuple(name.strip() for name in text.split(",") if name.strip())
+    if not chosen:
+        raise argparse.ArgumentTypeError(f"name at least one section from {','.join(config.SECTIONS)}")
+    if unknown := [name for name in chosen if name not in config.SECTIONS]:
+        raise argparse.ArgumentTypeError(
+            f"unknown section {', '.join(unknown)}; choose from {','.join(config.SECTIONS)}"
+        )
+    return chosen
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -465,6 +479,11 @@ def _parser() -> argparse.ArgumentParser:
         "--required",
         action="store_true",
         help="List each live hive missing a required environment key by name, and exit 1 if any is",
+    )
+    compare.add_argument(
+        "--sections",
+        type=_sections,
+        help="Comma separated sections to grade and summarise, such as herdr,gws,openbao,conditions,crons; every one if omitted",
     )
     origin = sub.add_parser(
         "bundle-origin", help="Write the linked bundle's git address and branch into the hive settings record"
@@ -615,7 +634,7 @@ def _daemon(command: str) -> int:
     return 1 if result is False else 0
 
 
-def _compare(base_id: str | None, required: bool) -> int:
+def _compare(base_id: str | None, required: bool, sections: tuple[str, ...] | None = None) -> int:
     from scripts.hive import config
     from scripts.swarm import commands
 
@@ -624,18 +643,24 @@ def _compare(base_id: str | None, required: bool) -> int:
         record["id"]: config.read(redis, record["id"]) for record in registry.hives(redis) if registry.live(record, now)
     }
     if required:
-        incomplete = [hive_id for hive_id, other in sorted(found.items()) if _required_report(hive_id, other)]
+        from scripts.hive import scope
+
+        members = set(scope.members(redis))
+        incomplete = [
+            hive_id for hive_id, other in sorted(found.items()) if _required_report(hive_id, other, hive_id in members)
+        ]
         return 1 if incomplete else 0
     base_id = base_id or commands.hive_id()
     base = found.pop(base_id, None)
     if base is None:
         raise auth.HiveError(f"live hive {base_id} published no configuration")
-    print(f"{base_id}\tbase\t{config.summary(base)}")
-    differing = [hive_id for hive_id, other in sorted(found.items()) if _report(hive_id, base, other)]
+    chosen = sections or config.SECTIONS
+    print(f"{base_id}\tbase\t{config.summary(base, chosen)}")
+    differing = [hive_id for hive_id, other in sorted(found.items()) if _report(hive_id, base, other, chosen)]
     return 1 if differing else 0
 
 
-def _required_report(hive_id: str, found: dict[str, Any] | None) -> bool:
+def _required_report(hive_id: str, found: dict[str, Any] | None, member: bool) -> bool:
     if found is None:
         print(f"{hive_id}\tno configuration published")
         return True
@@ -643,19 +668,21 @@ def _required_report(hive_id: str, found: dict[str, Any] | None) -> bool:
     if not isinstance(report, dict):
         print(f"{hive_id}\tno required report published")
         return True
-    missing = [name for name, state in report.items() if state != "set"]
+    from scripts.hive import config
+
+    missing = config.missing(report, member)
     print(f"{hive_id}\tmissing {' '.join(missing)}" if missing else f"{hive_id}\tcomplete")
     return bool(missing)
 
 
-def _report(hive_id: str, base: dict, other: dict | None) -> bool:
+def _report(hive_id: str, base: dict, other: dict | None, sections: tuple[str, ...]) -> bool:
     from scripts.hive import config
 
     if other is None:
         print(f"{hive_id}\tno configuration published")
         return True
-    lines = config.differences(base, other)
-    print(f"{hive_id}\t{'differs' if lines else 'equal'}\t{config.summary(other)}")
+    lines = config.differences(base, other, sections)
+    print(f"{hive_id}\t{'differs' if lines else 'equal'}\t{config.summary(other, sections)}")
     for line in lines:
         print(f"  {line}")
     return bool(lines)
@@ -701,7 +728,7 @@ def _run(args: argparse.Namespace) -> int:
         elif args.command in ("run", "install"):
             return _daemon(args.command)
         elif args.command == "compare":
-            return _compare(args.base, args.required)
+            return _compare(args.base, args.required, args.sections)
         elif args.command == "controller":
             path = auth.write_controller_env(registry.home(), _issued_controller(args.holder))
             print(f"issued a controller credential; it is in {path}")

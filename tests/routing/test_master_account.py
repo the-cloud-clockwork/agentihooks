@@ -81,9 +81,22 @@ def test_load_reads_the_store_the_routing_client_opens(monkeypatch):
     assert seen == [ENV]
 
 
-def test_row_marks_carry_the_current_account_and_the_claude_master(monkeypatch):
+@pytest.mark.feature("balance-slot-line-mark")
+def test_row_marks_carry_the_current_account_the_claude_master_and_the_slot_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.routing import reservation
+
     masters = {"claude": MasterAccount("claude", "home", "", INTERACTIVE), "codex": MasterAccount("codex", "default")}
     monkeypatch.setattr(master_account, "load", lambda environ: masters if environ is ENV else {})
+    asked: list[str] = []
+    monkeypatch.setattr(
+        reservation,
+        "slot_gate",
+        lambda harness, environ: asked.append(harness) or reservation.SlotGate(harness, frozenset({"home"})),
+    )
 
-    assert master_account.row_marks("luna", ENV) == RowMarks("luna", masters["claude"])
-    assert master_account.row_marks(environ=ENV) == RowMarks("", masters["claude"])
+    line = reservation.WORKER_REASON
+    assert master_account.row_marks("luna", ENV) == RowMarks("luna", masters["claude"], line)
+    assert master_account.row_marks(environ=ENV) == RowMarks("", masters["claude"], line)
+    assert asked == ["claude", "claude"]

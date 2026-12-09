@@ -296,6 +296,7 @@ def _run_test_rules(tmp_path: Path, graded: bool, scan_exit: int = 0) -> tuple[i
 def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grader_copy(tmp_path: Path) -> None:
     rules = _test_rules_step()["env"]["RULES"].split()
     assert rules == [
+        ".semgrep-incidents/hive-thread-mock-alive-leaks.yml",
         ".semgrep-incidents/ledger-client-swapped-for-a-function.yml",
         ".semgrep-incidents/parametrize-id-carries-interpreter-path.yml",
         ".semgrep-incidents/fake-server-close-read-ignores-reset.yml",

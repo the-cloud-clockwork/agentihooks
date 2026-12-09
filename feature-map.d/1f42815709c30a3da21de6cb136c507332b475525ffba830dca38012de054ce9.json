@@ -1,0 +1,25 @@
+{
+  "id": "worker-effort-ceiling",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-effort-rule-regression",
+  "behaviour": "Worker agents launch at medium by default or high at most: the default swarm range is medium to high; a lane successor, a resumed worker or a quota transfer whose saved effort is above the range launches at the range edge instead of being refused; lowering the range from the command line or the ledger panel lowers lane efforts into it instead of refusing; no model pick band step is above high; every troubleshooting crew stage runs at high unless the operator's words passed with --effort-words raise it, and those words are recorded with the crew.",
+  "seam": "effort_range.DEFAULT and lowered, HerdrRuntime.spawn and resume at the harness arguments, profiles.binding.continuation, RedisStore.update through swarm set, api_service.effort_refusal, model_pick.STEPS and band, troubleshooting_crew.main and lane_commands",
+  "tests": [
+    "tests/swarm/test_worker_effort_ceiling.py::test_the_default_swarm_range_is_medium_to_high",
+    "tests/swarm/test_worker_effort_ceiling.py::test_a_lane_successor_with_a_saved_effort_above_the_range_launches_at_high",
+    "tests/swarm/test_worker_effort_ceiling.py::test_a_resumed_worker_with_a_saved_effort_above_the_range_is_lowered_into_it",
+    "tests/swarm/test_worker_effort_ceiling.py::test_a_worker_quota_transfer_above_the_range_continues_at_its_edge",
+    "tests/swarm/test_worker_effort_ceiling.py::test_lowering_the_range_lowers_the_lane_efforts_above_it",
+    "tests/swarm/test_worker_effort_ceiling.py::test_the_panel_lowers_the_range_below_a_lane_effort_and_still_refuses_a_broken_range",
+    "tests/swarm/test_worker_effort_ceiling.py::test_no_model_pick_band_step_runs_above_high",
+    "tests/swarm/test_worker_effort_ceiling.py::test_every_troubleshooting_crew_stage_runs_at_high_by_default",
+    "tests/swarm/test_worker_effort_ceiling.py::test_a_crew_stage_above_high_is_refused_without_the_operators_words",
+    "tests/swarm/test_worker_effort_ceiling.py::test_the_operators_words_raise_a_crew_stage_and_the_range_and_are_recorded",
+    "tests/swarm/test_worker_effort_ceiling.py::test_the_crew_command_line_carries_no_operator_words_by_default",
+    "tests/swarm/test_worker_effort_ceiling.py::test_a_running_crew_keeps_the_operators_words_it_saved",
+    "tests/swarm/test_worker_effort_ceiling.py::test_raising_only_the_range_floor_moves_a_lane_effort_below_it_into_the_range"
+  ],
+  "rules": [
+    "worker-effort-above-high"
+  ]
+}

@@ -10,13 +10,21 @@ import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
+from scripts import openbao_kv
 from scripts.hive import auth, cli, server
 from scripts.swarm import expert_lineage, store
 from scripts.swarm.keyspace import ROOT
+from tests.codex_fakes import BAO_TOKEN, BAO_URL
 from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
+
+if TYPE_CHECKING:
+    from redis import Redis
+
+    from tests.hive.test_invite import TokenBao
 
 PUBLIC = "redis://hive.example:6380/2"
 COMPLETION_KEYS = (expert_lineage.LINEAGES, expert_lineage.ACTIVE, expert_lineage.PROOFS, expert_lineage.CLOSING)
@@ -84,6 +92,9 @@ def test_the_member_user_reads_every_root_key_and_writes_only_its_granted_patter
     class Recorder:
         def acl_setuser(self, *args, **kwargs):
             calls.append((args, kwargs))
+
+        def hget(self, *args):
+            return None
 
     auth._set_user(Recorder(), "m1", "pw")
 
@@ -505,6 +516,102 @@ def test_cli_revoke(admin, monkeypatch, capsys):
     assert capsys.readouterr().out == f"revoked {grant['id']}\n"
     assert cli.main(["revoke", grant["id"]]) == 1
     assert capsys.readouterr().err == f"hive revoke refused: no hive member {grant['id']}\n"
+
+
+def _token_bao() -> "TokenBao":
+    """A token fake holding two live member tokens, one per accessor the members below keep."""
+    from tests.hive.test_invite import TokenBao
+
+    fake = TokenBao()
+    fake.tokens = {"accessor-laptop": "token-laptop", "accessor-desk": "token-desk"}
+    return fake
+
+
+def _client(fake: "TokenBao") -> openbao_kv.OpenBao:
+    return openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake)
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_revoke_ends_the_member_openbao_token_while_other_members_keep_theirs(admin: "Redis") -> None:
+    fake = _token_bao()
+    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-laptop")
+    other = auth.mint(admin, "desk", PUBLIC, "accessor-desk")
+
+    auth.revoke(admin, grant["id"], _client(fake))
+
+    assert fake.revoked == ["accessor-laptop"]
+    assert fake.tokens == {"accessor-desk": "token-desk"}
+    assert sorted(auth.members(admin)) == [other["id"]]
+    assert (auth.member(admin, other["id"]) or {}).get("openbao_accessor") == "accessor-desk"
+    assert sorted(admin.acl_users()) == ["default", f"hive-{other['id']}"]
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_member_holding_a_token_is_not_revoked_without_an_openbao_client(admin: "Redis") -> None:
+    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-laptop")
+
+    with pytest.raises(
+        auth.HiveError, match=f"^{grant['id']} holds an OpenBao token; set OPENBAO_URL and OPENBAO_TOKEN"
+    ):
+        auth.revoke(admin, grant["id"])
+
+    assert sorted(auth.members(admin)) == [grant["id"]]
+    assert auth.ledger_member(admin, grant["ledger_credential"]) == grant["id"]
+    assert f"hive-{grant['id']}" in admin.acl_users()
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_refused_token_revoke_keeps_the_member_whole(admin: "Redis") -> None:
+    from tests.hive.test_invite import TokenBao
+
+    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-gone")
+
+    with pytest.raises(auth.HiveError, match=f"the OpenBao token of {grant['id']} was not revoked .*invalid accessor"):
+        auth.revoke(admin, grant["id"], _client(TokenBao()))
+
+    assert (auth.member(admin, grant["id"]) or {}).get("openbao_accessor") == "accessor-gone"
+    assert f"hive-{grant['id']}" in admin.acl_users()
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_revoke_retried_after_its_token_ended_does_not_revoke_the_token_again(
+    admin: "Redis", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import redis_acl
+
+    fake = _token_bao()
+    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-laptop")
+    saves = redis_acl.save
+
+    def refused_once(client: "Redis") -> None:
+        monkeypatch.setattr(redis_acl, "save", saves)
+        raise redis_acl.Refused("ACL SAVE refused")
+
+    monkeypatch.setattr(redis_acl, "save", refused_once)
+    with pytest.raises(auth.HiveError, match="run revoke again"):
+        auth.revoke(admin, grant["id"], _client(fake))
+    auth.revoke(admin, grant["id"], _client(fake))
+
+    assert fake.revoked == ["accessor-laptop"]
+    assert auth.members(admin) == {}
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_cli_revoke_ends_the_member_openbao_token(
+    admin: "Redis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _token_bao()
+    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-laptop")
+    monkeypatch.setattr(cli, "redis_client", lambda: admin)
+    monkeypatch.setenv(openbao_kv.URL_ENV, BAO_URL)
+    monkeypatch.setenv(openbao_kv.TOKEN_ENV, BAO_TOKEN)
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+
+    assert cli.main(["revoke", grant["id"]]) == 0
+
+    assert capsys.readouterr().out == f"revoked {grant['id']}\n"
+    assert fake.revoked == ["accessor-laptop"]
+    assert fake.tokens == {"accessor-desk": "token-desk"}
 
 
 def test_a_hive_endpoint_off_loopback_needs_tls(admin):

@@ -59,7 +59,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | pass budget | pass setup | tick | 2 | 60 | none | none | none |
 | spawn hold clear | pass setup | tick | 2 | 60 | none | none | none |
 | bottleneck remedy | placement | tick | 2 | 60 | ledger state | none | none |
-| rank pass | placement | tick | 7 | 60 | drained resume | none | kept-placing-steps-first-on-the-placement-worker |
+| rank pass | placement | tick | 7 | 60 | drained resume | none | rank-compute-on-a-bounded-cpu-worker |
 | codex hook order | placement acks | tick | 2 | 60 | sleeping | none | kept-placing-steps-first-on-the-placement-worker |
 | lost runner | placement notices | slow | 2 | 60 | drained resume | none | none |
 | quota notice | placement notices | tick | 2 | 60 | drained resume | none | none |

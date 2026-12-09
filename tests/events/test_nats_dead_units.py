@@ -30,7 +30,6 @@ def _message(event: nats.Envelope, stream: str, subject: str = "dead.unknown.roo
             subject=subject,
             headers=None,
             metadata=SimpleNamespace(stream=stream, num_delivered=1),
-            term=AsyncMock(),
         ),
     )
 
@@ -148,6 +147,8 @@ def test_dead_readers_refill_all_stream_names_with_only_the_remaining_budget(
     letter = nats.dead_letter(_event(), "unit", 1)
     part = replace(letter, type="dead_payload_chunk")
     part_message = _message(part, stream)
+    term = AsyncMock()
+    monkeypatch.setattr(nats, "_term", term)
     fetch = AsyncMock(side_effect=[[part_message], [_message(letter, stream)]])
     clock = SimpleNamespace(time=Mock(side_effect=[0.0, 0.0, 0.04, 0.04]))
     monkeypatch.setattr(nats, "asyncio", SimpleNamespace(get_running_loop=lambda: clock, TimeoutError=TimeoutError))
@@ -163,7 +164,7 @@ def test_dead_readers_refill_all_stream_names_with_only_the_remaining_budget(
     assert fetch.await_count == 2
     assert fetch.await_args_list[0].kwargs["timeout"] == 0.1
     assert fetch.await_args_list[1].kwargs["timeout"] == pytest.approx(0.06)
-    cast(AsyncMock, part_message.term).assert_awaited_once_with()
+    term.assert_awaited_once_with(part_message)
 
 
 @pytest.mark.feature("lab-head-undecodable-dead-letter")
@@ -172,6 +173,7 @@ def test_dead_readers_stop_at_the_exact_refill_deadline(monkeypatch: pytest.Monk
     part = replace(letter, type="dead_payload_chunk")
     fetch = AsyncMock(side_effect=[[_message(part, nats.DEAD_STREAM)], [_message(letter, nats.DEAD_STREAM)]])
     clock = SimpleNamespace(time=Mock(side_effect=[0.0, 0.0, 0.1, 0.1]))
+    monkeypatch.setattr(nats, "_term", AsyncMock())
     monkeypatch.setattr(nats, "asyncio", SimpleNamespace(get_running_loop=lambda: clock, TimeoutError=TimeoutError))
     consumer = nats.NatsConsumer(
         cast(nats._Loop, SimpleNamespace()),
@@ -182,3 +184,11 @@ def test_dead_readers_stop_at_the_exact_refill_deadline(monkeypatch: pytest.Monk
     )
     assert asyncio.run(consumer._fetch(1, 100)) == []
     fetch.assert_awaited_once_with(1, timeout=0.1)
+
+
+@pytest.mark.feature("nats-consumer-confirmed-termination")
+def test_a_termination_waits_for_the_server_answer_on_the_reply_subject_for_five_seconds() -> None:
+    request = AsyncMock()
+    message = cast(nats.Msg, SimpleNamespace(_client=SimpleNamespace(request=request), reply="$JS.ACK.reply"))
+    asyncio.run(nats._term(message))
+    request.assert_awaited_once_with("$JS.ACK.reply", b"+TERM", timeout=5)
