@@ -1,11 +1,13 @@
 import json
 import os
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from tests.dep_inputs import DepInputs
+
 
 def recorded(root: Path, count: int = 8) -> DepInputs:
     recorder = DepInputs(root / "inputs", root)
@@ -79,9 +81,9 @@ def test_internal_file_checks_skip_metadata_instrumentation(tmp_path: Path, monk
     calls = []
     metadata = recorder.metadata
 
-    def observed(*args: object, **kwargs: object) -> object:
-        calls.append(args[1])
-        return metadata(*args, **kwargs)
+    def observed(operation: Callable[..., object], path: object, *args: object, **kwargs: object) -> object:
+        calls.append(path)
+        return metadata(operation, path, *args, **kwargs)
 
     monkeypatch.setattr(recorder, "metadata", observed)
     recorder.observe_metadata()
@@ -94,7 +96,7 @@ def test_internal_file_checks_skip_metadata_instrumentation(tmp_path: Path, monk
 
 
 @pytest.mark.feature("dep-tail-finalization")
-def test_final_flush_checks_each_overlapping_path_once(tmp_path: Path) -> None:
+def test_final_flush_checks_each_overlapping_path_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorder = recorded(tmp_path, 32)
     calls = Counter()
     original = recorder.stat
@@ -103,7 +105,7 @@ def test_final_flush_checks_each_overlapping_path_once(tmp_path: Path) -> None:
         calls[path] += 1
         return original(path)
 
-    recorder.stat = measured
+    monkeypatch.setattr(recorder, "stat", measured)
     recorder.pytest_sessionfinish(None)
     assert calls == Counter({str(tmp_path / name): 1 for name in ("own.txt", "child.txt", "fixture.txt", "shared.txt")})
     (tmp_path / "own.txt").unlink()
