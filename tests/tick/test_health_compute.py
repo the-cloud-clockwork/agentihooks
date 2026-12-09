@@ -159,3 +159,35 @@ def test_a_nine_hundred_task_snapshot_and_its_findings_fit_the_worker_byte_limit
     snapshot = _snapshot(900)
     assert len(pickle.dumps(snapshot)) < cpu_worker.PAYLOAD_LIMIT
     assert len(pickle.dumps(health_compute.compute(snapshot))) < cpu_worker.REPLY_LIMIT
+
+
+@pytest.mark.feature("swarm-health-compute-snapshot")
+def test_a_nine_thousand_task_ledger_with_long_fields_fits_the_health_payload() -> None:
+    snapshot = _snapshot(9000)
+    for task in snapshot.ledger["tasks"]:
+        task["description"] = f"{task['id']} " + "details " * 1200
+        task["plan"] = f"{task['id']} " + "plan " * 200
+        task["proof"] = {"output": f"{task['id']} " + "evidence " * 200}
+    assert len(pickle.dumps(snapshot)) > cpu_worker.PAYLOAD_LIMIT
+    compact = getattr(health_compute, "compact")(snapshot)
+    assert len(pickle.dumps(compact)) < cpu_worker.PAYLOAD_LIMIT
+    assert len(compact.ledger["tasks"]) == 9000
+    assert all("description" not in task and "proof" not in task for task in compact.ledger["tasks"])
+
+
+@pytest.mark.feature("swarm-health-compute-snapshot")
+def test_compact_health_inputs_keep_identical_ordered_findings_and_rows() -> None:
+    snapshot = _snapshot()
+    for task in snapshot.ledger["tasks"]:
+        task["description"] = "unused task details"
+        task["proof"] = {"output": "unused evidence"}
+    for event in snapshot.ledger["_meta"]["events"]:
+        event["unused"] = "unused event details"
+    for row in snapshot.rows:
+        row["profile_decision"] = {"unused": "large classification history"}
+        row["runtime_target"] = {"unused": "large routing history"}
+    compact = getattr(health_compute, "compact")(snapshot)
+    assert _plain(health_compute.compute(compact)) == _plain(_inline(snapshot))
+    assert all("unused" not in event for event in compact.ledger["_meta"]["events"])
+    assert all("runtime_target" not in row for row in compact.rows)
+    assert compact.detected == snapshot.detected
