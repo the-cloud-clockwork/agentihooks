@@ -12,6 +12,7 @@
     "tests/inbox/test_exit_discovery.py::test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable",
     "tests/inbox/test_exit_discovery.py::test_a_vanished_live_agent_is_discovered_without_an_exit_record",
     "tests/inbox/test_exit_discovery.py::test_pruning_an_old_exit_candidate_preserves_a_new_occupancy",
+    "tests/inbox/test_exit_discovery.py::test_a_stale_exit_read_cannot_replace_a_new_occupancy_candidate",
     "tests/inbox/test_exit_discovery.py::test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass",
     "tests/inbox/test_exit_discovery.py::test_open_mailbox_pruning_batches_fixed_work",
     "tests/inbox/test_exit_discovery.py::test_a_persisted_bootstrap_checkpoint_prevents_a_new_history_scan"

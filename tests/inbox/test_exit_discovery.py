@@ -190,12 +190,13 @@ def test_a_vanished_live_agent_is_discovered_without_an_exit_record() -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
-    store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
-    store.put_agent("sw", AgentRecord("sw-eng-1", "eng", "task", seat="eng-1@sw"))
+    name = store.next_name("sw", "eng")
+    store.seats.occupy("eng-1@sw", name, 1)
+    store.put_agent("sw", AgentRecord(name, "eng", "task", seat="eng-1@sw"))
     exits.sweep(inbox, "sw", store, dict)
-    store.drop_agent("sw", "sw-eng-1")
+    store.drop_agent("sw", name)
     exits.sweep(inbox, "sw", store, dict)
-    assert store.seats.exit_of("sw-eng-1")["reason"] == "exited"
+    assert store.seats.exit_of(name)["reason"] == "exited"
     exits.sweep(inbox, "sw", store, dict)
     assert store.seats.pending_exits("sw") == {}
 
@@ -211,6 +212,26 @@ def test_pruning_an_old_exit_candidate_preserves_a_new_occupancy() -> None:
     assert store.seats.pending_exits("sw") == {"sw-eng-1": "2"}
     store.seats.forget_exits("sw", {"sw-eng-1": "2"})
     assert store.seats.pending_exits("sw") == {}
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_a_stale_exit_read_cannot_replace_a_new_occupancy_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    store = RedisStore(redis)
+    store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
+    earlier = store.seats.pending_exits("sw")
+    original = store.seats.occupant
+
+    def reoccupy(address: str) -> Any:
+        snapshot = original(address)
+        monkeypatch.setattr(store.seats, "occupant", original)
+        store.seats.occupy(address, "sw-eng-1", 2)
+        return snapshot
+
+    monkeypatch.setattr(store.seats, "occupant", reoccupy)
+    store.seats.record_exit("sw-eng-1", "eng-1@sw", "exited")
+    store.seats.forget_exits("sw", earlier)
+    assert store.seats.pending_exits("sw") == {"sw-eng-1": "2"}
 
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")

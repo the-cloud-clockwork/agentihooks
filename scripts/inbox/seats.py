@@ -203,7 +203,7 @@ class SeatRegistry:
         with self.redis.pipeline() as pipe:
             pipe.set(f"{PREFIX}-of:{name}:exit", json.dumps(record), nx=not replace)
             if (address := held or seat) and _sweep_name(name, address.rpartition("@")[2]):
-                pipe.hset(self.key(f"exit-candidates@{address.rpartition('@')[2]}"), name, generation)
+                pipe.hsetnx(self.key(f"exit-candidates@{address.rpartition('@')[2]}"), name, generation)
             pipe.execute()
 
     def exit_of(self, name: str) -> dict[str, str]:
