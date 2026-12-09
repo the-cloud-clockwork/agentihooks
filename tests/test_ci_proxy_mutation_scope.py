@@ -51,3 +51,52 @@ def test_mutation_workspace_registers_the_real_coverage_consumers(tmp_path: Path
     assert ".github/coverage/" in config["source_paths"]
     assert config["only_mutate"] == [".github/coverage/proxy.py"]
     assert (work / ".github/coverage/proxy.py").read_text() == source.read_text()
+
+
+@pytest.mark.feature("coverage-proxy-mutation-discovery")
+def test_real_proxy_mutants_run_against_existing_timeout_assertions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ast
+    import json
+    import os
+
+    from scripts.ci_mutation.runner import run_gate
+    from tests.test_ci_mutation_selection import _gate_tree
+
+    root = Path(__file__).resolve().parents[1]
+    _gate_tree(tmp_path, monkeypatch)
+    name = ".github/coverage/proxy.py"
+    source = (root / name).read_text()
+    proxy = tmp_path / name
+    proxy.parent.mkdir(parents=True)
+    proxy.write_text(source)
+    tests = (root / "tests/test_ci_sonar_retry.py").read_text()
+    kept = {
+        "_proxy_module",
+        "test_a_small_or_absent_body_keeps_the_upstream_timeout",
+        "test_the_send_timeout_grows_with_the_body",
+    }
+    functions = [
+        "\n".join(
+            tests.splitlines()[
+                min([node.lineno, *(decorator.lineno for decorator in node.decorator_list)]) - 1 : node.end_lineno
+            ]
+        )
+        for node in ast.parse(tests).body
+        if isinstance(node, ast.FunctionDef) and node.name in kept
+    ]
+    (tmp_path / "tests/test_proxy.py").write_text(
+        "import importlib.util\nfrom pathlib import Path\nimport pytest\n"
+        "ROOT = Path(__file__).resolve().parents[1]\n\n" + "\n\n".join(function for function in functions if function)
+    )
+    line = next(index for index, text in enumerate(source.splitlines(), 1) if "return max(" in text)
+    report = run_gate(tmp_path, {name: {line}}, tmp_path / "evidence", 120)
+    if folder := os.environ.get("PROOF_REPORT_DIR"):
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        (Path(folder) / "proxy-mutation.json").write_text(json.dumps(report, indent=2))
+    assert report["not_mutated"] == []
+    assert report["failed"] is False, report
+    counts = report["files"][0]["counts"]
+    assert counts.get("killed", 0) > 0, report
+    assert set(counts) == {"killed"}, report

@@ -6,7 +6,7 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 from textwrap import dedent
-from typing import Any
+from typing import Any, cast
 
 BASELINE = "tests/registry/THREAD_PATCHES.json"
 RULE = ".semgrep-incidents/hive-thread-mock-alive-leaks.yml"
@@ -77,7 +77,7 @@ def main() -> None:
     parser.add_argument("--report", type=Path)
     parser.add_argument("--write-baseline", action="store_true")
     args = parser.parse_args()
-    found = set().union(*(scan(args.root, rule) for rule in args.rule or [RULE]))
+    found = set[str]().union(*(scan(args.root, rule) for rule in args.rule or [RULE]))
     if args.report:
         args.report.write_text(
             json.dumps(
@@ -99,9 +99,10 @@ def main() -> None:
         return
     baseline = json.loads(path.read_text())
     if not isinstance(baseline, dict) or any(
-        not isinstance(reason, str) or not reason.strip() for reason in baseline.values()
+        not isinstance(reason, str) or not reason.strip() for reason in cast(dict[str, object], baseline).values()
     ):
         raise ValueError("Every shared Thread suppression requires a review reason")
+    baseline = cast(dict[str, str], baseline)
     subprocess.run(
         ["git", "rev-parse", "--verify", f"{args.base}^{{commit}}"], cwd=args.root, capture_output=True, check=True
     )
@@ -111,7 +112,7 @@ def main() -> None:
         capture_output=True,
         text=True,
     )
-    previous = set(json.loads(previous_blob.stdout)) if previous_blob.returncode == 0 else set(baseline)
+    previous = set[str](json.loads(previous_blob.stdout)) if previous_blob.returncode == 0 else set(baseline)
     problems = check(found, set(baseline), previous)
     print(f"Shared Thread patches: {len(found)}, reviewed suppressions: {len(baseline)}, previous: {len(previous)}")
     if problems:
