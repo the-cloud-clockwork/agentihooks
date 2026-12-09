@@ -28,6 +28,13 @@ FIELDS = (
     "profile",
     "difficulty",
     "depends_on",
+    "repositories",
+    "phase",
+    "plan_url",
+    "plan_slice",
+    "slice",
+    "doc_item",
+    "batching_outage",
 )
 
 
@@ -53,10 +60,10 @@ def active(row: Mapping[str, Any]) -> bool:
 
 
 def complete(row: Mapping[str, Any]) -> bool:
+    lists = ("repository_ids", "repositories", *RELATIONS)
     return (
-        bool(strings(row, "repository_ids"))
+        all(key not in row or isinstance(row[key], list) and len(strings(row, key)) == len(row[key]) for key in lists)
         and all(repository(value) for value in strings(row, "repository_ids"))
-        and all(isinstance(row.get(key), list) and len(strings(row, key)) == len(row[key]) for key in RELATIONS)
         and all(area(value) for value in strings(row, "territory"))
     )
 
@@ -68,6 +75,29 @@ def validate(fields: Mapping[str, Any]) -> None:
         raise ValueError("intended_files must name relative files without parent traversal")
 
 
+@dataclass(frozen=True)
+class Keys:
+    scopes: frozenset[str]
+    relations: tuple[tuple[str, str], ...]
+    areas: tuple[str, ...]
+
+
+def keys(row: Mapping[str, Any]) -> Keys:
+    scopes = {
+        *map(repository, strings(row, "repository_ids")),
+        *(f"path:{value.rstrip('/')}" for value in strings(row, "repositories")),
+    }
+    relations = [(key, value) for key in ("doc_items", "seams") for value in strings(row, key)]
+    for key in ("doc_item", "slice"):
+        value = row.get(key)
+        if isinstance(value, str) and value.strip():
+            relations.append(("doc_items" if key == "doc_item" else key, value))
+    parent, part = row.get("plan_url") or row.get("phase"), row.get("plan_slice")
+    if isinstance(parent, str) and isinstance(part, str) and parent.strip() and part.strip():
+        relations.append(("plan_slice", f"{parent}#{part}"))
+    return Keys(frozenset(scopes or {""}), tuple(relations), tuple(map(area, strings(row, "territory"))))
+
+
 @dataclass
 class Index:
     rows: dict[str, dict[str, Any]]
@@ -75,15 +105,15 @@ class Index:
     below: dict[tuple[str, str], set[str]]
     links: dict[str, set[str]]
     unknown: list[str]
+    keys: dict[str, Keys]
 
     def neighbours(self, task_id: str) -> set[str]:
-        row = self.rows[task_id]
+        values = self.keys[task_id]
         found = set(self.links.get(task_id, ()))
-        for repo in map(repository, strings(row, "repository_ids")):
-            for key in ("doc_items", "seams"):
-                for value in strings(row, key):
-                    found.update(self.exact.get((repo, key, value), ()))
-            for path in map(area, strings(row, "territory")):
+        for repo in values.scopes:
+            for key, value in values.relations:
+                found.update(self.exact.get((repo, key, value), ()))
+            for path in values.areas:
                 for parent in (path, *map(str, PurePosixPath(path).parents)):
                     found.update(self.exact.get((repo, "territory", parent), ()))
                 found.update(self.below.get((repo, path), ()))
@@ -101,7 +131,7 @@ class Index:
 def index(rows: Sequence[Mapping[str, Any]]) -> Index:
     existing = {row["id"]: row for row in rows}
     known = {task_id: dict(row) for task_id, row in existing.items() if active(row)}
-    result = Index(known, defaultdict(set), defaultdict(set), defaultdict(set), [])
+    result = Index(known, defaultdict(set), defaultdict(set), defaultdict(set), [], {})
     for task_id, row in known.items():
         members = [*strings(row, "group_members"), *([row["merged_into"]] if row.get("merged_into") else [])]
         if not complete(row) or any(member not in existing for member in members):
@@ -110,14 +140,14 @@ def index(rows: Sequence[Mapping[str, Any]]) -> Index:
             if member in known:
                 result.links[task_id].add(member)
                 result.links[member].add(task_id)
-        for repo in map(repository, strings(row, "repository_ids")):
-            for key in RELATIONS:
-                for value in strings(row, key):
-                    value = area(value) if key == "territory" else value
-                    result.exact[repo, key, value].add(task_id)
-                    if key == "territory":
-                        for parent in (value, *map(str, PurePosixPath(value).parents)):
-                            result.below[repo, parent].add(task_id)
+        values = result.keys[task_id] = keys(row)
+        for repo in values.scopes:
+            for key, value in values.relations:
+                result.exact[repo, key, value].add(task_id)
+            for value in values.areas:
+                result.exact[repo, "territory", value].add(task_id)
+                for parent in (value, *map(str, PurePosixPath(value).parents)):
+                    result.below[repo, parent].add(task_id)
     return result
 
 

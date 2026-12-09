@@ -81,7 +81,10 @@ def test_query_does_not_infer_siblings_from_phase() -> None:
 @pytest.mark.feature("delivery-sibling-query")
 def test_unknown_repository_evidence_is_bounded_and_explicit() -> None:
     rows = [row("lead", seams=["queue"])]
-    rows += [{"id": f"unknown{index}", "state": "open", "description": "x" * 10000} for index in range(500)]
+    rows += [
+        {"id": f"unknown{index}", "state": "open", "repository_ids": ["malformed"], "description": "x" * 10000}
+        for index in range(500)
+    ]
     result = task_list.selecting(rows, {"siblings": "lead", "fields": "state,seams,repository_ids"})
     assert len(result["data"]) == 2
     unknown = next(item for item in result["data"] if item["id"] != "lead")
@@ -260,7 +263,9 @@ def test_live_plan_slices_match_only_their_own_plan() -> None:
         {"id": "other-plan", "state": "open", "plan_url": "https://github.com/o/r/issues/2", "plan_slice": "queue"},
         {"id": "other-slice", "state": "open", "plan_url": "https://github.com/o/r/issues/1", "plan_slice": "claim"},
     ]
-    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "sibling"}
+    result = delivery_relations.select(rows, "lead")
+    assert {item["id"] for item in result} == {"lead", "sibling"}
+    assert all(not item.get("batching_unknown") for item in result)
 
 
 @pytest.mark.feature("delivery-sibling-query")
