@@ -1,8 +1,9 @@
+from copy import deepcopy
 from typing import Any
 
 import pytest
 
-from scripts.swarm import ledger_client
+from scripts.swarm import delivery_relations, ledger_client
 from scripts.swarm_ledger import ledger_tasks
 from scripts.swarm_ledger.api import schemas, task_list
 
@@ -80,7 +81,10 @@ def test_query_does_not_infer_siblings_from_phase() -> None:
 @pytest.mark.feature("delivery-sibling-query")
 def test_unknown_repository_evidence_is_bounded_and_explicit() -> None:
     rows = [row("lead", seams=["queue"])]
-    rows += [{"id": f"unknown{index}", "state": "open", "description": "x" * 10000} for index in range(500)]
+    rows += [
+        {"id": f"unknown{index}", "state": "open", "repository_ids": ["malformed"], "description": "x" * 10000}
+        for index in range(500)
+    ]
     result = task_list.selecting(rows, {"siblings": "lead", "fields": "state,seams,repository_ids"})
     assert len(result["data"]) == 2
     unknown = next(item for item in result["data"] if item["id"] != "lead")
@@ -221,3 +225,50 @@ def test_api_task_creation_persists_relation_evidence(tmp_path: Any, monkeypatch
     saved = next(item for item in state["tasks"] if item["id"] == "lead")
     for key, value in evidence.items():
         assert saved[key] == value
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_shared_relation_read_preserves_input_scope_and_proof() -> None:
+    rows = [
+        row("lead", seams=["queue"], description="lead scope", proof={"command": "existing proof"}),
+        row("member", seams=["queue"], description="member scope"),
+        row("unrelated", seams=["other"]),
+    ]
+    before = deepcopy(rows)
+    found = delivery_relations.select(rows, "lead")
+    assert {item["id"] for item in found} == {"lead", "member"}
+    assert next(item for item in found if item["id"] == "lead")["proof"] == {"command": "existing proof"}
+    assert next(item for item in found if item["id"] == "member")["description"] == "member scope"
+    assert rows == before
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_live_territory_scope_needs_no_new_metadata() -> None:
+    rows = [
+        {"id": "lead", "state": "open", "repositories": ["/repos/r"], "territory": ["scripts/swarm"], "phase": "phase"},
+        {"id": "sibling", "state": "pr", "repositories": ["/repos/r"], "territory": ["scripts/swarm/queue.py"]},
+        {"id": "foreign", "state": "open", "repositories": ["/repos/other"], "territory": ["scripts/swarm"]},
+        {"id": "phase-only", "state": "open", "repositories": ["/repos/r"], "phase": "phase"},
+    ]
+    result = delivery_relations.select(rows, "lead")
+    assert {item["id"] for item in result} == {"lead", "sibling"}
+    assert all(not item.get("batching_unknown") for item in result)
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_live_plan_slices_match_only_their_own_plan() -> None:
+    rows = [
+        {"id": "lead", "state": "open", "plan_url": "https://github.com/o/r/issues/1", "plan_slice": "queue"},
+        {"id": "sibling", "state": "claimed", "plan_url": "https://github.com/o/r/issues/1", "plan_slice": "queue"},
+        {"id": "other-plan", "state": "open", "plan_url": "https://github.com/o/r/issues/2", "plan_slice": "queue"},
+        {"id": "other-slice", "state": "open", "plan_url": "https://github.com/o/r/issues/1", "plan_slice": "claim"},
+    ]
+    result = delivery_relations.select(rows, "lead")
+    assert {item["id"] for item in result} == {"lead", "sibling"}
+    assert all(not item.get("batching_unknown") for item in result)
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_missing_live_scope_is_not_required_metadata() -> None:
+    rows = [{"id": "lead", "state": "open"}, {"id": "other", "state": "claimed"}]
+    assert delivery_relations.select(rows, "lead") == [rows[0]]
