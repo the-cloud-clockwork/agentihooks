@@ -125,7 +125,7 @@ def test_completed_duration_and_cpu_records_survive_a_killed_session(tmp_path: P
     records = tmp_path / "cpu.jsonl"
     try:
         deadline = time.monotonic() + 15
-        while time.monotonic() < deadline and not records.exists():
+        while time.monotonic() < deadline and not (records.exists() and records.read_text().endswith("\n")):
             time.sleep(0.05)
         assert records.exists(), "completed tests must be persisted before pytest_sessionfinish"
         assert process.poll() is None

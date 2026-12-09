@@ -55,6 +55,7 @@ LANE_USERS = {
     *DIRECT,
 }
 CALLED = {
+    "queue-evidence-proof.yml": "called queue timeout proof must not hold its caller lane",
     "semgrep.yml:feature-tests": "feature fixtures run in a called workflow and must not hold the caller lane",
     "semgrep.yml:charts": "a job added to a called workflow needs the called lane form for the branch lane grader",
     "docs-sanity.yml:scan": "the reusable docs sanity scan runs in its caller's repository and must not hold a lane there",
