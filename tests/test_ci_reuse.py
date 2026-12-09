@@ -564,7 +564,6 @@ def test_the_record_names_every_trusted_grading_input(
             "base": git(root, "rev-parse", f"{base}^{{tree}}"),
             "grader": git(root, "rev-parse", f"{grader}^{{tree}}"),
             "workflow": git(root, "rev-parse", "HEAD:.github"),
-            "tested_workflow": git(root, "rev-parse", f"{head}:.github"),
             "day": "2026-01-02",
         },
         "reused": False,
