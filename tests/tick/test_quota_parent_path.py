@@ -105,7 +105,26 @@ def test_fresh_quota_applies_under_parent_lock_after_unlocked_worker_wait(
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
-@pytest.mark.parametrize("changed", ["quota", "reservation", "account", "heads", "capacity", "task", "config", "panic"])
+def test_changed_host_diagnostics_keep_the_same_numeric_quota_authority(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(*args: Any) -> Any:
+        parent.state["details"]["host"]["reason"] = "new load and memory sample"
+        parent.state["details"]["autoscale"] = {"host": {"reason": "new diagnostic"}}
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    assert quota_path.refresh("quota", "same", parent.store, None, parent.runtime, 1000, Deadline.after(10)) == [
+        "capacity changed",
+        "quota warning",
+    ]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+@pytest.mark.parametrize(
+    "changed", ["quota", "reservation", "account", "heads", "capacity", "task", "config", "panic", "host"]
+)
 def test_changed_quota_authority_discards_reply_without_parent_application(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
@@ -116,6 +135,8 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
             parent.state["previous"]["at"] = 2
         elif changed == "task":
             parent.state["ready"]["eng"] = []
+        elif changed == "host":
+            parent.state["details"]["host"]["room"] = 1
         else:
             parent.state[changed] = "changed"
         return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)

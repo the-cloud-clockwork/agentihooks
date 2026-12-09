@@ -20,6 +20,16 @@ def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms
     }
 
 
+def authority(found: dict[str, Any]) -> tuple[Any, ...]:
+    host = found["details"]["host"]
+    return (
+        found["numeric"],
+        found["prepared"],
+        found["heads"],
+        tuple(host.get(key) for key in ("room", "limit", "held", "granted_at", "last")),
+    )
+
+
 def refresh(
     slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int, deadline: Deadline
 ) -> list[str]:
@@ -42,7 +52,7 @@ def refresh(
         if store.config(slug) != config or tick.panic.state(store, slug) != authority:
             raise RevisionConflict("quota placement authority changed")
         fresh = gather(slug, config, store, ledger, runtime, now_ms)
-        if fresh != found:
+        if authority(fresh) != authority(found):
             raise RevisionConflict("quota inputs changed while computing")
         deadline.live()
         timing.keep()
