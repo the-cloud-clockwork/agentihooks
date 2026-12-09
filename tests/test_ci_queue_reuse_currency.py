@@ -149,26 +149,47 @@ def test_currency_extraction_executes_the_protected_base_instead_of_the_tested_h
             text=True,
         ).stdout.strip()
 
+    runtime = subprocess.run(
+        ["git", "archive", "HEAD", "scripts", "hooks"], cwd=ROOT, check=True, capture_output=True
+    ).stdout
+    subprocess.run(["tar", "-x", "-C", str(repository)], input=runtime, check=True)
     git("init", "-q")
-    scripts = repository / "scripts"
-    scripts.mkdir()
-    (scripts / "__init__.py").write_text("")
-    module = scripts / "ci_queue_order.py"
-    module.write_text('print("protected base")\n')
-    git("add", "scripts")
+    git("add", "scripts", "hooks")
     git("commit", "-qm", "protected base")
     base = git("rev-parse", "HEAD")
-    module.write_text('raise AssertionError("tested head must not grade currency")\n')
-    git("add", "scripts")
+    (repository / "scripts/ci_queue_order.py").write_text(
+        'raise AssertionError("tested head must not grade currency")\n'
+    )
+    (repository / "hooks/__init__.py").write_text('raise AssertionError("tested hooks must not grade currency")\n')
+    git("add", "scripts", "hooks")
     git("commit", "-qm", "tested head")
-    environment = {**os.environ, "RUNNER_TEMP": str(tmp_path), "CURRENCY_GRADER": base}
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        """printf '%s\\n' '[{"ref":"refs/heads/queue","object":{"sha":"tested-head"}}]'\n"""
+    )
+    gh.chmod(0o755)
+    environment = {
+        "PATH": f"{tmp_path}:/usr/bin:/bin",
+        "HOME": str(tmp_path / "home"),
+        "AGENTIHOOKS_HOME": str(tmp_path / "state"),
+        "RUNNER_TEMP": str(tmp_path),
+        "CURRENCY_GRADER": base,
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_REF": "refs/heads/queue",
+        "GITHUB_SHA": "tested-head",
+        "GITHUB_OUTPUT": str(tmp_path / "outputs"),
+    }
     subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step["run"]], cwd=repository, env=environment, check=True)
     result = subprocess.run(
-        ["python3", "-m", "scripts.ci_queue_order", "leg"],
+        ["python3", "-S", "-m", "scripts.ci_queue_order", "leg"],
         cwd=tmp_path / "currency-grader",
         env=environment,
-        check=True,
         capture_output=True,
         text=True,
+        timeout=30,
     )
-    assert result.stdout == "protected base\n"
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "outputs").read_text() == "current=true\n"
+    audit = (tmp_path / "state/github-reads/charged.jsonl").read_text()
+    assert '"endpoint": "repos/owner/repo/git/ref/heads/queue"' in audit
