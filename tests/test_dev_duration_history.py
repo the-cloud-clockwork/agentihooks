@@ -133,3 +133,5 @@ def test_queue_duration_history_combines_measured_samples() -> None:
         "t.py::b": 4.0,
         "t.py::new": 9.0,
     }
+    with pytest.raises(ValueError, match=r"^No passed dev push run supplied queue durations$"):
+        combine([], ["t.py::a"])
