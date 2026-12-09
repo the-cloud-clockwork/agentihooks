@@ -15,12 +15,9 @@ steps:
   - name: Run tests
     env:
       PYTHONUNBUFFERED: "1"
-    run: |
-      GH_TOKEN="${{ steps.app-token.outputs.token }}" python3 -m scripts.ci_queue_order leg
-      GH_TOKEN="${{ steps.app-token.outputs.token }}" gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
-      python -m pytest tests
+    run: python -m pytest tests
   # ok: pytest-inherits-github-token
-  - name: Check queue currency
+  - name: Recheck queue currency before running tests
     env:
       GH_TOKEN: ${{ steps.app-token.outputs.token }}
     run: python3 -m scripts.ci_queue_order leg

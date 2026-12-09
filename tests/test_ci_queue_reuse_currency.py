@@ -73,13 +73,21 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     early = next(step for step in steps if step.get("id") == "currency")
     run_tests = next(step for step in steps if step.get("name") == "Run tests")
     assert "scripts.ci_queue_order leg" in early["run"]
-    assert "scripts.ci_queue_order leg" in run_tests["run"]
-    assert 'cd "$RUNNER_TEMP/currency-grader"' in run_tests["run"]
+    late = next(step for step in steps if step.get("id") == "late-currency")
+    assert "scripts.ci_queue_order leg" in late["run"]
+    assert 'cd "$RUNNER_TEMP/currency-grader"' in late["run"]
+    assert late["env"] == {"GH_TOKEN": "${{ steps.app-token.outputs.token }}"}
+    assert late["if"] == (
+        "github.event_name == 'merge_group' && needs.split.outputs.source == '' "
+        "&& steps.requeued.outputs.complete != 'true'"
+    )
+    assert steps.index(late) + 1 == steps.index(run_tests)
     protected = next(step for step in steps if "CURRENCY_GRADER" in step.get("env", {}))
     assert protected["env"]["CURRENCY_GRADER"] == "${{ github.event.merge_group.base_sha }}"
     assert 'git archive "$CURRENCY_GRADER" scripts' in protected["run"]
     lost_steps = workflow["jobs"]["unit-rerun"]["steps"]
     assert next(step for step in lost_steps if step.get("name") == "Run tests") == run_tests
+    assert next(step for step in lost_steps if step.get("id") == "late-currency") == late
     assert next(step for step in lost_steps if "CURRENCY_GRADER" in step.get("env", {})) == protected
     (tmp_path / "currency-grader").mkdir()
     executable = tmp_path / "python"
@@ -127,15 +135,25 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
         "CANCELS": str(tmp_path / "cancels"),
         "PYTEST_RAN": str(tmp_path / "pytest-ran"),
     }
-    script = run_tests["run"].replace("${{ steps.app-token.outputs.token }}", "present")
-    result = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", script],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=5,
-    )
+    result = None
+    if event == "merge_group":
+        result = subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", late["run"]],
+            cwd=tmp_path,
+            env={**environment, "GH_TOKEN": "present"},
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    if result is None or result.returncode == 0:
+        result = subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", run_tests["run"]],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
     if event == "merge_group":
         assert (tmp_path / "checks").read_text() == "checked\n"
     else:
