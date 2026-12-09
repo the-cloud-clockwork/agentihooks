@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/delivery_relations.py:scripts.swarm.delivery_relations.x\u01c1Index\u01c1neighbours:25e164d5f28777d10d8ae91b80fa88a0621a8aa3e8d3352cc7b68d7dba890d0a": {
+    "reader": "standards-reader",
+    "reason": "Index.neighbours receives indexes built by index, the sole production constructor. index inserts every task own territory path and parents into below before traversal, so the below lookup default is unreachable. Removing the default or changing it to None changes no reachable result. Independently reviewed against run 48283665704."
+  }
+}
