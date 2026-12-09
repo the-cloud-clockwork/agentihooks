@@ -16,6 +16,8 @@
         "tests/swarm/test_delivery_batching.py::test_claim_admission_keeps_a_checked_grouped_delivery",
         "tests/swarm/test_delivery_batching.py::test_task_contract_accepts_structured_batching_evidence",
         "tests/swarm/test_delivery_batching.py::test_in_flight_fold_requires_and_preserves_a_fenced_transfer",
+        "tests/swarm/test_delivery_batching.py::test_fenced_fold_applies_without_losing_scope_and_replays_idempotently",
+        "tests/swarm/test_delivery_batching.py::test_stale_transfer_refuses_without_changing_any_scope",
         "tests/swarm/test_delivery_batching.py::test_nine_file_sibling_delivery_never_mutates_queue",
         "tests/swarm/test_delivery_batching.py::test_compliant_file_counts_keep_existing_enqueue",
         "tests/swarm/test_delivery_batching.py::test_twenty_one_file_delivery_is_refused_before_mutation",

@@ -1,5 +1,7 @@
+from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -109,6 +111,68 @@ def test_in_flight_fold_requires_and_preserves_a_fenced_transfer() -> None:
         },
     }
     ledger_groups.check(op)
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_fenced_fold_applies_without_losing_scope_and_replays_idempotently() -> None:
+    owner = related(
+        "owner",
+        state="claimed",
+        claimed_by="engineer@one",
+        claim_generation=1,
+        branch="owner",
+        proof={"command": "existing proof"},
+    )
+    waiting = related("waiting", description="member scope", proof={"command": "member proof"})
+    before = deepcopy([owner, waiting])
+    document = doc(owner, waiting)
+    op = {
+        "op": "task_group",
+        "id": "fold",
+        "by": "swarm",
+        "item": "tasks/owner",
+        "members": ["waiting"],
+        "if_match": {
+            "owner": {"claimed_by": "engineer@one", "claim_generation": 1, "branch": "owner", "state": "claimed"},
+            "waiting": {"claimed_by": "", "claim_generation": 0, "branch": "", "state": "open"},
+        },
+    }
+    context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
+    assert ledger_groups.apply(document, op, context)
+    assert owner["group_members"] == ["waiting"]
+    assert waiting["merged_into"] == "owner"
+    for saved, original in zip([owner, waiting], before):
+        for field in ("description", "proof", "claimed_by", "branch"):
+            assert saved.get(field) == original.get(field)
+    applied = deepcopy(document)
+    ledger_groups.apply(document, op, context)
+    assert document == applied
+    assert context.refused == []
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_stale_transfer_refuses_without_changing_any_scope() -> None:
+    owner = related(
+        "owner", state="claimed", claimed_by="engineer@replacement", claim_generation=2, branch="replacement"
+    )
+    waiting = related("waiting")
+    document = doc(owner, waiting)
+    before = deepcopy(document)
+    op = {
+        "op": "task_group",
+        "id": "fold",
+        "by": "swarm",
+        "item": "tasks/owner",
+        "members": ["waiting"],
+        "if_match": {
+            "owner": {"claimed_by": "engineer@one", "claim_generation": 1, "branch": "owner", "state": "claimed"},
+            "waiting": {"claimed_by": "", "claim_generation": 0, "branch": "", "state": "open"},
+        },
+    }
+    context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
+    assert not ledger_groups.apply(document, op, context)
+    assert document == before
+    assert context.refused
 
 
 class BatchLedger:
