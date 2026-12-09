@@ -131,7 +131,7 @@ def test_completed_duration_and_cpu_records_survive_a_killed_session(tmp_path: P
         assert process.poll() is None
     finally:
         os.killpg(process.pid, signal.SIGKILL)
-        process.wait(timeout=5)
+        process.wait(timeout=10)
     rows = [json.loads(line) for line in records.read_text().splitlines()]
     assert len(rows) == 1
     assert rows[0]["nodeid"] == "test_live.py::test_done"

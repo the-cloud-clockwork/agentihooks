@@ -25,6 +25,7 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
         start_new_session=True,
     )
     expected = 1 if workers == "0" else 3
+    stacks: list[Path] = []
     try:
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
@@ -38,7 +39,7 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
         assert process.poll() is None
     finally:
         os.killpg(process.pid, signal.SIGKILL)
-        process.wait(timeout=5)
+        process.wait(timeout=10)
     snapshots = [json.loads(path.read_text()) for path in (tmp_path / "evidence").glob("snapshot-*.json")]
     assert len(snapshots) == expected
     assert {row["role"] for row in snapshots} == ({"controller"} if workers == "0" else {"controller", "gw0", "gw1"})
