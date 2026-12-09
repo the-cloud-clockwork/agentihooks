@@ -181,7 +181,7 @@ def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, 
     errors.extend(f"global profile missing {name}" for name in _missing_profiles(sources, chain))
     found = {"profiles": profiles}
     for kind in ("rules", "skills"):
-        expected = _features(sources, chain, kind) if chain else set()
+        expected = _features(sources, chain, kind) if chain else set[str]()
         actual = _names(home / ".claude" / kind)
         present = _present(home / ".claude" / kind, kind)
         found[kind] = sorted(present & expected)
