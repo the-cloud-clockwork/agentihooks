@@ -59,12 +59,12 @@ def active(row: Mapping[str, Any]) -> bool:
     return row.get("state") not in CLOSED and row.get("out_of_scope") is not True
 
 
-def complete(row: Mapping[str, Any]) -> bool:
+def complete(row: Mapping[str, Any], normalized: tuple[str, ...] | None = None) -> bool:
     lists = ("repository_ids", "repositories", *RELATIONS)
     return (
         all(key not in row or isinstance(row[key], list) and len(strings(row, key)) == len(row[key]) for key in lists)
         and all(repository(value) for value in strings(row, "repository_ids"))
-        and all(area(value) for value in strings(row, "territory"))
+        and all(normalized if normalized is not None else (area(value) for value in strings(row, "territory")))
     )
 
 
@@ -144,13 +144,15 @@ def index(rows: Sequence[Mapping[str, Any]]) -> Index:
     result = Index(known, defaultdict(set), defaultdict(set), defaultdict(set), [], {})
     for task_id, row in known.items():
         members = [*strings(row, "group_members"), *([row["merged_into"]] if row.get("merged_into") else [])]
-        if not complete(row) or any(member not in existing for member in members):
+        values = result.keys[task_id] = keys(row)
+        if not complete(row, values.areas if values.phase else None) or any(
+            member not in existing for member in members
+        ):
             result.unknown.append(task_id)
         for member in members:
             if member in known:
                 result.links[task_id].add(member)
                 result.links[member].add(task_id)
-        values = result.keys[task_id] = keys(row)
         for repo in values.scopes:
             for key, value in values.relations:
                 result.exact[repo, key, value].add(task_id)

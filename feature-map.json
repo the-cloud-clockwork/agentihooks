@@ -18653,12 +18653,13 @@
         "tests/swarm_ledger/test_delivery_siblings.py::test_missing_live_scope_is_not_required_metadata",
         "tests/swarm_ledger/test_delivery_siblings.py::test_territory_relations_stay_inside_declared_phase",
         "tests/swarm_ledger/test_delivery_siblings.py::test_document_and_complete_plan_identity_cross_phase",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_seam_relations_require_the_same_declared_phase"
+        "tests/swarm_ledger/test_delivery_siblings.py::test_seam_relations_require_the_same_declared_phase",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_relation_index_normalizes_each_territory_once"
       ],
-      "semgrep_rule": "delivery-sibling-query-bypass",
       "rules": [
         "delivery-sibling-query-bypass",
-        "delivery-phase-scope-bypass"
+        "delivery-phase-scope-bypass",
+        "delivery-relation-normalization-bypass"
       ]
     }
   ],

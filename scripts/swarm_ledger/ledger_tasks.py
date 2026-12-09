@@ -368,7 +368,7 @@ def check_pull_scopes(fields: dict) -> None:
 
 
 def check_lists(fields: dict[str, Any]) -> None:
-    from scripts.swarm import delivery_relations
+    delivery_relations = ports.swarm().delivery_relations
 
     check_repository_branches(fields)
     check_pull_scopes(fields)
