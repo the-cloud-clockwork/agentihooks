@@ -1,0 +1,13 @@
+{
+  "id": "rank-worker-payload-bounded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-rank-payload-oversize",
+  "behaviour": "Rank CPU jobs retain only consumed ledger inputs and completed task relationships, fit the fixed payload limit with seven thousand long completed records, produce the same plan as the full ledger and leave the parent's Gathered intact.",
+  "seam": "scripts.swarm.dispatcher.rank_payload and rank_plan; scripts.tick.steps.tasks.rank_writes",
+  "semgrep_rule": "feature-rank-worker-payload-bounded",
+  "tests": [
+    "tests/tick/test_rank_worker_payload.py::test_seven_thousand_completed_tasks_fit_the_actual_worker_job_and_keep_parent_records",
+    "tests/tick/test_rank_worker_payload.py::test_projected_and_full_rank_plans_are_equal",
+    "tests/tick/test_rank_worker_payload.py::test_payload_retains_terminal_relationships_and_only_consumed_document_fields"
+  ]
+}
