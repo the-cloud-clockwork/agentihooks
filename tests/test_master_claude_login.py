@@ -882,6 +882,11 @@ def test_a_worker_token_master_launch_holds_its_workers_at_the_one_master_ceilin
     env = executed[0]
     assert not any(name.startswith("AH_CC_TOKEN_") for name in env)
     monkeypatch.setattr(master_account, "load_logins", lambda seen: master_account.logins(store, seen))
+    monkeypatch.setattr(
+        reservation,
+        "live_master_accounts",
+        lambda harness, seen: frozenset({reservation.account_key("masteratexample_com")}),
+    )
     source = ClaudeTokenSource(gate=reservation.slot_gate("claude", environ))
 
     def week(used: float, account: str = "masteratexample_com") -> ProbeResult:

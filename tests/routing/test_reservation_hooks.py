@@ -175,7 +175,7 @@ def test_forced_codex_worker_routes_obey_the_slot_gate(
     pool = [codex_router.CodexAccount("shared")]
     quotas = {"shared": CodexQuota(0.0, "team", balancer.QuotaWindow(10.0), balancer.QuotaWindow(used, resets_at))}
     if refused:
-        with pytest.raises(codex_router.RoutingError, match="reserved master slot"):
+        with pytest.raises(codex_router.RoutingError, match="a master runs on this account"):
             codex_router.select(pool, quotas, {}, now, route="shared", environ=WORKER_ENV)
     else:
         assert codex_router.select(pool, quotas, {}, now, route="shared", environ=WORKER_ENV)[0].name == "shared"
@@ -199,7 +199,7 @@ def test_forced_claude_worker_routes_obey_the_slot_gate(
         return decision.credential.account
 
     if refused:
-        with pytest.raises(balancer.RoutingError, match="reserved master slot"):
+        with pytest.raises(balancer.RoutingError, match="a master runs on this account"):
             chosen(environ, route)
     else:
         assert chosen(environ, route) == "shared"
@@ -219,7 +219,7 @@ def test_forced_claude_worker_route_reopens_after_the_week_resets(monkeypatch: p
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([reading], "cached"))
     environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture"}
     monkeypatch.setattr(balancer.time, "time", lambda: 99.0)
-    with pytest.raises(balancer.RoutingError, match="reserved master slot") as refused:
+    with pytest.raises(balancer.RoutingError, match="a master runs on this account") as refused:
         balancer.forced(environ, "shared")
     assert refused.value.results == [reading]
     monkeypatch.setattr(balancer.time, "time", lambda: 101.0)

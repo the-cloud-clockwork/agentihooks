@@ -2,7 +2,7 @@ rules:
   - id: feature-worker-master-slot-gate
     languages: [python]
     severity: ERROR
-    message: Every master slot closes to workers at seventy percent week left independent of live master counts.
+    message: A master slot closes to workers at seventy percent week left only while a live master runs on that account.
     paths:
       include:
         - /scripts/routing/reservation.py
@@ -23,3 +23,18 @@ rules:
           - pattern-not: |
               def closes(self, $SLUG, $WEEK):
                   return account_key($SLUG) in self.accounts and $WEEK is not None and $WEEK <= WORKER_WEEK_LEFT
+  - id: feature-worker-master-slot-gate-live-master
+    languages: [python]
+    severity: ERROR
+    message: The slot gate must intersect its declared accounts with the live hive master census before closing any of them.
+    paths:
+      include:
+        - /scripts/routing/reservation.py
+        - worker-slot-gate.test.py
+    patterns:
+      - pattern-inside: |
+          def slot_gate(...):
+              ...
+      - pattern: return SlotGate($HARNESS, $DECLARED)
+      - pattern-not: return SlotGate($HARNESS, frozenset())
+      - pattern-not-regex: "live_master_accounts"

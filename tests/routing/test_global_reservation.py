@@ -114,7 +114,7 @@ def test_pending_refresh_and_cross_account_retry_do_not_take_new_room(redis, clo
 
 
 @pytest.mark.feature("worker-master-slot-gate")
-def test_slot_gate_ignores_the_master_census(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_slot_gate_reads_the_master_census(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
     from scripts.routing import aggregate
@@ -122,10 +122,25 @@ def test_slot_gate_ignores_the_master_census(monkeypatch: pytest.MonkeyPatch) ->
 
     environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
     monkeypatch.setattr(reservation.master_account, "load_logins", lambda env: (MasterAccount("codex", "one"),))
-    census = Mock(side_effect=AssertionError("master census"))
+    census = Mock(return_value={"codex:one": {"masters": 1}})
     monkeypatch.setattr(aggregate, "current", census)
     gate = reservation.slot_gate("codex", environ)
     assert gate.accounts == frozenset({"one"})
     assert gate.closes("one", 70.0)
     assert not gate.closes("one", 70.1)
-    census.assert_not_called()
+    census.assert_called()
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+def test_slot_gate_closes_nothing_the_master_census_shows_idle(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from scripts.routing import aggregate
+    from scripts.routing.master_account import MasterAccount
+
+    environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
+    monkeypatch.setattr(reservation.master_account, "load_logins", lambda env: (MasterAccount("codex", "one"),))
+    monkeypatch.setattr(aggregate, "current", Mock(return_value={"codex:one": {"masters": 0}}))
+    gate = reservation.slot_gate("codex", environ)
+    assert gate.accounts == frozenset()
+    assert not gate.closes("one", 70.0)

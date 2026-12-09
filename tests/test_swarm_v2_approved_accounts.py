@@ -638,13 +638,18 @@ def test_fleet_worker_rows_match_the_quota_hooks_reserved_ceiling(
     monkeypatch.setattr(
         reservation.master_account, "load_logins", lambda env: (MasterAccount("claude", "reserved-key"),)
     )
-    monkeypatch.setattr(reservation, "interactive_sessions", lambda *args: masters)
+    monkeypatch.setattr(
+        reservation,
+        "live_master_accounts",
+        lambda harness, environ: frozenset({"reserved-key"}) if masters > 0 else frozenset(),
+    )
+    closed = at_ceiling and masters > 0
     rows = approved.FleetAccounts(route, 2)({}, NOW_MS / 1000, refresh=False)
     own = next(row for row in rows if row.name == "reserved-key")
     other = next(row for row in rows if row.name == "other-key")
     assert own.week_left == (70.0 if at_ceiling else 71.0)
-    assert (own.cap == 0) is at_ceiling
-    assert own.reserved == (reservation.WORKER_REASON if at_ceiling else "")
+    assert (own.cap == 0) is closed
+    assert own.reserved == (reservation.WORKER_REASON if closed else "")
     assert (other.cap or 0) > 0
     assert (capacity.unreserved(rows)[1].cap or 0) > 0
 
@@ -667,6 +672,7 @@ def test_fleet_worker_choice_falls_through_reserved_claude_to_codex_or_names_its
         "load_logins",
         lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
     )
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, environ: frozenset({"reserved-key"}))
     runtime = HerdrRuntime()
     runtime.quota_accounts = approved.FleetAccounts(routes, 2)
     assert runtime._rotation("", {})[0] == "codex"
@@ -691,6 +697,7 @@ def test_fleet_launch_picker_cannot_restore_a_reserved_account_as_a_fallback(
         "load_logins",
         lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
     )
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, environ: frozenset({"reserved-key"}))
     assert route.choose(2, planned="reserved-key") is None
     route.keys = lambda: {"reserved-key", "other-key"}
     _observe(store, "other-key")
@@ -710,6 +717,7 @@ def test_fleet_launch_picker_keeps_the_reserved_account_for_the_master_lane(
         "load_logins",
         lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
     )
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, environ: frozenset({"reserved-key"}))
     routes = approved.HarnessRoutes({"claude": route})
     assert routes.choose(2, None, None, "claude", "master") == "reserved-key"
     assert routes.choose(2, None, None, "claude", "dispatch") is None

@@ -18,6 +18,7 @@ from scripts.swarm import capacity
 from scripts.swarm import store as swarm_store
 
 REASON = reservation.WORKER_REASON
+LIVE_MASTER_ACCOUNTS = reservation.live_master_accounts
 WORKER = {"AGENTIHOOKS_AGENT_NAME": "engineer@1"}
 MASTER = {"AGENTIHOOKS_AGENT_NAME": "master@1"}
 FIRST = MasterAccount("claude", "first", "", INTERACTIVE)
@@ -30,6 +31,7 @@ def environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     store.set("master-account-claude", "first", "operator", 1.0)
     store.set("master-account-claude-3", "third", "operator", 1.0)
     monkeypatch.setattr(place, "_client", lambda env: None)
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, env: frozenset({"first", "third"}))
     return {"AGENTIHOOKS_HOME": str(tmp_path), "AH_CC_TOKEN_third": "three"}
 
 
@@ -87,18 +89,39 @@ def test_capacity_closes_a_slot_three_row_past_the_ceiling_beside_slot_one(envir
 
 
 @pytest.mark.feature("master-login-reservation-every-slot")
-def test_slot_gate_lists_every_declared_master_login_account(environ: dict[str, str]) -> None:
+def test_slot_gate_lists_every_declared_master_login_account_with_a_live_master(environ: dict[str, str]) -> None:
     assert reservation.slot_gate("claude", environ).accounts == frozenset({"first", "third"})
     assert reservation.slot_gate("codex", environ).accounts == frozenset()
 
 
-@pytest.mark.feature("master-login-reservation-every-slot")
-def test_slot_gate_ignores_hive_master_counts(environ: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
-    census = Mock(side_effect=AssertionError("master census"))
+@pytest.mark.feature("master-login-reservation-live-master")
+def test_slot_gate_closes_only_the_login_with_a_live_master(
+    environ: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, env: frozenset({"first"}))
+    gate = reservation.slot_gate("claude", environ)
+    assert gate.accounts == frozenset({"first"})
+    assert gate.closes("first", 30.0)
+    assert not gate.closes("third", 30.0)
+
+
+@pytest.mark.feature("master-login-reservation-live-master")
+def test_slot_gate_closes_nothing_with_no_live_master(environ: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reservation, "live_master_accounts", lambda harness, env: frozenset())
+    gate = reservation.slot_gate("claude", environ)
+    assert gate.accounts == frozenset()
+    assert not gate.closes("first", 30.0)
+    assert not gate.closes("third", 30.0)
+
+
+@pytest.mark.feature("master-login-reservation-live-master")
+def test_slot_gate_reads_hive_master_counts(environ: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reservation, "live_master_accounts", LIVE_MASTER_ACCOUNTS)
+    census = Mock(return_value={"claude:first": {"masters": 1}, "claude:third": {"masters": 0}})
     monkeypatch.setattr(aggregate, "current", census)
     gate = reservation.slot_gate("claude", {**environ, "AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"})
-    assert gate.accounts == frozenset({"first", "third"})
-    census.assert_not_called()
+    assert gate.accounts == frozenset({"first"})
+    census.assert_called()
 
 
 @pytest.mark.feature("master-login-reservation-every-slot")
@@ -137,8 +160,8 @@ def _shared_login(
     monkeypatch.setattr(swarm_store, "redis_client", _unreachable_store)
     monkeypatch.setattr(
         reservation,
-        "interactive_sessions",
-        lambda current, account, proc=None: masters if (current, account) == (harness, "shared") else 0,
+        "live_master_accounts",
+        lambda current, environ: frozenset({"shared"}) if current == harness and masters > 0 else frozenset(),
     )
     monkeypatch.setenv("AGENTIHOOKS_RUNTIME_BACKEND", "local")
     return {
@@ -173,12 +196,15 @@ def _select(monkeypatch: pytest.MonkeyPatch, harness: str, environ: dict[str, st
 @pytest.mark.feature("worker-refused-on-master-login-past-reservation")
 @pytest.mark.parametrize(("harness", "slot"), SLOTS)
 @pytest.mark.parametrize(("masters", "line"), LINES)
-def test_a_worker_is_refused_on_every_master_login_at_its_reservation_line(
+def test_a_worker_is_refused_on_every_live_master_login_at_its_reservation_line(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness: str, slot: int, masters: int, line: float
 ) -> None:
     environ = _shared_login(monkeypatch, tmp_path, harness, slot, masters, "engineer@1")
-    with pytest.raises((balancer.RoutingError, codex_router.RoutingError)):
-        _select(monkeypatch, harness, environ, line)
+    if masters > 0:
+        with pytest.raises((balancer.RoutingError, codex_router.RoutingError)):
+            _select(monkeypatch, harness, environ, line)
+    else:
+        assert _select(monkeypatch, harness, environ, line) == "shared"
 
 
 @pytest.mark.feature("worker-refused-on-master-login-past-reservation")
@@ -228,11 +254,14 @@ def _hook_decision(
 
 @pytest.mark.feature("worker-refused-on-master-login-past-reservation")
 @pytest.mark.parametrize(("masters", "line"), LINES)
-def test_the_quota_hook_hands_a_worker_off_its_master_login_at_the_reservation_line(
+def test_the_quota_hook_hands_a_worker_off_its_live_master_login_at_the_reservation_line(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, masters: int, line: float
 ) -> None:
     decision = _hook_decision(monkeypatch, tmp_path, masters, line, "engineer@1")
-    assert decision is not None and decision.target is not None
-    assert (decision.action, decision.trigger, decision.target.account) == ("handoff", "week", "spare")
+    if masters > 0:
+        assert decision is not None and decision.target is not None
+        assert (decision.action, decision.trigger, decision.target.account) == ("handoff", "week", "spare")
+    else:
+        assert decision is None
     assert _hook_decision(monkeypatch, tmp_path, masters, line - 0.1, "engineer@1") is None
     assert _hook_decision(monkeypatch, tmp_path, masters, line, "master@1") is None

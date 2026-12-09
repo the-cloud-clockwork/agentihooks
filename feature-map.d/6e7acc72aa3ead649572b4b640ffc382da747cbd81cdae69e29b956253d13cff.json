@@ -2,7 +2,7 @@
   "id": "worker-quota-handoff-at-master-reservation",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
-  "behaviour": "A worker session hands off at thirty percent week used on every master slot account read from the slot gate, regardless of live master counts; masters and interactive sessions keep their own drain threshold.",
+  "behaviour": "A worker session hands off at thirty percent week used on a master slot account the slot gate reports closed; masters and interactive sessions keep their own drain threshold.",
   "seam": "hooks.context.quota_policy.evaluate through _own_ceiling, reserved and decide_reserved over scripts.routing.reservation.slot_gate",
   "tests": [
     "tests/context/test_quota_policy.py::test_worker_on_the_master_account_hands_off_at_the_ceiling",

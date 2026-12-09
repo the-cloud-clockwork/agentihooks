@@ -25,6 +25,15 @@ def world(
     )
     monkeypatch.setattr(capacity, "_codex", lambda env, now, refresh: [r for r in rows if r.harness == "codex"])
     monkeypatch.setattr(reservation, "interactive_sessions", Mock(side_effect=AssertionError("master census")))
+    monkeypatch.setattr(
+        reservation,
+        "live_master_accounts",
+        lambda harness, environ: frozenset(
+            reservation.account_key(a.slug)
+            for a in reservation.master_account.load_logins(environ)
+            if a.harness == harness
+        ),
+    )
     return rows, {"AGENTIHOOKS_HOME": str(tmp_path)}, settings
 
 
