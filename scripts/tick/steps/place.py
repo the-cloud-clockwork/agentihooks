@@ -231,6 +231,7 @@ STEPS = (
         RESUMED | {"codex hook order", "master down", "tick master", "master scale", "seat alarm"},
         CONFIG_DOC,
         feature="quota-compute-on-a-bounded-cpu-worker",
+        placing=True,
     ),
     CallStep("lost runner", NOTICES, held(_lost_runner), RESUMED, pass_domains("config"), lane=SLOW),
     CallStep("time left", NOTICES, held(_time_left), RESUMED, CONFIG_DOC, lane=SLOW),
