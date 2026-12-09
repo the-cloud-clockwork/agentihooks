@@ -1,0 +1,100 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-config-managed-artifacts")]
+
+
+@pytest.fixture
+def installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, dict[str, Any]]:
+    from hooks.context import profile_chain
+    from scripts import install
+
+    home = tmp_path / "home"
+    state = home / ".agentihooks"
+    bundle = tmp_path / "bundle"
+    profile = bundle / "profiles" / "anton"
+    for folder in (state, profile, tmp_path / "builtins", tmp_path / "roles", tmp_path / "features"):
+        folder.mkdir(parents=True)
+    (profile / "CLAUDE.md").write_text("profile")
+    for root in (profile / ".claude", home / ".claude"):
+        (root / "rules").mkdir(parents=True)
+        (root / "rules" / "shared.md").write_text("shared")
+        (root / "skills" / "shared-skill").mkdir(parents=True)
+        (root / "skills" / "shared-skill" / "SKILL.md").write_text("skill")
+    monkeypatch.setattr(profile_chain, "BUILT_IN_PROFILES", tmp_path / "builtins")
+    monkeypatch.setattr(profile_chain, "PACKAGE_ROLES", tmp_path / "roles")
+    monkeypatch.setattr(install, "PACKAGE_FEATURES_DIR", tmp_path / "features")
+    installed = {
+        "bundle": {"path": str(bundle)},
+        "targets": {"global": {"claude": {"profile": "anton", "path": str(home / ".claude")}}},
+    }
+    return home, state, installed
+
+
+def test_unmanaged_leftovers_are_information_and_do_not_change_global_parity(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    baseline = config_inventory.collect(home, state, installed)
+    (Path(installed["bundle"]["path"]) / "profiles" / "leftover").mkdir()
+    (home / ".claude" / "rules" / "local.md").write_text("local")
+    (home / ".claude" / "skills" / "local-skill").mkdir()
+    found = config_inventory.collect(home, state, installed)
+    assert found["profiles"] == baseline["profiles"] == ["anton"]
+    assert found["rules"] == baseline["rules"] == ["shared.md"]
+    assert found["skills"] == baseline["skills"] == ["shared-skill"]
+    assert found["unmanaged"] == ["profiles leftover", "rules local.md", "skills local-skill"]
+    assert found["artifact_errors"] == []
+    assert str(home) not in json.dumps(found)
+
+
+def test_missing_managed_artifact_is_an_installation_failure(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    (home / ".claude" / "rules" / "shared.md").unlink()
+    found = config_inventory.collect(home, state, installed)
+    assert found["rules"] == []
+    assert found["artifact_errors"] == ["global rules missing shared.md"]
+
+
+def test_role_skill_output_is_graded_against_its_own_chain(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    from hooks.context import profile_chain
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    role = profile_chain.PACKAGE_ROLES / "engineer"
+    source = role / ".claude" / "skills" / "role-skill"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text("role skill")
+    (role / "CLAUDE.md").write_text("engineer")
+    (home / ".claude" / "skills" / "role-skill").symlink_to(source, target_is_directory=True)
+    scoped = state / "profiles" / "engineer" / "claude"
+    (scoped / "skills").mkdir(parents=True)
+    (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["engineer"]}))
+    found = config_inventory.collect(home, state, installed)
+    assert found["skills"] == ["shared-skill"]
+    assert found["artifact_errors"] == ["role claude engineer skills missing role-skill"]
+    (scoped / "skills" / "role-skill").symlink_to(source, target_is_directory=True)
+    complete = config_inventory.collect(home, state, installed)
+    assert complete["artifact_errors"] == []
+    assert complete["role_installs"] == ["claude engineer complete"]
+
+
+def test_missing_global_install_metadata_is_not_a_complete_inventory(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    installed.pop("targets")
+    assert config_inventory.collect(home, state, installed)["artifact_errors"] == ["global profile unknown"]

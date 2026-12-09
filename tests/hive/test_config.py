@@ -324,6 +324,37 @@ def test_compare_names_a_missing_cron_and_exits_one(redis, monkeypatch, capsys) 
     assert "  crons missing master@slug */30 * * * *" in out
 
 
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_compare_lists_unmanaged_and_role_information_without_global_differences(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    live(redis, "root", full(unmanaged=["rules local.md"], role_installs=["claude engineer complete"]))
+    live(redis, "vm", full(unmanaged=[], role_installs=["codex master complete"]))
+    assert cli.main(["compare", "--base", "root"]) == 0
+    out = capsys.readouterr().out
+    assert "vm\\tequal\\t" in out
+    assert "unmanaged rules local.md" in out
+    assert "role claude engineer complete" in out
+    assert "role codex master complete" in out
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize("broken", ["root", "vm"])
+def test_compare_fails_on_source_traced_installation_errors_even_when_names_match(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], broken: str
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    for name in ("root", "vm"):
+        live(redis, name, full(artifact_errors=["global rules missing shared.md"] if name == broken else []))
+    assert cli.main(["compare", "--base", "root"]) == 1
+    assert "global rules missing shared.md" in capsys.readouterr().out
+
+
 @pytest.mark.feature("hive-config-parity-sections")
 def test_compare_sections_filter_ignores_accounts_and_exits_zero(redis, monkeypatch, capsys) -> None:
     from scripts.hive import cli

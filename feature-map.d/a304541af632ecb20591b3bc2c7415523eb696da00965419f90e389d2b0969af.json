@@ -26,7 +26,9 @@
     "tests/hive/test_config_probes.py::test_probes_run_in_daemon_threads_joined_no_longer_than_the_deadline",
     "tests/hive/test_config_probes.py::test_a_probe_still_running_is_skipped_while_the_rest_start",
     "tests/hive/test_config_probes.py::test_a_failing_probe_records_unknown",
-    "tests/hive/test_config.py::test_compare_help_describes_the_sections_filter"
+    "tests/hive/test_config.py::test_compare_help_describes_the_sections_filter",
+    "tests/hive/test_config_probes.py::test_cron_parity_ignores_host_jobs_but_tracks_shared_declaration_drift",
+    "tests/hive/test_config_probes.py::test_cron_scheduler_read_failure_publishes_unknown"
   ],
   "semgrep_rule": "feature-hive-config-parity-sections"
 }
