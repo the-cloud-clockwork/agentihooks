@@ -7,7 +7,7 @@
   "tests": [
     "tests/test_ci_leg_evidence.py::test_native_timeout_finishes_with_a_full_captured_pipe",
     "tests/test_ci_leg_evidence.py::test_native_dump_descriptor_is_a_distinct_regular_file",
-    "tests/test_ci_workflow.py::test_every_native_timeout_caller_routes_and_uploads_regular_dumps"
+    "tests/test_ci_leg_evidence.py::test_every_native_timeout_caller_routes_and_uploads_regular_dumps"
   ],
   "semgrep_rule": "feature-pytest-native-timeout-regular-file"
 }

@@ -690,27 +690,6 @@ def test_a_hung_unit_test_dumps_every_thread_stack_within_a_minute():
     assert "faulthandler_exit_on_timeout" not in command
 
 
-@pytest.mark.feature("pytest-native-timeout-regular-file")
-def test_every_native_timeout_caller_routes_and_uploads_regular_dumps() -> None:
-    callers = [
-        (job, step)
-        for job in _workflow()["jobs"].values()
-        for step in job.get("steps", [])
-        if "-o faulthandler_timeout=" in step.get("run", "")
-    ]
-    assert len(callers) == 2
-    for job, step in callers:
-        assert "-p scripts.ci_leg_evidence" in step["run"]
-        assert step["env"]["CI_LEG_EVIDENCE"] == "${{ github.workspace }}/leg-evidence"
-        uploads = [
-            candidate
-            for candidate in job["steps"]
-            if "leg-evidence/" in str(candidate.get("with", {}).get("path", ""))
-        ]
-        assert uploads
-        assert any("always()" in str(upload.get("if", "")) for upload in uploads)
-
-
 def test_the_hung_test_bound_reads_the_committed_durations_not_the_downloaded_copy(tmp_path, monkeypatch):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     for name in (".test_durations", ".test_durations-3.12"):

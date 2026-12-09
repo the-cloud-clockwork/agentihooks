@@ -50,6 +50,7 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
         process.wait(timeout=10)
     snapshots = [json.loads(path.read_text()) for path in (tmp_path / "evidence").glob("snapshot-*.json")]
     assert len(snapshots) == expected
+    assert len(list((tmp_path / "evidence").glob("native-timeout-*.txt"))) == expected
     assert {row["role"] for row in snapshots} == ({"controller"} if workers == "0" else {"controller", "gw0", "gw1"})
     assert len({row["deadline"] for row in snapshots}) == 1
     assert all(row["elapsed"] >= 0 and "cpu.stat" in row["cgroup"] for row in snapshots)
@@ -289,7 +290,7 @@ def test_native_dump_descriptor_is_a_distinct_regular_file(tmp_path: Path, monke
     from scripts.ci_leg_evidence import pytest_configure
 
     monkeypatch.delenv("CI_LEG_CAPTURE_DEADLINE", raising=False)
-    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path / "evidence"))
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path / "nested" / "evidence"))
     paths = []
     for pid in (111, 222):
         read_fd, write_fd = os.pipe()
@@ -300,7 +301,7 @@ def test_native_dump_descriptor_is_a_distinct_regular_file(tmp_path: Path, monke
                 pytest_configure(config)
             assert stat.S_ISREG(os.fstat(write_fd).st_mode)
             os.write(write_fd, str(pid).encode())
-            path = tmp_path / "evidence" / f"native-timeout-{pid}.txt"
+            path = tmp_path / "nested" / "evidence" / f"native-timeout-{pid}.txt"
             assert path.read_text() == str(pid)
             paths.append(path)
             config.add_cleanup.assert_not_called()
@@ -308,3 +309,26 @@ def test_native_dump_descriptor_is_a_distinct_regular_file(tmp_path: Path, monke
             os.close(write_fd)
             os.close(read_fd)
     assert paths[0] != paths[1]
+
+
+@pytest.mark.feature("pytest-native-timeout-regular-file")
+def test_every_native_timeout_caller_routes_and_uploads_regular_dumps() -> None:
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
+    callers = [
+        (job, step)
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if "-o faulthandler_timeout=" in step.get("run", "")
+    ]
+    assert len(callers) == 2
+    for job, step in callers:
+        assert "-p scripts.ci_leg_evidence" in step["run"]
+        assert step["env"]["CI_LEG_EVIDENCE"] == "${{ github.workspace }}/leg-evidence"
+        uploads = [
+            candidate for candidate in job["steps"] if "leg-evidence/" in str(candidate.get("with", {}).get("path", ""))
+        ]
+        assert uploads
+        assert any("always()" in str(upload.get("if", "")) for upload in uploads)
