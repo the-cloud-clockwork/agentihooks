@@ -63,8 +63,9 @@ def test_review_groups_batch_only_the_live_supersession_window(monkeypatch: pyte
     actions = review().review_pass(bus, SLUG, doc(*history, older, other, missing, newer), ledger, 0, found)
     expected = Counter({"older": 1, "other": 1, "missing": 1, "newer": 1})
     report = {
-        "commands": len(counts.heads()),
-        "round_trips": len(counts.direct) + len(counts.batches),
+        "group_hgetall_commands": len(counts.heads()),
+        "group_read_round_trips": len(counts.direct) + len(counts.batches),
+        "excluded_commands": ["MULTI", "EXEC", "non-group commands"],
         "direct": counts.direct,
         "batches": counts.batches,
     }
@@ -75,4 +76,4 @@ def test_review_groups_batch_only_the_live_supersession_window(monkeypatch: pyte
     assert scoped(ledger) == {path(older)}
     assert len(actions) == 1
     assert Counter(counts.heads()) == expected, report
-    assert report["round_trips"] == 1, report
+    assert report["group_read_round_trips"] == 1, report
