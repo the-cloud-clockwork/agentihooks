@@ -1,0 +1,10 @@
+rules:
+  - id: feature-test-isolation-resolves-once
+    languages: [python]
+    severity: ERROR
+    message: Resolve the target before iterating protected roots.
+    pattern: any($VALUE.resolve().is_relative_to($ROOT) for $ROOT in $ROOTS)
+    paths:
+      include:
+        - /tests/conftest.py
+        - '*.test.py'

@@ -1,0 +1,18 @@
+rules:
+  - id: feature-cpu-worker-spawns
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The CPU worker starts its child with the spawn start method: the controller is threaded, and a forked child
+      inherits locks other threads held.
+    pattern-either:
+      - pattern: get_context("fork")
+      - pattern: get_context("forkserver")
+      - pattern: $M.get_context("fork")
+      - pattern: $M.get_context("forkserver")
+      - pattern: $M.set_start_method(...)
+      - pattern: set_start_method(...)
+    paths:
+      include:
+        - /scripts/tick/cpu_worker.py
+        - '*.test.py'

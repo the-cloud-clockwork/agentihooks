@@ -4240,7 +4240,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-20",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-seat-durable-crons",
-      "behaviour": "Swarm start and the front door master's orchestrator join keep one code owned list of standing master seat crons on the host agentihooks scheduler, aimed at the front door seat inbox so they outlive every master recycle: the master loop and the safety nudge always, the progress sheet while its master seat script exists and the progress email due check while its state is enabled. A rerun adds nothing, a live cron already aimed at the seat on a listed schedule is adopted and its duplicates cancelled, a retired drift check cron aimed at the seat is cancelled because release, green promotion and hive drain seat items carry its rollout checks, while crons on other schedules or at other seats stay, a backend master's join adds none, a stopping or stopped swarm keeps none, swarm stop, stop now and close cancel every cron aimed at the front door seat, and a scheduler or store this host cannot reach leaves a warning without failing the command.",
+      "behaviour": "Swarm start and the front door master's orchestrator join keep one code owned list of standing master seat crons on the host agentihooks scheduler, aimed at the front door seat inbox so they outlive every master recycle: the master loop and the safety nudge always, the progress sheet, stall drive and resource check while their payloads exist in the swarm's master duty folder and the progress email due check while its state is enabled. A duty whose payload is missing keeps its live cron and is reported instead of cancelled. A rerun adds nothing, a live cron already aimed at the seat on the master loop or safety nudge schedule is adopted and its duplicates cancelled, a retired drift check cron aimed at the seat is cancelled because release, green promotion and hive drain seat items carry its rollout checks, while crons on other schedules or at other seats stay, a backend master's join adds none, a stopping or stopped swarm keeps none, swarm stop, stop now and close cancel every cron aimed at the front door seat, and a scheduler or store this host cannot reach leaves a warning without failing the command.",
       "seam": "agentihooks swarm <slug> start|stop|close and agentihooks api join --role orchestrator, observed through the open crons agentihooks cron list shows aimed at master@<slug>",
       "tests": [
         "tests/swarm/test_seat_crons.py::test_start_puts_the_standing_seat_crons_on_the_scheduler",
@@ -4259,6 +4259,24 @@
         "tests/swarm/test_seat_crons.py::test_ensure_holds_the_seat_crons_lock",
         "tests/swarm/test_seat_crons.py::test_an_unreachable_scheduler_warns_and_start_and_stop_go_on",
         "tests/swarm/test_seat_crons.py::test_an_unreachable_swarm_store_warns_and_the_join_goes_on"
+      ]
+    },
+    {
+      "id": "master-seat-duties-portable",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2980",
+      "behaviour": "The master seat duty crons run from released source on any host: the progress sheet script, the stall plan and readings and the resource check readings resolve under the per swarm folder of the agentihooks home, the progress email keeps the email skill's own state folder so due check and mark sent share one history, and the sheet runs with the released agentihooks interpreter. A duty whose payload file or declared executable is missing on this host keeps every live cron on its schedule, adds none and is reported at swarm start and front door join; only an explicit email off or an ended swarm cancels. Once the payload is ready a carried workstation duty cron is replaced by the code owned text, and the resource check targets this host and the cluster.",
+      "seam": "scripts.swarm.seat_crons.place under a fresh home, and agentihooks swarm <slug> start or the front door master join, observed through the open crons aimed at master@<slug>, their texts and the stderr readiness warning",
+      "tests": [
+        "tests/swarm/test_seat_crons.py::test_place_resolves_the_duty_payloads_under_the_agentihooks_home",
+        "tests/swarm/test_seat_crons.py::test_a_fresh_home_keeps_every_carried_duty_cron_and_reports_what_it_lacks",
+        "tests/swarm/test_seat_crons.py::test_a_fresh_home_with_no_duty_cron_adds_none_and_reports_nothing",
+        "tests/swarm/test_seat_crons.py::test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_code_owned_ones",
+        "tests/swarm/test_seat_crons.py::test_the_placed_sheet_command_runs_the_per_swarm_script_with_the_released_interpreter",
+        "tests/swarm/test_seat_crons.py::test_the_stall_drive_and_resource_check_follow_their_per_swarm_files",
+        "tests/swarm/test_seat_crons.py::test_a_host_missing_a_declared_executable_keeps_the_live_cron_and_names_it",
+        "tests/swarm/test_seat_crons.py::test_an_explicit_email_off_cancels_and_ensure_leaves_the_email_history_as_it_was",
+        "tests/swarm/test_seat_crons.py::test_an_email_state_without_an_explicit_off_keeps_the_live_email_cron"
       ]
     },
     {
@@ -11579,7 +11597,7 @@
       "rules": [
         "tick-step-takes-placement-lock-in-its-call"
       ],
-      "behaviour": "The eight tick steps that place agents (quota notice, codex hook order, rank pass, master down, tick master, master scale, seat alarm, dispatch seat) declare the host placement lock; the step runs its call holding tick.PLACING and the engine runs it on the pass's one placement worker, so lock taking steps run one at a time and a step waiting for the lock never holds one of the pass's shared step workers while an ordinary ready step waits for one.",
+      "behaviour": "The eight tick steps that place agents (quota notice, codex hook order, master down, tick master, master scale, seat alarm, dispatch seat, expert seats) declare the host placement lock; the step runs its call holding tick.PLACING and the engine runs it on the pass's one placement worker, so lock taking steps run one at a time and a step waiting for the lock never holds one of the pass's shared step workers while an ordinary ready step waits for one.",
       "seam": "CallStep and WriteStep placing declaration and run, pool.Pass.executor and its placement worker, engine._eager submission",
       "tests": [
         "tests/tick/test_placement_worker.py::test_a_step_ready_beside_more_lock_takers_than_workers_starts_while_they_wait_for_the_lock",
@@ -11588,7 +11606,7 @@
         "tests/tick/test_placement_worker.py::test_a_lock_taking_step_on_the_slow_lane_runs_on_the_placement_worker",
         "tests/tick/test_placement_worker.py::test_a_call_step_that_declares_the_placement_lock_runs_its_call_holding_it",
         "tests/tick/test_placement_worker.py::test_a_write_step_that_declares_the_placement_lock_runs_its_call_holding_it",
-        "tests/tick/test_placement_worker.py::test_the_nine_steps_that_place_agents_declare_the_placement_lock"
+        "tests/tick/test_placement_worker.py::test_the_eight_steps_that_place_agents_declare_the_placement_lock"
       ]
     },
     {
@@ -11598,7 +11616,7 @@
       "rules": [
         "kept-step-queues-behind-ready-sibling"
       ],
-      "behaviour": "A sweep of the pass scheduler submits its ready kept steps before its other ready steps, so every placing step of the placement site but quota notice and dispatch seat (master down, tick master, master scale, seat alarm, codex hook order and rank pass) is kept and, ready in the same sweep as quota notice, runs first on the pass's one placement worker instead of queueing behind quota notice's whole body and being skipped when the critical lane ends; dispatch seat stays unkept, because its routing check reads the capacity decision quota notice writes each pass, so it starts after quota notice in site order.",
+      "behaviour": "A sweep of the pass scheduler submits its ready kept steps before its other ready steps, so every placing step of the placement site but quota notice and dispatch seat (master down, tick master, master scale, seat alarm and codex hook order) is kept and, ready in the same sweep as quota notice, runs first on the pass's one placement worker instead of queueing behind quota notice's whole body and being skipped when the critical lane ends; dispatch seat stays unkept, because its routing check reads the capacity decision quota notice writes each pass, so it starts after quota notice in site order.",
       "seam": "engine._eager submission order through engine._kept_first, pool.Pass.placer; the kept declaration of CallStep and WriteStep",
       "tests": [
         "tests/tick/test_placement_worker.py::test_a_kept_lock_taking_step_ready_beside_a_slower_one_ahead_of_it_runs_first_on_the_placement_worker",

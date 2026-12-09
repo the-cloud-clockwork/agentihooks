@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/seat_crons.py:scripts.swarm.seat_crons.x__email:bc1db4cad705553b0ee63549507fe470d721ff3b51a6112e1743d3a5db95dc92": {
+    "reader": "standards-reader",
+    "reason": "After each caught OSError, ValueError or AttributeError, None and empty text both fail the only subsequent identity checks against False and True. Both return the identical enabled email state requirement and preserve the same live cron. Normal paths are unchanged. Cleared under Development Manifesto section 6.2: changes no output."
+  }
+}

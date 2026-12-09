@@ -1,0 +1,14 @@
+{
+  "id": "api-single-replica-rollout",
+  "origin": "regression",
+  "semgrep_rule": "feature-api-single-replica-rollout",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-api-single-replica-rollout",
+  "behaviour": "A singleton API Deployment replaces its pod with numeric zero surge and one unavailable, while multiple replicas retain the Kubernetes default update policy. Probes, TLS, scheduling inputs, resources, selectors and disruption budget remain intact.",
+  "seam": "helm template API apps/v1 Deployment spec, tests.chart_api.problems, and the explicit Helm proof tests/ci_charts/api_rollout.py",
+  "tests": [
+    "tests/test_swarm_chart_api.py::test_api_rollout_checker_accepts_only_the_replica_policy",
+    "tests/test_swarm_chart_api.py::test_api_rollout_checker_rejects_an_explicit_null_multi_replica_strategy",
+    "tests/test_swarm_chart_api.py::test_api_rollout_checker_renders_every_replica_branch_and_reports_faults"
+  ],
+  "rules": ["feature-api-single-replica-rollout"]
+}

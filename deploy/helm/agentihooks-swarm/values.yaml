@@ -15,6 +15,8 @@ hive:
     port: 8770
     memberRedisUrl: ""
     tlsSecretName: ""
+    # Hive member ids whose Redis login gets the keys master commands write; every other member keeps the worker keys.
+    masterMembers: []
     # Hand this release's ledger CA to refreshing members; off for hives that trust another ledger.
     serveLedgerCa: true
     redisSecret:
