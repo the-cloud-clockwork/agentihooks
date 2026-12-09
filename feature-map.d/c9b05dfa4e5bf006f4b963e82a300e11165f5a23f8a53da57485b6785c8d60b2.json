@@ -1,0 +1,13 @@
+{
+  "id": "swarm-health-findings-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2996",
+  "behaviour": "Swarm status findings list the health calculator's findings first, then every store detector in its fixed order, each with the ledger rows behind its subject; the parent prunes placement waits with the pass tasks, pauses idle and stale claim findings while the ledger is slow and hides a judged finding inside its cooldown.",
+  "seam": "scripts.swarm.status.findings over a fake Redis store with every detector pinned",
+  "tests": [
+    "tests/tick/test_health_findings_characterisation.py::test_status_findings_keep_health_first_then_every_detector_in_its_fixed_order",
+    "tests/tick/test_health_findings_characterisation.py::test_status_findings_attach_rows_to_a_task_finding_before_the_parent_filters",
+    "tests/tick/test_health_findings_characterisation.py::test_status_findings_pause_idle_and_stale_claims_while_the_ledger_is_slow",
+    "tests/tick/test_health_findings_characterisation.py::test_status_findings_hide_a_judged_finding_inside_its_cooldown"
+  ]
+}
