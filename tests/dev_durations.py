@@ -5,6 +5,7 @@ import math
 import statistics
 from pathlib import Path
 
+from scripts.ci_duration_history import combine
 from tests.duration_coverage import IncompleteDurations, collected_tests, validate_coverage
 
 _ROOT = Path(__file__).parent.parent
@@ -25,6 +26,14 @@ def _durations(path: Path) -> dict[str, float]:
 def adopt(folder: Path, version: str) -> dict[str, float]:
     measured = folder / f".test_durations-{version}"
     return {**_durations(folder / ".test_durations"), **(_durations(measured) if measured.exists() else {})}
+
+
+def _history(history: Path, restored: Path, version: str, collected: list[str]) -> None:
+    folders = sorted(folder for folder in history.iterdir() if folder.is_dir())
+    combined = combine([adopt(folder, version) for folder in folders], collected)
+    restored.mkdir(parents=True, exist_ok=True)
+    for name in (".test_durations", f".test_durations-{version}"):
+        (restored / name).write_text(json.dumps(combined, indent=4, sort_keys=True) + "\n")
 
 
 def _adopt_cpu(restored: Path) -> None:
@@ -83,8 +92,11 @@ def main(argv: list[str] | None = None) -> None:
         "--collected", type=Path, help="where to write the test identifiers the coverage check collected"
     )
     parser.add_argument("--collection", type=Path, help="the test identifiers already collected for this head")
+    parser.add_argument("--history", type=Path)
     args = parser.parse_args(argv)
     collected = json.loads(args.collection.read_text()) if args.collection else collected_tests(_ROOT)
+    if args.history:
+        _history(args.history, args.restored, args.version, collected)
     _choose(args.version, args.restored, collected)
     durations_path = _ROOT / ".test_durations"
     durations = _durations(durations_path)
