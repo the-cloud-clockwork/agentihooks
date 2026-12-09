@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-crew-queue-obsolete-groups",
   "behaviour": "A merge group unit leg checks protected queue currency after checkout and immediately before tests. Missing refs admit only a head proven already merged into live dev; unreadable evidence fails closed. Requeued groups restore successful authenticated legs across changed base and grader identities only when full tested trees, protected workflow and day evidence, all remaining effective inputs and leg plans agree. Source and destination provenance remain available. A tested workflow only tree change refuses reuse, incomplete evidence runs the full leg, and a dev push never copies restored group legs.",
-  "seam": "scripts.ci_queue_order.leg_current and leg_main at setup and the unit execution boundary; scripts.ci_requeue_reuse.choose, confirmed and adopt_leg from select, split and unit jobs; scripts.ci_dev_reuse._complete",
+  "seam": "scripts.ci_queue_order.leg_current and leg_main at setup and the unit execution boundary, including the complete protected runtime and actual API audit imports before package installation; scripts.ci_requeue_reuse.choose, confirmed and adopt_leg from select, split and unit jobs; scripts.ci_dev_reuse._complete",
   "tests": [
     "tests/test_ci_queue_order.py::test_the_stale_group_wording_matches_every_parser",
     "tests/test_ci_queue_order.py::test_leg_current_admits_a_ref_that_still_points_at_the_group_head",

@@ -1797,7 +1797,7 @@ jobs:
           CURRENCY_GRADER: ${{ github.event.merge_group.base_sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/currency-grader"
-          git archive "$CURRENCY_GRADER" scripts | tar -x -C "$RUNNER_TEMP/currency-grader"
+          git archive "$CURRENCY_GRADER" scripts hooks | tar -x -C "$RUNNER_TEMP/currency-grader"
 
       - name: Refuse an obsolete queue group before the heavy leg
         id: currency
