@@ -65,7 +65,7 @@ def _floor(
     head: dict[str, str],
     sources: dict[str, dict[str, str]] | None = None,
     *,
-    capture: pytest.CaptureFixture[str],
+    capture: pytest.CaptureFixture[str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     from tests.count_floor import main
 
@@ -75,6 +75,7 @@ def _floor(
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
     arguments = ["--base", str(_tree(tmp_path / "base", base)), "--head", str(_tree(tmp_path / "head", head))]
+    assert capture is not None
     capture.readouterr()
     returncode = main(arguments)
     output = capture.readouterr()
