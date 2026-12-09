@@ -12,6 +12,7 @@ def test_exact_retirement_drops_only_selected_pending_jobs(jobs: queue.Queue) ->
     assert take(jobs, "old:test:b")
     assert getattr(jobs, "retire")(["old:test:a", "old:test:b", "absent:test:z"]) == ["old:test:a"]
     assert jobs.pending() == ["old:test:c"]
+    assert jobs.members("old", "pending") == {"old:test:c"}
     assert found(jobs, "old:test:b").state == "leased"
     assert jobs.token("old:test:b") == "tok"
     assert jobs.job("absent:test:z") is None

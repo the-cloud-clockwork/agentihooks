@@ -18648,7 +18648,15 @@
         "tests/ci_lab/test_queue_retirement.py::test_exact_retirement_drops_only_selected_pending_jobs",
         "tests/ci_lab/test_queue_retirement.py::test_a_claim_during_retirement_keeps_its_lease",
         "tests/ci_lab/test_queue_retirement.py::test_reap_rechecks_retirement_before_requeue",
-        "tests/ci_lab/test_queue_retirement.py::test_retry_rechecks_retirement_after_successful_late_finish"
+        "tests/ci_lab/test_queue_retirement.py::test_retry_rechecks_retirement_after_successful_late_finish",
+        "tests/ci_lab/test_retirement_boundaries.py::test_a_missing_ancestry_capability_keeps_the_merged_grade",
+        "tests/ci_lab/test_retirement_boundaries.py::test_only_development_promotion_registration_can_replace_a_merged_grade",
+        "tests/ci_lab/test_retirement_boundaries.py::test_registered_replacement_evidence_persists_without_current_merge_groups",
+        "tests/ci_lab/test_retirement_boundaries.py::test_a_failed_repository_lookup_does_not_hold_other_repository_retirement",
+        "tests/ci_lab/test_retirement_boundaries.py::test_retirement_removes_kept_rows_for_a_requeued_test_job",
+        "tests/ci_lab/test_retirement_ancestry.py::test_replacement_ancestry_bounds_git_and_preserves_unknown_result_details",
+        "tests/ci_lab/test_retirement_ancestry.py::test_missing_head_reachability_keeps_a_bounded_quiet_git_check",
+        "tests/ci_lab/test_retirement_ancestry.py::test_development_head_listing_is_bounded_before_mirror_fetch"
       ],
       "rules": [
         "lab-merged-retirement-without-proof-or-ownership"

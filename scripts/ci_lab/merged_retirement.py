@@ -4,7 +4,7 @@ import json
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol
 
 from scripts.ci_lab import rerun_rows
 from scripts.ci_lab.store import PREFIX
@@ -112,7 +112,7 @@ def _lookups(engine: Scheduler, repo: str, runs: list[str]) -> dict[str, list[Re
 
 
 def _replaced(engine: Scheduler, repo: str, head: str, proofs: list[Replacement]) -> str:
-    descends = cast(Callable[[str, str, str], bool] | None, getattr(engine.ports.expander, "descends", None))
+    descends: Callable[[str, str, str], bool] | None = getattr(engine.ports.expander, "descends", None)
     if descends is None:
         return ""
     for proof in proofs:

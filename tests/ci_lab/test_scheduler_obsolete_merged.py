@@ -1,3 +1,4 @@
+import json
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,7 +10,7 @@ from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority
 from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, REPO, TREE, Inbox, Lab, Run, fake_redis, unit
-from tests.ci_lab.test_scheduler_retire import MergeGroups
+from tests.ci_lab.test_scheduler_retire import OTHER_REPO, MergeGroups
 
 
 @dataclass
@@ -17,13 +18,24 @@ class Replacements(MergeGroups):
     ancestors: set[tuple[str, str, str]] = field(default_factory=set)
     failures: set[str] = field(default_factory=set)
     unknown: bool = False
+    ancestry_errors: set[str] = field(default_factory=set)
     checks: list[tuple[str, str, str]] = field(default_factory=list)
 
     def descends(self, repo: str, ancestor: str, head: str) -> bool:
         self.checks.append((repo, ancestor, head))
-        if self.unknown:
+        if self.unknown or repo in self.ancestry_errors:
             raise subprocess.SubprocessError("unknown ancestry")
         return (repo, ancestor, head) in self.ancestors
+
+    def groups(self, repo: str) -> frozenset[str]:
+        if repo not in {REPO, OTHER_REPO}:
+            raise subprocess.SubprocessError("unknown repository")
+        return super().groups(repo)
+
+    def dev_reaches(self, repo: str, head: str) -> bool:
+        if repo not in {REPO, OTHER_REPO}:
+            raise subprocess.SubprocessError("unknown repository")
+        return super().dev_reaches(repo, head)
 
     def expand(self, request: scheduler.GradeRequest) -> scheduler.Plan:
         if request.head in self.failures:
@@ -31,10 +43,10 @@ class Replacements(MergeGroups):
         return super().expand(request)
 
 
-def prepared(tmp_path: Path) -> tuple[Run, Replacements, str]:
+def prepared(tmp_path: Path, kind: str = "static") -> tuple[Run, Replacements, str]:
     expander = Replacements(
         {
-            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1), unit(3))}),
+            HEAD_A: scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1, kind), unit(3, kind))}),
             HEAD_B: scheduler.frame(Priority.PROMOTION, TREE + "new", BASE, {"unit": (unit(2),)}),
         },
         ancestors={(REPO, HEAD_A, HEAD_B)},
@@ -46,16 +58,19 @@ def prepared(tmp_path: Path) -> tuple[Run, Replacements, str]:
     return run, expander, run.grade(HEAD_A).run
 
 
-def replace_merged(run: Run, expander: Replacements) -> None:
+def replace_merged(run: Run, expander: Replacements) -> list[str]:
     expander.merged.add(HEAD_A)
     run.push(HEAD_B, lane="dev")
-    run.tick(1100)
+    return run.tick(1100)
 
 
 @pytest.mark.feature("lab-obsolete-merged-retirement")
 def test_registered_newer_development_grade_retires_merged_pending_work(tmp_path: Path) -> None:
     run, expander, old = prepared(tmp_path)
-    replace_merged(run, expander)
+    actions = replace_merged(run, expander)
+    assert (
+        f"retired {old}: replaced by {run.grade(HEAD_B).run}, dropped 2 pending units, kept 0 shared jobs"
+    ) in actions
     assert run.engine.grade(old) is None
     assert old not in run.lab.client.smembers(scheduler.LIVE)
     assert run.lab.client.hget(scheduler.ORIGINS, old) is None
@@ -116,7 +131,12 @@ def test_completed_registered_replacement_survives_restart_and_missing_origins(t
     assert run.grade(HEAD_B).conclusion == "success"
     run.lab.client.delete(scheduler.ORIGINS)
     if legacy:
-        run.lab.client.delete(merged_retirement.REPLACEMENTS)
+        run.lab.client.delete(merged_retirement.REPLACEMENTS, merged_retirement.REGISTERED)
+        run.lab.client.hset(
+            merged_retirement.REPLACEMENTS,
+            "unrelated",
+            json.dumps({"run": "other", "repo": OTHER_REPO, "head": HEAD_B}),
+        )
     run = Run(run.lab, run.lab.build(0, Policy()))
     expander.merged.add(HEAD_A)
     run.tick(1300)
@@ -175,9 +195,11 @@ def test_historical_replacement_lookup_is_bounded_and_resumes_after_restart(tmp_
         run.push(head, lane="dev")
         run.tick(1100 + number)
     expander.merged.add(HEAD_A)
-    for at in (2000, 2100, 2200):
+    for index, at in enumerate((2000, 2100, 2200)):
         before = len(expander.checks)
         run.tick(at)
+        assert [head for _, _, head in expander.checks[before:]] == heads[::-1][index * 8 : (index + 1) * 8]
+        assert run.lab.client.hget(merged_retirement.CURSORS, REPO) == str((index + 1) * 8)
         assert len(expander.checks) - before <= 8
         assert run.engine.grade(old) is not None
     expander.ancestors.add((REPO, HEAD_A, heads[0]))

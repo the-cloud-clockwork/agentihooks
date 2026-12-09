@@ -327,7 +327,7 @@ class Queue:
         names = sorted(set(jobs))
         pipe = self.client.pipeline()
         for job in names:
-            head = job.split(":", 1)[0]
+            head = job.partition(":")[0]
             self._retire(keys=[_job(job), _key("pending"), _head(head, "pending")], args=[job], client=pipe)
         return [job for job, dropped in zip(names, pipe.execute()) if dropped]
 
