@@ -2,6 +2,16 @@
   "fragments": true,
   "features": [
     {
+      "id": "count-floor-synthetic-collection-isolation",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-count-floor-test-overhead",
+      "behaviour": "Synthetic count floor fixture trees collect real tests in separate processes without loading unrelated installed pytest plugins.",
+      "seam": "count floor synthetic collection environment fixture",
+      "tests": [
+        "tests/test_count_floor.py::test_synthetic_collectors_skip_unrelated_plugin_autoload"
+      ]
+    },
+    {
       "id": "protected-current-lab-verdict-transport",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-stale-outputs",

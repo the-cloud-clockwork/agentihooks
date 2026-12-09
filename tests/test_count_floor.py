@@ -34,6 +34,24 @@ def _tree(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
+@pytest.mark.feature("count-floor-synthetic-collection-isolation")
+def test_synthetic_collectors_skip_unrelated_plugin_autoload(tmp_path: Path) -> None:
+    probe = (
+        "import os\n"
+        "from pathlib import Path\n"
+        "Path('plugin-autoload').write_text(os.environ.get('PYTEST_DISABLE_PLUGIN_AUTOLOAD', ''))\n"
+    )
+    result = _floor(
+        tmp_path,
+        {"test_a.py": SUITE},
+        {"test_a.py": SUITE},
+        {side: {"conftest.py": probe} for side in ("base", "head")},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "head collects 3 tests, base floor 3" in result.stdout
+    assert [(tmp_path / side / "plugin-autoload").read_text() for side in ("base", "head")] == ["1", "1"]
+
+
 def _floor(tmp_path, base: dict[str, str], head: dict[str, str], sources: dict[str, dict[str, str]] | None = None):
     for side, files in (sources or {}).items():
         for name, text in files.items():
