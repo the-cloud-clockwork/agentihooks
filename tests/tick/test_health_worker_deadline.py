@@ -144,4 +144,4 @@ def test_slow_health_child_expires_while_reap_and_experts_progress_without_late_
         assert "found" not in state["box"]
     finally:
         worker.close()
-        thread.join(timeout=1)
+        thread.join(timeout=10)
