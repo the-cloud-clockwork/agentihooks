@@ -4,7 +4,7 @@ import os
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 FILENAME = "provenance.json"
 NUMBERS = (
@@ -61,9 +61,10 @@ def _load(folder: Path) -> dict[str, Any]:
         return record
     if not isinstance(doc, dict):
         return record
+    doc = cast(dict[str, Any], doc)
     for key in NUMBERS:
         value = doc.get(key)
-        if type(value) in (int, float) and 0 <= value <= 2**53:
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 2**53:
             record[key] = value
     for key, allowed in RESULTS.items():
         if doc.get(key) in allowed:

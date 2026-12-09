@@ -171,6 +171,13 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _validate(options: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    if options.master and options.slug:
+        parser.error(MASTER_SLUG)
+    if options.slot is not None and not options.master:
+        parser.error(SLOT_NEEDS_MASTER)
+
+
 def _raw_slug(given: str | None, console: Console, parser: argparse.ArgumentParser) -> str | None:
     if given is None and not console.tty():
         parser.print_usage(sys.stderr)
@@ -311,10 +318,7 @@ def main(
     options = parser.parse_args(args)
     if options.provenance is not None:
         return provenance(options.provenance)
-    if options.master and options.slug:
-        parser.error(MASTER_SLUG)
-    if options.slot is not None and not options.master:
-        parser.error(SLOT_NEEDS_MASTER)
+    _validate(options, parser)
     if options.list:
         return listing()
     if options.remove is not None:
