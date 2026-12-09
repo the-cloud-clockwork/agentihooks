@@ -213,14 +213,14 @@ def test_a_branch_repository_that_is_not_a_string_is_refused():
     assert {"branch_repo", "parked_repos"} <= set(ledger_tasks.UPDATABLE)
 
 
-def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark() -> None:
+def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark():
     doc = ledger("claimed")
     recovery = {"checkpoint_id": "ckpt-1", "recovery": "native", "session_id": "s-1", "watermark": 4096}
     applied, ctx = update(doc, {"recovery": recovery}, [])
     assert applied is True
     assert doc["tasks"][0]["recovery"] == recovery
     assert sorted(ctx.stamps) == ["tasks/t1/recovery"]
-    assert {
+    assert ledger_tasks.OBJECT_FIELDS == (
         "contract",
         "proof",
         "recovery",
@@ -228,8 +228,8 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
         "pull_scopes",
         "watchdog",
         "review_rounds",
-    } <= set(ledger_tasks.OBJECT_FIELDS)
-    assert {"recovery", "review_rounds", "review_readers"} <= set(ledger_tasks.UPDATABLE)
+    )
+    assert ledger_tasks.UPDATABLE[-3:] == ("recovery", "review_rounds", "review_readers")
 
 
 @pytest.mark.parametrize(
