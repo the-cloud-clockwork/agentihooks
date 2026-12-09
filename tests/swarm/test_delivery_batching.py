@@ -264,3 +264,79 @@ def test_delivery_context_and_installed_planner_agree() -> None:
     for term in ("ten", "twenty", "sibling", "outage", "padding"):
         assert term in context.lower()
         assert term in planner.lower()
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_a_small_sibling_delivery_cannot_squash(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [related("first", pr_url=URL), related("second", state="pr")]
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setattr(ledger_client, "LedgerClient", lambda **_: BatchLedger(rows))
+    github = SizedGitHub(9)
+    github.queue = None
+    with pytest.raises(SwarmError, match="sibling"):
+        merge_queue.operate("queue", URL, github)
+    assert not github.enqueued
+    assert not github.merged
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_checked_outage_admission_records_its_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    outage = {
+        "incident": "https://status.example/incidents/one",
+        "evidence": "https://status.example/proofs/one",
+        "head": "abc",
+        "approved_by": "master@sw",
+    }
+    rows = [related("first", pr_url=URL, batching_outage=outage), related("second")]
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setattr(ledger_client, "LedgerClient", lambda **_: BatchLedger(rows))
+    result = merge_queue.operate("queue", URL, SizedGitHub(9))
+    assert result["queued"]
+    assert result["batching"]["outage"] == outage
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_late_sibling_invalidates_a_solo_admission(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [related("first", pr_url=URL)]
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setattr(ledger_client, "LedgerClient", lambda **_: BatchLedger(rows))
+    github = SizedGitHub(9)
+
+    def arrive(head: str) -> None:
+        assert head == "abc"
+        rows.append(related("late", state="claimed", claimed_by="engineer@two"))
+
+    with pytest.raises(SwarmError, match="sibling"):
+        merge_queue.operate("queue", URL, github, admit=arrive)
+    assert not github.enqueued
+    assert not github.merged
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_missing_size_is_never_an_isolated_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Unmeasured(SizedGitHub):
+        def pull(self) -> dict[str, Any]:
+            row = super().pull()
+            row.pop("changedFiles")
+            return row
+
+    rows = [related("first", pr_url=URL)]
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setattr(ledger_client, "LedgerClient", lambda **_: BatchLedger(rows))
+    github = Unmeasured(9)
+    with pytest.raises(SwarmError, match="size"):
+        merge_queue.operate("queue", URL, github)
+    assert not github.enqueued
+    assert not github.merged
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_incomplete_sibling_evidence_holds_small_delivery(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [related("first", pr_url=URL), {"id": "unknown", "batching_unknown": 1}]
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setattr(ledger_client, "LedgerClient", lambda **_: BatchLedger(rows))
+    github = SizedGitHub(9)
+    with pytest.raises(SwarmError, match="evidence"):
+        merge_queue.operate("queue", URL, github)
+    assert not github.enqueued
+    assert not github.merged

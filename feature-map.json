@@ -52,7 +52,12 @@
         "tests/swarm/test_delivery_batching.py::test_twenty_one_file_delivery_is_refused_before_mutation",
         "tests/swarm/test_delivery_batching.py::test_checked_isolated_small_delivery_is_admitted",
         "tests/swarm/test_delivery_batching.py::test_a_hotfix_title_does_not_waive_siblings",
-        "tests/swarm/test_delivery_batching.py::test_delivery_context_and_installed_planner_agree"
+        "tests/swarm/test_delivery_batching.py::test_delivery_context_and_installed_planner_agree",
+        "tests/swarm/test_delivery_batching.py::test_a_small_sibling_delivery_cannot_squash",
+        "tests/swarm/test_delivery_batching.py::test_checked_outage_admission_records_its_evidence",
+        "tests/swarm/test_delivery_batching.py::test_late_sibling_invalidates_a_solo_admission",
+        "tests/swarm/test_delivery_batching.py::test_missing_size_is_never_an_isolated_exception",
+        "tests/swarm/test_delivery_batching.py::test_incomplete_sibling_evidence_holds_small_delivery"
       ]
     },
     {
