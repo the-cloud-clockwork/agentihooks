@@ -5,7 +5,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.inbox import exits
@@ -18,6 +17,8 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
 def test_historical_direct_and_taken_seat_mail_keep_their_settlement() -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
@@ -82,6 +83,8 @@ def measured_sweep(redis: Any, store: RedisStore, inbox: InboxStore, monkeypatch
 def test_history_growth_does_not_expand_a_steady_sweep(
     monkeypatch: pytest.MonkeyPatch, record_property: Callable[[str, object], None]
 ) -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
@@ -122,6 +125,8 @@ def test_history_growth_does_not_expand_a_steady_sweep(
 def test_legacy_read_mail_is_bootstrapped_once_and_late_mail_is_rediscovered(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.inbox import open_mailboxes
 
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     inbox = InboxStore(redis)
     item = inbox.send("sender", "old-life", "read contract")
@@ -149,6 +154,8 @@ def test_legacy_read_mail_is_bootstrapped_once_and_late_mail_is_rediscovered(mon
 def test_a_send_during_quiet_pruning_keeps_the_mailbox(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.inbox import open_mailboxes
 
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     inbox = InboxStore(redis)
     item = inbox.send("sender", "old-life", "contract")
@@ -169,6 +176,8 @@ def test_a_send_during_quiet_pruning_keeps_the_mailbox(monkeypatch: pytest.Monke
 @pytest.mark.feature("inbox-exits-bounded-discovery")
 def test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable() -> None:
     from scripts.inbox import open_mailboxes
+
+    import fakeredis
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     inbox = InboxStore(redis)
@@ -193,6 +202,8 @@ def test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable() -> N
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
 def test_a_vanished_live_agent_is_discovered_without_an_exit_record() -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
@@ -209,6 +220,8 @@ def test_a_vanished_live_agent_is_discovered_without_an_exit_record() -> None:
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
 def test_pruning_an_old_exit_candidate_preserves_a_new_occupancy() -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     store = RedisStore(redis)
     store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
@@ -222,6 +235,8 @@ def test_pruning_an_old_exit_candidate_preserves_a_new_occupancy() -> None:
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
 def test_a_stale_exit_read_cannot_replace_a_new_occupancy_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     store = RedisStore(redis)
     store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
@@ -243,6 +258,8 @@ def test_a_stale_exit_read_cannot_replace_a_new_occupancy_candidate(monkeypatch:
 @pytest.mark.feature("inbox-exits-bounded-discovery")
 def test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.inbox import open_mailboxes
+
+    import fakeredis
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     inbox = InboxStore(redis)
@@ -271,6 +288,8 @@ def test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass(monkeypatc
 def test_open_mailbox_pruning_batches_fixed_work(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.inbox import open_mailboxes
 
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     inbox = InboxStore(redis)
     addresses = {f"open-{index}" for index in range(300)}
@@ -291,6 +310,8 @@ def test_open_mailbox_pruning_batches_fixed_work(monkeypatch: pytest.MonkeyPatch
 @pytest.mark.feature("inbox-exits-bounded-discovery")
 def test_a_persisted_bootstrap_checkpoint_prevents_a_new_history_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.inbox import open_mailboxes
+
+    import fakeredis
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     inbox = InboxStore(redis)
