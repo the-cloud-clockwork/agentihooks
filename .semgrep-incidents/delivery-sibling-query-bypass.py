@@ -66,3 +66,21 @@ def render(limit):
         "Small deliveries require checked isolation or outage evidence. "
         "Split above the cap or across repositories at recorded boundaries. Deliver the source root fix."
     )
+
+
+# ruleid: delivery-relation-normalization-bypass
+def index(rows):
+    for row in rows:
+        if not complete(row) or missing:
+            unknown.append(row)
+        values = keys(row)
+    return values
+
+
+# ok: delivery-relation-normalization-bypass
+def index(rows):
+    for row in rows:
+        values = keys(row)
+        if not complete(row, values.areas if values.phase else None) or missing:
+            unknown.append(row)
+    return values

@@ -172,9 +172,9 @@ def _apply(
         ledger.group_tasks(slug, lead, members, if_match={row["id"]: delivery_batching.fence(row) for row in included})
     else:
         ledger.group_tasks(slug, lead, members)
-    group[0]["group_members"] = list(dict.fromkeys([*group[0].get("group_members", []), *members]))
-    for member in group[1:]:
-        member["merged_into"] = lead
+    known[lead]["group_members"] = list(dict.fromkeys([*known[lead].get("group_members", []), *members]))
+    for member in members:
+        known[member]["merged_into"] = lead
     mail.send(f"grouped:{lead}", mail.master, TOLD.format(lead=lead, members=", ".join(members)), fyi=True)
     return [f"grouped tasks {', '.join(members)} under {lead}"]
 

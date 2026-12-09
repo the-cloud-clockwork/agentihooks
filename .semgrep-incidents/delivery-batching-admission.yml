@@ -87,3 +87,23 @@ rules:
                   ...
                   return False
               ...
+  - id: delivery-snapshot-fold-bypass
+    paths:
+      include:
+        - /scripts/swarm/grouping.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: A successful fold must update the original claim snapshot rather than relation index copies.
+    patterns:
+      - pattern: |
+          def _apply(...):
+              ...
+      - pattern-not: |
+          def _apply(...):
+              ...
+              $KNOWN[$LEAD]["group_members"] = $MEMBERS
+              ...
+              for $MEMBER in ...:
+                  $KNOWN[$MEMBER]["merged_into"] = $LEAD
+              ...

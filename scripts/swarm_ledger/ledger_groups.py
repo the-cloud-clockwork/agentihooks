@@ -55,7 +55,7 @@ def _task_ids(members: list[Any]) -> bool:
 
 
 def _check_transfer(op: dict[str, Any], lead: str, members: list[str]) -> None:
-    from scripts.swarm.delivery_batching import FENCE
+    FENCE = ports.swarm().delivery_batching.FENCE
 
     if len(members) + 1 > MAX_TASKS:
         raise ValueError(f"a group holds at most {MAX_TASKS} tasks")
@@ -74,7 +74,8 @@ def _check_transfer(op: dict[str, Any], lead: str, members: list[str]) -> None:
 
 
 def _fence_error(group: list[dict[str, Any]], op: dict[str, Any]) -> str:
-    from scripts.swarm import delivery_batching, delivery_relations
+    delivery_batching = ports.swarm().delivery_batching
+    delivery_relations = ports.swarm().delivery_relations
 
     if group[0].get("merged_into"):
         return "a grouped sibling cannot replace its delivery owner"
@@ -92,7 +93,7 @@ def _fence_error(group: list[dict[str, Any]], op: dict[str, Any]) -> str:
 
 
 def _transfer_error(group: list[dict[str, Any]], op: dict[str, Any], known: dict[str, dict[str, Any]]) -> str:
-    from scripts.swarm import delivery_batching
+    delivery_batching = ports.swarm().delivery_batching
 
     for member in group[1:]:
         if delivery_batching.owner(member["id"], known) == group[0]["id"]:
@@ -110,7 +111,7 @@ def _transfer_error(group: list[dict[str, Any]], op: dict[str, Any], known: dict
 
 
 def _scope_error(group: list[dict[str, Any]], known: dict[str, dict[str, Any]]) -> str:
-    from scripts.swarm import delivery_batching
+    delivery_batching = ports.swarm().delivery_batching
 
     compatible = [
         cast(dict[str, Any], {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""})
@@ -173,7 +174,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
 
 
 def _group(known: dict[str, dict[str, Any]], op: dict[str, Any], ctx: OpContext) -> bool:
-    from scripts.swarm import delivery_batching
+    delivery_batching = ports.swarm().delivery_batching
 
     lead_id = op["item"].split("/")[1]
     if any(task_id not in known for task_id in (lead_id, *op["members"])):

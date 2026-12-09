@@ -101,7 +101,9 @@ def selecting(rows: Sequence[Mapping[str, Any]], query: dict[str, Any]) -> dict[
     each without its threads or cut to the named fields beside its id, in one reply."""
     ids, states, fields = _listed(query.get("ids")), _listed(query.get("states")), _listed(query.get("fields"))
     if "siblings" in query:
-        from scripts.swarm import delivery_relations
+        from scripts.swarm_ledger import ports
+
+        delivery_relations = ports.swarm().delivery_relations
 
         rows = delivery_relations.select(rows, query["siblings"])
         if fields:

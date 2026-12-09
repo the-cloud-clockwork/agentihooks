@@ -76,3 +76,19 @@ def protected_atomic_claim():
             ctx.refused.append("related sibling delivery must fold under one owner before claim")
             return False
         return None
+
+
+def missing_snapshot_fold():
+    # ruleid: delivery-snapshot-fold-bypass
+    def _apply(slug, ledger, mail, group, known):
+        group[0]["group_members"] = members
+        return []
+
+
+def preserved_snapshot_fold():
+    # ok: delivery-snapshot-fold-bypass
+    def _apply(slug, ledger, mail, group, known):
+        known[lead]["group_members"] = members
+        for member in members:
+            known[member]["merged_into"] = lead
+        return []

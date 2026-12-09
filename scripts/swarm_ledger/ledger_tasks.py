@@ -233,7 +233,7 @@ def check(op: dict[str, Any]) -> None:
 def _check_outage(by: str, fields: dict[str, Any]) -> None:
     if "batching_outage" not in fields:
         return
-    from scripts.swarm import delivery_batching
+    delivery_batching = ports.swarm().delivery_batching
 
     value = fields["batching_outage"]
     if not isinstance(value, dict):
@@ -394,7 +394,7 @@ def check_pull_scopes(fields: dict) -> None:
 
 
 def check_lists(fields: dict[str, Any]) -> None:
-    from scripts.swarm import delivery_relations
+    delivery_relations = ports.swarm().delivery_relations
 
     check_repository_branches(fields)
     check_pull_scopes(fields)
@@ -829,7 +829,7 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
         return False
     if _held_block(task, op, ctx) or _guarded(task, op) or task_dependencies.held(task, op, doc["tasks"], ctx.slug):
         return True
-    from scripts.swarm import delivery_batching
+    delivery_batching = ports.swarm().delivery_batching
 
     if (
         op["fields"].get("state") == "claimed"

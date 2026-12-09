@@ -319,3 +319,19 @@ def test_document_and_complete_plan_identity_cross_phase() -> None:
         row("other", plan_url="https://github.com/o/r/issues/2", plan_slice="queue", phase="two"),
     ]
     assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "slice"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize("phase", ["phase", None])
+def test_relation_index_normalizes_each_territory_once(monkeypatch: pytest.MonkeyPatch, phase: str | None) -> None:
+    seen: list[str] = []
+    original = delivery_relations.area
+
+    def normalize(value: str) -> str:
+        seen.append(value)
+        return original(value)
+
+    monkeypatch.setattr(delivery_relations, "area", normalize)
+    rows = [row("first", territory=["scripts/swarm"], phase=phase), row("other", territory=["hooks"], phase=phase)]
+    delivery_relations.index(rows)
+    assert seen == ["scripts/swarm", "hooks"]

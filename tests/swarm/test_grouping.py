@@ -230,6 +230,11 @@ def synthetic(seed: int, count: int = 240) -> dict[str, Any]:
                 depends_on=rng.sample(earlier, min(len(earlier), rng.choice((0, 0, 0, 1, 2)))),
             )
         )
+    tasks.extend(
+        task(f"proof-{n}-{member}", territory=["reference/shared"], phase=f"proof-{n}")
+        for n in range(6)
+        for member in range(2)
+    )
     return doc(*tasks)
 
 
@@ -506,7 +511,8 @@ def test_at_most_three_components_are_proposed_per_tick(asked: Any, store: Any) 
     calls = asked(0.1, 0.1, 0.1)
     tasks = [task(f"{area}{n}", territory=[area]) for area in "pqrs" for n in range(2)]
     ledger = GroupLedger([])
-    grouping.group_pass("sw", store.config("sw"), store, ledger, doc(*tasks))
+    config = store.update("sw", autonomy="manual")
+    grouping.group_pass("sw", config, store, ledger, doc(*tasks))
     assert len(ledger.priorities) == 3
     assert calls == []
 

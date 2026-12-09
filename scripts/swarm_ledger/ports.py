@@ -35,7 +35,8 @@ class Swarm(Protocol):
     masters: Any
     task_specs: Any
     authority: Any
-
+    delivery_relations: Any
+\1
 
 @runtime_checkable
 class Hive(Protocol):

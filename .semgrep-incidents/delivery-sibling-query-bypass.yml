@@ -72,3 +72,21 @@ rules:
                   "Small deliveries require checked isolation or outage evidence. "
                   "Split above the cap or across repositories at recorded boundaries. Deliver the source root fix."
               )
+  - id: delivery-relation-normalization-bypass
+    languages: [python]
+    severity: ERROR
+    message: Relation indexing must reuse normalized territory keys during validation.
+    paths:
+      include:
+        - /scripts/swarm/delivery_relations.py
+        - delivery-sibling-query-bypass.py
+    patterns:
+      - pattern: |
+          def index(...):
+              ...
+      - pattern-not: |
+          def index(...):
+              ...
+              if not complete($ROW, $NORMALIZED) or ...:
+                  ...
+              ...
