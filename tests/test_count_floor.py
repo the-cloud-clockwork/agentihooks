@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -28,10 +29,19 @@ def test_c():
 """
 
 
+@pytest.fixture(scope="module")
+def _fixture_collections() -> dict[str, list[str]]:
+    return {}
+
+
 @pytest.fixture(autouse=True)
-def _synthetic_collection_environment(monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
+def _synthetic_collection_environment(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], _fixture_collections: dict[str, list[str]]
+) -> None:
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
-    monkeypatch.setattr(sys.modules[__name__], "_floor", partial(_floor, capture=capfd))
+    monkeypatch.setattr(
+        sys.modules[__name__], "_floor", partial(_floor, capture=capfd, collections=_fixture_collections)
+    )
 
 
 def _tree(root: Path, files: dict[str, str]) -> Path:
@@ -68,7 +78,9 @@ def test_fixture_collection_reuses_only_successful_identical_inputs(
 
     calls = []
 
-    def collect(trees: dict[str, Path], tests: str) -> dict[str, list[str] | None]:
+    def collect(
+        trees: dict[str, Path], tests: str, cache: Path | None = None, environment: str = ""
+    ) -> dict[str, list[str] | None]:
         calls.append(tuple(trees))
         return collect_all(trees, tests)
 
@@ -107,7 +119,43 @@ def _collect_fixtures(
     original: Callable[..., dict[str, list[str] | None]],
     collected: dict[str, list[str]],
 ) -> dict[str, list[str] | None]:
-    return original(trees, tests)
+    selection = json.dumps(
+        [
+            tests,
+            environment,
+            sorted(
+                (key, value)
+                for key, value in os.environ.items()
+                if key.startswith(("PYTEST_", "PYTHON")) and key != "PYTEST_CURRENT_TEST"
+            ),
+        ]
+    ).encode()
+    keys = {}
+    result = {}
+    for side, tree in trees.items():
+        files = sorted(
+            path
+            for path in tree.rglob("*")
+            if not {".git", "__pycache__", ".pytest_cache"}.intersection(path.relative_to(tree).parts)
+        )
+        if cache is not None or any(path.name == "conftest.py" or path.is_symlink() for path in files):
+            continue
+        digest = hashlib.sha256(selection)
+        for path in files:
+            if path.is_file():
+                digest.update(json.dumps(path.relative_to(tree).as_posix()).encode())
+                digest.update(hashlib.sha256(path.read_bytes()).digest())
+        keys[side] = digest.hexdigest()
+        if keys[side] in collected:
+            result[side] = list(collected[keys[side]])
+    pending = {side: tree for side, tree in trees.items() if side not in result}
+    if pending:
+        fresh = original(pending, tests, cache=cache, environment=environment)
+        for side, nodeids in fresh.items():
+            result[side] = nodeids
+            if nodeids and side in keys:
+                collected[keys[side]] = list(nodeids)
+    return result
 
 
 def _floor(
@@ -117,8 +165,9 @@ def _floor(
     sources: dict[str, dict[str, str]] | None = None,
     *,
     capture: pytest.CaptureFixture[str] | None = None,
+    collections: dict[str, list[str]] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    from tests.count_floor import main
+    from tests.count_floor import collect_all, main
 
     for side, files in (sources or {}).items():
         for name, text in files.items():
@@ -126,9 +175,12 @@ def _floor(
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
     arguments = ["--base", str(_tree(tmp_path / "base", base)), "--head", str(_tree(tmp_path / "head", head))]
-    assert capture is not None
+    assert capture is not None and collections is not None
     capture.readouterr()
-    returncode = main(arguments)
+    with patch(
+        "tests.count_floor.collect_all", partial(_collect_fixtures, original=collect_all, collected=collections)
+    ):
+        returncode = main(arguments)
     output = capture.readouterr()
     return subprocess.CompletedProcess(arguments, returncode, output.out, output.err)
 
