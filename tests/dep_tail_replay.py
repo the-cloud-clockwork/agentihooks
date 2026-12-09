@@ -2,8 +2,8 @@ import hashlib
 import json
 import os
 import statistics
-import sys
 import subprocess
+import sys
 import types
 from pathlib import Path
 from time import perf_counter
