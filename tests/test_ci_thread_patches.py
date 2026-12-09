@@ -42,3 +42,25 @@ def test_finding_identity_keeps_the_exact_site_but_ignores_line_shifts(tmp_path:
     assert sites(tmp_path, report) == original
     source.write_text("\n" + body.replace("factory", "other"))
     assert sites(tmp_path, report) != original
+
+
+@pytest.mark.feature("shared-thread-patches-baseline")
+@pytest.mark.parametrize(
+    "report", [{"results": [], "errors": [{"message": "timeout"}]}, {"results": [], "paths": {"scanned": []}}]
+)
+def test_shared_thread_scan_refuses_errors_and_an_empty_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report: dict[str, object]
+) -> None:
+    import json
+    import subprocess
+
+    module = import_module("scripts.ci_thread_patches")
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert command[-1] == "tests"
+        assert kwargs["check"] is True
+        return subprocess.CompletedProcess(["semgrep"], 0, stdout=json.dumps(report))
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    with pytest.raises(ValueError, match="did not complete"):
+        module.scan(tmp_path, "rule.yml")
