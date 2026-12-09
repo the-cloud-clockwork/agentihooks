@@ -476,3 +476,22 @@ def test_settlement_reads_return_only_current_exit_candidates(monkeypatch: pytes
     assert exits.sweep(inbox, "sw", store, dict) == []
     assert returned == [{name}]
     assert store.seats.pending_exits("sw") == {}
+
+
+@pytest.fixture
+def exit_registry() -> Any:
+    import fakeredis
+
+    from scripts.inbox.seats import SeatRegistry
+
+    return SeatRegistry(fakeredis.FakeRedis(decode_responses=True))
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_live_tracking_preserves_generations_and_rejects_foreign_legacy_names(exit_registry: Any) -> None:
+    exit_registry.occupy("eng-1@sw", "sw-eng-1", 1)
+    exit_registry.track_live("sw", ["sw-eng-1", "sw-eng-2", "other-eng-1", "sender"])
+    assert exit_registry.pending_exits("sw") == {"sw-eng-1": "1", "sw-eng-2": "live"}
+    exit_registry.track_live("sw", ["sw-eng-1", "sw-eng-2"])
+    exit_registry.track_live("sw", [])
+    assert exit_registry.pending_exits("sw") == {"sw-eng-1": "1", "sw-eng-2": "live"}
