@@ -95,7 +95,7 @@ def test_real_proxy_mutants_run_against_existing_timeout_assertions(
     if folder := os.environ.get("PROOF_REPORT_DIR"):
         Path(folder).mkdir(parents=True, exist_ok=True)
         (Path(folder) / "proxy-mutation.json").write_text(json.dumps(report, indent=2))
-    assert report["not_mutated"] == []
+    assert report["not_mutated"] == [], "\n".join(path.read_text() for path in (tmp_path / "evidence").rglob("*.log"))
     assert report["failed"] is False, report
     counts = report["files"][0]["counts"]
     assert counts.get("killed", 0) > 0, report

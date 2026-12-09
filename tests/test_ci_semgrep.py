@@ -49,6 +49,8 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "Install Semgrep",
         "Install PyYAML",
         "Check out the protected grader",
+        "Shared Thread patches keep an exact shrinking baseline",
+        "Retain every shared Thread patch identity",
         "Outage rules for tests hold on every test file",
         "New test waits keep a bound of ten seconds or more",
         "Rule exceptions only shrink",
@@ -896,10 +898,17 @@ def test_feature_tests_install_semgrep_with_the_scan_check_and_pin() -> None:
     assert (feature["run"], feature["env"]) == (scan["run"], scan["env"])
 
 
-def test_no_semgrep_job_or_step_can_pass_on_a_skip_or_an_error():
+def test_no_semgrep_job_or_step_can_pass_on_a_skip_or_an_error() -> None:
     jobs = _jobs()
     assert not {"if", "continue-on-error"} & (set(jobs["scan"]) | set(jobs["charts"]))
-    assert all("if" not in step and "continue-on-error" not in step for job in jobs.values() for step in job["steps"])
+    for job in jobs.values():
+        for step in job["steps"]:
+            assert "continue-on-error" not in step
+            if "if" in step:
+                assert step["name"] == "Retain every shared Thread patch identity"
+                assert step["uses"] == "actions/upload-artifact@v4"
+                assert step["if"] == "always()"
+                assert step["with"]["if-no-files-found"] == "error"
 
 
 def test_wrapper_holds_only_read_permission():
