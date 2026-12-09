@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm import cli
+from scripts.swarm.health import Finding
 from scripts.swarm.health import compute as health_compute
 from scripts.tick import cpu_worker, engine, registry
 from scripts.tick.adapters.fakes import fake_tools
@@ -20,7 +21,11 @@ from tests.tick.test_health_worker_path import _snapshot
 pytestmark = pytest.mark.unit
 
 
-def slow_health(snapshot: health_compute.Snapshot) -> list[dict[str, Any]]:
+def health_ready(value: object) -> int:
+    return os.getpid()
+
+
+def slow_health(snapshot: health_compute.Snapshot) -> list[Finding]:
     Path(snapshot.ledger["health_started"]).write_text(str(os.getpid()))
     until = time.monotonic() + 2 * budgets.budget_of("health findings")
     while time.monotonic() < until:
@@ -70,8 +75,9 @@ def test_slow_health_child_expires_while_reap_and_experts_progress_without_late_
         return ["seated"]
 
     job = f"{__name__}.slow_health"
-    worker = cpu_worker.Worker(frozenset({job}))
-    worker.start(Deadline.after(30))
+    ready_job = f"{__name__}.health_ready"
+    worker = cpu_worker.Worker(frozenset({job, ready_job}))
+    worker.run(ready_job, None, Deadline.after(30))
     child = worker._child
     assert child is not None
     monkeypatch.setattr(cpu_worker, "WORKER", worker)
