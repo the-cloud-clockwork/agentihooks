@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from scripts.swarm import cli
-from scripts.swarm.health import Finding
 from scripts.swarm.health import compute as health_compute
+from scripts.swarm.health.findings import Finding
 from scripts.tick import cpu_worker, engine, registry
 from scripts.tick.adapters.fakes import fake_tools
 from scripts.tick.deadline import Deadline
