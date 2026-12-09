@@ -6,9 +6,10 @@ import pytest
 
 from tests.test_ci_branch_reuse_workflow import SAME_REPO, WRITER, _evaluate, _step
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("branch-record-upload-readiness")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("branch-record-upload-readiness")
 @pytest.mark.parametrize("job", ["unit", "unit-rerun"])
 @pytest.mark.parametrize("present,failed", [(True, False), (False, False), (True, True)])
 def test_branch_uploads_follow_the_record_writer_without_hashing(
