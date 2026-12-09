@@ -227,7 +227,8 @@ def _lab_refresh_steps() -> list[dict[str, Any]]:
         {
             "name": "Install the current lab verdict dependencies",
             "if": condition,
-            "run": "python -m pip install --quiet PyYAML==6.0.3 jsonschema==4.25.1",
+            "working-directory": "${{ github.workspace }}/grader",
+            "run": "python -m pip install --quiet --constraint .github/test-requirements.lock PyYAML jsonschema",
         },
         {
             "name": "Mint a current lab checks read token",

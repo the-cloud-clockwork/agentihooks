@@ -1,0 +1,12 @@
+{
+  "id": "protected-constrained-refresh-activation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-constraint-activate",
+  "behaviour": "The native protected grader accepts the exact announced constrained refresh prefix and legacy aggregation while refusing unannounced dependency installs and altered prefix fields.",
+  "seam": "scripts.gate_protected.grade and _lab_refresh_steps",
+  "tests": [
+    "tests/test_gate_protected_refresh_activation.py::test_native_grader_accepts_the_announced_constrained_prefix_and_legacy",
+    "tests/test_gate_protected_refresh_activation.py::test_native_grader_refuses_unannounced_refresh_prefixes",
+    "tests/test_gate_protected_refresh_activation.py::test_native_refresh_renderer_matches_the_announced_candidate"
+  ]
+}
