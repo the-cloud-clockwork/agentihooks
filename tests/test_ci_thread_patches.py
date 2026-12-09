@@ -266,6 +266,11 @@ def test_cli_defaults_to_the_current_root_and_verifies_the_development_base(
     monkeypatch.setattr(module, "scan", scan)
     module.main()
     assert capsys.readouterr().out == "Shared Thread patches: 1, reviewed suppressions: 1, previous: 1\n"
+    arguments = list(sys.argv)
+    monkeypatch.setattr(sys, "argv", [*arguments, "--base", "HEAD..HEAD"])
+    with pytest.raises(subprocess.CalledProcessError):
+        module.main()
+    monkeypatch.setattr(sys, "argv", arguments)
     subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/dev"], cwd=root, check=True)
     with pytest.raises(subprocess.CalledProcessError):
         module.main()
