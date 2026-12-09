@@ -237,3 +237,33 @@ def test_shared_relation_read_preserves_input_scope_and_proof() -> None:
     assert next(item for item in found if item["id"] == "lead")["proof"] == {"command": "existing proof"}
     assert next(item for item in found if item["id"] == "member")["description"] == "member scope"
     assert rows == before
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_live_territory_scope_needs_no_new_metadata() -> None:
+    rows = [
+        {"id": "lead", "state": "open", "repositories": ["/repos/r"], "territory": ["scripts/swarm"], "phase": "phase"},
+        {"id": "sibling", "state": "pr", "repositories": ["/repos/r"], "territory": ["scripts/swarm/queue.py"]},
+        {"id": "foreign", "state": "open", "repositories": ["/repos/other"], "territory": ["scripts/swarm"]},
+        {"id": "phase-only", "state": "open", "repositories": ["/repos/r"], "phase": "phase"},
+    ]
+    result = delivery_relations.select(rows, "lead")
+    assert {item["id"] for item in result} == {"lead", "sibling"}
+    assert all(not item.get("batching_unknown") for item in result)
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_live_plan_slices_match_only_their_own_plan() -> None:
+    rows = [
+        {"id": "lead", "state": "open", "plan_url": "https://github.com/o/r/issues/1", "plan_slice": "queue"},
+        {"id": "sibling", "state": "claimed", "plan_url": "https://github.com/o/r/issues/1", "plan_slice": "queue"},
+        {"id": "other-plan", "state": "open", "plan_url": "https://github.com/o/r/issues/2", "plan_slice": "queue"},
+        {"id": "other-slice", "state": "open", "plan_url": "https://github.com/o/r/issues/1", "plan_slice": "claim"},
+    ]
+    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "sibling"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_missing_live_scope_is_not_required_metadata() -> None:
+    rows = [{"id": "lead", "state": "open"}, {"id": "other", "state": "claimed"}]
+    assert delivery_relations.select(rows, "lead") == [rows[0]]
