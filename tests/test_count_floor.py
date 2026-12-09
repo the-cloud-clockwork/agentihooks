@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -95,6 +96,18 @@ def test_fixture_collection_reuses_only_successful_identical_inputs(
     assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
     assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
     assert (root / "runs").read_text() == "xx"
+
+
+def _collect_fixtures(
+    trees: dict[str, Path],
+    tests: str,
+    cache: Path | None = None,
+    environment: str = "",
+    *,
+    original: Callable[..., dict[str, list[str] | None]],
+    collected: dict[str, list[str]],
+) -> dict[str, list[str] | None]:
+    return original(trees, tests)
 
 
 def _floor(
