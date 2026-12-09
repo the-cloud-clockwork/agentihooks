@@ -1653,10 +1653,17 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
     torn = ("Restore torn queue legs again", "Check the queue legs restored again")
     for step in between:
         assert step["if"] == (_UNFINISHED_QUEUE_LEGS if step["name"] in torn else "needs.split.outputs.source != ''")
-    assert upload.get("if") in (None, "${{ !cancelled() && hashFiles('durations.json') != '' }}")
+    assert upload["if"] == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
     assert upload["uses"] == "./.github/actions/retry-upload" or upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
-    assert upload["with"]["path"].split() == ["durations.json", "cpu.json", "durations.sha256", "elapsed.json"]
+    assert upload["with"]["path"].split() == [
+        "durations.json",
+        "cpu.json",
+        "cpu.jsonl",
+        "leg-evidence/",
+        "durations.sha256",
+        "elapsed.json",
+    ]
 
 
 _UNFINISHED_QUEUE_LEGS = (
@@ -1767,9 +1774,10 @@ def test_unit_step_records_elapsed_time_and_preserves_pytest_status(tmp_path, st
     assert elapsed["seconds"] >= 0
 
 
-def test_unit_shards_upload_elapsed_time_after_failed_pytest():
+def test_unit_shards_upload_elapsed_time_after_failed_pytest() -> None:
     _, upload = _unit_step_index(lambda step: step.get("name") == "Upload durations")
-    assert upload["if"] == "${{ !cancelled() && hashFiles('durations.json') != '' }}"
+    assert upload["if"] == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
+    assert upload["with"]["after-cancel"] == "true"
     assert "elapsed.json" in upload["with"]["path"].split()
 
 

@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, mutation-deadlines, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts, mutation-stats]
+        options: [tests, tests-docker, coverage-carry, mutation, mutation-deadlines, queue-evidence, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts, mutation-stats]
       base:
         description: Base revision for mutation or Semgrep scope
         required: true
@@ -123,6 +123,10 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
+
+  queue-evidence:
+    if: inputs.proof == 'queue-evidence'
+    uses: ./.github/workflows/queue-evidence-proof.yml
 
   mutation-deadlines:
     if: inputs.proof == 'mutation-deadlines'

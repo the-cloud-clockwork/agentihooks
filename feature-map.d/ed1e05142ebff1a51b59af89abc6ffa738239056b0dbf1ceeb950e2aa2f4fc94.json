@@ -7,5 +7,6 @@
   "tests": [
     "tests/test_cpu_record.py::test_completed_duration_and_cpu_records_survive_a_killed_session",
     "tests/test_ci_leg_evidence.py::test_deadline_captures_every_pytest_process_before_kill"
-  ]
+  ],
+  "semgrep_rule": "feature-queue-leg-live-evidence"
 }
