@@ -1604,11 +1604,22 @@ jobs:
         if: github.event_name == 'merge_group'
         env:
           PYTHON_VERSION: ${{ matrix.python-version }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           : > queue-plan.txt
           destination="queue-input/$PYTHON_VERSION"
           mkdir -p "$destination"
-          python -m tests.dev_durations "$PYTHON_VERSION" ~/dev-durations --hash durations.sha256 --collection collected.json --collected collected.json
+          history="$(mktemp -d "$RUNNER_TEMP/queue-durations.XXXXXX")"
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&event=push&status=success&per_page=3" --jq '.workflow_runs[].id')"
+          [[ -n "$runs" ]] || { echo '::error::No passed dev push run supplied queue durations.'; exit 1; }
+          pids=()
+          while read -r run; do
+            echo "Restoring queue durations from passed dev push run $run"
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name durations-merged --dir "$history/$run" &
+            pids+=("$!")
+          done <<< "$runs"
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          python -m tests.dev_durations "$PYTHON_VERSION" ~/dev-durations --hash durations.sha256 --collection collected.json --collected collected.json --history "$history"
           python -m tests.queue_shards --root . --collection collected.json --version "$PYTHON_VERSION" --reused reused.json --output queue-plan.txt
           cp .test_durations durations.sha256 "$destination/"
           python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inputs queue-input

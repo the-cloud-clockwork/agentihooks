@@ -1,0 +1,11 @@
+{
+  "gate": "semgrep/charts/api-singleton-rollouts-need-no-surge-capacity",
+  "reason": "A singleton API requests surge capacity: its parsed Deployment must have numeric zero surge",
+  "edits": [
+    {
+      "path": "deploy/helm/agentihooks-swarm/templates/api.yaml",
+      "before": "      maxSurge: 0\n",
+      "after": "      maxSurge: 1\n"
+    }
+  ]
+}

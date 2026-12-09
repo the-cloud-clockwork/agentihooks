@@ -355,7 +355,7 @@ def _serve(args: argparse.Namespace) -> int:
         raise auth.HiveError("--tls-cert and --tls-key go together")
     tls = (args.tls_cert, args.tls_key) if args.tls_cert else None
     redis = redis_client()
-    auth.regrant(redis)
+    auth.settle_masters(redis, os.environ)
     _signer()
     httpd = server.make_server(
         redis,

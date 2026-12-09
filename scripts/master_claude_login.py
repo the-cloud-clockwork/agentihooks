@@ -14,7 +14,7 @@ from typing import cast
 from hooks import config as hooks_config
 from hooks.context import profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
-from scripts import aicode_tokens, openbao_kv
+from scripts import aicode_tokens, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json
 from scripts.profiles import binding
 from scripts.routing import launch_override, master_account
@@ -220,6 +220,7 @@ def remove(number: int, bao: openbao_kv.OpenBao | None) -> str:
         if bao is not None:
             openbao_kv.merge(bao, creds(number), {}, RECORD_KEYS)
         shutil.rmtree(folder / "claude")
+        master_login_provenance.clear(folder, int(_read(folder / OWNER).get("epoch", 0)))
     return found
 
 
@@ -465,33 +466,52 @@ def _claim(
 
 def publish(bao: openbao_kv.OpenBao, target: Path, epoch: int, number: int | None = None) -> bool:
     grant = _read(target / CREDENTIALS).get(GRANT) or {}
-    if not grant.get("refreshToken"):
-        return False
     generation = int(grant.get("expiresAt", 0))
-    stored, _ = openbao_kv.read(bao, creds(number))
-    if (int(stored.get("epoch", 0)), int(stored.get("generation", 0))) >= (epoch, generation):
+    if not grant.get("refreshToken"):
+        master_login_provenance.publication(target.parent, "missing_refresh", epoch, generation)
         return False
-    entries = {
-        "grant": json.dumps(grant),
-        "account": json.dumps(_read(target / CONFIG).get(ACCOUNT) or {}),
-        "epoch": str(epoch),
-        "generation": str(generation),
-    }
-    openbao_kv.merge(bao, creds(number), entries)
+    try:
+        stored, _ = openbao_kv.read(bao, creds(number))
+        if (int(stored.get("epoch", 0)), int(stored.get("generation", 0))) >= (epoch, generation):
+            master_login_provenance.publication(target.parent, "superseded", epoch, generation)
+            return False
+        entries = {
+            "grant": json.dumps(grant),
+            "account": json.dumps(_read(target / CONFIG).get(ACCOUNT) or {}),
+            "epoch": str(epoch),
+            "generation": str(generation),
+        }
+        openbao_kv.merge(bao, creds(number), entries)
+    except openbao_kv.OpenBaoError:
+        master_login_provenance.publication(target.parent, "failed", epoch, generation)
+        raise
+    master_login_provenance.publication(target.parent, "published", epoch, generation)
     return True
 
 
 def restore(stored: Mapping[str, str], target: Path, force: bool = False) -> bool:
     if not stored.get("grant"):
+        master_login_provenance.recovery(target.parent, "missing", forced=force)
         return False
     grant = json.loads(stored["grant"])
     local = _read(target / CREDENTIALS).get(GRANT) or {}
+    epoch, generation = int(stored.get("epoch", 0)), int(stored.get("generation", 0))
+    expires = int(local.get("expiresAt", 0))
     if grant == local:
+        master_login_provenance.recovery(target.parent, "identical", epoch, generation, expires, force)
         return False
-    if local and not force and int(local.get("expiresAt", 0)) >= int(stored.get("generation", 0)):
+    if local and not force and expires >= generation:
+        master_login_provenance.recovery(target.parent, "local_newer", epoch, generation, expires, force)
         return False
-    _write(target / CREDENTIALS, {GRANT: grant})
-    _write(target / CONFIG, {**_read(target / CONFIG), ACCOUNT: json.loads(stored["account"])})
+    try:
+        _write(target / CREDENTIALS, {GRANT: grant})
+        _write(target / CONFIG, {**_read(target / CONFIG), ACCOUNT: json.loads(stored["account"])})
+    except OSError:
+        master_login_provenance.recovery(target.parent, "failed", epoch, generation, forced=force)
+        raise
+    master_login_provenance.recovery(
+        target.parent, "restored", epoch, generation, int(grant.get("expiresAt", 0)), force
+    )
     return True
 
 
@@ -521,16 +541,21 @@ def checked(target: Path, environ: Mapping[str, str], found: str) -> bool:
 
 def stored(bao: openbao_kv.OpenBao | None, number: int | None = None) -> dict[str, str]:
     if bao is None:
+        master_login_provenance.recovery_store(root(number), "unconfigured")
         return {}
     try:
-        return openbao_kv.read(bao, creds(number))[0]
+        record = openbao_kv.read(bao, creds(number))[0]
     except openbao_kv.OpenBaoError as exc:
+        master_login_provenance.recovery_store(root(number), "failed")
         print(RECOVERY_FAILED.format(error=exc), file=sys.stderr)
         return {}
+    master_login_provenance.recovery_store(root(number), "loaded")
+    return record
 
 
 def keep(bao: openbao_kv.OpenBao | None, target: Path, epoch: int, number: int | None = None) -> bool:
     if bao is None:
+        master_login_provenance.publication(target.parent, "unconfigured", epoch)
         return False
     try:
         return publish(bao, target, epoch, number)

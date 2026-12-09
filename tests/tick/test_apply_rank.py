@@ -3,13 +3,14 @@
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from functools import partial
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 import scripts.swarm.cli  # noqa: F401
 from scripts.swarm import dispatcher
-from scripts.tick import engine
+from scripts.tick import cpu_worker, engine
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
 from scripts.tick.step import Context, Domain, Result, Write
@@ -40,18 +41,55 @@ def ranking(head: str | None, at_ms: int = 7) -> dispatcher.Ranking:
     return dispatcher.Ranking(at_ms, head, [], {"eng": []})
 
 
-def test_the_rank_step_returns_its_decided_pass_guarded_on_the_heads_it_read() -> None:
+class Worker:
+    def __init__(self, value: Any) -> None:
+        self.value = value
+        self.runs: list[tuple[str, Any, Deadline]] = []
+
+    def run(self, name: str, payload: Any, deadline: Deadline) -> cpu_worker.Reply:
+        self.runs.append((name, payload, deadline))
+        return cpu_worker.Reply(self.value, 4242, 0.5)
+
+
+def _payload(found: object) -> object:
+    return found
+
+
+def test_the_rank_step_computes_in_the_worker_and_returns_its_pass_guarded_on_the_heads_it_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls: list[tuple[Any, ...]] = []
-    decided = ranking('{"eng": ["a"]}')
+    decided, gathered, plan = (
+        ranking('{"eng": ["a"]}'),
+        SimpleNamespace(slug="sw"),
+        {"landed": {"eng": []}, "steps": []},
+    )
+    state = {"slug": "sw", "config": "config", "store": "store", "ledger": "ledger", "doc": {"tasks": []}, "now_ms": 7}
 
-    def rank_decision(*args: Any) -> dispatcher.Ranking:
-        calls.append(args)
-        return decided
+    class Dispatcher:
+        rank_payload = staticmethod(_payload)
 
-    tick = type("Tick", (), {"dispatcher": type("D", (), {"rank_decision": staticmethod(rank_decision)})})
-    found = tasks.rank_writes(tick, "sw", "config", "store", "ledger", {"tasks": []}, 7)
+        @staticmethod
+        def rank_gather(*args: Any, **named: Any) -> object:
+            calls.append(("gather", args, named))
+            return gathered
+
+        @staticmethod
+        def rank_build(*args: Any) -> dispatcher.Ranking:
+            calls.append(("build", args))
+            return decided
+
+    worker = Worker(plan)
+    monkeypatch.setattr(cpu_worker, "WORKER", worker)
+    deadline = Deadline.after(5.0)
+    tick = type("Tick", (), {"dispatcher": Dispatcher})
+    found = tasks.rank_writes(tick, state.__getitem__, deadline)
     assert found == [Write(tasks.RANK, "sw", decided, expected='{"eng": ["a"]}')]
-    assert calls == [("sw", "config", "store", "ledger", {"tasks": []}, 7)]
+    assert worker.runs == [(cpu_worker.RANK, gathered, deadline)]
+    assert calls == [
+        ("gather", ("sw", "config", "store", {"tasks": []}, 7), {"resolved": True}),
+        ("build", ("store", "ledger", gathered, plan)),
+    ]
 
 
 def test_the_rank_applier_takes_the_pass_while_the_saved_heads_hold(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,18 +176,29 @@ def test_a_rank_pass_whose_heads_another_pass_moved_is_dropped_and_recomputed_on
     rival = ['{"eng": ["b"]}']
     taken: list[str | bytes | None] = []
 
-    def rank_decision(*args: Any) -> dispatcher.Ranking:
+    def rank_gather(*args: Any, **named: Any) -> SimpleNamespace:
         read = store.redis.get(HEAD)
         if rival:
             store.redis.saved[HEAD] = rival.pop()
-        return ranking(read)
+        return SimpleNamespace(slug="sw", head=read)
+
+    def rank_build(held_store: Any, ledger: Any, found: SimpleNamespace, plan: Any) -> dispatcher.Ranking:
+        return ranking(found.head)
 
     def apply_ranking(slug: str, held_store: Any, decided: dispatcher.Ranking) -> list[str]:
         taken.append(decided.head)
         return ["put task a at the head of the eng claim queue"]
 
     class Tick:
-        dispatcher = type("D", (), {"rank_decision": staticmethod(rank_decision)})
+        dispatcher = type(
+            "D",
+            (),
+            {
+                "rank_gather": staticmethod(rank_gather),
+                "rank_payload": staticmethod(_payload),
+                "rank_build": staticmethod(rank_build),
+            },
+        )
         PLACING = nullcontext()
 
         @staticmethod
@@ -157,6 +206,7 @@ def test_a_rank_pass_whose_heads_another_pass_moved_is_dropped_and_recomputed_on
             return function(*args)
 
     monkeypatch.setattr(dispatcher, "apply_ranking", apply_ranking)
+    monkeypatch.setattr(cpu_worker, "WORKER", Worker(None))
     monkeypatch.setattr(tasks.steps, "import_module", lambda name: Tick)
     step = next(step for step in place.STEPS if step.name == "rank pass")
     state = {"slug": "sw", "config": "c", "store": store, "ledger": "l", "doc": {}, "now_ms": 7, "box": {}}

@@ -27,6 +27,7 @@ from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError, Unreachable
 from scripts.swarm_ledger import ledger_link
 from scripts.swarm_v2.runtime.base import HIVE_LANES
 from scripts.swarm_v2.runtime.base import LOCAL as WORKSTATION_BACKEND
+from scripts.tick import cpu_worker
 from scripts.tick.adapters.processes import PassProcesses
 from scripts.tick.ports.tools import PASS_TOOLS
 
@@ -840,6 +841,7 @@ def main(argv: list[str]) -> int:
     STOPPING.clear()
     previous = {number: signal.signal(number, _stopped) for number in STOP_SIGNALS}
     try:
+        cpu_worker.WORKER.start()
         _keep_credential(os.environ, store)
         lock = replica.configured(os.environ, store, commands.hive_id)
         if lock is not None:
@@ -852,6 +854,7 @@ def main(argv: list[str]) -> int:
         return 1
     finally:
         STOPPING.set()
+        cpu_worker.WORKER.close()
         if service is not None:
             service.stop()
         if lock is not None:
