@@ -11,8 +11,11 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 
 
+from tests.gate_workflow_forms import legacy_gate_workflows
+
+
 def legacy(workflows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    base = ci_gate_queue.normalize(workflows)
+    base = legacy_gate_workflows(ci_gate_queue.normalize(workflows))
     jobs = base["test.yml"]["jobs"]
     jobs.pop("type-gate", None)
     jobs["gate-required"]["needs"] = [name for name in jobs["gate-required"]["needs"] if name != "type-gate"]

@@ -25,6 +25,8 @@ _PINNED = (
 )
 _WIDENED = ('if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .')
 _GATE_EVENTS = f"{_EVENTS} || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+from tests.gate_workflow_forms import legacy_gate_workflows
+
 Workflows = dict[str, dict[str, Any]]
 
 
@@ -41,8 +43,9 @@ def _gated(job: dict[str, Any]) -> dict[str, Any]:
     return rendering
 
 
+
 def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
-    workflows = copy.deepcopy(ci_wiring.load(_ROOT))
+    workflows = legacy_gate_workflows(ci_wiring.load(_ROOT))
     job = _lab(workflows)
     if job["if"] == _GATE_EVENTS:
         job["if"] = _EVENTS

@@ -37,3 +37,7 @@ def legacy_gate_workflow(workflow: dict[Any, Any]) -> dict[Any, Any]:
     job = workflow["jobs"]["gate-required"]
     job["steps"] = legacy_gate_steps(job["steps"])
     return workflow
+
+
+def legacy_gate_workflows(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]:
+    return {**workflows, "test.yml": legacy_gate_workflow(workflows["test.yml"])}
