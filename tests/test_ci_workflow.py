@@ -2529,7 +2529,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
     assert download["with"] == {"pattern": "mutation-stats-*", "path": ".mutation-stats"}
 
 
-def test_a_one_part_one_shard_plan_mutates_inside_the_statistics_job():
+def test_a_one_part_one_shard_plan_mutates_inside_the_statistics_job() -> None:
     jobs = _mutation_workflow()["jobs"]
     stats, mutation = jobs["mutation-stats"], jobs["mutation"]
     single = "needs.mutation-plan.outputs.shards == '[0]' && needs.mutation-plan.outputs.stats_parts == '[0]'"
@@ -2537,7 +2537,10 @@ def test_a_one_part_one_shard_plan_mutates_inside_the_statistics_job():
         "(needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]')"
         in mutation["if"]
     )
-    assert jobs["gate-required"]["steps"][0]["env"]["INLINE"] == "${{ " + single + " }}"
+    aggregate = next(
+        step for step in jobs["gate-required"]["steps"] if step.get("name") == "Require every gate to succeed"
+    )
+    assert aggregate["env"]["INLINE"] == "${{ " + single + " }}"
     names = [step.get("name") for step in stats["steps"]]
     mutate = stats["steps"][names.index("Mutate the only shard in the statistics job")]
     assert mutate["id"] == "mutate"

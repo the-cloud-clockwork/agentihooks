@@ -1,0 +1,10 @@
+rules:
+  - id: feature-required-current-lab-verdicts
+    languages: [generic]
+    severity: ERROR
+    message: Required aggregation must consume current lab verdict outputs instead of its captured snapshot.
+    pattern-regex: '(?m)^[ \t]*- name: Require every gate to succeed\n(?:[ \t]+[^\n]*\n)*?[ \t]+NEEDS: \$\{\{ toJSON\(needs\) \}\}[ \t]*$'
+    paths:
+      include:
+        - /.github/workflows/test.yml
+        - '*.test.yaml'
