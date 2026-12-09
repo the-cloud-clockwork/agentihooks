@@ -130,7 +130,7 @@ def test_the_parent_deadline_scope_is_reset(monkeypatch: pytest.MonkeyPatch, fai
         return ["observed"]
 
     monkeypatch.setattr(tick, "_night_watch", observe)
-    values = dict.fromkeys(("slug", "store", "ledger", "runtime", "doc", "now_ms", "sleeping"))
+    values: dict[str, Any] = dict.fromkeys(("slug", "store", "ledger", "runtime", "doc", "now_ms", "sleeping"))
     values["deadline"] = parent
     if fails:
         with pytest.raises(ValueError, match="refused"):
