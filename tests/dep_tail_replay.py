@@ -91,7 +91,7 @@ def coverage_output(kind: str, source: str, root: Path) -> dict[str, dict[str, l
             "-p",
             "plugin",
             "-p",
-            "pytest_cov",
+            "pytest_cov.plugin",
             "--cov=test_sample",
             "--cov-branch",
             "--cov-context=test",
