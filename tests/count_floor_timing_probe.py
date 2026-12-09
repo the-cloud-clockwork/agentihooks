@@ -113,6 +113,14 @@ def test_count_floor_fixture_timing(tmp_path: Path) -> None:
 def test_count_floor_fixture_mutation_plants(tmp_path: Path) -> None:
     source = (_ROOT / "tests/test_count_floor.py").read_text()
     plants = {
+        "record-source": (
+            'assert main(["--record", str(record), "--head", str(base)]) == 0',
+            'assert main(["--record", str(record), "--head", str(base / "missing")]) == 0',
+        ),
+        "record-environment": (
+            'environment.setenv("TEST_COUNT_BASE_RECORD", str(record))',
+            'environment.setenv("TEST_COUNT_BASE_RECORD", str(record) + ".missing")',
+        ),
         "plugin-autoload": (
             'monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")',
             'monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "")',
@@ -144,6 +152,7 @@ def test_count_floor_fixture_mutation_plants(tmp_path: Path) -> None:
     selected = [
         "tests/count_floor_mutation_subject.py::test_synthetic_collectors_skip_unrelated_plugin_autoload",
         "tests/count_floor_mutation_subject.py::test_fixture_collection_reuses_only_successful_identical_inputs",
+        "tests/count_floor_mutation_subject.py::test_a_matching_dev_record_grades_the_base_without_collecting_it",
     ]
     command = [
         sys.executable,

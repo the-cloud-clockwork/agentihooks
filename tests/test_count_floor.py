@@ -42,6 +42,7 @@ def _synthetic_collection_environment(
     monkeypatch.setattr(
         sys.modules[__name__], "_floor", partial(_floor, capture=capfd, collections=_fixture_collections)
     )
+    monkeypatch.setattr(sys.modules[__name__], "_recorded_floor", partial(_recorded_floor, capture=capfd))
 
 
 def _tree(root: Path, files: dict[str, str]) -> Path:
@@ -486,7 +487,18 @@ def test_collection_processes_follow_the_cpu_quota(monkeypatch):
     assert collection_processes() == 6
 
 
-def _recorded_floor(tmp_path, base_files, head_files, recorded, environ=None):
+def _recorded_floor(
+    tmp_path: Path,
+    base_files: dict[str, str],
+    head_files: dict[str, str],
+    recorded: Callable[[str], str] | None,
+    environ: dict[str, str] | None = None,
+    *,
+    capture: pytest.CaptureFixture[str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], bool]:
+    from tests.count_floor import main
+
+    assert capture is not None
     base = _collection_tree(tmp_path / "b")
     for name, text in base_files.items():
         (base / "tests" / name).write_text(text)
@@ -508,23 +520,20 @@ def _recorded_floor(tmp_path, base_files, head_files, recorded, environ=None):
         capture_output=True,
     )
     record = tmp_path / "record.json"
-    subprocess.run(
-        [sys.executable, "-m", "tests.count_floor", "--record", str(record), "--head", str(base)],
-        cwd=_ROOT,
-        check=True,
-        capture_output=True,
-    )
+    assert main(["--record", str(record), "--head", str(base)]) == 0
     if recorded is not None:
         record.write_text(recorded(record.read_text()))
     head = _tree(tmp_path / "head", head_files)
     runs_before = (base / ".collection-runs").read_text()
-    result = subprocess.run(
-        [sys.executable, "-m", "tests.count_floor", "--base", str(base), "--head", str(head)],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-        env={**os.environ, "TEST_COUNT_BASE_RECORD": str(record), **(environ or {})},
-    )
+    arguments = ["--base", str(base), "--head", str(head)]
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv("TEST_COUNT_BASE_RECORD", str(record))
+        for name, value in (environ or {}).items():
+            environment.setenv(name, value)
+        capture.readouterr()
+        returncode = main(arguments)
+        output = capture.readouterr()
+    result = subprocess.CompletedProcess(arguments, returncode, output.out, output.err)
     return result, (base / ".collection-runs").read_text() != runs_before
 
 
