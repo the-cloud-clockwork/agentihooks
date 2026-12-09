@@ -17,6 +17,9 @@ def append_completed(path: Path, nodeid: str, seconds: float, cpu_seconds: float
         stream.flush()
 
 
+__all__ = ["append_completed", "pytest_configure", "pytest_configure_node"]
+
+
 class LegEvidence:
     def __init__(self, directory: Path, deadline: float, role: str) -> None:
         self.directory = directory
@@ -56,15 +59,20 @@ class LegEvidence:
         (directory / f"snapshot-{pid}.json").write_text(json.dumps(snapshot) + "\n")
         os.kill(pid, signal.SIGUSR2)
 
-    @pytest.hookimpl(optionalhook=True)
-    def pytest_configure_node(self, node: Any) -> None:
-        node.workerinput["ci_leg_deadline"] = self.deadline
-
-    def pytest_unconfigure(self) -> None:
+    def close(self) -> None:
         self.process.terminate()
         self.process.wait(timeout=10)
         faulthandler.unregister(signal.SIGUSR2)
         self.stack.close()
+
+
+STATE = pytest.StashKey[LegEvidence]()
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node: Any) -> None:
+    if STATE in node.config.stash:
+        node.workerinput["ci_leg_deadline"] = node.config.stash[STATE].deadline
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -75,10 +83,9 @@ def pytest_configure(config: pytest.Config) -> None:
     deadline = worker.get("ci_leg_deadline")
     if deadline is None:
         deadline = time.monotonic() + float(seconds)
-    config.pluginmanager.register(
-        LegEvidence(Path(os.environ["CI_LEG_EVIDENCE"]), deadline, worker.get("workerid", "controller")),
-        "ci-leg-evidence",
-    )
+    evidence = LegEvidence(Path(os.environ["CI_LEG_EVIDENCE"]), deadline, worker.get("workerid", "controller"))
+    config.stash[STATE] = evidence
+    config.add_cleanup(evidence.close)
 
 
 if __name__ == "__main__":

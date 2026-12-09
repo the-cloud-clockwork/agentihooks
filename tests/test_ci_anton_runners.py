@@ -28,6 +28,8 @@ def pool(label):
 
 
 MOVED = {
+    ("queue-evidence-proof.yml", "killed-leg"): LIGHT,
+    ("queue-evidence-proof.yml", "verify"): LIGHT,
     ("changelog.yml", "changelog"): LIGHT,
     ("changelog-seed.yml", "seed"): LIGHT,
     ("chaos.yml", "chaos"): STANDARD,

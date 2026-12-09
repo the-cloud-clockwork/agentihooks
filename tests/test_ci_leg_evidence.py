@@ -70,7 +70,7 @@ def test_capture_records_counters_signals_threads_and_releases_timer(tmp_path: P
     from types import SimpleNamespace
     from unittest.mock import patch
 
-    from scripts.ci_leg_evidence import LegEvidence
+    from scripts.ci_leg_evidence import STATE, LegEvidence, pytest_configure_node
 
     with (
         patch("scripts.ci_leg_evidence.subprocess.Popen") as process,
@@ -94,8 +94,8 @@ def test_capture_records_counters_signals_threads_and_releases_timer(tmp_path: P
             ]
         )
         register.assert_called_once_with(signal.SIGUSR2, file=evidence.stack, all_threads=True)
-        node = SimpleNamespace(workerinput={})
-        evidence.pytest_configure_node(node)
+        node = SimpleNamespace(workerinput={}, config=SimpleNamespace(stash={STATE: evidence}))
+        pytest_configure_node(node)
         assert node.workerinput == {"ci_leg_deadline": 110.0}
         evidence.capture(evidence.directory, 110.0, "gw0", os.getpid(), 100.0)
         sleep.assert_called_once_with(10.0)
@@ -111,27 +111,32 @@ def test_capture_records_counters_signals_threads_and_releases_timer(tmp_path: P
         sleep.reset_mock()
         evidence.capture(evidence.directory, 90.0, "gw0", os.getpid(), 100.0)
         sleep.assert_called_once_with(0.0)
-        evidence.pytest_unconfigure()
+        evidence.close()
         process.return_value.terminate.assert_called_once_with()
         process.return_value.wait.assert_called_once_with(timeout=10)
         unregister.assert_called_once_with(signal.SIGUSR2)
         assert evidence.stack.closed
         again = LegEvidence(evidence.directory, 110.0, "gw0")
-        again.pytest_unconfigure()
+        again.close()
 
 
 @pytest.mark.feature("queue-leg-live-evidence")
 def test_configuration_shares_controller_deadline_and_stays_disabled_without_opt_in(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    from types import SimpleNamespace
     from unittest.mock import Mock, patch
 
-    from scripts.ci_leg_evidence import pytest_configure
+    from scripts.ci_leg_evidence import STATE, pytest_configure, pytest_configure_node
 
-    config = Mock(spec=["pluginmanager"])
+    config = Mock(spec=["stash", "add_cleanup"])
+    config.stash = {}
     monkeypatch.delenv("CI_LEG_CAPTURE_SECONDS", raising=False)
     pytest_configure(config)
-    config.pluginmanager.register.assert_not_called()
+    config.add_cleanup.assert_not_called()
+    node = SimpleNamespace(config=config, workerinput={})
+    pytest_configure_node(node)
+    assert node.workerinput == {}
     monkeypatch.setenv("CI_LEG_CAPTURE_SECONDS", "20")
     monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
     with (
@@ -140,7 +145,8 @@ def test_configuration_shares_controller_deadline_and_stays_disabled_without_opt
     ):
         pytest_configure(config)
         evidence.assert_called_once_with(tmp_path, 120.0, "controller")
-        config.pluginmanager.register.assert_called_once_with(evidence.return_value, "ci-leg-evidence")
+        assert config.stash[STATE] is evidence.return_value
+        config.add_cleanup.assert_called_once_with(evidence.return_value.close)
         evidence.reset_mock()
         config.workerinput = {"workerid": "gw1", "ci_leg_deadline": 115.0}
         pytest_configure(config)
