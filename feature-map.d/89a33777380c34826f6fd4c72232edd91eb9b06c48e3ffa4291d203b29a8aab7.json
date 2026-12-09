@@ -13,7 +13,8 @@
     "tests/hive/test_config.py::test_compare_fails_on_source_traced_installation_errors_even_when_names_match",
     "tests/hive/test_config_inventory.py::test_unavailable_profile_source_fails_instead_of_grading_an_empty_install",
     "tests/hive/test_config_inventory.py::test_declared_bundle_layers_grade_their_managed_outputs",
-    "tests/hive/test_config_inventory.py::test_codex_role_output_grades_native_skills_without_requiring_claude_rules"
+    "tests/hive/test_config_inventory.py::test_codex_role_output_grades_native_skills_without_requiring_claude_rules",
+    "tests/hive/test_config.py::test_an_uninstalled_machine_reports_empty_sections"
   ],
   "semgrep_rule": "feature-hive-config-managed-artifacts"
 }

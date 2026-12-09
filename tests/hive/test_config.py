@@ -124,13 +124,17 @@ def test_snapshot_keeps_linked_profiles_outside_the_bundle(machine: tuple[dict[s
     assert config.snapshot(environ, home, state, [])["profiles"] == ["brain", "frontend", "linked-only"]
 
 
-def test_an_uninstalled_machine_reports_empty_sections(tmp_path, monkeypatch):
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_an_uninstalled_machine_reports_empty_sections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import deps_preflight
     from scripts.hive import config
 
     monkeypatch.setattr(deps_preflight, "manifest_path", lambda: None)
     assert config.snapshot({}, tmp_path, tmp_path / "state", []) == {section: [] for section in config.SECTIONS} | {
-        "required": dict.fromkeys(config.required_names(member=False), "missing")
+        "required": dict.fromkeys(config.required_names(member=False), "missing"),
+        "unmanaged": [],
+        "role_installs": [],
+        "artifact_errors": ["global profile unknown"],
     }
 
 
