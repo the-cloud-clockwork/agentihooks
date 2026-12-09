@@ -450,7 +450,7 @@ class HerdrRuntime:
         )
         return f"no {' or '.join(harnesses)} account has placeable quota seats" + (f": {warnings}" if warnings else "")
 
-    def quota_capacity(
+    def quota_snapshot(
         self,
         config: SwarmConfig,
         agents: list[AgentRecord],
@@ -459,8 +459,8 @@ class HerdrRuntime:
         requirements: dict | None = None,
         refresh: bool = False,
         store: RedisStore | None = None,
-    ) -> dict:
-        from scripts.swarm import capacity
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        from scripts.tick import quota_compute
 
         read = self.quota_accounts or capacity.accounts
         self._quota_accounts = read(dict(os.environ), now, refresh=refresh)
@@ -474,31 +474,34 @@ class HerdrRuntime:
         now_ms = int(now * 1000)
         reserved = preempt.reserved_lanes(store, config.slug, now_ms) if store is not None else frozenset()
         inputs = capacity.ScaleInputs(
-            self._quota_accounts,
-            agents,
-            demand,
-            self.host,
-            previous,
-            warned,
-            self._host_spent,
-            now_ms,
-            reserved,
+            self._quota_accounts, agents, demand, self.host, previous, warned, self._host_spent, now_ms, reserved
         )
         host = capacity.granted(capacity.host_room(config, inputs), previous, inputs.now_ms)
         config, scaled = capacity.autoscaled(config, inputs, host)
-        decision = capacity.calculate(
-            master_pin.with_declared(replace(config, lanes={"master": {}, **config.lanes}), os.environ),
+        config = master_pin.with_declared(replace(config, lanes={"master": {}, **config.lanes}), os.environ)
+        numeric = quota_compute.snapshot(
+            config,
             self._quota_accounts,
             agents,
             demand,
             requirements,
             accounts,
-            warned=warned,
+            warned,
         )
-        decision["host"] = host
+        details = {
+            "host": host,
+            "held": dict(self._quota_held),
+            "master_account": (master_pin.lane(config) or {}).get("account", ""),
+        }
         if scaled:
-            decision["autoscale"] = scaled
-        for task, reason in self._quota_held.items():
+            details["autoscale"] = scaled
+        return numeric, details
+
+    def quota_accept(self, decision: dict[str, Any], details: dict[str, Any]) -> dict[str, Any]:
+        decision["host"] = details["host"]
+        if "autoscale" in details:
+            decision["autoscale"] = details["autoscale"]
+        for task, reason in details["held"].items():
             decision["reason"] += f"; quota handoff {task} waits: {reason}"
         self._quota_allocations = decision["allocation"]
         if hasattr(self, "_quota_ready_ids"):
@@ -511,6 +514,21 @@ class HerdrRuntime:
             self._quota_task_accounts = {task: slot["account"] for task, slot in slots.items()}
             decision["tasks"] = dict(self._quota_tasks)
         return decision
+
+    def quota_capacity(
+        self,
+        config: SwarmConfig,
+        agents: list[AgentRecord],
+        now: float,
+        demand: dict | None = None,
+        requirements: dict | None = None,
+        refresh: bool = False,
+        store: RedisStore | None = None,
+    ) -> dict:
+        from scripts.tick import quota_compute
+
+        numeric, details = self.quota_snapshot(config, agents, now, demand, requirements, refresh, store)
+        return self.quota_accept(quota_compute.compute(numeric), details)
 
     def host(self) -> host_budget.HostSample | host_budget.Room | None:
         return host_budget.controller_host(os.environ)
