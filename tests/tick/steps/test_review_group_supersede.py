@@ -186,3 +186,16 @@ def test_group_supersede_reads_no_groups_without_an_eligible_review(monkeypatch:
     monkeypatch.setattr(record, "group_of", unexpected)
     assert review().review_pass(bus, SLUG, doc(*rows), ledger, 0, found) == []
     assert ledger.writes == []
+
+
+@pytest.mark.feature("review-group-supersede")
+@pytest.mark.parametrize("reverse", [False, True])
+def test_group_supersession_follows_ledger_order_with_interleaved_witnesses(reverse: bool) -> None:
+    bus, found, ledger = open_bus(BusConfig()), store(), ClosingLedger()
+    history = [group(found, f"history-{i}", 7, state="done") for i in range(120)]
+    first, other, missing = group(found, "first"), group(found, "other", 8), group(found, "missing", None)
+    completed, last = group(found, "completed", state="done"), group(found, "last")
+    rows = [first, other, missing, completed, last]
+    review().review_pass(bus, SLUG, doc(*history, *(reversed(rows) if reverse else rows)), ledger, 0, found)
+    assert scoped(ledger) == {path(last if reverse else first)}
+    assert {operation["status"] for operation in ledger.writes} == {REASON}
