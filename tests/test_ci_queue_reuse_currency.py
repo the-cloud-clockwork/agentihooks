@@ -78,7 +78,7 @@ def test_unit_job_requires_a_successful_split(event_name: str, split_result: str
         "needs.queue-order.result": "'success'",
         "needs.admission.result": "'success'",
         "needs.select.outputs.scope": "'full'",
-        "needs.lab-authority.outputs.authoritative": "'{}'",
+        "needs.lab-authority.outputs.authoritative": repr('{"unit": false}'),
         "true": "True",
     }.items():
         condition = condition.replace(expression, value)
