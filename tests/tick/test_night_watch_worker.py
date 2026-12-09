@@ -98,28 +98,43 @@ def test_a_worker_timeout_has_no_parent_effect_and_the_next_pass_recovers(
 @pytest.mark.parametrize("mode", ["enforce", "observe", "off"])
 def test_worker_decisions_match_the_recorded_in_process_watch(store: RedisStore, mode: str) -> None:
     import os
-    from copy import deepcopy
 
     store.update(SLUG, gates={"nightwatch": mode})
     marks = {"at": NOW + 9 * MINUTE, night_watch.SEAT: {"since": NOW}}
     store.redis.set(store.key(SLUG, night_watch.KEY), json.dumps(marks))
-    expected_rig, actual_rig = Rig(), Rig()
+    actual_rig = Rig()
     at = NOW + 10 * MINUTE
-    expected_watch = night_watch.Watch(
+    text = "The front door master seat of swarm sw has been empty for 10 minutes: no master launched"
+    expected_actions = {
+        "enforce": ["respawned the master", f"raised the seat alert: {text}"],
+        "observe": [
+            "night watch gate not at deny: would respawn the front door master, "
+            "front door master seat empty 10 minutes: no master launched",
+            f"night watch gate not at deny: would raise the seat alert: {text}",
+        ],
+        "off": [],
+    }[mode]
+    expected_marks = {
+        "at": at,
+        "seat": {"since": NOW, "minutes": 10, "why": "no master launched"},
+    }
+    if mode != "off":
+        expected_marks["seat"].update(respawned=at, **{"raised" if mode == "enforce" else "logged": at})
+        expected_marks["respawns"] = [at]
+    expected_alerts = [("seat", text)] if mode == "enforce" else []
+    watch = night_watch.Watch(
         store,
         SLUG,
-        expected_rig.ledger,
-        expected_rig.runtime,
+        actual_rig.ledger,
+        actual_rig.runtime,
         {"tasks": []},
         at,
         False,
         lambda: ["respawned the master"],
         {},
     )
-    expected_marks, expected_actions = deepcopy(marks), []
-    night_watch._run(expected_watch, expected_marks, expected_actions)
-    snapshot = night_watch.gather(expected_watch, marks)
-    snapshot["seats"] = night_watch.authority(expected_watch)[2]
+    snapshot = night_watch.gather(watch, marks)
+    snapshot["seats"] = night_watch.authority(watch)[2]
     first = cpu_worker.WORKER.run(cpu_worker.NIGHT_WATCH, snapshot, Deadline.after(10))
     second = cpu_worker.WORKER.run(cpu_worker.NIGHT_WATCH, snapshot, Deadline.after(10))
     assert first.pid != os.getpid()
@@ -129,4 +144,10 @@ def test_worker_decisions_match_the_recorded_in_process_watch(store: RedisStore,
     actual_marks.pop("generation")
     assert actual_actions == expected_actions
     assert actual_marks == expected_marks
-    assert actual_rig.ledger.alerts == expected_rig.ledger.alerts
+    assert actual_rig.ledger.alerts == expected_alerts
+
+
+@pytest.mark.feature("night-watch-parent-no-legacy-decisions")
+@pytest.mark.parametrize("name", ["_run", "_seat", "_spawn", "_merge", "_minutes", "_clear"])
+def test_parent_has_no_unused_decision_functions(name: str) -> None:
+    assert not hasattr(night_watch, name)
