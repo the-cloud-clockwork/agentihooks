@@ -6,6 +6,7 @@ import fakeredis
 import pytest
 
 from scripts.handoff import transfers
+from scripts.inbox.seats import PREFIX
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -116,7 +117,7 @@ def observe_commands(store: RedisStore, live: set[str]) -> tuple[list[tuple[Any,
 
 
 def seat_reads(commands: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
-    return [command for command in commands if command[0] == "HGETALL" and command[1].startswith("agentihooks:seat:")]
+    return [command for command in commands if command[0] == "HGETALL" and command[1].startswith(f"{PREFIX}:")]
 
 
 @pytest.mark.feature("handoff-observe-occupants")
