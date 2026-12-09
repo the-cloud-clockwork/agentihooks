@@ -49,7 +49,12 @@ RESULTS = {
 
 
 def _empty() -> dict[str, Any]:
-    return {**dict.fromkeys(NUMBERS), **dict.fromkeys(RESULTS, "unknown"), "recovery_forced": None, "removed_epoch": None}
+    return {
+        **dict.fromkeys(NUMBERS),
+        **dict.fromkeys(RESULTS, "unknown"),
+        "recovery_forced": None,
+        "removed_epoch": None,
+    }
 
 
 def _load(folder: Path) -> dict[str, Any]:
