@@ -2812,6 +2812,10 @@ completion and restart. The development lane and its persisted grade provide mig
 for grades registered before this policy existed. Equal, older or unrelated heads, failed
 expansion, explicit grade refs and unknown ancestry authorize no retirement. Git ancestry checks
 distinguish a negative answer from an error and are bounded by `GROUPS_TIMEOUT_S`.
+Registered identities have a repository index and a persisted cursor. Each pass considers at
+most eight grade and replacement pairs per repository, starting with recent registrations and
+resuming after restart. Registration order only schedules the lookup; confirmed strict ancestry
+authorizes retirement. Older completed identities remain available without scanning all history.
 
 The retirement journal keeps the run, repository, head, lane and exact candidate job identifiers
 before cleanup. Current ownership comes from every remaining live grade across classes and
