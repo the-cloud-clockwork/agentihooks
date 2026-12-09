@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1434 · 2026-12-09
+
+### 2026-12-09 · f84fde7e24ce · #15580 · @agenticore-app
+
+**Record passive master login slot provenance**
+
+This change adds a nonsecret sidecar file that passively records provenance for passive master login slots: when native login completes, when publication or restore occurs, and a new `claude-login --provenance SLOT` command to read that safe metadata without touching credentials or making auth calls. Slot removal still enforces the owner epoch barrier so a delayed publication cannot resurrect removed history. This matters because it finally lets expiry causes be proven from records rather than guessed, closing the gap left by the earlier login expiry cause task, while leaving the existing grant record contract and publication boolean untouched.
+
 ## v2.17.1425 · 2026-12-08
 
 ### 2026-12-07 · 1f1fa40b6a0b · #15463 · @agenticore-app
