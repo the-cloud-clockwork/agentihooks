@@ -1,0 +1,15 @@
+rules:
+  - id: feature-pytest-native-timeout-regular-file
+    languages: [python]
+    severity: ERROR
+    message: Native pytest dump descriptors must duplicate an opened regular dump file rather than captured output.
+    patterns:
+      - pattern: os.dup2($SOURCE, $CONFIG.stash[fault_handler_stderr_fd_key])
+      - pattern-not-inside: |
+          with $PATH.open("w") as $DUMP:
+              ...
+              os.dup2($DUMP.fileno(), $CONFIG.stash[fault_handler_stderr_fd_key])
+    paths:
+      include:
+        - scripts/ci_leg_evidence.py
+        - '*.test.py'
