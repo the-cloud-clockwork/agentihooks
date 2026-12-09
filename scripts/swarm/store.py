@@ -1084,7 +1084,7 @@ def _inbox_group(mail: InboxStore, address: str) -> tuple[list[str], dict[str, l
     open-indexed and wake sets, so one script reads them together."""
     keys, _ = mail.keys_at([address])
     item = mail.key("item", "")
-    sets = {mail.key(shared): [address] for shared in ("waiting", "indexed", "open-indexed")}
+    sets = {mail.key(shared): [address] for shared in ("waiting", "indexed", "open-indexed", "open-addresses")}
     sets[mail.key("wake-outbox")] = [key.removeprefix(item) for key in keys if key.startswith(item)]
     return keys, sets
 
