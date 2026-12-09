@@ -112,5 +112,10 @@ def test_tick_forwards_rejected_health_attempt_to_the_closing_publisher(
     monkeypatch.setattr(command_runner.commands, "publish", lambda *args: published.append(args[2]["findings"]))
     monkeypatch.setattr(command_runner.ledger_workspace, "mirror", lambda *args: None)
     monkeypatch.setattr(command_runner.ledger_workspace, "published", lambda *args: {})
-    cli.run_tick(store, "sw", ledger, runtime, FakeHerdr({}))
+    if failure is None:
+        cli.run_tick(store, "sw", ledger, runtime, FakeHerdr({}))
+    else:
+        with pytest.raises(TimeoutError) as caught:
+            cli.run_tick(store, "sw", ledger, runtime, FakeHerdr({}))
+        assert caught.value is failure
     assert published == [[]]

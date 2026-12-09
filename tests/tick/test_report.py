@@ -201,7 +201,7 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
         ("skip", ledger_events.findings_pass, "inbox", STORE, "sw", ["health finding"], DOC),
         ("skip", progress.heads_pass, "redis", "sw", ["t"], "view", 7, ("origin", "/repo")),
     ]
-    assert box == {"live": {"a", "b"}, "found": ["health finding"]}
+    assert box == {"live": {"a", "b"}, "health attempted": True, "found": ["health finding"]}
 
 
 @pytest.mark.feature("merge-pass-queue-group-limit")
