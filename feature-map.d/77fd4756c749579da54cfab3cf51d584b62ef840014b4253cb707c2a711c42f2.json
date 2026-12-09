@@ -14,6 +14,8 @@
     "tests/tick/steps/test_review_group_supersede.py::test_group_pulls_match_across_repository_case",
     "tests/tick/steps/test_review_group_supersede.py::test_the_backfill_retires_an_older_group_review_beside_a_newer_one",
     "tests/tick/steps/test_review_group_supersede.py::test_group_supersede_skips_history_before_its_oldest_eligible_review",
-    "tests/tick/steps/test_review_group_supersede.py::test_group_supersede_reads_no_groups_without_an_eligible_review"
+    "tests/tick/steps/test_review_group_supersede.py::test_group_supersede_reads_no_groups_without_an_eligible_review",
+    "tests/tick/steps/test_review_group_supersede.py::test_group_supersession_follows_ledger_order_with_interleaved_witnesses",
+    "tests/tick/steps/test_review_group_batch.py::test_review_groups_batch_only_the_live_supersession_window"
   ]
 }
