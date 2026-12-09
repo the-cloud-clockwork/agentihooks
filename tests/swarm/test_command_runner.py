@@ -81,7 +81,9 @@ def test_tick_actions_wait_uses_fake_cached_run_read(
     assert any(call.args[0] == "repos/acme/repo/actions/runs/42" for call in tick_github.run.call_args_list)
     login.assert_not_called()
     download.assert_not_called()
-    assert idle.wait(store.redis, "sw", agent.name)["on"] == waits.on("checks", target)
+    held = idle.wait(store.redis, "sw", agent.name)
+    assert held is not None
+    assert held["on"] == waits.on("checks", target)
 
 
 @pytest.mark.feature("tick-tests-run-read")
