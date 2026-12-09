@@ -188,7 +188,7 @@ def test_run_tests_records_deadline_before_preamble() -> None:
     import yaml
 
     workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())
-    steps = workflow["jobs"]["test"]["steps"]
+    steps = workflow["jobs"]["unit"]["steps"]
     step = next(step for step in steps if step.get("name") == "Run tests")
     assert step["timeout-minutes"] == 12
     first = step["run"].splitlines()[0]
