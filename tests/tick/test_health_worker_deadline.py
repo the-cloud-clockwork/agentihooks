@@ -69,7 +69,7 @@ def test_slow_health_child_expires_while_reap_and_experts_progress_without_late_
         calls.append("expert seats")
         return ["seated"]
 
-    job = f"{__name__}:slow_health"
+    job = f"{__name__}.slow_health"
     worker = cpu_worker.Worker(frozenset({job}))
     worker.start(Deadline.after(30))
     child = worker._child

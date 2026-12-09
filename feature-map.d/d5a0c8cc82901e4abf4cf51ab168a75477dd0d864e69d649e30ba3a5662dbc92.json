@@ -5,6 +5,8 @@
   "behaviour": "The health findings step gathers all detector inputs and applies filters through declared parent adapters, computes only the pure snapshot in the shared bounded child, and publishes ordered findings only for the current unexpired pass.",
   "seam": "report._health_findings with parent gather and apply host operations and cpu_worker.Worker.run",
   "tests": [
+    "tests/tick/test_health_worker_deadline.py::test_closing_after_worker_failure_never_requests_parent_health_compute",
+    "tests/tick/test_health_worker_deadline.py::test_slow_health_child_expires_while_reap_and_experts_progress_without_late_publication",
     "tests/tick/test_health_worker_path.py::test_current_health_worker_reply_is_filtered_in_parent_then_published",
     "tests/tick/test_health_worker_path.py::test_expired_or_stale_health_pass_never_publishes",
     "tests/tick/test_health_worker_path.py::test_failed_health_worker_reply_runs_no_parent_apply_or_publication",
