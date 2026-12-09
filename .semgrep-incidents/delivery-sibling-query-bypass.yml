@@ -2,7 +2,7 @@ rules:
   - id: delivery-sibling-query-bypass
     languages: [python]
     severity: ERROR
-    message: Delivery sibling reads must use the bounded relation selector and the shared relation index.
+    message: Delivery sibling reads must return the bounded relation selection rather than a full or discarded read.
     paths:
       include:
         - /scripts/swarm/ledger_client.py
@@ -16,10 +16,10 @@ rules:
           - pattern-not: |
               def delivery_siblings(...):
                   ...
-                  $QUERY = urlencode({"siblings": $TASK, "fields": $FIELDS})
+                  query = urlencode({"siblings": $TASK, "fields": $FIELDS})
                   ...
-                  $ROWS = self._resource(...)
-                  ...
+                  rows = self._resource($SLUG, f"tasks?{query}")
+                  return rows
       - patterns:
           - pattern: |
               def selecting(...):
@@ -27,5 +27,5 @@ rules:
           - pattern-not: |
               def selecting(...):
                   ...
-                  $RELATIONS.select(...)
+                  $ROWS = delivery_relations.select($ROWS, $QUERY["siblings"])
                   ...

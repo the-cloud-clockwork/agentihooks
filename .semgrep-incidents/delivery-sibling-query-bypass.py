@@ -21,3 +21,15 @@ def selecting(rows, query):
 def selecting(rows, query):
     rows = delivery_relations.select(rows, query["siblings"])
     return {"data": rows}
+
+
+# ruleid: delivery-sibling-query-bypass
+def selecting(rows, query):
+    rows = unrelated.select(rows, query["siblings"])
+    return {"data": rows}
+
+
+# ruleid: delivery-sibling-query-bypass
+def selecting(rows, query):
+    ignored = delivery_relations.select(rows, query["siblings"])
+    return {"data": rows}

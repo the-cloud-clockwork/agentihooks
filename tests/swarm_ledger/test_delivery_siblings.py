@@ -183,3 +183,38 @@ def test_explicit_out_of_scope_and_closed_rows_are_excluded() -> None:
 def test_repository_spelling_does_not_split_the_same_identity() -> None:
     rows = [row("lead", seams=["queue"]), row("same", repository_ids=["GitHub.com/O/R.git"], seams=["queue"])]
     assert {item["id"] for item in task_list.selecting(rows, {"siblings": "lead"})["data"]} == {"lead", "same"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_api_task_creation_persists_relation_evidence(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_ledger import ledger_core as core
+    from scripts.swarm_ledger import legacy_page, new_ledger
+
+    monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
+    monkeypatch.setitem(core.EXTENSION_OPS, "task_add", ledger_tasks)
+    slug = "delivery-query-proof"
+    content = {"title": "Proof", "overview": "o", "sources": [], "phases": []}
+    path, _ = legacy_page.paths(slug, core)
+    path.write_text(legacy_page.render(new_ledger.build_doc(content), slug, 8765), encoding="utf-8")
+    evidence = {
+        "repository_ids": ["github.com/o/r"],
+        "doc_items": ["item"],
+        "seams": ["queue"],
+        "intended_files": ["scripts/a.py"],
+    }
+    op = {
+        "op": "task_add",
+        "id": "create",
+        "by": "swarm",
+        "task": "lead",
+        "title": "Sibling query proof",
+        "lane": "eng",
+        **evidence,
+    }
+    schemas.validate(schemas.operation_schema("task_add"), op)
+    core.check_op(op)
+    result = core.sync(slug, ops=[op])
+    assert result["refused"] == []
+    saved = next(item for item in core.sync(slug)["doc"]["tasks"] if item["id"] == "lead")
+    for key, value in evidence.items():
+        assert saved[key] == value

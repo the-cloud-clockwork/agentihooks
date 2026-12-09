@@ -3,7 +3,7 @@ from collections import defaultdict, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, cast
 
 REPOSITORY = re.compile(r"[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 CLOSED = frozenset({"done", "closed", "cancelled"})
@@ -37,7 +37,10 @@ def repository(value: str) -> str:
 
 def strings(row: Mapping[str, Any], key: str) -> list[str]:
     value = row.get(key)
-    return value if isinstance(value, list) and all(isinstance(item, str) and item.strip() for item in value) else []
+    if not isinstance(value, list):
+        return []
+    items = cast(list[object], value)
+    return cast(list[str], items) if all(isinstance(item, str) and item.strip() for item in items) else []
 
 
 def area(value: str) -> str:

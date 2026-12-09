@@ -105,7 +105,7 @@ def selecting(rows: Sequence[Mapping[str, Any]], query: dict[str, Any]) -> dict[
 
         rows = delivery_relations.select(rows, query["siblings"])
         if fields:
-            fields.add("batching_unknown")
+            fields = fields | {"batching_unknown"}
     branches = _listed(query.get("branches"))
     found = [
         row
