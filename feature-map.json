@@ -8,9 +8,20 @@
       "behaviour": "Synthetic count floor fixture trees collect real tests in separate processes without loading unrelated installed pytest plugins.",
       "seam": "count floor synthetic collection environment fixture",
       "tests": [
-        "tests/test_count_floor.py::test_synthetic_collectors_skip_unrelated_plugin_autoload",
+        "tests/test_count_floor.py::test_synthetic_collectors_skip_unrelated_plugin_autoload"
+      ],
+      "semgrep_rule": "feature-count-floor-fixture-isolation"
+    },
+    {
+      "id": "count-floor-fixture-collection-reuse",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-count-floor-test-overhead",
+      "behaviour": "Synthetic count floor admission fixtures capture the floor directly and reuse only successful identical real collections, with independent returned lists and fresh collection for changed inputs, selection or environment, side effects, symlinks, persistent caches and unsuccessful collections.",
+      "seam": "_floor direct capture and _collect_fixtures collection reuse",
+      "tests": [
         "tests/test_count_floor.py::test_fixture_collection_reuses_only_successful_identical_inputs"
-      ]
+      ],
+      "semgrep_rule": "feature-count-floor-fixture-cli-startup"
     },
     {
       "id": "protected-current-lab-verdict-transport",

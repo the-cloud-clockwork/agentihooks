@@ -71,7 +71,7 @@ def test_synthetic_collectors_skip_unrelated_plugin_autoload(tmp_path: Path) -> 
     assert [(tmp_path / side / "plugin-autoload").read_text() for side in ("base", "head")] == ["1", "1"]
 
 
-@pytest.mark.feature("count-floor-synthetic-collection-isolation")
+@pytest.mark.feature("count-floor-fixture-collection-reuse")
 def test_fixture_collection_reuses_only_successful_identical_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
