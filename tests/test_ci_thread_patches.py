@@ -1,3 +1,4 @@
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ import pytest
 def test_shared_thread_baseline_only_shrinks(
     found: set[str], baseline: set[str], previous: set[str], expected: list[str]
 ) -> None:
-    from scripts.ci_thread_patches import check
+    check = import_module("scripts.ci_thread_patches").check
 
     problems = check(found, baseline, previous)
     assert len(problems) == len(expected)
@@ -27,7 +28,7 @@ def test_shared_thread_baseline_only_shrinks(
 
 @pytest.mark.feature("shared-thread-patches-baseline")
 def test_finding_identity_keeps_the_exact_site_but_ignores_line_shifts(tmp_path: Path) -> None:
-    from scripts.ci_thread_patches import sites
+    sites = import_module("scripts.ci_thread_patches").sites
 
     source = tmp_path / "tests/test_fixture.py"
     source.parent.mkdir()
