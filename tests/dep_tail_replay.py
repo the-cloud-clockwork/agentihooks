@@ -63,9 +63,10 @@ def run_tail(kind: type[DepInputs], root: Path) -> tuple[dict[str, str], dict[st
     return output, {"partial_seconds": partial_seconds, "final_seconds": final_seconds, "checks": checks}
 
 
-def coverage_output(kind: str, source: str, root: Path) -> dict[str, dict[str, list[list[int]]]]:
+def coverage_output(kind: str, source: str, root: Path) -> dict[str, object]:
     target = root / "coverage"
     target.mkdir()
+    (target / "pytest.ini").write_text("[pytest]\n")
     (target / "plugin.py").write_text(source)
     (target / "test_sample.py").write_text(
         "from pathlib import Path\n"
@@ -87,7 +88,7 @@ def coverage_output(kind: str, source: str, root: Path) -> dict[str, dict[str, l
             "-m",
             "pytest",
             "-c",
-            "/dev/null",
+            "pytest.ini",
             "-p",
             "plugin",
             "-p",
@@ -125,7 +126,15 @@ def coverage_output(kind: str, source: str, root: Path) -> dict[str, dict[str, l
         }
     assert any("test_first" in context for context in output)
     assert any("test_second" in context for context in output)
-    return output
+    return {
+        "contexts": output,
+        "inputs": sorted(
+            line for path in (target / "inputs").glob("*.jsonl") for line in path.read_text().splitlines()
+        ),
+        "finished": sorted(
+            line for path in (target / "inputs" / "finished").glob("*.jsonl") for line in path.read_text().splitlines()
+        ),
+    }
 
 
 def test_recorded_dependency_tail_is_equivalent_and_faster(tmp_path: Path) -> None:
