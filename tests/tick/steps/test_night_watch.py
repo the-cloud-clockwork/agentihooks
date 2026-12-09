@@ -66,3 +66,51 @@ def test_night_watch(store: RedisStore, monkeypatch: pytest.MonkeyPatch, changed
         assert next(agent for agent in store.agents(SLUG) if agent.name == "boss").state == "starting"
         assert any("stale" in action for action in actions)
         assert store.redis.get(store.key(SLUG, "master-start")) == "preserve until authorized"
+
+
+@pytest.mark.feature("night-watch-worker-freshness")
+def test_a_child_reply_after_the_step_deadline_has_no_parent_effect(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from scripts.tick import cpu_worker
+    from scripts.tick.deadline import Deadline
+
+    enforce(store)
+    rig = Rig()
+    for minute in (0, 4, 8):
+        run(store, rig, NOW + minute * MINUTE)
+    store.put_agent(SLUG, AgentRecord("boss", "master", "master", started_at=NOW, state="starting", seat="master@sw"))
+    clock = [0.0]
+    parent = Deadline.after(22, clock=lambda: clock[0])
+    observed = []
+    execute = cpu_worker.WORKER.run
+
+    def reply(name: str, payload: Any, deadline: Deadline) -> cpu_worker.Reply:
+        observed.append(deadline.remaining)
+        result = execute(name, payload, deadline)
+        clock[0] = 23.0
+        return result
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", reply)
+    monkeypatch.setattr(tick, "PLACING", nullcontext())
+    launched = []
+    monkeypatch.setattr(tick, "_master", lambda *args, **kwargs: launched.append(args) or ["spawned"])
+    values = {
+        "slug": SLUG,
+        "store": store,
+        "ledger": rig.ledger,
+        "runtime": rig.runtime,
+        "doc": {"tasks": []},
+        "now_ms": NOW + 10 * MINUTE,
+        "sleeping": False,
+        "deadline": parent,
+    }
+    actions = masters._night_watch_step(tick, values.__getitem__)
+
+    assert observed == [22.0]
+    assert launched == []
+    assert rig.ledger.alerts == []
+    assert next(agent for agent in store.agents(SLUG) if agent.name == "boss").state == "starting"
+    assert any("stale" in action for action in actions)
