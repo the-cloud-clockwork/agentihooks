@@ -168,7 +168,7 @@ jobs:
           Path('step-clock.json').write_text(json.dumps({'started': deadline - 660, 'deadline': deadline}))
           PYCODE
           sleep 70
-          python -m pytest -c /dev/null test_slow.py -v -n 2 -p tests.cpu_record -p scripts.ci_leg_evidence --cpu-path cpu.json
+          python -m pytest -c /dev/null test_slow.py -v -n 2 -p tests.cpu_record -p tests.ci_leg_evidence --cpu-path cpu.json
       - name: Upload the killed leg evidence
         if: always()
         uses: ./.github/actions/retry-upload

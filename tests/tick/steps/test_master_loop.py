@@ -258,8 +258,9 @@ def test_a_pass_without_the_tick_view_skips_and_keeps_the_window_open(
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
-def test_a_pass_without_tools_returns_no_actions() -> None:
-    assert _step().call(None, {"tools": None}.__getitem__) == []
+def test_a_pass_without_tools_returns_no_actions(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert run(store, START, monkeypatch, extra={"tools": None}) == []
+    assert (items(store), marked(store)) == ([], None)
 
 
 @pytest.mark.feature("master-loop-seat-inbox")

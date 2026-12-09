@@ -27,12 +27,14 @@ sys.meta_path.insert(0, Observe())
 """
 
 
-@pytest.mark.parametrize("variant", ["base", "head", "head_without_evidence"])
+@pytest.mark.parametrize("variant", ["base", "head", "head_without_evidence", "fix"])
 def test_import_startup(tmp_path: Path, variant: str) -> None:
     root = Path(__file__).resolve().parents[1]
     ref = "50d46b91ad079f7cb48a3c35d5cff0eda7ecf266"
     if variant == "base":
         ref += "^"
+    elif variant == "fix":
+        ref = "HEAD"
     tree = tmp_path / "tree"
     tree.mkdir()
     archive = subprocess.run(["git", "archive", ref], cwd=root, capture_output=True, check=True).stdout
@@ -95,6 +97,14 @@ def test_import_startup(tmp_path: Path, variant: str) -> None:
     ]
     if evidence:
         command.extend(["-p", "scripts.ci_leg_evidence"])
+    elif variant == "fix":
+        command.extend(
+            [
+                "-p",
+                "tests.ci_leg_evidence",
+                "tests/tick/steps/test_master_loop.py::test_a_pass_without_tools_returns_no_actions",
+            ]
+        )
     result = subprocess.run(command, cwd=tree, env=env, capture_output=True, text=True, timeout=180)
     rows = [json.loads(line) for path in tmp_path.glob("import-*.jsonl") for line in path.read_text().splitlines()]
     data = coverage.Coverage(data_file=str(tree / ".coverage"))
@@ -120,3 +130,6 @@ def test_import_startup(tmp_path: Path, variant: str) -> None:
     assert all(row["tracing"] is not evidence for row in imports)
     expected = {1, 2, 3, 4, 6, 8, 14, 21}
     assert (expected <= set(measured["scripts/gh_config.py"] or [])) is not evidence
+    if variant == "fix":
+        assert {1, 3, 5, 6} <= set(measured["scripts/__init__.py"] or [])
+        assert 25 in (data.get_data().lines("scripts/tick/steps/master_loop.py") or [])
