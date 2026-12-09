@@ -2,7 +2,7 @@
   "id": "merge-queue-spares-obsolete-and-requeued-unit-legs",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-crew-queue-obsolete-groups",
-  "behaviour": "A merge group unit leg checks protected queue currency after checkout and immediately before tests. Missing refs admit only a head proven already merged into live dev; unreadable evidence fails closed. Requeued groups restore successful authenticated legs across changed base and grader identities only when full tested trees, protected workflow and day evidence, all remaining effective inputs and leg plans agree. Source and destination provenance remain available. A tested workflow only tree change refuses reuse, incomplete evidence runs the full leg, and a dev push never copies restored group legs. Unit jobs start only after their shard split succeeds; failed, skipped or cancelled splits cannot launch artifact consumers.",
+  "behaviour": "A merge group unit leg checks protected queue currency after checkout and immediately before tests. Missing refs admit only a head proven already merged into live dev; unreadable evidence fails closed. Requeued groups restore successful authenticated legs across changed base and grader identities only when full tested trees, protected workflow and day evidence, all remaining effective inputs and leg plans agree. Source and destination provenance remain available. A tested workflow only tree change refuses reuse, incomplete evidence runs the full leg, and a dev push never copies restored group legs.",
   "seam": "scripts.ci_queue_order.leg_current and leg_main at setup and the unit execution boundary, including the complete protected runtime and actual API audit imports before package installation; scripts.ci_requeue_reuse.choose, confirmed and adopt_leg from select, split and unit jobs; scripts.ci_dev_reuse._complete",
   "tests": [
     "tests/test_ci_queue_order.py::test_the_stale_group_wording_matches_every_parser",
@@ -75,8 +75,7 @@
     "tests/test_ci_reuse.py::test_workflow_only_tested_tree_change_refuses_requeue_reuse",
     "tests/test_ci_queue_reuse_currency.py::test_currency_extraction_executes_the_protected_base_instead_of_the_tested_head",
     "tests/test_ci_requeue_reuse.py::test_same_inputs_keeps_both_original_evidence_records_unchanged",
-    "tests/test_ci_queue_reuse_currency.py::test_missing_queue_ref_reports_unknown_ancestry",
-    "tests/test_ci_queue_reuse_currency.py::test_unit_job_requires_a_successful_split"
+    "tests/test_ci_queue_reuse_currency.py::test_missing_queue_ref_reports_unknown_ancestry"
   ],
   "rules": [
     "requeue-reuse-skips-tree-or-inputs",
