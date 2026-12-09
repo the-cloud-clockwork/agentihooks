@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import scheduler
+from scripts.ci_lab import evidence, scheduler
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority
@@ -75,7 +75,9 @@ def test_uncertain_or_ineligible_replacement_preserves_merged_grade(tmp_path: Pa
     run, expander, old = prepared(tmp_path)
     if control != "live_group":
         expander.merged.add(HEAD_A)
-    if control in {"older", "unrelated"}:
+    if control == "older":
+        expander.ancestors = {(REPO, HEAD_B, HEAD_A)}
+    if control == "unrelated":
         expander.ancestors.clear()
     if control == "unknown":
         expander.unknown = True
@@ -128,6 +130,8 @@ def test_replacement_does_not_publish_a_verdict_or_grade_for_retired_head(tmp_pa
     assert run.engine.grade(old) is None
     assert [post for post in run.lab.poster.posts if post[0] == HEAD_A] == before
     assert run.lab.client.get(f"{scheduler.TREES}{REPO}|{TREE}") is None
+    assert list(run.lab.objects.keys(evidence.head_prefix(HEAD_A))) == []
+    assert not run.engine.registry.values.get(scheduler.contract.HEADS_GRADED_TOTAL)
 
 
 @pytest.mark.feature("lab-obsolete-merged-retirement")

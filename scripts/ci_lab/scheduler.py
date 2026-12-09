@@ -952,12 +952,15 @@ class Scheduler:
         merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, drain a batch
         of the old global done set, refresh the live grade summaries, enqueue the held units the budget admits, then
         advance every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
-        swept = self._sweep() + merged_retirement.replay(self)
+        retirement = merged_retirement.Ports(
+            self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
+        )
+        swept = self._sweep() + merged_retirement.replay(retirement)
         actions = [
             *self._retire_groups(),
             *self._intake(now_ms),
             *self._release(now_ms),
-            *merged_retirement.retire(self),
+            *merged_retirement.retire(retirement),
             *self._reap(now_ms),
             *self._drain(),
         ]
