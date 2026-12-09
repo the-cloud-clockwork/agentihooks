@@ -199,7 +199,54 @@ def test_compact_health_inputs_keep_identical_ordered_findings_and_rows() -> Non
         remote_control_failure={"at": 2, "message": "control failed", "unused": "details"},
         profile_decision={"master_placement": {"headless": True, "hive": "hive-one", "unused": "details"}},
     )
-    snapshot.rows[1].update(input_ticks=6, input_prompt="approve?", pane_state="working", tool_quiet_minutes=120)
+    snapshot.rows[1].update(
+        input_ticks=6, input_prompt="approve?", pane_state="working", tool_quiet_minutes=120, last_nudge_minutes=9
+    )
+    snapshot.rows.extend(
+        [
+            {
+                "name": "master@old-control",
+                "lane": "master",
+                "state": "running",
+                "started_at": 3,
+                "remote_control_failure": {"at": 2, "message": "old failure"},
+            },
+            {
+                "name": "master@finished",
+                "lane": "master",
+                "state": "finished",
+                "desired_route_kind": "interactive",
+                "route_kind": "subscription",
+                "profile_decision": {"master_placement": {"headless": True, "hive": "old-hive"}},
+            },
+        ]
+    )
+    for number, task in enumerate(snapshot.ledger["tasks"][:5]):
+        task["gain"] = 5 - number
+        snapshot.ledger["_meta"]["events"].append(
+            {"kind": "added", "by": WORKERS[0], "target": f"tasks/{task['id']}", "at": 200000 + number}
+        )
+    snapshot.ledger["_meta"]["events"].extend(
+        {
+            "kind": "task started",
+            "by": WORKERS[0],
+            "target": "tasks/t1",
+            "at": 300000 + number,
+            "head": "base" if number < 3 else "new",
+            "after": "dependency" if number == 1 else None,
+        }
+        for number in range(5)
+    )
+    snapshot.ledger["_meta"]["events"].extend(
+        {
+            "kind": "launch failed",
+            "by": WORKERS[0],
+            "target": "tasks/t1",
+            "at": 400000 + number,
+            "error": f"failure {number}",
+        }
+        for number in range(2)
+    )
     compact = health_compute.compact(snapshot)
     original = _inline(snapshot)
     assert _plain(health_compute.compute(compact)) == _plain(original)
