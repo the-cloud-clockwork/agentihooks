@@ -182,6 +182,41 @@ def plain_copies(code: str) -> str:
     return module.with_changes(body=body).code
 
 
+def source_identity(code: str, filename: str) -> str:
+    import libcst as cst
+    import libcst.matchers as m
+
+    def named(node: cst.BaseStatement) -> cst.BaseStatement:
+        if not isinstance(node, cst.FunctionDef):
+            return node
+        if not (
+            "__mutmut_" in node.name.value
+            or node.name.value.endswith("_orig")
+            or any(
+                m.matches(decorator.decorator, m.Call(func=m.Name("_mutmut_mutated"))) for decorator in node.decorators
+            )
+        ):
+            return node
+        return node.with_changes(decorators=[*node.decorators, cst.Decorator(cst.Name("_mutmut_source_identity"))])
+
+    module = cst.parse_module(code)
+    body = [
+        statement.with_changes(body=statement.body.with_changes(body=[named(node) for node in statement.body.body]))
+        if isinstance(statement, cst.ClassDef)
+        else named(statement)
+        for statement in module.body
+    ]
+    index = next(index for index, statement in enumerate(body) if isinstance(statement, cst.FunctionDef | cst.ClassDef))
+    identity = get_mutant_name(Path(filename), "").rstrip(".")
+    helper = cst.parse_module(
+        "def _mutmut_source_identity(function: object) -> object:\n"
+        f"    setattr(function, '__module__', {identity!r})\n"
+        "    return function\n"
+    )
+    body[index:index] = helper.body
+    return module.with_changes(body=body).code
+
+
 def mutation_counts(filename: str, source: str, changed: set[int]) -> tuple[int, list[str]]:
     """Count the graded mutants on changed lines and name the changed functions only ungraded mutants reach."""
     from libcst import FunctionDef
@@ -217,6 +252,8 @@ def selected_mutants(
     code, names = combine_mutations_to_source(module, selected)
     if any(getattr(mutation.contained_by_top_level_function, "decorators", None) for mutation in selected):
         code = plain_copies(code)
+    if names and filename.startswith(".github/coverage/"):
+        code = source_identity(code, filename)
     return code, list(names)
 
 

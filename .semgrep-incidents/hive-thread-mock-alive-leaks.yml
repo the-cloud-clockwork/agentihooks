@@ -23,4 +23,4 @@ rules:
           - pattern: $MP.setattr($TARGET, $FACTORY)
           - metavariable-regex:
               metavariable: $TARGET
-              regex: ^["']threading\.Thread(?:\.[A-Za-z_]\w*)?["']$
+              regex: ^["'](?:[A-Za-z_]\w*\.)*threading\.Thread(?:\.[A-Za-z_]\w*)?["']$

@@ -100,3 +100,35 @@ def test_real_proxy_mutants_run_against_existing_timeout_assertions(
     counts = report["files"][0]["counts"]
     assert counts.get("killed", 0) > 0, report
     assert set(counts) == {"killed"}, report
+
+
+@pytest.mark.feature("coverage-proxy-mutation-discovery")
+def test_mutated_proxy_keeps_its_loader_name_and_uses_source_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from typing import Any
+
+    from mutmut.configuration import Config
+
+    from scripts.ci_mutation.selection import selected_mutants
+
+    monkeypatch.setattr(
+        Config,
+        "get",
+        lambda: SimpleNamespace(do_not_mutate_patterns=[], source_paths=[], max_stack_depth=-1, use_setproctitle=False),
+    )
+    source = "def loader_name():\n    return __name__\n\ndef value(number):\n    return number + 1\n"
+    generated, names = selected_mutants(".github/coverage/proxy.py", source, {5})
+    assert names
+
+    def loaded() -> dict[str, Any]:
+        namespace = dict[str, Any](__name__="sonar_proxy")
+        exec(compile(generated, "<proxy>", "exec"), namespace)
+        assert namespace["loader_name"]() == "sonar_proxy"
+        assert namespace["value"].__wrapped__.__module__ == ".github.coverage.proxy"
+        return namespace
+
+    monkeypatch.delenv("MUTANT_UNDER_TEST", raising=False)
+    assert loaded()["value"](1) == 2
+    for name in names:
+        monkeypatch.setenv("MUTANT_UNDER_TEST", f".github.coverage.proxy.{name}")
+        assert loaded()["value"](1) != 2

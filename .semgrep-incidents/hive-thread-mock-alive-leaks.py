@@ -72,3 +72,10 @@ def test_class_double(monkeypatch: Any, module: Any) -> None:
 
     # ruleid: hive-thread-mock-alive-leaks
     monkeypatch.setattr(module.threading, "Thread", Worker)
+
+
+def test_qualified_dotted_target(monkeypatch: Any) -> None:
+    # ruleid: hive-thread-mock-alive-leaks
+    monkeypatch.setattr("scripts.hive.config_probes.threading.Thread", Mock())
+    # ruleid: hive-thread-mock-alive-leaks
+    monkeypatch.setattr("scripts.hive.config_probes.threading.Thread.start", Mock())
