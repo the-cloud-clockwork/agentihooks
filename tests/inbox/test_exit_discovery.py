@@ -9,9 +9,10 @@ from scripts.inbox.seats import PREFIX as SEATS
 from scripts.inbox.store import InboxStore
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("inbox-exits-bounded-discovery")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("inbox-exits-bounded-discovery")
 def test_historical_direct_and_taken_seat_mail_keep_their_settlement() -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
@@ -73,6 +74,7 @@ def measured_sweep(redis: Any, store: RedisStore, inbox: InboxStore, monkeypatch
     return dict(commands)
 
 
+@pytest.mark.feature("inbox-exits-bounded-discovery")
 def test_history_growth_does_not_expand_a_steady_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
