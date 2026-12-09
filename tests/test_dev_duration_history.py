@@ -50,6 +50,7 @@ def _restore(
 
 
 @pytest.mark.parametrize("count,expected", [(1, [90.0, 2.0]), (2, [50.0, 5.0]), (3, [12.0, 4.0])])
+@pytest.mark.feature("queue-duration-history")
 def test_queue_duration_history_uses_each_test_median(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, expected: list[float]
 ) -> None:
@@ -64,6 +65,7 @@ def test_queue_duration_history_uses_each_test_median(
     assert len({call[-1] for call in calls[1:]}) == count
 
 
+@pytest.mark.feature("queue-duration-history")
 def test_queue_duration_history_fills_each_sample_before_combining_and_keeps_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -76,12 +78,14 @@ def test_queue_duration_history_fills_each_sample_before_combining_and_keeps_ver
     assert actual == {"t.py::a": 10.0, "t.py::b": 14.0, "t.py::c": 22.0, "t.py::new": 14.0}
 
 
+@pytest.mark.feature("queue-duration-history")
 def test_queue_duration_history_keeps_a_failed_download_red(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(subprocess.CalledProcessError):
         _restore(tmp_path, monkeypatch, [{".test_durations": {"t.py::a": 1.0}}], ["t.py::a"], failure=True)
     assert not (tmp_path / ".test_durations").exists()
 
 
+@pytest.mark.feature("queue-duration-history")
 def test_queue_duration_history_refuses_an_empty_success_history(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -90,6 +94,7 @@ def test_queue_duration_history_refuses_an_empty_success_history(
 
 
 @pytest.mark.parametrize("value", [-1.0, float("nan"), float("inf")])
+@pytest.mark.feature("queue-duration-history")
 def test_queue_duration_history_refuses_invalid_measurements(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: float
 ) -> None:
@@ -97,6 +102,7 @@ def test_queue_duration_history_refuses_invalid_measurements(
         _restore(tmp_path, monkeypatch, [{".test_durations": {"t.py::a": value}}], ["t.py::a"])
 
 
+@pytest.mark.feature("queue-duration-history")
 def test_queue_duration_history_runs_from_the_group_head_after_collection() -> None:
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
