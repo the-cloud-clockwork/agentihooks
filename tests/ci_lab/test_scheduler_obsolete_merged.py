@@ -89,7 +89,11 @@ def test_uncertain_or_ineligible_replacement_preserves_merged_grade(tmp_path: Pa
             _elsewhere(run, head, "dev", "push", "pushed")
         else:
             run.push(head, lane="dev", ref="refs/heads/grade/test" if control == "grade_ref" else "")
-    run.tick(1100)
+    if control == "failed":
+        with pytest.raises(subprocess.SubprocessError, match="cannot expand replacement"):
+            run.tick(1100)
+    else:
+        run.tick(1100)
     assert run.engine.grade(old) is not None
     assert old in run.lab.client.smembers(scheduler.LIVE)
     assert scheduler.job_id(HEAD_A, unit(1)) in run.engine.queue.pending()
