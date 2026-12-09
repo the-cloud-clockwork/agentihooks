@@ -597,11 +597,20 @@ def test_leg_current_admits_a_ref_that_still_points_at_the_group_head(monkeypatc
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_leg_current_refuses_a_removed_ref(monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoints = []
+
     def record(endpoint: str) -> dict[str, Any]:
+        endpoints.append(endpoint)
+        if endpoint == "repos/owner/repo/compare/head...dev":
+            return {"status": "diverged"}
         raise subprocess.CalledProcessError(1, ["gh"], stderr=b"gh: Reference does not exist (HTTP 404)\n")
 
     monkeypatch.setattr(order, "record", record)
     assert order.leg_current("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head") is False
+    assert endpoints == [
+        "repos/owner/repo/git/ref/heads/gh-readonly-queue/dev/pr-2-base",
+        "repos/owner/repo/compare/head...dev",
+    ]
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
@@ -682,7 +691,7 @@ def test_leg_main_refuses_a_stale_group_with_the_plain_message(
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_leg_main_fails_open_on_an_unreadable_ref(
+def test_leg_main_fails_on_an_unreadable_ref(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     output = _leg_env(monkeypatch, tmp_path)
@@ -692,10 +701,10 @@ def test_leg_main_fails_open_on_an_unreadable_ref(
         raise subprocess.CalledProcessError(1, ["gh"], stderr=b"gh: Forbidden (HTTP 403)\n")
 
     monkeypatch.setattr(order, "leg_current", leg_current)
-    order.leg_main()
-    out = capsys.readouterr().out
-    assert out.startswith("::warning::")
-    assert output.read_text() == "current=true\n"
+    with pytest.raises(subprocess.CalledProcessError):
+        order.leg_main()
+    assert capsys.readouterr().out == ""
+    assert not output.exists()
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
@@ -703,7 +712,7 @@ def test_leg_main_fails_open_on_an_unreadable_ref(
     "error",
     [subprocess.TimeoutExpired(["gh"], 5), KeyError("ref"), IndexError(0), ValueError("json"), OSError("gh")],
 )
-def test_leg_main_fails_open_on_every_unreadable_ref_error(
+def test_leg_main_fails_on_every_unreadable_ref_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], error: Exception
 ) -> None:
     output = _leg_env(monkeypatch, tmp_path)
@@ -713,6 +722,7 @@ def test_leg_main_fails_open_on_every_unreadable_ref_error(
         raise error
 
     monkeypatch.setattr(order, "leg_current", leg_current)
-    order.leg_main()
-    assert capsys.readouterr().out.startswith("::warning::")
-    assert output.read_text() == "current=true\n"
+    with pytest.raises(type(error)):
+        order.leg_main()
+    assert capsys.readouterr().out == ""
+    assert not output.exists()
