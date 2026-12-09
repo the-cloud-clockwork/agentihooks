@@ -1,5 +1,5 @@
 # ruleid: lab-merged-retirement-without-proof-or-ownership
-def select(engine):
+def select(engine: object) -> None:
     for repo in repositories:
         for run, origin in groups.items():
             if engine._dev_reaches(repo, origin["head"]):
@@ -7,7 +7,7 @@ def select(engine):
 
 
 # ruleid: lab-merged-retirement-without-proof-or-ownership
-def select(engine):
+def select(engine: object) -> None:
     for repo in repositories:
         try:
             for run, origin in groups.items():
@@ -20,7 +20,7 @@ def select(engine):
 
 
 # ok: lab-merged-retirement-without-proof-or-ownership
-def select(engine):
+def select(engine: object) -> None:
     for repo in repositories:
         try:
             for run, origin in groups.items():
@@ -33,14 +33,14 @@ def select(engine):
 
 
 # ruleid: lab-merged-retirement-without-proof-or-ownership
-def replay(engine):
+def replay(engine: object) -> None:
     for run, item in journal.items():
         exclusive = sorted(set(item.jobs))
         dropped = rerun_rows.dropped(engine.queue, engine.objects, item.head, lambda _: engine.queue.retire(exclusive))
 
 
 # ok: lab-merged-retirement-without-proof-or-ownership
-def replay(engine):
+def replay(engine: object) -> None:
     for run, item in journal.items():
         exclusive = sorted(set(item.jobs) - owners)
         dropped = rerun_rows.dropped(engine.queue, engine.objects, item.head, lambda _: engine.queue.retire(exclusive))

@@ -2400,7 +2400,16 @@ class MirrorExpander:
         )
         if head in {line.split()[0] for line in listing.stdout.splitlines()}:
             return True
-        return self.dev_reaches(repo, head)
+        mirror = self._mirror(repo)
+        dev = self._dev_head(repo, mirror)
+        return (
+            subprocess.run(
+                ["git", "-C", str(mirror.store), "merge-base", "--is-ancestor", head, dev],
+                capture_output=True,
+                timeout=GROUPS_TIMEOUT_S,
+            ).returncode
+            == 0
+        )
 
     def dev_reaches(self, repo: str, head: str) -> bool:
         mirror = self._mirror(repo)
