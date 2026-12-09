@@ -1,0 +1,26 @@
+{
+  "id": "master-login-provenance-passive",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-provenance-passive",
+  "behaviour": "Master login slots record login completion, publication and recovery outcomes and cached access expiry in separate nonsecret metadata; the passive read command reads only that record and performs no credential access or authentication.",
+  "seam": "claude_login.master and main, master_claude_login.publish and restore, master_login_provenance.read",
+  "tests": [
+    "tests/test_master_login_provenance.py::test_existing_publication_contract_stays_exact",
+    "tests/test_master_login_provenance.py::test_legacy_read_is_unknown_and_creates_nothing",
+    "tests/test_master_login_provenance.py::test_expiry_uses_only_cached_access_metadata",
+    "tests/test_master_login_provenance.py::test_completion_is_durable_before_the_store_prompt",
+    "tests/test_master_login_provenance.py::test_failed_login_preserves_previous_provenance",
+    "tests/test_master_login_provenance.py::test_store_refusal_keeps_successful_completion",
+    "tests/test_master_login_provenance.py::test_publication_records_each_existing_outcome",
+    "tests/test_master_login_provenance.py::test_publication_failure_records_only_a_fixed_result",
+    "tests/test_master_login_provenance.py::test_recovery_records_outcome_and_selected_metadata",
+    "tests/test_master_login_provenance.py::test_slot_completion_resets_only_its_own_previous_metadata",
+    "tests/test_master_login_provenance.py::test_an_old_publication_cannot_replace_a_new_login",
+    "tests/test_master_login_provenance.py::test_removing_a_slot_invalidates_its_provenance",
+    "tests/test_master_login_provenance.py::test_passive_command_reads_only_its_sidecar_before_any_gate",
+    "tests/test_master_login_provenance.py::test_passive_command_rejects_an_invalid_slot_without_reading",
+    "tests/test_master_login_provenance.py::test_malformed_or_unallowlisted_metadata_is_never_printed",
+    "tests/test_master_login_provenance.py::test_publication_and_recovery_updates_preserve_each_other"
+  ],
+  "semgrep_rule": "feature-master-login-provenance-passive"
+}
