@@ -8,6 +8,7 @@ from scripts.ci_mutation.plan import touches_code
 from scripts.ci_mutation.runner import prepare_workspace
 from scripts.ci_mutation.scope import discover_changes, select_tests
 
+
 @pytest.mark.feature("coverage-proxy-mutation-discovery")
 def test_coverage_consumers_are_discovered_and_planned(tmp_path: Path) -> None:
     def git(*args: str) -> str:
