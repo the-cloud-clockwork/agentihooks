@@ -141,7 +141,7 @@ def test_projected_and_full_rank_plans_are_equal(store: RedisStore, autonomy: st
         ["v1.6.0"],
         frozenset({("a", "y")}),
     )
-    projected = dispatcher.rank_payload(found)
+    projected = getattr(dispatcher, "rank_payload")(found)
     assert dispatcher.rank_plan(projected) == dispatcher.rank_plan(found)
     assert replace(projected, doc=found.doc) == found
     assert source == original
@@ -154,7 +154,7 @@ def test_payload_retains_terminal_relationships_and_only_consumed_document_field
     found = dispatcher.Gathered(
         pinned.SLUG, store.config(pinned.SLUG), source, pinned.NOW, None, None, {}, [], frozenset()
     )
-    projected = dispatcher.rank_payload(found).doc
+    projected = getattr(dispatcher, "rank_payload")(found).doc
     assert projected["tasks"][0] == _terminal()
     assert projected["tasks"][1:] == source["tasks"][1:]
     assert projected["plans"] == [{"id": "plan", "depends_on": []}]
