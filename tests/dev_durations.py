@@ -3,6 +3,8 @@ import hashlib
 import json
 import math
 import statistics
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tests.duration_coverage import IncompleteDurations, collected_tests, validate_coverage
@@ -25,6 +27,53 @@ def _durations(path: Path) -> dict[str, float]:
 def adopt(folder: Path, version: str) -> dict[str, float]:
     measured = folder / f".test_durations-{version}"
     return {**_durations(folder / ".test_durations"), **(_durations(measured) if measured.exists() else {})}
+
+
+def _history(restored: Path, version: str, collected: list[str], repository: str) -> None:
+    response = subprocess.run(
+        [
+            "gh",
+            "api",
+            f"repos/{repository}/actions/workflows/test.yml/runs?branch=dev&event=push&status=success&per_page=3",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    runs = json.loads(response.stdout)["workflow_runs"]
+    if not runs:
+        raise ValueError("No passed dev push run supplied queue durations")
+
+    def download(run: dict[str, int]) -> dict[str, float]:
+        folder = restored / "history" / str(run["id"])
+        subprocess.run(
+            [
+                "gh",
+                "run",
+                "download",
+                str(run["id"]),
+                "--repo",
+                repository,
+                "--name",
+                "durations-merged",
+                "--dir",
+                str(folder),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        measured = adopt(folder, version)
+        fallback = statistics.median(measured.values())
+        return {node: measured.get(node, fallback) for node in collected}
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        samples = list(pool.map(download, runs))
+    combined = {node: statistics.median(sample[node] for sample in samples) for node in collected}
+    restored.mkdir(parents=True, exist_ok=True)
+    for name in (".test_durations", f".test_durations-{version}"):
+        (restored / name).write_text(json.dumps(combined, indent=4, sort_keys=True) + "\n")
+    print(f"Restoring median queue durations from passed dev push runs {[run['id'] for run in runs]}")
 
 
 def _adopt_cpu(restored: Path) -> None:
@@ -83,8 +132,14 @@ def main(argv: list[str] | None = None) -> None:
         "--collected", type=Path, help="where to write the test identifiers the coverage check collected"
     )
     parser.add_argument("--collection", type=Path, help="the test identifiers already collected for this head")
+    parser.add_argument("--history", action="store_true")
+    parser.add_argument("--repository")
     args = parser.parse_args(argv)
     collected = json.loads(args.collection.read_text()) if args.collection else collected_tests(_ROOT)
+    if args.history:
+        if not args.repository:
+            parser.error("--history requires --repository")
+        _history(args.restored, args.version, collected, args.repository)
     _choose(args.version, args.restored, collected)
     durations_path = _ROOT / ".test_durations"
     durations = _durations(durations_path)
