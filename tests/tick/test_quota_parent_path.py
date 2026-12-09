@@ -6,12 +6,12 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from scripts.tick.step import Context, Result
 
 from scripts.swarm import capacity, quota_notice, tick, timing
 from scripts.tick import cpu_worker, engine, pool, quota_path, registry
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.records import RevisionConflict
+from scripts.tick.step import Context, Result
 from tests.tick.test_quota_off_placer import View
 
 
