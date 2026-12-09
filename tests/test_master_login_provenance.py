@@ -651,9 +651,7 @@ def test_removal_and_publication_take_the_same_slot_lock(
 
 @pytest.mark.feature("master-login-provenance-passive")
 @pytest.mark.parametrize("removed", [False, True])
-def test_stale_completion_preserves_newer_or_removed_provenance(
-    isolated: Path, provenance: Any, removed: bool
-) -> None:
+def test_stale_completion_preserves_newer_or_removed_provenance(isolated: Path, provenance: Any, removed: bool) -> None:
     provenance.completed(isolated, 9)
     if removed:
         provenance.clear(isolated, 9)
@@ -664,9 +662,7 @@ def test_stale_completion_preserves_newer_or_removed_provenance(
 
 @pytest.mark.feature("master-login-provenance-passive")
 @pytest.mark.parametrize("already_removed", [False, True])
-def test_removal_preserves_the_highest_recorded_epoch(
-    isolated: Path, provenance: Any, already_removed: bool
-) -> None:
+def test_removal_preserves_the_highest_recorded_epoch(isolated: Path, provenance: Any, already_removed: bool) -> None:
     provenance.completed(isolated, 9)
     if already_removed:
         provenance.clear(isolated, 9)
@@ -679,9 +675,7 @@ def test_removal_preserves_the_highest_recorded_epoch(
 
 
 @pytest.mark.feature("master-login-provenance-passive")
-def test_removing_unknown_history_accepts_the_first_publication(
-    isolated: Path, provenance: Any
-) -> None:
+def test_removing_unknown_history_accepts_the_first_publication(isolated: Path, provenance: Any) -> None:
     isolated.mkdir(parents=True)
     provenance.clear(isolated)
     provenance.publication(isolated, "published", 1, 2000)
