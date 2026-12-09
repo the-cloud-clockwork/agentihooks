@@ -99,9 +99,7 @@ def test_import_startup(tmp_path: Path, variant: str) -> None:
     rows = [json.loads(line) for path in tmp_path.glob("import-*.jsonl") for line in path.read_text().splitlines()]
     data = coverage.Coverage(data_file=str(tree / ".coverage"))
     data.load()
-    measured = {
-        name: data.get_data().lines(name) for name in ("scripts/__init__.py", "scripts/gh_config.py")
-    }
+    measured = {name: data.get_data().lines(name) for name in ("scripts/__init__.py", "scripts/gh_config.py")}
     report = {
         "variant": variant,
         "revision": ref,
