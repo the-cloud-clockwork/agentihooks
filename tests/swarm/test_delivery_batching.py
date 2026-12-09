@@ -527,3 +527,16 @@ def test_queue_admission_uses_explicit_journal_swarm(monkeypatch: pytest.MonkeyP
     else:
         assert merge_queue.operate("queue", URL, github, journal=journal)["queued"]
     assert seen == ["explicit", "explicit"]
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_large_component_folds_in_bounded_writes_without_an_intermediate_claim(store: Any) -> None:
+    rows = [related(f"t{n}") for n in range(7)]
+    document = doc(*rows)
+    ledger = GroupLedger(rows)
+    config = store.config("sw")
+    assert grouping.group_pass("sw", config, store, ledger, document) == ["grouped tasks t1, t2, t3, t4 under t0"]
+    assert delivery_batching.claim_view(rows) == set()
+    assert grouping.group_pass("sw", config, store, ledger, document) == ["grouped tasks t5, t6 under t0"]
+    assert delivery_batching.claim_view(rows) == {"t0"}
+    assert rows[0]["group_members"] == [f"t{n}" for n in range(1, 7)]

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult, YesNo
+from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
 from scripts.swarm import difficulty, grouping
@@ -20,7 +20,9 @@ from tests.swarm.test_tick import FakeLedger, FakeRuntime
 PAGE = "scripts/swarm_ledger/static/js/render.js"
 
 
-def task(task_id, territory=("scripts/swarm/tick.py",), **fields):
+def task(
+    task_id: str, territory: tuple[str, ...] | list[str] = ("scripts/swarm/tick.py",), **fields: Any
+) -> dict[str, Any]:
     return {
         "id": task_id,
         "title": f"title {task_id}",
@@ -31,6 +33,7 @@ def task(task_id, territory=("scripts/swarm/tick.py",), **fields):
         "kind": "code",
         "profile": "engineer",
         "difficulty": "S",
+        "phase": "p1",
         "territory": list(territory),
         **fields,
     }
@@ -49,7 +52,7 @@ class GroupLedger(FakeLedger):
         super().__init__(tasks)
         self.groups, self.priorities = [], []
 
-    def group_tasks(self, slug, lead, members):
+    def group_tasks(self, slug: Any, lead: Any, members: Any, **guards: Any) -> None:
         assert slug == "sw"
         self.groups.append((lead, list(members)))
 
@@ -105,10 +108,10 @@ def test_filter_groups_overlapping_small_tasks_and_leaves_the_rest():
     assert ids(found) == [["a", "b"], ["c", "d"]]
 
 
-def test_filter_groups_tasks_on_the_same_page_area() -> None:
+def test_separate_page_files_do_not_establish_a_sibling_relation() -> None:
     other_page = "scripts/swarm_ledger/static/css/tasks.css"
     found = grouping.candidates(doc(task("a", territory=[PAGE]), task("b", territory=[other_page])))
-    assert ids(found) == [["a", "b"]]
+    assert ids(found) == []
     assert list(grouping.candidates(doc(task("a", territory=[PAGE]), task("b", territory=[other_page, "hooks"])))) == []
 
 
@@ -131,7 +134,12 @@ def test_filter_groups_tasks_on_the_same_page_area() -> None:
     ],
 )
 def test_filter_never_pairs_tasks_that_differ_depend_or_are_taken(other: dict[str, Any]) -> None:
-    assert list(grouping.candidates(doc(task("a"), other))) == []
+    found = list(grouping.candidates(doc(task("a"), other)))
+    if other.get("claimed_by") or other.get("difficulty") in ("M", "L"):
+        assert len(found) == 1
+        assert {row["id"] for row in found[0]} == {"a", "b"}
+    else:
+        assert found == []
 
 
 def test_filter_never_pairs_a_task_that_reaches_the_lead_through_a_done_task() -> None:
@@ -139,9 +147,9 @@ def test_filter_never_pairs_a_task_that_reaches_the_lead_through_a_done_task() -
     assert list(found) == []
 
 
-def test_filter_groups_tasks_without_a_territory_in_the_same_phase_and_profile():
+def test_phase_and_profile_alone_do_not_establish_siblings() -> None:
     found = grouping.candidates(doc(task("a", territory=[], phase="p1"), task("b", territory=[], phase="p1")))
-    assert ids(found) == [["a", "b"]]
+    assert ids(found) == []
 
 
 @pytest.mark.parametrize(
@@ -161,19 +169,19 @@ def test_filter_never_pairs_tasks_without_a_territory_outside_a_shared_phase_and
     assert list(grouping.candidates(doc(first, second))) == []
 
 
-def test_filter_caps_a_group_of_tasks_without_a_territory():
+def test_missing_relation_scope_keeps_tasks_separate() -> None:
     found = grouping.candidates(doc(*(task(f"x{n}", territory=[], phase="p1") for n in range(7))))
-    assert ids(found) == [["x0", "x1", "x2", "x3", "x4"], ["x5", "x6"]]
+    assert ids(found) == []
 
 
-def test_filter_caps_a_group_at_five_tasks():
+def test_filter_caps_each_component_transaction_at_five_tasks() -> None:
     found = grouping.candidates(doc(*(task(f"t{n}") for n in range(7))))
-    assert ids(found) == [["t0", "t1", "t2", "t3", "t4"], ["t5", "t6"]]
+    assert ids(found) == [["t0", "t1", "t2", "t3", "t4"]]
 
 
-def test_filter_keeps_the_ceiling_at_m():
+def test_related_medium_and_small_work_share_one_delivery() -> None:
     found = grouping.candidates(doc(task("a", difficulty="M"), task("b"), task("c")))
-    assert ids(found) == [["b", "c"]]
+    assert ids(found) == [["a", "b", "c"]]
 
 
 def test_the_highest_ranked_task_leads():
@@ -227,31 +235,36 @@ def synthetic(seed: int, count: int = 240) -> dict[str, Any]:
 
 def reference_candidates(ledger: dict[str, Any]) -> list[list[dict[str, Any]]]:
     known = {t["id"]: t for t in ledger["tasks"]}
-    pool = sorted((t for t in known.values() if reference_eligible(t, known)), key=ledger_rank.order)
-    used: set[str] = set()
+    pool = sorted(
+        (t for t in known.values() if t["state"] != "done" and not t.get("out_of_scope")), key=ledger_rank.order
+    )
+    order = {row["id"]: index for index, row in enumerate(pool)}
+    families: list[set[str]] = []
+    for row in pool:
+        joined = [family for family in families if any(reference_near(row, known[member]) for member in family)]
+        family = {row["id"]}
+        for related in joined:
+            family.update(related)
+            families.remove(related)
+        families.append(family)
     groups: list[list[dict[str, Any]]] = []
-    for lead in pool:
-        if lead["id"] in used:
+    for family in sorted(families, key=lambda members: min(order[member] for member in members)):
+        if len(family) < 2:
             continue
-        group = [lead]
-        for other in pool:
-            if len(group) == ledger_groups.MAX_TASKS:
-                break
-            if other["id"] in used or other is lead or not reference_near(lead, other):
-                continue
-            if not ledger_groups.refusal([*group, other], known):
-                group.append(other)
-        if len(group) > 1:
+        group = sorted((known[member] for member in family), key=lambda row: (ledger_rank.order(row), row["id"]))[
+            : ledger_groups.MAX_TASKS
+        ]
+        compatible = [
+            {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""} for row in group
+        ]
+        if not ledger_groups.refusal(compatible, known, ledger_groups.FOLD_CEILING):
             groups.append(group)
-            used.update(t["id"] for t in group)
     return groups
 
 
 def reference_near(lead: dict[str, Any], other: dict[str, Any]) -> bool:
     mine, theirs = lead.get("territory") or [], other.get("territory") or []
-    if not mine and not theirs:
-        return bool(lead.get("phase")) and lead.get("phase") == other.get("phase")
-    return _overlaps(mine, theirs) or (reference_on_page(mine) and reference_on_page(theirs))
+    return bool(lead.get("phase")) and lead.get("phase") == other.get("phase") and _overlaps(mine, theirs)
 
 
 def reference_on_page(territory: list[str]) -> bool:
@@ -273,11 +286,11 @@ def test_candidates_match_the_full_pairing_on_a_synthetic_ledger(seed: int) -> N
 
 @pytest.mark.feature("dispatcher-group-bounded")
 def test_candidates_normalise_each_territory_entry_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    import scripts.swarm.tick as tick_module
+    from scripts.swarm import delivery_relations
 
     seen: list[str] = []
-    area = tick_module._area
-    monkeypatch.setattr(tick_module, "_area", lambda entry: seen.append(entry) or area(entry))
+    area = delivery_relations.area
+    monkeypatch.setattr(delivery_relations, "area", lambda entry: seen.append(entry) or area(entry))
     tasks = [task(f"t{n}", territory=[f"area{n}/one", f"area{n}/two"]) for n in range(60)]
     assert ids(grouping.candidates(doc(*tasks))) == []
     assert sorted(seen) == sorted(entry for t in tasks for entry in t["territory"])
@@ -375,40 +388,23 @@ def test_a_dense_cluster_of_medium_tasks_pairs_nothing(monkeypatch: pytest.Monke
     monkeypatch.setattr(
         ledger_groups, "refusal", lambda tasks, *rest: sizes.append(len(tasks)) or refusal(tasks, *rest)
     )
-    medium = [task(f"m{n}", territory=["scripts/swarm"], difficulty="M") for n in range(100)]
-    assert ids(grouping.candidates(doc(*medium, task("s0"), task("s1")))) == [["s0", "s1"]]
+    medium = [
+        task(f"m{n}", territory=["scripts/swarm"], difficulty="M", intended_files=[f"scripts/m{n}.py"])
+        for n in range(100)
+    ]
+    assert ids(grouping.candidates(doc(*medium, task("s0", territory=["other"]), task("s1", territory=["other"])))) == [
+        ["s0", "s1"]
+    ]
     assert [size for size in sizes if size > 1] == [2]
 
 
-def test_the_classifier_names_every_task_in_each_set(asked, store):
+def test_deterministic_grouping_does_not_consult_the_classifier(asked: Any, store: Any) -> None:
     calls = asked(0.9)
     config = store.update("sw", autonomy="delegate")
-    grouping.group_pass("sw", config, store, GroupLedger([]), doc(task("a"), task("b")))
-    state, questions, kw = calls[0]
-    assert kw == {"purpose": "task-grouping"}
-    assert questions == {
-        "group_0": YesNo(
-            "Tasks a titled title a, b titled title b: is this one change surface that one pull request, one review "
-            "and one browser check cover?",
-            true="one change surface, one review and one browser check cover every task",
-            false="the tasks need separate changes, reviews or browser checks",
-        )
-    }
-    assert state == {
-        "overview": "o",
-        "groups": [
-            [
-                {
-                    "id": name,
-                    "title": f"title {name}",
-                    "description": f"spec {name}",
-                    "difficulty": "S",
-                    "territory": ["scripts/swarm/tick.py"],
-                }
-                for name in "ab"
-            ]
-        ],
-    }
+    ledger = GroupLedger([])
+    grouping.group_pass("sw", config, store, ledger, doc(task("a"), task("b")))
+    assert calls == []
+    assert ledger.groups == [("a", ["b"])]
 
 
 def test_delegate_applies_the_group_and_tells_the_master(asked, store):
@@ -450,30 +446,36 @@ def test_lower_autonomy_raises_a_priority_and_asks_the_master(asked, store, auto
     assert store.redis.hget(store.key("sw", grouping.SEEN), "a,b,c") == "proposed"
 
 
-def test_a_set_is_asked_once(asked, store):
+def test_a_set_is_proposed_once(asked: Any, store: Any) -> None:
     calls = asked(0.9)
     config = store.update("sw", autonomy="manual")
     ledger = GroupLedger([])
     for _ in range(2):
         grouping.group_pass("sw", config, store, ledger, doc(task("a"), task("b")))
-    assert len(calls) == 1 and len(ledger.priorities) == 1
+    assert calls == []
+    assert len(ledger.priorities) == 1
 
 
 @pytest.mark.parametrize("noul", [0.59, None, float("nan"), True])
-def test_a_set_the_classifier_does_not_confirm_is_declined_for_good(asked, store, noul):
+def test_classifier_results_do_not_veto_mandatory_folding(asked: Any, store: Any, noul: Any) -> None:
     calls = asked(noul)
     ledger = GroupLedger([])
     for _ in range(2):
-        assert grouping.group_pass("sw", store.config("sw"), store, ledger, doc(task("a"), task("b"))) == []
-    assert ledger.groups == [] and len(calls) == 1
-    assert store.redis.hget(store.key("sw", grouping.SEEN), "a,b") == "declined"
+        grouping.group_pass("sw", store.config("sw"), store, ledger, doc(task("a"), task("b")))
+    assert ledger.groups == [("a", ["b"])]
+    assert calls == []
+    assert store.redis.hget(store.key("sw", grouping.SEEN), "a,b") == "applied"
 
 
-def test_a_declined_set_goes_on_to_the_next_set(asked, store):
-    asked(0.1, 0.9)
+def test_each_related_component_folds_without_a_classifier_vote(asked: Any, store: Any) -> None:
+    calls = asked(0.1, 0.9)
     ledger = GroupLedger([])
     tasks = doc(task("a"), task("b"), task("c", territory=["docs"]), task("d", territory=["docs"]))
-    assert grouping.group_pass("sw", store.config("sw"), store, ledger, tasks) == ["grouped tasks d under c"]
+    assert grouping.group_pass("sw", store.config("sw"), store, ledger, tasks) == [
+        "grouped tasks b under a",
+        "grouped tasks d under c",
+    ]
+    assert calls == []
 
 
 def test_confidence_at_the_floor_confirms(asked, store):
@@ -483,23 +485,30 @@ def test_confidence_at_the_floor_confirms(asked, store):
     assert ledger.groups == [("a", ["b"])]
 
 
-def test_no_classifier_forms_no_group_and_asks_again_later(monkeypatch, store, asked):
-    def down(*args, **kwargs):
+def test_classifier_outage_does_not_hold_a_known_delivery(
+    monkeypatch: pytest.MonkeyPatch, store: Any, asked: Any
+) -> None:
+    def down(*args: Any, **kwargs: Any) -> None:
         raise ClassifierUnavailable("down")
 
     monkeypatch.setattr(grouping, "decide", down)
     ledger = GroupLedger([])
-    assert grouping.group_pass("sw", store.config("sw"), store, ledger, doc(task("a"), task("b"))) == []
-    asked(0.9)
+    assert grouping.group_pass("sw", store.config("sw"), store, ledger, doc(task("a"), task("b"))) == [
+        "grouped tasks b under a"
+    ]
+    calls = asked(0.9)
     grouping.group_pass("sw", store.config("sw"), store, ledger, doc(task("a"), task("b")))
     assert ledger.groups == [("a", ["b"])]
+    assert calls == []
 
 
-def test_at_most_three_sets_are_asked_per_tick(asked, store):
+def test_at_most_three_components_are_proposed_per_tick(asked: Any, store: Any) -> None:
     calls = asked(0.1, 0.1, 0.1)
     tasks = [task(f"{area}{n}", territory=[area]) for area in "pqrs" for n in range(2)]
-    grouping.group_pass("sw", store.config("sw"), store, GroupLedger([]), doc(*tasks))
-    assert len(calls[0][1]) == 3
+    ledger = GroupLedger([])
+    grouping.group_pass("sw", store.config("sw"), store, ledger, doc(*tasks))
+    assert len(ledger.priorities) == 3
+    assert calls == []
 
 
 def test_a_refused_group_write_goes_on_to_the_next_set(asked, store):
@@ -738,12 +747,13 @@ def test_only_members_that_still_point_at_the_lead_are_released(store):
     assert found["tasks"][2]["merged_into"] == "z"
 
 
-def test_a_released_member_returns_to_the_claim_queue(store):
+def test_released_related_members_wait_for_one_delivery_owner(store: Any) -> None:
     found = grouped({"state": "blocked", "claimed_by": ENGINEER}, CHANGED_AFTER)
     rows = {t["id"]: t for t in found["tasks"]}
     assert _claimable("sw", store, rows, found, "eng") == []
     release(store, found)
-    assert [t["id"] for t in _claimable("sw", store, rows, found, "eng")] == ["b", "c"]
+    assert _claimable("sw", store, rows, found, "eng") == []
+    assert ids(grouping.candidates(found)) == [["a", "b", "c"]]
 
 
 def test_the_tick_releases_members_of_a_stopped_lead(store):
