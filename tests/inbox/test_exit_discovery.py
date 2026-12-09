@@ -170,7 +170,7 @@ def test_a_send_during_quiet_pruning_keeps_the_mailbox(monkeypatch: pytest.Monke
 
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
-def test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable() -> None:
+def test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable(monkeypatch: pytest.MonkeyPatch) -> None:
     import fakeredis
 
     from scripts.inbox import open_mailboxes
@@ -194,6 +194,12 @@ def test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable() -> N
     assert open_mailboxes.discover(member) == {"second-life"}
     _, shared = member.keys_at(["second-life"])
     assert shared[member.key(open_mailboxes.ADDRESSES)] == ["second-life"]
+    redirected = inbox.send("sender", "relocate-first", "redirect contract")
+    monkeypatch.setattr(inbox, "home_store", lambda address: member)
+    relocated = inbox.redirect(redirected.id, "sender", "relocated-mailbox", "host changed")
+    assert relocated is not None
+    assert open_mailboxes.discover(member) == {"second-life", "relocated-mailbox"}
+    assert member.get(redirected.id).address == "relocated-mailbox"
 
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
@@ -338,10 +344,24 @@ def test_legacy_bootstrap_resumes_its_cursor_and_restores_indexed_open_mail(monk
     second = inbox.send("sender", "old-second", "second contract")
     redis.delete(inbox.key(open_mailboxes.ADDRESSES))
     scans: list[int] = []
+    connection = redis.connection_pool.get_connection()
+    redis.connection_pool.release(connection)
+    send = type(connection).send_packed_command
+    wire: list[bytes] = []
+
+    def sent(connection: Any, commands: list[bytes], *args: Any, **kwargs: Any) -> Any:
+        wire.extend(commands)
+        return send(connection, commands, *args, **kwargs)
+
+    def no_rebuild(address: str) -> list[Any]:
+        raise AssertionError(f"an indexed mailbox must not be rebuilt: {address}")
+
+    monkeypatch.setattr(type(connection), "send_packed_command", sent)
+    monkeypatch.setattr(inbox, "open_items", no_rebuild)
 
     def page(*, cursor: int, match: str, count: int) -> tuple[int, list[str]]:
         assert match == inbox.key("address", "") + "*"
-        assert count > 0
+        assert 0 < count <= 4096
         scans.append(cursor)
         return {0: (37, [inbox.key("address", first.address)]), 37: (0, [inbox.key("address", second.address)])}[cursor]
 
@@ -351,6 +371,7 @@ def test_legacy_bootstrap_resumes_its_cursor_and_restores_indexed_open_mail(monk
     assert not redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
     assert open_mailboxes.discover(InboxStore(redis)) == {first.address, second.address}
     assert scans == [0, 37]
+    assert b"$5\r\nMULTI\r\n" not in b"".join(wire)
     assert redis.get(inbox.key("open-addresses-cursor")) == "0"
     assert redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
 
@@ -426,9 +447,11 @@ def test_open_seat_notices_are_settled_without_historical_occupants() -> None:
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     notice = inbox.send("swarm", "eng-1@sw", TEMPLATE)
+    foreign = inbox.send("swarm", "eng-1@other", TEMPLATE)
     assert store.seats.pending_exits("sw") == {}
     assert exits.sweep(inbox, "sw", store, dict) == []
     assert inbox.get(notice.id).reason == f"done: {exits.UNKNOWN_OWNER}"
+    assert inbox.get(foreign.id).state == "pending"
 
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
