@@ -54,6 +54,7 @@ class LegEvidence:
             "role": role,
             "deadline": deadline,
             "elapsed": time.monotonic() - started,
+            "captured_at": time.monotonic(),
             "cgroup": counters,
         }
         (directory / f"snapshot-{pid}.json").write_text(json.dumps(snapshot) + "\n")
@@ -76,13 +77,13 @@ def pytest_configure_node(node: Any) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    seconds = os.environ.get("CI_LEG_CAPTURE_SECONDS")
-    if seconds is None:
+    absolute = os.environ.get("CI_LEG_CAPTURE_DEADLINE")
+    if absolute is None:
         return
     worker = getattr(config, "workerinput", {})
     deadline = worker.get("ci_leg_deadline")
     if deadline is None:
-        deadline = time.monotonic() + float(seconds)
+        deadline = float(absolute)
     evidence = LegEvidence(Path(os.environ["CI_LEG_EVIDENCE"]), deadline, worker.get("workerid", "controller"))
     config.stash[STATE] = evidence
     config.add_cleanup(evidence.close)
