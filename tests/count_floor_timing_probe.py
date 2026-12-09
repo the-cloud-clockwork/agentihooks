@@ -99,6 +99,12 @@ def test_count_floor_fixture_timing(tmp_path: Path) -> None:
             for entry in measurements
         ]
         assert all(identity == identities[0] for identity in identities)
+        before_times = [entry["worker_seconds"] for entry in measurements if entry["mode"] == "before"]
+        after_times = [entry["worker_seconds"] for entry in measurements if entry["mode"] == "after"]
+        if after_times:
+            assert max(after_times) <= min(before_times) / 2, [
+                (entry["mode"], entry["worker_seconds"]) for entry in measurements
+            ]
     finally:
         subject.unlink(missing_ok=True)
 
