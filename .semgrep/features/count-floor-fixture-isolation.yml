@@ -16,3 +16,16 @@ rules:
       include:
         - /tests/test_count_floor.py
         - '*.test.py'
+  - id: feature-count-floor-fixture-cli-startup
+    languages: [python]
+    severity: ERROR
+    message: The admission fixture calls the floor directly; dedicated CLI tests retain subprocess coverage.
+    patterns:
+      - pattern-inside: |
+          def _floor(...):
+            ...
+      - pattern: subprocess.run([$PYTHON, "-m", "tests.count_floor", ...], ...)
+    paths:
+      include:
+        - /tests/test_count_floor.py
+        - '*.test.py'
