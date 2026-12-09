@@ -1,0 +1,6 @@
+{
+  "scripts/master_login_provenance.py:scripts.master_login_provenance.x__write:cde3e0ba4113e53be5ecaae81a8fa3dd0fb03d37a10b0892c8b7cd3877f80894": {
+    "reader": "standards-reader",
+    "reason": "On supported Linux Python 3.12 and later, replacement moves the temporary pathname and the finally block removes any remaining pathname. NamedTemporaryFile cleanup catches FileNotFoundError. Enabling deletion or omitting its argument changes no output. Reader inspected the supported runtime cleanup and exit implementation."
+  }
+}
