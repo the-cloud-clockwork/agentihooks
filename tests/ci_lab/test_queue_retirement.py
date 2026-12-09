@@ -2,6 +2,7 @@ import pytest
 
 from scripts.ci_lab import queue
 from tests.ci_lab.test_queue import found, take, unit
+from tests.ci_lab.test_queue import client as client
 from tests.ci_lab.test_queue import jobs as jobs
 
 
