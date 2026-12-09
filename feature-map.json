@@ -18629,7 +18629,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3009",
       "behaviour": "A bounded projected relation query retains active repository scoped siblings, transitive group ownership and explicit unknown evidence without exporting the active ledger.",
-      "seam": "LedgerClient.delivery_siblings and task_list.selecting",
+      "seam": "task_list.selecting and delivery_relations.select through the ledger swarm port, and LedgerClient.delivery_siblings",
       "tests": [
         "tests/swarm_ledger/test_delivery_siblings.py::test_query_selects_repository_scoped_siblings",
         "tests/swarm_ledger/test_delivery_siblings.py::test_query_keeps_each_active_state_and_excludes_completed_work",
@@ -18654,7 +18654,18 @@
         "tests/swarm_ledger/test_delivery_siblings.py::test_territory_relations_stay_inside_declared_phase",
         "tests/swarm_ledger/test_delivery_siblings.py::test_document_and_complete_plan_identity_cross_phase",
         "tests/swarm_ledger/test_delivery_siblings.py::test_seam_relations_require_the_same_declared_phase",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_relation_index_normalizes_each_territory_once"
+        "tests/swarm_ledger/test_delivery_siblings.py::test_relation_index_normalizes_each_territory_once",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_legacy_and_structured_identity_share_one_delivery",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_local_repository_paths_preserve_delivery_scope",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_legal_path_suffixes_do_not_join_unrelated_territory",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_malformed_scope_lists_are_explicit_unknown_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_unphased_scope_cannot_join_seams_or_territory",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_merged_member_link_preserves_the_owner_without_reciprocal_metadata",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_rows_keep_the_first_bounded_marker_in_source_order",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_repository_scope_retains_matching_unknown_delivery",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_invalid_evidence_names_the_contract_to_repair",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_omitted_optional_batching_fields_require_no_file_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_child_territory_query_finds_its_parent_delivery"
       ],
       "rules": [
         "delivery-sibling-query-bypass",
