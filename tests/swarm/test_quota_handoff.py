@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import capacity, quota_handoff, quota_notice, runtime
+from scripts.swarm import capacity, quota_compute, quota_handoff, quota_notice, runtime
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
@@ -910,7 +910,7 @@ def _spoke(
         return list(rows[-1])
 
     monkeypatch.setattr(capacity, "accounts", read)
-    monkeypatch.setattr(capacity, "calculate", lambda *_args, **_kwargs: {"allocation": {}, "placements": {}})
+    monkeypatch.setattr(quota_compute, "compute", lambda *_args, **_kwargs: {"allocation": {}, "placements": {}})
     monkeypatch.setattr(runtime.plugins, "claude_only", lambda _: False)
     monkeypatch.setattr(
         rt,

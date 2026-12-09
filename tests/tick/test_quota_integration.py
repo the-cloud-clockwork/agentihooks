@@ -26,9 +26,7 @@ store = quota_store
 @pytest.fixture
 def base_capacity(tmp_path: Path) -> ModuleType:
     root = Path(__file__).resolve().parents[2]
-    base = subprocess.run(
-        ["git", "merge-base", "HEAD", "origin/dev"], cwd=root, check=True, capture_output=True, text=True
-    ).stdout.strip()
+    base = "origin/dev"
     source = subprocess.run(
         ["git", "show", f"{base}:scripts/swarm/capacity.py"], cwd=root, check=True, capture_output=True, text=True
     ).stdout
@@ -80,9 +78,34 @@ def test_quota_child_matches_independent_base_with_declared_master_and_warning(
         assert all(slot["account"] != "warned" for slots in reply.value["placements"].values() for slot in slots)
 
 
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+@pytest.mark.parametrize("master_harness", [None, "claude", "codex"])
+def test_runtime_snapshot_preserves_absent_and_explicit_master_reservations(
+    base_capacity: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, master_harness: str | None
+) -> None:
+    lanes: dict[str, dict[str, str]] = {} if master_harness is None else {"master": {"agent": master_harness}}
+    config = SwarmConfig(
+        "quota", str(tmp_path), max_eng=3, max_ci=0, max_plan=0, max_review=0, scaling="manual", lanes=lanes
+    )
+    rows = [capacity.Account("claude", "pool", "OPEN", 0, 90, 90, 3)]
+    runtime = HerdrRuntime(home=tmp_path)
+    runtime.quota_accounts = lambda *args, **kwargs: list(rows)
+    monkeypatch.setattr(runtime, "host", lambda: None)
+    monkeypatch.setattr(runtime, "_quota_warned", lambda: {})
+    monkeypatch.setattr(master_pin, "declared", lambda environ: "")
+    demand = {"eng": 3}
+    expected = base_capacity.calculate(config, rows, [], demand)
+
+    numeric, _ = runtime.quota_snapshot(config, [], 5.0, demand)
+
+    assert quota_compute.compute(numeric) == expected
+    assert ("master" in config.lanes) is (master_harness is not None)
+
+
 @pytest.fixture
 def real_parent(store: RedisStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     row = agent(store)
+    store.update("sw", lanes={"master": {"agent": "claude"}})
     ledger = FakeLedger([{"id": "t1", "state": "claimed", "claimed_by": row.name, "difficulty": "M"}])
     runtime = HerdrRuntime(home=tmp_path)
     readings = [capacity.Account("claude", "a", "OPEN", 1, 15, 90, 3)]
