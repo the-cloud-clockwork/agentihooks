@@ -1,6 +1,5 @@
 from unittest.mock import call, patch
 
-import fakeredis
 import pytest
 
 from scripts.inbox.seats import Occupancy, SeatRegistry
@@ -10,6 +9,8 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("handoff-observe-occupants")
 def test_occupants_batches_distinct_addresses_and_preserves_decoding() -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     seats = SeatRegistry(redis)
     redis.hset(seats.key("eng-1@sw"), mapping={"occupant": "first", "generation": 7})
@@ -36,6 +37,8 @@ def test_occupants_batches_distinct_addresses_and_preserves_decoding() -> None:
 
 @pytest.mark.feature("handoff-observe-occupants")
 def test_occupants_does_not_open_a_pipeline_for_an_empty_input() -> None:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     with patch.object(redis, "pipeline", side_effect=AssertionError("empty batch")):
         assert SeatRegistry(redis).occupants(iter([])) == {}

@@ -2,7 +2,6 @@ import json
 from typing import Any
 from unittest.mock import patch
 
-import fakeredis
 import pytest
 
 from scripts.handoff import transfers
@@ -14,6 +13,8 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def store() -> RedisStore:
+    import fakeredis
+
     result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     result.create(SwarmConfig("sw", "/repo", 1, 0))
     return result
