@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci_duration_history import combine
 from tests import dev_durations
 
 pytestmark = [pytest.mark.unit, pytest.mark.feature("queue-duration-history")]
@@ -15,38 +16,19 @@ def _restore(
     monkeypatch: pytest.MonkeyPatch,
     samples: list[dict[str, dict[str, float]]],
     collected: list[str],
-    failure: bool = False,
-) -> tuple[dict[str, float], list[list[str]]]:
-    calls: list[list[str]] = []
-
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        calls.append(command)
-        assert kwargs == {"check": True, "capture_output": True, "text": True}
-        if command[1] == "api":
-            assert command[2] == (
-                "repos/owner/repo/actions/workflows/test.yml/runs?branch=dev&event=push&status=success&per_page=3"
-            )
-            return subprocess.CompletedProcess(
-                command, 0, json.dumps({"workflow_runs": [{"id": i + 1} for i in range(len(samples))]})
-            )
-        assert command[1:3] == ["run", "download"]
-        assert command[4:8] == ["--repo", "owner/repo", "--name", "durations-merged"]
-        if failure:
-            raise subprocess.CalledProcessError(1, command)
-        folder = Path(command[command.index("--dir") + 1])
-        folder.mkdir(parents=True, exist_ok=True)
-        for name, durations in samples[int(command[3]) - 1].items():
+) -> dict[str, float]:
+    history = root / "history"
+    history.mkdir()
+    for index, sample in enumerate(samples):
+        folder = history / str(index)
+        folder.mkdir()
+        for name, durations in sample.items():
             (folder / name).write_text(json.dumps(durations))
-        return subprocess.CompletedProcess(command, 0, "")
-
-    monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(dev_durations, "_ROOT", root)
     collection = root / "collected.json"
     collection.write_text(json.dumps(collected))
-    dev_durations.main(
-        ["3.12", str(root / "restored"), "--collection", str(collection), "--history", "--repository", "owner/repo"]
-    )
-    return json.loads((root / ".test_durations").read_text()), calls
+    dev_durations.main(["3.12", str(root / "restored"), "--collection", str(collection), "--history", str(history)])
+    return json.loads((root / ".test_durations").read_text())
 
 
 @pytest.mark.parametrize("count,expected", [(1, [90.0, 2.0]), (2, [50.0, 5.0]), (3, [12.0, 4.0])])
@@ -59,10 +41,8 @@ def test_queue_duration_history_uses_each_test_median(
         {".test_durations": {"t.py::a": 10.0, "t.py::b": 8.0}},
         {".test_durations": {"t.py::a": 12.0, "t.py::b": 4.0}},
     ][:count]
-    actual, calls = _restore(tmp_path, monkeypatch, samples, ["t.py::a", "t.py::b"])
+    actual = _restore(tmp_path, monkeypatch, samples, ["t.py::a", "t.py::b"])
     assert actual == {"t.py::a": expected[0], "t.py::b": expected[1]}
-    assert len(calls) == count + 1
-    assert len({call[-1] for call in calls[1:]}) == count
 
 
 @pytest.mark.feature("queue-duration-history")
@@ -74,15 +54,37 @@ def test_queue_duration_history_fills_each_sample_before_combining_and_keeps_ver
         {".test_durations": {"t.py::a": 10.0, "t.py::b": 14.0, "t.py::c": 30.0}},
         {".test_durations": {"t.py::a": 20.0, "t.py::b": 24.0}},
     ]
-    actual, _ = _restore(tmp_path, monkeypatch, samples, ["t.py::a", "t.py::b", "t.py::c", "t.py::new"])
+    actual = _restore(tmp_path, monkeypatch, samples, ["t.py::a", "t.py::b", "t.py::c", "t.py::new"])
     assert actual == {"t.py::a": 10.0, "t.py::b": 14.0, "t.py::c": 22.0, "t.py::new": 14.0}
 
 
 @pytest.mark.feature("queue-duration-history")
-def test_queue_duration_history_keeps_a_failed_download_red(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(subprocess.CalledProcessError):
-        _restore(tmp_path, monkeypatch, [{".test_durations": {"t.py::a": 1.0}}], ["t.py::a"], failure=True)
-    assert not (tmp_path / ".test_durations").exists()
+@pytest.mark.parametrize("runs", ["", "1"])
+def test_queue_duration_history_keeps_a_failed_download_red(tmp_path: Path, runs: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
+    step = next(step for step in workflow["jobs"]["split"]["steps"] if step.get("id") == "queue-size")
+    gh = tmp_path / "gh"
+    gh.write_text(
+        '#!/usr/bin/env bash\nset -euo pipefail\nif [[ "$1" == api ]]; then echo "$SAMPLE_RUNS"; else exit 1; fi\n'
+    )
+    gh.chmod(0o755)
+    prefix = step["run"].split("python -m tests.dev_durations")[0]
+    result = subprocess.run(
+        ["bash", "-e", "-c", prefix],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_REPOSITORY": "owner/repo",
+            "PYTHON_VERSION": "3.12",
+            "SAMPLE_RUNS": runs,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert not (tmp_path / "queue-input/3.12/.test_durations").exists()
 
 
 @pytest.mark.feature("queue-duration-history")
@@ -111,6 +113,23 @@ def test_queue_duration_history_runs_from_the_group_head_after_collection() -> N
     assert checkout["with"]["ref"] == "${{ github.sha }}"
     plan = next(step for step in steps if step.get("id") == "queue-size")
     command = next(line for line in plan["run"].splitlines() if "tests.dev_durations" in line)
-    assert '--history --repository "$GITHUB_REPOSITORY"' in command
+    assert '--history "$history"' in command
+    assert "branch=dev&event=push&status=success&per_page=3" in plan["run"]
+    assert 'pids+=("$!")' in plan["run"]
+    assert 'for pid in "${pids[@]}"; do wait "$pid"; done' in plan["run"]
     assert "--collection collected.json" in command
     assert plan["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+
+
+@pytest.mark.feature("queue-duration-history")
+def test_queue_duration_history_combines_measured_samples() -> None:
+    samples = [
+        {"t.py::a": 90.0, "t.py::b": 2.0},
+        {"t.py::a": 10.0, "t.py::b": 8.0},
+        {"t.py::a": 12.0, "t.py::b": 4.0},
+    ]
+    assert combine(samples, ["t.py::a", "t.py::b", "t.py::new"]) == {
+        "t.py::a": 12.0,
+        "t.py::b": 4.0,
+        "t.py::new": 9.0,
+    }

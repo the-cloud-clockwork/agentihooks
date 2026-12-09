@@ -537,7 +537,7 @@ def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_v
     gh.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
         'if [[ "${1:-}" == api ]]; then\n'
-        '  echo \'{"workflow_runs":[{"id":1}]}\'\n'
+        "  echo 1\n"
         "else\n"
         '  mkdir -p "${@: -1}"\n'
         '  cp "$HOME/dev-durations/.test_durations" "${@: -1}/.test_durations"\n'
@@ -557,6 +557,7 @@ def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_v
             "PYTHON_VERSION": "3.12",
             "GITHUB_OUTPUT": str(output),
             "GITHUB_REPOSITORY": "owner/repo",
+            "RUNNER_TEMP": str(tmp_path),
         },
         capture_output=True,
         text=True,
