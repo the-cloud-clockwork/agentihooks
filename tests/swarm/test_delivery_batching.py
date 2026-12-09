@@ -1,0 +1,178 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hooks.context import delivery_requirements
+from scripts.swarm import grouping, ledger_client, merge_queue, readiness
+from scripts.swarm.store import SwarmConfig, SwarmError
+from scripts.swarm_ledger import ledger_groups, ledger_tasks
+from tests.swarm.test_grouping import GroupLedger, doc, ids, task
+from tests.swarm.test_grouping import store as store
+from tests.swarm.test_merge_queue_direct import URL, GitHub
+
+pytestmark = pytest.mark.feature("related-delivery-batching")
+
+
+def related(task_id: str, **fields: Any) -> dict[str, Any]:
+    return task(
+        task_id,
+        territory=("scripts/swarm",),
+        repository_ids=["github.com/o/r"],
+        seams=["queue.operate"],
+        doc_items=["priorities:batching"],
+        intended_files=[f"scripts/{task_id}.py"],
+        **fields,
+    )
+
+
+@pytest.mark.parametrize("state", ["claimed", "parked", "pr"])
+def test_candidates_include_related_in_flight_work(state: str) -> None:
+    owner = related("owner", state=state, claimed_by="engineer@one", branch="owner")
+    waiting = related("waiting")
+    assert ids(grouping.candidates(doc(owner, waiting))) == [["owner", "waiting"]]
+
+
+def test_a_shared_phase_without_a_relation_is_not_a_sibling() -> None:
+    first = task("first", territory=(), phase="phase", repository_ids=["github.com/o/r"])
+    second = task("second", territory=(), phase="phase", repository_ids=["github.com/o/r"])
+    assert list(grouping.candidates(doc(first, second))) == []
+
+
+def test_equal_territories_in_separate_repositories_are_not_siblings() -> None:
+    first = related("first")
+    second = related("second")
+    second["repository_ids"] = ["github.com/other/r"]
+    assert list(grouping.candidates(doc(first, second))) == []
+
+
+def test_deterministic_grouping_does_not_need_a_classifier(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [related("first"), related("second")]
+    ledger = GroupLedger(rows)
+    monkeypatch.setattr(grouping, "confirm", lambda *_: None)
+    grouping.group_pass("sw", SwarmConfig("sw", "/repo", autonomy="delegate"), store, ledger, doc(*rows))
+    assert ledger.groups == [("first", ["second"])]
+
+
+def test_claim_admission_holds_an_unfolded_sibling_delivery() -> None:
+    rows = {row["id"]: row for row in [related("first"), related("second")]}
+    snapshot = {"tasks": list(rows.values()), "phases": [], "freezes": []}
+    assert not readiness.ready(rows["second"], rows, snapshot, {}, "")
+
+
+def test_claim_admission_keeps_a_checked_grouped_delivery() -> None:
+    rows = {
+        row["id"]: row for row in [related("first", group_members=["second"]), related("second", merged_into="first")]
+    }
+    snapshot = {"tasks": list(rows.values()), "phases": [], "freezes": []}
+    assert readiness.ready(rows["first"], rows, snapshot, {}, "")
+    assert not readiness.ready(rows["second"], rows, snapshot, {}, "")
+
+
+def test_task_contract_accepts_structured_batching_evidence() -> None:
+    ledger_tasks.check(
+        {
+            "op": "task_update",
+            "id": "metadata",
+            "by": "swarm",
+            "item": "tasks/first",
+            "fields": {
+                "repository_ids": ["github.com/o/r"],
+                "seams": ["queue.operate"],
+                "intended_files": ["scripts/a.py"],
+            },
+        }
+    )
+
+
+def test_in_flight_fold_requires_and_preserves_a_fenced_transfer() -> None:
+    op = {
+        "op": "task_group",
+        "id": "fold",
+        "by": "swarm",
+        "item": "tasks/owner",
+        "members": ["waiting"],
+        "if_match": {
+            "owner": {"claimed_by": "engineer@one", "claim_generation": 1, "branch": "owner", "state": "claimed"},
+            "waiting": {"claimed_by": "", "claim_generation": 0, "branch": "", "state": "open"},
+        },
+    }
+    ledger_groups.check(op)
+
+
+class BatchLedger:
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.rows = rows
+
+    def tasks_targeting(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        return [self.rows[0]]
+
+    def delivery_siblings(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        return self.rows
+
+
+class SizedGitHub(GitHub):
+    def __init__(self, count: int) -> None:
+        super().__init__(queue={"id": "queue"}, rollup=True)
+        self.count = count
+
+    def pull(self) -> dict[str, Any]:
+        row = super().pull()
+        row["changedFiles"] = self.count
+        row["repository"]["nameWithOwner"] = "o/r"
+        return row
+
+
+@pytest.mark.parametrize("state", ["open", "claimed", "parked", "pr"])
+def test_nine_file_sibling_delivery_never_mutates_queue(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [related("first", pr_url=URL), related("second", state=state)]
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setattr(ledger_client, "LedgerClient", lambda **_: BatchLedger(rows))
+    github = SizedGitHub(9)
+    with pytest.raises(SwarmError, match="sibling"):
+        merge_queue.operate("queue", URL, github)
+    assert github.enqueued == []
+    assert github.merged == []
+
+
+@pytest.mark.parametrize("count", [10, 20])
+def test_compliant_file_counts_keep_existing_enqueue(count: int) -> None:
+    github = SizedGitHub(count)
+    result = merge_queue.operate("queue", URL, github)
+    assert result["queued"]
+    assert len(github.enqueued) == 1
+    assert github.merged == []
+
+
+def test_twenty_one_file_delivery_is_refused_before_mutation() -> None:
+    github = SizedGitHub(21)
+    with pytest.raises(SwarmError, match="20"):
+        merge_queue.operate("queue", URL, github)
+    assert github.enqueued == []
+    assert github.merged == []
+
+
+def test_checked_isolated_small_delivery_is_admitted(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [related("first", pr_url=URL)]
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setattr(ledger_client, "LedgerClient", lambda **_: BatchLedger(rows))
+    github = SizedGitHub(9)
+    assert merge_queue.operate("queue", URL, github)["queued"]
+
+
+def test_a_hotfix_title_does_not_waive_siblings(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [related("first", pr_url=URL, title="urgent outage hotfix"), related("second")]
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setattr(ledger_client, "LedgerClient", lambda **_: BatchLedger(rows))
+    github = SizedGitHub(9)
+    with pytest.raises(SwarmError, match="sibling"):
+        merge_queue.operate("queue", URL, github)
+    assert not github.enqueued
+
+
+def test_delivery_context_and_installed_planner_agree() -> None:
+    context = delivery_requirements.render(20)
+    planner = Path("profiles/package/roles/planner/CLAUDE.md").read_text()
+    for term in ("ten", "twenty", "sibling", "outage", "padding"):
+        assert term in context.lower()
+        assert term in planner.lower()
