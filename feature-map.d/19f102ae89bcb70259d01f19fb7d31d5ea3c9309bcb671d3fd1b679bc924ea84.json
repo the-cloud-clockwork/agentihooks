@@ -1,0 +1,22 @@
+{
+  "id": "worker-refused-on-master-login-past-reservation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "Claude and Codex workers may use every declared master slot at seventy one percent week left and are refused at seventy percent, with zero one or three live masters. Non slot accounts keep ordinary worker quotas.",
+  "seam": "claude_quota_balancer.select_credential and codex_router.select",
+  "rules": [
+    "worker-routing-without-slot-gate"
+  ],
+  "tests": [
+    "tests/routing/test_master_login_ceiling.py::test_a_worker_is_refused_on_every_master_login_at_its_reservation_line",
+    "tests/routing/test_master_login_ceiling.py::test_a_worker_routes_on_a_master_login_just_below_its_reservation_line",
+    "tests/routing/test_master_login_ceiling.py::test_a_master_still_routes_on_its_login_past_the_reservation_line",
+    "tests/routing/test_master_login_ceiling.py::test_the_quota_hook_hands_a_worker_off_its_master_login_at_the_reservation_line",
+    "tests/routing/test_reservation_hooks.py::test_capacity_accounts_reserve_the_declared_account_per_harness",
+    "tests/routing/test_reservation_hooks.py::test_claude_token_source_caps_workers_on_the_master_account",
+    "tests/routing/test_reservation_hooks.py::test_codex_source_caps_workers_on_the_master_account",
+    "tests/routing/test_reservation_hooks.py::test_claude_routing_skips_the_master_account_for_workers_only",
+    "tests/routing/test_reservation_hooks.py::test_codex_routing_skips_the_master_account_for_workers_only"
+  ],
+  "semgrep_rule": "feature-worker-master-slot-gate"
+}

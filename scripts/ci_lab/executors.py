@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -117,6 +118,56 @@ class Trees:
                 self.worktrees.drop(tree)
 
 
+@dataclass
+class Trampolines:
+    """The trampolined files of each graded revision and base the pod's mutation units grade, built once in the first
+    private tree of the pair and copied into every other, since units on several threads would otherwise each hold
+    every mutant of every changed function in the worker's own memory; it keeps the files of the kept pairs it built
+    most recently, and a pair's build lock only while a build of the pair runs."""
+
+    kept: int = TREES
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    built: OrderedDict[tuple[str, str], tuple[dict[str, str], list[str]]] = field(default_factory=OrderedDict)
+    building: dict[tuple[str, str], tuple[threading.Lock, int]] = field(default_factory=dict)
+
+    def put(self, tree: Path, base: str, head: str) -> list[str]:
+        """Put the functions head changes against base behind their trampolines in tree, building them only when no
+        earlier tree of the pair did, and return the names of the mutants written."""
+        pair = (head, base)
+        with self.lock:
+            gate, users = self.building.get(pair, (threading.Lock(), 0))
+            self.building[pair] = (gate, users + 1)
+        try:
+            with gate:
+                with self.lock:
+                    found = self.built.get(pair)
+                if found is None:
+                    names = _trampolined(tree, base, head)
+                    files = _rewritten(tree)
+                    with self.lock:
+                        self.built[pair] = (files, names)
+                        while len(self.built) > self.kept:
+                            self.built.popitem(last=False)
+                    return names
+        finally:
+            with self.lock:
+                gate, users = self.building[pair]
+                if users == 1:
+                    del self.building[pair]
+                else:
+                    self.building[pair] = (gate, users - 1)
+        files, names = found
+        for path, text in files.items():
+            (tree / path).write_text(text)
+        return names
+
+
+def _rewritten(tree: Path) -> dict[str, str]:
+    """Return the text of every file tree holds changed against its checked out revision."""
+    paths = subprocess.check_output(["git", "diff", "--name-only", "-z"], cwd=tree).decode().split("\0")
+    return {path: (tree / path).read_text() for path in paths if path}
+
+
 @dataclass(frozen=True)
 class Pod:
     """What every adapter reads: the trees, the folder units run, report and keep venvs in, the sandbox ports and
@@ -132,6 +183,7 @@ class Pod:
     clock: Callable[[], float] = time.monotonic
     secrets: Mapping[str, str] = field(default_factory=dict[str, str])
     bundler: Callable[[str, str, str], bytes | None] | None = None
+    trampolines: Trampolines = field(default_factory=Trampolines)
 
     @property
     def runs(self) -> Path:
@@ -366,7 +418,7 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
         pod.trees.owned(reading, lease.base) as (tree, fetched),
     ):
         venv, built = venvs.venv_for(lockfile_digest(tree), tree, pod.venvs, pod.build)
-        written = _trampolined(tree, lease.base, reading)
+        written = pod.trampolines.put(tree, lease.base, reading)
         files = list(unit.members) if unit.kind == STATS else _traced(unit, written)
         started = pod.clock()
         named = {"kind": unit.kind, "key": unit.key, "options": list(OPTIONS), "tree": str(tree)}

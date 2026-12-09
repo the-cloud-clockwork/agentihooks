@@ -49,12 +49,11 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "Install Semgrep",
         "Install PyYAML",
         "Check out the protected grader",
-        "Own rules hold on their fixtures and the code",
         "Outage rules for tests hold on every test file",
         "New test waits keep a bound of ten seconds or more",
         "Rule exceptions only shrink",
         "Resolve the merge base of the head and the base",
-        "Fail on findings new against the base",
+        "Scan own rules and new findings in parallel",
     ]
     assert steps[2]["env"] == {"SEMGREP_VERSION": "1.177.0"}
     assert steps[3] == {
@@ -62,6 +61,38 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "run": "python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2",
     }
     assert _jobs()["scan"]["timeout-minutes"] == 5
+
+
+PARALLEL = "Scan own rules and new findings in parallel"
+WORKER = _ROOT / ".github/scripts/semgrep-parallel.sh"
+
+
+def _mode(name: str) -> str:
+    found = re.search(rf"^{name}\(\) \{{\n(.*?)^\}}$", WORKER.read_text(), re.DOTALL | re.MULTILINE)
+    assert found is not None, name
+    return found.group(1)
+
+
+def _run_text(step: dict[str, Any]) -> str:
+    run = str(step.get("run", ""))
+    return f"{run}\n{WORKER.read_text()}" if WORKER.relative_to(_ROOT).as_posix() in run else run
+
+
+@pytest.mark.feature("semgrep-strict-workers-concurrent")
+def test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_step() -> None:
+    scan = _jobs()["scan"]
+    coordinator = scan["steps"][-1]
+    assert coordinator["name"] == PARALLEL
+    assert coordinator["run"] == "exec bash .github/scripts/semgrep-parallel.sh parallel"
+    assert coordinator["timeout-minutes"] == 4 < scan["timeout-minutes"]
+    assert {name: coordinator["env"][name] for name in ("RULES", "TIMEOUT", "WORKER_SECONDS", "WORKER_GRACE")} == {
+        "RULES": ".semgrep",
+        "TIMEOUT": "30",
+        "WORKER_SECONDS": "180",
+        "WORKER_GRACE": "5",
+    }
+    parallel = _mode("parallel")
+    assert parallel.index("start own") < parallel.index("start baseline") < parallel.index("wait -n")
 
 
 def test_scan_grades_new_findings_against_the_caller_base():
@@ -75,7 +106,7 @@ def test_scan_grades_new_findings_against_the_caller_base():
     assert 'git merge-base "$BASE" HEAD' in baseline["run"]
     scan = _jobs()["scan"]["steps"][-1]
     assert scan["env"]["BASE"] == "${{ steps.baseline.outputs.sha }}"
-    assert '--baseline-commit "$BASE"' in scan["run"]
+    assert '--baseline-commit "$BASE"' in _mode("baseline")
 
 
 def test_scan_runs_the_registry_packs_and_the_outage_rules():
@@ -95,8 +126,140 @@ def test_outage_rules_reach_the_base_graded_scan_and_the_fixture_step() -> None:
     assert 'copy="$(mktemp -d -p "$RUNNER_TEMP")"' in fixture_run
     assert 'cp -r .semgrep-incidents "$copy/rules"' in fixture_run
     assert ': > "$copy/.semgrepignore"' in fixture_run
-    assert '(cd "$copy" && semgrep --metrics off --test --strict --config rules rules)' in fixture_run
+    assert 'cd "$copy"' in fixture_run
+    assert "semgrep test --json --strict rules > report.json || code=$?" in fixture_run
     assert ".semgrep-incidents/" in (_ROOT / ".semgrepignore").read_text().splitlines()
+
+
+OUTAGE_RULES = "Outage rules fire on their planted faults and pass their clean cases"
+OUTAGE_STUB = '#!/usr/bin/env bash\necho "$*" >> "$STUBS/calls"\ncat "$STUBS/report.json"\nexit "$SEMGREP_EXIT"\n'
+OUTAGE_FILES = {
+    "alpha.yml": "rules:\n  - id: alpha\n    languages: [python]\n    severity: ERROR\n    message: m\n    pattern: alpha()\n",
+    "alpha.py": "# ruleid: alpha\nalpha()\n",
+    "beta.yml": "rules:\n  - id: beta\n    languages: [python]\n    severity: ERROR\n    message: m\n    pattern: beta()\n",
+    "beta.py": "# ruleid: beta\nbeta()\n",
+}
+
+
+def _outage_report(
+    passed: tuple[str, ...] = ("alpha", "beta"),
+    failed: tuple[str, ...] = (),
+    missing: tuple[str, ...] = (),
+    errors: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    results = {
+        f"rules/{rule}.yml": {"checks": {rule: {"passed": rule in passed, "matches": {}, "errors": []}}}
+        for rule in (*passed, *failed)
+    }
+    return {
+        "results": results,
+        "fixtest_results": {},
+        "config_missing_tests": [f"rules/{rule}.yml" for rule in missing],
+        "config_missing_fixtests": [],
+        "config_with_errors": [{"path": f"rules/{rule}.yml"} for rule in errors],
+    }
+
+
+def _run_outage_rules(
+    tmp_path: Path, report: dict[str, Any], semgrep_exit: int = 0, files: dict[str, str] | None = None
+) -> tuple[int, str, list[str]]:
+    step = next(step for step in _jobs()["feature-tests"]["steps"] if step.get("name") == OUTAGE_RULES)
+    incidents = tmp_path / "repo" / ".semgrep-incidents"
+    incidents.mkdir(parents=True)
+    for name, text in (OUTAGE_FILES if files is None else files).items():
+        (incidents / name).parent.mkdir(parents=True, exist_ok=True)
+        (incidents / name).write_text(text)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "semgrep").write_text(OUTAGE_STUB)
+    (bin_dir / "semgrep").chmod(0o755)
+    (tmp_path / "report.json").write_text(json.dumps(report))
+    (tmp_path / "runner").mkdir()
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path / "runner"),
+        "STUBS": str(tmp_path),
+        "SEMGREP_EXIT": str(semgrep_exit),
+    }
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], cwd=tmp_path / "repo", env=env, capture_output=True, text=True
+    )
+    calls = tmp_path / "calls"
+    return done.returncode, done.stdout + done.stderr, calls.read_text().splitlines() if calls.exists() else []
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_fails_when_a_rule_file_gets_no_test_result(tmp_path: Path) -> None:
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(passed=("alpha",), missing=("beta",)))
+    assert code != 0, output
+    assert "rules/beta.yml" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_fails_when_a_rule_test_fails_under_a_zero_exit(tmp_path: Path) -> None:
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(passed=("alpha",), failed=("beta",)))
+    assert code != 0, output
+    assert "beta" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_fails_when_a_rule_file_errors(tmp_path: Path) -> None:
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(errors=("beta",)))
+    assert code != 0, output
+    assert 'config_with_errors: {"path": "rules/beta.yml"}' in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_fails_on_a_fixture_that_pairs_with_no_rule(tmp_path: Path) -> None:
+    files = {**OUTAGE_FILES, "alpha-clean.py": "# ok: alpha\nbeta()\n", "tests/beta.py": "# ruleid: beta\nbeta()\n"}
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(), files=files)
+    assert code != 0, output
+    assert "rules/alpha-clean.py" in output
+    assert "rules/tests/beta.py" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_fails_when_semgrep_fails(tmp_path: Path) -> None:
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(), semgrep_exit=1)
+    assert code != 0, output
+    assert "semgrep exited 1" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_names_a_rule_file_it_cannot_read(tmp_path: Path) -> None:
+    files = {**OUTAGE_FILES, "gamma.yml": "rules: [\n", "gamma.py": "gamma()\n"}
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(), files=files)
+    assert code != 0, output
+    assert "rules/gamma.yml: declares no readable rule ids" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_fails_when_the_rule_folder_declares_no_rule(tmp_path: Path) -> None:
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(passed=()), files={})
+    assert code != 0, output
+    assert "rules: no outage rule ids to grade" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_fails_on_a_dotted_rule_name_semgrep_cannot_pair(tmp_path: Path) -> None:
+    files = {
+        **OUTAGE_FILES,
+        "gamma.v2.yml": OUTAGE_FILES["alpha.yml"].replace("alpha", "gamma"),
+        "gamma.v2.py": "# ruleid: gamma\ngamma()\n",
+    }
+    code, output, _ = _run_outage_rules(tmp_path, _outage_report(missing=("gamma.v2",)), files=files)
+    assert code != 0, output
+    assert "rules/gamma.v2.yml: gamma has no test result" in output
+    assert "rules/gamma.v2.py: pairs with no rule file" in output
+
+
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_the_outage_step_passes_and_counts_when_every_rule_test_passes(tmp_path: Path) -> None:
+    code, output, calls = _run_outage_rules(tmp_path, _outage_report())
+    assert code == 0, output
+    assert "2/2 outage rule tests passed in 2 rule files" in output
+    assert calls == ["test --json --strict rules"]
 
 
 TEST_RULES = "Outage rules for tests hold on every test file"
@@ -133,6 +296,7 @@ def _run_test_rules(tmp_path: Path, graded: bool, scan_exit: int = 0) -> tuple[i
 def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grader_copy(tmp_path: Path) -> None:
     rules = _test_rules_step()["env"]["RULES"].split()
     assert rules == [
+        ".semgrep-incidents/hive-thread-mock-alive-leaks.yml",
         ".semgrep-incidents/ledger-client-swapped-for-a-function.yml",
         ".semgrep-incidents/parametrize-id-carries-interpreter-path.yml",
         ".semgrep-incidents/fake-server-close-read-ignores-reset.yml",
@@ -162,7 +326,7 @@ def test_every_semgrep_scan_passes_an_explicit_timeout() -> None:
         (shlex.split(line, comments=True), step.get("env", {}))
         for job in _jobs().values()
         for step in job["steps"]
-        for line in step.get("run", "").splitlines()
+        for line in _run_text(step).splitlines()
         if line.split()[:2] == ["semgrep", "scan"]
     ]
     assert "tests" in [words[-1] for words, _ in scans]
@@ -298,11 +462,11 @@ def test_every_semgrep_test_mode_command_runs_strict() -> None:
         for workflow in sorted((_ROOT / ".github/workflows").glob("*.yml"))
         for job_name, job in yaml.safe_load(workflow.read_text())["jobs"].items()
         for step in job.get("steps", [])
-        for arguments in SEMGREP_CALL.findall(step.get("run", "").replace("\\\n", " "))
-        if "--test" in arguments.split()
+        for arguments in SEMGREP_CALL.findall(_run_text(step).replace("\\\n", " "))
+        if "--test" in arguments.split() or arguments.split()[:1] == ["test"]
     ]
     assert {
-        ("semgrep.yml", "scan", "Own rules hold on their fixtures and the code"),
+        ("semgrep.yml", "scan", PARALLEL),
         ("semgrep.yml", "feature-tests", "Operator feature regressions and passing fixtures"),
         ("semgrep.yml", "feature-tests", "Outage rules fire on their planted faults and pass their clean cases"),
     } <= {call[:3] for call in calls}
@@ -541,22 +705,69 @@ def test_scan_excludes_only_the_mutable_action_tag_rule():
     ]
 
 
+FINDINGS_STUB = r"""#!/usr/bin/env bash
+echo "$*" >> "$STUBS/calls"
+for arg in "$@"; do
+  case "$arg" in --json-output=*) report="${arg#--json-output=}" ;; esac
+done
+if [[ "$(wc -l < "$STUBS/calls")" == 1 ]]; then
+  printf '%s' "$FIRST_REPORT" > "$report"
+  exit "$FIRST_EXIT"
+fi
+printf '%s' '{"results": [], "errors": []}' > "$report"
+"""
+TIMEOUTS_ONLY = json.dumps({"results": [], "errors": [{"type": "Timeout", "rule_id": "slow", "path": "a.py"}]})
+
+
+def _findings(tmp_path: Path, report: str, first_exit: int) -> tuple[int, int]:
+    step = next(step for step in _jobs()["scan"]["steps"] if step.get("name") == PARALLEL)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "semgrep").write_text(FINDINGS_STUB)
+    (bin_dir / "semgrep").chmod(0o755)
+    env = {
+        **os.environ,
+        **step["env"],
+        "BASE": "base",
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "STUBS": str(tmp_path),
+        "FIRST_REPORT": report,
+        "FIRST_EXIT": str(first_exit),
+    }
+    done = subprocess.run(["bash", str(WORKER), "baseline"], env=env, capture_output=True, text=True)
+    return done.returncode, len((tmp_path / "calls").read_text().splitlines())
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+@pytest.mark.parametrize(
+    ("report", "first_exit", "code", "scans"),
+    [
+        (TIMEOUTS_ONLY, 1, 0, 2),
+        (TIMEOUTS_ONLY, 0, 0, 1),
+        ("not json", 1, 1, 1),
+        (json.dumps({"results": [], "errors": []}), 1, 1, 1),
+        (json.dumps({"results": [], "errors": [{"type": "Timeout"}, {"type": "SemgrepError"}]}), 1, 1, 1),
+        (json.dumps({"results": [{"check_id": "found"}], "errors": [{"type": "Timeout"}]}), 1, 1, 1),
+    ],
+)
+def test_findings_against_the_base_scan_once_more_only_when_the_report_holds_nothing_but_timeouts(
+    tmp_path: Path, report: str, first_exit: int, code: int, scans: int
+) -> None:
+    assert _findings(tmp_path, report, first_exit) == (code, scans)
+
+
 def test_scan_reads_the_domain_rules_folder_that_holds_rule_files() -> None:
-    step = next(
-        step for step in _jobs()["scan"]["steps"] if step.get("name") == "Own rules hold on their fixtures and the code"
-    )
+    step = next(step for step in _jobs()["scan"]["steps"] if step.get("name") == PARALLEL)
     rules_dir = _ROOT / step["env"]["RULES"]
     assert rules_dir == _ROOT / ".semgrep"
     assert any(_ROOT.glob(".semgrep/*.yml"))
-    assert "semgrep --metrics off --test --strict --config rules rules" in step["run"]
-    assert '--config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .' in step["run"]
+    assert "semgrep --metrics off --test --strict --config rules rules" in _mode("own")
+    assert '--config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .' in _mode("own")
 
 
 def test_own_rules_scan_gives_each_rule_thirty_seconds_on_a_file() -> None:
-    step = next(
-        step for step in _jobs()["scan"]["steps"] if step.get("name") == "Own rules hold on their fixtures and the code"
-    )
-    assert "semgrep scan --error --strict --timeout 30 --metrics off" in step["run"]
+    assert "semgrep scan --error --strict --timeout 30 --metrics off" in _mode("own")
 
 
 def test_scan_runs_on_the_lint_runner_expression_and_charts_on_the_select_expression() -> None:
@@ -707,7 +918,7 @@ def test_every_semgrep_job_inherits_the_posix_backend_without_override() -> None
     assert [
         where
         for where, block in blocks
-        if "EIO_BACKEND" in (block.get("env") or {}) or "EIO_BACKEND" in str(block.get("run", ""))
+        if "EIO_BACKEND" in (block.get("env") or {}) or "EIO_BACKEND" in _run_text(block)
     ] == []
 
 
@@ -725,11 +936,11 @@ def test_exactly_one_step_per_ratchet_grades_against_the_base():
         (job, step)
         for job, body in _jobs().items()
         for step in body.get("steps", [])
-        if 'check --base "$base"' in step.get("run", "") or "--baseline-commit" in step.get("run", "")
+        if 'check --base "$base"' in step.get("run", "") or "--baseline-commit" in _run_text(step)
     ]
     assert [(job, step["name"]) for job, step in ratchets] == [
         ("scan", "New test waits keep a bound of ten seconds or more"),
-        ("scan", "Fail on findings new against the base"),
+        ("scan", PARALLEL),
         ("charts", "Guard rules hold on their fixtures and at their computed floors"),
     ]
     assert all(not {"if", "continue-on-error"} & set(step) for _, step in ratchets)

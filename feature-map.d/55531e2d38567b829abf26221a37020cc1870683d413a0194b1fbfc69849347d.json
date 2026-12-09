@@ -1,0 +1,12 @@
+{
+  "id": "hive-probe-state-isolated-per-test",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-probe-test-thread-leak",
+  "behaviour": "Hive configuration probe state is isolated per test: a hive test that replaces the thread factory with mock workers that report alive leaves no entry in the probe module's running thread map for later tests, and the hive login recovery tests never run real configuration probes. A pytest process that runs the recovery offer test before the real snapshot smoke test passes both, and the snapshot still reads the OpenBao address and token states.",
+  "seam": "tests.hive.conftest autouse probe state reset over scripts.hive.config_probes.RUNNING, and config.snapshot through config_probes.sections in one pytest process",
+  "tests": [
+    "tests/hive/test_probe_isolation.py::test_each_hive_test_starts_with_an_empty_probe_map",
+    "tests/hive/test_probe_isolation.py::test_a_live_probe_left_by_one_test_does_not_reach_the_next_snapshot",
+    "tests/hive/test_probe_isolation.py::test_the_real_snapshot_stays_green_after_the_recovery_offer_test_in_one_process"
+  ]
+}

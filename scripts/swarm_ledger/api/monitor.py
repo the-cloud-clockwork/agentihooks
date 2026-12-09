@@ -1,5 +1,5 @@
 """The HOME resource monitor: registered swarm seats on each hive, masters included, CPU and memory from each live
-hive's headroom reading, and running swarms."""
+hive's headroom reading, running swarms, and the quota each swarm's front door master runs on."""
 
 import time
 from collections import Counter
@@ -83,6 +83,7 @@ def view(store: object, now_ms: int) -> dict:
         "hives": {"live": len(rows), "measured": len(measured), "rows": rows},
         "cpu": {"used": round(used, 1), "cores": round(cores, 1)},
         "memory": {"used_mb": used_mb, "total_mb": total_mb},
+        "masters": ports.swarm().front_door.quotas(store),
     }
 
 

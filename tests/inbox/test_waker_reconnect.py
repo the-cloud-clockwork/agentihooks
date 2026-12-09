@@ -98,6 +98,7 @@ def retry_sleep(backend, delay):
         backend.sleep(delay)
 
 
+@pytest.mark.feature("inbox-waker-redis-reconnect")
 def test_running_waker_wakes_pending_items_after_redis_returns(backend, monkeypatch):
     store, inbox = RedisStore(backend.client), InboxStore(backend.client)
     store.create(SwarmConfig("sw", "/repo", 1, 1, state="running"))
@@ -120,6 +121,7 @@ def test_running_waker_wakes_pending_items_after_redis_returns(backend, monkeypa
     assert all(subscription.closed for subscription in backend.subscriptions)
 
 
+@pytest.mark.feature("inbox-waker-redis-reconnect")
 def test_waker_reconnect_backoff_caps_and_rechecks_without_a_notification(backend, monkeypatch):
     store, inbox = RedisStore(backend.client), InboxStore(backend.client)
     store.create(SwarmConfig("sw", "/repo", 1, 1, state="running"))

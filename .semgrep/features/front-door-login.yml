@@ -17,13 +17,13 @@ rules:
   - id: feature-front-door-no-token
     languages: [python]
     severity: ERROR
-    message: Ordered 2026-10-27, front door launch and Claude AI routing must never set or pass token credentials or launch_token; ordered 2026-10-28, an expired front door login alone falls back to the master token route; ordered 2026-11-17, a forced master start also falls back to the master token route.
+    message: Ordered 2026-10-27, front door launch and Claude AI routing must never set or pass token credentials or launch_token; ordered 2026-10-28, an expired front door login alone falls back to the master token route; ordered 2026-11-17, a forced master start also falls back to the master token route; ordered 2026-12-06, a front door login drained or held by a live master also falls back to the master token route.
     patterns:
       - pattern-not-inside: |
           if front and str($EXC) == native_login.EXPIRED:
             ...
       - pattern-not-inside: |
-          if forced or (front and str($EXC) == native_login.EXPIRED):
+          if forced or (front and <... str($EXC) == native_login.EXPIRED ...>):
             ...
       - pattern-either:
           - pattern-inside: |
@@ -92,4 +92,21 @@ rules:
     paths:
       include:
         - scripts/swarm/runtime.py
+        - '*.test.py'
+  - id: feature-front-door-slot-move
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-07, a front door master never runs on a pool token while another stored claude ai login passes its check; _front moves a refused claim to the next stored login with master_claude_login.move before it refuses.
+    patterns:
+      - pattern-inside: |
+          def _front(...):
+            ...
+      - pattern: raise $LOGIN.LoginRefused(...) from $EXC
+      - pattern-not-inside: |
+          $MOVED = <... $LOGIN.move(...) ...>
+          if $MOVED is None:
+            ...
+    paths:
+      include:
+        - scripts/routing/claude_ai.py
         - '*.test.py'

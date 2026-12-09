@@ -1,10 +1,15 @@
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from scripts import ci_changelog_fragments, ci_prepush
+from scripts.swarm import merge_queue, publish_queue
+from scripts.swarm.store import SwarmError
 
 
 def _git(root, *args):
@@ -59,6 +64,23 @@ class _Runner:
         return subprocess.CompletedProcess(command, 1 if command[2] in self.failing else 0)
 
 
+class _SleepingRunner:
+    def __init__(self, seconds: list[float]) -> None:
+        self.seconds, self.calls = seconds, 0
+
+    def __call__(self, command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        time.sleep(self.seconds[self.calls])
+        self.calls += 1
+        return subprocess.CompletedProcess(command, 0)
+
+
+_TIMED = re.compile(r"ci_prepush: (.+) took (\d+\.\d\d)s")
+
+
+def _untimed(text: str) -> str:
+    return "".join(line for line in text.splitlines(keepends=True) if not _TIMED.fullmatch(line.rstrip("\n")))
+
+
 def test_tests_for_selects_changed_tests_and_importers_grouped_by_directory(repo):
     _commit(repo, {"tests/sub/test_gamma.py": "G = 2\n", "scripts/alpha.py": "A = 2\n", "README.md": "x\n"}, "change")
 
@@ -76,6 +98,101 @@ def test_a_changed_test_helper_selects_the_tests_beside_and_below_it(repo):
         "tests/sub/test_gamma.py",
         "tests/sub/deep/test_epsilon.py",
     ]
+
+
+LOGIN_TEST = "tests/test_login.py"
+QUOTED = 'import pytest\n\n\n@pytest.mark.feature("login")\ndef test_login():\n    assert True\n'
+LOGIN_MAP = (
+    '{"features": [{"id": "login", "origin": "inventory", "behaviour": "Login works.", "seam": "login",'
+    ' "tests": ["tests/test_login.py::test_login"]}]}\n'
+)
+
+
+@pytest.fixture
+def mapped(repo: Path) -> Path:
+    scripts = Path(ci_prepush.__file__).resolve().parents[1]
+    _commit(
+        repo,
+        {
+            "scripts/__init__.py": "",
+            "scripts/feature_map.py": (scripts / "feature_map.py").read_text(),
+            "scripts/locked_tests.py": (scripts / "locked_tests.py").read_text(),
+            "feature-map.json": LOGIN_MAP,
+            LOGIN_TEST: QUOTED,
+        },
+        "map",
+    )
+    _git(repo, "branch", "-f", "base")
+    return repo
+
+
+def _feature_step(root: Path, grade: Path) -> list[str]:
+    return dict(ci_prepush.plan(root, "base", grade))["feature markers"]
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_feature_marker_step_refuses_a_changed_test_whose_marker_names_a_constant(
+    mapped: Path, tmp_path: Path
+) -> None:
+    constant = 'import pytest\n\nLOGIN = "login"\n\n\n@pytest.mark.feature(LOGIN)\ndef test_login():\n    assert True\n'
+    _commit(mapped, {LOGIN_TEST: constant, "tests/helpers.py": "R = 2\n"}, "constant")
+
+    step = _feature_step(mapped, tmp_path / "grade")
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert step == [sys.executable, "-m", "scripts.feature_map", "--root", str(mapped), "--files", LOGIN_TEST]
+    assert result.returncode == 1
+    assert result.stderr.endswith(f"ValueError: {LOGIN_TEST}::test_login: feature marker requires an id\n")
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_feature_marker_step_passes_a_changed_test_with_a_quoted_known_id(mapped: Path, tmp_path: Path) -> None:
+    _commit(mapped, {LOGIN_TEST: QUOTED + "\n\ndef test_plain():\n    assert True\n"}, "quoted")
+
+    step = _feature_step(mapped, tmp_path / "grade")
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "Feature markers: 2 tests in 1 test files match the feature map\n"
+
+
+@pytest.mark.feature("prepush-feature-markers")
+def test_the_feature_marker_step_runs_only_when_a_test_file_changed(mapped: Path, tmp_path: Path) -> None:
+    grade = tmp_path / "grade"
+    assert "feature markers" not in dict(ci_prepush.plan(mapped, "base", grade))
+    unchanged = {"scripts/beta.py": "B = 2\n", "tests/helpers.py": "R = 2\n", "scripts/test_tool.py": "T = 1\n"}
+    _commit(mapped, {**unchanged, "tests/test_data.json": "{}\n"}, "no test file")
+    assert "feature markers" not in dict(ci_prepush.plan(mapped, "base", grade))
+
+    _commit(mapped, {"tests/sub/test_gamma.py": "G = 2\n", "tests/sub/login_test.py": "L = 1\n"}, "tests")
+
+    assert _feature_step(mapped, grade)[-3:] == ["--files", "tests/sub/login_test.py", "tests/sub/test_gamma.py"]
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("move", [["rm", "-q", LOGIN_TEST], ["mv", LOGIN_TEST, "tests/test_signin.py"]])
+def test_the_feature_marker_step_refuses_a_deleted_or_renamed_test_file_an_entry_lists(
+    mapped: Path, tmp_path: Path, move: list[str]
+) -> None:
+    _git(mapped, *move)
+    _git(mapped, "commit", "-q", "-m", "move")
+
+    step = _feature_step(mapped, tmp_path / "grade")
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert LOGIN_TEST in step
+    assert result.returncode == 1
+    assert result.stderr.endswith(f"ValueError: login: missing behaviour test {LOGIN_TEST}::test_login\n")
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("held", ["feature-map.json", "scripts/feature_map.py"])
+def test_plan_adds_no_feature_marker_step_without_both_the_map_and_its_validator(
+    repo: Path, tmp_path: Path, held: str
+) -> None:
+    _commit(repo, {held: "{}\n", "tests/test_beta.py": "B = 3\n"}, "half")
+
+    assert "feature markers" not in dict(ci_prepush.plan(repo, "base", tmp_path / "grade"))
 
 
 def test_a_root_test_helper_selects_only_the_root_tests(repo):
@@ -265,7 +382,9 @@ def test_plan_grades_types_with_the_head_gate_when_the_base_has_none(repo: Path,
     assert steps["strict types"] == _type_command(repo, repo / "scripts/type_gate.py", grade / "types-base")
 
 
-def test_run_stamps_head_when_every_step_passes(repo, monkeypatch, capsys):
+def test_run_stamps_head_when_every_step_passes(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "change")
     (repo / "notes.txt").write_text("untracked\n")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://x")
@@ -276,7 +395,7 @@ def test_run_stamps_head_when_every_step_passes(repo, monkeypatch, capsys):
 
     assert ci_prepush.passed(repo)
     head = _git(repo, "rev-parse", "HEAD")
-    assert capsys.readouterr().out == (
+    assert _untimed(capsys.readouterr().out) == (
         "ci_prepush: ruff check\nci_prepush: ruff format\nci_prepush: size limits\nci_prepush: tests\n"
         f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
     )
@@ -285,6 +404,29 @@ def test_run_stamps_head_when_every_step_passes(repo, monkeypatch, capsys):
         assert cwd == repo
         assert not [name for name in env if "REDIS" in name]
         assert env["PATH"]
+
+
+@pytest.mark.feature("prepush-stage-times")
+def test_run_prints_each_stage_time_and_the_total(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "change")
+    stages, sleeps = ["ruff check", "ruff format", "size limits", "tests"], [0.05, 0.4, 0.05, 0.05]
+
+    assert ci_prepush.run(repo, "base", _SleepingRunner(sleeps)) == 0
+
+    head = _git(repo, "rev-parse", "HEAD")
+    lines = capsys.readouterr().out.splitlines()
+    timed = [(found[1], float(found[2])) for line in lines if (found := _TIMED.fullmatch(line))]
+    took = dict(timed)
+    assert [name for name, _ in timed] == [*stages, "the gate"]
+    for name, sleep in zip(stages, sleeps, strict=True):
+        assert lines[lines.index(f"ci_prepush: {name}") + 1] == f"ci_prepush: {name} took {took[name]:.2f}s"
+        assert took[name] >= sleep
+    assert max(stages, key=took.__getitem__) == "ruff format"
+    assert took["the gate"] >= sum(sleeps)
+    assert lines[-2:] == [
+        f"ci_prepush: the gate took {took['the gate']:.2f}s",
+        f"ci_prepush: every cheap gate passed on {head[:12]}; push it.",
+    ]
 
 
 @pytest.mark.feature("prepush-size-step-needs-base-allowlist")
@@ -301,7 +443,7 @@ def test_run_leaves_out_the_size_step_where_the_base_holds_no_allowlist(
 
     assert ci_prepush.passed(repo)
     merge_base, head = _git(repo, "rev-parse", "base"), _git(repo, "rev-parse", "HEAD")
-    assert capsys.readouterr().out == (
+    assert _untimed(capsys.readouterr().out) == (
         f"ci_prepush: size limits skipped; the merge base {merge_base[:12]} holds no tests/SIZE_ALLOWLIST.json "
         "to grade against.\n"
         "ci_prepush: ruff check\nci_prepush: ruff format\nci_prepush: tests\n"
@@ -324,7 +466,7 @@ def test_run_leaves_out_the_size_step_where_the_base_holds_the_allowlist_but_no_
 
     assert ci_prepush.passed(repo)
     merge_base, head = _git(repo, "rev-parse", "base"), _git(repo, "rev-parse", "HEAD")
-    assert capsys.readouterr().out == (
+    assert _untimed(capsys.readouterr().out) == (
         f"ci_prepush: size limits skipped; the merge base {merge_base[:12]} holds no scripts/size_limits.py "
         "to grade against.\n"
         "ci_prepush: ruff check\nci_prepush: ruff format\nci_prepush: tests\n"
@@ -444,6 +586,89 @@ def test_main_runs_in_the_repository_top_level(
     assert seen == [(repo.resolve(), base, options)]
 
 
+@pytest.mark.feature("type-baseline-scoped-refresh")
+def test_refresh_types_writes_the_scoped_baseline_against_a_merge_base_snapshot(repo: Path) -> None:
+    _git(repo, "checkout", "-q", "-b", "work")
+    _commit(repo, {"scripts/beta.py": "B = 2\n"}, "change")
+    _git(repo, "checkout", "-q", "base")
+    _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "base moves")
+    _git(repo, "checkout", "-q", "work")
+    seen: list[tuple[list[str], dict[str, str], Path]] = []
+
+    def execute(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        snapshot = Path(command[command.index("--base") + 1])
+        files = {name: (snapshot / name).read_text() for name in ("scripts/alpha.py", "scripts/beta.py")}
+        seen.append((command, files, cwd))
+        return subprocess.CompletedProcess(command, 3)
+
+    assert ci_prepush.refresh_types(repo, "base", execute) == 3
+
+    [(command, files, cwd)] = seen
+    snapshot = command[command.index("--base") + 1]
+    assert command == [
+        sys.executable,
+        "-m",
+        "scripts.type_env",
+        "--grader",
+        str(repo / "scripts/type_gate.py"),
+        "--root",
+        str(repo),
+        "--write",
+        "--base",
+        snapshot,
+        "--head",
+        str(repo),
+    ]
+    assert files == {"scripts/alpha.py": "A = 1\n", "scripts/beta.py": "B = 1\n"}
+    assert cwd == repo
+    assert Path(snapshot).name == "types-base"
+    assert not Path(snapshot).exists()
+
+
+@pytest.mark.feature("type-baseline-scoped-refresh")
+def test_refresh_types_fetches_origin_dev_for_the_default_base(repo: Path, tmp_path: Path) -> None:
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "config", "remote.origin.tagOpt", "--tags")
+    _git(repo, "push", "-q", "origin", "dev")
+    _git(repo, "fetch", "-q", "origin")
+    _git(repo, "checkout", "-q", "-b", "work")
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", "-b", "dev", str(origin), str(other))
+    _git(other, "config", "user.email", "t@example.com")
+    _git(other, "config", "user.name", "t")
+    _commit(other, {"README.md": "moved\n"}, "dev moves")
+    _git(other, "tag", "v9")
+    _git(other, "push", "-q", "origin", "dev", "HEAD:refs/heads/side", "v9")
+
+    assert (
+        ci_prepush.refresh_types(repo, ci_prepush.BASE, lambda command, cwd: subprocess.CompletedProcess(command, 0))
+        == 0
+    )
+
+    assert _git(repo, "rev-parse", "origin/dev") == _git(other, "rev-parse", "HEAD")
+    assert _git(repo, "branch", "-r") == "origin/dev"
+    assert _git(repo, "tag") == ""
+
+
+@pytest.mark.feature("type-baseline-scoped-refresh")
+@pytest.mark.parametrize(
+    ("argv", "base"), [(["--refresh-types"], "origin/dev"), (["--refresh-types", "--base", "base"], "base")]
+)
+def test_main_refreshes_types_in_the_repository_top_level(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str], base: str
+) -> None:
+    seen: list[tuple[Path, str]] = []
+    monkeypatch.chdir(repo / "tests")
+    monkeypatch.setattr(ci_prepush, "refresh_types", lambda root, base, *_: seen.append((root, base)) or 7)
+    monkeypatch.setattr(ci_prepush, "run", lambda *_: pytest.fail("the cheap gates ran"))
+
+    assert ci_prepush.main(argv) == 7
+
+    assert seen == [(repo.resolve(), base)]
+
+
 @pytest.mark.parametrize("missing", ["ruff", "pytest"])
 def test_missing_gate_tool_names_the_module_and_interpreter(repo, monkeypatch, capsys, missing):
     import importlib.util
@@ -523,7 +748,7 @@ def test_run_passes_a_fragment_named_from_the_branch_under_a_section_heading(
 
     assert ci_prepush.passed(repo)
     head = _git(repo, "rev-parse", "HEAD")
-    assert capfd.readouterr().out.endswith(
+    assert _untimed(capfd.readouterr().out).endswith(
         "ci_prepush: changelog fragments\nChangelog fragments: 1 added, 0 problems\n"
         f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
     )
@@ -835,12 +1060,144 @@ def test_the_reference_shows_every_stage_in_plan_order(
     _fragments(repo)
     page = (Path(__file__).resolve().parents[1] / "docs" / "reference" / "prepush-gate.md").read_text()
     sample = page.split("```text\n", 1)[1].split("```", 1)[0]
-    shown = [line.removeprefix("ci_prepush: ") for line in sample.splitlines() if line.startswith("ci_prepush: ")]
+    shown = [
+        line.removeprefix("ci_prepush: ") for line in _untimed(sample).splitlines() if line.startswith("ci_prepush: ")
+    ]
     grade = tmp_path / "grade"
     grade.mkdir()
 
     assert shown[:-1] == [name for name, _ in ci_prepush.plan(repo, "base", grade)]
     assert shown[-1] == "every cheap gate passed on 1a2b3c4d5e6f; push it."
+
+
+GITHUB = "https://github.com/the-cloud-clockwork/agentihooks.git"
+PULL = {"url": "https://github.com/the-cloud-clockwork/agentihooks/pull/1", "mergeQueueEntry": None}
+
+
+def _pull_requests(
+    monkeypatch: pytest.MonkeyPatch, answer: list[dict[str, Any]] | SwarmError
+) -> list[tuple[str, dict[str, str], float]]:
+    reads: list[tuple[str, dict[str, str], float]] = []
+
+    def graphql(query: str, variables: dict[str, str], timeout: float) -> dict[str, Any]:
+        reads.append((query, variables, timeout))
+        if isinstance(answer, SwarmError):
+            raise answer
+        return {"repository": {"pullRequests": {"nodes": answer, "pageInfo": {"hasNextPage": False}}}}
+
+    monkeypatch.setattr(merge_queue, "graphql", graphql)
+    return reads
+
+
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+def test_run_refuses_a_branch_whose_open_pull_request_adds_no_fragment_of_its_own(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", GITHUB)
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    reads = _pull_requests(monkeypatch, [PULL])
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 1
+
+    assert not ci_prepush.passed(repo)
+    assert reads == [
+        (publish_queue.QUERY, {"owner": "the-cloud-clockwork", "name": "agentihooks", "branch": "eng/one"}, 3)
+    ]
+    assert "pullRequests(headRefName: $branch, states: OPEN," in publish_queue.QUERY
+    out = capfd.readouterr().out
+    assert (
+        "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 1 problems\n"
+        "::error::changelog.d/eng-one.md: a pull request from the branch eng/one adds no fragment at this path\n" in out
+    )
+    assert out.endswith("ci_prepush: changelog fragments failed; fix them, commit and run again before pushing.\n")
+
+
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+def test_run_passes_a_branch_whose_open_pull_request_adds_its_own_fragment(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", GITHUB)
+    _commit(repo, {"changelog.d/eng-one.md": "### Fixed\n\n- Its own fragment.\n"}, "fragment")
+    _pull_requests(monkeypatch, [PULL])
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    assert ci_prepush.passed(repo)
+    head = _git(repo, "rev-parse", "HEAD")
+    assert _untimed(capfd.readouterr().out).endswith(
+        "ci_prepush: changelog fragments\nChangelog fragments: 1 added, 0 problems\n"
+        f"ci_prepush: every cheap gate passed on {head[:12]}; push it.\n"
+    )
+
+
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+@pytest.mark.parametrize(
+    ("answer", "notices"),
+    [
+        ([], []),
+        (
+            SwarmError("GitHub API: timed out"),
+            [
+                "ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: "
+                "GitHub API: timed out"
+            ],
+        ),
+    ],
+    ids=["no-pull-request", "github-cannot-answer"],
+)
+def test_run_passes_a_branch_without_a_fragment_before_its_pull_request_opens_or_when_github_cannot_answer(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    answer: list[dict[str, Any]] | SwarmError,
+    notices: list[str],
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", GITHUB)
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    _pull_requests(monkeypatch, answer)
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    assert ci_prepush.passed(repo)
+    out = capfd.readouterr().out
+    assert [line for line in out.splitlines() if "GitHub did not answer" in line] == notices
+    assert "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 0 problems\n" in out
+
+
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+def test_run_asked_to_require_the_fragment_reads_no_pull_request(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", GITHUB)
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    reads = _pull_requests(monkeypatch, [])
+
+    assert ci_prepush.run(repo, "base", _check_fragments, required=True) == 1
+
+    assert reads == []
+    assert (
+        "::error::changelog.d/eng-one.md: a pull request from the branch eng/one adds no fragment at this path\n"
+        in capfd.readouterr().out
+    )
+
+
+@pytest.mark.feature("prepush-changelog-fragment-required-on-open-pull-request")
+def test_run_reads_no_pull_request_for_a_remote_outside_github(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fragments(repo)
+    _git(repo, "remote", "add", "origin", "https://gitlab.com/the-cloud-clockwork/agentihooks.git")
+    _commit(repo, {"README.md": "No fragment yet.\n"}, "change")
+    reads = _pull_requests(monkeypatch, [PULL])
+
+    assert ci_prepush.run(repo, "base", _check_fragments) == 0
+
+    assert reads == []
+    assert "ci_prepush: changelog fragments\nChangelog fragments: 0 added, 0 problems\n" in capfd.readouterr().out
 
 
 def test_snapshot_stops_when_the_revision_cannot_be_read(repo: Path, tmp_path: Path) -> None:

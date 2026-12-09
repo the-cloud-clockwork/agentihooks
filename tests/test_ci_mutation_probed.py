@@ -124,16 +124,16 @@ def test_a_remainder_past_one_wave_of_six_minute_jobs_takes_the_lowest_stage_wal
     plan["costs"].update(whole)
     merged = probe.merge_probes(plan, _records(plan))
     replanned = probed.probed_plan(merged, 1080)
-    assert replanned["shards"] == measured.BATCH_RUNNERS == 3
-    assert max(replanned["shard_worker_seconds"]) == pytest.approx(745.6)
-    assert measured.stage_wall(3, replanned["shard_worker_seconds"]) == pytest.approx(180 + 745.6 / 3)
+    assert replanned["shards"] == 5
+    assert max(replanned["shard_worker_seconds"]) == pytest.approx(600.0)
+    assert measured.stage_wall(5, replanned["shard_worker_seconds"]) == pytest.approx(180 + 600.0 / 3)
 
 
 def test_the_stage_wall_pays_a_job_setup_once_per_wave_of_the_batch_runner_pool() -> None:
     assert measured.stage_wall(1, [0.0]) == 180
-    assert measured.stage_wall(3, [900.0, 30.0]) == 480
-    assert measured.stage_wall(4, [900.0, 30.0]) == 960
-    assert measured.stage_wall(7, [900.0]) == 1440
+    assert measured.stage_wall(12, [900.0, 30.0]) == 480
+    assert measured.stage_wall(13, [900.0, 30.0]) == 960
+    assert measured.stage_wall(25, [900.0]) == 1440
 
 
 def test_the_quickest_count_is_the_fewest_shards_within_the_wall_else_the_lowest_stage_wall() -> None:
@@ -244,7 +244,7 @@ def test_the_cli_grades_against_the_full_shard_budget_by_default(tmp_path, monke
 
 @pytest.mark.parametrize(
     ("count", "head", "expected"),
-    [(20, 59.56, 3), (2000, 20.0, 3), (3, 1000.0, 3), (1, 0.0, 1)],
+    [(20, 59.56, 5), (2000, 20.0, 12), (3, 1000.0, 3), (1, 0.0, 1)],
 )
 def test_the_early_stage_is_sized_by_the_heads_it_runs(count: int, head: float, expected: int) -> None:
     names = {f"scripts.a.x_f__mutmut_{index}": [0, 1] for index in range(count)}

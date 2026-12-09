@@ -1,0 +1,21 @@
+rules:
+  - id: lab-mutation-trampolines-once-per-head
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A lab worker runs its leased units as threads of one process, so a mutation lease that builds the trampolined
+      source of its head itself rebuilds every mutant of every changed function once per lease, and several mutant
+      leases of a head with a large changed file then hold that memory several times over until the pod is killed at
+      its memory limit. Take the trampolines from the pod's store, which builds them once per revision and base.
+    paths:
+      include:
+        - /scripts/ci_lab/
+        - lab-mutation-trampolines-once-per-head.py
+    patterns:
+      - pattern-inside: |
+          def mutation(...):
+              ...
+      - pattern-either:
+          - pattern: _trampolined(...)
+          - pattern: run_mutation.trampoline(...)
+          - pattern: trampoline(...)

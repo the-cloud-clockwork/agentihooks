@@ -1,0 +1,6 @@
+{
+  "scripts/init_agent.py:scripts.init_agent.x__select_host:675ad9d81dbc9bebbc123bd3f418ac16815a32e8ce70e84f9cc6c5bd1834a333": {
+    "reader": "Independent Standards reader relayed by master@323133-1463 in inbox 57eed6da450c",
+    "reason": "An absent plain dict environment value changes from empty string to None. Both are falsy and host leaves only through the truthy branch, so all four falsy combinations take the same branch."
+  }
+}

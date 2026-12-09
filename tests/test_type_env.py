@@ -10,6 +10,8 @@ import pytest
 
 from scripts import type_env
 
+_WORKERS = "AGENTIHOOKS_TYPE_WORKERS"
+
 
 def _root(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
@@ -321,13 +323,16 @@ def test_main_runs_the_grader_with_the_environment_python_under_its_shared_lock(
         seen.append((command, cwd, env))
         return subprocess.CompletedProcess(command, 3)
 
+    monkeypatch.delenv(_WORKERS, raising=False)
+    monkeypatch.setattr(type_env, "workers", lambda: 3)
     monkeypatch.setattr(type_env, "environment", lambda given: python if given == root else None)
     monkeypatch.setattr(type_env.subprocess, "run", run)
 
     code = type_env.main(["--grader", str(tmp_path / "gate.py"), "--root", str(root), "--base", "b", "--head", "h"])
 
     assert code == 3
-    assert seen == [([str(python), "-I", str(tmp_path / "gate.py"), "--base", "b", "--head", "h"], root, None)]
+    command = [str(python), "-I", str(tmp_path / "gate.py"), "--base", "b", "--head", "h"]
+    assert seen == [(command, root, {**os.environ, _WORKERS: "3"})]
 
 
 def test_direct_importers_reach_the_grader_as_its_setting_not_its_arguments(
@@ -337,6 +342,8 @@ def test_direct_importers_reach_the_grader_as_its_setting_not_its_arguments(
     python = tmp_path / "home" / "env" / "bin" / "python"
     python.parent.mkdir(parents=True)
     seen: list[tuple[list[str], dict[str, str] | None]] = []
+    monkeypatch.delenv(_WORKERS, raising=False)
+    monkeypatch.setattr(type_env, "workers", lambda: 3)
     monkeypatch.setattr(type_env, "environment", lambda given: python)
     monkeypatch.setattr(
         type_env.subprocess,
@@ -348,8 +355,98 @@ def test_direct_importers_reach_the_grader_as_its_setting_not_its_arguments(
 
     [(command, env)] = seen
     assert command[3:] == ["--base", "b"]
-    assert env is not None and env[type_env.DIRECT_IMPORTERS] == "1"
-    assert {name: value for name, value in env.items() if name != type_env.DIRECT_IMPORTERS} == dict(os.environ)
+    assert env == {**os.environ, type_env.DIRECT_IMPORTERS: "1", _WORKERS: "3"}
+
+
+def _grader_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]) -> dict[str, str]:
+    root = _root(tmp_path)
+    python = tmp_path / "home" / "env" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    seen: list[dict[str, str] | None] = []
+    monkeypatch.setattr(type_env, "environment", lambda given: python)
+    monkeypatch.setattr(
+        type_env.subprocess,
+        "run",
+        lambda command, cwd, env: seen.append(env) or subprocess.CompletedProcess(command, 0),
+    )
+
+    assert type_env.main(["--grader", "g.py", "--root", str(root), *flags]) == 0
+
+    [env] = seen
+    return dict(os.environ) if env is None else env
+
+
+@pytest.mark.feature("type-env-worker-floor")
+@pytest.mark.parametrize("flags", [[], ["--direct-importers"]])
+def test_a_worker_count_the_caller_set_reaches_the_grader_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    monkeypatch.setenv(_WORKERS, "2")
+
+    assert _grader_env(tmp_path, monkeypatch, flags)[_WORKERS] == "2"
+
+
+@pytest.mark.feature("type-env-worker-floor")
+@pytest.mark.parametrize("flags", [[], ["--direct-importers"]])
+def test_the_runner_hands_the_grader_its_workers_count_when_the_caller_names_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    monkeypatch.delenv(_WORKERS, raising=False)
+    monkeypatch.setattr(type_env, "workers", lambda: 3)
+
+    assert _grader_env(tmp_path, monkeypatch, flags)[_WORKERS] == "3"
+
+
+@pytest.mark.feature("type-env-worker-floor")
+def test_a_caller_worker_count_reaches_the_grader_without_sizing_the_floor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse() -> int:
+        raise AssertionError("workers sized although the caller named a count")
+
+    monkeypatch.setenv(_WORKERS, "1")
+    monkeypatch.setattr(type_env, "workers", refuse)
+
+    assert _grader_env(tmp_path, monkeypatch, ["--direct-importers"])[_WORKERS] == "1"
+
+
+def _sized(monkeypatch: pytest.MonkeyPatch, gate: int, cpus: int, quota: float | None) -> int:
+    monkeypatch.setattr(type_env, "worker_count", lambda: gate)
+    monkeypatch.setattr(type_env.os, "sched_getaffinity", lambda pid: set(range(cpus)) if pid == 0 else set())
+    monkeypatch.setattr(type_env.ci_cpu_quota, "quota_cpus", lambda: quota)
+    return type_env.workers()
+
+
+@pytest.mark.feature("type-env-worker-floor")
+@pytest.mark.parametrize(
+    ("gate", "cpus", "quota", "expected"),
+    [(1, 16, None, 2), (3, 16, None, 3), (4, 16, None, 4), (1, 1, None, 1), (4, 16, 3.0, 3), (1, 16, 1.5, 1)],
+)
+def test_workers_raise_the_gate_count_to_two_within_the_cpus_the_process_may_use(
+    monkeypatch: pytest.MonkeyPatch, gate: int, cpus: int, quota: float | None, expected: int
+) -> None:
+    assert _sized(monkeypatch, gate, cpus, quota) == expected
+
+
+def _no_affinity(pid: int) -> set[int]:
+    raise OSError(pid)
+
+
+@pytest.mark.feature("type-env-worker-floor")
+@pytest.mark.parametrize("missing", [True, False])
+@pytest.mark.parametrize(("count", "expected"), [(8, 2), (1, 1), (None, 1)])
+def test_workers_count_every_host_cpu_when_affinity_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, missing: bool, count: int | None, expected: int
+) -> None:
+    if missing:
+        monkeypatch.delattr(type_env.os, "sched_getaffinity", raising=False)
+    else:
+        monkeypatch.setattr(type_env.os, "sched_getaffinity", _no_affinity)
+    monkeypatch.setattr(type_env.os, "cpu_count", lambda: count)
+    monkeypatch.setattr(type_env, "worker_count", lambda: 1)
+    monkeypatch.setattr(type_env.ci_cpu_quota, "quota_cpus", lambda: None)
+
+    assert type_env.workers() == expected
 
 
 def test_main_defaults_to_the_current_repository_and_its_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

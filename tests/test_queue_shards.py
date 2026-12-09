@@ -498,7 +498,7 @@ def test_queue_capacity_admission_precedes_the_unit_matrix() -> None:
     assert "split" in jobs["gate-required"]["needs"]
 
 
-def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_version(tmp_path):
+def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_version(tmp_path: Path) -> None:
     import hashlib
     import os
     import subprocess
@@ -533,6 +533,17 @@ def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_v
         'exec "$REAL_PYTHON" "$@"\n'
     )
     python.chmod(0o755)
+    gh = binaries / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        'if [[ "${1:-}" == api ]]; then\n'
+        "  echo 1\n"
+        "else\n"
+        '  mkdir -p "${@: -1}"\n'
+        '  cp "$HOME/dev-durations/.test_durations" "${@: -1}/.test_durations"\n'
+        "fi\n"
+    )
+    gh.chmod(0o755)
     output = tmp_path / "output"
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
@@ -545,6 +556,8 @@ def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_v
             "REAL_PYTHON": sys.executable,
             "PYTHON_VERSION": "3.12",
             "GITHUB_OUTPUT": str(output),
+            "GITHUB_REPOSITORY": "owner/repo",
+            "RUNNER_TEMP": str(tmp_path),
         },
         capture_output=True,
         text=True,
@@ -799,6 +812,69 @@ def test_the_queue_planner_splits_with_the_workers_a_queue_shard_runs(
 
     assert priced
     assert {used for used, _ in priced} == {workers}
+
+
+@pytest.fixture
+def _production_queue_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests import queue_shards
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from tests.queue_shards import STEP_SECONDS, MAX_SHARDS; print(STEP_SECONDS, MAX_SHARDS)",
+        ],
+        cwd=_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    step_seconds, max_shards = map(int, result.stdout.split())
+    monkeypatch.setattr(queue_shards, "STEP_SECONDS", step_seconds)
+    monkeypatch.setattr(queue_shards, "MAX_SHARDS", max_shards)
+
+
+@pytest.mark.usefixtures("_production_queue_limits")
+@pytest.mark.feature("queue-shards-test-step-margin")
+@pytest.mark.parametrize("total_seconds", [15245.9, 15952.0, 18077.4])
+def test_recorded_queue_workloads_fit_the_existing_runner_pool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, total_seconds: float
+) -> None:
+    from tests.queue_shards import STEP_SECONDS, matrix
+
+    path = tmp_path / "tests/test_recorded.py"
+    path.parent.mkdir()
+    path.write_text("")
+    measured = {f"tests/test_recorded.py::test_{index}": total_seconds / 4000 for index in range(4000)}
+    priced = _priced_partitions(monkeypatch)
+
+    planned = matrix(tmp_path, {"3.12": measured}, {"3.12": 24}, cpu_request=1.85)
+
+    assert STEP_SECONDS == 720
+    assert len(planned) == 24
+    assert planned[0]["predicted_seconds"] < 600
+    assert {workers for workers, _ in priced} == {2}
+
+
+@pytest.mark.usefixtures("_production_queue_limits")
+@pytest.mark.feature("queue-shards-test-step-margin")
+@pytest.mark.parametrize(
+    ("total_seconds", "expected_shards"), [(15245.9, 24), (15952.0, 24), (18077.4, 24), (100.0, 12)]
+)
+def test_recorded_queue_workloads_add_capacity_for_runner_variation(
+    tmp_path: Path, total_seconds: float, expected_shards: int
+) -> None:
+    from tests.queue_shards import matrix
+
+    path = tmp_path / "tests/test_recorded.py"
+    path.parent.mkdir()
+    path.write_text("")
+    measured = {f"tests/test_recorded.py::test_{index}": total_seconds / 4000 for index in range(4000)}
+
+    planned = matrix(tmp_path, {"3.12": measured}, cpu_request=1.85)
+
+    assert len(planned) == expected_shards
+    assert {entry["total"] for entry in planned} == {expected_shards}
 
 
 @pytest.mark.feature("queue-shards-balance-wall-seconds")

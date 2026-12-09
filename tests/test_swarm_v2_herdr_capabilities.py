@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.swarm_v2 import worker_image
 from scripts.swarm_v2.herdr import capabilities
 from scripts.swarm_v2.herdr.capabilities import Incompatible, Observation, Qualifier, Unreachable
 from tests import sv2_hdr01_cases as cases
@@ -412,9 +413,9 @@ def test_the_raw_target_command_is_operator_only(monkeypatch, capsys, variable):
     assert (seen, runner.commands) == ([], [])
 
 
-def test_the_fixture_is_the_pinned_capture():
+def test_the_fixture_is_the_pinned_capture() -> None:
     fx = cases.fixture()
-    lock = json.loads((Path(__file__).parents[1] / "docker" / "swarm-node" / "versions.lock").read_text())
+    lock = worker_image.load_lock(Path(__file__).parents[1] / "docker" / "swarm-node" / "versions.lock", "amd64")
     assert fx["client"]["version"] == fx["server"]["version"] == lock["tools"]["herdr"]["version"]
     assert lock["tools"]["herdr"]["sha256"] in fx["source"]
     assert fx["schema_protocol"] == capabilities.PROTOCOL

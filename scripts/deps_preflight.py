@@ -126,7 +126,11 @@ def stamp_fresh(*paths: Path) -> bool:
         stamp = json.loads(_stamp().read_text())
     except (OSError, ValueError):
         return False
-    return stamp.get("manifest_sha") == _sha(*paths) and time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
+    return (
+        stamp.get("failed") == []
+        and stamp.get("manifest_sha") == _sha(*paths)
+        and time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
+    )
 
 
 def _run(argv: tuple[str, ...], timeout: float) -> bool:
@@ -225,6 +229,17 @@ def install_declared(*, quiet: bool) -> None:
             print(f"[agentihooks] deps: {exc}", file=sys.stderr)
 
 
+def _report_failure(dep: Dep, action: str, exit_code: int, stderr_tail: str, *, quiet: bool) -> None:
+    if quiet:
+        return
+    print(
+        f"[agentihooks] deps: {action} {dep.id} failed (argv={' '.join(dep.install)!r} exit={exit_code})",
+        file=sys.stderr,
+    )
+    if stderr_tail:
+        print(stderr_tail, file=sys.stderr)
+
+
 def ensure(*, quiet: bool = False) -> int:
     from scripts.skill_links import repair
 
@@ -238,6 +253,7 @@ def ensure(*, quiet: bool = False) -> int:
             return 0
         install_declared(quiet=quiet)
         missing_system = []
+        failed: list[str] = []
         for dep in declared(paths):
             if satisfied(dep):
                 continue
@@ -249,18 +265,14 @@ def ensure(*, quiet: bool = False) -> int:
             if not quiet:
                 print(f"[agentihooks] deps: {action} {dep.id}", file=sys.stderr)
             ok, exit_code, stderr_tail = _fix(dep)
-            if not ok and not quiet:
-                print(
-                    f"[agentihooks] deps: {action} {dep.id} failed (argv={' '.join(dep.install)!r} exit={exit_code})",
-                    file=sys.stderr,
-                )
-                if stderr_tail:
-                    print(stderr_tail, file=sys.stderr)
+            if not ok:
+                failed.append(dep.id)
+                _report_failure(dep, action, exit_code, stderr_tail, quiet=quiet)
         for dep in missing_system:
             print(f"[agentihooks] deps: {dep.id} is missing and needs the operator: {dep.hint}", file=sys.stderr)
         if missing_system:
             return EXIT_MISSING_SYSTEM
-        _stamp().write_text(json.dumps({"manifest_sha": _sha(*paths), "ok_at": time.time()}))
+        _stamp().write_text(json.dumps({"manifest_sha": _sha(*paths), "ok_at": time.time(), "failed": failed}))
         return 0
 
 

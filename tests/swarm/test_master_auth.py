@@ -1,6 +1,67 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+
+@pytest.mark.parametrize("quota_handoff", [False, True])
+@pytest.mark.parametrize("lane", ["master", "eng"])
+@pytest.mark.parametrize("five_left,week_left,cap", [(90, 25, 6), (90, 9, 6), (4, 25, 0), (90, 25, None), (90, 25, 0)])
+def test_only_the_master_can_use_reserved_room(
+    tmp_path: Path, lane: str, five_left: float, week_left: float, cap: int | None, quota_handoff: bool
+) -> None:
+    from scripts.routing.reservation import SlotGate
+    from scripts.swarm.capacity import Account, reserve
+    from scripts.swarm.runtime import HerdrRuntime
+    from scripts.swarm.tick import SpawnError
+    from tests.swarm.profile_fixture import validated
+
+    seen = []
+
+    def run(argv, **kwargs):
+        seen.append(argv)
+        out = "status=started\nroute_status=routed\naccount=reserved\n"
+        return SimpleNamespace(returncode=0, stdout=validated(argv, out), stderr="")
+
+    runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: ("claude", "requested"))
+    state = "UNKNOWN" if cap is None else "OPEN" if cap else "CLOSED"
+    runtime._quota_accounts = reserve(
+        [Account("claude", "reserved", state, 0, five_left, week_left, cap)],
+        SlotGate("claude", frozenset({"reserved"})),
+    )
+    config = SimpleNamespace(
+        slug="proof",
+        repo=str(tmp_path),
+        code="a1b2c3",
+        compact_limit=0,
+        lanes={lane: {"agent": "claude"}},
+        autonomy="delegate",
+    )
+    task: dict[str, object] = {"id": lane, "title": "proof", "seat": "master-2@proof", "route_kind": "subscription"}
+    if quota_handoff:
+        task["handoff"] = "Continue the task after quota handoff."
+        task["handoff_envelope"] = {
+            "reason": "quota",
+            "launch": {
+                "profile": "master" if lane == "master" else "engineer",
+                "harness": "claude",
+                "account": "previous",
+                "model": "opus",
+                "effort": "high",
+            },
+        }
+    if lane != "master" or five_left == 4 or week_left == 9 or not cap:
+        with pytest.raises(SpawnError):
+            runtime.spawn(config, lane, "agent", task)
+        assert not seen
+        return
+    placed = runtime.spawn(config, lane, "agent", task)
+    passed = seen[0][seen[0].index("--") + 1 :]
+    assert passed[:2] == ["--route", "reserved"]
+    assert placed.account == "reserved"
+    assert placed.route_kind == "subscription"
+    assert runtime._quota_accounts[0].sessions == 1
+    assert runtime._quota_accounts[0].cap == 0
 
 
 @pytest.mark.feature("local-master-native-login-without-front-gate")
@@ -102,6 +163,21 @@ def test_fallback_finding_reads_every_agent_and_names_an_unrecorded_route_as_sub
     found = [f for f in findings({}, [worker, master], {}, Limits()) if f.kind == "master-fallback-auth"]
     assert [f.evidence for f in found] == [("route: subscription", "agent master-agent")]
     assert found[0].threshold == "the master desires interactive authentication but runs on fallback authentication"
+
+
+@pytest.mark.feature("hive-launch-master-lane-unreserved")
+@pytest.mark.parametrize(
+    ("harness", "five", "week", "cap", "state"),
+    [("claude", 90.0, 25.0, 6, "OPEN"), ("claude", 8.0, 25.0, 6, "DRAIN"), ("codex", 5.0, 25.0, 2, "OPEN")],
+)
+def test_unreserved_rows_regain_the_state_of_their_original_cap(
+    harness: str, five: float, week: float, cap: int, state: str
+) -> None:
+    from scripts.swarm.capacity import Account, unreserved
+
+    held = Account(harness, "held", "CLOSED", 0, five, week, 0, reserved="held", unreserved_cap=cap)
+    row = unreserved([held])[0]
+    assert (row.cap, row.state, row.reserved) == (cap, state, "")
 
 
 def _master_spawn(tmp_path, login, task):
@@ -331,18 +407,3 @@ def test_a_resumed_master_keeps_its_desired_route(tmp_path):
     config.slug = "proof"
     master = replace(agent, lane="master", task="master", route_kind="subscription", desired_route_kind="interactive")
     assert runtime.resume(config, master, "resume").desired_route_kind == "interactive"
-
-
-@pytest.mark.feature("hive-launch-master-lane-unreserved")
-@pytest.mark.parametrize(
-    ("harness", "five", "week", "cap", "state"),
-    [("claude", 90.0, 25.0, 6, "OPEN"), ("claude", 8.0, 25.0, 6, "DRAIN"), ("codex", 5.0, 25.0, 2, "OPEN")],
-)
-def test_unreserved_rows_regain_the_state_of_their_original_cap(
-    harness: str, five: float, week: float, cap: int, state: str
-) -> None:
-    from scripts.swarm.capacity import Account, unreserved
-
-    held = Account(harness, "held", "CLOSED", 0, five, week, 0, reserved="held", unreserved_cap=cap)
-    row = unreserved([held])[0]
-    assert (row.cap, row.state, row.reserved) == (cap, state, "")

@@ -129,6 +129,9 @@ def _master_down_step(tick: Any, get: Get) -> Any:
 
 
 def _tick_master(tick: Any, get: Get) -> Any:
+    from scripts.swarm import master_tick_launch
+
+    launch = tick._master if get("config").state == "stopping" else master_tick_launch.start
     return tick.skip_refused(
         SEAT.tick_master.run,
         get("slug"),
@@ -136,7 +139,7 @@ def _tick_master(tick: Any, get: Get) -> Any:
         get("ledger"),
         get("runtime"),
         get("now_ms"),
-        lambda: tick._master(get("slug"), get("config"), get("store"), get("runtime"), get("now_ms")),
+        lambda: launch(get("slug"), get("config"), get("store"), get("runtime"), get("now_ms")),
         get("doc"),
     )
 
@@ -306,7 +309,7 @@ STEPS = (
         pass_domains("config", "doc"),
         kept=True,
         placing=True,
-        feature="master-launch-lock",
+        feature="tick-master-launch-detached",
     ),
     CallStep(
         "master scale",
@@ -441,6 +444,13 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
 
         task = master_launch._filled(tick.master_move.pinned(store, slug, task, transfer), config)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType, reportUnknownVariableType]
         task = {**task, "forced": True} if forced else task  # pyright: ignore[reportUnknownVariableType]
+        from scripts.swarm import master_tick_launch
+
+        if master_tick_launch.pending(store, slug):
+            store.put_agent(
+                slug,
+                replace(record, profile_decision={"validation": {"deadline_ms": master_tick_launch.LIFETIME_MS}}),
+            )
         tick.master_start.begin(store, slug, record.name, task, now_ms)
         tick.affinity.handed_off(store, slug)
         launched.update(task)  # pyright: ignore[reportUnknownMemberType]

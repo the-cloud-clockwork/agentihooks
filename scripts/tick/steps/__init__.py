@@ -316,6 +316,7 @@ MODULES = (
     "scripts.tick.steps.thin",
     "scripts.tick.steps.focus_push",
     "scripts.tick.steps.master_loop",
+    "scripts.tick.steps.live_agents",
 )
 
 for _module in MODULES:

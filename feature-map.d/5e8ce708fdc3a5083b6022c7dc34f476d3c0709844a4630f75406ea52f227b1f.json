@@ -1,0 +1,11 @@
+{
+  "id": "inbox-waker-redis-reconnect",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "After losing its Redis connection the inbox waker keeps retrying with doubling delays capped at thirty seconds and, once Redis returns, wakes the pending mail without waiting for a new notification.",
+  "seam": "scripts.inbox.waker.run over a fakeredis server that disconnects and reconnects, with time.sleep and the herdr prompt patched",
+  "tests": [
+    "tests/inbox/test_waker_reconnect.py::test_running_waker_wakes_pending_items_after_redis_returns",
+    "tests/inbox/test_waker_reconnect.py::test_waker_reconnect_backoff_caps_and_rechecks_without_a_notification"
+  ]
+}

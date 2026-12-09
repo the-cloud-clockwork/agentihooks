@@ -31,6 +31,9 @@
   "lab capacity": [
    "running"
   ],
+  "live agents": [
+   "running"
+  ],
   "master loop": [
    "running"
   ],
@@ -43,7 +46,13 @@
   "orphans": [
    "orphan"
   ],
+  "page relay": [
+   "running"
+  ],
   "progress heads": [
+   "running"
+  ],
+  "quota pace sample": [
    "running"
   ],
   "rank pass": [
@@ -129,7 +138,6 @@
   "outage probes",
   "outbox migration",
   "overrun pass",
-  "page relay",
   "pane evidence",
   "pass budget",
   "planning after phase",

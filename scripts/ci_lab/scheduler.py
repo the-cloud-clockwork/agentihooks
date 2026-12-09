@@ -55,6 +55,7 @@ from scripts.ci_lab import (
     metrics,
     open_pulls,
     reconciliation,
+    rerun_rows,
     service,
     shadow,
     shadow_report,
@@ -161,7 +162,10 @@ FAIL_FAST_RESULTS = frozenset({"success", "failure", "cancelled"})
 MUTATION_JOBS = frozenset({"mutation", "mutation-plan", "mutation-stats"})
 STATS_JOB = "mutation-stats"
 MUTANT_JOB = "mutation"
+PULL_MUTATION = ("mutation-plan", STATS_JOB, MUTANT_JOB)
+MUTATION_KINDS = frozenset({"stats", "mutant"})
 MANIFEST_KINDS = (expand_tests.KIND, "mutant")
+MUTATION_BUILD_ERRORS = (subprocess.CalledProcessError, ValueError, KeyError, SyntaxError)
 ALWAYS_SKIPPABLE = frozenset({"unit-lost", "unit-rerun", "queue-baseline", "unit-selected"})
 PUSH_SKIPPABLE = frozenset({"type-gate", "lint", "lint-actions", "semgrep", "test-count", "collect"})
 HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
@@ -717,6 +721,19 @@ def job_id(head: str, unit: Unit) -> str:
     return f"{head}:{unit.kind}:{unit.key}"
 
 
+def _spare(tier: int, kind: str) -> bool:
+    """Whether a unit of a grade of the tier takes only capacity no authoritative unit waits for: a mutation unit of a
+    hotfix or pull request grade, which queues after every other unit of those classes and loads as backfill."""
+    return tier < Priority.QUEUE and kind in MUTATION_KINDS
+
+
+def _load_class(job: str, tier: int) -> str:
+    """Return the class a queue job loads under, given the most urgent tier of the live grades holding it: backfill
+    for a spare unit, so it raises neither the pull request wait nor the slots the worker autoscaler wants, and the
+    tier's class otherwise."""
+    return CLASSES[Priority.BACKFILL] if _spare(tier, job.split(":")[1]) else CLASSES[tier]
+
+
 def _verdict(slots: Sequence[Slot]) -> str | None:
     """Return a gate's conclusion once every slot is final, else None: success when every unit passed, failure when
     a unit failed, and neutral when the only units without a pass ended without a verdict."""
@@ -965,7 +982,7 @@ class Scheduler:
         pending_slots: Counter[str] = Counter()
         for job, (slots, _) in self.queue.slots(self.queue.pending()).items():
             if job in classes:
-                name = CLASSES[classes[job]]
+                name = _load_class(job, classes[job])
                 pending.setdefault(name, []).append(UNIT_ESTIMATE_S * slots)
                 pending_slots[name] += slots
         running: Counter[str] = Counter()
@@ -976,7 +993,7 @@ class Scheduler:
             busy += slots
             overdue += bool(leased_ms) and leased_ms < since
             if job in classes:
-                name = CLASSES[classes[job]]
+                name = _load_class(job, classes[job])
                 running[name] += 1
                 running_slots[name] += slots
         ready = now_ms - READY_MS
@@ -1276,7 +1293,7 @@ class Scheduler:
             return ended
         head = origins[run]["head"]
         kept = {origin["head"] for live, origin in origins.items() if live not in gone}
-        dropped = [] if head in kept else self.queue.drop(head)
+        dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
         for each in gone:
             self._forget(each)
         if not stay:
@@ -1505,7 +1522,7 @@ class Scheduler:
             gone.update(ejected)
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self.queue.drop(head)
+            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
             self._forget(run)
             reason = (
                 f"{head} merged while the {CLASSES[Priority.QUEUE]} class is shed"
@@ -1556,7 +1573,7 @@ class Scheduler:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         units: defaultdict[str, int] = defaultdict(int)
         for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self.queue.drop(head)
+            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
             self._forget(run)
             units[repo] += len(dropped)
             reason = f"{head} is no open pull request head or plant head of {repo}"
@@ -1592,7 +1609,7 @@ class Scheduler:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         dropped = 0
         for run, head in sorted(gone.items()):
-            dropped += 0 if head in kept else len(self.queue.drop(head))
+            dropped += 0 if head in kept else len(self._drop_pending(head, self.queue.drop))
             self._forget(run)
         return [stale_heads.unbranched(len(waiting), len(gone), dropped)] if waiting or gone else []
 
@@ -1756,7 +1773,7 @@ class Scheduler:
             if old.required != list(_frame_required(old.tier, _scope(old))):
                 return self._replace_frame(old)
             return {}
-        dropped = set(self.queue.supersede(old.head))
+        dropped = set(self._drop_pending(old.head, self.queue.supersede))
         old.superseded = True
         for slot in old.units.values():
             if slot.held:
@@ -1842,15 +1859,15 @@ class Scheduler:
                     )
                     room -= DEFAULT.slots
             if admitted:
-                self.queue.enqueue(
-                    admitted,
-                    state.head,
-                    {},
-                    state.merge_base or state.base,
-                    state.grader,
-                    state.tier,
-                    state.graded_commit,
-                )
+                base = state.merge_base or state.base
+                spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
+                prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
+                if prompt:
+                    self.queue.enqueue(prompt, state.head, {}, base, state.grader, state.tier, state.graded_commit)
+                if spare:
+                    self.queue.enqueue(
+                        spare, state.head, {}, base, state.grader, int(Priority.PULL_REQUEST), state.graded_commit
+                    )
                 if (state.repo, state.head) in self._reached:
                     self.queue.demote(state.head)
                 self._keep(state)
@@ -1911,38 +1928,49 @@ class Scheduler:
             slot.started = slot.started or job.state == "leased"
 
     def _finished(self, slot: Slot, job: Job, tier: int, state: State) -> None:
-        """Count the finished attempt once, then retain its outcome unless the retry policy runs it again."""
+        """Count the finished attempt once, then retain its outcome unless the retry policy runs it again; a job that
+        ran again drops its kept flake rows once it ends."""
         uploaded = self._uploaded(job)
         if uploaded is not None and self.queue.tally(job):
             metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0])
         if not self._rerun(job):
             slot.outcome = job.outcome
             self._remember(job, uploaded, state)
+            rerun_rows.ended(self.objects, job)
 
     def _rerun(self, job: Job) -> bool:
-        """Move a finished job back to pending when the retry policy allows its outcome a rerun; return whether it
-        moved."""
-        result = UnitResult(job.outcome, job.attempts)
-        return decide(result, self.settings.retries) == "retry" and self.queue.retry(job)
+        """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
+        first storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they
+        are stored; return whether it moved, a refused move keeping no rows."""
+        if decide(UnitResult(job.outcome, job.attempts), self.settings.retries) != "retry":
+            return False
+        return rerun_rows.rerun(self.objects, job, self.queue.retry)
 
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> None:
         """Store the verdict of a graded job from the report and log its worker uploaded, write a flaky verdict's flake
         rows once as JSON lines in its flakes object, and note the files its batch opened outside the repository's
-        manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict."""
+        manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict. A job that passes
+        on a rerun after a failed run kept flake rows is flaky, and its report's own flake rows win over the kept
+        ones."""
         if job.outcome in UNGRADED or uploaded is None:
             return
         report, log = uploaded
         passed = job.outcome == PASSED
-        verdict = Verdict(
-            job.unit.kind, job.unit.key, passed, passed and bool(report.get("flaky")), float(report.get("seconds", 0.0))
-        )
+        kept = rerun_rows.kept(self.objects, job) if passed and job.attempts else []
+        flaky = passed and (bool(report.get("flaky")) or bool(kept))
+        verdict = Verdict(job.unit.kind, job.unit.key, passed, flaky, float(report.get("seconds", 0.0)))
         self.store.put(verdict, report, log)
-        flakes = report.get("flakes")
+        flakes = report.get("flakes") or kept
         if verdict.flaky and flakes:
             rows = "".join(json.dumps(row) + "\n" for row in flakes)
             self.objects.write_once(flakes_path(verdict.kind, verdict.key), rows.encode())
         if report.get("outside") and state.manifest:
             note_outside(self.objects, state.repo, state.manifest, job.unit.members, report["outside"])
+
+    def _drop_pending(self, head: str, drop: Callable[[str], list[str]]) -> list[str]:
+        """Drop the head's pending jobs through drop, a queue drop or supersede, removing the kept flake rows of each
+        dropped test job that ran again; return the dropped jobs."""
+        return rerun_rows.dropped(self.queue, self.objects, head, drop)
 
     def _uploaded(self, job: Job) -> tuple[dict[str, Any], bytes] | None:
         """Return the report and log a finished job's worker uploaded, the log empty when it uploaded none; None
@@ -2123,7 +2151,7 @@ def _frame_required(tier: int, scope: str) -> tuple[str, ...]:
         return ()
     if tier == Priority.QUEUE:
         return QUEUE_REQUIRED
-    return (*PULL_REQUIRED, *SCOPED.get(scope, ()))
+    return (*PULL_REQUIRED, *SCOPED.get(scope, ()), *PULL_MUTATION)
 
 
 def frame(
@@ -2137,9 +2165,10 @@ def frame(
     """Return a tier's plan: the lab's gates its `Gate — Required` rules require, and every other job they require as
     a gate without units, which passes, so only what the lab grades can turn the grade red.
 
-    A pull request or hotfix grade runs with no mutation and no test scope. Only a plant pull request runs test
-    units, so it is framed as a run of the full suite: its select scope reads full and it carries the jobs that
-    scope requires, which the rules then demand of it. Each grades under each required job the units
+    A pull request or hotfix grade runs with no test scope and requires the mutation jobs after the others under the
+    mutation flag, as the rules do on a normal plan, so its mutation units grade under them. Only a plant pull
+    request runs test units, so it is framed as a run of the full suite: its select scope reads full and it carries
+    the jobs that scope requires, which the rules then demand of it. Each grades under each required job the units
     of every reusable workflow job it calls, which the expander files under the job, a slash and the called job, and
     names each authoritative gate it runs no unit of, which it posts as skipped; a merge group grade runs only the
     queue suite with no lost unit rerun; both keep the authoritative gates, which post as lab/<gate>; a promotion or
@@ -2159,7 +2188,14 @@ def frame(
     }
     idle = frozenset(gate for gate in authoritative if not framed.get(gate))
     return Plan(
-        tree, grader, framed, outputs={"select": {"scope": scope}}, idle=idle, authoritative=listed, required=required
+        tree,
+        grader,
+        framed,
+        outputs={"select": {"scope": scope}},
+        flags=Flags(mutation="true"),
+        idle=idle,
+        authoritative=listed,
+        required=required,
     )
 
 
@@ -2410,10 +2446,10 @@ class MirrorExpander:
     def expand(self, request: GradeRequest) -> Plan:
         """Return one unit per supported static gate outside the protected exclusion catalog, with Actions retaining
         authority for jobs with exclusions, keyed by the files each gate reads at head and at the merge base of head
-        and base, the unit job's test
-        units of a plant pull request, merge group, promotion or backfill head and the mutation stats and mutant units of a promotion or
-        backfill head, framed by the request's tier with the authoritative gates of the grader's delivery.yaml for a
-        hotfix or pull request head, with the dev commit of the manifest its test units are keyed on. The plan names
+        and base, the unit job's test units of a plant pull request, merge group, promotion or backfill head and the
+        mutation stats and mutant units of a hotfix, ordinary or plant pull request, promotion or backfill head,
+        framed by the request's tier with the authoritative gates of the grader's delivery.yaml for a hotfix or pull
+        request head, with the dev commit of the manifest its test units are keyed on. The plan names
         the merge base when it is not the base itself. A request that carries a resolved test merge reads the files,
         tree and unit keys from that commit instead of the bare head, and its static units diff against the merge's
         first parent instead of the merge base of head and base.
@@ -2452,7 +2488,11 @@ class MirrorExpander:
                 self._tests(mirror, request, grader, manifest, suite, contents, toolchain)
             )
             if request.tier >= Priority.PROMOTION:
-                gates.update(self._mutation(mirror, request, manifest, contents))
+                gates.update(self._mutation(mirror, request, manifest, contents, request.base))
+            elif request.plant:
+                gates.update(self._plant_mutation(mirror, request, manifest, contents, merge_base or request.base))
+        elif request.tier < Priority.QUEUE:
+            gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
         listed = frozenset[str]()
         if request.tier < Priority.PROMOTION:
             listed = authoritative_gates(_lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")), request.tier)
@@ -2580,22 +2620,28 @@ class MirrorExpander:
         return manifest
 
     def _mutation(
-        self, mirror: Mirror, request: GradeRequest, manifest: dict[str, Any], contents: Mapping[str, bytes]
+        self,
+        mirror: Mirror,
+        request: GradeRequest,
+        manifest: dict[str, Any],
+        contents: Mapping[str, bytes],
+        since: str,
     ) -> dict[str, list[Unit]]:
-        """Return one mutant unit per function the head changes against its base and one stats unit per test file
-        its mutant units trace, built in a temporary checkout of the head: the files present at the head that hold a
-        manifest test running such a function, the test modules the manifest lists no test of and the test modules
-        the head changes against its base. Every mutant unit carries those files as its manifest, a JSON list, and
-        the hash of each such changed test module enters its key with the unlisted test hashes; none when the head
-        changes no function of a measured Python file."""
+        """Return one mutant unit per function the graded commit, the resolved test merge or else the head, changes
+        against since and one stats unit per test file its mutant units trace, built in a temporary checkout of that
+        commit: the files present there that hold a manifest test running such a function, the test modules the
+        manifest lists no test of and the test modules it changes against since. Every mutant unit carries those files
+        as its manifest, a JSON list, and the hash of each such changed test module enters its key with the unlisted
+        test hashes; none when it changes no function of a measured Python file."""
         from scripts.ci_lab import executors, expand_mutation
 
-        with self._checkout(mirror, request.head) as root:
-            changes = scope.changes_since(root, request.base, request.head)
+        reading = request.graded_commit or request.head
+        with self._checkout(mirror, reading) as root:
+            changes = scope.changes_since(root, since, reading)
             if not changes:
                 return {}
             covering = expand_mutation.covering(root, manifest, expand_tests.fingerprints(manifest, contents), changes)
-            changed = expand_mutation.changed_tests(root, request.base, request.head)
+            changed = expand_mutation.changed_tests(root, since, reading)
             keyed = expand_tests.unlisted_test_hashes(manifest, contents)
             keyed.update({path: expand_mutation.file_digest(root / path) for path in changed})
             mutants = expand_mutation.mutant_units(root, changes, covering, keyed, timeout=executors.UNIT_TIMEOUT_S)
@@ -2610,6 +2656,35 @@ class MirrorExpander:
         traced = json.dumps(files)
         named = [replace(unit, manifest=traced) for unit in mutants]
         return {job: list(units) for job, units in ((STATS_JOB, stats), (MUTANT_JOB, named)) if units}
+
+    def _pulled_mutation(
+        self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str
+    ) -> dict[str, list[Unit]]:
+        """Return the mutation units of a hotfix or ordinary pull request head, or none when they cannot be built
+        without waiting or failing: no dependency manifest stored on the base's first parent chain, its fetch still
+        running or unanswered, or an error that would leave any other head unexpanded, so mutation never holds the
+        grade of the head's other gates nor leaves it unexpanded."""
+        try:
+            manifest = self._manifest(mirror, request)
+            return self._mutation(mirror, request, manifest, self._contents(mirror, head), since)
+        except MUTATION_BUILD_ERRORS:
+            return {}
+
+    def _plant_mutation(
+        self,
+        mirror: Mirror,
+        request: GradeRequest,
+        manifest: dict[str, Any],
+        contents: Mapping[str, bytes],
+        since: str,
+    ) -> dict[str, list[Unit]]:
+        """Return the mutation units of a plant pull request head from the manifest and file contents its test units
+        read, or none when building them raises an error that would leave any other head unexpanded, so the plant
+        keeps its test units."""
+        try:
+            return self._mutation(mirror, request, manifest, contents, since)
+        except MUTATION_BUILD_ERRORS:
+            return {}
 
     @contextmanager
     def _checkout(self, mirror: Mirror, sha: str) -> Generator[Path]:

@@ -1,0 +1,15 @@
+{
+  "id": "master-login-slot-free-at-store-prompt",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-master-login-slot-release",
+  "behaviour": "agentihooks claude login with the master flag holds the exclusive master login slot claim only while the native claude auth login runs, so a second login and every master launch on that slot are refused during the login, and the slot is free again, with no holder and no exclusive mark, after the native login succeeds, exits nonzero or cannot start, before the OpenBao store prompt and the recovery publish, where a master launch claims it; the recovery publish keeps the login's own epoch, so it writes nothing when OpenBao already holds that launch's newer record and writes the grant when OpenBao holds an older one.",
+  "seam": "scripts.claude_login.master, scripts.master_claude_login.holding",
+  "tests": [
+    "tests/test_claude_login_master.py::test_a_second_login_and_a_master_launch_are_refused_while_the_native_login_runs",
+    "tests/test_claude_login_master.py::test_the_login_slot_is_free_while_the_openbao_store_prompt_waits",
+    "tests/test_claude_login_master.py::test_the_recovery_publish_after_the_release_keeps_the_login_epoch",
+    "tests/test_claude_login_master.py::test_master_mode_reports_a_failed_login_and_stores_nothing",
+    "tests/test_claude_login_master.py::test_master_mode_reports_a_missing_claude_binary"
+  ],
+  "semgrep_rule": "master-login-slot-scope"
+}

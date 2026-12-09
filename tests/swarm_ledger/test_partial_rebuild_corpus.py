@@ -1,5 +1,5 @@
 """Warm writes on the recorded operations corpus store, publish and relay byte for byte what a full rebuild does, and
-spend less storage write CPU inside the ledger lock than it."""
+serialize fewer values and bytes inside the storage write than it."""
 
 import contextlib
 import copy
@@ -7,8 +7,6 @@ import hashlib
 import itertools
 import json
 import sqlite3
-import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -34,25 +32,6 @@ QUERIES = {
     "outbox_sent": "SELECT id FROM outbox_sent",
 }
 Corpus = Callable[[], dict[str, Any]]
-RERUN_PROBE = (
-    "import itertools\n"
-    "from pathlib import Path\n"
-    "from tests.swarm_ledger import test_partial_rebuild_corpus as corpus\n"
-    "from tests.swarm_ledger.test_partial_rebuild_corpus import full, partial, recorded\n"
-    "from tests.swarm_ledger.test_partial_rebuild_corpus import (\n"
-    "    test_warm_writes_spend_less_storage_write_cpu_than_the_full_rebuild_on_the_recorded_corpus,\n"
-    ")\n"
-    "CALLS = Path(__file__).with_name('calls.txt')\n"
-    "PAIRS = itertools.count()\n"
-    "def run(path, replayed, full, plant=None):\n"
-    "    pair = next(PAIRS) // 2\n"
-    "    with CALLS.open('a') as calls:\n"
-    "        calls.write(f'{pair} {full}\\n')\n"
-    "    seconds = 1.5 if full else 2.0 if pair == 0 else 1.0\n"
-    "    return {'phase_cpu_seconds_per_request': {'storage_write': seconds}}\n"
-    "corpus.run = run\n"
-    "corpus.replay.corpus = dict\n"
-)
 
 
 def digest(text: str) -> str:
@@ -145,11 +124,17 @@ def recording(patch: pytest.MonkeyPatch, writes: list[dict[str, str]]) -> None:
 
 
 def run(path: Path, corpus: Corpus, full: bool, plant: str | None = None) -> dict[str, Any]:
-    """One replay of ``corpus`` on the warm write path, or forced onto the full rebuild, with what every write stored
-    and the rows stored at the end."""
+    """One replay of ``corpus`` on the warm write path, or forced onto the full rebuild, with the corpus it read, what
+    every write stored and the rows stored at the end."""
     writes: list[dict[str, str]] = []
+    read: list[dict[str, Any]] = []
+
+    def reading() -> dict[str, Any]:
+        read.append(corpus())
+        return read[-1]
+
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(replay, "corpus", corpus)
+        patch.setattr(replay, "corpus", reading)
         numbered(patch)
         if full:
             patch.setattr(Entry, "for_write", full_copy)
@@ -157,13 +142,13 @@ def run(path: Path, corpus: Corpus, full: bool, plant: str | None = None) -> dic
             planting(patch, plant)
         recording(patch, writes)
         report = replay.replay(path, patch)
-    return {**report, "writes": writes, "rows": persisted(path / "ledger.sqlite3")}
+    return {**report, "corpus": read, "writes": writes, "rows": persisted(path / "ledger.sqlite3")}
 
 
 @pytest.fixture(scope="module")
 def recorded() -> dict[str, Any]:
-    """The recorded corpus, read once."""
-    return replay.corpus()
+    """The recorded corpus cut by ``trimmed``, read once."""
+    return trimmed()
 
 
 @pytest.fixture(scope="module")
@@ -176,14 +161,6 @@ def partial(tmp_path_factory: pytest.TempPathFactory, recorded: dict[str, Any]) 
 def full(tmp_path_factory: pytest.TempPathFactory, recorded: dict[str, Any]) -> dict[str, Any]:
     """The recorded corpus replayed with every write forced onto the full rebuild."""
     return run(tmp_path_factory.mktemp("full"), lambda: copy.deepcopy(recorded), full=True)
-
-
-def fresh_pair(path: Path, recorded: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The recorded corpus replayed again into ``path``, once on the warm write path and once on the full rebuild."""
-    return (
-        run(path / "partial", lambda: copy.deepcopy(recorded), full=False),
-        run(path / "full", lambda: copy.deepcopy(recorded), full=True),
-    )
 
 
 @pytest.mark.feature("ledger-write-partial-rebuild")
@@ -223,36 +200,27 @@ def test_a_write_into_an_untouched_writer_task_past_the_write_methods_turns_the_
 
 
 @pytest.mark.feature("ledger-write-partial-rebuild")
-@pytest.mark.flaky(reruns=1)
-@pytest.mark.timeout(600, method="signal")
-def test_warm_writes_spend_less_storage_write_cpu_than_the_full_rebuild_on_the_recorded_corpus(
-    partial: dict[str, Any],
-    full: dict[str, Any],
-    recorded: dict[str, Any],
-    request: pytest.FixtureRequest,
-    tmp_path: Path,
+def test_warm_writes_serialize_fewer_values_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus(
+    partial: dict[str, Any], full: dict[str, Any]
 ) -> None:
-    if request.node.execution_count > 1:
-        partial, full = fresh_pair(tmp_path, recorded)
-    storage = "storage_write"
-    assert partial["phase_cpu_seconds_per_request"][storage] < full["phase_cpu_seconds_per_request"][storage]
+    assert 0 < partial["storage_write_serializations"] < full["storage_write_serializations"]
 
 
 @pytest.mark.feature("ledger-write-partial-rebuild")
-def test_a_rerun_of_the_storage_write_cpu_test_measures_its_own_warm_and_full_pair(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_rebuild_on_the_recorded_corpus(
+    partial: dict[str, Any], full: dict[str, Any]
 ) -> None:
-    probe = tmp_path / "test_rerun_probe.py"
-    probe.write_text(RERUN_PROBE)
-    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
-    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
-    child = subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "pytest_rerunfailures", "--reruns", "1", str(probe)],
-        cwd=Path(__file__).resolve().parents[2],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert "1 rerun" in child.stdout, child.stdout + child.stderr
-    assert (tmp_path / "calls.txt").read_text().splitlines() == ["0 False", "0 True", "1 False", "1 True"], child.stdout
-    assert child.returncode == 0, child.stdout
+    assert 0 < partial["storage_write_serialized_bytes"] < full["storage_write_serialized_bytes"]
+
+
+@pytest.mark.feature("ledger-write-partial-rebuild")
+def test_the_replayed_corpus_holds_at_most_kept_unnamed_tasks_followups_and_events(
+    partial: dict[str, Any], full: dict[str, Any]
+) -> None:
+    for replayed in (partial, full):
+        assert len(replayed["corpus"]) == 1
+        corpus = replayed["corpus"][0]
+        named = json.dumps(corpus["ops"])
+        for key in TRIMMED:
+            assert len([item for item in corpus["state"][key] if str(item.get("id")) not in named]) <= KEPT
+        assert len(corpus["state"]["_meta"]["events"]) <= KEPT

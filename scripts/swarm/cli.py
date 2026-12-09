@@ -240,6 +240,7 @@ TRANSPORT_KEYS = {"codex-inbox-transport": "codex_inbox_transport"}
 HIVE_PLACEMENT = "hive-placement"
 ON_OFF = {"on": True, "off": False}
 PLACEMENT_NODES = "placement-nodes"
+TEXT_KEYS = ("engine", "tick-mode", "watchdog-address", "placement-mode", "master-hives")
 WRAPPER_PREFIX = (
     "wrapper probes",
     "wrapper health",
@@ -281,6 +282,7 @@ CONFIG_KEYS = {
     "watchdog-address": "watchdog_address",
     "placement-mode": "placement_mode",
     PLACEMENT_NODES: "placement_nodes",
+    "master-hives": "master_hives",
 }
 GATE_KEYS = {f"{name}-gate": name for name in catalog.defaults()}
 RETIRES_MASTER = frozenset({"stop now", "close ledger"})
@@ -708,12 +710,12 @@ def run_tick(
         )
         timing.keep()
         budgets.resolve(store, slug)
-        run_group("before")
         if store.config(slug).state == "stopped":
             actions, doc = _stopped_tick(store, slug, ledger, held)
             return actions
         state = {"store": store, "slug": slug, "runtime": runtime, "box": box, "ledger": ledger}
         state |= {"inbox": InboxStore(store.redis), "scheduled": scheduled}
+        before = run_group("before", **state)
         ticks = TickSites(state, box, task_steps.appliers(state), now_ms, scanning=True)
         wrapper = _Wrapper(held, beating, state, box, ticks)
         gate = engine.SiteGate(wrapper.hooks() | ticks.hooks(), wrapper.shut, wrapper.seen, sites=PASS_SITES)
@@ -727,10 +729,10 @@ def run_tick(
         finally:
             host_steps.raise_held(wrapper.judging)
         if "stop" in box or wrapper.ended is not None:
-            return box.get("stop") or wrapper.ended or []
+            return [*before, *(box.get("stop") or wrapper.ended or [])]
         doc = timing.call(ledger_client.pass_state, ledger, slug)
         ended = report_steps.FULL
-        return wrapper.actions(records)
+        return [*before, *wrapper.actions(records)]
     except Left as missing:
         ended = report_steps.EARLY
         return report_steps.early_end(store, slug, missing, box.left)
@@ -1344,11 +1346,7 @@ def api_address(value: str, refusal: str) -> str:
 
 
 def config_value(key: str, value: str) -> str | bool | int | float:
-    if (
-        key in default_models.KEYS
-        or key in TRANSPORT_KEYS
-        or key in ("engine", "tick-mode", "watchdog-address", "placement-mode")
-    ):
+    if key in default_models.KEYS or key in TRANSPORT_KEYS or key in TEXT_KEYS:
         return value
     if key == HIVE_PLACEMENT:
         return on_off(value)
@@ -1489,6 +1487,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 "hive_placement": config.hive_placement,
                 "placement_mode": config.placement_mode,
                 "placement_nodes": config.placement_nodes,
+                "master_hives": config.master_hives,
                 "local_max_agents": config.local_max_agents,
                 "api_url": config.api_url,
                 "codex_inbox_transport": config.codex_inbox_transport,

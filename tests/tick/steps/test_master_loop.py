@@ -98,7 +98,7 @@ def marked(store: RedisStore, slug: str = SLUG) -> str | None:
 @pytest.mark.feature("master-loop-seat-inbox")
 def test_master_loop() -> None:
     """The master loop step registers in group wrapper events on the tick lane with its feature, ports, reads and
-    its need on the stall watch, every two minutes."""
+    its needs on the tick view and the live agents step, every two minutes."""
     found = _step()
     assert (found.group, found.lane, found.feature, found.effects) == (
         "wrapper events",
@@ -107,7 +107,7 @@ def test_master_loop() -> None:
         frozenset({"coordination", "inbox"}),
     )
     assert (found.needs, found.reads, found.interval_s) == (
-        frozenset({"stall watch"}),
+        frozenset({"tick view", "live agents"}),
         pass_domains("agents", "live", "view") | hook_domains("doc"),
         120,
     )

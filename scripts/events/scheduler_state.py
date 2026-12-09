@@ -2,7 +2,7 @@ import atexit
 import json
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import replace
 from functools import lru_cache
@@ -14,12 +14,22 @@ from .bus import StateConflict, StateEntry, StateStore
 from .config import BusConfig
 
 if TYPE_CHECKING:
+    from scripts.scheduler.lease import Lease
+
     from .redis_state import RedisStateStore
 
 BACKEND_ENV = "AGENTIHOOKS_SCHEDULER_STATE_BACKEND"
 MAX_DOCUMENT = 8 * 1024 * 1024
 _lock = Lock()
 RECOVERY = Lock()
+
+
+UNLINK_PERSISTENT = """
+if redis.call("TYPE", KEYS[1]).ok ~= "list" or redis.call("TTL", KEYS[1]) ~= -1 then
+    return 0
+end
+return redis.call("UNLINK", KEYS[1])
+"""
 
 
 @lru_cache
@@ -129,3 +139,32 @@ def wake(state: StateStore, key: str, delivery_id: str) -> None:
         state.create(key.replace(":", "."), delivery_id.encode())
     except StateConflict:
         pass
+
+
+def unlink_wakes(
+    state: "RedisStateStore", candidates: list[str], held: "Lease", references: Callable[[], set[str]]
+) -> bool:
+    from redis.exceptions import WatchError
+
+    from scripts.scheduler.lease import verify_lease
+
+    from .redis_state import WRITE_TRIES
+
+    for _ in range(WRITE_TRIES):
+        with state.redis.pipeline() as pipe:
+            try:
+                pipe.watch(state.watch_key, *candidates)
+                verify_lease(state, held)
+                referenced = references()
+                orphaned = [key for key in candidates if key not in referenced]
+                if not orphaned:
+                    return True
+                pipe.multi()
+                for key in orphaned:
+                    pipe.eval(UNLINK_PERSISTENT, 1, key)
+                verify_lease(state, held)
+                pipe.execute()
+                return True
+            except WatchError:
+                continue
+    return False

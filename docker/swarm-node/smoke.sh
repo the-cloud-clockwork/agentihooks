@@ -189,12 +189,18 @@ original=path.with_suffix('.original')
 if not original.exists():
     original.write_bytes(path.read_bytes())
 lock=json.loads(original.read_text())
+policy=(path.parent/lock['tools']['herdr']['policy']).resolve()
+saved=policy.with_suffix('.original')
+if not saved.exists():
+    saved.write_bytes(policy.read_bytes())
+shared=json.loads(saved.read_text())
 if sys.argv[2]=='missing-checksum':
-    del lock['tools']['herdr']['sha256']
+    del shared['artifact']['sha256']
 elif sys.argv[2]=='unsupported-architecture':
     lock['architectures']=['arm64']
 else:
-    lock['tools']['herdr']['sha256']='0'*64
+    shared['artifact']['sha256']='0'*64
+policy.write_text(json.dumps(shared))
 path.write_text(json.dumps(lock))
 PY
     if docker build --network none --build-arg WORKER_IMAGE="$image" \
@@ -209,6 +215,7 @@ PY
     fi
 done
 mv "$context/docker/swarm-node/versions.original" "$context/docker/swarm-node/versions.lock"
+mv "$context/scripts/packaging/herdr.original" "$context/scripts/packaging/herdr.json"
 if [[ "$proof" == all ]]; then
     docker build --no-cache-filter worker --platform linux/amd64 ${WORKER_BASE_CONTEXT:+--build-context "$WORKER_BASE_CONTEXT"} --build-arg SOURCE_REVISION="$revision" \
         -f "$context/docker/swarm-node/Dockerfile" -t "$rebuild" "$context" > "$output/rebuild.log" 2>&1

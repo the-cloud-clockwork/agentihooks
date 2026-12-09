@@ -50,20 +50,9 @@ jobs:
           BASE: ${{ inputs.base }}
         run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
-      - name: Own rules hold on their fixtures and the code
-        env:
-          RULES: .semgrep
-        run: |
-          # Callers ignore their fixture folder; an empty ignore file in a fresh copy grades every fixture.
-          copy="$(mktemp -d -p "$RUNNER_TEMP")"
-          cp -r "$RULES" "$copy/rules"
-          : > "$copy/.semgrepignore"
-          (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
-          semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .
-
       - name: Outage rules for tests hold on every test file
         env:
-          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml
+          RULES: .semgrep-incidents/hive-thread-mock-alive-leaks.yml .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml
         run: |
           args=()
           for rule in $RULES; do
@@ -170,30 +159,17 @@ jobs:
           sha="$(git merge-base "$BASE" HEAD)"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-      # A rule that times out drops its findings, so a scan whose only errors are timeouts runs once more.
-      - name: Fail on findings new against the base
+      - name: Scan own rules and new findings in parallel
+        timeout-minutes: 4
         env:
+          RULES: .semgrep
           BASE: ${{ steps.baseline.outputs.sha }}
           CONFIGS: p/ci p/secrets p/python .semgrep-incidents
           EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag
           TIMEOUT: "30"
-        run: |
-          args=()
-          for config in $CONFIGS; do args+=(--config "$config"); done
-          args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")
-          for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "$rule"); done
-          report="$RUNNER_TEMP/semgrep.json"
-          scan() {
-            semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report"
-          }
-          code=0
-          scan || code=$?
-          if [[ "$code" != 0 ]] && jq -e '(.results | length) == 0 and (.errors | length) > 0 and all(.errors[]; .type == "Timeout")' "$report" > /dev/null 2>&1; then
-            echo "Semgrep timed out with no other error, scanning once more: $(jq -r '[.errors[] | "\(.rule_id) on \(.path)"] | unique | join(", ")' "$report")" >&2
-            code=0
-            scan || code=$?
-          fi
-          exit "$code"
+          WORKER_SECONDS: "180"
+          WORKER_GRACE: "5"
+        run: exec bash .github/scripts/semgrep-parallel.sh parallel
 
   feature-tests:
     concurrency:
@@ -220,6 +196,9 @@ jobs:
           fi
           test "$(semgrep --version)" = "$SEMGREP_VERSION"
 
+      - name: Install PyYAML
+        run: python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2
+
       - name: Operator feature regressions and passing fixtures
         run: semgrep --metrics off --test --strict .semgrep/features
 
@@ -229,7 +208,58 @@ jobs:
           copy="$(mktemp -d -p "$RUNNER_TEMP")"
           cp -r .semgrep-incidents "$copy/rules"
           : > "$copy/.semgrepignore"
-          (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
+          cd "$copy"
+          code=0
+          semgrep test --json --strict rules > report.json || code=$?
+          python - "$code" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          import yaml
+
+          text = Path("report.json").read_text()
+          report = json.loads(text) if text.strip() else {}
+          files = sorted(path for path in Path("rules").rglob("*") if path.is_file())
+          configs = [
+              path
+              for path in files
+              if path.suffix in {".yml", ".yaml"} and not path.name.endswith((".test.yml", ".test.yaml"))
+          ]
+          checks = {
+              (Path(name).resolve(), rule): check
+              for name, result in report.get("results", {}).items()
+              for rule, check in result.get("checks", {}).items()
+          }
+          problems = [] if sys.argv[1] == "0" else [f"semgrep exited {sys.argv[1]}"]
+          declared = []
+          for path in configs:
+              try:
+                  declared += [(path, rule["id"]) for rule in yaml.safe_load(path.read_text())["rules"]]
+              except (yaml.YAMLError, KeyError, TypeError) as error:
+                  problems.append(f"{path}: declares no readable rule ids: {error!r}")
+          if not declared:
+              problems.append("rules: no outage rule ids to grade")
+          for path, rule in declared:
+              check = checks.get((path.resolve(), rule))
+              if check is None:
+                  problems.append(f"{path}: {rule} has no test result")
+              elif not check["passed"]:
+                  problems.append(f"{path}: {rule} failed: {json.dumps(check['matches'])}")
+          for key in ("config_missing_tests", "config_missing_fixtests", "config_with_errors"):
+              problems += [f"{key}: {json.dumps(item)}" for item in report.get(key, [])]
+          stems = {(path.parent, path.name.rsplit(".", 1)[0]) for path in configs}
+          problems += [
+              f"{path}: pairs with no rule file"
+              for path in files
+              if path not in configs and (path.parent, path.name.split(".")[0]) not in stems
+          ]
+          passed = sum(checks.get((path.resolve(), rule), {}).get("passed") is True for path, rule in declared)
+          print(f"{passed}/{len(declared)} outage rule tests passed in {len(configs)} rule files")
+          for problem in problems:
+              print(problem)
+          sys.exit(1 if problems else 0)
+          PY
 
   charts:
     concurrency:
@@ -267,6 +297,13 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v3.18.6
+
+      - name: API singleton rollouts need no surge capacity
+        run: |
+          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/api_rollout.py
+          python tests/chart_api.py deploy/helm/agentihooks-swarm
+          python tests/ci_charts/api_checker_mutation.py
 
       - name: Check out the protected grader
         env:

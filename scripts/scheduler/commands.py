@@ -21,6 +21,10 @@ from scripts.scheduler.slots import (
 TARGETS = ("fleet", "swarm", "seat", "session", "workflow")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 OPEN = ("ready", "active", "pending")
+SESSION_CRON = (
+    "a cron cannot target a session, which ends with its agent: aim it at a seat with --seat SEAT@SLUG"
+    " or use a one shot timer"
+)
 
 
 class CommandError(ValueError):
@@ -173,6 +177,11 @@ def add_cron(
     timezone: str = "UTC",
     now: float | None = None,
 ) -> dict:
+    from scripts.inbox.seats import is_seat  # pyright: ignore[reportUnknownVariableType]
+    from scripts.swarm.naming import parse  # pyright: ignore[reportUnknownVariableType]
+
+    if isinstance(slot, InboxSlot) and not is_seat(slot.address) and parse(owner) is not None:
+        raise CommandError(SESSION_CRON)
     now = time.time() if now is None else now
     _reachable(scheduler, slot)
     try:

@@ -71,6 +71,7 @@ def test_seat_of_names_the_seat_a_receiver_still_holds(seated):
     assert bus.seat_of(seated, "sw-eng-1") == ""
 
 
+@pytest.mark.feature("seat-feed-follows-receiver-seat")
 def test_a_feed_without_a_seat_reader_follows_the_receivers_seat(seated):
     shared = memory.open_bus(BusConfig())
     feed = SeatFeed(lambda: shared, seated, "sw-eng-1", "session-1")
@@ -79,6 +80,7 @@ def test_a_feed_without_a_seat_reader_follows_the_receivers_seat(seated):
     assert set(feed.held) == {"first"}
 
 
+@pytest.mark.feature("seat-feed-follows-receiver-seat")
 def test_a_feed_binds_each_seat_once_and_rebinds_when_its_receiver_changes_seat(monkeypatch):
     shared = memory.open_bus(BusConfig())
     bound = []
@@ -140,6 +142,7 @@ def test_a_feed_without_a_seat_sleeps_out_its_wait(monkeypatch):
     assert slept == [0.25]
 
 
+@pytest.mark.feature("seat-feed-reconnect")
 def test_a_lost_feed_reopens_only_once_its_cooldown_has_passed(monkeypatch):
     clock = Clock(0.5)
     monkeypatch.setattr(bus.time, "monotonic", clock)
@@ -190,6 +193,7 @@ def test_feed_for_builds_a_nats_feed_for_the_receiving_session(monkeypatch):
     assert bus.feed_for(items, "bob")._session == "bob"
 
 
+@pytest.mark.feature("seat-feed-reconnect")
 def test_a_failed_publish_closes_its_bus_and_retries_after_the_cooldown(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

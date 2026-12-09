@@ -51,7 +51,9 @@ def runner(
         if "/jobs?" in path:
             listed = (jobs or {}).get(int(path.split("/runs/")[1].split("/")[0]), [[]])
             page = listed[int(path.rsplit("page=", 1)[1]) - 1]
-            named = [job if isinstance(job, dict) else {"name": UNIT, "conclusion": job} for job in page]
+            named = [
+                job if isinstance(job, dict) else {"name": UNIT, "conclusion": job, "started_at": None} for job in page
+            ]
             body = {"total_count": sum(map(len, listed)), "jobs": named}
         elif "/commits/" in path:
             body = {"commit": {"committer": {"date": COMMITTED}}}
@@ -62,6 +64,241 @@ def runner(
 
     run.calls = calls
     return run
+
+
+def infrastructure_runner(
+    conclusion: str,
+    jobs: list[dict[str, Any]],
+    logs: dict[int, str | None],
+    pages: list[list[dict[str, Any]]] | None = None,
+    code: int = 0,
+) -> Any:
+    base = runner([run_of(7, conclusion, run_id=5)], jobs={5: pages if pages is not None else [jobs]})
+
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if command[2].endswith("/logs"):
+            job_id = int(command[2].split("/jobs/")[1].split("/")[0])
+            assert command == ["gh", "api", f"repos/o/r/actions/jobs/{job_id}/logs"]
+            assert kwargs.get("capture_output") is True
+            assert kwargs.get("text") is True
+            timeout = kwargs.get("timeout")
+            assert isinstance(timeout, (int, float)) and 0 < timeout <= queue_exit.merge_queue.TIMEOUT
+            log = logs.get(job_id)
+            return subprocess.CompletedProcess(
+                command, 1 if log is None else code, log or "", "missing log" if log is None else ""
+            )
+        return base(command, **kwargs)
+
+    return run
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+@pytest.mark.parametrize(
+    "log",
+    [
+        "##[error]The action 'Run tests' has timed out after 12 minutes.",
+        "##[error]The runner has lost communication with the server.",
+        "##[error]The operation was canceled.",
+        "\x1b[31m##[error]The action 'Run tests' has timed out after 12 minutes.\x1b[0m",
+    ],
+    ids=["timeout", "runner-loss", "cancellation", "colored-timeout"],
+)
+def test_infrastructure_only_last_group_allows_unchanged_head(conclusion: str, log: str) -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}, gate_summary()]
+    run = infrastructure_runner(conclusion, jobs, {7: log})
+    assert queue_exit.require_fresh(URL, "abc", run) is None
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_timeout_with_derived_unit_lost_refusal_allows_unchanged_head() -> None:
+    jobs = [
+        {"id": 7, "name": UNIT, "conclusion": "failure"},
+        {"id": 8, "name": "unit-lost", "conclusion": "failure"},
+        gate_summary(),
+    ]
+    logs = {
+        7: "##[error]The action 'Run tests' has timed out after 12 minutes.",
+        8: '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}\n##[error]Process completed with exit code 1.',
+    }
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs)) is None
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize(
+    "log",
+    [
+        None,
+        "",
+        "##[error]Process completed with exit code 1.",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\nFAILED tests/test_rule.py::test_rule",
+        "##[error]The runner has lost communication with the server.\nAssertionError: wrong",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\n1 failed, 40 passed",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\n##[error]Process completed with exit code 1.",
+        "The action 'Run tests' has timed out after 12 minutes.",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\nERROR collecting tests",
+        "##[error]The action 'Run tests' has timed out after 12 minutes.\nFAILURES",
+        "##[error]Process failed ##[error]The action 'Run tests' has timed out after 12 minutes.",
+    ],
+)
+def test_unknown_or_assertion_failure_still_refuses_unchanged_head(log: str | None) -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}, gate_summary()]
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, {7: log}))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_timeout_does_not_hide_another_failed_job() -> None:
+    jobs = [
+        {"id": 7, "name": UNIT, "conclusion": "failure"},
+        {"id": 8, "name": "lint", "conclusion": "failure"},
+    ]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes.", 8: "FAILED lint"}
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize(
+    "jobs, logs",
+    [
+        ([{"name": UNIT, "conclusion": "failure"}], {}),
+        (
+            [{"id": 7, "name": UNIT, "conclusion": "failure"}, {"id": 8, "name": UNIT, "conclusion": "failure"}],
+            {7: "##[error]The operation was canceled.", 8: "##[error]The operation was canceled."},
+        ),
+        ([{"id": 7, "name": UNIT, "conclusion": None}], {}),
+        ([{"id": 7, "name": UNIT, "conclusion": "stale"}], {}),
+        (
+            [{"id": 8, "name": "unit-lost", "conclusion": "failure"}],
+            {8: '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}'},
+        ),
+        ([gate_summary()], {}),
+    ],
+)
+def test_incomplete_or_ambiguous_failed_jobs_refuse_requeue(jobs: list[dict[str, Any]], logs: dict[int, str]) -> None:
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "##[error]Process completed with exit code 1.",
+        "##[error]The operation was canceled.",
+        '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 2)"}',
+        '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}\nAssertionError: broken',
+        '{"rerun":[],"reason":"failed without a runner loss signature: unit (3.12, 1)"}\n##[error]Bad credentials',
+    ],
+)
+def test_unit_lost_requires_only_the_proven_underlying_timeout(tail: str) -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}, {"id": 8, "name": "unit-lost", "conclusion": "failure"}]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes.", 8: tail}
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
+@pytest.mark.parametrize(
+    "log",
+    [
+        None,
+        "AssertionError: wrong",
+        "FAILED tests/test_rule.py::test_rule",
+        "1 failed, 40 passed",
+        "##[error]Process completed with exit code 1.",
+    ],
+)
+def test_executed_cancelled_jobs_cannot_hide_assertion_failures(conclusion: str, log: str | None) -> None:
+    jobs = [
+        {"id": 7, "name": UNIT, "conclusion": "failure"},
+        {"id": 8, "name": "unit (3.12, 2)", "conclusion": "cancelled", "started_at": COMMITTED},
+    ]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes.", 8: log}
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner(conclusion, jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize("started", [None, COMMITTED])
+@pytest.mark.parametrize("log", ["all completed tests passed", "##[error]The operation was canceled."])
+def test_cancelled_jobs_without_assertion_failures_allow_requeue(started: str | None, log: str) -> None:
+    jobs = [{"id": 8, "name": UNIT, "conclusion": "cancelled", "started_at": started}, gate_summary()]
+    logs = {8: log}
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs)) is None
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_cancelled_job_without_execution_metadata_refuses_requeue() -> None:
+    jobs = [{"id": 8, "name": UNIT, "conclusion": "cancelled"}]
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, {}))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize("cap", [1, 2])
+def test_infrastructure_recovery_requires_all_job_pages(monkeypatch: pytest.MonkeyPatch, cap: int) -> None:
+    monkeypatch.setattr(queue_exit, "PAGES", cap)
+    job = {"id": 7, "name": UNIT, "conclusion": "failure"}
+    run = infrastructure_runner(
+        "failure", [], {7: "##[error]The action 'Run tests' has timed out after 12 minutes."}, [[job], [gate_summary()]]
+    )
+    if cap == 1:
+        with pytest.raises(SwarmError):
+            queue_exit.require_fresh(URL, "abc", run)
+    else:
+        assert queue_exit.require_fresh(URL, "abc", run) is None
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize("conclusion", ["success", "neutral", "skipped"])
+def test_clean_group_conclusions_allow_requeue_without_failure_reads(conclusion: str) -> None:
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner(conclusion, [], {})) is None
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+@pytest.mark.parametrize("conclusion", ["action_required", "stale"])
+def test_unknown_group_conclusions_refuse_requeue(conclusion: str) -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes."}
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner(conclusion, jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_failed_log_read_cannot_use_partial_infrastructure_output() -> None:
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes."}
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs, code=1))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_unit_lost_refusal_must_name_a_unit_job() -> None:
+    jobs = [{"id": 7, "name": "lint", "conclusion": "failure"}, {"id": 8, "name": "unit-lost", "conclusion": "failure"}]
+    logs = {
+        7: "##[error]The action 'Run lint' has timed out after 12 minutes.",
+        8: '{"rerun":[],"reason":"failed without a runner loss signature: lint"}',
+    }
+    with pytest.raises(SwarmError):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-infrastructure-requeue")
+def test_failure_log_reads_are_charged_to_the_active_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    charged = []
+
+    def charge(caller: str, endpoint: str, at: float) -> None:
+        charged.append((caller, endpoint))
+
+    monkeypatch.setattr(queue_exit.github_reads, "charge", charge)
+    jobs = [{"id": 7, "name": UNIT, "conclusion": "failure"}]
+    logs = {7: "##[error]The action 'Run tests' has timed out after 12 minutes."}
+    with queue_exit.github_reads.calling("queue-recovery"):
+        assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("failure", jobs, logs)) is None
+    assert ("queue-recovery", "repos/o/r/actions/jobs/7/logs") in charged
 
 
 @pytest.fixture
@@ -256,3 +493,92 @@ def test_another_pull_requests_failed_group_does_not_refuse():
 def test_an_incomplete_listing_refuses_the_queue():
     with pytest.raises(SwarmError, match="could not list every merge group run since head abc landed"):
         queue_exit.require_fresh(URL, "abc", runner([run_of(7, "success")], [], total=5))
+
+
+STALE_RUN = Path(__file__).parents[1] / "fixtures" / "queue_exit" / "stale_group_47892379340.json"
+GATE = "Gate — Required"
+STALE = "##[error]queue group is no longer current"
+EXITED = "##[error]Process completed with exit code 1."
+CANCELED = "##[error]The operation was canceled."
+
+
+def stale_group() -> tuple[list[dict[str, Any]], dict[int, str | None]]:
+    recorded = json.loads(STALE_RUN.read_text())
+    return recorded["jobs"], {int(job_id): log for job_id, log in recorded["logs"].items()}
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+def test_the_recorded_stale_group_cancel_lets_the_unchanged_head_queue() -> None:
+    jobs, logs = stale_group()
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs)) is None
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+def test_a_unit_assertion_failure_in_the_stale_group_still_refuses() -> None:
+    jobs, logs = stale_group()
+    unit = next(job for job in jobs if job["name"] == "unit (3.12, 3)")
+    unit["conclusion"] = "failure"
+    logs[unit["id"]] = "FAILED tests/test_x.py::test_y - AssertionError\n##[error]Process completed with exit code 1."
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+@pytest.mark.parametrize(
+    "errors", [[STALE], [STALE, EXITED], [STALE, CANCELED], [STALE, EXITED, CANCELED]], ids=["1", "2", "3", "4"]
+)
+def test_a_gate_required_stale_group_cancel_is_infrastructure(errors: list[str]) -> None:
+    jobs = [{"id": 8, "name": GATE, "conclusion": "cancelled", "started_at": COMMITTED}, gate_summary()]
+    run = infrastructure_runner(
+        "cancelled", jobs, {8: "Queue verification made 1 GitHub API calls\n" + "\n".join(errors)}
+    )
+    assert queue_exit.require_fresh(URL, "abc", run) is None
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+@pytest.mark.parametrize(
+    ("name", "log"),
+    [
+        (GATE, f"{STALE}\n##[error]Process completed with exit code 2."),
+        (GATE, f"{STALE}\n{EXITED}\n{CANCELED}\n{CANCELED}"),
+        (GATE, f"{EXITED}\n{STALE}"),
+        (GATE, f"{STALE}\nAssertionError: boom\n{EXITED}"),
+        (GATE, f"##[error]the queue group is no longer current\n{EXITED}"),
+        (UNIT, f"{STALE}\n{EXITED}"),
+    ],
+    ids=["other-error", "repeated", "reordered", "assertion", "prefixed", "not-the-gate"],
+)
+def test_a_stale_group_line_beside_any_other_evidence_still_refuses(name: str, log: str) -> None:
+    jobs = [{"id": 8, "name": name, "conclusion": "cancelled", "started_at": COMMITTED}, gate_summary()]
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, {8: log}))
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+def test_a_cancelled_job_that_completed_before_it_started_is_not_read() -> None:
+    never = {
+        "id": 9,
+        "name": "Promotion ready",
+        "conclusion": "cancelled",
+        "started_at": "2026-12-07T19:26:32Z",
+        "completed_at": "2026-12-07T19:26:31Z",
+    }
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", [never, gate_summary()], {})) is None
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+@pytest.mark.parametrize("completed", ["2026-12-07T19:26:32Z", "2026-12-07T19:26:33Z", None])
+def test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses(completed: str | None) -> None:
+    job = {"id": 9, "name": "Promotion ready", "conclusion": "cancelled", "started_at": "2026-12-07T19:26:32Z"}
+    if completed:
+        job["completed_at"] = completed
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", [job, gate_summary()], {}))
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_a_leg_cancelled_for_an_obsolete_group_keeps_the_pull_request_requeueable() -> None:
+    jobs: list[dict[str, Any]] = [{"id": 7, "name": UNIT, "conclusion": "cancelled", "started_at": COMMITTED}]
+    jobs.append(gate_summary())
+    logs: dict[int, str | None] = {7: "##[error]The operation was canceled."}
+    queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs))

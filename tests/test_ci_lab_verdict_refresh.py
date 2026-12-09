@@ -62,11 +62,8 @@ def _run_gate(
     event = tmp_path / "event.json"
     event.write_text(json.dumps({"pull_request": {"head": {"sha": HEAD}}}))
     workflow: dict[str, Any] = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    script = next(
-        step["run"]
-        for step in workflow["jobs"]["gate-required"]["steps"]
-        if step.get("name") == "Require every gate to succeed"
-    )
+    steps = workflow["jobs"]["gate-required"]["steps"]
+    script = next(step["run"] for step in steps if step.get("name") == "Require every gate to succeed")
     environment = {
         "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         "NEEDS": json.dumps(needs),
@@ -78,7 +75,9 @@ def _run_gate(
         "AUTHORITATIVE": authority,
         "REPOSITORY": REPOSITORY,
         "HEAD_SHA": HEAD,
+        "HEAD": HEAD,
         "APP": APP,
+        "LAB_APP": APP,
         "AGENTIHOOKS_LAB_APP": APP,
         "GITHUB_REPOSITORY": REPOSITORY,
         "GITHUB_SHA": "f" * 40,
@@ -88,6 +87,21 @@ def _run_gate(
         "LAB_CALLS": str(calls),
         "LAB_CHECKS": str(checks),
     }
+    refresh = next((step for step in steps if step.get("id") == "current-lab-verdict"), None)
+    if refresh is not None and needs["lab-verdict"]["result"] == "success":
+        refreshed = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", refresh["run"]],
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if refreshed.returncode:
+            return refreshed, calls
+        key, value = Path(environment["GITHUB_OUTPUT"]).read_text().rstrip("\n").split("=", 1)
+        assert key == "needs"
+        environment["NEEDS"] = value
     done = subprocess.run(
         ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
         cwd=ROOT,
