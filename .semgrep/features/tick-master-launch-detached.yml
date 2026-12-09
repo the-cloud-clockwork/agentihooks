@@ -1,0 +1,14 @@
+rules:
+  - id: feature-tick-master-launch-detached
+    languages: [python]
+    severity: ERROR
+    message: The tick master callback dispatches its launch detached so the placement worker remains available.
+    patterns:
+      - pattern-inside: |
+          def _tick_master(...):
+            ...
+      - pattern: tick._master(...)
+    paths:
+      include:
+        - /scripts/tick/steps/masters.py
+        - '*.test.py'
