@@ -746,9 +746,17 @@ def _github_status_offline(request, monkeypatch):
 
 @pytest.fixture
 def tick_github() -> Iterator[Mock]:
-    with patch(
-        "scripts.swarm.github_reads.rest", side_effect=FileNotFoundError("GitHub is offline in tick tests")
-    ) as fake:
+    from contextlib import ExitStack
+
+    from scripts.swarm import github_reads
+
+    fake = Mock()
+    with ExitStack() as stack:
+        for name in ("rest", "snapshot", "conditional_pages", "job_log"):
+            boundary = stack.enter_context(
+                patch.object(github_reads, name, side_effect=FileNotFoundError("GitHub is offline in tick tests"))
+            )
+            fake.attach_mock(boundary, name)
         yield fake
 
 

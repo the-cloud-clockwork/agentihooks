@@ -41,3 +41,37 @@ steps:
       (cd "$RUNNER_TEMP/currency-grader" && GH_TOKEN="$CI_QUEUE_TOKEN" python3 -m scripts.ci_queue_order leg)
       if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then exit 1; fi
       env -u CI_QUEUE_TOKEN python -c 'pytest.main()' --shard "$SHARD"
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN python -c 'pytest.main()'
+      python -c 'pytest.main()'
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: python -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: python3 -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: env -u CI_QUEUE_TOKEN python -c 'pytest.main()' && python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: env -u CI_QUEUE_TOKEN python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN python -c 'pytest.main()'
+      env -u CI_QUEUE_TOKEN python3 -m pytest tests

@@ -6,7 +6,7 @@
   "seam": "Tests workflow Run tests shell and tick GitHub read test fixture",
   "tests": [
     "tests/test_ci_queue_reuse_currency.py::test_unit_test_steps_have_no_github_credentials",
-    "tests/swarm/test_command_runner.py::test_tick_github_fake_refuses_the_live_runner"
+    "tests/swarm/test_command_runner.py::test_tick_executes_queued_control_then_publishes_its_result"
   ],
   "semgrep_rule": "pytest-inherits-github-token"
 }

@@ -179,8 +179,12 @@ def test_unit_test_steps_have_no_github_credentials(job: str) -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     unit = workflow["jobs"][job]
     run_tests = next(step for step in unit["steps"] if step.get("name") == "Run tests")
-    for environment in (workflow.get("env", {}), unit.get("env", {}), run_tests["env"]):
-        assert not {"GH_TOKEN", "GITHUB_TOKEN"} & environment.keys()
+    for environment in (workflow.get("env", {}), unit.get("env", {})):
+        assert not {"GH_TOKEN", "GITHUB_TOKEN", "CI_QUEUE_TOKEN"} & environment.keys()
+    assert not {"GH_TOKEN", "GITHUB_TOKEN"} & run_tests["env"].keys()
+    assert run_tests["env"]["CI_QUEUE_TOKEN"] == "${{ steps.app-token.outputs.token }}"
+    assert "workers=$(env -u CI_QUEUE_TOKEN python -m scripts.ci_cpu_quota)" in run_tests["run"]
+    assert "&& env -u CI_QUEUE_TOKEN python -c" in run_tests["run"]
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
