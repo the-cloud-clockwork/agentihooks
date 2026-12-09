@@ -197,13 +197,14 @@ def test_redirect_reopen_and_world_moves_keep_open_mailboxes_discoverable() -> N
 
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
-def test_a_vanished_live_agent_is_discovered_without_an_exit_record() -> None:
+@pytest.mark.parametrize("legacy", [False, True])
+def test_a_vanished_live_agent_is_discovered_without_an_exit_record(legacy: bool) -> None:
     import fakeredis
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
-    name = store.next_name("sw", "eng")
+    name = "sw-eng-1" if legacy else store.next_name("sw", "eng")
     store.seats.occupy("eng-1@sw", name, 1)
     store.put_agent("sw", AgentRecord(name, "eng", "task", seat="eng-1@sw"))
     redis.delete(store.seats.key("exit-candidates@sw"))
@@ -254,14 +255,15 @@ def test_a_stale_exit_read_cannot_replace_a_new_occupancy_candidate(monkeypatch:
 
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
-def test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("total", [16, 17, 20])
+def test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass(monkeypatch: pytest.MonkeyPatch, total: int) -> None:
     import fakeredis
 
     from scripts.inbox import open_mailboxes
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     inbox = InboxStore(redis)
-    for index in range(20):
+    for index in range(total):
         item = inbox.send("sender", f"old-{index}", "contract")
         inbox.close(item.id, f"old-{index}", "done", "finished")
     reads: list[str] = []
@@ -274,12 +276,12 @@ def test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass(monkeypatc
     monkeypatch.setattr(inbox, "open_items", counted)
     assert open_mailboxes.discover(inbox) == set()
     assert len(reads) == 16
-    assert not redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
+    assert bool(redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))) == (total == 16)
     assert open_mailboxes.discover(inbox) == set()
-    assert len(reads) == 20
+    assert len(reads) == total
     assert redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
     assert open_mailboxes.discover(inbox) == set()
-    assert len(reads) == 20
+    assert len(reads) == total
 
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
@@ -320,3 +322,63 @@ def test_a_persisted_bootstrap_checkpoint_prevents_a_new_history_scan(monkeypatc
 
     monkeypatch.setattr(redis, "scan", no_scan)
     assert open_mailboxes.discover(inbox) == set()
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_legacy_bootstrap_resumes_its_cursor_and_restores_indexed_open_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
+    from scripts.inbox import open_mailboxes
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    inbox = InboxStore(redis)
+    first = inbox.send("sender", "old-first", "first contract")
+    second = inbox.send("sender", "old-second", "second contract")
+    redis.delete(inbox.key(open_mailboxes.ADDRESSES))
+    scans: list[int] = []
+
+    def page(*, cursor: int, match: str, count: int) -> tuple[int, list[str]]:
+        assert match == inbox.key("address", "") + "*"
+        assert count > 0
+        scans.append(cursor)
+        return {0: (37, [inbox.key("address", first.address)]), 37: (0, [inbox.key("address", second.address)])}[cursor]
+
+    monkeypatch.setattr(redis, "scan", page)
+    assert open_mailboxes.discover(inbox) == {first.address}
+    assert redis.get(inbox.key("open-addresses-cursor")) == "37"
+    assert not redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
+    assert open_mailboxes.discover(InboxStore(redis)) == {first.address, second.address}
+    assert scans == [0, 37]
+    assert redis.get(inbox.key("open-addresses-cursor")) == "0"
+    assert redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_rebuilding_a_legacy_open_index_restores_discovery_membership() -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    inbox = InboxStore(redis)
+    item = inbox.send("sender", "old-mailbox", "contract")
+    redis.delete(inbox.key("open", item.address), inbox.key("open-size", item.address), inbox.key("open-addresses"))
+    redis.srem(inbox.key("open-indexed"), item.address)
+    assert [row.id for row in inbox.open_items(item.address)] == [item.id]
+    assert redis.smembers(inbox.key("open-addresses")) == {item.address}
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_recording_an_exit_restores_its_pending_candidate(held: bool, legacy: bool) -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    store = RedisStore(redis)
+    name = "sw-eng-1" if legacy else store.next_name("sw", "eng")
+    seat = "eng-1@sw"
+    if held:
+        store.seats.occupy(seat, name, 7)
+        redis.delete(store.seats.key("exit-candidates@sw"))
+    store.seats.record_exit(name, seat, "exited")
+    assert store.seats.pending_exits("sw") == {name: "7" if held else "0"}
+    assert store.seats.exit_of(name)["seat"] == seat

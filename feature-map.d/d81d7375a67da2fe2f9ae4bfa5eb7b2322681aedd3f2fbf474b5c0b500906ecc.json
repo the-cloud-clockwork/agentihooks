@@ -15,7 +15,10 @@
     "tests/inbox/test_exit_discovery.py::test_a_stale_exit_read_cannot_replace_a_new_occupancy_candidate",
     "tests/inbox/test_exit_discovery.py::test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass",
     "tests/inbox/test_exit_discovery.py::test_open_mailbox_pruning_batches_fixed_work",
-    "tests/inbox/test_exit_discovery.py::test_a_persisted_bootstrap_checkpoint_prevents_a_new_history_scan"
+    "tests/inbox/test_exit_discovery.py::test_a_persisted_bootstrap_checkpoint_prevents_a_new_history_scan",
+    "tests/inbox/test_exit_discovery.py::test_legacy_bootstrap_resumes_its_cursor_and_restores_indexed_open_mail",
+    "tests/inbox/test_exit_discovery.py::test_rebuilding_a_legacy_open_index_restores_discovery_membership",
+    "tests/inbox/test_exit_discovery.py::test_recording_an_exit_restores_its_pending_candidate"
   ],
   "semgrep_rule": "feature-inbox-exits-bounded-discovery"
 }
