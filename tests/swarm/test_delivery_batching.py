@@ -373,7 +373,12 @@ def test_intended_file_count_is_a_union_and_missing_estimates_preserve_claims() 
 def test_atomic_claim_rechecks_known_siblings(has_sibling: bool) -> None:
     from scripts.swarm_ledger import new_ledger
 
-    first = task("first", territory=["scripts/swarm"], phase="phase")
+    first = task(
+        "first",
+        territory=["scripts/swarm"],
+        phase="phase",
+        description="Build atomic claim admission. Seam: ledger_tasks.apply. Verify sibling refusal without mutation.",
+    )
     rows = [first]
     if has_sibling:
         rows.append(
@@ -418,3 +423,68 @@ def test_atomic_claim_rechecks_known_siblings(has_sibling: bool) -> None:
         assert accepted
         assert first["state"] == "claimed"
         assert first["claimed_by"] == "engineer@one"
+
+
+@pytest.mark.feature("related-delivery-batching")
+@pytest.mark.parametrize("ack", ["missing", "wrong", "accepted"])
+def test_active_member_requires_current_transfer_acknowledgment(ack: str) -> None:
+    from scripts.swarm import delivery_batching
+
+    lead = related("lead")
+    member = related("member", state="claimed", claimed_by="engineer@two", branch="member", claim_generation=2)
+    document = doc(lead, member)
+    before = deepcopy(document)
+    op = {
+        "op": "task_group",
+        "id": "fold",
+        "by": "swarm",
+        "item": "tasks/lead",
+        "members": ["member"],
+        "if_match": {row["id"]: delivery_batching.fence(row) for row in (lead, member)},
+        "transfers": {}
+        if ack == "missing"
+        else {
+            "member": {
+                "owner": "engineer@two" if ack == "accepted" else "engineer@old",
+                "branch": "member",
+                "proof": "https://example.com/transfer",
+            },
+        },
+    }
+    context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
+    result = ledger_groups.apply(document, op, context)
+    if ack == "accepted":
+        assert result
+        assert lead["group_transfers"] == op["transfers"]
+        assert member["merged_into"] == "lead"
+        for field in ("description", "proof", "claimed_by", "branch", "claim_generation"):
+            assert member.get(field) == before["tasks"][1].get(field)
+    else:
+        assert not result
+        assert document == before
+        assert any("acknowledgment" in reason for reason in context.refused)
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_changed_descendant_scope_refuses_a_stale_transfer() -> None:
+    from scripts.swarm import delivery_batching
+
+    lead = related("lead")
+    member = related("member")
+    descendant = related("descendant", state="claimed", claimed_by="engineer@three", branch="descendant")
+    document = doc(lead, member, descendant)
+    op = {
+        "op": "task_group",
+        "id": "fold",
+        "by": "swarm",
+        "item": "tasks/lead",
+        "members": ["member"],
+        "if_match": {row["id"]: delivery_batching.fence(row) for row in (lead, member)},
+    }
+    member["group_members"] = ["descendant"]
+    descendant["merged_into"] = "member"
+    before = deepcopy(document)
+    context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
+    assert not ledger_groups.apply(document, op, context)
+    assert document == before
+    assert context.refused

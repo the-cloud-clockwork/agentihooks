@@ -64,7 +64,9 @@
         "tests/swarm/test_delivery_batching.py::test_incomplete_sibling_evidence_holds_small_delivery",
         "tests/swarm/test_delivery_batching.py::test_shared_policy_preserves_legacy_claims_and_holds_known_siblings",
         "tests/swarm/test_delivery_batching.py::test_intended_file_count_is_a_union_and_missing_estimates_preserve_claims",
-        "tests/swarm/test_delivery_batching.py::test_atomic_claim_rechecks_known_siblings"
+        "tests/swarm/test_delivery_batching.py::test_atomic_claim_rechecks_known_siblings",
+        "tests/swarm/test_delivery_batching.py::test_active_member_requires_current_transfer_acknowledgment",
+        "tests/swarm/test_delivery_batching.py::test_changed_descendant_scope_refuses_a_stale_transfer"
       ],
       "semgrep_rule": "delivery-enqueue-batching-bypass",
       "rules": [
