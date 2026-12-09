@@ -37,6 +37,22 @@ def test_proxy_dynamic_loader_tests_are_selected() -> None:
 
 
 @pytest.mark.feature("coverage-proxy-mutation-discovery")
+def test_loader_selection_excludes_unrelated_coverage_consumers_and_ordinary_paths(tmp_path: Path) -> None:
+    from scripts.ci_mutation.scope import reaching_tests
+
+    dynamic = tmp_path / "tests/test_dynamic_loader.py"
+    other = tmp_path / "tests/test_other_loader.py"
+    unrelated = tmp_path / "tests/test_unrelated.py"
+    texts = {
+        dynamic: 'source = ".github/coverage/proxy.py"',
+        other: 'source = ".github/coverage/summary.py"',
+        unrelated: "pass",
+    }
+    assert reaching_tests(tmp_path, Path(".github/coverage/proxy.py"), False, texts) == ["tests/test_dynamic_loader.py"]
+    assert reaching_tests(tmp_path, Path("scripts/worker.py"), False, {dynamic: 'source = "scripts/worker.py"'}) == []
+
+
+@pytest.mark.feature("coverage-proxy-mutation-discovery")
 def test_mutation_workspace_registers_the_real_coverage_consumers(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
