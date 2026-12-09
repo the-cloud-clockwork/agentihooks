@@ -27,19 +27,22 @@ sys.meta_path.insert(0, Observe())
 """
 
 
-@pytest.mark.parametrize("variant", ["base", "head", "head_without_evidence", "fix"])
+@pytest.mark.parametrize("variant", ["base", "head", "head_without_evidence", "fix", "mutant"])
 def test_import_startup(tmp_path: Path, variant: str) -> None:
     root = Path(__file__).resolve().parents[1]
     ref = "50d46b91ad079f7cb48a3c35d5cff0eda7ecf266"
     if variant == "base":
         ref += "^"
-    elif variant == "fix":
+    elif variant in {"fix", "mutant"}:
         ref = "HEAD"
     tree = tmp_path / "tree"
     tree.mkdir()
     archive = subprocess.run(["git", "archive", ref], cwd=root, capture_output=True, check=True).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as source:
         source.extractall(tree, filter="data")
+    if variant == "mutant":
+        adapter = tree / "tests/ci_leg_evidence.py"
+        adapter.write_text("from scripts import ci_leg_evidence\n" + adapter.read_text())
     observer = tmp_path / "observer"
     observer.mkdir()
     (observer / "sitecustomize.py").write_text(OBSERVER)
@@ -97,7 +100,7 @@ def test_import_startup(tmp_path: Path, variant: str) -> None:
     ]
     if evidence:
         command.extend(["-p", "scripts.ci_leg_evidence"])
-    elif variant == "fix":
+    elif variant in {"fix", "mutant"}:
         command.extend(
             [
                 "-p",
@@ -105,11 +108,18 @@ def test_import_startup(tmp_path: Path, variant: str) -> None:
                 "tests/tick/steps/test_master_loop.py::test_a_pass_without_tools_returns_no_actions",
             ]
         )
+    if variant == "mutant":
+        command.append(
+            "tests/test_plugin_imports.py::test_no_preparse_plugin_imports_a_hooks_or_scripts_module_when_it_loads"
+        )
     result = subprocess.run(command, cwd=tree, env=env, capture_output=True, text=True, timeout=180)
     rows = [json.loads(line) for path in tmp_path.glob("import-*.jsonl") for line in path.read_text().splitlines()]
     data = coverage.Coverage(data_file=str(tree / ".coverage"))
     data.load()
-    measured = {name: data.get_data().lines(name) for name in ("scripts/__init__.py", "scripts/gh_config.py")}
+    measured = {
+        name: data.get_data().lines(name)
+        for name in ("scripts/__init__.py", "scripts/gh_config.py", "scripts/tick/steps/master_loop.py")
+    }
     report = {
         "variant": variant,
         "revision": ref,
@@ -124,6 +134,11 @@ def test_import_startup(tmp_path: Path, variant: str) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     (destination / f"import-{variant}.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report), flush=True)
+    if variant == "mutant":
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "test_no_preparse_plugin_imports_a_hooks_or_scripts_module_when_it_loads" in result.stdout
+        assert "scripts.gh_config" in result.stdout
+        return
     assert result.returncode == 0, result.stdout + result.stderr
     imports = [row for row in rows if row["module"] == "scripts"]
     assert len(imports) >= 3
