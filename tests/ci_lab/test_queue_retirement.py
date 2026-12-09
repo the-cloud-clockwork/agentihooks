@@ -1,0 +1,42 @@
+import pytest
+
+from scripts.ci_lab import queue
+from tests.ci_lab.test_queue import found, take, unit
+from tests.ci_lab.test_queue import jobs as jobs
+
+
+@pytest.mark.feature("lab-obsolete-merged-retirement")
+def test_exact_retirement_drops_only_selected_pending_jobs(jobs: queue.Queue) -> None:
+    jobs.enqueue([unit("a"), unit("b"), unit("c")], "old", {})
+    assert take(jobs, "old:test:b")
+    assert jobs.retire(["old:test:a", "old:test:b", "absent:test:z"]) == ["old:test:a"]
+    assert jobs.pending() == ["old:test:c"]
+    assert found(jobs, "old:test:b").state == "leased"
+    assert jobs.token("old:test:b") == "tok"
+    assert jobs.job("absent:test:z") is None
+    assert jobs.retire(["old:test:a"]) == []
+
+
+@pytest.mark.feature("lab-obsolete-merged-retirement")
+@pytest.mark.parametrize("retain", [False, True])
+def test_reap_rechecks_retirement_before_requeue(jobs: queue.Queue, retain: bool) -> None:
+    jobs.enqueue([unit("a")], "old", {})
+    assert take(jobs, "old:test:a")
+    jobs.retire(["old:test:a"])
+    if retain:
+        jobs.retain(["old:test:a"])
+    assert jobs.reap(found(jobs, "old:test:a"), 101, 3) == ("pending" if retain else "lost")
+    assert jobs.pending() == (["old:test:a"] if retain else [])
+
+
+@pytest.mark.feature("lab-obsolete-merged-retirement")
+@pytest.mark.parametrize("retain", [False, True])
+def test_retry_rechecks_retirement_after_successful_late_finish(jobs: queue.Queue, retain: bool) -> None:
+    jobs.enqueue([unit("a")], "old", {})
+    assert take(jobs, "old:test:a")
+    jobs.retire(["old:test:a"])
+    assert jobs.finish(found(jobs, "old:test:a"), "tok", "passed")
+    if retain:
+        jobs.retain(["old:test:a"])
+    assert jobs.retry(found(jobs, "old:test:a")) is retain
+    assert jobs.pending() == (["old:test:a"] if retain else [])
