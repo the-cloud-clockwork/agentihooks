@@ -18,14 +18,20 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
     env.update(PYTHONPATH=str(root), CI_LEG_CAPTURE_SECONDS="3", CI_LEG_EVIDENCE=str(tmp_path / "evidence"))
     process = subprocess.Popen(
         [sys.executable, "-m", "pytest", "-q", "-p", "scripts.ci_leg_evidence", "-n", workers, "test_wait.py"],
-        cwd=tmp_path, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        cwd=tmp_path,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
     expected = 1 if workers == "0" else 3
     try:
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             stacks = list((tmp_path / "evidence").glob("stacks-*.txt"))
-            if len(stacks) == expected and all("Thread" in path.read_text() or "thread" in path.read_text() for path in stacks):
+            if len(stacks) == expected and all(
+                "Thread" in path.read_text() or "thread" in path.read_text() for path in stacks
+            ):
                 break
             time.sleep(0.05)
         assert len(stacks) == expected
