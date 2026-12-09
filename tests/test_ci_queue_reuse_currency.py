@@ -158,10 +158,8 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     runs_tests = event != "merge_group" or currency == "true"
     if fault and runs_tests:
         assert result.returncode == 9
-        assert not (tmp_path / "pytest-ran").exists()
-        return
-    assert (tmp_path / "pytest-ran").exists() is runs_tests
-    assert (result.returncode == 0) is runs_tests, result.stdout + result.stderr
+    assert (tmp_path / "pytest-ran").exists() is (runs_tests and not fault)
+    assert (result.returncode == 0) is (runs_tests and not fault), result.stdout + result.stderr
     if event == "merge_group" and currency == "false":
         cancelled = subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", cancellation["run"]],
