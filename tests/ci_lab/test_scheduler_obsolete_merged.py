@@ -148,3 +148,16 @@ def test_a_single_newer_grade_retires_multiple_merged_generations(tmp_path: Path
     assert run.engine.grade(old) is None
     assert run.engine.grade(second) is None
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, unit(2))]
+
+
+@pytest.mark.feature("lab-obsolete-merged-retirement")
+def test_taking_the_development_lane_registers_an_existing_grade(tmp_path: Path) -> None:
+    run, expander, old = prepared(tmp_path)
+    run.push(HEAD_B, lane="feature")
+    run.tick(1050)
+    current = run.grade(HEAD_B).run
+    expander.merged.add(HEAD_A)
+    run.push(HEAD_B, lane="dev")
+    run.tick(1100)
+    assert run.engine.grade(old) is None
+    assert run.lab.client.get(f"{scheduler.LANES}{REPO}|dev|{int(Priority.PROMOTION)}") == current

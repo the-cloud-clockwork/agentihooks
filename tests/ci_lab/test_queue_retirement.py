@@ -19,6 +19,23 @@ def test_exact_retirement_drops_only_selected_pending_jobs(jobs: queue.Queue) ->
 
 
 @pytest.mark.feature("lab-obsolete-merged-retirement")
+def test_a_claim_during_retirement_keeps_its_lease(jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch) -> None:
+    jobs.enqueue([unit("race")], "old", {})
+    original = jobs._retire
+
+    def raced(*, keys: list[str], args: list[str], client: object) -> object:
+        assert take(jobs, args[0])
+        return original(keys=keys, args=args, client=client)
+
+    monkeypatch.setattr(jobs, "_retire", raced)
+    assert jobs.retire(["old:test:race"]) == []
+    assert found(jobs, "old:test:race").state == "leased"
+    assert jobs.token("old:test:race") == "tok"
+    assert jobs.members("old", "leased") == {"old:test:race"}
+    assert jobs.pending() == []
+
+
+@pytest.mark.feature("lab-obsolete-merged-retirement")
 @pytest.mark.parametrize("retain", [False, True])
 def test_reap_rechecks_retirement_before_requeue(jobs: queue.Queue, retain: bool) -> None:
     jobs.enqueue([unit("a")], "old", {})
