@@ -18623,6 +18623,17 @@
         "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses"
       ],
       "semgrep_rule": "feature-queue-exit-infrastructure-patterns-in-one-place"
+    },
+    {
+      "id": "lab-worker-memory-admission",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-memory-admission",
+      "behaviour": "Lab workers reserve each unit kind memory charge against their own finite cgroup memory budget with worker overhead reserved. Five heavy mutation units cannot fit an eight GiB worker; running units retain their charge until their executor finishes. Semgrep scanner and fixture pools fit the lease slots.",
+      "seam": "scripts.ci_lab.queue requirements, Leases.lease and Worker.run_once",
+      "tests": [
+        "tests/ci_lab/test_worker_memory.py::test_five_mutation_units_do_not_fit_an_eight_gib_worker",
+        "tests/ci_lab/test_worker_memory.py::test_running_units_keep_their_memory_charge_until_the_executor_ends"
+      ]
     }
   ],
   "unmapped_rules": [
