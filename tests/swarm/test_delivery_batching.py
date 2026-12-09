@@ -10,6 +10,7 @@ from scripts.swarm_ledger import ledger_groups, ledger_tasks
 from tests.swarm.test_grouping import GroupLedger, doc, ids, task
 from tests.swarm.test_grouping import store as store
 from tests.swarm.test_merge_queue_direct import URL, GitHub
+from tests.swarm.test_merge_queue_direct import no_sleep as no_sleep
 
 pytestmark = pytest.mark.feature("related-delivery-batching")
 
