@@ -2,7 +2,7 @@
   "id": "hive-config-managed-artifacts",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/hp-hive-compare-proof",
-  "behaviour": "Hive comparison grades global artifacts traced to the installed profile source chain, reports unmanaged home leftovers as information, and checks scoped role install output against its own source chain. Missing managed output or unknown installation metadata fails comparison even when hive name lists match. No host paths or contents are published.",
+  "behaviour": "Hive comparison grades global artifacts traced to the installed profile source chain, reports unmanaged home leftovers as information, and checks scoped role install output against its own source chain. Missing managed output or unknown installation metadata fails comparison even when hive name lists match. No host paths or contents are published. The profile section reads global Claude and Codex chains from keyed or legacy installation records without swarm overrides, prints each hive target chain and fails on mismatched or unavailable reports, using only published read-only snapshot data.",
   "seam": "scripts.hive.config_inventory.collect, scripts.hive.config.snapshot and scripts.hive.cli.main compare",
   "tests": [
     "tests/hive/test_config_inventory.py::test_unmanaged_leftovers_are_information_and_do_not_change_global_parity",
@@ -17,7 +17,10 @@
     "tests/hive/test_config.py::test_an_uninstalled_machine_reports_empty_sections",
     "tests/hive/test_config_inventory.py::test_declared_bundle_source_must_remain_available",
     "tests/hive/test_config_inventory.py::test_registered_linked_source_must_remain_available_outside_the_active_chain",
-    "tests/hive/test_config.py::test_compare_rejects_unavailable_declared_source_even_when_names_match"
+    "tests/hive/test_config.py::test_compare_rejects_unavailable_declared_source_even_when_names_match",
+    "tests/hive/test_config_inventory.py::test_global_profile_reads_ignore_swarm_overrides_and_keep_target_records_separate",
+    "tests/hive/test_config.py::test_compare_reads_global_profiles_without_upgrading_a_hive",
+    "tests/hive/test_config.py::test_compare_names_an_older_global_profile_report_as_unavailable"
   ],
   "semgrep_rule": "feature-hive-config-managed-artifacts"
 }

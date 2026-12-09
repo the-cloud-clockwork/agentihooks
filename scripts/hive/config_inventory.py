@@ -5,6 +5,8 @@ from typing import Any
 
 from hooks.context import profile_chain
 
+GLOBAL_TARGETS = ("claude", "codex")
+
 
 @dataclass(frozen=True)
 class Sources:
@@ -150,14 +152,25 @@ def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str
     return found, errors, represented
 
 
-def _global_chain(installed: Mapping[str, Any]) -> str:
+def _global_chain(installed: Mapping[str, Any], target: str = "claude") -> str:
     global_state = installed.get("targets", {}).get("global", {})
-    record = global_state if isinstance(global_state.get("profile"), str) else global_state.get("claude", {})
+    record = (
+        global_state
+        if target == "claude" and isinstance(global_state.get("profile"), str)
+        else global_state.get(target, {})
+    )
     profile = record.get("profile", "")
     return profile if isinstance(profile, str) else ""
 
 
-def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, list[str]]:
+def reported_profiles(snapshot: Mapping[str, Any]) -> dict[str, str]:
+    profiles = snapshot.get("global_profiles", {})
+    return {
+        target: profile for target in GLOBAL_TARGETS if isinstance(profile := profiles.get(target), str) and profile
+    }
+
+
+def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, list[str] | dict[str, str]]:
     sources = _sources(installed)
     profiles, unmanaged = _profiles(sources)
     role_installs, errors, represented = _roles(state, sources)
@@ -183,6 +196,7 @@ def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, 
         "unmanaged": sorted(unmanaged),
         "role_installs": sorted(role_installs),
         "artifact_errors": sorted(errors),
+        "global_profiles": {target: _global_chain(installed, target) or "uninstalled" for target in GLOBAL_TARGETS},
     }
 
 

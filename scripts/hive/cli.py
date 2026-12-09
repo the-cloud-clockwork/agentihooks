@@ -677,9 +677,12 @@ def _required_report(hive_id: str, found: dict[str, Any] | None, member: bool) -
 
 
 def _inventory_report(hive_id: str, snapshot: dict[str, Any], sections: tuple[str, ...]) -> list[str]:
-    from scripts.hive import config
+    from scripts.hive import config, config_inventory
 
     errors = config.failures(snapshot, sections)
+    if "profiles" in sections:
+        for target, profile in sorted(config_inventory.reported_profiles(snapshot).items()):
+            print(f"  {hive_id} global {target} {profile}")
     if {"profiles", "rules", "skills"}.intersection(sections):
         for entry in snapshot.get("unmanaged", []):
             print(f"  {hive_id} info unmanaged {entry}")

@@ -107,6 +107,7 @@ def test_the_snapshot_names_the_configuration_without_values_or_host_paths(machi
         "unmanaged": [],
         "role_installs": [],
         "artifact_errors": [],
+        "global_profiles": {"claude": "frontend", "codex": "uninstalled"},
     }
     assert SENTINEL not in json.dumps(snapshot)
     assert str(home) not in json.dumps(snapshot)
@@ -135,6 +136,7 @@ def test_an_uninstalled_machine_reports_empty_sections(tmp_path: Path, monkeypat
         "unmanaged": [],
         "role_installs": [],
         "artifact_errors": ["global profile unknown"],
+        "global_profiles": {"claude": "uninstalled", "codex": "uninstalled"},
     }
 
 
@@ -215,10 +217,16 @@ def registry_now():
     return int(time.time() * 1000)
 
 
-def full(**sections):
+def full(**sections: Any) -> dict[str, Any]:
     from scripts.hive import config
 
-    return {section: [] for section in config.SECTIONS} | sections
+    return (
+        {section: [] for section in config.SECTIONS}
+        | {
+            "global_profiles": {"claude": "default", "codex": "default"},
+        }
+        | sections
+    )
 
 
 def test_compare_lists_the_base_and_each_live_hive_with_its_differences(redis, monkeypatch, capsys):
@@ -241,7 +249,11 @@ def test_compare_lists_the_base_and_each_live_hive_with_its_differences(redis, m
     assert not any(line.startswith("gone") for line in out)
 
 
-def test_compare_passes_when_every_live_hive_matches_the_local_base(redis, monkeypatch, capsys):
+def test_compare_passes_when_every_live_hive_matches_the_local_base(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     from scripts.hive import cli
 
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
@@ -249,7 +261,7 @@ def test_compare_passes_when_every_live_hive_matches_the_local_base(redis, monke
     live(redis, "root", full(accounts=["a"]))
     live(redis, "pod", full(accounts=["a"]))
     assert cli.main(["compare"]) == 0
-    assert capsys.readouterr().out.splitlines()[1].startswith("pod\tequal\t")
+    assert any(line.startswith("pod\tequal\t") for line in capsys.readouterr().out.splitlines())
 
 
 @pytest.mark.parametrize(("other", "code"), [(None, 1), (full(accounts=["b"]), 1), (full(accounts=["a"]), 0)])
@@ -402,6 +414,47 @@ def test_compare_rejects_unavailable_declared_source_even_when_names_match(
     live(redis, "vm", full(artifact_errors=["global source shared_bundle unavailable"]))
     assert cli.main(["compare", "--base", "root", "--sections", "skills"]) == 1
     assert "global source shared_bundle unavailable" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_compare_reads_global_profiles_without_upgrading_a_hive(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.hive import cli, config
+
+    def publish(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("comparison attempted a hive write")
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    monkeypatch.setattr(config, "publish", publish)
+    live(redis, "root", full(global_profiles={"claude": "anton,brain", "codex": "anton,brain"}))
+    live(redis, "vm", full(global_profiles={"claude": "default", "codex": "engineer,brain"}))
+    assert cli.main(["compare", "--base", "root", "--sections", "profiles"]) == 1
+    out = capsys.readouterr().out
+    assert "vm global claude default" in out
+    assert "vm global codex engineer,brain" in out
+    assert "profiles global claude missing anton,brain" in out
+    assert "profiles global codex extra engineer,brain" in out
+    assert cli.main(["compare", "--base", "root", "--sections", "herdr"]) == 0
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_compare_names_an_older_global_profile_report_as_unavailable(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    older = full()
+    older.pop("global_profiles")
+    live(redis, "root", full())
+    live(redis, "vm", older)
+    assert cli.main(["compare", "--base", "root", "--sections", "profiles"]) == 1
+    assert "profiles global codex unavailable" in capsys.readouterr().out
 
 
 @pytest.mark.feature("hive-config-parity-sections")

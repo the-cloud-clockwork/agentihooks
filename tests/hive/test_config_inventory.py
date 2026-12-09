@@ -112,6 +112,24 @@ def test_missing_global_install_metadata_is_not_a_complete_inventory(
 
 
 @pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize("legacy", [False, True])
+def test_global_profile_reads_ignore_swarm_overrides_and_keep_target_records_separate(
+    installation: tuple[Path, Path, dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    legacy: bool,
+) -> None:
+    home, state, installed = installation
+    if legacy:
+        installed["targets"]["global"] = {"profile": "anton", "codex": {"profile": "engineer,brain"}}
+    else:
+        installed["targets"]["global"]["codex"] = {"profile": "engineer,brain"}
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", "swarm-only")
+    found = collect(home, state, installed)
+    assert found["global_profiles"] == {"claude": "anton", "codex": "engineer,brain"}
+    assert str(home) not in json.dumps(found)
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
 def test_unavailable_profile_source_fails_instead_of_grading_an_empty_install(
     installation: tuple[Path, Path, dict[str, Any]],
 ) -> None:

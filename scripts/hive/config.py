@@ -120,11 +120,24 @@ def _deps() -> list[str]:
 
 def differences(base: dict[str, Any], other: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> list[str]:
     """A section a hive on an older release never published reads as empty."""
+    from scripts.hive import config_inventory
+
     lines = []
     for section in sections:
         mine, theirs = set(base.get(section, [])), set(other.get(section, []))
         lines += [f"{section} missing {name}" for name in sorted(mine - theirs)]
         lines += [f"{section} extra {name}" for name in sorted(theirs - mine)]
+    if "profiles" in sections:
+        mine_profiles = config_inventory.reported_profiles(base)
+        their_profiles = config_inventory.reported_profiles(other)
+        for target in config_inventory.GLOBAL_TARGETS:
+            mine_profile = mine_profiles.get(target, "unavailable")
+            their_profile = their_profiles.get(target, "unavailable")
+            if mine_profile != their_profile:
+                lines += [
+                    f"profiles global {target} missing {mine_profile}",
+                    f"profiles global {target} extra {their_profile}",
+                ]
     return lines
 
 
@@ -132,6 +145,13 @@ def failures(found: Mapping[str, Any], sections: tuple[str, ...]) -> list[str]:
     from scripts.hive import config_inventory
 
     errors = config_inventory.errors(found, sections)
+    if "profiles" in sections:
+        profiles = config_inventory.reported_profiles(found)
+        errors.extend(
+            f"profiles global {target} unavailable"
+            for target in config_inventory.GLOBAL_TARGETS
+            if target not in profiles
+        )
     if "crons" in sections and config_probes.UNKNOWN in found.get("crons", []):
         errors.append("crons scheduler capability unknown")
     return errors

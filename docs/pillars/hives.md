@@ -1039,7 +1039,7 @@ agentihooks hive compare --sections herdr,gws,openbao,conditions,crons
 `--sections` grades and summarises only the named sections, so a parity check can leave out accounts and repos that
 differ by design; an unknown section name is refused.
 
-Global profiles, rules and skills are traced to the installed profile sources. Unmanaged folders and files are listed as information and do not become parity requirements. Scoped role installs are checked against their own source chain; a missing managed output fails comparison even when the global name lists match. Host owned live jobs are excluded from cron parity; master seat jobs follow their seat.
+Global profiles, rules and skills are traced to the installed profile sources. The profiles section also reads each hive global Claude and Codex chain from its installation record, independent of swarm overrides: `hive compare --base root --sections profiles` prints these names without SSH, an upgrade or a restart. Different target chains and an older report with no global profile data fail the profile comparison. Unmanaged folders and files are listed as information and do not become parity requirements. Scoped role installs are checked against their own source chain; a missing managed output fails comparison even when the global name lists match. Host owned live jobs are excluded from cron parity; master seat jobs follow their seat.
 
 The first line is the base with a count per section; every other live hive follows as `equal`, `differs` with one
 `<section> missing|extra <name>` line per difference, or `no configuration published`. The command exits 1 when
