@@ -244,7 +244,7 @@ def test_the_health_findings_read_no_tasks_or_events_from_an_empty_doc(monkeypat
     assert calls[0]["view"] == "view"
     assert calls[1]["job"] == "health apply"
     assert jobs == [(cpu_worker.HEALTH, "snapshot", deadline)]
-    assert box == {"found": ["f"]}
+    assert box == {"health attempted": True, "found": ["f"]}
 
 
 def test_the_stall_and_overrun_watches_share_the_live_agents(monkeypatch: pytest.MonkeyPatch) -> None:
