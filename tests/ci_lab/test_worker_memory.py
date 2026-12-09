@@ -133,8 +133,10 @@ def test_small_units_can_fill_the_memory_a_heavy_unit_leaves() -> None:
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
-@pytest.mark.parametrize("kind", ["static", "test", "stats", "mutant"])
-def test_legacy_jobs_keep_a_positive_kind_charge(kind: str) -> None:
+@pytest.mark.parametrize(
+    ("kind", "expected"), [("static", 3 * GIB), ("test", GIB), ("stats", 3 * GIB), ("mutant", 3 * GIB)]
+)
+def test_legacy_jobs_keep_a_positive_kind_charge(kind: str, expected: int) -> None:
     import fakeredis
 
     client = fakeredis.FakeRedis(decode_responses=True)
@@ -142,7 +144,8 @@ def test_legacy_jobs_keep_a_positive_kind_charge(kind: str) -> None:
     [identity] = jobs.enqueue([Unit(kind, "key", ())], "head", {})
     record = jobs.job(identity)
     assert record is not None
-    assert record.requirement.memory_bytes == requirements.memory_for(kind) > 0
+    assert record.requirement.memory_bytes == expected
+    assert requirements.memory_for(kind) == expected
     client.hdel(queue._job(identity), "memory_bytes")
     legacy = jobs.job(identity)
     assert legacy is not None
