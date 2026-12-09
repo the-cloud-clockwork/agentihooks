@@ -63,7 +63,6 @@ def test_missing_queue_ref_reports_unknown_ancestry(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-@pytest.mark.feature("tick-tests-no-live-github")
 @pytest.mark.parametrize("currency, cancel_status", [("false", "0"), ("false", "1"), ("unknown", "0"), ("true", "0")])
 @pytest.mark.parametrize("event", ["merge_group", "pull_request", "push"])
 def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group(
@@ -75,8 +74,6 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     run_tests = next(step for step in steps if step.get("name") == "Run tests")
     assert "scripts.ci_queue_order leg" in early["run"]
     assert "scripts.ci_queue_order leg" in run_tests["run"]
-    for environment in (workflow.get("env", {}), workflow["jobs"]["unit"].get("env", {}), run_tests["env"]):
-        assert not {"GH_TOKEN", "GITHUB_TOKEN"} & environment.keys()
     assert 'cd "$RUNNER_TEMP/currency-grader"' in run_tests["run"]
     protected = next(step for step in steps if "CURRENCY_GRADER" in step.get("env", {}))
     assert protected["env"]["CURRENCY_GRADER"] == "${{ github.event.merge_group.base_sha }}"
@@ -148,6 +145,15 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     assert (result.returncode == 0) is runs_tests, result.stdout + result.stderr
     if event == "merge_group" and currency == "false":
         assert (tmp_path / "cancels").read_text() == "run cancel 42 -R owner/repo\n"
+
+@pytest.mark.feature("tick-tests-no-live-github")
+@pytest.mark.parametrize("job", ["unit", "unit-rerun"])
+def test_unit_test_steps_have_no_github_credentials(job: str) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
+    unit = workflow["jobs"][job]
+    run_tests = next(step for step in unit["steps"] if step.get("name") == "Run tests")
+    for environment in (workflow.get("env", {}), unit.get("env", {}), run_tests["env"]):
+        assert not {"GH_TOKEN", "GITHUB_TOKEN"} & environment.keys()
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
