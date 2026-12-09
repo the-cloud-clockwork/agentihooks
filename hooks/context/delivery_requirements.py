@@ -6,11 +6,12 @@ two pull requests, and the rule that agents deliver or offer the source root fix
 
 
 def render(limit: int) -> str:
-    """The summary, at most fifty words, for a code review file limit of limit files."""
+    cap = "twenty" if limit == 20 else str(limit)
     return (
-        "Delivery requirements: deliver each change as one complete pull request. "
-        f"Split it in two only when it changes more than {limit} files; never split smaller for size alone. "
-        "Always deliver or offer the source root fix, never a workaround the user did not ask for."
+        f"Delivery requirements: one complete pull request for related work, ten to {cap} changed files without padding. "
+        "Fold open and in flight siblings before claim with fenced ownership. "
+        "Small deliveries require checked isolation or outage evidence. "
+        "Split above the cap or across repositories at recorded boundaries. Deliver the source root fix."
     )
 
 

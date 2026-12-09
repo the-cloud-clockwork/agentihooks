@@ -33,14 +33,14 @@ def _fresh_process(tmp_path: Path, limit: str | None, probe: str = PROBE) -> lis
 def test_the_file_limit_defaults_to_twenty_and_the_summary_names_it(tmp_path: Path) -> None:
     limit, summary = _fresh_process(tmp_path, None)
     assert limit == "20"
-    assert "Split it in two only when it changes more than 20 files" in summary
+    assert "ten to twenty changed files" in summary
 
 
 @pytest.mark.feature("delivery-requirements-summary")
 def test_an_env_file_limit_changes_the_number_the_summary_names(tmp_path: Path) -> None:
     limit, summary = _fresh_process(tmp_path, "35")
     assert limit == "35"
-    assert "Split it in two only when it changes more than 35 files" in summary
+    assert "ten to 35 changed files" in summary
     assert "20" not in summary
 
 
@@ -48,11 +48,13 @@ def test_an_env_file_limit_changes_the_number_the_summary_names(tmp_path: Path) 
 @pytest.mark.parametrize("limit", [1, 20, 9999])
 def test_the_summary_stays_within_fifty_words_and_names_both_rules(limit: int) -> None:
     text = delivery_requirements.render(limit)
+    cap = "twenty" if limit == 20 else str(limit)
     assert len(text.split()) <= 50
-    assert text.startswith("Delivery requirements: deliver each change as one complete pull request.")
-    assert f"Split it in two only when it changes more than {limit} files" in text
-    assert "never split smaller for size alone." in text
-    assert text.endswith(" Always deliver or offer the source root fix, never a workaround the user did not ask for.")
+    assert text.startswith("Delivery requirements: one complete pull request for related work, ")
+    assert f"ten to {cap} changed files without padding." in text
+    assert "Fold open and in flight siblings before claim with fenced ownership." in text
+    assert "Small deliveries require checked isolation or outage evidence." in text
+    assert text.endswith("Deliver the source root fix.")
 
 
 @pytest.mark.feature("delivery-requirements-summary")
