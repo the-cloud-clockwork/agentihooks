@@ -45,14 +45,17 @@ def test_finding_identity_keeps_the_exact_site_but_ignores_line_shifts(tmp_path:
 
 
 @pytest.mark.feature("shared-thread-patches-baseline")
-def test_finding_identity_tracks_nested_final_line_and_repeated_sites(tmp_path: Path) -> None:
+@pytest.mark.parametrize("multiline", [False, True])
+def test_finding_identity_tracks_nested_final_line_and_repeated_sites(tmp_path: Path, multiline: bool) -> None:
     sites = import_module("scripts.ci_thread_patches").sites
     source = tmp_path / "tests/test_fixture.py"
     source.parent.mkdir()
     prefix = "class Holder:\n    def outer(self):\n        def inner():\n            before = 1\n"
     patch = '            mp.setattr(module.threading, "Thread", factory)\n'
+    if multiline:
+        patch = '            mp.setattr(\n                module.threading, "Thread", factory\n            )\n'
     source.write_text(prefix + patch)
-    result = {"path": str(source), "start": {"line": 5}, "end": {"line": 5}}
+    result = {"path": str(source), "start": {"line": 5}, "end": {"line": 7 if multiline else 5}}
     original = sites(tmp_path, {"results": [result]})
     assert len(original) == 1
     key = next(iter(original))
@@ -61,6 +64,9 @@ def test_finding_identity_tracks_nested_final_line_and_repeated_sites(tmp_path: 
     source.write_text(prefix.replace("before = 1", "other = 2") + patch)
     assert sites(tmp_path, {"results": [result]}) == original
     assert sites(tmp_path, {"results": [result, result]}) == {key, key[:-1] + "1"}
+    source.write_text('class Holder:\n    def outer(self): mp.setattr(module.threading, "Thread", factory)\n')
+    inline = {"path": str(source), "start": {"line": 2}, "end": {"line": 2}}
+    assert next(iter(sites(tmp_path, {"results": [inline]}))).startswith("tests/test_fixture.py::Holder.outer::")
 
 
 @pytest.mark.feature("shared-thread-patches-baseline")
@@ -110,6 +116,7 @@ def test_successful_scan_reads_all_sites_with_the_guard_options(
     [
         {"results": [], "errors": [{"message": "timeout"}], "paths": {"scanned": ["tests/test_fixture.py"]}},
         {"results": [], "paths": {"scanned": []}},
+        {"results": []},
     ],
 )
 def test_shared_thread_scan_refuses_errors_and_an_empty_scan(
