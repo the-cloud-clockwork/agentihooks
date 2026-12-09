@@ -27,18 +27,21 @@ def related(task_id: str, **fields: Any) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("state", ["claimed", "parked", "pr"])
+@pytest.mark.feature("related-delivery-batching")
 def test_candidates_include_related_in_flight_work(state: str) -> None:
     owner = related("owner", state=state, claimed_by="engineer@one", branch="owner")
     waiting = related("waiting")
     assert ids(grouping.candidates(doc(owner, waiting))) == [["owner", "waiting"]]
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_a_shared_phase_without_a_relation_is_not_a_sibling() -> None:
     first = task("first", territory=(), phase="phase", repository_ids=["github.com/o/r"])
     second = task("second", territory=(), phase="phase", repository_ids=["github.com/o/r"])
     assert list(grouping.candidates(doc(first, second))) == []
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_equal_territories_in_separate_repositories_are_not_siblings() -> None:
     first = related("first")
     second = related("second")
@@ -46,6 +49,7 @@ def test_equal_territories_in_separate_repositories_are_not_siblings() -> None:
     assert list(grouping.candidates(doc(first, second))) == []
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_deterministic_grouping_does_not_need_a_classifier(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     rows = [related("first"), related("second")]
     ledger = GroupLedger(rows)
@@ -54,12 +58,14 @@ def test_deterministic_grouping_does_not_need_a_classifier(store: Any, monkeypat
     assert ledger.groups == [("first", ["second"])]
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_claim_admission_holds_an_unfolded_sibling_delivery() -> None:
     rows = {row["id"]: row for row in [related("first"), related("second")]}
     snapshot = {"tasks": list(rows.values()), "phases": [], "freezes": []}
     assert not readiness.ready(rows["second"], rows, snapshot, {}, "")
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_claim_admission_keeps_a_checked_grouped_delivery() -> None:
     rows = {
         row["id"]: row for row in [related("first", group_members=["second"]), related("second", merged_into="first")]
@@ -69,6 +75,7 @@ def test_claim_admission_keeps_a_checked_grouped_delivery() -> None:
     assert not readiness.ready(rows["second"], rows, snapshot, {}, "")
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_task_contract_accepts_structured_batching_evidence() -> None:
     ledger_tasks.check(
         {
@@ -85,6 +92,7 @@ def test_task_contract_accepts_structured_batching_evidence() -> None:
     )
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_in_flight_fold_requires_and_preserves_a_fenced_transfer() -> None:
     op = {
         "op": "task_group",
@@ -124,6 +132,7 @@ class SizedGitHub(GitHub):
 
 
 @pytest.mark.parametrize("state", ["open", "claimed", "parked", "pr"])
+@pytest.mark.feature("related-delivery-batching")
 def test_nine_file_sibling_delivery_never_mutates_queue(state: str, monkeypatch: pytest.MonkeyPatch) -> None:
     rows = [related("first", pr_url=URL), related("second", state=state)]
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
@@ -136,6 +145,7 @@ def test_nine_file_sibling_delivery_never_mutates_queue(state: str, monkeypatch:
 
 
 @pytest.mark.parametrize("count", [10, 20])
+@pytest.mark.feature("related-delivery-batching")
 def test_compliant_file_counts_keep_existing_enqueue(count: int) -> None:
     github = SizedGitHub(count)
     result = merge_queue.operate("queue", URL, github)
@@ -144,6 +154,7 @@ def test_compliant_file_counts_keep_existing_enqueue(count: int) -> None:
     assert github.merged == []
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_twenty_one_file_delivery_is_refused_before_mutation() -> None:
     github = SizedGitHub(21)
     with pytest.raises(SwarmError, match="20"):
@@ -152,6 +163,7 @@ def test_twenty_one_file_delivery_is_refused_before_mutation() -> None:
     assert github.merged == []
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_checked_isolated_small_delivery_is_admitted(monkeypatch: pytest.MonkeyPatch) -> None:
     rows = [related("first", pr_url=URL)]
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
@@ -160,6 +172,7 @@ def test_checked_isolated_small_delivery_is_admitted(monkeypatch: pytest.MonkeyP
     assert merge_queue.operate("queue", URL, github)["queued"]
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_a_hotfix_title_does_not_waive_siblings(monkeypatch: pytest.MonkeyPatch) -> None:
     rows = [related("first", pr_url=URL, title="urgent outage hotfix"), related("second")]
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
@@ -170,6 +183,7 @@ def test_a_hotfix_title_does_not_waive_siblings(monkeypatch: pytest.MonkeyPatch)
     assert not github.enqueued
 
 
+@pytest.mark.feature("related-delivery-batching")
 def test_delivery_context_and_installed_planner_agree() -> None:
     context = delivery_requirements.render(20)
     planner = Path("profiles/package/roles/planner/CLAUDE.md").read_text()
