@@ -580,7 +580,7 @@ def test_missing_and_identical_restore_preserve_force(isolated: Path, provenance
 @pytest.mark.feature("master-login-provenance-passive")
 def test_restore_without_cached_expiry_preserves_unknown_metadata(isolated: Path, provenance: Any) -> None:
     target = _target(isolated)
-    assert login.restore({"grant": '{"refreshToken":"synthetic"}'}, target, force=True) is True
+    assert login.restore({"grant": '{"refreshToken":"synthetic"}', "account": "{}"}, target, force=True) is True
     record = provenance.read(isolated)
     assert record["recovery_epoch"] is None
     assert record["recovery_generation"] is None
