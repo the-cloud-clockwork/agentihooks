@@ -23,7 +23,8 @@
         "tests/swarm_ledger/test_delivery_siblings.py::test_sibling_query_cannot_hide_work_with_other_filters",
         "tests/swarm_ledger/test_delivery_siblings.py::test_explicit_out_of_scope_and_closed_rows_are_excluded",
         "tests/swarm_ledger/test_delivery_siblings.py::test_repository_spelling_does_not_split_the_same_identity",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_api_task_creation_persists_relation_evidence"
+        "tests/swarm_ledger/test_delivery_siblings.py::test_api_task_creation_persists_relation_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_shared_relation_read_preserves_input_scope_and_proof"
       ],
       "semgrep_rule": "delivery-sibling-query-bypass",
       "rules": [

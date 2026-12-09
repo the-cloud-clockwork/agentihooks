@@ -1,8 +1,9 @@
+from copy import deepcopy
 from typing import Any
 
 import pytest
 
-from scripts.swarm import ledger_client
+from scripts.swarm import delivery_relations, ledger_client
 from scripts.swarm_ledger import ledger_tasks
 from scripts.swarm_ledger.api import schemas, task_list
 
@@ -221,3 +222,18 @@ def test_api_task_creation_persists_relation_evidence(tmp_path: Any, monkeypatch
     saved = next(item for item in state["tasks"] if item["id"] == "lead")
     for key, value in evidence.items():
         assert saved[key] == value
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_shared_relation_read_preserves_input_scope_and_proof() -> None:
+    rows = [
+        row("lead", seams=["queue"], description="lead scope", proof={"command": "existing proof"}),
+        row("member", seams=["queue"], description="member scope"),
+        row("unrelated", seams=["other"]),
+    ]
+    before = deepcopy(rows)
+    found = delivery_relations.select(rows, "lead")
+    assert {item["id"] for item in found} == {"lead", "member"}
+    assert next(item for item in found if item["id"] == "lead")["proof"] == {"command": "existing proof"}
+    assert next(item for item in found if item["id"] == "member")["description"] == "member scope"
+    assert rows == before
