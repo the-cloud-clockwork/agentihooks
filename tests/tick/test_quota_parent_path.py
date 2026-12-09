@@ -145,6 +145,28 @@ def test_fresh_quota_applies_under_parent_lock_after_unlocked_worker_wait(
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_legacy_quota_runtime_forwards_parent_calls_under_lock(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy = SimpleNamespace()
+    worker = Mock(side_effect=AssertionError("legacy runtime has no worker snapshot"))
+
+    def apply(*args: Any) -> list[str]:
+        assert getattr(parent.lock, "_is_owned")()
+        assert args == ("quota", "same", parent.store, None, legacy, 1000)
+        return ["legacy capacity"]
+
+    monkeypatch.setattr(capacity, "apply", apply)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", worker)
+
+    actions = quota_path.refresh("quota", "same", parent.store, None, legacy, 1000, Deadline.after(10))
+
+    assert actions == ["legacy capacity", "quota warning"]
+    assert parent.events == ["notices"]
+    worker.assert_not_called()
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 @pytest.mark.parametrize("changed", ["quota", "reservation", "account", "heads", "capacity", "task", "config", "panic"])
 def test_changed_quota_authority_discards_reply_without_parent_application(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str
@@ -161,7 +183,12 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
         return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
 
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
-    with pytest.raises(RevisionConflict):
+    message = (
+        "quota placement authority changed"
+        if changed in {"config", "panic"}
+        else "quota inputs changed while computing"
+    )
+    with pytest.raises(RevisionConflict, match=f"^{message}$"):
         quota_path.refresh("quota", "same", parent.store, None, parent.runtime, 1000, Deadline.after(10))
 
     assert not {"accept", "apply", "notices"}.intersection(parent.events)
