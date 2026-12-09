@@ -39,7 +39,7 @@ rules:
           - pattern-inside: |
               def run_tick(...):
                 ...
-          - pattern: $PUBLISHED = PassBox()
+          - pattern: published = PassBox()
       - patterns:
           - pattern-inside: |
               def gather_findings(...):

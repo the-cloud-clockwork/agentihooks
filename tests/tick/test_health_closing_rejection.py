@@ -94,6 +94,7 @@ def test_tick_forwards_rejected_health_attempt_to_the_closing_publisher(
     ) -> tuple[Any, ...]:
         box["health attempted"] = True
         if failure is not None:
+            box["health failure"] = failure
             raise failure
         return ()
 
@@ -119,3 +120,21 @@ def test_tick_forwards_rejected_health_attempt_to_the_closing_publisher(
             cli.run_tick(store, "sw", ledger, runtime, FakeHerdr({}))
         assert caught.value is failure
     assert published == [[]]
+
+
+@pytest.mark.feature("tick-health-findings-worker")
+@pytest.mark.parametrize("failure", [RuntimeError("phase failed"), TimeoutError("phase deadline")])
+@pytest.mark.parametrize("health_failure", [False, True])
+def test_closing_fallback_preserves_unrelated_failure_identity(
+    monkeypatch: pytest.MonkeyPatch, failure: BaseException, health_failure: bool
+) -> None:
+    box = {
+        "health attempted": True,
+        "health failure": failure if health_failure else TimeoutError("different health failure"),
+    }
+    state = {"box": box, "failure": failure}
+    published: list[Any] = []
+    monkeypatch.setattr(report.commands, "published_findings", lambda *args: None)
+    monkeypatch.setattr(cli, "_publish_tick_status", lambda *args: published.append((args[-2], args[-1])))
+    report._status_publish(cli, state.get)
+    assert published == [(failure, [] if health_failure else None)]

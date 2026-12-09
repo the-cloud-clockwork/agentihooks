@@ -180,35 +180,39 @@ def _health_current(get: Get, deadline: Deadline, doc: Any, view: Any, record: A
 def _health_findings(cli: Any, get: Get) -> None:
     doc, view, box = get("doc"), get("view"), get("box")
     box["health attempted"] = True
-    deadline, current = get(DEADLINE), timing.PASS.get()
-    if not _health_current(get, deadline, doc, view, current, box):
-        return
-    tools = get("tools")
-    store = SpawnStoreCalls(tools.coordination, deadline, tools.inbox)
-    gathered = tools.host.run(
-        {
-            "job": "health gather",
-            "store": store,
-            "config": get("config"),
-            "tasks": doc.get("tasks", []),
-            "events": doc.get("_meta", {}).get("events", []),
-            "view": view,
-        },
-        deadline=deadline,
-    )
-    if not _health_current(get, deadline, doc, view, current, box):
-        return
-    with timing.step("health worker") as sample:
-        reply = cpu_worker.WORKER.run(cpu_worker.HEALTH, gathered.snapshot, deadline)
-        if sample is not None:
-            sample.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
-    if not _health_current(get, deadline, doc, view, current, box):
-        return
-    found = tools.host.run(
-        {"job": "health apply", "store": store, "gathered": gathered, "found": reply.value}, deadline=deadline
-    )
-    if _health_current(get, deadline, doc, view, current, box):
-        box["found"] = found
+    try:
+        deadline, current = get(DEADLINE), timing.PASS.get()
+        if not _health_current(get, deadline, doc, view, current, box):
+            return
+        tools = get("tools")
+        store = SpawnStoreCalls(tools.coordination, deadline, tools.inbox)
+        gathered = tools.host.run(
+            {
+                "job": "health gather",
+                "store": store,
+                "config": get("config"),
+                "tasks": doc.get("tasks", []),
+                "events": doc.get("_meta", {}).get("events", []),
+                "view": view,
+            },
+            deadline=deadline,
+        )
+        if not _health_current(get, deadline, doc, view, current, box):
+            return
+        with timing.step("health worker") as sample:
+            reply = cpu_worker.WORKER.run(cpu_worker.HEALTH, gathered.snapshot, deadline)
+            if sample is not None:
+                sample.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
+        if not _health_current(get, deadline, doc, view, current, box):
+            return
+        found = tools.host.run(
+            {"job": "health apply", "store": store, "gathered": gathered, "found": reply.value}, deadline=deadline
+        )
+        if _health_current(get, deadline, doc, view, current, box):
+            box["found"] = found
+    except Exception as failure:
+        box["health failure"] = failure
+        raise
 
 
 def _findings_pass(cli: Any, get: Get) -> Any:
@@ -272,12 +276,14 @@ def early_end(store: Any, slug: str, missing: KeyError, left: list[str]) -> list
 
 
 def _status_publish(cli: Any, get: Get) -> None:
-    found = get("box").get("found")
-    failure = get("failure")
-    attempted = get("box").get("health attempted") or isinstance(failure, cpu_worker.WorkerError)
-    if found is None and (failure is None or attempted):
+    box = get("box")
+    found, failure = box.get("found"), get("failure")
+    rejected = (
+        box.get("health attempted") and (failure is None or failure is box.get("health failure"))
+    ) or isinstance(failure, cpu_worker.WorkerError)
+    if found is None and (failure is None or rejected):
         found = commands.published_findings(get("store"), get("slug"))
-    if found is None and attempted:
+    if found is None and rejected:
         found = []
     cli._publish_tick_status(get("store"), get("slug"), get("doc"), get("view"), failure, found)
 
@@ -356,7 +362,7 @@ STEPS = (
         held(_health_findings),
         VIEWED,
         VIEW | CONFIGURED,
-        pass_domains("found", "health attempted"),
+        pass_domains("found", "health attempted", "health failure"),
         lane=SLOW,
         effects=frozenset({"coordination", "host"}),
         feature="tick-health-findings-worker",
@@ -382,7 +388,7 @@ STEPS = (
         CLOSING_GROUP,
         held(_status_publish),
         FOUND,
-        pass_domains("found", "view", "health attempted") | DOC,
+        pass_domains("found", "view", "health attempted", "health failure") | DOC,
         lane=CLOSING,
         kept=True,
         feature="tick-status-publish-last-findings",

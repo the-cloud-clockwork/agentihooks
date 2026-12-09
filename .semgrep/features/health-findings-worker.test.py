@@ -89,3 +89,8 @@ def run_tick():
 def run_tick():
     # ok: feature-health-findings-worker
     published: dict[str, Any] = PassBox({"health attempted": box.get("health attempted")})
+
+
+def run_tick():
+    # ok: feature-health-findings-worker
+    doc, view, beating, box, ended = {}, None, ExitStack(), PassBox(), None

@@ -17,7 +17,8 @@
     "tests/tick/test_health_worker_path.py::test_health_worker_records_child_cpu_and_process",
     "tests/tick/test_health_worker_path.py::test_health_pass_already_expired_or_ended_never_gathers",
     "tests/tick/test_health_closing_rejection.py::test_rejected_health_attempt_closes_without_synchronous_rebuild",
-    "tests/tick/test_health_closing_rejection.py::test_tick_forwards_rejected_health_attempt_to_the_closing_publisher"
+    "tests/tick/test_health_closing_rejection.py::test_tick_forwards_rejected_health_attempt_to_the_closing_publisher",
+    "tests/tick/test_health_closing_rejection.py::test_closing_fallback_preserves_unrelated_failure_identity"
   ],
   "semgrep_rule": "feature-health-findings-worker"
 }
