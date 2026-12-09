@@ -14,6 +14,15 @@ ROOT = Path(__file__).resolve().parents[1]
 CURRENT_NEEDS = "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}"
 
 
+from tests.gate_workflow_forms import candidate_grader
+
+
+@pytest.fixture(params=["active", "constrained"], autouse=True)
+def _renderer(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.param == "constrained":
+        monkeypatch.setitem(globals(), "gate_protected", candidate_grader())
+
+
 def _forms() -> tuple[dict[str, Any], dict[str, Any], ci_wiring.Wiring, dict[str, Any]]:
     base = ci_wiring.load(ROOT)
     job = base["test.yml"]["jobs"]["gate-required"]
@@ -102,7 +111,13 @@ def test_current_lab_transport_keeps_the_protected_reader_and_read_only_token() 
     }
     assert steps[1]["uses"] == "actions/setup-python@v5"
     assert steps[1]["with"] == {"python-version": "3.12"}
-    assert steps[2]["run"] == "python -m pip install --quiet PyYAML==6.0.3 jsonschema==4.25.1"
+    if "working-directory" in steps[2]:
+        assert steps[2]["working-directory"] == "${{ github.workspace }}/grader"
+        assert steps[2]["run"] == (
+            "python -m pip install --quiet --constraint .github/test-requirements.lock PyYAML jsonschema"
+        )
+    else:
+        assert steps[2]["run"] == "python -m pip install --quiet PyYAML==6.0.3 jsonschema==4.25.1"
     assert steps[3]["uses"] == "actions/create-github-app-token@v3.2.0"
     assert steps[3]["id"] == "current-lab-token"
     assert steps[3]["with"] == {

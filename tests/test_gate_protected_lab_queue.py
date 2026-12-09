@@ -27,8 +27,11 @@ _WIDENED = ('if $event != "pull_request" then .', 'if $event != "pull_request" a
 Workflows = dict[str, dict[str, Any]]
 
 
+from tests.gate_workflow_forms import legacy_gate_workflows
+
+
 def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
-    workflows = copy.deepcopy(ci_wiring.load(_ROOT))
+    workflows = legacy_gate_workflows(ci_wiring.load(_ROOT))
     job = _lab(workflows)
     if job["if"] == _EVENTS:
         queued = copy.deepcopy(job)

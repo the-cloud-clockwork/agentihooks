@@ -41,11 +41,14 @@ ACTIONS_SETUP = [
 ]
 
 
+from tests.gate_workflow_forms import legacy_gate_workflow
+
+
 def _workflow() -> dict[Any, Any]:
     from scripts import ci_gate_queue, ci_wiring
 
     workflow = yaml.load((_ROOT / ".github/workflows/test.yml").read_text(), Loader=ci_wiring.LOADER)
-    return ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]
+    return legacy_gate_workflow(ci_gate_queue.normalize({"test.yml": workflow})["test.yml"])
 
 
 def test_stored_durations_share_selection_admission_before_both_shard_paths():

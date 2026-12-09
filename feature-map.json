@@ -2,6 +2,20 @@
   "fragments": true,
   "features": [
     {
+      "id": "protected-constrained-refresh-candidate",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-constraint-prereq",
+      "behaviour": "The announced refresh candidate installs only through the protected grader requirements lock and workflow fixtures preserve legacy rejection checks across both exact forms.",
+      "seam": "Frozen renderer candidate and required gate workflow fixtures",
+      "tests": [
+        "tests/test_gate_protected_refresh_candidate.py::test_the_constrained_refresh_candidate_is_announced_with_exact_bytes",
+        "tests/test_gate_protected_refresh_candidate.py::test_the_candidate_accepts_the_locked_refresh_and_legacy_aggregation",
+        "tests/test_gate_protected_refresh_candidate.py::test_the_candidate_refuses_unconstrained_or_altered_installs",
+        "tests/test_gate_protected_refresh_candidate.py::test_the_workflow_helper_preserves_the_original_aggregate",
+        "tests/test_gate_protected_refresh_candidate.py::test_the_workflow_helper_refuses_unreviewed_aggregate_forms"
+      ]
+    },
+    {
       "id": "protected-current-lab-verdict-transport",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-stale-outputs",
