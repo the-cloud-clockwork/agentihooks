@@ -36,9 +36,7 @@ def group_pass(slug: str, config: SwarmConfig, store: RedisStore, ledger: Any, d
     fresh = list(islice((g for g in candidates(doc) if key(g) not in asked), PER_TICK))
     if not fresh:
         return []
-    verdicts = confirm(fresh, doc)
-    if verdicts is None:
-        return []
+    verdicts = [True] * len(fresh)
     mail, actions = Mail(InboxStore(store.redis), store, slug), []
     for group, yes in zip(fresh, verdicts):
         if not yes:
@@ -46,7 +44,9 @@ def group_pass(slug: str, config: SwarmConfig, store: RedisStore, ledger: Any, d
             continue
         try:
             actions += (
-                _apply(slug, ledger, mail, group) if config.autonomy in APPLIES else _propose(slug, ledger, mail, group)
+                _apply(slug, ledger, mail, group)
+                if config.autonomy in APPLIES and not any(t.get("claimed_by") or t.get("branch") for t in group)
+                else _propose(slug, ledger, mail, group)
             )
         except LedgerRefused:
             actions.append(f"skipped grouping under task {group[0]['id']}: the ledger refused its write")
@@ -90,23 +90,35 @@ def _reopened(lead, doc):
 
 
 def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
-    """Yield the groups of open tasks one pull request can deliver, highest ranked lead first, pairing each lead only
-    with the pool tasks near it, so a caller that stops reading stops the pairing."""
-    known = {t["id"]: t for t in doc["tasks"]}
-    pool = sorted((t for t in known.values() if _eligible(t, known)), key=ledger_rank.order)
-    index = _index(pool)
-    used: set[str] = set()
-    for at, lead in enumerate(pool):
-        if lead["id"] in used:
+    from scripts.swarm import delivery_batching, delivery_relations
+
+    lookup = delivery_relations.index(doc["tasks"])
+    visited: set[str] = set()
+    for task in sorted(lookup.rows.values(), key=ledger_rank.order):
+        task_id = task["id"]
+        if task_id in visited:
             continue
-        group = [lead]
-        for other in (pool[i] for i in _near_at(index, pool, at)):
-            if len(group) == ledger_groups.MAX_TASKS:
-                break
-            if other["id"] not in used and not ledger_groups.refusal([*group, other], known):
-                group.append(other)
-        if len(group) > 1:
-            used.update(t["id"] for t in group)
+        component = lookup.component(task_id)
+        visited.update(component)
+        if component.intersection(lookup.unknown):
+            continue
+        roots = {delivery_batching.owner(member, lookup.rows) for member in component}
+        if "" in roots or len(roots) < 2:
+            continue
+        group = sorted(
+            (lookup.rows[root] for root in roots),
+            key=lambda row: (not bool(row.get("claimed_by") or row.get("branch")), ledger_rank.order(row)),
+        )
+        if len({tuple(sorted(row.get("repository_ids", []))) for row in group}) != 1:
+            continue
+        flattened = [lookup.rows[member] for member in component]
+        files = delivery_batching.intended(flattened)
+        if files is not None and len(files) > delivery_batching.MAX_FILES:
+            continue
+        compatible = [
+            {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""} for row in group
+        ]
+        if not ledger_groups.refusal(compatible, lookup.rows, ledger_groups.FOLD_CEILING):
             yield group
 
 
@@ -145,22 +157,29 @@ def key(group):
     return ",".join(sorted(t["id"] for t in group))
 
 
-def _apply(slug, ledger, mail, group):
+def _apply(slug: str, ledger: Any, mail: Any, group: list[dict[str, Any]]) -> list[str]:
+    from scripts.swarm import delivery_batching
+
     lead, members = group[0]["id"], [t["id"] for t in group[1:]]
-    ledger.group_tasks(slug, lead, members)
-    group[0]["group_members"] = members
+    if any(row.get("group_members") for row in group):
+        ledger.group_tasks(slug, lead, members, if_match={row["id"]: delivery_batching.fence(row) for row in group})
+    else:
+        ledger.group_tasks(slug, lead, members)
+    group[0]["group_members"] = list(dict.fromkeys([*group[0].get("group_members", []), *members]))
     for member in group[1:]:
         member["merged_into"] = lead
     mail.send(f"grouped:{lead}", mail.master, TOLD.format(lead=lead, members=", ".join(members)), fyi=True)
     return [f"grouped tasks {', '.join(members)} under {lead}"]
 
 
-def _propose(slug, ledger, mail, group):
+def _propose(slug: str, ledger: Any, mail: Any, group: list[dict[str, Any]]) -> list[str]:
     lead, members = group[0]["id"], [t["id"] for t in group[1:]]
     if ledger.priority(slug, f"tasks/{lead}", PROPOSE.format(n=len(group))) is False:
         raise LedgerRefused
     text = ASK.format(lead=lead, members=", ".join(members), slug=slug, members_args=" ".join(members))
     mail.send(f"group-proposed:{key(group)}", mail.master, text)
+    for owner in sorted({str(row["claimed_by"]) for row in group if row.get("claimed_by")}):
+        mail.send(f"group-transfer:{key(group)}:{owner}", owner, text)
     return [f"proposed grouping tasks {', '.join(members)} under {lead}"]
 
 

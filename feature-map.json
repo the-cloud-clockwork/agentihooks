@@ -61,7 +61,16 @@
         "tests/swarm/test_delivery_batching.py::test_checked_outage_admission_records_its_evidence",
         "tests/swarm/test_delivery_batching.py::test_late_sibling_invalidates_a_solo_admission",
         "tests/swarm/test_delivery_batching.py::test_missing_size_is_never_an_isolated_exception",
-        "tests/swarm/test_delivery_batching.py::test_incomplete_sibling_evidence_holds_small_delivery"
+        "tests/swarm/test_delivery_batching.py::test_incomplete_sibling_evidence_holds_small_delivery",
+        "tests/swarm/test_delivery_batching.py::test_shared_policy_preserves_legacy_claims_and_holds_known_siblings",
+        "tests/swarm/test_delivery_batching.py::test_intended_file_count_is_a_union_and_missing_estimates_preserve_claims"
+      ],
+      "semgrep_rule": "delivery-enqueue-batching-bypass",
+      "rules": [
+        "delivery-squash-batching-bypass",
+        "delivery-enqueue-batching-bypass",
+        "delivery-claim-batching-bypass",
+        "delivery-transfer-fence-bypass"
       ]
     },
     {

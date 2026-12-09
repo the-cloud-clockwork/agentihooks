@@ -14,7 +14,16 @@ from scripts.events.bus import Bus, Delivery, WorkQueue
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.scope import LANES
-from scripts.swarm import apply_wait, claim_hold, claim_order, fleet_red, freeze, offer_quota, release_wait
+from scripts.swarm import (
+    apply_wait,
+    claim_hold,
+    claim_order,
+    delivery_batching,
+    fleet_red,
+    freeze,
+    offer_quota,
+    release_wait,
+)
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.probe import ROOT
 from scripts.swarm.store import EVENTS_ENGINE, RedisStore, SwarmError, connect
@@ -55,6 +64,9 @@ class Snapshot:
         ):
             return None
         return admitted
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "rows", delivery_batching.ClaimRows(self.rows))
 
 
 def _classes(doc: dict[str, Any]) -> Classes:
@@ -130,6 +142,7 @@ def ready(
         task.get("state") == "open"
         and not task.get("out_of_scope")
         and not task.get("merged_into")
+        and not delivery_batching.held(task, rows)
         and not claim_hold.holds(task, rows, doc, graph, fix, admitted_queue, slug)  # pyright: ignore[reportUnknownArgumentType]
     )
 

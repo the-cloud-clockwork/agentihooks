@@ -4,7 +4,7 @@ The lead lists `group_members`; each member carries `merged_into` and leaves the
 """
 
 import re
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm_ledger import ledger_kinds, ports
 from scripts.swarm_ledger.op_context import OpContext
@@ -33,7 +33,9 @@ def check(op: dict[str, Any]) -> None:
         if not isinstance(members, list) or set(expected) != {"group_members"} or not _task_ids(members):
             raise ValueError("task_ungroup if_match holds only group_members, a list of task ids")
         return
-    if set(op) != {"op", "id", "by", "item", "members"} or not ITEM_RE.match(str(op["item"])):
+    if set(op) - {"if_match", "transfers"} != {"op", "id", "by", "item", "members"} or not ITEM_RE.match(
+        str(op["item"])
+    ):
         raise ValueError("task_group takes only an id, by, an item tasks/<lead id> and members")
     members, lead = op["members"], op["item"].split("/")[1]
     if (
@@ -44,13 +46,82 @@ def check(op: dict[str, Any]) -> None:
         or lead in members
     ):
         raise ValueError("members must list distinct task ids other than the lead")
-    if len(members) + 1 > MAX_TASKS:
-        raise ValueError(f"a group holds at most {MAX_TASKS} tasks")
+    _check_transfer(op, lead, members)
 
 
 def _task_ids(members: list[Any]) -> bool:
     """Whether every member is a task id."""
     return all(isinstance(m, str) and ID_RE.match(m) for m in members)
+
+
+def _check_transfer(op: dict[str, Any], lead: str, members: list[str]) -> None:
+    from scripts.swarm.delivery_batching import FENCE
+
+    if len(members) + 1 > MAX_TASKS:
+        raise ValueError(f"a group holds at most {MAX_TASKS} tasks")
+    if "if_match" in op:
+        value = op["if_match"]
+        if not isinstance(value, dict):
+            raise ValueError("task_group if_match must fence every task")
+        expected = cast(dict[str, Any], value)
+        if set(expected) != {lead, *members}:
+            raise ValueError("task_group if_match must fence every task")
+        for match in expected.values():
+            if not isinstance(match, dict) or set(cast(dict[str, Any], match)) != set(FENCE):
+                raise ValueError("task_group if_match fences state, owner, claim generation and branch")
+    if "transfers" in op and not isinstance(op["transfers"], dict):
+        raise ValueError("task_group transfers must record owner acknowledgments and proof")
+
+
+def _fence_error(group: list[dict[str, Any]], op: dict[str, Any]) -> str:
+    from scripts.swarm import delivery_batching, delivery_relations
+
+    if any(not delivery_relations.active(row) for row in group):
+        return "only active in scope siblings can fold"
+    if any(row.get("merged_into") not in (None, "", group[0]["id"]) for row in group):
+        return "a sibling belongs to another delivery; refresh its owner"
+    needs = any(
+        row.get("state") != "open" or row.get("claimed_by") or row.get("branch") or row.get("group_members")
+        for row in group
+    )
+    if (needs or "if_match" in op) and not delivery_batching.fenced(group, op.get("if_match", {})):
+        return "task group ownership or scope changed; refresh the transfer fences"
+    return ""
+
+
+def _transfer_error(group: list[dict[str, Any]], op: dict[str, Any]) -> str:
+    for member in group[1:]:
+        if not (member.get("claimed_by") or member.get("branch")):
+            continue
+        transfer = op.get("transfers", {}).get(member["id"], {})
+        if (
+            transfer.get("owner") != member.get("claimed_by")
+            or transfer.get("branch") != member.get("branch")
+            or not transfer.get("proof")
+        ):
+            return "in flight sibling needs its current owner acknowledgment, branch and proof"
+    return ""
+
+
+def _scope_error(group: list[dict[str, Any]], known: dict[str, dict[str, Any]]) -> str:
+    from scripts.swarm import delivery_batching
+
+    compatible = [{**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""} for row in group]
+    if reason := refusal(compatible, known, FOLD_CEILING):
+        return reason
+    included = {row["id"]: row for row in group}
+    pending = list(included.values())
+    while pending:
+        for member in pending.pop().get("group_members", []):
+            if member not in known:
+                return "group scope contains a missing member"
+            if member not in included:
+                included[member] = known[member]
+                pending.append(known[member])
+    files = delivery_batching.intended(list(included.values()))
+    if files is not None and len(files) > delivery_batching.MAX_FILES:
+        return "task group exceeds twenty intended files; record a coherent partition"
+    return ""
 
 
 def refusal(tasks: list[dict], known: dict, ceiling: int = CEILING) -> str:
@@ -103,14 +174,19 @@ def _group(known: dict[str, dict[str, Any]], op: dict[str, Any], ctx: OpContext)
     if any(task_id not in known for task_id in (lead_id, *op["members"])):
         return False
     group = [known[lead_id], *(known[m] for m in op["members"])]
-    if reason := refusal(group, known, FOLD_CEILING):
+    if reason := _fence_error(group, op) or _transfer_error(group, op) or _scope_error(group, known):
         ctx.refused.append(f"{op['item']} cannot lead this group: {reason}")
         return False
-    known[lead_id]["group_members"] = list(op["members"])
+    previous = known[lead_id].get("group_members", [])
+    if set(op["members"]).issubset(previous) and all(known[m].get("merged_into") == lead_id for m in op["members"]):
+        return True
+    known[lead_id]["group_members"] = list(dict.fromkeys([*previous, *op["members"]]))
     ctx.stamp(f"{op['item']}/group_members", op["by"])
     for member in op["members"]:
         known[member]["merged_into"] = lead_id
         ctx.stamp(f"tasks/{member}/merged_into", op["by"])
+    if op.get("transfers"):
+        known[lead_id]["group_transfers"] = {**known[lead_id].get("group_transfers", {}), **op["transfers"]}
     ctx.record(op["by"], "grouped", op["item"], text=", ".join(op["members"]))
     return True
 

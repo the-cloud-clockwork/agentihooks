@@ -15,6 +15,7 @@ OPEN = {
     "id": "PR_one",
     "state": "OPEN",
     "headRefOid": "abc",
+    "changedFiles": 10,
     "baseRefName": "dev",
     "mergeQueueEntry": None,
     "isDraft": False,

@@ -69,6 +69,7 @@ UPDATABLE = (
     "recovery",
     "review_rounds",
     "review_readers",
+    "batching_outage",
 )
 BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
@@ -106,7 +107,16 @@ BRANCH_RE = re.compile(r"^(?!-)\S*$")
 COMMIT_RE = re.compile(r"^([0-9a-f]{7,64})?$")
 RELEASE_RE = re.compile(r"^(v?\d+\.\d+\.\d+)?$")
 APPLIED_RE = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)?")
-OBJECT_FIELDS = ("contract", "proof", "recovery", "repository_branches", "pull_scopes", "watchdog", "review_rounds")
+OBJECT_FIELDS = (
+    "contract",
+    "proof",
+    "recovery",
+    "repository_branches",
+    "pull_scopes",
+    "watchdog",
+    "review_rounds",
+    "batching_outage",
+)
 PULL_SCOPE_KINDS = ("stage", "prerequisite")
 URL_FIELDS = ("issue_url", "pr_url", "plan_url")
 URL_RE = re.compile(r"^https?://[^\s]+$")
@@ -193,6 +203,14 @@ def check(op: dict[str, Any]) -> None:
     fields = op.get("fields")
     if not ITEM_RE.match(str(op.get("item"))) or not isinstance(fields, dict) or not fields:
         raise ValueError("task_update needs item tasks/<id> and fields")
+    if "batching_outage" in fields:
+        from scripts.swarm import delivery_batching
+
+        proof = fields["batching_outage"]
+        if not by.startswith("master@") or not isinstance(proof, dict) or proof.get("approved_by") != by:
+            raise ValueError("only the current master may record outage admission evidence")
+        if not delivery_batching.outage(fields, str(proof.get("head", ""))):
+            raise ValueError("outage admission needs an incident, proof, exact head and master approval")
     check_difficulty(fields)
     typed = LIST_FIELDS + OBJECT_FIELDS + BOOL_FIELDS + NUMBER_FIELDS + (GENERATION,)
     strings = {k: v for k, v in fields.items() if k not in typed}

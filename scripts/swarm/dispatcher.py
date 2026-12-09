@@ -384,8 +384,9 @@ def _claimable(
     checks: tuple[Callable[[dict], bool], ...],
     slug: str,
 ) -> set[str]:
-    from scripts.swarm import readiness
+    from scripts.swarm import delivery_batching, readiness
 
+    known = delivery_batching.ClaimRows(known)
     released, applied = checks
     return {
         task_id

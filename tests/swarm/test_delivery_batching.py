@@ -340,3 +340,29 @@ def test_incomplete_sibling_evidence_holds_small_delivery(monkeypatch: pytest.Mo
         merge_queue.operate("queue", URL, github)
     assert not github.enqueued
     assert not github.merged
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_shared_policy_preserves_legacy_claims_and_holds_known_siblings() -> None:
+    from scripts.swarm import delivery_batching
+
+    alone = task("alone", territory=())
+    assert delivery_batching.claim_view([alone]) == {"alone"}
+    siblings = [related("first"), related("second")]
+    assert delivery_batching.claim_view(siblings) == set()
+    siblings[0]["group_members"] = ["second"]
+    siblings[1]["merged_into"] = "first"
+    assert delivery_batching.claim_view(siblings) == {"first"}
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_intended_file_count_is_a_union_and_missing_estimates_preserve_claims() -> None:
+    from scripts.swarm import delivery_batching
+
+    first = related("first")
+    second = related("second")
+    first["intended_files"] = ["scripts/one.py", "./scripts/two.py"]
+    second["intended_files"] = ["scripts/two.py"]
+    assert delivery_batching.intended([first, second]) == {"scripts/one.py", "scripts/two.py"}
+    first.pop("intended_files")
+    assert delivery_batching.claim_view([first]) == {"first"}

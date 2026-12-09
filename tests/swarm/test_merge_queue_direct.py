@@ -41,6 +41,7 @@ class GitHub:
             "state": state,
             "headRefOid": self.heads.pop(0) if len(self.heads) > 1 else self.heads[0],
             "baseRefName": "dev",
+            "changedFiles": 10,
             "mergeQueueEntry": entry,
             "isDraft": False,
             "mergeable": "MERGEABLE",
