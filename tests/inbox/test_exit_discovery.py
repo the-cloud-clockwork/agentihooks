@@ -1,7 +1,6 @@
 import json
 import os
 from collections import Counter
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -80,9 +79,7 @@ def measured_sweep(redis: Any, store: RedisStore, inbox: InboxStore, monkeypatch
 
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
-def test_history_growth_does_not_expand_a_steady_sweep(
-    monkeypatch: pytest.MonkeyPatch, record_property: Callable[[str, object], None]
-) -> None:
+def test_history_growth_does_not_expand_a_steady_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     import fakeredis
 
     redis = fakeredis.FakeRedis(decode_responses=True)
@@ -112,7 +109,6 @@ def test_history_growth_does_not_expand_a_steady_sweep(
         ],
         "excludes": ["MULTI", "EXEC"],
     }
-    record_property("exit_sweep_redis_commands", json.dumps(report, sort_keys=True))
     if folder := os.environ.get("PROOF_REPORT_DIR"):
         destination = Path(folder)
         destination.mkdir(parents=True, exist_ok=True)
