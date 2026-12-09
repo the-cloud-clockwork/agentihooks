@@ -295,7 +295,11 @@ def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]
         pytest_args += ["-p", "scripts.ci_mutation.identity", *(f"--mutated-path={path}" for path in paths)]
     project = tomlkit.parse((root / "pyproject.toml").read_text())
     project["tool"]["mutmut"] = {
-        "source_paths": ["hooks/", "scripts/"],
+        "source_paths": [
+            "hooks/",
+            "scripts/",
+            *([".github/coverage/"] if any(path.startswith(".github/coverage/") for path in paths) else []),
+        ],
         "only_mutate": paths,
         "also_copy": [
             "profiles/",

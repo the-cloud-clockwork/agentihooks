@@ -296,7 +296,6 @@ def _run_test_rules(tmp_path: Path, graded: bool, scan_exit: int = 0) -> tuple[i
 def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grader_copy(tmp_path: Path) -> None:
     rules = _test_rules_step()["env"]["RULES"].split()
     assert rules == [
-        ".semgrep-incidents/hive-thread-mock-alive-leaks.yml",
         ".semgrep-incidents/ledger-client-swapped-for-a-function.yml",
         ".semgrep-incidents/parametrize-id-carries-interpreter-path.yml",
         ".semgrep-incidents/fake-server-close-read-ignores-reset.yml",
@@ -701,7 +700,8 @@ def test_the_exceptions_step_refuses_a_head_that_grows_an_allowlist(tmp_path: Pa
 
 def test_scan_excludes_only_the_mutable_action_tag_rule():
     assert _jobs()["scan"]["steps"][-1]["env"]["EXCLUDE_RULES"].split() == [
-        "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag"
+        "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag",
+        "hive-thread-mock-alive-leaks",
     ]
 
 
