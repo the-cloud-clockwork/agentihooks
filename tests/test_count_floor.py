@@ -118,6 +118,43 @@ def test_fixture_collection_reuses_only_successful_identical_inputs(
     linked = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
     assert len(linked["head"] or []) == 8
     assert len(cached) == entries
+    (root / "tests/test_link.py").unlink()
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
+    count = len(calls)
+    assert _collect_fixtures({"head": root}, "tests/test_a.py", original=collect, collected=cached) == changed
+    assert len(calls) == count + 1
+    assert (
+        _collect_fixtures({"head": root}, "tests/", environment="first", original=collect, collected=cached) == changed
+    )
+    assert (
+        _collect_fixtures({"head": root}, "tests/", environment="second", original=collect, collected=cached) == changed
+    )
+    assert len(calls) == count + 3
+    for _ in range(2):
+        assert (
+            _collect_fixtures(
+                {"head": root}, "tests/", cache=tmp_path / "production", original=collect, collected=cached
+            )
+            == changed
+        )
+    assert len(calls) == count + 5
+    (root / "subject.py").write_text("VALUES = [1]\n")
+    (root / "tests/test_a.py").write_text(
+        "import pytest\nfrom subject import VALUES\n@pytest.mark.parametrize('value', VALUES)\ndef test_value(value):\n    assert value\n"
+    )
+    assert len(_collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)["head"] or []) == 1
+    (root / "subject.py").write_text("VALUES = [1, 2]\n")
+    assert len(_collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)["head"] or []) == 2
+    (root / "tests/test_a.py").write_text("broken syntax here\n")
+    count = len(calls)
+    entries = len(cached)
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == {"head": None}
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == {"head": None}
+    assert len(calls) == count + 2
+    assert len(cached) == entries
+    renamed = _tree(tmp_path / "renamed", {"test_b.py": SUITE})
+    renamed_result = _collect_fixtures({"head": renamed}, "tests/", original=collect, collected=cached)
+    assert renamed_result == {"head": [node.replace("test_a.py", "test_b.py") for node in expected["head"]]}
 
 
 def _collect_fixtures(
