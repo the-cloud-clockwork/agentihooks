@@ -1,0 +1,10 @@
+{
+  "id": "hive-join-check-covers-every-template-env-name",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-join-master-members-env",
+  "behaviour": "The hive join chart check's expected container env list names every AGENTIHOOKS_ env variable the hive-join.yaml template literally renders, so a template env addition without a matching check update fails on the pull request instead of surfacing only as a red kind smoke job at promotion.",
+  "seam": "tests/chart_hive_join.py container_problems expected_env against deploy/helm/agentihooks-swarm/templates/hive-join.yaml",
+  "tests": [
+    "tests/test_swarm_chart_hive_join_env_names.py::test_the_hive_join_check_expects_every_agentihooks_env_name_the_template_renders"
+  ]
+}

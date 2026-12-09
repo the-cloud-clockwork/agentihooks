@@ -70,7 +70,11 @@ def container_problems(container: dict, values: dict, fullname: str) -> list[str
         problems.append(f"the hive join container runs {container['image']}, not the chart image")
     if container["command"] != command(join):
         problems.append(f"the hive join command is {json.dumps(container['command'])}")
-    expected_env = [{"name": "AGENTIHOOKS_DEPLOYMENT", "value": values["deployment"]}, redis_env(values, fullname)]
+    expected_env = [
+        {"name": "AGENTIHOOKS_DEPLOYMENT", "value": values["deployment"]},
+        {"name": "AGENTIHOOKS_HIVE_MASTER_MEMBERS", "value": ",".join(join["masterMembers"] or [])},
+        redis_env(values, fullname),
+    ]
     if (ledger_tls := values["ledger"]["tls"]["secretName"]) and join["serveLedgerCa"]:
         expected_env.append(
             {"name": "LEDGER_CA_PEM", "valueFrom": {"secretKeyRef": {"name": ledger_tls, "key": "ca.crt"}}}

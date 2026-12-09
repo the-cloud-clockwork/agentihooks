@@ -51,6 +51,18 @@ def test_missing_queue_ref_never_turns_a_failed_live_dev_read_into_admission(mon
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_missing_queue_ref_reports_unknown_ancestry(monkeypatch: pytest.MonkeyPatch) -> None:
+    def record(endpoint: str) -> dict[str, Any]:
+        if "/compare/" in endpoint:
+            return {"status": "unrecognized"}
+        raise subprocess.CalledProcessError(1, ["gh"], stderr=b"gh: Not Found (HTTP 404)")
+
+    monkeypatch.setattr(order, "record", record)
+    with pytest.raises(ValueError, match="Unknown queue head ancestry: unrecognized"):
+        order.leg_current("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head")
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 @pytest.mark.parametrize("currency, cancel_status", [("false", "0"), ("false", "1"), ("unknown", "0"), ("true", "0")])
 def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group(
     tmp_path: Path, currency: str, cancel_status: str
@@ -64,9 +76,11 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     assert run_tests["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
     assert 'cd "$RUNNER_TEMP/currency-grader"' in run_tests["run"]
     protected = next(step for step in steps if "CURRENCY_GRADER" in step.get("env", {}))
-    assert protected["env"]["CURRENCY_GRADER"] == "${{ needs.reuse.outputs.grader }}"
+    assert protected["env"]["CURRENCY_GRADER"] == "${{ github.event.merge_group.base_sha }}"
     assert 'git archive "$CURRENCY_GRADER" scripts' in protected["run"]
-    assert workflow["jobs"]["unit-lost"]["steps"] == steps
+    lost_steps = workflow["jobs"]["unit-rerun"]["steps"]
+    assert next(step for step in lost_steps if step.get("name") == "Run tests") == run_tests
+    assert next(step for step in lost_steps if "CURRENCY_GRADER" in step.get("env", {})) == protected
     (tmp_path / "currency-grader").mkdir()
     executable = tmp_path / "python"
     executable.write_text(
@@ -117,3 +131,65 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     assert (result.returncode == 0) is (currency == "true"), result.stdout + result.stderr
     if currency == "false":
         assert (tmp_path / "cancels").read_text() == "run cancel 42 -R owner/repo\n"
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_currency_extraction_executes_the_protected_base_instead_of_the_tested_head(tmp_path: Path) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
+    step = next(step for step in workflow["jobs"]["unit"]["steps"] if "CURRENCY_GRADER" in step.get("env", {}))
+    repository = tmp_path / "repository"
+    repository.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=Proof", "-c", "user.email=proof@example.invalid", *args],
+            cwd=repository,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    runtime = subprocess.run(
+        ["git", "archive", "HEAD", "scripts", "hooks"], cwd=ROOT, check=True, capture_output=True
+    ).stdout
+    subprocess.run(["tar", "-x", "-C", str(repository)], input=runtime, check=True)
+    git("init", "-q")
+    git("add", "scripts", "hooks")
+    git("commit", "-qm", "protected base")
+    base = git("rev-parse", "HEAD")
+    (repository / "scripts/ci_queue_order.py").write_text(
+        'raise AssertionError("tested head must not grade currency")\n'
+    )
+    (repository / "hooks/__init__.py").write_text('raise AssertionError("tested hooks must not grade currency")\n')
+    git("add", "scripts", "hooks")
+    git("commit", "-qm", "tested head")
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        """printf '%s\\n' '[{"ref":"refs/heads/queue","object":{"sha":"tested-head"}}]'\n"""
+    )
+    gh.chmod(0o755)
+    environment = {
+        "PATH": f"{tmp_path}:/usr/bin:/bin",
+        "HOME": str(tmp_path / "home"),
+        "AGENTIHOOKS_HOME": str(tmp_path / "state"),
+        "RUNNER_TEMP": str(tmp_path),
+        "CURRENCY_GRADER": base,
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_REF": "refs/heads/queue",
+        "GITHUB_SHA": "tested-head",
+        "GITHUB_OUTPUT": str(tmp_path / "outputs"),
+    }
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step["run"]], cwd=repository, env=environment, check=True)
+    result = subprocess.run(
+        ["python3", "-S", "-m", "scripts.ci_queue_order", "leg"],
+        cwd=tmp_path / "currency-grader",
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "outputs").read_text() == "current=true\n"
+    audit = (tmp_path / "state/github-reads/charged.jsonl").read_text()
+    assert '"endpoint": "repos/owner/repo/git/ref/heads/queue"' in audit

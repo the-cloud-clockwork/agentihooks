@@ -26,10 +26,9 @@ _EQUIVALENCE = _ROOT / "tests/swarm_ledger/equivalence.sh"
 
 
 def _pytest_command() -> str:
-    for line in (_ROOT / ".github/workflows/test.yml").read_text().splitlines():
-        if "pytest" in line and line.strip().startswith("run:"):
-            return line
-    raise AssertionError("no pytest step in test.yml")
+    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    step = next(step for step in workflow["jobs"]["unit"]["steps"] if step.get("name") == "Run tests")
+    return next(line for line in step["run"].splitlines() if "pytest.main" in line)
 
 
 def _rearms_hung_test_dump(fixture: ast.FunctionDef) -> bool:
@@ -82,13 +81,13 @@ def test_dev_extra_declares_test_plugin(plugin):
     assert any(dep.startswith(plugin) for dep in dev)
 
 
-def test_workflow_runs_whole_suite_in_parallel():
+def test_workflow_runs_whole_suite_in_parallel() -> None:
     command = _pytest_command()
     assert command.strip().startswith(
         (
-            "run: workers=$(",
-            "run: start=$SECONDS && status=0 && workers=$(",
-            'run: if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; '
+            "workers=$(",
+            "start=$SECONDS && status=0 && workers=$(",
+            'if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; '
             "start=$SECONDS && status=0 && workers=$(",
         )
     )

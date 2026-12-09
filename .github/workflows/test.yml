@@ -1604,11 +1604,22 @@ jobs:
         if: github.event_name == 'merge_group'
         env:
           PYTHON_VERSION: ${{ matrix.python-version }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           : > queue-plan.txt
           destination="queue-input/$PYTHON_VERSION"
           mkdir -p "$destination"
-          python -m tests.dev_durations "$PYTHON_VERSION" ~/dev-durations --hash durations.sha256 --collection collected.json --collected collected.json
+          history="$(mktemp -d "$RUNNER_TEMP/queue-durations.XXXXXX")"
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&event=push&status=success&per_page=3" --jq '.workflow_runs[].id')"
+          [[ -n "$runs" ]] || { echo '::error::No passed dev push run supplied queue durations.'; exit 1; }
+          pids=()
+          while read -r run; do
+            echo "Restoring queue durations from passed dev push run $run"
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name durations-merged --dir "$history/$run" &
+            pids+=("$!")
+          done <<< "$runs"
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          python -m tests.dev_durations "$PYTHON_VERSION" ~/dev-durations --hash durations.sha256 --collection collected.json --collected collected.json --history "$history"
           python -m tests.queue_shards --root . --collection collected.json --version "$PYTHON_VERSION" --reused reused.json --output queue-plan.txt
           cp .test_durations durations.sha256 "$destination/"
           python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inputs queue-input
@@ -1791,12 +1802,20 @@ jobs:
           permission-actions: write
           permission-contents: read
 
+      - name: Extract the protected queue currency grader
+        if: github.event_name == 'merge_group'
+        env:
+          CURRENCY_GRADER: ${{ github.event.merge_group.base_sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/currency-grader"
+          git archive "$CURRENCY_GRADER" scripts hooks | tar -x -C "$RUNNER_TEMP/currency-grader"
+
       - name: Refuse an obsolete queue group before the heavy leg
         id: currency
         if: github.event_name == 'merge_group'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: python3 -m scripts.ci_queue_order leg
+        run: cd "$RUNNER_TEMP/currency-grader" && python3 -m scripts.ci_queue_order leg
 
       - name: Cancel the obsolete queue run before its heavy steps
         if: github.event_name == 'merge_group' && steps.currency.outputs.current == 'false'
@@ -1807,7 +1826,8 @@ jobs:
           if gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; then
             sleep 600
           else
-            echo "::warning::Cannot cancel the obsolete queue run; running the full leg"
+            echo "::error::Cannot cancel the obsolete queue run"
+            exit 1
           fi
 
       - *python
@@ -1987,6 +2007,7 @@ jobs:
         if: needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'
         timeout-minutes: 12
         env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PYTHONUNBUFFERED: "1"
           PYTEST_ADDOPTS: ${{ matrix.python-version == '3.12' && format('--cov=hooks --cov=scripts --cov-report= --cov-config={0}/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs', github.workspace) || '-p no:pytest_cov' }}
           DEP_INPUTS_DIR: ${{ matrix.python-version == '3.12' && format('{0}/dep-inputs', github.workspace) || '' }}
@@ -1999,7 +2020,15 @@ jobs:
           CI_CPU_REQUEST_LIMIT: ${{ github.event_name == 'merge_group' && '1' || '' }}
           CI_RESULTS: &ci-results ${{ matrix.python-version == '3.12' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && format('{0}/ci-results', github.workspace) || '' }}
           JS_COVERAGE_DIR: ${{ matrix.python-version == '3.12' && format('{0}/js-coverage', github.workspace) || '' }}
-        run: if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; start=$SECONDS && status=0 && workers=$(python -m scripts.ci_cpu_quota) && python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' tests/ -v -n "$workers" --dist loadgroup --shard "$SHARD" -p tests.pass_record -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?; echo "{\"seconds\":$((SECONDS - start))}" > elapsed.json; exit "$status"
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            (cd "$RUNNER_TEMP/currency-grader" && python3 -m scripts.ci_queue_order leg)
+            if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then
+              gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" || echo "::warning::Cannot cancel the obsolete queue run"
+              exit 1
+            fi
+          fi
+          if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; start=$SECONDS && status=0 && workers=$(python -m scripts.ci_cpu_quota) && python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' tests/ -v -n "$workers" --dist loadgroup --shard "$SHARD" -p tests.pass_record -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?; echo "{\"seconds\":$((SECONDS - start))}" > elapsed.json; exit "$status"
 
       - name: Mint the token that restores queue unit artifacts
         id: unit-token
