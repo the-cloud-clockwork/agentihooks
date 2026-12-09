@@ -151,3 +151,18 @@ def test_closed_parent_pass_rejects_an_early_worker_reply(
         quota_path.refresh("quota", "same", parent.store, None, parent.runtime, 1000, Deadline.after(10))
 
     assert not {"accept", "apply", "notices"}.intersection(parent.events)
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_host_description_changes_keep_fresh_numeric_capacity(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(*args: Any) -> Any:
+        parent.state["details"]["host"]["reason"] = "memory sample changed without changing room"
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    actions = quota_path.refresh("quota", "same", parent.store, None, parent.runtime, 1000, Deadline.after(10))
+
+    assert actions == ["capacity changed", "quota warning"]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]

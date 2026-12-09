@@ -17,7 +17,11 @@
     "tests/tick/test_quota_parent_path.py::test_fresh_quota_applies_under_parent_lock_after_unlocked_worker_wait",
     "tests/tick/test_quota_parent_path.py::test_changed_quota_authority_discards_reply_without_parent_application",
     "tests/tick/test_quota_parent_path.py::test_failed_quota_worker_has_no_inline_fallback_or_parent_writes",
-    "tests/tick/test_quota_parent_path.py::test_closed_parent_pass_rejects_an_early_worker_reply"
+    "tests/tick/test_quota_parent_path.py::test_closed_parent_pass_rejects_an_early_worker_reply",
+    "tests/tick/test_quota_integration.py::test_quota_child_matches_independent_base_with_declared_master_and_warning",
+    "tests/tick/test_quota_integration.py::test_real_parent_snapshot_rejects_changed_quota_and_master_authority",
+    "tests/tick/test_quota_integration.py::test_worker_refresh_keeps_parent_notice_dedupe_and_escalation",
+    "tests/tick/test_quota_parent_path.py::test_host_description_changes_keep_fresh_numeric_capacity"
   ],
   "semgrep_rule": "feature-quota-compute-in-worker"
 }
