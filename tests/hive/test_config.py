@@ -325,8 +325,20 @@ def test_differences_read_a_section_an_older_release_never_published_as_empty() 
 
     base = full(crons=["master@slug */30 * * * *"], accounts=["a"])
     older = {"accounts": ["a"], "settings": [], "bundle": [], "profiles": [], "rules": [], "skills": []}
-    assert config.differences(base, older) == ["crons missing master@slug */30 * * * *"]
-    assert config.differences(older, base) == ["crons extra master@slug */30 * * * *"]
+    assert config.differences(base, older) == [
+        "crons missing master@slug */30 * * * *",
+        "profiles global claude missing default",
+        "profiles global claude extra unavailable",
+        "profiles global codex missing default",
+        "profiles global codex extra unavailable",
+    ]
+    assert config.differences(older, base) == [
+        "crons extra master@slug */30 * * * *",
+        "profiles global claude missing unavailable",
+        "profiles global claude extra default",
+        "profiles global codex missing unavailable",
+        "profiles global codex extra default",
+    ]
     assert config.summary(older).endswith("herdr=0 gws=0 openbao=0 conditions=0 crons=0")
 
 
