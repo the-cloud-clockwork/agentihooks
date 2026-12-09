@@ -193,7 +193,8 @@ def gather_findings(
         + quiet_hives.findings(store.redis, now_ms())
         + restore_wait.findings(store, slug, now_ms())
     )
-    return Gathered(health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected), agents)
+    snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
+    return Gathered(health_compute.compact(snapshot), agents)
 
 
 def apply_findings(store: Any, slug: str, gathered: Gathered, found: list[health.Finding]) -> list[Any]:

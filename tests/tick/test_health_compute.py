@@ -169,7 +169,7 @@ def test_a_nine_thousand_task_ledger_with_long_fields_fits_the_health_payload() 
         task["plan"] = f"{task['id']} " + "plan " * 200
         task["proof"] = {"output": f"{task['id']} " + "evidence " * 200}
     assert len(pickle.dumps(snapshot)) > cpu_worker.PAYLOAD_LIMIT
-    compact = getattr(health_compute, "compact")(snapshot)
+    compact = health_compute.compact(snapshot)
     assert len(pickle.dumps(compact)) < cpu_worker.PAYLOAD_LIMIT
     assert len(compact.ledger["tasks"]) == 9000
     assert all("description" not in task and "proof" not in task for task in compact.ledger["tasks"])
@@ -178,16 +178,44 @@ def test_a_nine_thousand_task_ledger_with_long_fields_fits_the_health_payload() 
 @pytest.mark.feature("swarm-health-compute-snapshot")
 def test_compact_health_inputs_keep_identical_ordered_findings_and_rows() -> None:
     snapshot = _snapshot()
-    for task in snapshot.ledger["tasks"]:
+    for number, task in enumerate(snapshot.ledger["tasks"]):
         task["description"] = "unused task details"
-        task["proof"] = {"output": "unused evidence"}
+        task["proof"] = {"command": "measure", "output": "observed" if number % 3 else ""}
+        if task["state"] == "done":
+            task.pop("pr_url")
+            task["kind"] = "ops"
     for event in snapshot.ledger["_meta"]["events"]:
         event["unused"] = "unused event details"
     for row in snapshot.rows:
         row["profile_decision"] = {"unused": "large classification history"}
         row["runtime_target"] = {"unused": "large routing history"}
-    compact = getattr(health_compute, "compact")(snapshot)
-    assert _plain(health_compute.compute(compact)) == _plain(_inline(snapshot))
+    snapshot.rows[0].update(
+        state="running",
+        started_at=1,
+        input_ticks=6,
+        input_prompt="continue?",
+        desired_route_kind="interactive",
+        route_kind="subscription",
+        remote_control_failure={"at": 2, "message": "control failed", "unused": "details"},
+        profile_decision={"master_placement": {"headless": True, "hive": "hive-one", "unused": "details"}},
+    )
+    snapshot.rows[1].update(input_ticks=6, input_prompt="approve?", pane_state="working", tool_quiet_minutes=120)
+    compact = health_compute.compact(snapshot)
+    original = _inline(snapshot)
+    assert _plain(health_compute.compute(compact)) == _plain(original)
+    assert {
+        "master-rc",
+        "master-headless",
+        "master-fallback-auth",
+        "master blocked on prompt",
+        "waiting on input",
+        "stalled",
+    } <= {finding.kind for finding in original}
+    assert [health.has_outcome(task) for task in compact.ledger["tasks"]] == [
+        health.has_outcome(task) for task in snapshot.ledger["tasks"]
+    ]
     assert all("unused" not in event for event in compact.ledger["_meta"]["events"])
     assert all("runtime_target" not in row for row in compact.rows)
+    assert compact.rows[0]["remote_control_failure"] == {"at": 2, "message": "control failed"}
+    assert compact.rows[0]["profile_decision"] == {"master_placement": {"headless": True, "hive": "hive-one"}}
     assert compact.detected == snapshot.detected

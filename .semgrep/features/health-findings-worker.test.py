@@ -39,3 +39,13 @@ def compute(snapshot: object) -> object:
 def compute(snapshot: object) -> object:
     # ok: feature-health-findings-worker
     return finding_rows.attach(health.findings(snapshot), events, tasks, rows)
+
+
+def gather_findings(store: object) -> object:
+    # ruleid: feature-health-findings-worker
+    return Gathered(snapshot, agents)
+
+
+def gather_findings(store: object) -> object:
+    # ok: feature-health-findings-worker
+    return Gathered(health_compute.compact(snapshot), agents)

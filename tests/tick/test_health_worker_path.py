@@ -191,14 +191,25 @@ def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypa
             "findings",
             lambda *args, _name=detector, **kwargs: [Finding(_name, "subject", _name, (_name,), "threshold", 1)],
         )
-    expected = status.findings(store, "sw", config, [], [])
+    tasks = [{"id": "sample", "state": "open", "description": "unused long details"}]
+    expected = status.findings(store, "sw", config, tasks, [])
+    gathered = status.gather_findings(store, "sw", config, tasks, [])
+    assert gathered.snapshot.ledger["tasks"] == [{"id": "sample", "state": "open", "pr_url": False}]
     deadline = Deadline.after(30)
     tools = SimpleNamespace(
         host=local_host(store, "sw", {}),
         coordination=StoreCoordination(store, "sw", "health"),
         inbox=object(),
     )
-    state = {"slug": "sw", "config": config, "doc": {}, "view": None, "box": {}, "tools": tools, "deadline": deadline}
+    state = {
+        "slug": "sw",
+        "config": config,
+        "doc": {"tasks": tasks},
+        "view": None,
+        "box": {},
+        "tools": tools,
+        "deadline": deadline,
+    }
     worker = cpu_worker.Worker()
     monkeypatch.setattr(cpu_worker, "WORKER", worker)
     try:

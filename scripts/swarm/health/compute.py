@@ -41,3 +41,62 @@ def compute(snapshot: Snapshot) -> list[Finding]:
     found = calculated + snapshot.detected
     tasks = {task["id"]: task for task in ledger["tasks"]}
     return finding_rows.attach(found, ledger["_meta"]["events"], tasks, snapshot.rows)
+
+
+def _fields(row: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
+    return {name: row[name] for name in names if name in row}
+
+
+def _agent(row: dict[str, Any]) -> dict[str, Any]:
+    projected = _fields(
+        row,
+        (
+            "name",
+            "seat",
+            "task",
+            "lane",
+            "state",
+            "idle_ticks",
+            "input_ticks",
+            "input_prompt",
+            "tool_quiet_minutes",
+            "pane_state",
+            "started_at",
+            "desired_route_kind",
+            "route_kind",
+            "quiet_minutes",
+            "last_nudge_minutes",
+            "remote_control_failure",
+            "profile_decision",
+        ),
+    )
+    if row.get("remote_control_failure"):
+        projected["remote_control_failure"] = _fields(row["remote_control_failure"], ("at", "message"))
+    if row.get("profile_decision"):
+        decision = _fields(row["profile_decision"], ("master_placement",))
+        if decision.get("master_placement"):
+            decision["master_placement"] = _fields(decision["master_placement"], ("headless", "hive"))
+        projected["profile_decision"] = decision
+    return projected
+
+
+def compact(snapshot: Snapshot) -> Snapshot:
+    ledger = snapshot.ledger
+    tasks = [
+        {**_fields(task, ("id", "title", "state", "claimed_by", "gain", "phase")), "pr_url": health.has_outcome(task)}
+        for task in ledger["tasks"]
+    ]
+    events = [
+        _fields(event, ("kind", "by", "target", "at", "head", "after", "error", "text"))
+        for event in ledger["_meta"]["events"]
+    ]
+    return Snapshot(
+        {"tasks": tasks, "_meta": {"events": events}, "review_rounds": ledger.get("review_rounds", {})},
+        [_agent(row) for row in snapshot.rows],
+        {name: _fields(counts, ("since", "watch", "act")) for name, counts in snapshot.activity.items()},
+        snapshot.limits,
+        snapshot.waiting,
+        snapshot.green,
+        snapshot.talk,
+        snapshot.detected,
+    )

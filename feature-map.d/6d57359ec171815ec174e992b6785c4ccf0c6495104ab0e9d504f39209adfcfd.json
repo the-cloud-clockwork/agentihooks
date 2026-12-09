@@ -2,7 +2,7 @@
   "id": "swarm-health-compute-snapshot",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2996",
-  "behaviour": "The CPU part of swarm health findings runs over one plain snapshot the parent gathered: it finds what the health calculator and row attachment find inline on the same inputs, in the same order with the detected findings after the calculator's, is independent of the waiting and green sets iteration order, finds the same in a spawned process from the pickled snapshot, and a nine hundred task snapshot and its findings fit the CPU worker byte limits.",
+  "behaviour": "The health worker receives only consumed task, event, agent and activity fields, with task proof reduced to equivalent outcome truth. Ordered findings and attached rows match full inputs and spawned computation. A ledger of nine thousand tasks with long unused fields fits the worker request limit; reply size and set iteration independence remain protected.",
   "seam": "scripts.swarm.health.compute.compute over scripts.swarm.health.compute.Snapshot, in process and in a spawned process",
   "tests": [
     "tests/tick/test_health_compute.py::test_the_snapshot_compute_finds_what_the_inline_calculator_and_rows_find_in_order",

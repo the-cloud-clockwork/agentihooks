@@ -23,6 +23,12 @@ rules:
                 ...
       - patterns:
           - pattern-inside: |
+              def gather_findings(...):
+                ...
+          - pattern: return Gathered($SNAPSHOT, $AGENTS)
+          - pattern-not: return Gathered(health_compute.compact(...), ...)
+      - patterns:
+          - pattern-inside: |
               def compute(...):
                 ...
           - pattern-either:
@@ -37,4 +43,5 @@ rules:
       include:
         - /scripts/tick/steps/report.py
         - /scripts/swarm/health/compute.py
+        - /scripts/swarm/status.py
         - '*.test.py'
