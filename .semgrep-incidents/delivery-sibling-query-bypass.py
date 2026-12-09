@@ -33,3 +33,20 @@ def selecting(rows, query):
 def selecting(rows, query):
     ignored = delivery_relations.select(rows, query["siblings"])
     return {"data": rows}
+
+
+# ruleid: delivery-phase-scope-bypass
+def keys(row):
+    relations = [("seams", value) for value in strings(row, "seams")]
+    areas = tuple(map(area, strings(row, "territory")))
+    return relations, areas
+
+
+# ok: delivery-phase-scope-bypass
+def keys(row):
+    phase = row.get("phase") or ""
+    relations = []
+    if phase:
+        relations.extend((f"seams:{phase}", value) for value in strings(row, "seams"))
+    areas = tuple(map(area, strings(row, "territory"))) if phase else ()
+    return relations, areas

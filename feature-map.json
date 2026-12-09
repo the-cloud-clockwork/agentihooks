@@ -34,7 +34,8 @@
       ],
       "semgrep_rule": "delivery-sibling-query-bypass",
       "rules": [
-        "delivery-sibling-query-bypass"
+        "delivery-sibling-query-bypass",
+        "delivery-phase-scope-bypass"
       ]
     },
     {
