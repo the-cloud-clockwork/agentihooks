@@ -50,11 +50,12 @@ def test_the_summary_stays_within_fifty_words_and_names_both_rules(limit: int) -
     text = delivery_requirements.render(limit)
     cap = "twenty" if limit == 20 else str(limit)
     assert len(text.split()) <= 50
-    assert text.startswith("Delivery requirements: one complete pull request for related work, ")
-    assert f"ten to {cap} changed files without padding." in text
-    assert "Fold open and in flight siblings before claim with fenced ownership." in text
-    assert "Small deliveries require checked isolation or outage evidence." in text
-    assert text.endswith("Deliver the source root fix.")
+    assert text == (
+        f"Delivery requirements: one complete pull request for related work, ten to {cap} changed files without padding. "
+        "Fold open and in flight siblings before claim with fenced ownership. "
+        "Small deliveries require checked isolation or outage evidence. "
+        "Split above the cap or across repositories at recorded boundaries. Deliver the source root fix."
+    )
 
 
 @pytest.mark.feature("delivery-requirements-summary")

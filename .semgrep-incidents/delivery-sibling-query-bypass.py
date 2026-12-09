@@ -2,6 +2,7 @@ from typing import Any, Protocol
 
 
 class SiblingQuery(Protocol):
+    # ok: delivery-sibling-query-bypass
     def delivery_siblings(self, slug: str, task: str) -> list[dict[str, Any]]: ...
 
 

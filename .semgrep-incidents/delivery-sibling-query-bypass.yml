@@ -13,6 +13,9 @@ rules:
           - pattern: |
               def delivery_siblings(...):
                   ...
+          - pattern-not-inside: |
+              class $INTERFACE(Protocol):
+                  ...
           - pattern-not: |
               def delivery_siblings(...):
                   ...

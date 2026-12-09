@@ -1,5 +1,6 @@
 from copy import deepcopy
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -95,14 +96,16 @@ def test_unknown_repository_evidence_is_bounded_and_explicit() -> None:
 
 @pytest.mark.feature("delivery-sibling-query")
 def test_missing_query_subject_is_refused() -> None:
-    with pytest.raises(ValueError, match="subject"):
+    with pytest.raises(ValueError) as raised:
         task_list.selecting([row("other")], {"siblings": "missing"})
+    assert raised.value.args == ("sibling query subject is absent or no longer active",)
 
 
 @pytest.mark.feature("delivery-sibling-query")
 def test_query_schema_accepts_only_a_bounded_subject() -> None:
     schemas.validate(schemas.PAGINATION, {"siblings": "lead", "fields": "state"})
     assert task_list.selection("tasks", {"siblings": "lead"})
+    assert task_list.selection("tasks", {"siblings": "lead", "fields": "state"})
     assert not task_list.selection("phases", {"siblings": "lead"})
     with pytest.raises(Exception):
         schemas.validate(schemas.PAGINATION, {"siblings": "x" * 201})
@@ -118,12 +121,13 @@ def test_client_uses_one_projected_relation_query(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(ledger_client.LedgerClient, "_resource", resource)
     client = ledger_client.LedgerClient()
-    result = getattr(client, "delivery_siblings")("sw", "lead")
+    result = client.delivery_siblings("sw", "lead")
     assert result[0]["id"] == "lead"
     assert len(calls) == 1
     assert calls[0][0] == "sw"
-    assert "siblings=lead" in calls[0][1]
-    assert "fields=" in calls[0][1]
+    target = urlsplit(calls[0][1])
+    assert target.path == "tasks"
+    assert parse_qs(target.query) == {"siblings": ["lead"], "fields": [",".join(delivery_relations.FIELDS)]}
 
 
 @pytest.mark.feature("delivery-sibling-query")
@@ -335,3 +339,102 @@ def test_relation_index_normalizes_each_territory_once(monkeypatch: pytest.Monke
     rows = [row("first", territory=["scripts/swarm"], phase=phase), row("other", territory=["hooks"], phase=phase)]
     delivery_relations.index(rows)
     assert seen == ["scripts/swarm", "hooks"]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ({"doc_item": "item"}, {"doc_items": ["item"]}),
+        ({"plan_url": "plan", "plan_slice": "part"}, {"slice": "plan#part"}),
+        ({"slice": "local"}, {"slice": "local"}),
+    ],
+)
+def test_legacy_and_structured_identity_share_one_delivery(left: dict[str, Any], right: dict[str, Any]) -> None:
+    rows = [row("lead", **left), row("sibling", **right), row("other", doc_items=["different"])]
+    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "sibling"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize(("left", "right", "related"), [("/repo/", "/repo", True), ("/repoX", "/repo", False)])
+def test_local_repository_paths_preserve_delivery_scope(left: str, right: str, related: bool) -> None:
+    rows = [
+        row("lead", repository_ids=[], repositories=[left], doc_items=["item"]),
+        row("sibling", repository_ids=[], repositories=[right], doc_items=["item"]),
+    ]
+    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == (
+        {"lead", "sibling"} if related else {"lead"}
+    )
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize("path", ["src ", "srcX"])
+def test_legal_path_suffixes_do_not_join_unrelated_territory(path: str) -> None:
+    rows = [row("lead", territory=[path]), row("other", territory=["src"])]
+    assert delivery_relations.select(rows, "lead") == [rows[0]]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize("field", ["repository_ids", "repositories"])
+@pytest.mark.parametrize("invalid", ["", " ", 3])
+def test_malformed_scope_lists_are_explicit_unknown_evidence(field: str, invalid: Any) -> None:
+    rows = [row("lead", **{field: [invalid]}), row("other", **{field: [invalid]})]
+    found = delivery_relations.select(rows, "lead")
+    assert all(item.get("batching_unknown") == 1 for item in found)
+    assert found[0]["id"] == "lead"
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_unphased_scope_cannot_join_seams_or_territory() -> None:
+    rows = [
+        row("lead", phase=None, seams=["queue"], territory=["src"]),
+        row("other", phase=None, seams=["queue"], territory=["src"]),
+    ]
+    assert delivery_relations.select(rows, "lead") == [rows[0]]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_merged_member_link_preserves_the_owner_without_reciprocal_metadata() -> None:
+    rows = [row("lead", doc_items=["lead"]), row("member", merged_into="lead", doc_items=["member"])]
+    assert {item["id"] for item in delivery_relations.select(rows, "lead")} == {"lead", "member"}
+    assert {item["id"] for item in delivery_relations.select(rows, "member")} == {"lead", "member"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_unknown_rows_keep_the_first_bounded_marker_in_source_order() -> None:
+    rows = [row("lead"), row("first", repository_ids=["invalid"]), row("second", repository_ids=["invalid"])]
+    assert delivery_relations.select(rows, "lead") == [rows[0], {"id": "first", "batching_unknown": 2}]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_missing_repository_scope_retains_matching_unknown_delivery() -> None:
+    rows = [
+        row("lead", repository_ids=[], doc_items=["item"]),
+        row("unknown", repository_ids=["invalid"], doc_items=["item"]),
+    ]
+    assert delivery_relations.select(rows, "lead") == [rows[0], {**rows[1], "batching_unknown": 1}]
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"repository_ids": ["invalid"]}, "repository_ids must name a host, owner and repository without credentials"),
+        ({"intended_files": ["../outside"]}, "intended_files must name relative files without parent traversal"),
+    ],
+)
+def test_invalid_evidence_names_the_contract_to_repair(fields: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError) as raised:
+        ledger_tasks.check_lists(fields)
+    assert raised.value.args == (message,)
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_omitted_optional_batching_fields_require_no_file_evidence() -> None:
+    assert delivery_relations.validate({}) is None
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_child_territory_query_finds_its_parent_delivery() -> None:
+    rows = [row("child", territory=["src/child"]), row("parent", territory=["src"])]
+    assert {item["id"] for item in delivery_relations.select(rows, "child")} == {"child", "parent"}
