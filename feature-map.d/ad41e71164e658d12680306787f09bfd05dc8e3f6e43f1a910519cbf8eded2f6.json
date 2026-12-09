@@ -1,0 +1,18 @@
+{
+  "id": "queue-duration-history",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-plan-over-budget",
+  "behaviour": "Queue planning restores the per test median of the last three passed development push duration samples, filling missing tests from each sample median before combining. Restoration runs from the merge group head after collection, preserves interpreter specific measurements, accepts shorter history and rejects unavailable or invalid measurements without weakening queue limits.",
+  "seam": "scripts.ci_duration_history.combine, tests.dev_durations.main and the queue sizing workflow",
+  "semgrep_rule": "feature-queue-duration-history",
+  "rules": ["feature-queue-duration-history"],
+  "tests": [
+    "tests/test_dev_duration_history.py::test_queue_duration_history_uses_each_test_median",
+    "tests/test_dev_duration_history.py::test_queue_duration_history_fills_each_sample_before_combining_and_keeps_version",
+    "tests/test_dev_duration_history.py::test_queue_duration_history_keeps_a_failed_download_red",
+    "tests/test_dev_duration_history.py::test_queue_duration_history_refuses_an_empty_success_history",
+    "tests/test_dev_duration_history.py::test_queue_duration_history_refuses_invalid_measurements",
+    "tests/test_dev_duration_history.py::test_queue_duration_history_runs_from_the_group_head_after_collection",
+    "tests/test_dev_duration_history.py::test_queue_duration_history_combines_measured_samples"
+  ]
+}
