@@ -1,0 +1,26 @@
+rules:
+  - id: pytest-inherits-github-token
+    languages: [yaml]
+    severity: ERROR
+    message: Scope GitHub credentials to queue commands so unit test subprocesses cannot read live repository state.
+    paths:
+      include:
+        - /.github/workflows/test.yml
+        - pytest-inherits-github-token.test.yaml
+    pattern-either:
+      - pattern: |
+          name: Run tests
+          ...
+          env:
+            ...
+            GH_TOKEN: $TOKEN
+            ...
+          ...
+      - pattern: |
+          name: Run tests
+          ...
+          env:
+            ...
+            GITHUB_TOKEN: $TOKEN
+            ...
+          ...

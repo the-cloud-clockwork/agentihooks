@@ -8,6 +8,8 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_wake import FakeHerdr
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
+pytestmark = pytest.mark.usefixtures("tick_github")
+
 
 @pytest.fixture
 def store():

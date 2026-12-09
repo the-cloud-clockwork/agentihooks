@@ -14,7 +14,7 @@ from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -742,6 +742,14 @@ def _github_status_offline(request, monkeypatch):
 
     if not getattr(request.module, "GITHUB_STATUS_READ", False):
         monkeypatch.setattr(github_status, "_fetch", lambda url: b'{"incidents": []}')
+
+
+@pytest.fixture
+def tick_github() -> Iterator[Mock]:
+    with patch(
+        "scripts.swarm.github_reads.rest", side_effect=FileNotFoundError("GitHub is offline in tick tests")
+    ) as fake:
+        yield fake
 
 
 @pytest.fixture(autouse=True)
