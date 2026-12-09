@@ -20,7 +20,7 @@ def test_five_mutation_units_do_not_fit_an_eight_gib_worker(kind: str) -> None:
     jobs = queue.Queue(fakeredis.FakeRedis(decode_responses=True))
     units = [Unit(kind=kind, key=str(index), members=("module:fn",)) for index in range(5)]
     jobs.enqueue(units, "head", {})
-    lab = cast(Any, leases.Leases(jobs))
+    lab = cast(Any, leases.Leases(jobs, 120_000, lambda: 0, lambda _: None, 10))
     grants = lab.lease("pod", 5, frozenset(), 0, free_memory_bytes=7 * GIB)
     assert len(grants) == 2
     assert sum(grant.memory_bytes for grant in grants) == 6 * GIB
