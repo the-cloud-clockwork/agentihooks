@@ -166,16 +166,14 @@ def _link(task: dict[str, Any]) -> str:
 
 def _pull_of(
     task: dict[str, Any],
-    store: RedisStore,
-    slug: str,
-    group_of: Callable[[str], record.Group | None] | None = None,
+    group_of: Callable[[str], record.Group | None],
 ) -> str:
     link = _link(task)
     if task["id"].startswith("review-pr-"):
         return link
     if task["id"].startswith("review-mq-") and "/commit/" in link:
         head = link.rsplit("/", 1)[1]
-        group = group_of(head) if group_of is not None else record.group_of(store, slug, head)
+        group = group_of(head)
         if group and group.number and group.repository.lower() == link.rpartition("/commit/")[0].lower():
             return f"{group.repository}/pull/{group.number}"
     return ""
@@ -220,7 +218,6 @@ def _close_pull(
     slug: str,
     doc: dict[str, Any],
     ledger: Any,
-    store: RedisStore,
     closed: set[str],
     reads: ReviewReads,
 ) -> list[str]:
@@ -228,15 +225,13 @@ def _close_pull(
     reads.groups_of(_group_heads(tasks))
     actions: list[str] = []
     for task in tasks:
-        if _pull_of(task, store, slug, reads.group_of).lower() == data["url"].lower():
+        if _pull_of(task, reads.group_of).lower() == data["url"].lower():
             actions += _scope_out(ledger, slug, task["id"], "The pull request has merged or closed.", closed)
     return actions
 
 
 def _superseded_groups(
     doc: dict[str, Any],
-    store: RedisStore,
-    slug: str,
     reads: ReviewReads,
 ) -> dict[str, str]:
     eligible = {task["id"] for task in _open_reviews(doc) if task["id"].startswith("review-mq-")}
@@ -254,7 +249,7 @@ def _superseded_groups(
     seen: set[str] = set()
     superseded: dict[str, str] = {}
     for task in window:
-        pull = _pull_of(task, store, slug, reads.group_of).lower()
+        pull = _pull_of(task, reads.group_of).lower()
         if pull in seen and task["id"] in eligible:
             superseded[task["id"]] = pull
         if pull:
@@ -267,13 +262,12 @@ def _close_group(
     slug: str,
     doc: dict[str, Any],
     ledger: Any,
-    store: RedisStore,
     closed: set[str],
     reads: ReviewReads,
 ) -> list[str]:
     pull = _change("mq", data)[2].lower()
     actions: list[str] = []
-    for task_id, superseded in _superseded_groups(doc, store, slug, reads).items():
+    for task_id, superseded in _superseded_groups(doc, reads).items():
         if superseded == pull:
             actions += _scope_out(ledger, slug, task_id, GROUP_REASON, closed)
     return actions
@@ -352,8 +346,8 @@ def _backfill(
         bus.state(pulls.BUCKET), StoreCoordination(store, slug, SENDER), Deadline.after(60)
     )
     batch = _backfill_batch(state, candidates)
-    groups = _superseded_groups(doc, store, slug, reads)
-    linked = [(task, _pull_of(task, store, slug, reads.group_of)) for task in batch]
+    groups = _superseded_groups(doc, reads)
+    linked = [(task, _pull_of(task, reads.group_of)) for task in batch]
     urls = list(dict.fromkeys(url for _, url in linked if url))
     entries = state.snapshots.get_many([pulls.key(url) for url in urls]) if urls else []
     terminal = {
@@ -406,14 +400,14 @@ def review_pass(
             if delivery.event.time >= oldest:
                 data = cast(dict[str, Any], delivery.event.data)  # pragma: no mutate
                 if kind in ("pull.merged", "pull.closed"):
-                    actions += _close_pull(data, slug, doc, ledger, store, closed, reads)
+                    actions += _close_pull(data, slug, doc, ledger, closed, reads)
                 else:
                     _remember(store, slug, short, data)
                     actions += _queue(delivery, short, slug, doc, ledger, known)
                     if short == "rel":
                         actions += _close_release(data, slug, doc, ledger, closed)
                     elif short == "mq":
-                        actions += _close_group(data, slug, doc, ledger, store, closed, reads)
+                        actions += _close_group(data, slug, doc, ledger, closed, reads)
             delivery.ack()
     return actions + _backfill(bus, slug, doc, ledger, store, closed, reads)
 

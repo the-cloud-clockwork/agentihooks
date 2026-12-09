@@ -12,7 +12,7 @@ from scripts.events.memory import open_bus
 from tests.review.fakes import store
 from tests.tick.steps.test_review_close import ClosingLedger, scoped
 from tests.tick.steps.test_review_group_supersede import group, path
-from tests.tick.steps.test_review_queue import SLUG, doc, review
+from tests.tick.steps.test_review_queue import REPO, SLUG, doc, publish, review
 
 pytestmark = [pytest.mark.unit, pytest.mark.feature("review-group-supersede")]
 
@@ -77,3 +77,16 @@ def test_review_groups_batch_only_the_live_supersession_window(monkeypatch: pyte
     assert len(actions) == 1
     assert Counter(counts.heads()) == expected, report
     assert report["group_read_round_trips"] == 1, report
+
+
+@pytest.mark.feature("review-group-supersede")
+@pytest.mark.parametrize("kind", ["pull.merged", "pull.closed"])
+def test_terminal_cleanup_uses_the_shared_group_batch(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    bus, found, ledger = open_bus(BusConfig()), store(), ClosingLedger()
+    rows = [group(found, "older"), group(found, "other", 8), group(found, "missing", None)]
+    publish(bus, kind, {"url": f"{REPO}/pull/999"})
+    counts = measure_groups(found.redis, monkeypatch)
+    assert review().review_pass(bus, SLUG, doc(*rows), ledger, 0, found) == []
+    assert ledger.writes == []
+    assert counts.direct == []
+    assert counts.batches == [["older", "other", "missing"]]
