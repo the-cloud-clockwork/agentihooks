@@ -20,12 +20,12 @@ class SlotGate:
 def slot_gate(harness, environ):
     accounts = master_account.load_logins(environ)
     declared = frozenset(account_key(each.slug) for each in accounts if each.harness == harness)
-    # ruleid: feature-worker-master-slot-gate
+    # ruleid: feature-worker-master-slot-gate-live-master
     return SlotGate(harness, declared)
 
 
 def slot_gate(harness, environ):
     accounts = master_account.load_logins(environ)
     declared = frozenset(account_key(each.slug) for each in accounts if each.harness == harness)
-    # ok: feature-worker-master-slot-gate
+    # ok: feature-worker-master-slot-gate-live-master
     return SlotGate(harness, declared & live_master_accounts(harness, environ))

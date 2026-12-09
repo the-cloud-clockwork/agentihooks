@@ -96,6 +96,8 @@ def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
     try:
         accounts = master_account.load_logins(environ)
         declared = frozenset(account_key(each.slug) for each in accounts if each.harness == harness)
+        if not declared:
+            return SlotGate(harness, frozenset())
         return SlotGate(harness, declared & live_master_accounts(harness, environ))
     except (OSError, RedisError):
         return SlotGate(harness, frozenset())

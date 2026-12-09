@@ -9,5 +9,5 @@
     "tests/routing/test_master_login_ceiling.py::test_slot_gate_closes_nothing_with_no_live_master",
     "tests/routing/test_master_login_ceiling.py::test_slot_gate_reads_hive_master_counts"
   ],
-  "semgrep_rule": "feature-worker-master-slot-gate"
+  "semgrep_rule": "feature-worker-master-slot-gate-live-master"
 }
