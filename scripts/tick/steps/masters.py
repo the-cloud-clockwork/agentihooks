@@ -169,16 +169,22 @@ def _dispatch_seat(tick: Any, get: Get) -> Any:
 
 
 def _night_watch_step(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(
-        tick._night_watch,
-        get("slug"),
-        get("store"),
-        get("ledger"),
-        get("runtime"),
-        get("doc"),
-        get("now_ms"),
-        get("sleeping"),
-    )
+    from scripts.swarm.health import night_watch
+
+    token = night_watch.PARENT_DEADLINE.set(get("deadline"))
+    try:
+        return tick.skip_refused(
+            tick._night_watch,
+            get("slug"),
+            get("store"),
+            get("ledger"),
+            get("runtime"),
+            get("doc"),
+            get("now_ms"),
+            get("sleeping"),
+        )
+    finally:
+        night_watch.PARENT_DEADLINE.reset(token)
 
 
 def _master_alarm(tick: Any, get: Get) -> Any:

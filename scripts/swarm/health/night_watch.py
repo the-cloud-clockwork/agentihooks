@@ -71,6 +71,7 @@ class Application:
 
 
 CURRENT: ContextVar[Application | None] = ContextVar("night_watch_application", default=None)
+PARENT_DEADLINE: ContextVar[Deadline | None] = ContextVar("night_watch_deadline", default=None)
 
 
 def authority(watch: Watch) -> tuple[Any, ...]:
@@ -219,7 +220,8 @@ def run(watch: Watch) -> list[str]:
     client = redis_budget.capped(watch.store.redis)
     budget = redis_budget.Budget(client, BUDGET_S)
     bound = replace(watch, store=redis_budget.bounded(watch.store, budget))
-    deadline = Deadline.after(BUDGET_S)
+    parent = PARENT_DEADLINE.get()
+    deadline = parent.child(BUDGET_S) if parent is not None else Deadline.after(BUDGET_S)
     actions, marks, expected = [], None, None
     try:
         expected = bound.store.redis.get(bound.store.key(watch.slug, KEY))

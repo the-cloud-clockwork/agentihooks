@@ -114,3 +114,27 @@ def test_a_child_reply_after_the_step_deadline_has_no_parent_effect(
     assert rig.ledger.alerts == []
     assert next(agent for agent in store.agents(SLUG) if agent.name == "boss").state == "starting"
     assert any("stale" in action for action in actions)
+
+
+@pytest.mark.feature("night-watch-worker-freshness")
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_parent_deadline_scope_is_reset(monkeypatch: pytest.MonkeyPatch, fails: bool) -> None:
+    from scripts.tick.deadline import Deadline
+
+    parent = Deadline.after(22)
+
+    def observe(*args: Any) -> list[str]:
+        assert night_watch.PARENT_DEADLINE.get() is parent
+        if fails:
+            raise ValueError("refused")
+        return ["observed"]
+
+    monkeypatch.setattr(tick, "_night_watch", observe)
+    values = dict.fromkeys(("slug", "store", "ledger", "runtime", "doc", "now_ms", "sleeping"))
+    values["deadline"] = parent
+    if fails:
+        with pytest.raises(ValueError, match="refused"):
+            masters._night_watch_step(tick, values.__getitem__)
+    else:
+        assert masters._night_watch_step(tick, values.__getitem__) == ["observed"]
+    assert night_watch.PARENT_DEADLINE.get() is None
