@@ -429,3 +429,27 @@ def test_open_seat_notices_are_settled_without_historical_occupants() -> None:
     assert store.seats.pending_exits("sw") == {}
     assert exits.sweep(inbox, "sw", store, dict) == []
     assert inbox.get(notice.id).reason == f"done: {exits.UNKNOWN_OWNER}"
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_settlement_reads_return_only_current_exit_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    store, inbox = RedisStore(redis), InboxStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    name = "sw-eng-1"
+    store.seats.occupy("eng-1@sw", name, 1)
+    inbox.mark_exits_settled([name, *(f"historical-{index}" for index in range(1000))])
+    returned: list[set[str]] = []
+    original = inbox.settled_exits
+
+    def measured(names: list[str] | None = None) -> set[str]:
+        rows = original(names)
+        returned.append(rows)
+        return rows
+
+    monkeypatch.setattr(inbox, "settled_exits", measured)
+    assert exits.sweep(inbox, "sw", store, dict) == []
+    assert returned == [{name}]
+    assert store.seats.pending_exits("sw") == {}

@@ -20,7 +20,8 @@
     "tests/inbox/test_exit_discovery.py::test_rebuilding_a_legacy_open_index_restores_discovery_membership",
     "tests/inbox/test_exit_discovery.py::test_recording_an_exit_restores_its_pending_candidate",
     "tests/inbox/test_exit_discovery.py::test_an_unreachable_world_keeps_a_settled_exit_candidate",
-    "tests/inbox/test_exit_discovery.py::test_open_seat_notices_are_settled_without_historical_occupants"
+    "tests/inbox/test_exit_discovery.py::test_open_seat_notices_are_settled_without_historical_occupants",
+    "tests/inbox/test_exit_discovery.py::test_settlement_reads_return_only_current_exit_candidates"
   ],
   "semgrep_rule": "feature-inbox-exits-bounded-discovery"
 }
