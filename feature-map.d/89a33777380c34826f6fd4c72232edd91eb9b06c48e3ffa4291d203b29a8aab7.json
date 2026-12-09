@@ -20,7 +20,18 @@
     "tests/hive/test_config.py::test_compare_rejects_unavailable_declared_source_even_when_names_match",
     "tests/hive/test_config_inventory.py::test_global_profile_reads_ignore_swarm_overrides_and_keep_target_records_separate",
     "tests/hive/test_config.py::test_compare_reads_global_profiles_without_upgrading_a_hive",
-    "tests/hive/test_config.py::test_compare_names_an_older_global_profile_report_as_unavailable"
+    "tests/hive/test_config.py::test_compare_names_an_older_global_profile_report_as_unavailable",
+    "tests/hive/test_config_inventory.py::test_profile_chains_resolve_rules_from_each_declared_bundle",
+    "tests/hive/test_config_inventory.py::test_a_registered_active_link_supplies_its_profile_and_rules",
+    "tests/hive/test_config_inventory.py::test_a_profile_requires_one_real_source_artifact",
+    "tests/hive/test_config_inventory.py::test_later_source_roots_and_profiles_survive_missing_and_private_entries",
+    "tests/hive/test_config_inventory.py::test_only_installable_rules_and_skill_manifests_are_managed",
+    "tests/hive/test_config_inventory.py::test_scoped_package_chains_grade_rules_and_do_not_repeat_global_role_links",
+    "tests/hive/test_config_inventory.py::test_invalid_scopes_do_not_hide_later_copilot_installs",
+    "tests/hive/test_config_inventory.py::test_global_role_links_are_named_when_no_scoped_install_represents_them",
+    "tests/hive/test_config_inventory.py::test_uninstalled_target_profiles_have_an_explicit_state",
+    "tests/hive/test_config_inventory.py::test_reported_global_profiles_keep_only_available_target_chains",
+    "tests/hive/test_config_inventory.py::test_installation_errors_follow_each_selected_artifact_section"
   ],
   "semgrep_rule": "feature-hive-config-managed-artifacts"
 }

@@ -201,3 +201,241 @@ def test_codex_role_output_grades_native_skills_without_requiring_claude_rules(
     assert collect(home, state, installed)["artifact_errors"] == ["role codex anton skills missing native"]
     (scoped / "skills" / "native" / "SKILL.md").write_text("native")
     assert collect(home, state, installed)["artifact_errors"] == []
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize("kind", ["shared_bundle", "user_bundle"])
+def test_profile_chains_resolve_rules_from_each_declared_bundle(
+    installation: tuple[Path, Path, dict[str, Any]], tmp_path: Path, kind: str
+) -> None:
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    root = tmp_path / kind
+    profile = root / "profiles" / "overlay"
+    (profile / ".claude" / "rules").mkdir(parents=True)
+    (profile / "CLAUDE.md").write_text("overlay")
+    (profile / ".claude" / "rules" / "overlay.md").write_text("overlay")
+    installed[kind] = {"path": str(root)}
+    installed["targets"]["global"]["claude"]["profile"] = "anton,overlay"
+    found = config_inventory.collect(home, state, installed)
+    assert found["artifact_errors"] == ["global rules missing overlay.md"]
+    assert found["profiles"] == ["anton", "overlay"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_a_registered_active_link_supplies_its_profile_and_rules(
+    installation: tuple[Path, Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    linked = tmp_path / "linked"
+    (linked / ".claude" / "rules").mkdir(parents=True)
+    (linked / "CLAUDE.md").write_text("linked")
+    (linked / ".claude" / "rules" / "linked.md").write_text("linked")
+    installed["linked_profiles"] = [{"name": "brain", "path": str(linked)}]
+    installed["targets"]["global"]["claude"]["profile"] = "anton,brain"
+    assert config_inventory.collect(home, state, installed)["artifact_errors"] == ["global rules missing linked.md"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        "CLAUDE.md",
+        "profile.yml",
+        ".claude/rules/native.md",
+        ".codex/skills/native/SKILL.md",
+        ".copilot/agents/native.md",
+    ],
+)
+def test_a_profile_requires_one_real_source_artifact(
+    installation: tuple[Path, Path, dict[str, Any]], artifact: str
+) -> None:
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    path = Path(installed["bundle"]["path"]) / "profiles" / "other" / artifact
+    path.parent.mkdir(parents=True)
+    path.write_text("source")
+    assert config_inventory.collect(home, state, installed)["profiles"] == ["anton", "other"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_later_source_roots_and_profiles_survive_missing_and_private_entries(
+    installation: tuple[Path, Path, dict[str, Any]], tmp_path: Path
+) -> None:
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    root = tmp_path / "later"
+    for name in ("_private", "other"):
+        profile = root / "profiles" / name
+        profile.mkdir(parents=True)
+        (profile / "CLAUDE.md").write_text("source")
+    installed["bundle"] = {"path": str(empty)}
+    installed["user_bundle"] = {"path": str(root)}
+    found = config_inventory.collect(home, state, installed)
+    assert found["profiles"] == ["other"]
+    assert found["unmanaged"] == ["rules shared.md", "skills shared-skill"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_only_installable_rules_and_skill_manifests_are_managed(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    profile = Path(installed["bundle"]["path"]) / "profiles" / "anton" / ".claude"
+    for name in ("README.md", "plain.txt"):
+        (profile / "rules" / name).write_text("documentation")
+    (profile / "rules" / "directory.md").mkdir()
+    (profile / "skills" / "empty").mkdir()
+    (profile / "skills" / "wrong-case").mkdir()
+    (profile / "skills" / "wrong-case" / "skill.md").write_text("wrong case")
+    for kind in ("rules", "skills"):
+        (home / ".claude" / kind / ".hidden").mkdir()
+    found = config_inventory.collect(home, state, installed)
+    assert found["artifact_errors"] == []
+    assert found["rules"] == ["shared.md"]
+    assert found["skills"] == ["shared-skill"]
+    assert found["unmanaged"] == []
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_scoped_package_chains_grade_rules_and_do_not_repeat_global_role_links(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    from hooks.context import profile_chain
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    role = profile_chain.PACKAGE_ROLES / "engineer"
+    (role / ".claude" / "skills" / "role-skill").mkdir(parents=True)
+    (role / ".claude" / "skills" / "role-skill" / "SKILL.md").write_text("skill")
+    (role / ".claude" / "rules").mkdir()
+    (role / ".claude" / "rules" / "role.md").write_text("rule")
+    (role / "CLAUDE.md").write_text("role")
+    brain = Path(installed["bundle"]["path"]) / "profiles" / "brain"
+    brain.mkdir()
+    (brain / "CLAUDE.md").write_text("brain")
+    (home / ".claude" / "skills" / "role-skill").symlink_to(role / ".claude" / "skills" / "role-skill")
+    scoped = state / "profiles" / "opaque" / "claude"
+    (scoped / "skills").mkdir(parents=True)
+    (scoped / "skills" / "role-skill").symlink_to(role / ".claude" / "skills" / "role-skill")
+    (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["package:engineer", "brain"]}))
+    found = config_inventory.collect(home, state, installed)
+    assert found["artifact_errors"] == ["role claude package:engineer,brain rules missing role.md"]
+    assert found["role_installs"] == ["claude package:engineer,brain incomplete"]
+    assert found["unmanaged"] == []
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_invalid_scopes_do_not_hide_later_copilot_installs(installation: tuple[Path, Path, dict[str, Any]]) -> None:
+    from hooks.context import profile_chain
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    (state / "profiles" / "a" / "alien").mkdir(parents=True)
+    (state / "profiles" / "b").mkdir()
+    (state / "profiles" / "b" / "claude").write_text("not a home")
+    (state / "profiles" / "c" / "claude").mkdir(parents=True)
+    role = profile_chain.PACKAGE_ROLES / "engineer"
+    role.mkdir()
+    (role / "CLAUDE.md").write_text("role")
+    scoped = state / "profiles" / "z" / "copilot"
+    scoped.mkdir(parents=True)
+    (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["engineer"]}))
+    found = config_inventory.collect(home, state, installed)
+    assert found["artifact_errors"] == ["role claude c profile unknown"]
+    assert found["role_installs"] == ["copilot engineer complete"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_global_role_links_are_named_when_no_scoped_install_represents_them(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    from hooks.context import profile_chain
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    source = profile_chain.PACKAGE_ROLES / "engineer" / ".claude" / "skills" / "role-skill"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text("skill")
+    (home / ".claude" / "skills" / "role-skill").symlink_to(source)
+    found = config_inventory.collect(home, state, installed)
+    assert found["role_installs"] == ["global engineer skills role-skill complete"]
+    assert found["unmanaged"] == []
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize("profile", [None, 42, ""])
+def test_uninstalled_target_profiles_have_an_explicit_state(
+    installation: tuple[Path, Path, dict[str, Any]], profile: object
+) -> None:
+    from scripts.hive import config_inventory
+
+    home, state, installed = installation
+    installed["targets"]["global"]["codex"] = {"profile": profile}
+    assert config_inventory.collect(home, state, installed)["global_profiles"] == {
+        "claude": "anton",
+        "codex": "uninstalled",
+    }
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize(
+    ("snapshot", "expected"),
+    [
+        ({}, {}),
+        ({"global_profiles": {}}, {}),
+        (
+            {"global_profiles": {"claude": "anton", "codex": "engineer,brain", "copilot": "other"}},
+            {"claude": "anton", "codex": "engineer,brain"},
+        ),
+        ({"global_profiles": {"claude": "", "codex": 42}}, {}),
+        ({"global_profiles": {"claude": None, "codex": "default"}}, {"codex": "default"}),
+    ],
+)
+def test_reported_global_profiles_keep_only_available_target_chains(
+    snapshot: dict[str, Any], expected: dict[str, str]
+) -> None:
+    from scripts.hive import config_inventory
+
+    assert config_inventory.reported_profiles(snapshot) == expected
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+@pytest.mark.parametrize(
+    ("sections", "expected"),
+    [
+        ((), []),
+        (("accounts",), []),
+        (("crons",), []),
+        (("profiles",), ["global profile unknown", "global source unavailable brain"]),
+        (("rules",), ["global profile unknown", "global source unavailable brain", "global rules missing shared.md"]),
+        (("skills",), ["global profile unknown", "global source unavailable brain", "role skills missing role-skill"]),
+        (("mcp",), ["global profile unknown", "global source unavailable brain"]),
+        (("conditions",), ["global profile unknown", "global source unavailable brain"]),
+    ],
+)
+def test_installation_errors_follow_each_selected_artifact_section(
+    sections: tuple[str, ...], expected: list[str]
+) -> None:
+    from scripts.hive import config_inventory
+
+    snapshot = {
+        "artifact_errors": [
+            "global profile unknown",
+            "global source unavailable brain",
+            "global rules missing shared.md",
+            "role skills missing role-skill",
+            "unclassified problem",
+        ]
+    }
+    assert config_inventory.errors(snapshot, sections) == expected
+    assert config_inventory.errors({}, sections) == []

@@ -58,7 +58,7 @@ def _source_errors(sources: Sources) -> list[str]:
     return errors
 
 
-def _features(sources: Sources, chain: str, kind: str, target: str = "claude") -> dict[str, Path]:
+def _features(sources: Sources, chain: str, kind: str, target: str = "claude") -> set[str]:
     from scripts import install
 
     dirs = profile_chain.profile_dirs(sources.bundle, chain, sources.linked, sources.user, sources.shared)
@@ -69,14 +69,14 @@ def _features(sources: Sources, chain: str, kind: str, target: str = "claude") -
     layers.extend(root / ".claude" / kind for root in roots)
     if target == "codex" and kind == "skills":
         layers.extend(root / ".codex" / kind for root in roots)
-    found: dict[str, Path] = {}
+    found: set[str] = set()
     for layer in layers:
         if layer.is_dir():
             for path in layer.iterdir():
                 if kind == "skills" and (path / "SKILL.md").is_file():
-                    found[path.name] = path
+                    found.add(path.name)
                 elif kind == "rules" and path.is_file() and path.suffix == ".md" and path.name != "README.md":
-                    found[path.name] = path
+                    found.add(path.name)
     return found
 
 
@@ -145,7 +145,7 @@ def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str
         for kind in ("rules", "skills") if home.name == "claude" else ("skills",):
             expected = _features(sources, ",".join(chain), kind, home.name)
             missing.extend(
-                f"role {label} {kind} missing {name}" for name in sorted(expected.keys() - _present(home / kind, kind))
+                f"role {label} {kind} missing {name}" for name in sorted(expected - _present(home / kind, kind))
             )
         errors.extend(missing)
         found.append(f"{label} {'incomplete' if missing else 'complete'}")
@@ -159,7 +159,7 @@ def _global_chain(installed: Mapping[str, Any], target: str = "claude") -> str:
         if target == "claude" and isinstance(global_state.get("profile"), str)
         else global_state.get(target, {})
     )
-    profile = record.get("profile", "")
+    profile = record.get("profile")
     return profile if isinstance(profile, str) else ""
 
 
@@ -181,12 +181,12 @@ def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, 
     errors.extend(f"global profile missing {name}" for name in _missing_profiles(sources, chain))
     found = {"profiles": profiles}
     for kind in ("rules", "skills"):
-        expected = _features(sources, chain, kind) if chain else {}
+        expected = _features(sources, chain, kind) if chain else set()
         actual = _names(home / ".claude" / kind)
         present = _present(home / ".claude" / kind, kind)
-        found[kind] = sorted(present & expected.keys())
-        errors.extend(f"global {kind} missing {name}" for name in sorted(expected.keys() - present))
-        for name in sorted(actual - expected.keys()):
+        found[kind] = sorted(present & expected)
+        errors.extend(f"global {kind} missing {name}" for name in sorted(expected - present))
+        for name in sorted(actual - expected):
             role = _role(home / ".claude" / kind / name)
             if not role:
                 unmanaged.append(f"{kind} {name}")
