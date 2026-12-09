@@ -86,7 +86,7 @@ def test_retirement_removes_kept_rows_for_a_requeued_test_job(tmp_path: Path) ->
     assert job is not None and run.engine.queue.retry(job)
     path = rerun_rows.failed_path(identifier)
     run.lab.objects.write_once(path, b"kept rows")
-    assert list(run.lab.objects.keys(path)) == [path]
+    assert run.lab.objects.read(path) == b"kept rows"
     replace_merged(run, expander)
     assert run.engine.grade(old) is None
-    assert list(run.lab.objects.keys(path)) == []
+    assert list(run.lab.objects.keys(path.rpartition("/")[0])) == []
