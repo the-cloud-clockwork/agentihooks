@@ -14,6 +14,7 @@ from scripts import master_claude_login as login
 @pytest.fixture
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
+    monkeypatch.setattr(login, "MANAGED", tmp_path / "absent-managed-settings")
     monkeypatch.setenv(login.SLOT_ENV, "2")
     return login.root(2)
 
@@ -72,6 +73,8 @@ def test_legacy_read_is_unknown_and_creates_nothing(isolated: Path, provenance: 
         "publication_generation": None,
         "recovery_result": "unknown",
         "recovery_at": None,
+        "recovery_store_result": "unknown",
+        "recovery_store_at": None,
         "recovery_epoch": None,
         "recovery_generation": None,
         "recovery_forced": None,
@@ -368,3 +371,151 @@ def test_publication_and_recovery_updates_preserve_each_other(
     assert record["recovery_generation"] == 1000
     assert record["access_expires_at"] == 1000
     assert (isolated / provenance.FILENAME).stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+@pytest.mark.parametrize("choice,result", [("none", "unconfigured"), ("ok", "loaded"), ("error", "failed")])
+def test_recovery_store_result_survives_an_empty_restore(
+    isolated: Path, provenance: Any, monkeypatch: pytest.MonkeyPatch, choice: str, result: str
+) -> None:
+    monkeypatch.setattr(provenance.time, "time", lambda: 102)
+    reader = Mock(return_value=({}, 0))
+    if choice == "error":
+        reader.side_effect = openbao_kv.OpenBaoError(503, "synthetic-store-error")
+    monkeypatch.setattr(openbao_kv, "read", reader)
+    bao = None if choice == "none" else cast(openbao_kv.OpenBao, "bao")
+    assert login.stored(bao, 2) == {}
+    assert login.restore({}, isolated / "claude", force=True) is False
+    record = provenance.read(isolated)
+    assert record["recovery_store_result"] == result
+    assert record["recovery_store_at"] == 102
+    assert record["recovery_result"] == "missing"
+    assert reader.call_count == int(choice != "none")
+    assert "synthetic" not in json.dumps(record)
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+def test_unconfigured_publication_preserves_the_observed_access_expiry(isolated: Path, provenance: Any) -> None:
+    provenance.publication(isolated, "published", 4, 2000)
+    assert login.keep(None, isolated / "claude", 4) is False
+    record = provenance.read(isolated, now=1)
+    assert record["publication_result"] == "unconfigured"
+    assert record["publication_epoch"] == 4
+    assert record["publication_generation"] is None
+    assert record["access_expires_at"] == 2000
+    assert record["expiry_class"] == "cached_access_valid"
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+def test_a_failed_restore_records_metadata_without_exception_text(
+    isolated: Path, provenance: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = _target(isolated)
+    monkeypatch.setattr(login, "_write", Mock(side_effect=OSError("synthetic-secret-error")))
+    with pytest.raises(OSError):
+        login.restore(
+            {"grant": '{"expiresAt":3000}', "account": "{}", "epoch": "8", "generation": "3000"}, target, force=True
+        )
+    record = provenance.read(isolated)
+    assert record["recovery_result"] == "failed"
+    assert record["recovery_epoch"] == 8
+    assert record["recovery_generation"] == 3000
+    assert record["recovery_forced"] is True
+    assert "synthetic" not in json.dumps(record)
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+def test_a_sidecar_symlink_is_never_followed(isolated: Path, provenance: Any, tmp_path: Path) -> None:
+    isolated.mkdir(parents=True)
+    source = tmp_path / "synthetic-private-record"
+    source.write_text('{"login_completed_at":42}')
+    (isolated / provenance.FILENAME).symlink_to(source)
+    assert provenance.read(isolated)["login_completed_at"] is None
+    provenance.completed(isolated, 3)
+    assert not (isolated / provenance.FILENAME).is_symlink()
+    assert source.read_text() == '{"login_completed_at":42}'
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+@pytest.mark.parametrize("value", [True, False, -1, "synthetic-secret", float("nan"), float("inf"), -(2**54), 2**54])
+def test_numeric_metadata_rejects_non_numbers_and_unsafe_ranges(isolated: Path, provenance: Any, value: Any) -> None:
+    isolated.mkdir(parents=True)
+    fields = {key: value for key in provenance.NUMBERS}
+    fields["recovery_forced"] = "synthetic-secret"
+    (isolated / provenance.FILENAME).write_text(json.dumps(fields))
+    record = provenance.read(isolated)
+    assert all(record[key] is None for key in provenance.NUMBERS)
+    assert record["recovery_forced"] is None
+    assert record["expiry_class"] == "unknown"
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+def test_read_uses_the_current_clock_without_a_cached_time(
+    isolated: Path, provenance: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provenance.publication(isolated, "published", 1, 2000)
+    monkeypatch.setattr(provenance.time, "time", lambda: 1)
+    assert provenance.read(isolated)["expiry_class"] == "cached_access_valid"
+    monkeypatch.setattr(provenance.time, "time", lambda: 2)
+    assert provenance.read(isolated)["expiry_class"] == "cached_access_expired"
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+def test_zero_expiry_stays_unknown(isolated: Path, provenance: Any) -> None:
+    provenance.publication(isolated, "missing_refresh", 0)
+    record = provenance.read(isolated)
+    assert record["publication_epoch"] == 0
+    assert record["publication_generation"] is None
+    assert record["expiry_class"] == "unknown"
+    provenance.recovery(isolated, "missing")
+    record = provenance.read(isolated)
+    assert record["recovery_epoch"] is None
+    assert record["recovery_generation"] is None
+    assert record["recovery_forced"] is False
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+def test_failed_atomic_publication_keeps_the_old_record_and_removes_temporary_files(
+    isolated: Path, provenance: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provenance.completed(isolated, 1)
+    before = (isolated / provenance.FILENAME).read_bytes()
+    existing = set(isolated.iterdir())
+    sync = Mock(side_effect=OSError("synthetic-disk-error"))
+    monkeypatch.setattr(provenance.os, "fsync", sync)
+    with pytest.raises(OSError):
+        provenance.completed(isolated, 2)
+    assert (isolated / provenance.FILENAME).read_bytes() == before
+    assert set(isolated.iterdir()) == existing
+    sync.assert_called_once()
+
+
+@pytest.mark.feature("master-login-provenance-passive")
+def test_a_slot_lock_serializes_metadata_updates(
+    isolated: Path, provenance: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fcntl
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    provenance.completed(isolated, 1)
+    entered = threading.Event()
+    real_lock = fcntl.flock
+
+    def lock(descriptor: Any, operation: int) -> None:
+        entered.set()
+        real_lock(descriptor, operation)
+
+    with (isolated / "provenance.lock").open("a+") as held:
+        real_lock(held, fcntl.LOCK_EX)
+        monkeypatch.setattr(provenance.fcntl, "flock", lock)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(provenance.publication, isolated, "published", 1, 2000)
+            try:
+                assert entered.wait(10)
+                assert not future.done()
+                assert provenance.read(isolated)["publication_result"] == "pending"
+            finally:
+                real_lock(held, fcntl.LOCK_UN)
+            future.result(timeout=10)
+    assert provenance.read(isolated)["publication_result"] == "published"

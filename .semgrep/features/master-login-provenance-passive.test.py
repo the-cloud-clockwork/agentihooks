@@ -18,16 +18,16 @@ def provenance(login: object, number: int) -> object:
     return login.root(number)
 
 
+# ruleid: feature-master-login-provenance-passive
 def main(entry: object, options: object) -> object:
-    # ruleid: feature-master-login-provenance-passive
     if entry.native("sign-ins"):
         return 2
     if options.provenance is not None:
         return provenance(options.provenance)
 
 
+# ok: feature-master-login-provenance-passive
 def main(entry: object, options: object) -> object:
-    # ok: feature-master-login-provenance-passive
     if options.provenance is not None:
         return provenance(options.provenance)
     if entry.native("sign-ins"):

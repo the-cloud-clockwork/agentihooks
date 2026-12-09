@@ -20,7 +20,16 @@
     "tests/test_master_login_provenance.py::test_passive_command_reads_only_its_sidecar_before_any_gate",
     "tests/test_master_login_provenance.py::test_passive_command_rejects_an_invalid_slot_without_reading",
     "tests/test_master_login_provenance.py::test_malformed_or_unallowlisted_metadata_is_never_printed",
-    "tests/test_master_login_provenance.py::test_publication_and_recovery_updates_preserve_each_other"
+    "tests/test_master_login_provenance.py::test_publication_and_recovery_updates_preserve_each_other",
+    "tests/test_master_login_provenance.py::test_recovery_store_result_survives_an_empty_restore",
+    "tests/test_master_login_provenance.py::test_unconfigured_publication_preserves_the_observed_access_expiry",
+    "tests/test_master_login_provenance.py::test_a_failed_restore_records_metadata_without_exception_text",
+    "tests/test_master_login_provenance.py::test_a_sidecar_symlink_is_never_followed",
+    "tests/test_master_login_provenance.py::test_numeric_metadata_rejects_non_numbers_and_unsafe_ranges",
+    "tests/test_master_login_provenance.py::test_read_uses_the_current_clock_without_a_cached_time",
+    "tests/test_master_login_provenance.py::test_zero_expiry_stays_unknown",
+    "tests/test_master_login_provenance.py::test_failed_atomic_publication_keeps_the_old_record_and_removes_temporary_files",
+    "tests/test_master_login_provenance.py::test_a_slot_lock_serializes_metadata_updates"
   ],
   "semgrep_rule": "feature-master-login-provenance-passive"
 }
