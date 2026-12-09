@@ -190,7 +190,7 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
     names = [name for name, _ in seats]
     live = [agent for agent in store.agents(slug) if agent.state != "finished"]
     active = {agent.name for agent in live}
-    store.seats.track_live(slug, sorted(active - set(versions)))
+    store.seats.track_live(slug, sorted(agent.name for agent in live if agent.seat and agent.name not in versions))
     tasks = {row.get("claimed_by"): row for row in live_rows().values()}
     settled = _settled_everywhere(worlds, names)
     gone = [(name, seat) for name, seat in seats if name not in active and name not in settled]

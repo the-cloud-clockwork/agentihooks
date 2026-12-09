@@ -1,4 +1,6 @@
+import json
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 import fakeredis
@@ -75,7 +77,9 @@ def measured_sweep(redis: Any, store: RedisStore, inbox: InboxStore, monkeypatch
 
 
 @pytest.mark.feature("inbox-exits-bounded-discovery")
-def test_history_growth_does_not_expand_a_steady_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_history_growth_does_not_expand_a_steady_sweep(
+    monkeypatch: pytest.MonkeyPatch, record_property: Callable[[str, object], None]
+) -> None:
     redis = fakeredis.FakeRedis(decode_responses=True)
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
@@ -94,7 +98,17 @@ def test_history_growth_does_not_expand_a_steady_sweep(monkeypatch: pytest.Monke
         redis.set(f"{SEATS}-of:sw-ci-{index}", "ci-1@sw")
         redis.sadd(f"{SEATS}-legacy:sw", f"sw-ci-{index}")
     after = measured_sweep(redis, store, inbox, monkeypatch)
-    print({"history": [0, 1000], "before": before, "after": after})
+    report = {
+        "history": [0, 1000],
+        "before": before,
+        "after": after,
+        "totals": [
+            sum(value for key, value in counts.items() if key != "mget-arguments") for counts in (before, after)
+        ],
+        "excludes": ["MULTI", "EXEC"],
+    }
+    record_property("exit_sweep_redis_commands", json.dumps(report, sort_keys=True))
+    print(report)
     assert after == before
 
 
@@ -197,3 +211,66 @@ def test_pruning_an_old_exit_candidate_preserves_a_new_occupancy() -> None:
     assert store.seats.pending_exits("sw") == {"sw-eng-1": "2"}
     store.seats.forget_exits("sw", {"sw-eng-1": "2"})
     assert store.seats.pending_exits("sw") == {}
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_legacy_bootstrap_rebuilds_at_most_sixteen_mailboxes_per_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox import open_mailboxes
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    inbox = InboxStore(redis)
+    for index in range(20):
+        item = inbox.send("sender", f"old-{index}", "contract")
+        inbox.close(item.id, f"old-{index}", "done", "finished")
+    reads: list[str] = []
+    original = inbox.open_items
+
+    def counted(address: str) -> Any:
+        reads.append(address)
+        return original(address)
+
+    monkeypatch.setattr(inbox, "open_items", counted)
+    assert open_mailboxes.discover(inbox) == set()
+    assert len(reads) == 16
+    assert not redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
+    assert open_mailboxes.discover(inbox) == set()
+    assert len(reads) == 20
+    assert redis.exists(inbox.key(open_mailboxes.BOOTSTRAPPED))
+    assert open_mailboxes.discover(inbox) == set()
+    assert len(reads) == 20
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_open_mailbox_pruning_batches_fixed_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox import open_mailboxes
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    inbox = InboxStore(redis)
+    addresses = {f"open-{index}" for index in range(300)}
+    for address in addresses:
+        inbox.send("sender", address, "contract")
+    batches: list[int] = []
+    evaluate = redis.eval
+
+    def counted(script: str, keys: int, *args: Any) -> Any:
+        batches.append(keys - 1)
+        return evaluate(script, keys, *args)
+
+    monkeypatch.setattr(redis, "eval", counted)
+    assert open_mailboxes.discover(inbox) == addresses
+    assert batches == [256, 44]
+
+
+@pytest.mark.feature("inbox-exits-bounded-discovery")
+def test_a_persisted_bootstrap_checkpoint_prevents_a_new_history_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox import open_mailboxes
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    inbox = InboxStore(redis)
+    redis.set(inbox.key("open-addresses-bootstrapped"), 1)
+
+    def no_scan(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("an existing bootstrap checkpoint must be reused")
+
+    monkeypatch.setattr(redis, "scan", no_scan)
+    assert open_mailboxes.discover(inbox) == set()
