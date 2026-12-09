@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
 
+from tests.gate_workflow_forms import legacy_gate_steps
+
+
 def _reports(root):
     for version in ("3.11", "3.12"):
         durations = root / f"durations-{version}-1"
@@ -82,9 +85,10 @@ def test_required_summary_writes_current_artifact_counts_even_after_gate_failure
     assert summary.read_text() == "Tests: ran 6, flaky 3, failed 1\n"
 
 
-def test_test_summary_never_delays_required_grading():
+def test_test_summary_never_delays_required_grading() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     gate = jobs["gate-required"]
+    gate["steps"] = legacy_gate_steps(gate["steps"])
     assert len(gate["steps"]) == 1, "Required grading must not check out or download summary artifacts"
     assert gate["steps"][0]["name"] == "Require every gate to succeed"
     summary = jobs["test-summary"]

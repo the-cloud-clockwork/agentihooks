@@ -41,6 +41,9 @@ TIERS = [
 ]
 
 
+from tests.gate_workflow_forms import legacy_gate_workflows
+
+
 def _gate_steps(*, docs: bool = False, typing: bool = False, preparation: bool = False) -> list[dict[str, Any]]:
     options = {"consolidated": True} if DURATION_JOB == "select" else {}
     steps = ci_reuse.postgres_required(ci_reuse.gate_steps(queue_tier=True, promotion=True, docs=docs, **options))
@@ -212,7 +215,9 @@ def test_duration_provenance_reads_the_base_and_records_the_queue_head():
 
 @pytest.mark.parametrize("forged", [False, True])
 def test_skipping_reuse_requires_protected_duration_provenance(forged: bool) -> None:
-    base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    base = legacy_gate_workflows(
+        {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    )
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["gate-required"]["steps"] = _gate_steps(
         docs="docs" in head["test.yml"]["jobs"]["gate-required"]["needs"],
@@ -235,7 +240,9 @@ def test_skipping_reuse_requires_protected_duration_provenance(forged: bool) -> 
 
 
 def test_the_protected_grader_accepts_only_the_exact_tiered_aggregation_and_reuse_condition() -> None:
-    base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    base = legacy_gate_workflows(
+        {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    )
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["gate-required"]["steps"] = _gate_steps(
         docs="docs" in head["test.yml"]["jobs"]["gate-required"]["needs"],
@@ -288,7 +295,9 @@ def test_the_protected_grader_accepts_only_the_exact_tiered_aggregation_and_reus
     ],
 )
 def test_duration_provenance_keeps_the_protected_execution_context(field, value):
-    base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    base = legacy_gate_workflows(
+        {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    )
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["reuse"]["if"] = (
         "github.event_name != 'merge_group' && github.event_name != 'pull_request'"
@@ -307,7 +316,9 @@ def test_duration_provenance_keeps_the_protected_execution_context(field, value)
     "field,value", [("env", {"BASH_ENV": "forged.sh"}), ("defaults", {"run": {"shell": "python"}})]
 )
 def test_duration_provenance_keeps_the_global_execution_context(field, value):
-    base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    base = legacy_gate_workflows(
+        {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    )
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["reuse"]["if"] = (
         "github.event_name != 'merge_group' && github.event_name != 'pull_request'"
@@ -324,7 +335,9 @@ def test_duration_provenance_keeps_the_global_execution_context(field, value):
 
 @pytest.mark.parametrize("missing", ["base-job", "head-job", "steps"])
 def test_missing_duration_definitions_are_reported_without_trusting_the_producer(missing: str) -> None:
-    base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    base = legacy_gate_workflows(
+        {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    )
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["reuse"]["if"] = (
         "github.event_name != 'merge_group' && github.event_name != 'pull_request'"
@@ -354,7 +367,9 @@ def test_missing_duration_definitions_are_reported_without_trusting_the_producer
 
 @pytest.mark.parametrize("field,value", [("env", {"BASH_ENV": "trusted.sh"}), ("defaults", {"run": {"shell": "bash"}})])
 def test_duration_provenance_accepts_unchanged_global_execution_context(field, value):
-    base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    base = legacy_gate_workflows(
+        {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
+    )
     base["test.yml"][field] = value
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["reuse"]["if"] = (

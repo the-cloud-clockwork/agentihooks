@@ -14,6 +14,15 @@ ROOT = Path(__file__).resolve().parents[1]
 CURRENT_NEEDS = "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}"
 
 
+from tests.gate_workflow_forms import candidate_grader
+
+
+@pytest.fixture(params=["active", "constrained"], autouse=True)
+def _renderer(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.param == "constrained":
+        monkeypatch.setitem(globals(), "gate_protected", candidate_grader())
+
+
 def _forms() -> tuple[dict[str, Any], dict[str, Any], ci_wiring.Wiring, dict[str, Any]]:
     base = ci_wiring.load(ROOT)
     job = base["test.yml"]["jobs"]["gate-required"]

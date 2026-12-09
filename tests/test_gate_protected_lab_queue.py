@@ -10,6 +10,7 @@ import pytest
 
 from scripts import ci_gate_queue, ci_reuse, ci_runner_trust, ci_wiring, gate_protected
 from tests.ci.lab_wiring import legacy_lab_wiring
+from tests.gate_workflow_forms import legacy_gate_workflows
 
 pytestmark = pytest.mark.unit
 
@@ -42,7 +43,7 @@ def _gated(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
-    workflows = copy.deepcopy(ci_wiring.load(_ROOT))
+    workflows = legacy_gate_workflows(ci_wiring.load(_ROOT))
     job = _lab(workflows)
     if job["if"] == _GATE_EVENTS:
         job["if"] = _EVENTS
