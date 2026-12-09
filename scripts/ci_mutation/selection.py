@@ -671,7 +671,9 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
 
 
 # Text, not a module: a mutated copy of a stand-in module is itself trampolined and cannot serve the trampoline.
-LIGHT_MAIN = """import importlib
+LIGHT_MAIN = (
+    "_mutmut_light = True\n"
+    + """import importlib
 import sys
 
 
@@ -695,6 +697,7 @@ def __getattr__(name):
         del sys.modules["mutmut.__main__"]
     return getattr(importlib.import_module("mutmut.__main__"), name)
 """
+)
 
 
 LIGHT_BOOTSTRAP = (
@@ -767,6 +770,9 @@ def keep_node_ids() -> None:
 
 
 def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats: str) -> None:
+    from textwrap import indent
+    from typing import TextIO
+
     from mutmut import __main__ as runner
 
     keep_node_ids()
@@ -777,28 +783,33 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
     related = set()
     early, _ = read_probe_results(Path(SHARD_PLAN))
 
-    def write_selected(*, out, source, filename):
+    def write_selected(*, out: TextIO, source: str, filename: Path) -> list[str]:
         code, names = selected_mutants(str(filename), source, set(changes[str(filename)]["lines"]))
         bootstrap = (
             "import os as _mutmut_os\n"
+            "import sys as _mutmut_sys\n"
             "from pathlib import Path as _mutmut_Path\n"
             + LIGHT_BOOTSTRAP
             + f"_mutmut_root = _mutmut_Path(__file__).resolve().parents[{len(Path(filename).parts) - 1}]\n"
             "_mutmut_cwd = _mutmut_os.getcwd()\n"
-            "try:\n"
-            "    from mutmut.configuration import Config as _mutmut_Config\n"
-            "    try:\n"
-            "        _mutmut_os.chdir(_mutmut_root)\n"
-            "        _mutmut_config = _mutmut_Config.get()\n"
-            # A test that copies the mutated tree elsewhere imports it from a folder without a mutmut config.
-            "    except FileNotFoundError:\n"
-            f"        _mutmut_root = _mutmut_Path({str((Path.cwd() / 'mutants').resolve())!r})\n"
-            "        _mutmut_os.chdir(_mutmut_root)\n"
-            "        _mutmut_config = _mutmut_Config.get()\n"
-            "    if _mutmut_root.name == 'mutants':\n"
-            "        _mutmut_config.source_paths = [(_mutmut_root / path).resolve() for path in _mutmut_config.source_paths]\n"
-            "finally:\n"
-            "    _mutmut_os.chdir(_mutmut_cwd)\n"
+            "if not vars(_mutmut_sys.modules.get('mutmut.__main__', _mutmut_sys)).get('_mutmut_light', False):\n"
+            + indent(
+                "try:\n"
+                "    from mutmut.configuration import Config as _mutmut_Config\n"
+                "    try:\n"
+                "        _mutmut_os.chdir(_mutmut_root)\n"
+                "        _mutmut_config = _mutmut_Config.get()\n"
+                # A test that copies the mutated tree elsewhere imports it from a folder without a mutmut config.
+                "    except FileNotFoundError:\n"
+                f"        _mutmut_root = _mutmut_Path({str((Path.cwd() / 'mutants').resolve())!r})\n"
+                "        _mutmut_os.chdir(_mutmut_root)\n"
+                "        _mutmut_config = _mutmut_Config.get()\n"
+                "    if _mutmut_root.name == 'mutants':\n"
+                "        _mutmut_config.source_paths = [(_mutmut_root / path).resolve() for path in _mutmut_config.source_paths]\n"
+                "finally:\n"
+                "    _mutmut_os.chdir(_mutmut_cwd)\n",
+                "    ",
+            )
         )
         statements = ast.parse(code).body
         index = 0
