@@ -10,6 +10,14 @@ One entry per change merged into dev, newest release first. Each entry names its
 
 This change adds a nonsecret sidecar file that passively records provenance for passive master login slots: when native login completes, when publication or restore occurs, and a new `claude-login --provenance SLOT` command to read that safe metadata without touching credentials or making auth calls. Slot removal still enforces the owner epoch barrier so a delayed publication cannot resurrect removed history. This matters because it finally lets expiry causes be proven from records rather than guessed, closing the gap left by the earlier login expiry cause task, while leaving the existing grant record contract and publication boolean untouched.
 
+## v2.17.1433 · 2026-12-09
+
+### 2026-12-09 · 7523d70f9b6d · #15590 · @nestorcolt
+
+**Bound rank CPU payload to consumed ledger inputs**
+
+Rank jobs were overflowing the CPU worker's fixed 64 MiB payload limit once completed task history grew large, causing dispatch failures. This change projects the parent's full Gathered data down to only the ranking inputs actually consumed before sending it to the worker, while the parent application still retains the complete Gathered records for building results. The projection preserves ordering, missing keys, and current plan results, and the fix is covered by new fixtures, mutation testing, and corrected test doubles to ensure claimability, readiness, and rank ordering remain intact.
+
 ## v2.17.1425 · 2026-12-08
 
 ### 2026-12-07 · 1f1fa40b6a0b · #15463 · @agenticore-app
