@@ -127,6 +127,13 @@ class SizedGitHub(GitHub):
         super().__init__(queue={"id": "queue"}, rollup=True)
         self.count = count
 
+    def __call__(self, command: list[str], **kwargs: Any) -> Any:
+        if command[2] == "graphql" and command[4] == f"query={merge_queue.BUILDING}":
+            return self.answer(
+                command, {"data": {"resource": {"repository": {"mergeQueue": {"entries": {"nodes": []}}}}}}
+            )
+        return super().__call__(command, **kwargs)
+
     def pull(self) -> dict[str, Any]:
         row = super().pull()
         row["changedFiles"] = self.count
