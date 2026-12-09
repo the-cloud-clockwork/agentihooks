@@ -9,9 +9,6 @@ rules:
             ...
       - pattern: $WORKER.run($JOB, $INPUT, $DEADLINE)
       - pattern-not: $WORKER.run($JOB, $DISPATCHER.rank_payload(...), $DEADLINE)
-      - pattern-not-inside: |
-          $INPUT = $DISPATCHER.rank_payload(...)
-          ...
     paths:
       include:
         - /scripts/tick/steps/tasks.py

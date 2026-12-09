@@ -26,5 +26,12 @@ def rank_writes(tick, get, deadline):
 
 def rank_writes(tick, get, deadline):
     projected = tick.dispatcher.rank_payload(found)
-    # ok: feature-rank-worker-payload-bounded
+    # ruleid: feature-rank-worker-payload-bounded
+    return cpu_worker.WORKER.run(RANK_JOB, projected, deadline)
+
+
+def rank_writes(tick, get, deadline):
+    projected = tick.dispatcher.rank_payload(found)
+    projected = found
+    # ruleid: feature-rank-worker-payload-bounded
     return cpu_worker.WORKER.run(RANK_JOB, projected, deadline)
