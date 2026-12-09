@@ -143,7 +143,9 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     }
     script = run_tests["run"]
     if fault:
-        command = "python -m scripts.ci_cpu_quota" if fault == "workers" else "python -c 'import os, shlex, sys, pytest;"
+        command = (
+            "python -m scripts.ci_cpu_quota" if fault == "workers" else "python -c 'import os, shlex, sys, pytest;"
+        )
         target = f"env -u CI_QUEUE_TOKEN {command}"
         assert target in script
         script = script.replace(target, command, 1)
