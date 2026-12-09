@@ -693,3 +693,73 @@ def test_reuse_keeps_a_legacy_custom_watcher_display_name():
     }
     jobs = [{"name": name, "conclusion": "success"} for name in ["Gate — Required", "custom watcher"]]
     assert ci_reuse._passed(workflow, jobs)
+
+
+@pytest.mark.feature("queue-gate-bare-shard-check")
+def test_a_completed_skipped_bare_checker_is_valid_inventory() -> None:
+    jobs = complete()
+    checker = next(job for job in jobs if job["name"] == "shard-check (3.12)")
+    checker.update(name="shard-check", conclusion="skipped")
+    groups = ci_gate_queue.inventory(jobs, {"unit (3.12, 2)", "unit (3.12, 7)"})
+    assert groups["shard-check"] == checker
+
+
+@pytest.mark.feature("queue-gate-bare-shard-check")
+@pytest.mark.parametrize("conclusion", ["success", "failure", "cancelled", "timed_out", "neutral", None])
+def test_a_bare_checker_with_any_other_result_is_rejected(conclusion: str | None) -> None:
+    jobs = complete()
+    checker = next(job for job in jobs if job["name"] == "shard-check (3.12)")
+    checker.update(name="shard-check", conclusion=conclusion)
+    with pytest.raises(ValueError, match="Unexpected shard checker: shard-check"):
+        ci_gate_queue.inventory(jobs, {"unit (3.12, 2)", "unit (3.12, 7)"})
+
+
+@pytest.mark.feature("queue-gate-bare-shard-check")
+@pytest.mark.parametrize("status", ["queued", "in_progress"])
+def test_an_unfinished_bare_checker_is_rejected(status: str) -> None:
+    jobs = complete()
+    checker = next(job for job in jobs if job["name"] == "shard-check (3.12)")
+    checker.update(name="shard-check", status=status, conclusion="skipped")
+    with pytest.raises(ValueError, match="Unexpected shard checker: shard-check"):
+        ci_gate_queue.inventory(jobs, {"unit (3.12, 2)", "unit (3.12, 7)"})
+
+
+@pytest.mark.feature("queue-gate-bare-shard-check")
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+@pytest.mark.parametrize("checker_name", ["shard-check", "shard-check (3.12)"])
+def test_a_skipped_checker_does_not_hide_the_failed_original(conclusion: str, checker_name: str) -> None:
+    jobs = complete()
+    next(job for job in jobs if job["name"] == "shard-check (3.12)").update(name=checker_name, conclusion="skipped")
+    next(job for job in jobs if job["name"] == "unit (3.12, 7)")["conclusion"] = conclusion
+    next(job for job in jobs if job["name"] == "unit-lost")["conclusion"] = "failure"
+    with pytest.raises(ValueError, match=re.escape("Original shard did not pass: unit (3.12, 7)")):
+        ci_gate_queue.verify(jobs, [2, 7])
+
+
+@pytest.mark.feature("queue-gate-bare-shard-check")
+def test_a_skipped_bare_checker_never_passes_successful_originals() -> None:
+    jobs = complete()
+    next(job for job in jobs if job["name"] == "shard-check (3.12)").update(name="shard-check", conclusion="skipped")
+    with pytest.raises(ValueError, match="Unexpected queue result: shard-check"):
+        ci_gate_queue.verify(jobs, [2, 7])
+
+
+@pytest.mark.feature("queue-gate-bare-shard-check")
+def test_a_bare_checker_cannot_duplicate_the_matrix_checker() -> None:
+    jobs = complete()
+    jobs.append({"id": 100, "name": "shard-check", "status": "completed", "conclusion": "skipped"})
+    with pytest.raises(ValueError, match="Duplicate queue job: shard-check"):
+        ci_gate_queue.verify(jobs, [2, 7])
+
+
+@pytest.mark.feature("queue-gate-bare-shard-check")
+def test_the_watcher_names_the_timed_out_unit_with_a_skipped_bare_checker(monkeypatch: pytest.MonkeyPatch) -> None:
+    jobs = complete()
+    next(job for job in jobs if job["name"] == "shard-check (3.12)").update(name="shard-check", conclusion="skipped")
+    next(job for job in jobs if job["name"] == "unit (3.12, 7)")["conclusion"] = "failure"
+    next(job for job in jobs if job["name"] == "unit-lost")["conclusion"] = "failure"
+    monkeypatch.setattr(ci_gate_queue, "read_jobs", lambda endpoint, size: jobs)
+    monkeypatch.setattr(ci_gate_queue, "current", lambda repository, ref, head: None)
+    monkeypatch.setattr(ci_gate_queue, "logged_loss", lambda repository, job, seen: False)
+    with pytest.raises(ValueError, match=re.escape("Original shard did not pass: unit (3.12, 7)")):
+        ci_gate_queue.watch("owner/repo", "123", "1", [2, 7], "refs/heads/gh-readonly-queue/dev/pr-1", "queue-head")

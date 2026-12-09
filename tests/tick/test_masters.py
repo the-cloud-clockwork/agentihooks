@@ -124,7 +124,10 @@ def test_master_wake_skips_a_stopped_or_stopping_swarm() -> None:
         assert (calls, found) == ([], [])
 
 
-def test_tick_master_hands_the_master_start_to_its_call() -> None:
+def test_tick_master_hands_the_master_start_to_its_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import master_tick_launch
+
+    monkeypatch.setattr(master_tick_launch, "start", _master)
     state = _pass()
     calls, found = _call("tick master", state)
     function, *args, start, doc = calls[0]
