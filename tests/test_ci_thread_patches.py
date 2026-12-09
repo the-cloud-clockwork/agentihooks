@@ -45,8 +45,72 @@ def test_finding_identity_keeps_the_exact_site_but_ignores_line_shifts(tmp_path:
 
 
 @pytest.mark.feature("shared-thread-patches-baseline")
+def test_finding_identity_tracks_nested_final_line_and_repeated_sites(tmp_path: Path) -> None:
+    sites = import_module("scripts.ci_thread_patches").sites
+    source = tmp_path / "tests/test_fixture.py"
+    source.parent.mkdir()
+    prefix = "class Holder:\n    def outer(self):\n        def inner():\n            before = 1\n"
+    patch = '            mp.setattr(module.threading, "Thread", factory)\n'
+    source.write_text(prefix + patch)
+    result = {"path": str(source), "start": {"line": 5}, "end": {"line": 5}}
+    original = sites(tmp_path, {"results": [result]})
+    assert len(original) == 1
+    key = next(iter(original))
+    assert key.startswith("tests/test_fixture.py::Holder.outer.inner::")
+    assert key.endswith("::0")
+    source.write_text(prefix.replace("before = 1", "other = 2") + patch)
+    assert sites(tmp_path, {"results": [result]}) == original
+    assert sites(tmp_path, {"results": [result, result]}) == {key, key[:-1] + "1"}
+
+
+@pytest.mark.feature("shared-thread-patches-baseline")
+def test_successful_scan_reads_all_sites_with_the_guard_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import subprocess
+
+    module = import_module("scripts.ci_thread_patches")
+    source = tmp_path / "tests/test_fixture.py"
+    source.parent.mkdir()
+    source.write_text('mp.setattr(module.threading, "Thread", factory)\n')
+    report = {
+        "results": [{"path": "tests/test_fixture.py", "start": {"line": 1}, "end": {"line": 1}}],
+        "errors": [],
+        "paths": {"scanned": ["tests/test_fixture.py"]},
+    }
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert command == [
+            "semgrep",
+            "scan",
+            "--json",
+            "--strict",
+            "--timeout",
+            "30",
+            "--metrics",
+            "off",
+            "--x-ignore-semgrepignore-files",
+            "--config",
+            "rule.yml",
+            "tests",
+        ]
+        assert kwargs["cwd"] == tmp_path
+        assert kwargs["capture_output"] is True
+        assert kwargs["check"] is True
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(report))
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    assert module.scan(tmp_path, "rule.yml") == module.sites(tmp_path, report)
+
+
+@pytest.mark.feature("shared-thread-patches-baseline")
 @pytest.mark.parametrize(
-    "report", [{"results": [], "errors": [{"message": "timeout"}]}, {"results": [], "paths": {"scanned": []}}]
+    "report",
+    [
+        {"results": [], "errors": [{"message": "timeout"}], "paths": {"scanned": ["tests/test_fixture.py"]}},
+        {"results": [], "paths": {"scanned": []}},
+    ],
 )
 def test_shared_thread_scan_refuses_errors_and_an_empty_scan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, report: dict[str, object]
@@ -62,8 +126,10 @@ def test_shared_thread_scan_refuses_errors_and_an_empty_scan(
         return subprocess.CompletedProcess(["semgrep"], 0, stdout=json.dumps(report))
 
     monkeypatch.setattr(module.subprocess, "run", run)
-    with pytest.raises(ValueError, match="did not complete"):
+    with pytest.raises(ValueError, match="did not complete") as failure:
         module.scan(tmp_path, "rule.yml")
+    if report.get("errors"):
+        assert "timeout" in str(failure.value)
 
 
 @pytest.mark.feature("shared-thread-patches-baseline")
@@ -154,4 +220,45 @@ def test_cli_refuses_unreviewed_baseline_entries(
     monkeypatch.setattr(sys, "argv", ["thread-patches", "--root", str(tmp_path)])
     monkeypatch.setattr(module, "scan", lambda root, rule: {"kept"})
     with pytest.raises(ValueError, match="requires a review reason"):
+        module.main()
+
+
+@pytest.mark.feature("shared-thread-patches-baseline")
+@pytest.mark.parametrize("explicit_root", [True, False])
+def test_cli_defaults_to_the_current_root_and_verifies_the_development_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], explicit_root: bool
+) -> None:
+    import json
+    import subprocess
+    import sys
+
+    module = import_module("scripts.ci_thread_patches")
+    root = tmp_path / "repo"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "dev", str(root)], check=True)
+    path = root / module.BASELINE
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"kept": "reviewed"}))
+    subprocess.run(["git", "add", "."], cwd=root, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "base"],
+        cwd=root,
+        check=True,
+    )
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/dev", "HEAD"], cwd=root, check=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    monkeypatch.chdir(outside if explicit_root else root)
+    monkeypatch.setattr(sys, "argv", ["thread-patches", *(["--root", str(root)] if explicit_root else [])])
+
+    def scan(selected: Path, rule: str) -> set[str]:
+        assert selected == root
+        assert rule == module.RULE
+        return {"kept"}
+
+    monkeypatch.setattr(module, "scan", scan)
+    module.main()
+    assert capsys.readouterr().out == "Shared Thread patches: 1, reviewed suppressions: 1, previous: 1\n"
+    subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/dev"], cwd=root, check=True)
+    with pytest.raises(subprocess.CalledProcessError):
         module.main()

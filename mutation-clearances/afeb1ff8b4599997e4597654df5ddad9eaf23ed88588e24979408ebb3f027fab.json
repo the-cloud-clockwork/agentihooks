@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_scan:864ec310f84fd8caff88ca7a787efc6caa0001e016b5a07e507113cd1f65cdbf": {
+    "reader": "standards-reader",
+    "reason": "text=None produces bytes stdout accepted by json.loads with the same decoded report."
+  }
+}

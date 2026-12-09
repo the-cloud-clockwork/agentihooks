@@ -132,3 +132,33 @@ def test_mutated_proxy_keeps_its_loader_name_and_uses_source_identity(monkeypatc
     for name in names:
         monkeypatch.setenv("MUTANT_UNDER_TEST", f".github.coverage.proxy.{name}")
         assert loaded()["value"](1) != 2
+
+
+@pytest.mark.feature("coverage-proxy-mutation-discovery")
+@pytest.mark.parametrize(
+    "filename,identity", [("proxy", ".github.coverage.proxy"), ("proxyX", ".github.coverage.proxyX")]
+)
+def test_generated_class_methods_keep_source_identity_and_ordinary_methods(filename: str, identity: str) -> None:
+    from typing import Any
+
+    from scripts.ci_mutation.selection import source_identity
+
+    source = (
+        "class Worker:\n"
+        "    def ordinary(self):\n"
+        "        return __name__\n"
+        "    def value__mutmut_1(self):\n"
+        "        return 2\n"
+        "    def value_orig(self):\n"
+        "        return 1\n"
+    )
+    generated = source_identity(source, f".github/coverage/{filename}.py")
+    namespace = dict[str, Any](__name__="sonar_proxy")
+    exec(compile(generated, "<proxy>", "exec"), namespace)
+    worker = namespace["Worker"]
+    assert worker().ordinary() == "sonar_proxy"
+    assert worker.ordinary.__module__ == "sonar_proxy"
+    assert worker.value__mutmut_1.__module__ == identity
+    assert worker.value_orig.__module__ == identity
+    assert worker().value__mutmut_1() == 2
+    assert worker().value_orig() == 1

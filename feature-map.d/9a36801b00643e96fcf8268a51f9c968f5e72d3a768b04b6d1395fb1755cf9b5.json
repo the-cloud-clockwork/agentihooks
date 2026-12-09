@@ -9,7 +9,8 @@
     "tests/test_ci_proxy_mutation_scope.py::test_proxy_dynamic_loader_tests_are_selected",
     "tests/test_ci_proxy_mutation_scope.py::test_mutation_workspace_registers_the_real_coverage_consumers",
     "tests/test_ci_proxy_mutation_scope.py::test_real_proxy_mutants_run_against_existing_timeout_assertions",
-    "tests/test_ci_proxy_mutation_scope.py::test_mutated_proxy_keeps_its_loader_name_and_uses_source_identity"
+    "tests/test_ci_proxy_mutation_scope.py::test_mutated_proxy_keeps_its_loader_name_and_uses_source_identity",
+    "tests/test_ci_proxy_mutation_scope.py::test_generated_class_methods_keep_source_identity_and_ordinary_methods"
   ],
   "rules": []
 }

@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:88e5e95f463bce3079b917dfa195f5caf824cbd3bcf42056f196fbf32fa11341": {
+    "reader": "standards-reader",
+    "reason": "JSON indentation changes whitespace only; parsed report entries and suppression reasons are identical."
+  }
+}

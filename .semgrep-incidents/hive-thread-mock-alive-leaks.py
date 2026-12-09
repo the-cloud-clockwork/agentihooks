@@ -67,8 +67,11 @@ def test_builtin_setattr(module: Any) -> None:
 
 def test_class_double(monkeypatch: Any, module: Any) -> None:
     class Worker:
+        def __init__(self) -> None:
+            self.alive = True
+
         def is_alive(self) -> bool:
-            return True
+            return self.alive
 
     # ruleid: hive-thread-mock-alive-leaks
     monkeypatch.setattr(module.threading, "Thread", Worker)

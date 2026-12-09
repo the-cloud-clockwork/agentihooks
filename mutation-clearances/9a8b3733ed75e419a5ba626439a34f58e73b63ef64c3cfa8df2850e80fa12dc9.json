@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:f39f8e299aa583085f9663073d05d8667de1c3960bddc7a0726f109d0334a7bd": {
+    "reader": "standards-reader",
+    "reason": "Git stdout bytes are accepted by json.loads and produce the same protected baseline."
+  }
+}

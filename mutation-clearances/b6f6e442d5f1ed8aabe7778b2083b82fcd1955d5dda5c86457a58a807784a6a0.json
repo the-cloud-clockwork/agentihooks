@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:8af6b56cdc6f56a8d21e5409e5c4476eaee111717f1aeb94ab5c188c819219c9": {
+    "reader": "standards-reader",
+    "reason": "Lowercase placeholder report prose preserves meaning and all gate behavior."
+  }
+}
