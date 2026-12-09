@@ -16,6 +16,19 @@ if TYPE_CHECKING:
 
 REPLACEMENTS = f"{PREFIX}merged:replacements"
 RETIRING = f"{PREFIX}merged:retiring"
+INDEX = f"{PREFIX}merged:index:"
+SEQUENCE = f"{PREFIX}merged:sequence:"
+CURSORS = f"{PREFIX}merged:cursors"
+REGISTERED = f"{PREFIX}merged:registered"
+LOOKUPS_PER_PASS = 8
+REGISTER = """
+local added = redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+if added == 1 then
+  redis.call('ZADD', KEYS[2], -redis.call('INCR', KEYS[3]), ARGV[1])
+end
+redis.call('HSET', KEYS[4], ARGV[3], ARGV[4])
+return added
+"""
 UNLANE = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
 return 0
@@ -66,22 +79,36 @@ def register(engine: Scheduler, run: str, lane: str) -> None:
     if engine.client.get(f"{s.LANES}{state.repo}|{lane}|{state.tier}") != run:
         return
     proof = Replacement(run, state.repo, state.head)
-    engine.client.hset(REPLACEMENTS, f"{state.repo}|{state.head}", json.dumps(asdict(proof)))
+    engine.client.register_script(REGISTER)(
+        keys=[REPLACEMENTS, INDEX + state.repo, SEQUENCE + state.repo, REGISTERED],
+        args=[f"{state.repo}|{state.head}", json.dumps(asdict(proof)), state.repo, run],
+    )
 
 
-def replacements(engine: Scheduler, repositories: set[str]) -> list[Replacement]:
+def replacements(engine: Scheduler, repositories: set[str]) -> None:
     from scripts.ci_lab import scheduler as s
 
-    known = {json.loads(raw)["run"] for raw in engine.client.hgetall(REPLACEMENTS).values()}
     for repo in sorted(repositories):
         run = engine.client.get(f"{s.LANES}{repo}|{s.DEV}|{int(Priority.PROMOTION)}")
-        if run is not None and run not in known:
+        if run is not None and (engine.client.hget(REGISTERED, repo) != run or not engine.client.exists(REPLACEMENTS)):
             register(engine, run, s.DEV)
-    return [
-        Replacement(**json.loads(raw))
-        for raw in engine.client.hgetall(REPLACEMENTS).values()
-        if json.loads(raw)["repo"] in repositories
-    ]
+
+
+def _lookups(engine: Scheduler, repo: str, runs: list[str]) -> dict[str, list[Replacement]]:
+    count = int(engine.client.zcard(INDEX + repo))
+    total = count * len(runs)
+    if not total:
+        return {}
+    cursor = int(engine.client.hget(CURSORS, repo) or 0) % total
+    lookups: dict[str, list[Replacement]] = {}
+    for step in range(min(LOOKUPS_PER_PASS, total)):
+        position = (cursor + step) % total
+        proof_index, run_index = divmod(position, len(runs))
+        fields = engine.client.zrange(INDEX + repo, proof_index, proof_index)
+        if fields and (raw := engine.client.hget(REPLACEMENTS, fields[0])) is not None:
+            lookups.setdefault(runs[run_index], []).append(Replacement(**json.loads(raw)))
+    engine.client.hset(CURSORS, repo, (cursor + min(LOOKUPS_PER_PASS, total)) % total)
+    return lookups
 
 
 def _replaced(engine: Scheduler, repo: str, head: str, proofs: list[Replacement]) -> str:
@@ -98,17 +125,22 @@ def select(ports: Ports) -> list[Retirement]:
     engine = ports.engine
     origins = ports.origins()
     groups = {run: origin for run, origin in origins.items() if origin["tier"] == Priority.QUEUE and not origin["ref"]}
-    proofs = replacements(engine, {origin["repo"] for origin in groups.values()})
+    repositories = {origin["repo"] for origin in groups.values()}
+    replacements(engine, repositories)
     selected: list[Retirement] = []
-    for repo in sorted({proof.repo for proof in proofs}):
+    for repo in sorted(repositories):
         try:
             carried = engine.ports.expander.groups(repo)
+            eligible = {
+                run: origin
+                for run, origin in groups.items()
+                if origin["repo"] == repo and origin["head"] not in carried and ports.reaches(repo, origin["head"])
+            }
+            proofs = _lookups(engine, repo, sorted(eligible))
             candidates: list[Retirement] = []
-            for run, origin in groups.items():
+            for run, origin in eligible.items():
                 head = origin["head"]
-                if origin["repo"] != repo or head in carried or not ports.reaches(repo, head):
-                    continue
-                replacement = _replaced(engine, repo, head, proofs)
+                replacement = _replaced(engine, repo, head, proofs.get(run, []))
                 state = engine.grade(run) if replacement else None
                 if state is not None:
                     jobs = sorted({slot.job for slot in state.units.values() if slot.job})

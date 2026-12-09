@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import scheduler
+from scripts.ci_lab import merged_retirement, scheduler
 from scripts.ci_lab.retry import Policy
 from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, REPO, Run, unit
 from tests.ci_lab.test_scheduler_obsolete_merged import prepared, replace_merged
@@ -80,6 +80,7 @@ def test_interrupted_retirement_replays_after_grade_document_is_deleted(
     assert run.engine.grade(old) is None
     assert old not in run.lab.client.smembers(scheduler.LIVE)
     assert run.lab.client.hget(scheduler.RECORDS, old) is None
+    assert run.lab.client.hgetall(merged_retirement.RETIRING) == {}
     assert all(not identifier.startswith(HEAD_A) for identifier in run.engine.queue.pending())
     run.tick(1300)
     assert all(not identifier.startswith(HEAD_A) for identifier in run.engine.queue.pending())
@@ -104,3 +105,53 @@ def test_replacement_cleanup_precedes_held_admission(tmp_path: Path, monkeypatch
     replace_merged(run, expander)
     assert run.engine.grade(old) is None
     assert all(not identifier.startswith(HEAD_A) for identifier in run.engine.queue.pending())
+
+
+@pytest.mark.feature("lab-obsolete-merged-retirement")
+def test_shared_held_jobs_survive_retirement_admission_and_restart(tmp_path: Path) -> None:
+    run, expander, old = prepared(tmp_path)
+    run.push(HEAD_A, lane="feature")
+    run.tick(1050)
+    current = next(grade for grade in run.grades() if grade.head == HEAD_A and grade.run != old)
+    obsolete = run.engine.grade(old)
+    assert obsolete is not None
+    run.engine.queue.drop(HEAD_A)
+    for state in (obsolete, current):
+        for slot in state.units.values():
+            slot.held = True
+        run.engine._keep(state)
+    identifiers = {slot.job for slot in current.units.values()}
+    run = Run(run.lab, run.lab.build(0, Policy()))
+    replace_merged(run, expander)
+    assert run.engine.grade(old) is None
+    kept = run.engine.grade(current.run)
+    assert kept is not None and not any(slot.held for slot in kept.units.values())
+    assert identifiers <= set(run.engine.queue.pending())
+    run = Run(run.lab, run.lab.build(0, Policy()))
+    run.tick(1200)
+    assert identifiers <= set(run.engine.queue.pending())
+    assert run.engine.grade(old) is None
+
+
+@pytest.mark.feature("lab-obsolete-merged-retirement")
+def test_a_current_group_keeps_the_lease_carried_from_an_obsolete_group(tmp_path: Path) -> None:
+    run, expander, old = prepared(tmp_path)
+    [grant] = run.lease()
+    run.push(HEAD_A, lane="stack", event="merge_group", action="checks_requested")
+    run.tick(1050)
+    carried_head = "f" * 40
+    expander.plans[carried_head] = scheduler.frame(
+        scheduler.Priority.QUEUE, "carried-tree", run.grade(HEAD_A).grader, {"unit": (unit(1), unit(4))}
+    )
+    run.push(carried_head, lane="stack", event="merge_group", action="checks_requested")
+    run.tick(1075)
+    current = run.grade(carried_head)
+    assert grant.job in {slot.job for slot in current.units.values()}
+    replace_merged(run, expander)
+    assert run.engine.grade(old) is None
+    assert run.engine.queue.token(grant.job) == grant.token
+    run.finish(grant, "passed", {"seconds": 1.0})
+    run.tick(1200)
+    current = run.engine.grade(current.run)
+    assert current is not None
+    assert next(slot for slot in current.units.values() if slot.job == grant.job).outcome == "passed"

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import evidence, scheduler
+from scripts.ci_lab import evidence, merged_retirement, scheduler
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority
@@ -17,8 +17,10 @@ class Replacements(MergeGroups):
     ancestors: set[tuple[str, str, str]] = field(default_factory=set)
     failures: set[str] = field(default_factory=set)
     unknown: bool = False
+    checks: list[tuple[str, str, str]] = field(default_factory=list)
 
     def descends(self, repo: str, ancestor: str, head: str) -> bool:
+        self.checks.append((repo, ancestor, head))
         if self.unknown:
             raise subprocess.SubprocessError("unknown ancestry")
         return (repo, ancestor, head) in self.ancestors
@@ -114,7 +116,7 @@ def test_completed_registered_replacement_survives_restart_and_missing_origins(t
     assert run.grade(HEAD_B).conclusion == "success"
     run.lab.client.delete(scheduler.ORIGINS)
     if legacy:
-        run.lab.client.delete(f"{scheduler.PREFIX}merged:replacements")
+        run.lab.client.delete(merged_retirement.REPLACEMENTS)
     run = Run(run.lab, run.lab.build(0, Policy()))
     expander.merged.add(HEAD_A)
     run.tick(1300)
@@ -161,3 +163,29 @@ def test_taking_the_development_lane_registers_an_existing_grade(tmp_path: Path)
     run.tick(1100)
     assert run.engine.grade(old) is None
     assert run.lab.client.get(f"{scheduler.LANES}{REPO}|dev|{int(Priority.PROMOTION)}") == current
+
+
+@pytest.mark.feature("lab-obsolete-merged-retirement")
+def test_historical_replacement_lookup_is_bounded_and_resumes_after_restart(tmp_path: Path) -> None:
+    run, expander, old = prepared(tmp_path)
+    expander.ancestors.clear()
+    heads = [f"{number + 100:040x}" for number in range(50)]
+    for number, head in enumerate(heads):
+        expander.plans[head] = expander.plans[HEAD_B]
+        run.push(head, lane="dev")
+        run.tick(1100 + number)
+    expander.merged.add(HEAD_A)
+    for at in (2000, 2100, 2200):
+        before = len(expander.checks)
+        run.tick(at)
+        assert len(expander.checks) - before <= 8
+        assert run.engine.grade(old) is not None
+    expander.ancestors.add((REPO, HEAD_A, heads[0]))
+    run = Run(run.lab, run.lab.build(0, Policy()))
+    for at in range(2300, 3100, 100):
+        before = len(expander.checks)
+        run.tick(at)
+        assert len(expander.checks) - before <= 8
+        if run.engine.grade(old) is None:
+            break
+    assert run.engine.grade(old) is None
