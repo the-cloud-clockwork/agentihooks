@@ -252,21 +252,8 @@ def run(watch: Watch) -> list[str]:
     return actions
 
 
-def _run(watch: Watch, state: dict, actions: list[str]) -> None:
-    if watch.now_ms - state.get("at", watch.now_ms) > GAP_MS:
-        for source in SOURCES:
-            actions += _clear(watch, state, source, GAP)
-    state["at"] = watch.now_ms
-    for step in (_seat, _spawn, _merge):
-        actions += step(watch, state)
-
-
 def _allows(watch, action, reason):
     return NIGHT_WATCH.allows(watch.store, Who(name=SENDER, swarm=watch.slug), action, reason, watch.now_ms)
-
-
-def _minutes(watch: Watch, since: int) -> int:
-    return (watch.now_ms - since) // MINUTE_MS
 
 
 def _alert(watch, episode, source, text):
@@ -285,12 +272,6 @@ def _mode(watch):
     return modes.configured(NIGHT_WATCH, watch.store.config(watch.slug).gates)
 
 
-def _clear(watch, state, source, outcome):
-    closed = _close(watch, source, outcome) if state.get(source, {}).get("raised") else []
-    state.pop(source, None)
-    return closed
-
-
 def _close(watch, source, outcome):
     closed = []
     for alert in watch.doc.get("alerts") or []:
@@ -306,33 +287,6 @@ def _seat_held(watch):
         a.lane == MASTER and master_start.seated(a, live, watch.doc) and front_door.holds(watch.slug, a.seat)
         for a in watch.store.agents(watch.slug)
     )
-
-
-def _seat(watch: Watch, state: dict[str, Any]) -> list[str]:
-    if watch.store.config(watch.slug).state != "running" or watch.sleeping or _seat_held(watch):
-        return _clear(watch, state, SEAT, CLEARED.format(what="the front door master seat is held again"))
-    episode = state.setdefault(SEAT, {"since": watch.now_ms})
-    minutes = _minutes(watch, episode["since"])
-    if watch.now_ms - episode["since"] < SEAT_MS:
-        return []
-    from scripts.swarm.tick import spawn_holds
-
-    held_by = spawn_holds(watch.store, watch.slug)
-    why = held_by[0] if held_by else tick_master._launch_refusal(watch.store, watch.slug, watch.now_ms)
-    episode.update(minutes=minutes, why=why)
-    actions = []
-    due = watch.now_ms - episode.get("respawned", episode["since"]) >= SEAT_MS
-    recent = [at for at in state.get("respawns", []) if watch.now_ms - at < RESPAWN_WINDOW_MS]
-    if due and len(recent) < RESPAWNS and _mode(watch) != "off":
-        reason = f"front door master seat empty {minutes} minutes: {why}"
-        episode["respawned"] = watch.now_ms
-        state["respawns"] = [*recent, watch.now_ms]
-        if _allows(watch, "respawn", reason):
-            finished = tick_master.finish_dead_starting(watch.store, watch.slug, watch.runtime, watch.now_ms)
-            actions = finished + (watch.respawn() or [f"front door respawn refused: {why}"])
-        else:
-            actions = [LOGGED.format(action=f"respawn the front door master, {reason}")]
-    return actions + _alert(watch, episode, SEAT, SEAT_ALERT.format(slug=watch.slug, minutes=minutes, why=why))
 
 
 def held(watch, ready) -> tuple[str, str]:
@@ -370,52 +324,6 @@ def _agent_limit(watch, ready) -> str:
         return ""
     local = json.loads(watch.store.redis.get(watch.store.key(watch.slug, spawn_stall.LOCAL_REFUSAL)) or "{}")
     return spawn_stall.refusals(waits, local, since)
-
-
-def _spawn(watch, state):
-    if watch.store.config(watch.slug).state != "running":
-        return _clear(watch, state, SPAWN, CLEARED.format(what="the swarm is not running"))
-    _, ready = capacity.ready_work(watch.slug, watch.store, watch.doc)
-    waiting = sum(len(tasks) for tasks in ready.values())
-    if not waiting:
-        return _clear(watch, state, SPAWN, CLEARED.format(what="no ready work waits"))
-    last, episode = spawn_stall.launched(watch.store, watch.slug), state.get(SPAWN)
-    if episode is None or last > episode["launch"]:
-        actions = _clear(watch, state, SPAWN, CLEARED.format(what="an agent launched")) if episode else []
-        state[SPAWN] = {"since": watch.now_ms, "launch": last}
-        return actions
-    if watch.now_ms - episode["since"] < SPAWN_MS:
-        return []
-    hold, why = held(watch, ready)
-    if hold == LIMIT:
-        return _clear(watch, state, SPAWN, CLEARED.format(what=f"every ready task waits on an agent limit: {why}"))
-    minutes = _minutes(watch, episode["since"])
-    episode.update(hold=hold, why=why, waiting=waiting, minutes=minutes)
-    text = SPAWN_ALERT.format(slug=watch.slug, waiting=waiting, minutes=minutes, hold=hold, why=why)
-    return _alert(watch, episode, SPAWN, text)
-
-
-def _merge(watch, state):
-    config = watch.store.config(watch.slug)
-    if config.state != "running" or watch.sleeping:
-        return _clear(watch, state, MERGE, CLEARED.format(what="the swarm is not running"))
-    found = timing.call(merge_stall.findings, watch.store, watch.slug, config.repo, watch.now_ms)
-    if not found:
-        return _clear(watch, state, MERGE, CLEARED.format(what="no merge finding stands"))
-    kinds, episode, actions = sorted(finding.kind for finding in found), state.get(MERGE), []
-    if episode is None or not set(kinds) <= set(episode.get("kinds", ())):
-        if (episode or {}).get("raised"):
-            actions = _close(watch, MERGE, CLEARED.format(what="a new merge finding replaces it"))
-        episode = state[MERGE] = {"kinds": kinds}
-    summary = "; ".join(finding.summary for finding in found)
-    evidence = "; ".join(line for finding in found for line in finding.evidence)
-    text = MERGE_ALERT.format(slug=watch.slug, summary=summary, evidence=evidence)
-    raised = _alert(watch, episode, MERGE, text)
-    if raised and episode.get("raised") == watch.now_ms:
-        env = os.environ if watch.environ is None else watch.environ
-        refused = watch.mail(f"Swarm {watch.slug}: dev merges are stuck", text, env, config.repo)
-        raised.append(f"email to the operator refused: {refused}" if refused else f"emailed the operator: {summary}")
-    return actions + raised
 
 
 def findings(store, slug: str) -> list[Finding]:

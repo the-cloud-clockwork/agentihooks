@@ -63,8 +63,10 @@ def test_worker_capacity_matches_the_current_numeric_decision(
 def test_quota_transport_rejects_an_environment_dictionary() -> None:
     quota_compute = importlib.import_module("scripts.tick.quota_compute")
 
-    with pytest.raises(ValueError, match="quota snapshot fields"):
+    with pytest.raises(ValueError) as error:
         quota_compute.compute({"environment": {"HOME": "/unused"}})
+
+    assert str(error.value) == "quota snapshot fields"
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
@@ -129,6 +131,11 @@ def test_nested_quota_transport_rejects_undeclared_policy(tmp_path: Path, field:
         ("observations", [{"name": []}], "quota snapshot record"),
         ("harnesses", {"eng": [1]}, "quota snapshot policy"),
         ("warned", [["claude", "pool"]], "quota snapshot warning"),
+        ("warned", [[object()]], "quota snapshot values"),
+        ("busy", {"eng": True}, "quota snapshot counts"),
+        ("accounts", {"eng": []}, "quota snapshot indices"),
+        ("accounts", {"eng": {"0": []}}, "quota snapshot indices"),
+        ("accounts", {"eng": {0: [["claude"]]}}, "quota snapshot account"),
     ],
 )
 def test_quota_transport_reports_the_invalid_declared_field(
@@ -158,11 +165,49 @@ def test_quota_snapshot_forwards_urgent_demand(tmp_path: Path, monkeypatch: pyte
     payload = quota_compute.snapshot(config, [], [], demand, None, None, {})
 
     assert payload["urgent"] == urgent
+    assert payload["demand"] == {"eng": 2, "ci": 0, "plan": 0, "review": 0}
     read.assert_called_once_with(demand)
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
-def test_runtime_snapshot_retains_the_declared_master_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_numeric_capacity_preserves_sparse_demand_and_reason(tmp_path: Path) -> None:
+    quota_compute = importlib.import_module("scripts.tick.quota_compute")
+    config = SwarmConfig(
+        "quota",
+        str(tmp_path),
+        max_eng=3,
+        max_ci=1,
+        max_plan=0,
+        max_review=0,
+        lanes={"master": {"agent": "codex"}},
+    )
+    observations = [
+        capacity.Account("claude", "warning", "WARNING", 0, 90, 90, 3),
+        capacity.Account("codex", "closed", "CLOSED", 0, 90, 90, 2),
+        capacity.Account("claude", "api-one", "OPEN", 0, None, None, kind=capacity.API, weight=10),
+        capacity.Account("codex", "api-two", "OPEN", 0, None, None, kind=capacity.API, weight=20),
+    ]
+    warned = {("claude", "warning"): "five hour", ("codex", "closed"): "week"}
+    payload = quota_compute.snapshot(config, observations, [], {}, None, None, warned)
+    payload["demand"] = {}
+
+    decision = quota_compute.compute(payload)
+
+    assert decision["effective"] == {"eng": 0, "ci": 0, "plan": 0, "review": 0}
+    assert decision["reason"].startswith("eng and ci have no more ready tasks; accounts are closed, warning; ")
+    assert decision["reason"].endswith("; Claude api is open at weight 10; Codex api is open at weight 20")
+    assert (
+        ", claude warning is at its five hour quota warning, codex closed is at its week quota warning; "
+        in decision["reason"]
+    )
+    assert decision == capacity.calculate(config, observations, [], {}, warned=warned)
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+@pytest.mark.parametrize("master_account", [None, "declared"])
+def test_runtime_snapshot_retains_the_declared_master_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, master_account: str | None
+) -> None:
     from scripts.swarm.runtime import HerdrRuntime
 
     monkeypatch.setattr(capacity.master_pin, "with_declared", lambda config, environ: config)
@@ -175,10 +220,10 @@ def test_runtime_snapshot_retains_the_declared_master_account(tmp_path: Path, mo
         max_eng=2,
         max_ci=1,
         scaling="manual",
-        lanes={"master": {"agent": "codex", "account": "declared"}},
+        lanes={"master": {"agent": "codex", **({"account": master_account} if master_account else {})}},
     )
 
     numeric, details = runtime.quota_snapshot(config, [], 1.0)
 
-    assert details["master_account"] == "declared"
+    assert details["master_account"] == (master_account or "")
     assert numeric["configured"]["eng"] == config.max_eng

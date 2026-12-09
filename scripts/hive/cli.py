@@ -656,8 +656,9 @@ def _compare(base_id: str | None, required: bool, sections: tuple[str, ...] | No
         raise auth.HiveError(f"live hive {base_id} published no configuration")
     chosen = sections or config.SECTIONS
     print(f"{base_id}\tbase\t{config.summary(base, chosen)}")
+    base_errors = _inventory_report(base_id, base, chosen)
     differing = [hive_id for hive_id, other in sorted(found.items()) if _report(hive_id, base, other, chosen)]
-    return 1 if differing else 0
+    return 1 if differing or base_errors else 0
 
 
 def _required_report(hive_id: str, found: dict[str, Any] | None, member: bool) -> bool:
@@ -675,17 +676,36 @@ def _required_report(hive_id: str, found: dict[str, Any] | None, member: bool) -
     return bool(missing)
 
 
-def _report(hive_id: str, base: dict, other: dict | None, sections: tuple[str, ...]) -> bool:
+def _inventory_report(hive_id: str, snapshot: dict[str, Any], sections: tuple[str, ...]) -> list[str]:
+    from scripts.hive import config, config_inventory
+
+    errors = config.failures(snapshot, sections)
+    if "profiles" in sections:
+        for target, profile in sorted(config_inventory.reported_profiles(snapshot).items()):
+            print(f"  {hive_id} global {target} {profile}")
+    if {"profiles", "rules", "skills"}.intersection(sections):
+        for entry in snapshot.get("unmanaged", []):
+            print(f"  {hive_id} info unmanaged {entry}")
+        for entry in snapshot.get("role_installs", []):
+            print(f"  {hive_id} info role {entry}")
+    for error in errors:
+        print(f"  {hive_id} installation {error}")
+    return errors
+
+
+def _report(hive_id: str, base: dict[str, Any], other: dict[str, Any] | None, sections: tuple[str, ...]) -> bool:
     from scripts.hive import config
 
     if other is None:
         print(f"{hive_id}\tno configuration published")
         return True
     lines = config.differences(base, other, sections)
-    print(f"{hive_id}\t{'differs' if lines else 'equal'}\t{config.summary(other, sections)}")
+    failed = bool(lines or config.failures(other, sections))
+    print(f"{hive_id}\t{'differs' if failed else 'equal'}\t{config.summary(other, sections)}")
     for line in lines:
         print(f"  {line}")
-    return bool(lines)
+    _inventory_report(hive_id, other, sections)
+    return failed
 
 
 def _setup(args: argparse.Namespace) -> str:

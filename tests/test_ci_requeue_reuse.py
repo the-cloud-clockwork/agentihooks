@@ -20,7 +20,12 @@ SELECT_OUTPUTS = {"key", "queued", "base", "source", "scope", "legs", "count", "
 def _record(**overrides: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "tree": "tree-a",
-        "inputs": {"base": "base-a", "grader": "grader-a", "workflow": "workflow-a", "day": "2026-12-08"},
+        "inputs": {
+            "base": "base-a",
+            "grader": "grader-a",
+            "workflow": "workflow-a",
+            "day": "2026-12-08",
+        },
         "reused": False,
     }
     base.update(overrides)
@@ -37,11 +42,51 @@ def test_same_inputs_refuses_a_different_tree() -> None:
     assert not requeue.same_inputs(_record(), _record(tree="tree-b"))
 
 
-@pytest.mark.parametrize("key", ["base", "grader", "workflow", "day"])
+@pytest.mark.parametrize("key", ["workflow", "day", "dependencies", "python", "shards", "unknown"])
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_same_inputs_refuses_a_different_input(key: str) -> None:
     current = _record()
     earlier = _record(inputs={**current["inputs"], key: "changed"})
+    assert not requeue.same_inputs(current, earlier)
+
+
+@pytest.mark.parametrize("key", ["base", "grader"])
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_same_inputs_accepts_a_changed_identity_with_equivalent_tested_inputs(key: str) -> None:
+    current = _record()
+    earlier = _record(inputs={**current["inputs"], key: "changed"})
+    assert requeue.same_inputs(current, earlier)
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_same_inputs_keeps_both_original_evidence_records_unchanged() -> None:
+    current = _record()
+    earlier = _record(inputs={**current["inputs"], "base": "base-b", "grader": "grader-b"})
+    saved = json.loads(json.dumps([current, earlier]))
+    assert requeue.same_inputs(current, earlier)
+    assert [current, earlier] == saved
+
+
+@pytest.mark.parametrize("key", ["workflow", "day"])
+@pytest.mark.parametrize("side", ["current", "earlier", "both"])
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_same_inputs_refuses_missing_effective_input(key: str, side: str) -> None:
+    current = _record()
+    earlier = _record(inputs=dict(current["inputs"]))
+    if side in {"current", "both"}:
+        current["inputs"].pop(key)
+    if side in {"earlier", "both"}:
+        earlier["inputs"].pop(key)
+    assert not requeue.same_inputs(current, earlier)
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_same_inputs_preserves_unknown_effective_inputs() -> None:
+    current = _record()
+    current["inputs"]["future_resource"] = {"digest": "same", "enabled": True}
+    earlier = _record(inputs={**current["inputs"], "base": "changed-base", "grader": "changed-grader"})
+    assert requeue.same_inputs(current, earlier)
+    earlier["inputs"]["future_resource"] = {"digest": "different", "enabled": True}
     assert not requeue.same_inputs(current, earlier)
 
 
@@ -280,6 +325,94 @@ def _workflow_run(run_id: int, conclusion: str = "cancelled") -> dict[str, Any]:
         "event": "merge_group",
         "path": ".github/workflows/test.yml",
     }
+
+
+def _authenticated_queue_offer(tmp_path: Path) -> tuple[dict[str, Any], dict[str, Any], Path]:
+    from datetime import UTC, datetime
+
+    from scripts import ci_reuse
+
+    _evidence_run(tmp_path, 50)
+    folder = tmp_path / "50"
+    source = _record(
+        version=1,
+        run=50,
+        attempt=1,
+        event="merge_group",
+        commit="source-commit",
+        grader="source-grader",
+    )
+    source["inputs"].update(
+        day=datetime.now(UTC).date().isoformat(),
+        dependencies="dependencies-a",
+        python="3.12",
+        shards=2,
+    )
+    _zip(folder / "proof.zip", {"provenance.json": json.dumps(source)})
+    (folder / "reuse.log").write_text(f"2026-12-08T00:00:00Z required-tree-sha256={ci_reuse._digest(source)}\n")
+    with (folder / "jobs.jsonl").open("a") as jobs:
+        jobs.write(json.dumps({"name": "reuse", "conclusion": "success"}) + "\n")
+    run = {**_workflow_run(50), "run_attempt": 1}
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [run]}))
+    current = {
+        **source,
+        "run": 100,
+        "commit": "destination-commit",
+        "grader": "destination-grader",
+        "inputs": {**source["inputs"], "base": "base-b", "grader": "grader-b"},
+    }
+    return current, source, folder
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_authenticated_cross_base_queue_offer_is_confirmed_and_adopted_with_provenance(tmp_path: Path) -> None:
+    current, source, folder = _authenticated_queue_offer(tmp_path)
+    run = {**_workflow_run(50), "run_attempt": 1}
+    assert ci_dev_reuse._record(tmp_path, run) == source
+    selection = requeue.choose(tmp_path, current, 100)
+    assert selection["run"] == 50
+    assert selection["legs"] == [1, 2]
+    assert selection["source"] == source
+    assert selection["current"] == current
+    plan = _split_folder(tmp_path, plan=_queue_plan((1, 2)))
+    confirmed = requeue.confirmed(selection, plan)
+    assert confirmed == selection
+    assert confirmed["digests"] == requeue.plan_digests(folder / "split")
+    restored, root = _restored_leg(tmp_path, leg=confirmed["legs"][0])
+    assert requeue.adopt_leg(restored, confirmed["legs"][0], root)
+    assert (root / ".coverage").read_bytes() == b"data"
+    assert (root / "durations.json").read_text() == "{}"
+    assert (root / "flakes.jsonl").read_text() == ""
+    assert confirmed["source"]["inputs"]["base"] == "base-a"
+    assert confirmed["current"]["inputs"]["base"] == "base-b"
+
+
+@pytest.mark.parametrize("key", ["tree", "workflow", "dependencies", "day", "python", "shards"])
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_authenticated_cross_base_offer_refuses_changed_tested_inputs(tmp_path: Path, key: str) -> None:
+    current, _, _ = _authenticated_queue_offer(tmp_path)
+    if key == "tree":
+        current[key] = "different"
+    else:
+        current["inputs"][key] = "different"
+    assert requeue.choose(tmp_path, current, 100) == {}
+
+
+@pytest.mark.parametrize("damage", ["proof", "log", "attempt", "producer"])
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_cross_base_offer_requires_authenticated_attempt_evidence(tmp_path: Path, damage: str) -> None:
+    current, _, folder = _authenticated_queue_offer(tmp_path)
+    if damage == "proof":
+        (folder / "proof.zip").unlink()
+    elif damage == "log":
+        (folder / "reuse.log").write_text("untrusted")
+    elif damage == "attempt":
+        run = {**_workflow_run(50), "run_attempt": 2}
+        (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [run]}))
+    else:
+        jobs = (folder / "jobs.jsonl").read_text()
+        (folder / "jobs.jsonl").write_text(jobs.replace('"name": "reuse"', '"name": "untrusted"'))
+    assert requeue.choose(tmp_path, current, 100) == {}
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")

@@ -1,0 +1,28 @@
+rules:
+  - id: feature-night-watch-parent-no-legacy-decisions
+    languages: [python]
+    severity: ERROR
+    message: Night watch decisions belong in the tick worker; remove unused parent decision functions.
+    pattern-either:
+      - pattern: |
+          def _run(...):
+            ...
+      - pattern: |
+          def _seat(...):
+            ...
+      - pattern: |
+          def _spawn(...):
+            ...
+      - pattern: |
+          def _merge(...):
+            ...
+      - pattern: |
+          def _minutes(...):
+            ...
+      - pattern: |
+          def _clear(...):
+            ...
+    paths:
+      include:
+        - /scripts/swarm/health/night_watch.py
+        - '*.test.py'

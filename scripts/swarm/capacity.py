@@ -702,6 +702,24 @@ def numeric_inputs(
     }
 
 
+def _decision_reason(
+    configured: dict[str, int],
+    effective: dict[str, int],
+    limits: dict[str, int],
+    observations: list[Account],
+    warned: dict[tuple[str, str], str],
+    placeable: dict[str, int],
+) -> str:
+    restricted = sorted({row.state.lower() for row in observations if row.state != "OPEN" and row.kind != API})
+    idle = [lane for lane in LANES if effective[lane] == limits[lane] < configured[lane]]
+    reason = _without_work(idle)
+    reason += "accounts have quota" if not restricted else "accounts are " + ", ".join(restricted)
+    reason += f"; Claude has {placeable['claude']} free seats and Codex has {placeable['codex']} free seats"
+    reason += "".join(f", {harness} {name} {warning(window)}" for (harness, name), window in warned.items())
+    reason += "".join(_api_reason(row) for row in observations if row.kind == API)
+    return reason
+
+
 def numeric_decision(found: dict[str, Any]) -> dict[str, Any]:
     configured, busy, demand = found["configured"], found["busy"], found["demand"]
     effective = {lane: min(configured[lane], busy[lane]) for lane in LANES}
@@ -733,13 +751,7 @@ def numeric_decision(found: dict[str, Any]) -> dict[str, Any]:
         accounts,
         shared=dict(found["shared"]),
     )
-    restricted = sorted({row.state.lower() for row in observations if row.state != "OPEN" and row.kind != API})
-    idle = [lane for lane in LANES if effective[lane] == limits[lane] < configured[lane]]
-    reason = _without_work(idle)
-    reason += "accounts have quota" if not restricted else "accounts are " + ", ".join(restricted)
-    reason += f"; Claude has {placeable['claude']} free seats and Codex has {placeable['codex']} free seats"
-    reason += "".join(f", {harness} {name} {warning(window)}" for (harness, name), window in warned.items())
-    reason += "".join(_api_reason(row) for row in observations if row.kind == API)
+    reason = _decision_reason(configured, effective, limits, observations, warned, placeable)
     return {
         "configured": configured,
         "effective": effective,
@@ -778,13 +790,7 @@ def calculate(
         accounts,
         shared=_shared(agents),
     )
-    restricted = sorted({row.state.lower() for row in observations if row.state != "OPEN" and row.kind != API})
-    idle = [lane for lane in LANES if effective[lane] == limits[lane] < configured[lane]]
-    reason = _without_work(idle)
-    reason += "accounts have quota" if not restricted else "accounts are " + ", ".join(restricted)
-    reason += f"; Claude has {placeable['claude']} free seats and Codex has {placeable['codex']} free seats"
-    reason += "".join(f", {harness} {name} {warning(window)}" for (harness, name), window in warned.items())
-    reason += "".join(_api_reason(row) for row in observations if row.kind == API)
+    reason = _decision_reason(configured, effective, limits, observations, warned, placeable)
     return {
         "configured": configured,
         "effective": effective,

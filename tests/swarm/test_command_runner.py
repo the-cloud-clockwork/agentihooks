@@ -8,6 +8,8 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_wake import FakeHerdr
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
+pytestmark = pytest.mark.usefixtures("tick_github")
+
 
 @pytest.fixture
 def store():
@@ -18,11 +20,24 @@ def store():
     return saved
 
 
-def test_tick_executes_queued_control_then_publishes_its_result(store, monkeypatch):
+@pytest.mark.feature("tick-tests-no-live-github")
+@pytest.mark.parametrize("live_state", ["red-promotion", "timeout"])
+def test_tick_executes_queued_control_then_publishes_its_result(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, tick_github: Mock, live_state: str
+) -> None:
+    from scripts.swarm import promotion_watch
+
     monkeypatch.setenv("SWARM_HIVE_ID", "home")
+    live = Mock(
+        return_value=subprocess.CompletedProcess(
+            ["gh"], 0, '{"id": 42, "conclusion": "failure", "head_sha": "dev"}', ""
+        ),
+        side_effect=subprocess.TimeoutExpired("gh", 60) if live_state == "timeout" else None,
+    )
+    monkeypatch.setattr(promotion_watch.refresh, "__defaults__", (live,))
     calls = []
 
-    def run(argv, env):
+    def run(argv: list[str], env: dict[str, str]) -> str:
         calls.append((argv, env))
         store.update("sw", max_eng=2)
         return ""
@@ -38,6 +53,50 @@ def test_tick_executes_queued_control_then_publishes_its_result(store, monkeypat
     assert commands.rows(store, "sw")[0]["state"] == "acknowledged"
     cli.run_tick(store, "sw", FakeLedger([]), FakeRuntime(), FakeHerdr({}))
     assert len(calls) == 1
+    assert any(call.args[0] == "swarm.dev_red" and call.args[2] is live for call in tick_github.rest.call_args_list)
+    live.assert_not_called()
+
+
+@pytest.mark.feature("tick-tests-no-live-github")
+def test_tick_actions_wait_uses_fake_cached_run_read(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, tick_github: Mock
+) -> None:
+    from scripts.swarm import idle, run_wait, waits
+
+    monkeypatch.setenv("SWARM_HIVE_ID", "home")
+    now = cli.now_ms()
+    agent = AgentRecord("engineer@a1b2c3-0009", "eng", "t1", started_at=now)
+    store.put_agent("sw", agent)
+    runtime = FakeRuntime()
+    runtime.live.add(agent.name)
+    target = "https://github.com/acme/repo/actions/runs/42"
+    idle.declare_wait(store.redis, "sw", agent.name, now + 600000, "checks", now, on=waits.on("checks", target))
+    download = Mock(return_value=b'{"status":"in_progress","conclusion":null}')
+    login = Mock(return_value=Mock(download=download))
+    monkeypatch.setattr(run_wait.stack, "login_source_control", login)
+    ledger = FakeLedger([{"id": "t1", "state": "claimed", "claimed_by": agent.name}])
+
+    cli.run_tick(store, "sw", ledger, runtime, FakeHerdr({}))
+
+    assert any(call.args[0] == "repos/acme/repo/actions/runs/42" for call in tick_github.run.call_args_list)
+    login.assert_not_called()
+    download.assert_not_called()
+    held = idle.wait(store.redis, "sw", agent.name)
+    assert held is not None
+    assert held["on"] == waits.on("checks", target)
+
+
+@pytest.mark.feature("tick-tests-run-read")
+def test_tick_fake_blocks_cached_run_fetch(tick_github: Mock) -> None:
+    from scripts.swarm import github_reads
+
+    fetch = Mock(return_value={"status": "in_progress"})
+    endpoint = "repos/acme/repo/actions/runs/42"
+    with pytest.raises(FileNotFoundError, match="GitHub is offline in tick tests"):
+        github_reads.run(endpoint, 1, fetch)
+
+    tick_github.run.assert_called_once_with(endpoint, 1, fetch)
+    fetch.assert_not_called()
 
 
 def test_other_hive_cannot_tick_or_accept_commands(store, monkeypatch):
