@@ -12,7 +12,7 @@ def test_queue_instrumented_timeout_reproduction(tmp_path: Path) -> None:
     report.mkdir(parents=True, exist_ok=True)
     plugin = tmp_path / "hang_probe_plugin.py"
     plugin.write_text(
-        "import faulthandler, os, signal\n"
+        "import faulthandler, os, signal, pytest\n"
         "from pathlib import Path\n"
         "handles = []\n"
         "def pytest_configure(config):\n"
@@ -21,8 +21,9 @@ def test_queue_instrumented_timeout_reproduction(tmp_path: Path) -> None:
         "    handles.append(h)\n"
         "    faulthandler.register(signal.SIGUSR2, file=h, all_threads=True)\n"
         "    (p / f'pid-{os.getpid()}').write_text(str(os.getpid()))\n"
-        "def pytest_collection_modifyitems(items):\n"
-        "    items[:] = items * 12\n"
+        "@pytest.fixture(autouse=True, params=range(12))\n"
+        "def hang_repeat(request):\n"
+        "    return request.param\n"
     )
     env = {
         **os.environ,
