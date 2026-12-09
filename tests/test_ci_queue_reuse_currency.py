@@ -146,6 +146,7 @@ def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_ob
     if event == "merge_group" and currency == "false":
         assert (tmp_path / "cancels").read_text() == "run cancel 42 -R owner/repo\n"
 
+
 @pytest.mark.feature("tick-tests-no-live-github")
 @pytest.mark.parametrize("job", ["unit", "unit-rerun"])
 def test_unit_test_steps_have_no_github_credentials(job: str) -> None:
