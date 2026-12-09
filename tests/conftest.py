@@ -481,10 +481,11 @@ def _isolate_real_user_paths(
         ("herdr config", herdr_config_path()),
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
     ):
-        assert not any(value.resolve().is_relative_to(root) for root in installer_isolation.PROTECTED_PATHS), (
+        resolved = Path(value).resolve()
+        assert not any(resolved.is_relative_to(root) for root in installer_isolation.PROTECTED_PATHS), (
             f"{label}() still resolves to a live install path ({value}) — refusing to run"
         )
-        swarm_v2_isolation.confine(tmp_path, label, value)
+        swarm_v2_isolation.confine_resolved(tmp_path, label, resolved)
     before = swarm_v2_isolation.REJECTIONS.copy()
     yield
     delta = swarm_v2_isolation.REJECTIONS - before
@@ -701,6 +702,14 @@ def _swarm_snapshot_job_runs_inline(request, monkeypatch):
         monkeypatch.setattr(
             snapshot_job, "start", lambda store, slug, now, environ: bool(run(store, slug, now, environ))
         )
+
+
+@pytest.fixture(autouse=True)
+def _swarm_master_launch_runs_inline(request: Any, monkeypatch: Any) -> None:
+    from scripts.swarm import master_tick_launch, tick
+
+    if not getattr(request.module, "MASTER_TICK_SPAWN", False):
+        monkeypatch.setattr(master_tick_launch, "start", lambda *args: tick._master(*args))
 
 
 @pytest.fixture(autouse=True)

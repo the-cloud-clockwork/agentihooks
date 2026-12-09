@@ -24,7 +24,8 @@ PAYLOAD_LIMIT = 64 * 1024 * 1024
 REPLY_LIMIT = 4 * 1024 * 1024
 RANK = "scripts.swarm.dispatcher.rank_plan"
 QUOTA = "scripts.tick.quota_compute.compute"
-JOBS = frozenset({RANK, QUOTA})
+NIGHT_WATCH = "scripts.tick.night_watch.decide"
+JOBS = frozenset({RANK, QUOTA, NIGHT_WATCH})
 REAP_S = 5.0
 
 

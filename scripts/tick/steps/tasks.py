@@ -238,7 +238,7 @@ def rank_writes(tick: Any, get: Get, deadline: Deadline) -> list[str | Write]:
     store = get("store")
     found = tick.dispatcher.rank_gather(get("slug"), get("config"), store, get("doc"), get("now_ms"), resolved=True)
     with timing.step(RANK_WORKER) as record:
-        reply = cpu_worker.WORKER.run(RANK_JOB, found, deadline)
+        reply = cpu_worker.WORKER.run(RANK_JOB, tick.dispatcher.rank_payload(found), deadline)
         if record is not None:
             record.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
     ranking = tick.dispatcher.rank_build(store, get("ledger"), found, reply.value)

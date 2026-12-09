@@ -51,6 +51,10 @@ class Worker:
         return cpu_worker.Reply(self.value, 4242, 0.5)
 
 
+def _payload(found: object) -> object:
+    return found
+
+
 def test_the_rank_step_computes_in_the_worker_and_returns_its_pass_guarded_on_the_heads_it_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -63,6 +67,8 @@ def test_the_rank_step_computes_in_the_worker_and_returns_its_pass_guarded_on_th
     state = {"slug": "sw", "config": "config", "store": "store", "ledger": "ledger", "doc": {"tasks": []}, "now_ms": 7}
 
     class Dispatcher:
+        rank_payload = staticmethod(_payload)
+
         @staticmethod
         def rank_gather(*args: Any, **named: Any) -> object:
             calls.append(("gather", args, named))
@@ -184,7 +190,15 @@ def test_a_rank_pass_whose_heads_another_pass_moved_is_dropped_and_recomputed_on
         return ["put task a at the head of the eng claim queue"]
 
     class Tick:
-        dispatcher = type("D", (), {"rank_gather": staticmethod(rank_gather), "rank_build": staticmethod(rank_build)})
+        dispatcher = type(
+            "D",
+            (),
+            {
+                "rank_gather": staticmethod(rank_gather),
+                "rank_payload": staticmethod(_payload),
+                "rank_build": staticmethod(rank_build),
+            },
+        )
         PLACING = nullcontext()
 
         @staticmethod
