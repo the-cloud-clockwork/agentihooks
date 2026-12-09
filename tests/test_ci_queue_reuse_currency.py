@@ -63,6 +63,29 @@ def test_missing_queue_ref_reports_unknown_ancestry(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+@pytest.mark.parametrize("event_name", ["merge_group", "push", "pull_request", "workflow_dispatch"])
+@pytest.mark.parametrize("split_result", ["success", "failure", "cancelled", "skipped"])
+def test_unit_job_requires_a_successful_split(event_name: str, split_result: str) -> None:
+    from tests.test_ci_anton_runners import event, resolve
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
+    job = workflow["jobs"]["unit"]
+    assert "split" in job["needs"]
+    condition = job["if"]
+    for expression, value in {
+        "cancelled()": "False",
+        "needs.split.result": repr(split_result),
+        "needs.queue-order.result": "'success'",
+        "needs.admission.result": "'success'",
+        "needs.select.outputs.scope": "'full'",
+        "needs.lab-authority.outputs.authoritative": "'{}'",
+        "true": "True",
+    }.items():
+        condition = condition.replace(expression, value)
+    assert bool(resolve(condition, **event(event_name))) is (split_result == "success")
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 @pytest.mark.parametrize("currency, cancel_status", [("false", "0"), ("false", "1"), ("unknown", "0"), ("true", "0")])
 def test_execution_rechecks_currency_after_setup_and_never_runs_pytest_for_an_obsolete_group(
     tmp_path: Path, currency: str, cancel_status: str
