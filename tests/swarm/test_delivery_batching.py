@@ -54,7 +54,9 @@ def test_deterministic_grouping_does_not_need_a_classifier(store: Any, monkeypat
     rows = [related("first"), related("second")]
     ledger = GroupLedger(rows)
     monkeypatch.setattr(grouping, "confirm", lambda *_: None)
-    grouping.group_pass("sw", SwarmConfig("sw", "/repo", max_eng=0, max_ci=0, autonomy="delegate"), store, ledger, doc(*rows))
+    grouping.group_pass(
+        "sw", SwarmConfig("sw", "/repo", max_eng=0, max_ci=0, autonomy="delegate"), store, ledger, doc(*rows)
+    )
     assert ledger.groups == [("first", ["second"])]
 
 
