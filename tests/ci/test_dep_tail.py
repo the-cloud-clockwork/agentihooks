@@ -7,9 +7,6 @@ import pytest
 
 from tests.dep_inputs import DepInputs
 
-pytestmark = pytest.mark.feature("dep-tail-finalization")
-
-
 def recorded(root: Path, count: int = 8) -> DepInputs:
     recorder = DepInputs(root / "inputs", root)
     recorder.children.mkdir(parents=True)
@@ -30,6 +27,7 @@ def recorded(root: Path, count: int = 8) -> DepInputs:
     return recorder
 
 
+@pytest.mark.feature("dep-tail-finalization")
 def test_finalization_keeps_complete_and_incremental_records(tmp_path: Path) -> None:
     recorder = recorded(tmp_path)
     expected = []
@@ -51,6 +49,7 @@ def test_finalization_keeps_complete_and_incremental_records(tmp_path: Path) -> 
     assert recorder.finished.read_text() == session.read_text()
 
 
+@pytest.mark.feature("dep-tail-finalization")
 def test_shared_checks_follow_live_file_and_symlink_changes(tmp_path: Path) -> None:
     recorder = DepInputs(tmp_path / "inputs", tmp_path)
     target = tmp_path / "target.txt"
@@ -74,6 +73,7 @@ def test_shared_checks_follow_live_file_and_symlink_changes(tmp_path: Path) -> N
     assert recorder.shared_relative() == {"target.txt", "link.txt", "child.txt"}
 
 
+@pytest.mark.feature("dep-tail-finalization")
 def test_internal_file_checks_skip_metadata_instrumentation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorder = recorded(tmp_path, 1)
     calls = []
@@ -93,6 +93,7 @@ def test_internal_file_checks_skip_metadata_instrumentation(tmp_path: Path, monk
     assert calls == []
 
 
+@pytest.mark.feature("dep-tail-finalization")
 def test_final_flush_checks_each_overlapping_path_once(tmp_path: Path) -> None:
     recorder = recorded(tmp_path, 32)
     calls = Counter()
