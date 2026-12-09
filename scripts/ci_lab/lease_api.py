@@ -143,7 +143,7 @@ def _lease(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Repl
         return STALE, {"error": "stale worker"}
     free_memory = _number(data, "free_memory_bytes")
     memory = _number(data, "memory_bytes")
-    if free_memory < 0 or memory < 0 or free_memory > memory:
+    if free_memory < 0 or free_memory > memory:
         raise BadRequest
     grants = leases.lease(worker, free_slots, capabilities, wait_ms, free_memory, memory)
     return 200, {"leases": [_grant(grant) for grant in grants]}

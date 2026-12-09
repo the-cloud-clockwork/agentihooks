@@ -1,6 +1,7 @@
 """Worker leases over the lab queue: long poll grants, heartbeats, completion and reaping."""
 
 import hmac
+import json
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -187,6 +188,8 @@ class Leases:
             record = self.queue.job(job)
             if record is not None and (state := self.queue.reap(record, now_ms, REQUEUES, self.retention_ms)):
                 reaped.append((job, state))
+                if state == "lost" and (ended := self.queue.job(job)) is not None:
+                    print(f"ci-lab lost {job}: lease_history={json.dumps(ended.lease_history)}")
                 release(self.queue, self.pods, record.worker)
         return reaped
 

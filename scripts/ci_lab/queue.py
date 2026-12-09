@@ -434,7 +434,7 @@ class Queue:
                     memory_bytes,
                     job.requirement.memory_bytes,
                     _job(""),
-                    resources.memory_for("static"),
+                    max(resources.MEMORY.values()),
                 ],
             )
         )

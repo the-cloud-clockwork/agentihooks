@@ -80,6 +80,8 @@ def _sandbox(settings: Settings, trees: tuple[Path, Path, Path], folder: Path, e
         "GITHUB_WORKSPACE": str(head_tree),
         SUMMARY: str(folder / SUMMARY),
     }
+    if "BASH_ENV" in env:
+        whitelist["BASH_ENV"] = str(grader_tree / env["BASH_ENV"])
     return Sandbox(
         root=settings.root, cwd=head_tree, ports=settings.ports, whitelist=whitelist, readonly=(grader_tree, base_tree)
     )

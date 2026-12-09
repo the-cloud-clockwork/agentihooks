@@ -18641,6 +18641,13 @@
         "tests/ci_lab/test_worker_memory.py::test_legacy_jobs_keep_a_positive_kind_charge",
         "tests/ci_lab/test_worker_memory.py::test_http_rejects_invalid_memory_offers",
         "tests/ci_lab/test_worker_memory.py::test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap",
+        "tests/ci_lab/test_worker_memory.py::test_custom_memory_charge_survives_storage_and_http",
+        "tests/ci_lab/test_worker_memory.py::test_an_old_held_lease_without_a_charge_still_reserves_memory",
+        "tests/ci_lab/test_worker_memory.py::test_no_heartbeat_is_recorded_as_zero_when_only_expiry_is_extended",
+        "tests/ci_lab/test_worker_memory.py::test_memory_offer_boundaries",
+        "tests/ci_lab/test_worker_memory.py::test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler",
+        "tests/ci_lab/test_worker_memory.py::test_cgroup_scalar_boundaries_and_missing_usage",
+        "tests/ci_lab/test_worker_memory.py::test_static_sandbox_uses_lease_slots_and_trusted_startup_code",
         "tests/test_ci_semgrep_workers.py::test_scanner_and_fixture_pools_fit_the_lease_slots"
       ]
     }

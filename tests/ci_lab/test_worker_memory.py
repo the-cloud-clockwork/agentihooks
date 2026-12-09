@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.ci_lab import lease_api, leases, queue, requirements, worker
+from scripts.ci_lab import lease_api, leases, queue, requirements, run_static, worker
 from scripts.ci_lab.units import Unit
 
 GIB = 1024**3
@@ -168,7 +168,7 @@ def test_http_rejects_invalid_memory_offers(value: object) -> None:
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
-def test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap() -> None:
+def test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap(capsys: pytest.CaptureFixture[str]) -> None:
     import fakeredis
 
     client = fakeredis.FakeRedis(decode_responses=True)
@@ -197,3 +197,135 @@ def test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap() -> None:
     assert record is not None
     assert record.state == "lost"
     assert record.lease_history == tuple(history)
+    logged = capsys.readouterr().out
+    prefix = f"ci-lab lost {identity}: lease_history="
+    assert logged.startswith(prefix)
+    assert json.loads(logged.removeprefix(prefix)) == history
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_custom_memory_charge_survives_storage_and_http() -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    jobs = queue.Queue(redis)
+    item = Unit("mutant", "custom", ())
+    [identity] = jobs.enqueue([item], "head", {item.key: queue.Requirement(memory_bytes=4 * GIB)})
+    assert redis.hget(queue._job(identity), "memory_bytes") == str(4 * GIB)
+    record = jobs.job(identity)
+    assert record is not None
+    assert record.requirement.memory_bytes == 4 * GIB
+    lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
+    body = {
+        "worker": "pod",
+        "free_slots": 5,
+        "capabilities": [],
+        "wait_ms": 0,
+        "free_memory_bytes": 7 * GIB,
+        "memory_bytes": 7 * GIB,
+    }
+    status, reply = lease_api.respond(lab, Mock(), "POST", "/lease", json.dumps(body).encode())
+    assert status == 200
+    [decoded] = [worker._lease(grant) for grant in reply["leases"]]
+    assert decoded.memory_bytes == 4 * GIB
+    assert decoded.unit == item
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_an_old_held_lease_without_a_charge_still_reserves_memory() -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    jobs = queue.Queue(redis)
+    units = [Unit("mutant", str(index), ()) for index in range(4)]
+    identities = jobs.enqueue(units, "head", {})
+    old = jobs.job(identities[0])
+    assert old is not None
+    assert jobs.claim(old, "pod", "old", 1000, 100)
+    redis.hdel(queue._job(old.id), "memory_bytes")
+    lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
+    assert len(lab.lease("pod", 5, frozenset(), 0, 7 * GIB, 7 * GIB)) == 1
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_no_heartbeat_is_recorded_as_zero_when_only_expiry_is_extended() -> None:
+    import fakeredis
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    jobs = queue.Queue(redis)
+    [identity] = jobs.enqueue([Unit("test", "key", ())], "head", {})
+    record = jobs.job(identity)
+    assert record is not None
+    assert jobs.claim(record, "pod", "token", 200, 100)
+    assert jobs.extend(identity, "token", 250)
+    assert redis.hget(queue._job(identity), "heartbeat_ms") == "0"
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+@pytest.mark.parametrize(
+    ("free", "capacity", "expected"),
+    [(0, 0, 200), (0, 7 * GIB, 200), (1, 7 * GIB, 200), (8 * GIB, 7 * GIB, 400), (0, -1, 400), (-1, 0, 400)],
+)
+def test_memory_offer_boundaries(free: int, capacity: int, expected: int) -> None:
+    import fakeredis
+
+    lab = leases.Leases(queue.Queue(fakeredis.FakeRedis(decode_responses=True)), 120_000, lambda: 0, lambda _: None, 10)
+    body = {
+        "worker": "pod",
+        "free_slots": 5,
+        "capabilities": [],
+        "wait_ms": 0,
+        "free_memory_bytes": free,
+        "memory_bytes": capacity,
+    }
+    status, reply = lease_api.respond(lab, Mock(), "POST", "/lease", json.dumps(body).encode())
+    assert status == expected
+    if status == 200:
+        assert reply["leases"] == []
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler(tmp_path: Path) -> None:
+    client = Mock(spec=worker.Client)
+    client.lease.return_value = []
+    stopping = Mock(spec=threading.Event)
+    pod = worker.Worker(client, {}, "pod", 5, tmp_path, wait_ms=0, stopping=stopping, memory_bytes=0)
+    try:
+        assert pod.run_once() == []
+        client.lease.assert_not_called()
+        stopping.wait.assert_called_once_with(worker.BACKOFF_SECONDS)
+        pod.memory_bytes = 1
+        assert pod.run_once() == []
+        assert client.lease.call_args.kwargs["free_memory_bytes"] == 1
+    finally:
+        pod.pool.shutdown()
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_cgroup_scalar_boundaries_and_missing_usage(tmp_path: Path) -> None:
+    limit = tmp_path / "memory.max"
+    current = tmp_path / "memory.current"
+    limit.write_text(str(8 * GIB))
+    assert requirements.budget(tmp_path) == 0
+    current.write_text("1")
+    assert requirements.budget(tmp_path) == 8 * GIB - requirements.OVERHEAD
+    for value in (0, -1, 2**60, 2**63 - 4096):
+        limit.write_text(str(value))
+        assert requirements._read(limit) == 0
+        assert requirements.budget(tmp_path) == 0
+    limit.write_text("1")
+    assert requirements._read(limit) == 1
+    assert requirements.memory_for("future-kind") == 3 * GIB
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+@pytest.mark.parametrize("env", [{}, {"BASH_ENV": ".github/scripts/semgrep-concurrency.sh", "CI_LAB_UNIT_SLOTS": "16"}])
+def test_static_sandbox_uses_lease_slots_and_trusted_startup_code(tmp_path: Path, env: dict[str, str]) -> None:
+    settings = run_static.Settings(tmp_path, tmp_path / "venv", Mock(), {}, 60, slots=2)
+    trees = (tmp_path / "head", tmp_path / "base", tmp_path / "grader")
+    box = run_static._sandbox(settings, trees, tmp_path, env)
+    assert box.whitelist["CI_LAB_UNIT_SLOTS"] == "2"
+    if env:
+        assert box.whitelist["BASH_ENV"] == str(trees[2] / ".github/scripts/semgrep-concurrency.sh")
+    else:
+        assert "BASH_ENV" not in box.whitelist

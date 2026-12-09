@@ -9,7 +9,7 @@ UNBOUNDED = 2**63 - 1
 
 
 def memory_for(kind: str) -> int:
-    return MEMORY.get(kind, 3 * GIB)
+    return MEMORY.get(kind, max(MEMORY.values()))
 
 
 def _read(path: Path) -> int:
