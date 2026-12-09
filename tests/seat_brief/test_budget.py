@@ -183,7 +183,7 @@ def test_oversized_culture_is_clipped_at_a_utf8_boundary_and_leaves_notes_their_
 def test_empty_brief_fits_its_exact_minimum_budget(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
     expected = (
         "Seat eng-1@sw.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\nLearned notes:\nnone\n"
-        "0 notes omitted; read them with agentihooks seat notes.\n"
+        "Checkpoints:\nnone\n0 notes omitted; read them with agentihooks seat notes.\n"
     )
     environ = {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(len(expected.encode()))}
     assert seat_brief.main(["brief"], environ) == 0
@@ -201,7 +201,8 @@ def test_all_complete_notes_that_exactly_fit_are_shown(store: RedisStore, capsys
     store.memory.learn(SEAT, "earlier", "two", 2)
     expected = (
         "Seat eng-1@sw.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
-        "Learned notes:\n- note: two\n- note: one\n0 notes omitted; read them with agentihooks seat notes.\n"
+        "Learned notes:\n- note: two\n- note: one\nCheckpoints:\nnone\n"
+        "0 notes omitted; read them with agentihooks seat notes.\n"
     )
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(len(expected.encode()))}) == 0
     assert capsys.readouterr().out == expected
@@ -218,7 +219,7 @@ def test_ascii_culture_fills_the_room_its_clip_line_leaves(
     assert out == (
         f"Seat eng-1@sw.\nCulture:\n{kept}\nCulture clipped: {1000 - len(kept)} bytes dropped; read it whole with "
         "agentihooks swarm sw culture show.\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
-        "Learned notes:\nnone\n0 notes omitted; read them with agentihooks seat notes.\n"
+        "Learned notes:\nnone\nCheckpoints:\nnone\n0 notes omitted; read them with agentihooks seat notes.\n"
     )
     assert kept == "x" * len(kept)
     assert 0 <= 400 - len(out) <= len("1000") - len(str(1000 - len(kept)))
@@ -276,5 +277,5 @@ def test_quick_canon_and_paragraphs_keep_their_atomic_order(
     assert seat_brief.main(["brief"], {member.DIR_ENV: str(tmp_path), member.SEAT_ENV: "eng-1"}) == 0
     out = capsys.readouterr().out
     assert out.split("\nCanon notes:\n", 1)[1].split("\nLearned notes:\n", 1)[0] == canon
-    assert out.split("\nLearned notes:\n", 1)[1].rsplit("\n", 2)[0] == own
+    assert out.split("\nLearned notes:\n", 1)[1].split("\nCheckpoints:\n", 1)[0] == own
     assert out.endswith("0 notes omitted; read them with agentihooks seat notes.\n")

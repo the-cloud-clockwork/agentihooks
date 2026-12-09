@@ -19,6 +19,7 @@ def test_fitting_continuity_keeps_the_complete_brief_unchanged() -> None:
         "Latest recap:\nLatest recap.\n"
         "Canon notes:\nnone\n"
         "Learned notes:\nnone\n"
+        "Checkpoints:\nnone\n"
         "0 notes omitted; read them with agentihooks seat notes."
     )
 
@@ -57,8 +58,8 @@ def test_a_small_budget_holds_handoff_and_recap_to_their_share_with_clip_lines()
     )
     for label, _, command in reads:
         assert f"\n{label} clipped: " in out and f" read it whole with {command}.\n" in out
-    room = 512 - len((seat_brief.body("eng-1@sw", [seat_brief.NONE] * 5) + seat_brief.footer(0) + "\n").encode())
-    cap = (room - sum(seat_brief.clip_cost(seat_brief.Part(*part)) for part in reads)) * 3 // 10
+    room = 512 - len((seat_brief.body("eng-1@sw", [seat_brief.NONE] * 6) + seat_brief.footer(0) + "\n").encode())
+    cap = (room - sum(seat_brief.clip_cost(seat_brief.Part(*part)) for part in reads)) * 3 // 12
     kept = [
         out.split(f"\n{label}:\n", 1)[1].split(f"\n{label} clipped: ", 1)[0] for label in ("Handoff", "Latest recap")
     ]

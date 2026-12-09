@@ -1,0 +1,11 @@
+{
+  "id": "checkpoint-diff-against-previous-checkpoint",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/master-323133-1502",
+  "behaviour": "agentihooks swarm <slug> checkpoint show, with no NUMBER, diffs a master seat's newest checkpoint against the one immediately before it (--since picks an earlier one instead): items open in the earlier checkpoint and gone from the later one are newly_resolved with their recorded evidence, items only in the later one's open list are newly_opened with their owner, items open in both with a different owner are changed, items open in both with the same owner are unchanged_open, and decisions_added and decisions_reversed name what the later checkpoint added or marked reversed.",
+  "seam": "scripts.swarm.checkpoint_cli.show composing scripts.swarm.checkpoint_diff.diff over scripts.inbox.seats.SeatMemory.checkpoints",
+  "tests": [
+    "tests/swarm/test_checkpoint_cli.py::test_checkpoint_add_list_and_show_round_trip"
+  ],
+  "rules": []
+}

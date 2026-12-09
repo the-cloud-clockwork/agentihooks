@@ -36,7 +36,7 @@ from hooks.observability import otel, presence
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from hooks.common import log
-from hooks.context import seat_notes, tool_end
+from hooks.context import checkpoint_trigger, seat_notes, tool_end
 from hooks.prompt_budget import PromptBudget
 
 
@@ -726,6 +726,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     typed = bool(run("operator_words", _operator_words, payload))
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
+    run("checkpoint_trigger", checkpoint_trigger.inject, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id)
     run("signals", _prompt_signals, payload, session_id, typed)
     if typed:

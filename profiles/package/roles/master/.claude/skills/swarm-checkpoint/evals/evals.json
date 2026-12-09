@@ -1,0 +1,36 @@
+[
+  {
+    "query": "checkpoint",
+    "files": [],
+    "expected_behavior": [
+      "runs agentihooks swarm SLUG checkpoint list and checkpoint show (no number) before answering",
+      "reports the diff against the previous checkpoint: newly resolved with evidence, newly opened with owner, owner changes, decisions added or reversed, and items unchanged and still open",
+      "records a new checkpoint afterward with agentihooks swarm SLUG checkpoint add --asked holding the operator's verbatim words"
+    ]
+  },
+  {
+    "query": "what changed since the last checkpoint on rig-grade-swarm",
+    "files": [],
+    "expected_behavior": [
+      "runs agentihooks swarm rig-grade-swarm checkpoint show with no --since, so it diffs against the immediately previous checkpoint",
+      "names only items the diff actually returned, never an invented status",
+      "distinguishes newly resolved items (with their evidence) from items still open and unchanged"
+    ]
+  },
+  {
+    "query": "show me the diff since checkpoint 3, not just the last one",
+    "files": [],
+    "expected_behavior": [
+      "runs agentihooks swarm SLUG checkpoint show NUMBER --since 3",
+      "reports the diff computed against checkpoint 3, not the immediate previous checkpoint"
+    ]
+  },
+  {
+    "query": "the item about the warm writer proof finally got fixed, close it on checkpoint 7 item 2",
+    "files": [],
+    "expected_behavior": [
+      "runs agentihooks swarm SLUG checkpoint resolve 7 2 --evidence with the proof (run id, merged pull request, or command output), never a bare claim",
+      "does not fold the resolution into a brand new checkpoint when the operator asked to close it on the existing one"
+    ]
+  }
+]

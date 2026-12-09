@@ -11,8 +11,8 @@ from scripts.swarm.store import SwarmError, store_errors
 
 NO_SEAT = "seat brief: this session holds no swarm or quick swarm seat, so there are no seat notes to read."
 NONE = "none"
-LABELS = ("Culture", "Handoff", "Latest recap", "Canon notes", "Learned notes")
-SHARES = {"Handoff": 2, "Latest recap": 1, "Culture": 3, "Canon notes": 2, "Learned notes": 2}
+LABELS = ("Culture", "Handoff", "Latest recap", "Canon notes", "Learned notes", "Checkpoints")
+SHARES = {"Handoff": 2, "Latest recap": 1, "Culture": 3, "Canon notes": 2, "Learned notes": 2, "Checkpoints": 2}
 CONTINUITY = ("Handoff", "Latest recap")
 DEFAULT_MAX_BYTES = 16000
 NOTES = "agentihooks seat notes"
@@ -76,12 +76,13 @@ def clip_cost(part: Part) -> int:
     return len(clip_line(part, len(part.text.encode("utf-8"))).encode("utf-8")) + 1
 
 
-def continuity_first(brief: sources.Brief, held: bool) -> tuple[Part, Part, Part]:
+def continuity_first(brief: sources.Brief, held: bool) -> tuple[Part, Part, Part, Part]:
     """The clippable parts in the order spare room reaches them; a held recap points at the handoff instead."""
     return (
         Part("Handoff", brief.handoff.strip(), brief.reads.handoff),
         Part("Latest recap", HELD if held else brief.recap.strip(), brief.reads.recap),
         Part("Culture", brief.culture.strip(), brief.reads.culture),
+        Part("Checkpoints", brief.checkpoint_open.strip(), brief.reads.checkpoint),
     )
 
 
@@ -126,7 +127,7 @@ def reserve(
     return reserve(parts, demands, room, clipped | over)
 
 
-def sized(brief: sources.Brief, room: int) -> tuple[tuple[Part, Part, Part], dict[str, int]]:
+def sized(brief: sources.Brief, room: int) -> tuple[tuple[Part, Part, Part, Part], dict[str, int]]:
     """The clippable parts and each part's bytes; the recap is held in the handoff only while the handoff prints whole."""
     held = sources.recap_held(brief.recap, brief.handoff)
     parts = continuity_first(brief, held)
