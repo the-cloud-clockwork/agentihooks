@@ -66,6 +66,7 @@ def test_live_master_accounts_reads_the_published_hive_census(monkeypatch: pytes
     rows = {
         "claude:first": {"masters": 1},
         "claude:second": {"masters": 0},
+        "claude:third": {},
         "codex:default": {"masters": 2},
     }
     monkeypatch.setattr(aggregate, "current", lambda now: rows)
