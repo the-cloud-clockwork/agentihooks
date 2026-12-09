@@ -49,6 +49,10 @@ def is_seat(address):
     return "@" in address and naming.parse(address) is None
 
 
+def _sweep_name(name: str, slug: str) -> bool:
+    return naming.parse(name) is not None or naming.legacy_slug(name) == slug
+
+
 def of_swarm(address, slug, names=None):
     """A seat of the swarm, or the name the swarm gave one of its agents; names (the registry) resolves a name's code."""
     if is_seat(address):
@@ -87,7 +91,8 @@ class SeatRegistry:
                     pipe.rpush(f"{key}:history", json.dumps(entry))
                     pipe.set(f"{PREFIX}-of:{occupant}", address)
                     pipe.sadd(self.seat_index(address.rpartition("@")[2]), address)
-                    pipe.hset(self.key(f"exit-candidates@{address.rpartition('@')[2]}"), occupant, generation)
+                    if _sweep_name(occupant, address.rpartition("@")[2]):
+                        pipe.hset(self.key(f"exit-candidates@{address.rpartition('@')[2]}"), occupant, generation)
                     if legacy := naming.legacy_slug(occupant):
                         pipe.sadd(f"{PREFIX}-legacy:{legacy}", occupant)
                     pipe.execute()
@@ -138,11 +143,13 @@ class SeatRegistry:
         if names:
             with self.redis.pipeline() as pipe:
                 for name in names:
-                    pipe.hsetnx(self.key(f"exit-candidates@{slug}"), name, "live")
+                    if _sweep_name(name, slug):
+                        pipe.hsetnx(self.key(f"exit-candidates@{slug}"), name, "live")
                 pipe.execute()
 
     def candidate_seats(self, slug: str, names: list[str]) -> list[tuple[str, str]]:
-        return [(name, seat) for name, seat in zip(names, self._known_seats(names)) if seat.rpartition("@")[2] == slug]
+        known = [name for name in names if _sweep_name(name, slug)]
+        return [(name, seat) for name, seat in zip(known, self._known_seats(known)) if seat.rpartition("@")[2] == slug]
 
     def forget_exits(self, slug: str, versions: dict[str, str]) -> None:
         if versions:
@@ -195,7 +202,7 @@ class SeatRegistry:
         replace = bool(earlier) and earlier.get("generation") != generation
         with self.redis.pipeline() as pipe:
             pipe.set(f"{PREFIX}-of:{name}:exit", json.dumps(record), nx=not replace)
-            if address := held or seat:
+            if (address := held or seat) and _sweep_name(name, address.rpartition("@")[2]):
                 pipe.hset(self.key(f"exit-candidates@{address.rpartition('@')[2]}"), name, generation)
             pipe.execute()
 

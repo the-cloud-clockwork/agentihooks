@@ -738,7 +738,7 @@ class InboxStore:
                 continue
         raise InboxError(f"message {item_id} changed meanwhile; run the command again")
 
-    def _try_move_world(self, item_id, target, by, reason):
+    def _try_move_world(self, item_id: str, target: "InboxStore", by: str, reason: str) -> Item | None:
         key, history = self.key("item", item_id), self.key("history", item_id)
         with self.redis.pipeline() as pipe:
             pipe.watch(key, history, self.key("entry", item_id))
@@ -766,6 +766,7 @@ class InboxStore:
                 pipe.set(target.key("entry", item_id), entry)
             pipe.zadd(target.key("address", item.address), {item_id: item.created_at})
             pipe.zadd(target.key("open", item.address), {item_id: item.created_at})
+            pipe.sadd(target.key("open-addresses"), item.address)
             pipe.srem(target.key(SETTLED_EXITS), item.address)
             pipe.incr(target.key("open-size", item.address))
             pipe.zadd(target.key("pending", item.address), {item_id: item.created_at})

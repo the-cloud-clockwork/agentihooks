@@ -584,7 +584,7 @@ def test_open_index_retries_concurrent_mail_changes(store, monkeypatch, conflict
     assert bool(store.redis.sismember(store.key("open-indexed"), "receiver")) == (conflicts < 3)
 
 
-def test_open_index_cleanup_lists_all_owned_keys(store):
+def test_open_index_cleanup_lists_all_owned_keys(store: InboxStore) -> None:
     first = store.send("sender", "receiver", "work")
     store.send("sender", "other", "another swarm request")
     store.open_items("receiver")
@@ -603,11 +603,12 @@ def test_open_index_cleanup_lists_all_owned_keys(store):
         store.key("waiting"): ["receiver"],
         store.key("indexed"): ["receiver"],
         store.key("open-indexed"): ["receiver"],
+        store.key("open-addresses"): ["receiver"],
         store.key("wake-outbox"): [first.id],
     }
 
 
-def test_open_index_cleanup_keeps_empty_addresses_and_redirected_mail(store):
+def test_open_index_cleanup_keeps_empty_addresses_and_redirected_mail(store: InboxStore) -> None:
     assert store.open_items("empty") == []
     keys, memberships = store.keys_at(["empty"])
     assert set(keys) == {store.key(kind, "empty") for kind in ("address", "pending", "open", "open-size", "sequence")}
@@ -617,7 +618,7 @@ def test_open_index_cleanup_keeps_empty_addresses_and_redirected_mail(store):
     store.redirect(item.id, "swarm", "new", "moved", "old")
     keys, memberships = store.keys_at(["old"])
     assert set(keys) == {store.key(kind, "old") for kind in ("address", "pending", "open", "open-size", "sequence")}
-    assert memberships == {store.key("open-indexed"): ["old"]}
+    assert memberships == {store.key("open-indexed"): ["old"], store.key("open-addresses"): ["old"]}
 
 
 @pytest.mark.parametrize("change", ["send", "close"])
@@ -664,12 +665,12 @@ def test_open_index_observes_writes_from_a_channel_using_the_previous_protocol(s
     assert store.redis.zscore(store.key("open", "receiver"), first.id) is None
 
 
-def test_open_index_cleanup_finds_a_redirected_address_before_first_read(store):
+def test_open_index_cleanup_finds_a_redirected_address_before_first_read(store: InboxStore) -> None:
     item = store.send("sender", "old", "work")
     store.redirect(item.id, "swarm", "new", "moved", "old")
     keys, memberships = store.keys_at(["old"])
     assert set(keys) == {store.key(kind, "old") for kind in ("address", "pending", "open", "open-size", "sequence")}
-    assert memberships == {}
+    assert memberships == {store.key("open-addresses"): ["old"]}
 
 
 @pytest.mark.parametrize("change", ["send", "redirect", "same_address"])
@@ -717,7 +718,7 @@ def test_legacy_redirect_rebuild_removes_stale_open_pointers(store):
     assert [entry.id for entry in store.open_items("new")] == [item.id]
 
 
-def test_cleanup_reads_legacy_addresses_and_index_members_without_size_stamps(store):
+def test_cleanup_reads_legacy_addresses_and_index_members_without_size_stamps(store: InboxStore) -> None:
     item = store.send("sender", "legacy", "work")
     store.redis.delete(store.key("open", "legacy"), store.key("open-size", "legacy"))
     store.open_items("empty")
@@ -733,6 +734,7 @@ def test_cleanup_reads_legacy_addresses_and_index_members_without_size_stamps(st
     assert memberships == {
         store.key("waiting"): ["legacy"],
         store.key("open-indexed"): ["empty"],
+        store.key("open-addresses"): ["legacy"],
         store.key("wake-outbox"): [item.id],
     }
 

@@ -662,7 +662,12 @@ def test_a_sweep_of_settled_agents_reads_the_open_index_once_per_settle_step(
     reads, quiet = [], inbox.quiet
     monkeypatch.setattr(inbox, "quiet", lambda names: reads.append(sorted(names)) or quiet(names))
     exits.sweep(inbox, "sw", store, dict)
-    assert reads == []
+    assert reads == [
+        ["sw-eng-1", "sw-eng-2", "sw-eng-3"],
+        ["sw-eng-1", "sw-eng-2", "sw-eng-3"],
+        ["eng-1@sw", "eng-2@sw", "eng-3@sw"],
+        ["eng-1@sw", "eng-2@sw", "eng-3@sw"],
+    ]
 
 
 def test_the_sweep_does_not_open_a_quiet_seat_but_still_settles_a_live_one(monkeypatch, redis, tmp_path):
@@ -1127,7 +1132,7 @@ def test_a_later_sweep_runs_no_quiet_check_or_exit_read_for_an_agent_found_settl
     exits.sweep(inbox, "sw", store, dict)
     assert inbox.settled_exits() == {"sw-eng-1", "sw-eng-2", "sw-eng-3"}
     assert exited == [[]]
-    assert reads == [["eng-1@sw", "eng-2@sw", "eng-3@sw"], ["eng-1@sw", "eng-2@sw", "eng-3@sw"]]
+    assert reads == []
 
 
 def test_an_agent_the_sweep_had_to_settle_stays_unmarked_until_a_sweep_finds_it_quiet(redis: Any) -> None:
