@@ -23,7 +23,9 @@ from scripts.tick.deadline import Deadline
 PAYLOAD_LIMIT = 64 * 1024 * 1024
 REPLY_LIMIT = 4 * 1024 * 1024
 RANK = "scripts.swarm.dispatcher.rank_plan"
-JOBS = frozenset({RANK})
+HEALTH = "scripts.swarm.health.compute.compute"
+NIGHT_WATCH = "scripts.tick.night_watch.decide"
+JOBS = frozenset({RANK, HEALTH, NIGHT_WATCH})
 REAP_S = 5.0
 
 

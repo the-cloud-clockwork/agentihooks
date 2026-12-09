@@ -1,0 +1,20 @@
+rules:
+  - id: feature-queue-leg-live-evidence
+    languages: [python]
+    severity: ERROR
+    message: Completed queue test records must flush before returning so a killed leg retains them.
+    patterns:
+      - pattern-inside: |
+          def append_completed(...):
+              ...
+      - pattern: $STREAM.write(...)
+      - pattern-not-inside: |
+          with $PATH.open("a") as $STREAM:
+              ...
+              $STREAM.write(...)
+              ...
+              $STREAM.flush()
+    paths:
+      include:
+        - scripts/ci_leg_evidence.py
+        - '*.test.py'

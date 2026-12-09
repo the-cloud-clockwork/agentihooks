@@ -1,0 +1,31 @@
+rules:
+  - id: feature-queue-gate-bare-shard-check
+    languages: [python]
+    severity: ERROR
+    message: Admit only completed skipped bare checkers and inspect original units before required checker results.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def inventory(...):
+                ...
+          - pattern-not: |
+              def inventory(...):
+                ...
+                if (name, job["status"], job.get("conclusion")) != ("shard-check", "completed", "skipped"):
+                  raise ValueError(...)
+                ...
+      - patterns:
+          - pattern: |
+              def verify(...):
+                ...
+          - pattern-not: |
+              def verify(...):
+                ...
+                $RECOVERED, $ORIGINALS_FINISHED = originals(...)
+                ...
+                $FINISHED = [checked(...) for $NAME in REQUIRED]
+                ...
+    paths:
+      include:
+        - /scripts/ci_gate_queue.py
+        - '*.test.py'

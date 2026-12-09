@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports import Unsupported
@@ -30,6 +30,20 @@ class JobHost:
         return Unsupported(name) if job is None else job(request)
 
 
+def _health_gather(slug: str, request: Mapping[str, Any]) -> object:
+    from scripts.swarm import status
+
+    return status.gather_findings(
+        request["store"], slug, request["config"], request["tasks"], request["events"], request["view"]
+    )
+
+
+def _health_apply(slug: str, request: Mapping[str, Any]) -> object:
+    from scripts.swarm import status
+
+    return status.apply_findings(request["store"], slug, request["gathered"], request["found"])
+
+
 def local_host(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> JobHost:
     """Wire the controller host sample and the refresh and snapshot jobs of one swarm."""
     from scripts.ledger_knowledge import warm_job
@@ -38,6 +52,8 @@ def local_host(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> Jo
     return JobHost(
         {"sample": lambda: host_budget.controller_host(environ)},
         {
+            "health gather": lambda request: _health_gather(slug, request),
+            "health apply": lambda request: _health_apply(slug, request),
             "workflow": workflow_job.start,
             "knowledge": lambda request: warm_job.start(slug, environ),
             "refresh": lambda request: refresh_job.start(store, slug),  # pyright: ignore[reportUnknownMemberType]

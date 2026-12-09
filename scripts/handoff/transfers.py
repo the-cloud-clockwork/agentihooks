@@ -144,10 +144,14 @@ def observe(store: RedisStore, slug: str, live: set[str]) -> None:
     agents = {agent.name: agent for agent in store.agents(slug)}
     unlaunched = {name for name, agent in agents.items() if agent.state in ("starting", "launching")}
     hives = reports.Reports(store.redis)
-    for row in list_transfers(store, slug):
-        if not row["successor"] or row["binding"]["state"] == "live" or row["successor"] in unlaunched:
-            continue
-        occupancy = store.seats.occupant(row["seat"])
+    rows = [
+        row
+        for row in list_transfers(store, slug)
+        if row["successor"] and row["binding"]["state"] != "live" and row["successor"] not in unlaunched
+    ]
+    occupants = store.seats.occupants(row["seat"] for row in rows)
+    for row in rows:
+        occupancy = occupants[row["seat"]]
         if occupancy.occupant != row["successor"] or occupancy.generation != row["generation"]:
             continue
         agent = agents.get(row["successor"])
@@ -157,7 +161,7 @@ def observe(store: RedisStore, slug: str, live: set[str]) -> None:
         )
         state = "live" if row["successor"] in live or hosted else "absent"
 
-        def change(current, state=state):
+        def change(current: dict[str, Any], state: str = state) -> None:
             current["binding"] = {"state": state, "at": now_ms(), "session": current["successor"]}
 
         _change(store, slug, row["id"], change)

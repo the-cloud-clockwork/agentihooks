@@ -6,6 +6,7 @@ import json
 import os
 import sys
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -14,11 +15,13 @@ from scripts.gates.base import Who
 from scripts.gates.enforcement import NIGHT_WATCH
 from scripts.hive import placement_waits
 from scripts.hive.placement import HAS_ROOM, LOCAL_FULL
-from scripts.swarm import capacity, master_start, operator_email, redis_budget, tick_master, timing
+from scripts.swarm import capacity, lease, master_start, operator_email, redis_budget, tick_master, timing
 from scripts.swarm.health import merge_stall, spawn_stall
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import MASTER
 from scripts.swarm_v2 import front_door
+from scripts.tick import cpu_worker
+from scripts.tick.deadline import Deadline
 
 KEY = "night-watch"
 SENDER = "swarm"
@@ -43,16 +46,167 @@ SKIPPED = "skipped the rest of the night watch pass: {why}"
 
 @dataclass(frozen=True)
 class Watch:
-    store: object
+    store: Any
     slug: str
-    ledger: object
-    runtime: object
-    doc: dict
+    ledger: Any
+    runtime: Any
+    doc: dict[str, Any]
     now_ms: int
     sleeping: bool
     respawn: Callable[[], list[str]]
-    environ: dict | None = None
-    mail: Callable = operator_email.send
+    environ: dict[str, str] | None = None
+    mail: Callable[..., Any] = operator_email.send
+
+
+CAS = "if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end redis.call('SET', KEYS[1], ARGV[2]) return 1"
+STALE = "night watch skipped a stale worker decision"
+
+
+@dataclass(frozen=True)
+class Application:
+    watch: Watch
+    authority: tuple[Any, ...]
+    reserved: str
+    deadline: Deadline
+
+
+CURRENT: ContextVar[Application | None] = ContextVar("night_watch_application", default=None)
+PARENT_DEADLINE: ContextVar[Deadline | None] = ContextVar("night_watch_deadline", default=None)
+
+
+def authority(watch: Watch) -> tuple[Any, ...]:
+    config = watch.store.config(watch.slug)
+    seats = tuple(
+        sorted(
+            (agent.name, agent.generation, agent.seat, agent.state, agent.execution_id)
+            for agent in watch.store.agents(watch.slug)
+            if agent.lane == MASTER
+        )
+    )
+    occupied = watch.store.seats.occupant(front_door.seat(watch.slug))
+    held = lease.current(watch.store, watch.slug)
+    owner = (held.owner, held.epoch) if held else None
+    return config.state, dict(config.gates), seats, occupied, owner
+
+
+def authorized(seats: bool = True) -> bool:
+    current = CURRENT.get()
+    if current is None:
+        return True
+    watch = current.watch
+    observed = authority(watch)
+    unchanged = (
+        observed == current.authority
+        if seats
+        else observed[:2] + observed[4:] == current.authority[:2] + current.authority[4:]
+    )
+    return (
+        not current.deadline.expired
+        and unchanged
+        and watch.store.redis.get(watch.store.key(watch.slug, KEY)) == current.reserved
+    )
+
+
+def gather(watch: Watch, marks: dict[str, Any]) -> dict[str, Any]:
+    from scripts.swarm.tick import spawn_holds
+
+    running = watch.store.config(watch.slug).state == "running"
+    seat_clear = not running or watch.sleeping or _seat_held(watch)
+    seat_reason = ""
+    since = marks.get(SEAT, {}).get("since", watch.now_ms)
+    if not seat_clear and watch.now_ms - since >= SEAT_MS:
+        held_by = spawn_holds(watch.store, watch.slug)
+        seat_reason = held_by[0] if held_by else tick_master._launch_refusal(watch.store, watch.slug, watch.now_ms)
+    waiting, launched, hold = 0, 0, ("", "")
+    if running:
+        _, ready = capacity.ready_work(watch.slug, watch.store, watch.doc)
+        waiting = sum(len(tasks) for tasks in ready.values())
+        if waiting:
+            launched = spawn_stall.launched(watch.store, watch.slug)
+            episode = marks.get(SPAWN)
+            if episode and launched <= episode["launch"] and watch.now_ms - episode["since"] >= SPAWN_MS:
+                hold = held(watch, ready)
+    found = []
+    if running and not watch.sleeping:
+        config = watch.store.config(watch.slug)
+        found = timing.call(merge_stall.findings, watch.store, watch.slug, config.repo, watch.now_ms)
+    return {
+        "slug": watch.slug,
+        "now_ms": watch.now_ms,
+        "marks": marks,
+        "mode": _mode(watch),
+        "running": running,
+        "sleeping": watch.sleeping,
+        "seat_clear": seat_clear,
+        "seat_reason": seat_reason,
+        "waiting": waiting,
+        "launch": launched,
+        "hold": hold,
+        "merge": [
+            {"kind": finding.kind, "summary": finding.summary, "evidence": finding.evidence} for finding in found
+        ],
+    }
+
+
+def _respawn(watch: Watch, reason: str, why: str) -> list[str]:
+    if not _allows(watch, "respawn", reason):
+        return [LOGGED.format(action=f"respawn the front door master, {reason}")]
+    if not authorized():
+        return [STALE]
+    return watch.respawn() or [f"front door respawn refused: {why}"]
+
+
+def _effect(watch: Watch, state: dict[str, Any], action: tuple[str, ...]) -> list[str]:
+    kind, *args = action
+    if kind == "close":
+        return _close(watch, *args)
+    if kind == "respawn":
+        return _respawn(watch, *args)
+    if kind == "alert":
+        source, text = args
+        return _alert(watch, state[source], source, text)
+    text, summary = args
+    if state[MERGE].get("raised") != watch.now_ms:
+        return []
+    env = os.environ if watch.environ is None else watch.environ
+    refused = watch.mail(f"Swarm {watch.slug}: dev merges are stuck", text, env, watch.store.config(watch.slug).repo)
+    return [f"email to the operator refused: {refused}" if refused else f"emailed the operator: {summary}"]
+
+
+def apply(
+    watch: Watch,
+    decision: dict[str, Any],
+    expected: str | None,
+    observed: tuple[Any, ...],
+    deadline: Deadline,
+) -> list[str]:
+    if deadline.expired or authority(watch) != observed:
+        return [STALE]
+    original = json.loads(expected) if expected else {}
+    if decision["generation"] != original.get("generation", 0) or decision["seats"] != observed[2]:
+        return [STALE]
+    state = decision["state"]
+    state["generation"] = decision["generation"] + 1
+    reserved = json.dumps(state)
+    key = watch.store.key(watch.slug, KEY)
+    if not watch.store.redis.eval(CAS, 1, key, expected or "", reserved):
+        return [STALE]
+    token = CURRENT.set(Application(watch, observed, reserved, deadline))
+    actions, respawned = [], False
+    try:
+        for action in decision["actions"]:
+            if not authorized(seats=not respawned):
+                actions.append(STALE)
+                break
+            emitted = _effect(watch, state, action)
+            actions += emitted
+            if STALE in emitted:
+                break
+            respawned = respawned or action[0] == "respawn"
+    finally:
+        CURRENT.reset(token)
+        watch.store.redis.eval(CAS, 1, key, reserved, json.dumps(state))
+    return actions
 
 
 def read(store, slug: str) -> dict:
@@ -64,19 +218,33 @@ def run(watch: Watch) -> list[str]:
     from redis.exceptions import RedisError
 
     client = redis_budget.capped(watch.store.redis)
-    budget, actions, state = redis_budget.Budget(client, BUDGET_S), [], None
+    budget = redis_budget.Budget(client, BUDGET_S)
+    bound = replace(watch, store=redis_budget.bounded(watch.store, budget))
+    parent = PARENT_DEADLINE.get()
+    deadline = parent.child(BUDGET_S) if parent is not None else Deadline.after(BUDGET_S)
+    actions, marks, expected = [], None, None
     try:
-        bound = replace(watch, store=redis_budget.bounded(watch.store, budget))
-        state = read(bound.store, watch.slug)
-        _run(bound, state, actions)
+        expected = bound.store.redis.get(bound.store.key(watch.slug, KEY))
+        marks = json.loads(expected) if expected else {}
+        observed = authority(bound)
+        snapshot = gather(bound, marks)
+        snapshot["seats"] = observed[2]
+        with timing.step("night watch worker") as record:
+            reply = cpu_worker.WORKER.run(cpu_worker.NIGHT_WATCH, snapshot, deadline)
+            if record is not None:
+                record.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
+        actions = apply(bound, reply.value, expected, observed, deadline)
     except (redis_budget.Spent, RedisError) as exc:
         budget.why = budget.why or f"Redis failed: {exc}"
+        if marks is not None:
+            marks.update(at=watch.now_ms, generation=marks.get("generation", 0) + 1)
+            try:
+                client.eval(CAS, 1, watch.store.key(watch.slug, KEY), expected or "", json.dumps(marks))
+            except RedisError as failed:
+                budget.why = budget.why or f"Redis failed: {failed}"
+    except cpu_worker.WorkerError as exc:
+        budget.why = str(exc)
     finally:
-        try:
-            if state is not None:
-                client.set(watch.store.key(watch.slug, KEY), json.dumps(state))
-        except RedisError as exc:
-            budget.why = budget.why or f"Redis failed: {exc}"
         redis_budget.release(client, watch.store.redis)
     if budget.why:
         print(f"night watch skipped the rest of its pass, {budget.why}", file=sys.stderr)

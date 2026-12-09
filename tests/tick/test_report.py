@@ -1,6 +1,8 @@
 """The report steps run the tick wrapper's event, watch, findings, metrics, wake, snapshot, heartbeat and status calls."""
 
 import os
+from collections.abc import Mapping
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -26,8 +28,9 @@ from scripts.swarm import (
     timing,
     waits,
 )
-from scripts.swarm.status import findings
-from scripts.tick import engine, registry
+from scripts.tick import cpu_worker, engine, registry
+from scripts.tick.adapters.fakes import fake_tools
+from scripts.tick.adapters.host import JobHost
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain
 from scripts.tick.steps import PASS, CallStep, actions, actions_of, budgets, declared_keys, host, report
@@ -105,7 +108,23 @@ def _run(group: str, calls: list[tuple[Any, ...]], state: dict[str, Any], monkey
     monkeypatch.setattr(wake, "window_ms", lambda environ: ("window", environ is os.environ))
     monkeypatch.setattr(reaper, "scratch_homes", lambda slug, task: ("homes", slug, task))
     monkeypatch.setattr(tick_heartbeat, "write", lambda *args: calls.append(("heartbeat", *args)))
-    return actions(engine.run_group(group, Context(_State(state), Deadline.after(60.0))))
+
+    def health_gather(request: Mapping[str, object]) -> object:
+        calls.append(("health gather", request["config"], request["tasks"], request["events"], request["view"]))
+        return SimpleNamespace(snapshot="snapshot")
+
+    def health_apply(request: Mapping[str, object]) -> object:
+        calls.append(("health apply", request["found"]))
+        return ["health finding"]
+
+    def health_worker(name: str, payload: Any, deadline: Deadline) -> cpu_worker.Reply:
+        calls.append(("health worker", name, payload))
+        return cpu_worker.Reply(["raw finding"], 1, 0.0)
+
+    tools = replace(fake_tools(), host=JobHost({}, {"health gather": health_gather, "health apply": health_apply}))
+    monkeypatch.setattr(cpu_worker.WORKER, "run", health_worker)
+    report_steps = (*report.STEPS, next(step for step in registry.steps() if step.name == "progress heads"))
+    return actions(engine.run_group(group, Context(_State(state), Deadline.after(60.0), tools), steps=report_steps))
 
 
 def test_the_report_steps_sit_at_their_sites_in_legacy_order() -> None:
@@ -164,7 +183,7 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
     box: dict[str, Any] = {"live": {"a", "b"}}
     monkeypatch.setattr(progress, "origin", lambda path: ("origin", path))
     found = _run("wrapper events", calls, _pass(box), monkeypatch)
-    assert found == [f"ran {n}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13)]
+    assert found == [f"ran {n}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15)]
     assert calls[:5] == [
         ("skip", ledger_events.event_pass, "inbox", STORE, "sw", DOC, "ledger", 7, "view"),
         ("skip", done_gate.recheck_pass, STORE, "sw", DOC, "ledger", 7, "view"),
@@ -176,11 +195,13 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
         ("skip", quiet.quiet_pass, STORE, "sw", "rows", 7),
         ("skip", doc_report.report_pass, "inbox", "ledger", "sw", ["t"], 7, "wd"),
         ("skip", dispatcher.priorities, STORE, "sw", DOC, "ledger", "view", 7),
-        ("call", findings, STORE, "sw", CONFIG, ["t"], ["e"], "view"),
-        ("skip", ledger_events.findings_pass, "inbox", STORE, "sw", ["ran 11"], DOC),
+        ("health gather", CONFIG, ["t"], ["e"], "view"),
+        ("health worker", cpu_worker.HEALTH, "snapshot"),
+        ("health apply", ["raw finding"]),
+        ("skip", ledger_events.findings_pass, "inbox", STORE, "sw", ["health finding"], DOC),
         ("skip", progress.heads_pass, "redis", "sw", ["t"], "view", 7, ("origin", "/repo")),
     ]
-    assert box == {"live": {"a", "b"}, "found": ["ran 11"]}
+    assert box == {"live": {"a", "b"}, "health attempted": True, "found": ["health finding"]}
 
 
 @pytest.mark.feature("merge-pass-queue-group-limit")
@@ -205,12 +226,25 @@ def test_the_merge_pass_step_builds_its_room_from_the_swarm_merge_group_limit(mo
 
 
 def test_the_health_findings_read_no_tasks_or_events_from_an_empty_doc(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(timing, "call", lambda function, *args: calls.append((function, *args)) or ["f"])
+    calls: list[dict[str, Any]] = []
+    jobs: list[tuple[Any, ...]] = []
+    deadline = Deadline.after(10)
+
+    def run(request: dict[str, Any], *, deadline: Deadline) -> Any:
+        calls.append(request)
+        return SimpleNamespace(snapshot="snapshot") if request["job"] == "health gather" else ["f"]
+
+    tools = SimpleNamespace(host=SimpleNamespace(run=run), coordination=object(), inbox=object())
+    monkeypatch.setattr(cpu_worker.WORKER, "run", lambda *args: jobs.append(args) or cpu_worker.Reply([], 1, 0.0))
     box: dict[str, Any] = {}
-    assert report._health_findings(SimpleNamespace(), _pass(box, doc={}).get) is None  # pyright: ignore[reportPrivateUsage]
-    assert calls == [(findings, STORE, "sw", CONFIG, [], [], "view")]
-    assert box == {"found": ["f"]}
+    assert report._health_findings(SimpleNamespace(), _pass(box, doc={}, tools=tools, deadline=deadline).get) is None
+    assert calls[0]["job"] == "health gather"
+    assert calls[0]["tasks"] == calls[0]["events"] == []
+    assert calls[0]["config"] is CONFIG
+    assert calls[0]["view"] == "view"
+    assert calls[1]["job"] == "health apply"
+    assert jobs == [(cpu_worker.HEALTH, "snapshot", deadline)]
+    assert box == {"health attempted": True, "found": ["f"]}
 
 
 def test_the_stall_and_overrun_watches_share_the_live_agents(monkeypatch: pytest.MonkeyPatch) -> None:

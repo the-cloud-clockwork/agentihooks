@@ -38,7 +38,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | seat alarm | master seats | tick | 2 | 60 | ledger state | none | kept-placing-steps-first-on-the-placement-worker |
 | tick master | master seats | tick | 2 | 60 | drained resume | none | tick-master-launch-detached |
 | master alarm | master watch | slow | 2 | 60 | none | none | none |
-| night watch | master watch | slow | 22 | 120 | ledger state, sleeping | none | none |
+| night watch | master watch | slow | 22 | 120 | ledger state, sleeping | coordination, ledger, processes, runtime, source_control | night-watch-worker-freshness |
 | master stall | masters | slow | 2 | 60 | drained resume | none | none |
 | master wake | masters | tick | 2 | 60 | ledger state, stopped branch | none | none |
 | prompt stall | masters | slow | 2 | 60 | drained resume | none | none |
@@ -83,7 +83,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | doc report | wrapper events | slow | 2 | 600 | none | none | none |
 | done recheck | wrapper events | slow | 2 | 60 | tick view | none | none |
 | findings pass | wrapper events | slow | 2 | 60 | health findings | none | none |
-| health findings | wrapper events | slow | 8 | 60 | tick view | none | none |
+| health findings | wrapper events | slow | 8 | 60 | tick view | coordination, host | tick-health-findings-worker |
 | ledger event pass | wrapper events | slow | 2 | 60 | tick view | none | none |
 | master loop | wrapper events | tick | 2 | 120 | live agents, tick view | coordination, inbox | master-loop-seat-inbox |
 | merge pass | wrapper events | tick | 2 | 60 | tick view | none | none |
