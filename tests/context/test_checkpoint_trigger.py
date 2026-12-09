@@ -38,19 +38,15 @@ def test_a_non_master_session_typing_checkpoint_injects_nothing():
 
 
 def test_the_hook_injects_the_notice_uncompressed_and_unlogged(monkeypatch, master):
-    from hooks import hook_manager
-
     injected = []
     monkeypatch.setattr("hooks.common.inject_context", lambda *a, **k: injected.append((a, k)))
-    hook_manager._checkpoint_trigger({"session_id": "s1", "prompt": "checkpoint"}, True)
+    checkpoint_trigger.inject({"session_id": "s1", "prompt": "checkpoint"}, True)
     assert injected == [((checkpoint_trigger.NOTICE,), {"also_log": False, "skip_compression": True, "kind": "alert"})]
 
 
 def test_a_failing_trigger_check_is_logged_and_never_raises_into_the_hook(monkeypatch):
-    from hooks import hook_manager
-
     logged = []
     monkeypatch.setattr(checkpoint_trigger, "observe", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
-    monkeypatch.setattr(hook_manager, "log", lambda *a: logged.append(a))
-    hook_manager._checkpoint_trigger({"session_id": "s1", "prompt": "checkpoint"}, True)
+    monkeypatch.setattr("hooks.common.log", lambda *a: logged.append(a))
+    checkpoint_trigger.inject({"session_id": "s1", "prompt": "checkpoint"}, True)
     assert logged == [("checkpoint trigger failed", {"error": "disk full"})]

@@ -1,1 +1,0 @@
-The operator typing the single word "checkpoint" alone in a master pane now triggers the new `swarm-checkpoint` skill: it reads the master seat's latest checkpoints, reports the diff since the previous one, and records a new checkpoint for the interaction.

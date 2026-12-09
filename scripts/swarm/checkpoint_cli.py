@@ -3,18 +3,17 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from scripts.inbox.seats import SeatError
+from scripts.inbox.seats import CheckpointFields, SeatError
 from scripts.swarm import checkpoint_diff
 from scripts.swarm.store import RedisStore, SwarmError
 
 
 @dataclass(frozen=True)
-class CheckpointFields:
-    decisions: list[str]
-    reversed_decisions: list[str]
-    resolved: list[dict[str, str]]
-    open_items: list[dict[str, str]]
-    next_actions: list[str]
+class Resolution:
+    by: str
+    evidence: str
+    at: int
+    linked: int
 
 
 def parse_pair(raw: str, second: str) -> dict[str, str]:
@@ -35,48 +34,26 @@ def fields(args: argparse.Namespace) -> CheckpointFields:
 
 
 def add(store: RedisStore, address: str, occupant: str, args: argparse.Namespace, at: int) -> None:
-    built = fields(args)
     try:
-        number = store.memory.add_checkpoint(
-            address,
-            occupant,
-            at,
-            args.asked,
-            built.decisions,
-            built.reversed_decisions,
-            built.resolved,
-            built.open_items,
-            built.next_actions,
-        )
+        number = store.memory.add_checkpoint(address, occupant, at, args.asked, fields(args))
     except SeatError as exc:
         raise SwarmError(str(exc)) from exc
     print(json.dumps({"seat": address, "number": number}))
 
 
 def update(store: RedisStore, address: str, number: int, occupant: str, args: argparse.Namespace, at: int) -> None:
-    built = fields(args)
     try:
-        store.memory.update_checkpoint(
-            address,
-            number,
-            occupant,
-            at,
-            built.decisions,
-            built.reversed_decisions,
-            built.resolved,
-            built.open_items,
-            built.next_actions,
-        )
+        store.memory.update_checkpoint(address, number, occupant, at, fields(args))
     except SeatError as exc:
         raise SwarmError(str(exc)) from exc
     print(json.dumps({"seat": address, "number": number, "updated": True}))
 
 
-def resolve(
-    store: RedisStore, address: str, number: int, item: int, by: str, evidence: str, at: int, linked: int
-) -> None:
+def resolve(store: RedisStore, address: str, number: int, item: int, resolution: Resolution) -> None:
     try:
-        entry = store.memory.resolve_checkpoint_item(address, number, item, by, evidence, at, linked)
+        entry = store.memory.resolve_checkpoint_item(
+            address, number, item, resolution.by, resolution.evidence, resolution.at, resolution.linked
+        )
     except SeatError as exc:
         raise SwarmError(str(exc)) from exc
     print(json.dumps({"seat": address, "number": number, "item": item, "resolved": entry["resolved"]}))

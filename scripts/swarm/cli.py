@@ -12,8 +12,7 @@ agentihooks swarm <id> learned [--all]  caller notes and shared guidance; --all 
 agentihooks swarm <id> learned TEXT [--maturity data|note|insight|canon]
 agentihooks swarm <id> promote SEAT NUMBER insight|canon --reason TEXT | retire SEAT NUMBER --reason TEXT
 agentihooks swarm <id> culture add TEXT | culture set FILE | culture show | reindex
-agentihooks swarm <id> checkpoint add --asked TEXT [--decision T]... [--open TEXT|OWNER]... [--resolved TEXT|EVIDENCE]... [--next T]...
-agentihooks swarm <id> checkpoint list | show [NUMBER] [--since N] | update NUMBER ... | resolve NUMBER ITEM --evidence TEXT
+agentihooks swarm <id> checkpoint add --asked TEXT ... | list | show [NUMBER] [--since N] | update NUMBER ... | resolve NUMBER ITEM --evidence TEXT
 Agent identity comes from --as or AGENTIHOOKS_AGENT_NAME.
 Agent work: issue URL | pr URL | branch | publish | review | done | block NOTE | progress | wait
 Continuity: handoff DOC | park DOC | ready DOC | restack | confirm-handoff | restore-decision
@@ -2708,7 +2707,8 @@ def cmd_checkpoint(store: RedisStore, args: argparse.Namespace) -> None:
     elif args.action == "update":
         checkpoint_cli.update(store, seat, args.number, by, args, now_ms())
     elif args.action == "resolve":
-        checkpoint_cli.resolve(store, seat, args.number, args.item, by, args.evidence, now_ms(), args.linked)
+        resolution = checkpoint_cli.Resolution(by, args.evidence, now_ms(), args.linked)
+        checkpoint_cli.resolve(store, seat, args.number, args.item, resolution)
 
 
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:

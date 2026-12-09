@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from scripts.inbox.seats import SeatError, SeatMemory, SwarmCulture
+from scripts.inbox.seats import CheckpointFields, SeatError, SeatMemory, SwarmCulture
 
 
 @pytest.fixture
@@ -130,11 +130,13 @@ def test_add_checkpoint_keeps_decisions_open_resolved_and_next(memory):
         "rig-master-1",
         1,
         "status?",
-        decisions=["ship it"],
-        reversed_decisions=["skip review"],
-        resolved=[{"text": "flaky test", "evidence": "run 42 green"}],
-        open_items=[{"text": "warm writer proof", "owner": "master"}],
-        next_actions=["queue the pull request"],
+        CheckpointFields(
+            decisions=["ship it"],
+            reversed_decisions=["skip review"],
+            resolved=[{"text": "flaky test", "evidence": "run 42 green"}],
+            open_items=[{"text": "warm writer proof", "owner": "master"}],
+            next_actions=["queue the pull request"],
+        ),
     )
     (entry,) = memory.checkpoints("master@rig")
     assert entry["decisions"] == ["ship it"]
@@ -145,9 +147,15 @@ def test_add_checkpoint_keeps_decisions_open_resolved_and_next(memory):
 
 
 def test_update_checkpoint_extends_its_lists_and_records_who(memory):
-    memory.add_checkpoint("master@rig", "rig-master-1", 1, "status?", open_items=[{"text": "a", "owner": "master"}])
+    memory.add_checkpoint(
+        "master@rig", "rig-master-1", 1, "status?", CheckpointFields(open_items=[{"text": "a", "owner": "master"}])
+    )
     entry = memory.update_checkpoint(
-        "master@rig", 1, "rig-master-2", 2, decisions=["ship it"], open_items=[{"text": "b", "owner": "eng-1"}]
+        "master@rig",
+        1,
+        "rig-master-2",
+        2,
+        CheckpointFields(decisions=["ship it"], open_items=[{"text": "b", "owner": "eng-1"}]),
     )
     assert [item["text"] for item in entry["open"]] == ["a", "b"]
     assert entry["decisions"] == ["ship it"]
@@ -161,7 +169,11 @@ def test_update_checkpoint_refuses_a_missing_number(memory):
 
 def test_resolve_checkpoint_item_moves_it_out_of_open_with_evidence(memory):
     memory.add_checkpoint(
-        "master@rig", "rig-master-1", 1, "status?", open_items=[{"text": "warm writer proof", "owner": "master"}]
+        "master@rig",
+        "rig-master-1",
+        1,
+        "status?",
+        CheckpointFields(open_items=[{"text": "warm writer proof", "owner": "master"}]),
     )
     resolved = memory.resolve_checkpoint_item("master@rig", 1, 1, "rig-master-2", "merged pr 99", 2, linked=3)
     assert resolved["resolved"] == {"by": "rig-master-2", "evidence": "merged pr 99", "at": 2, "linked_checkpoint": 3}
@@ -178,13 +190,17 @@ def test_resolve_checkpoint_item_moves_it_out_of_open_with_evidence(memory):
     ],
 )
 def test_resolve_checkpoint_item_refuses_a_bad_target_or_empty_evidence(memory, number, item, evidence, refusal):
-    memory.add_checkpoint("master@rig", "rig-master-1", 1, "status?", open_items=[{"text": "only", "owner": "master"}])
+    memory.add_checkpoint(
+        "master@rig", "rig-master-1", 1, "status?", CheckpointFields(open_items=[{"text": "only", "owner": "master"}])
+    )
     with pytest.raises(SeatError, match=refusal):
         memory.resolve_checkpoint_item("master@rig", number, item, "rig-master-2", evidence, 2, linked=0)
 
 
 def test_resolve_checkpoint_item_refuses_an_item_already_resolved(memory):
-    memory.add_checkpoint("master@rig", "rig-master-1", 1, "status?", open_items=[{"text": "only", "owner": "master"}])
+    memory.add_checkpoint(
+        "master@rig", "rig-master-1", 1, "status?", CheckpointFields(open_items=[{"text": "only", "owner": "master"}])
+    )
     memory.resolve_checkpoint_item("master@rig", 1, 1, "rig-master-1", "done", 2, linked=0)
     with pytest.raises(SeatError, match="^checkpoint 1 open item 1 is already resolved$"):
         memory.resolve_checkpoint_item("master@rig", 1, 1, "rig-master-1", "again", 3, linked=0)
