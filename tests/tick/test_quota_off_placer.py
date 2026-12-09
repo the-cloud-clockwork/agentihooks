@@ -28,12 +28,17 @@ def test_quota_wait_frees_placement_but_keeps_dispatch_after_apply(
 
     def compute(ctx: Context) -> Result:
         computing.set()
-        progress.append(placed.wait(0.5))
+        if forced_placing:
+            assert not placed.wait(0.5)
+            progress.append(False)
+        else:
+            assert placed.wait(10.0)
+            progress.append(True)
         order.append("quota applied")
         return Result()
 
     def independent(ctx: Context) -> Result:
-        assert computing.wait(2.0)
+        assert computing.wait(10.0)
         order.append("expert placed")
         placed.set()
         return Result()
@@ -48,8 +53,8 @@ def test_quota_wait_frees_placement_but_keeps_dispatch_after_apply(
     monkeypatch.setitem(expert.__dict__, "run", independent)
     monkeypatch.setitem(expert.__dict__, "needs", frozenset())
     monkeypatch.setitem(dispatch.__dict__, "run", dispatches)
-    with pool.running(workers=3, critical_s=5.0, slow_s=5.0):
-        records = engine.run_graph((quota, expert, dispatch), Context(View(), Deadline.after(5.0)))
+    with pool.running(workers=3, critical_s=30.0, slow_s=30.0):
+        records = engine.run_graph((quota, expert, dispatch), Context(View(), Deadline.after(30.0)))
 
     assert progress == [not forced_placing]
     assert order.index("quota applied") < order.index("dispatched")

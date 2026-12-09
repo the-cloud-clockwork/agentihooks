@@ -28,8 +28,10 @@ def refresh(
     with tick.PLACING:
         if deadline.expired:
             raise cpu_worker.Expired("quota snapshot deadline ended")
-        if not hasattr(runtime, "quota_capacity"):
-            return quota_notice.notices(slug, store, now_ms)
+        if not hasattr(runtime, "quota_snapshot"):
+            return capacity.apply(slug, config, store, ledger, runtime, now_ms) + quota_notice.notices(
+                slug, store, now_ms
+            )
         found = gather(slug, config, store, ledger, runtime, now_ms)
         authority = tick.panic.state(store, slug)
     with timing.step("quota worker") as record:
