@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1446 · 2026-12-10
+
+### 2026-12-10 · f4fa9594ce34 · #15684 · @nestorcolt
+
+**Slave lane slice 3/7: master permission and quota parity for the slave lane**
+
+This change widens four existing master-only checks—session authority, quota policy, ledger task-blocking, and enhancement apply/refused decisions—so a `slave@...` seat is now treated exactly like its paired `master@...` seat. It exempts slave sessions from the worker-stop quota line, keeps them off the pool-token route, and grants them the same ledger task-block and enhancement-decision authority as master. No new symbols or branches were added, only existing checks extended, and no current tests assert slave should be excluded, so this is a safe, test-covered step toward giving every master's slave clone matching permissions and quota, per the slave-lane rollout plan.
+
 ## v2.17.1444 · 2026-12-10
 
 ### 2026-12-10 · 970c47ca771d · #15656 · @agenticore-app
