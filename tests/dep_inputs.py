@@ -206,7 +206,16 @@ class DepInputs:
             self.site_file().unlink(missing_ok=True)
 
     def child_reads(self, log: Path) -> set[str]:
-        return set(log.read_text().splitlines()) if log.is_file() else set()
+        import time
+
+        start = time.perf_counter()
+        found = set(log.read_text().splitlines()) if log.is_file() else set()
+        probe = self.__dict__.setdefault("probe", {"reads": 0, "lines": 0, "seconds": 0.0, "logs": {}})
+        probe["reads"] += 1
+        probe["lines"] += len(found)
+        probe["seconds"] += time.perf_counter() - start
+        probe["logs"][str(log)] = probe["logs"].get(str(log), 0) + 1
+        return found
 
     def importing(self, frame: FrameType | None) -> str | None:
         """The repository module, other than the one being collected, whose top level code runs innermost."""
@@ -507,8 +516,36 @@ class DepInputs:
         shared = set(self.relative(self.shared[0] | self.child_reads(self.children / f"{os.getpid()}-shared"), checked))
         for test, log in self.logs.items():
             self.tests[test][0].update(self.child_reads(log))
+        import time
+
+        before = dict(self.__dict__.get("probe", {"reads": 0, "lines": 0, "seconds": 0.0}))
+        start = time.perf_counter()
         lines = [self.line(test, shared, checked) for test in self.tests]
         (self.folder / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
+        probe = self.__dict__.get("probe", {"reads": 0, "lines": 0, "seconds": 0.0, "logs": {}})
+        top = sorted(probe.get("logs", {}).items(), key=lambda item: -item[1])[:5]
+        evidence = os.environ.get("CI_LEG_EVIDENCE")
+        if evidence:
+            Path(evidence).mkdir(parents=True, exist_ok=True)
+            Path(evidence, f"dep-timing-{os.getpid()}.json").write_text(
+                json.dumps(
+                    {
+                        "tests": len(self.tests),
+                        "finish_seconds": round(time.perf_counter() - start, 3),
+                        "run_reads": before["reads"],
+                        "run_lines": before["lines"],
+                        "run_read_seconds": round(before["seconds"], 3),
+                        "total_reads": probe["reads"],
+                        "total_lines": probe["lines"],
+                        "total_read_seconds": round(probe["seconds"], 3),
+                        "distinct_logs": len(probe.get("logs", {})),
+                        "top": [
+                            (Path(name).name, count, Path(name).stat().st_size if Path(name).exists() else -1)
+                            for name, count in top
+                        ],
+                    }
+                )
+            )
 
 
 def pytest_configure(config: pytest.Config) -> None:
