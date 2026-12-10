@@ -5069,6 +5069,16 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
+      - name: Retain the native timeout hook mutation source
+        if: always() && steps.mutate.outcome != 'skipped' && hashFiles('.mutation-gate/*/mutants/scripts/ci_leg_evidence.py') != ''
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: native-timeout-mutation-source
+          path: .mutation-gate/*/mutants/scripts/ci_leg_evidence.py
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Refine mutation shards from measured statistics
         id: refine
         if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.stats_parts != '[0]'
