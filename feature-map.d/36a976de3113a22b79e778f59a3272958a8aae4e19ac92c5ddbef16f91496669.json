@@ -1,0 +1,14 @@
+{
+  "id": "master-loop-deliver-accepts-slave",
+  "origin": "operator",
+  "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run. The slaves are rhe ones that will handle crons and all the shits that are over saturating the master everything that is not primary coding lr main tasks work goes to its slave, and the slave pings masters with reports every 30 mins only or asks the master stuff only when necessary. An slave has the same permissions that a master exactly the same profile model and effort. It is a clone bht with different name that work in in secondary type of work and lives to obey the master but it is as autonomous as possible.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-progress-stall",
+  "behaviour": "scripts.swarm.master_loop.deliver closes its window whether the stored item landed at the master seat or at its live slave's address, so the master loop digest does not retry forever once a live slave exists and the inbox reroutes the item to it.",
+  "seam": "scripts.swarm.master_loop.deliver, scripts.swarm_v2.slave_seats.slave_seat_address",
+  "semgrep_rule": "feature-master-loop-deliver-accepts-slave",
+  "live_check": ["python", "-m", "scripts.swarm.master_loop"],
+  "tests": [
+    "tests/swarm/test_slave_inbox_routing.py::test_deliver_accepts_the_rerouted_slave_address"
+  ]
+}
