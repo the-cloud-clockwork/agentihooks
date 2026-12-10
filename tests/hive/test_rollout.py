@@ -132,15 +132,20 @@ def test_a_lease_left_by_a_dead_sync_halts_the_rollout_for_the_waiting_hive(monk
     clock = wall_clock(monkeypatch, module, sync_died)
     start = clock[0]
     module.acquire(cluster, "default", "shared", "first", timeout=0)
-    with pytest.raises(module.Halted, match="first"):
+    with pytest.raises(module.Halted) as failed:
         module.acquire(cluster, "default", "shared", "second", hive_namespace="hive")
+    assert str(failed.value) == (
+        f"hive rollout lease is still held by first past its {module.LEASE_SECONDS}s lease limit with no "
+        "confirmed healthy release; halting the rollout for every later hive"
+    )
     assert set(seen) == {"first"}
     assert module.LEASE_SECONDS < clock[0] - start <= module.LEASE_SECONDS + 5
     assert cluster.lease["spec"]["holderIdentity"] == "first"
     assert len(cluster.events) == 1
     assert cluster.events[0]["reason"] == "HiveRolloutHalted"
     assert cluster.events[0]["metadata"]["namespace"] == "hive"
-    assert "first" in cluster.events[0]["message"]
+    assert cluster.events[0]["message"] == str(failed.value)
+    assert cluster.events[0]["source"]["component"] == "second"
 
 
 def test_halted_without_a_hive_namespace_raises_no_alert(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -169,6 +174,29 @@ def test_a_failed_alert_post_never_masks_the_halted_rollout(monkeypatch: pytest.
     module.acquire(cluster, "default", "shared", "first", timeout=0)
     with pytest.raises(module.Halted, match="first"):
         module.acquire(cluster, "default", "shared", "second", hive_namespace="hive")
+
+
+def test_alert_raises_the_exact_warning_event_the_master_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    monkeypatch.setattr(module.time, "time", lambda: 200.0)
+    module.alert(cluster, "team/one", "swarm-hive-001/swarm-hive-001", "halted: lease stuck")
+    assert len(cluster.events) == 1
+    assert cluster.calls[-1][1] == "/api/v1/namespaces/team%2Fone/events"
+    stamp = module.micro_time(200.0)
+    assert cluster.events[0] == {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {"generateName": "hive-rollout-halted-", "namespace": "team/one"},
+        "involvedObject": {"apiVersion": "v1", "kind": "Namespace", "name": "team/one"},
+        "reason": "HiveRolloutHalted",
+        "message": "halted: lease stuck",
+        "type": "Warning",
+        "source": {"component": "swarm-hive-001/swarm-hive-001"},
+        "firstTimestamp": stamp,
+        "lastTimestamp": stamp,
+        "count": 1,
+    }
 
 
 @pytest.mark.feature("hive-rollout-staggered-cooloff")
