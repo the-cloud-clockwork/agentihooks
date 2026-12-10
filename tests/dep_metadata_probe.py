@@ -13,9 +13,16 @@ def test_baseline_unit_finish() -> None:
     environment = {
         **os.environ,
         "DEP_INPUTS_DIR": str(report / "inputs"),
-        "COVERAGE_FILE": str(report / ".coverage"),
     }
-    for key in ("PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "CI_REUSED", "GH_TOKEN", "GITHUB_TOKEN", "CI_QUEUE_TOKEN"):
+    for key in (
+        "PYTEST_ADDOPTS",
+        "PYTEST_CURRENT_TEST",
+        "CI_REUSED",
+        "COVERAGE_FILE",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "CI_QUEUE_TOKEN",
+    ):
         environment.pop(key, None)
     command = [
         sys.executable,
@@ -51,3 +58,4 @@ def test_baseline_unit_finish() -> None:
     print(json.dumps({"returncode": result.returncode, "finish": rows}), flush=True)
     assert sum(row["tests"] for row in rows) == len(nodes), (result.returncode, rows)
     assert all("seconds" in row for row in rows if row["tests"]), rows
+    assert result.returncode == 0, (result.returncode, report / "unit.log")
