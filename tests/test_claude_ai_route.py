@@ -376,6 +376,18 @@ def test_a_chosen_slot_outside_the_slot_range_refuses(
     assert executed == []
 
 
+def test_a_trailing_slot_flag_without_a_value_refuses(
+    rendered: Path, executed: list[tuple[str, list[str], dict[str, str]]]
+) -> None:
+    from scripts.claude_quota_balancer import RoutingError
+
+    _slot(1, PREFERRED)
+    with pytest.raises(RoutingError) as refused:
+        claude_ai.launch_claude("/opt/claude", ["-r", "--slot"], _environ(rendered), "")
+    assert str(refused.value) == f"master login slot  is outside 1 to {login.MAX_SLOTS}"
+    assert executed == []
+
+
 def test_settings_that_bring_back_a_credential_refuse_before_any_login_is_read(rendered, monkeypatch, executed):
     from scripts.claude_quota_balancer import RoutingError
 

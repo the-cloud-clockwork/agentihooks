@@ -64,13 +64,9 @@ def _slot(args: list[str]) -> tuple[str | None, list[str]]:
 
 
 def _number(chosen: str) -> int:
-    try:
-        number = int(chosen)
-    except ValueError:
-        number = 0
-    if number not in login.numbers():
+    if not chosen.isdecimal() or int(chosen) not in login.numbers():
         raise login.LoginRefused(login.SLOT_RANGE.format(number=chosen, cap=login.MAX_SLOTS))
-    return number
+    return int(chosen)
 
 
 def _spent(environ: Mapping[str, str], found: str, now: float) -> str:
