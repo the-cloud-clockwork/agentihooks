@@ -6,6 +6,7 @@ import tomllib
 from collections.abc import Callable, Iterator
 from os import environ
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -362,6 +363,22 @@ def test_a_short_file_is_not_parsed_unless_ruff_reports_it(tmp_path: Path, monke
         "long.py::method": {"function-lines": size_limits.FUNCTION_LINES + 1},
     }
     assert sorted(parsed) == sorted([EIGHT_PARAMETERS, long])
+
+
+@pytest.mark.feature("size-measure-pool-children-start-fresh")
+def test_the_measure_pool_starts_its_children_with_spawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[str] = []
+    real = size_limits.ProcessPoolExecutor
+
+    def recording(**options: Any) -> Any:
+        started.append(options["mp_context"].get_start_method())
+        return real(**options)
+
+    monkeypatch.setattr(size_limits, "ProcessPoolExecutor", recording)
+    long = _function("method", size_limits.FUNCTION_LINES + 1)
+    tree = _tree(tmp_path, {"long.py": long})
+    assert size_limits.measure(tree) == {"long.py::method": {"function-lines": size_limits.FUNCTION_LINES + 1}}
+    assert started == ["spawn"]
 
 
 class _SerialPool:
