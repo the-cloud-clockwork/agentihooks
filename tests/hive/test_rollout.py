@@ -535,6 +535,15 @@ def test_missing_lease_and_missing_replacement_never_release_ownership():
     assert cluster.lease["spec"]["holderIdentity"] == "first"
 
 
+def test_a_successful_release_clears_any_stale_release_failed_annotation():
+    module = rollout()
+    cluster = Cluster()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.lease["metadata"].setdefault("annotations", {})[module.RELEASE_FAILED_ANNOTATION] = "1"
+    module.release(cluster, "default", "shared", "first", "hive", "own")
+    assert module.RELEASE_FAILED_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+
+
 @pytest.mark.parametrize("action", ["acquire", "release", "ready"])
 def test_hook_entrypoint_routes_to_the_exclusive_protocol(monkeypatch, tmp_path, action):
     import sys
@@ -642,7 +651,7 @@ def test_resource_names_are_quoted_as_single_url_segments():
 
 
 @pytest.mark.feature("hive-rollout-staggered-cooloff")
-@pytest.mark.parametrize("action", ["acquire", "release", "abandon"])
+@pytest.mark.parametrize("action", ["acquire", "release", "abandon", "clear"])
 def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.MonkeyPatch, action: str) -> None:
     import sys
 
