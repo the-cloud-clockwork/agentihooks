@@ -1,0 +1,14 @@
+{
+  "id": "hive-rollout-staggered-cooloff",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-staggered-rollout",
+  "behaviour": "With more than one hive sharing a rollout lease, a release reaches one hive at a time: scripts.hive.rollout.acquire refuses the freed lease until workers.rollout.coolOffSeconds (default 1800) has passed since the previous hive's confirmed-healthy release, and a lease still held past its lease duration with no confirmed-healthy release raises Halted instead of being handed to the waiting hive, stopping the rollout for every later hive and raising a Warning Event in the waiting hive's own namespace for the swarm master to see.",
+  "seam": "scripts.hive.rollout.acquire, scripts.hive.rollout.release, scripts.hive.rollout.healthy_at, deploy/helm/agentihooks-swarm/templates/hive-rollout.yaml --cool-off-seconds",
+  "tests": [
+    "tests/hive/test_rollout.py::test_a_lease_left_by_a_dead_sync_halts_the_rollout_for_the_waiting_hive",
+    "tests/hive/test_rollout.py::test_a_healthy_release_still_holds_the_next_hive_for_its_cool_off",
+    "tests/hive/test_rollout.py::test_release_records_when_the_hive_was_confirmed_healthy",
+    "tests/hive/test_rollout.py::test_hook_cli_defaults_and_overrides_reach_the_protocol"
+  ],
+  "semgrep_rule": "feature-hive-rollout-lease-owner-only"
+}
