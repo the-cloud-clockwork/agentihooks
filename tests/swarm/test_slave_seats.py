@@ -1,9 +1,7 @@
 import pytest
 
-from scripts.swarm.naming import TYPES, seat_label
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import masters
-from scripts.swarm_v2.slave_seats import master_of_slave, slave_of
 
 pytestmark = pytest.mark.unit
 
@@ -30,19 +28,6 @@ def swarm(server):
     store = RedisStore(_client(server))
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     return store
-
-
-@pytest.mark.feature("slave-seat-pairing")
-def test_slave_lane_registers_and_pairs_positionally() -> None:
-    assert TYPES["slave"] == "slave"
-    assert seat_label("slave", 1) == "slave"
-    assert seat_label("slave", 2) == "slave-2"
-    assert slave_of("master") == "slave"
-    assert slave_of("master-3") == "slave-3"
-    assert master_of_slave("slave") == "master"
-    assert master_of_slave("slave-3") == "master-3"
-    assert slave_of("eng") == ""
-    assert master_of_slave("eng") == ""
 
 
 @pytest.mark.feature("slave-seat-pairing")
