@@ -386,6 +386,19 @@ def test_a_zero_memory_budget_is_reported_once_and_leases_nothing(
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
+def test_a_one_byte_memory_budget_is_not_reported_as_zero(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    client = Mock(spec=worker.Client)
+    client.lease.return_value = []
+    pod = worker.Worker(client, {}, "pod", 5, tmp_path, wait_ms=0, stopping=threading.Event(), memory_bytes=1)
+    try:
+        assert pod.run_once() == []
+        assert worker.ZERO_BUDGET not in capsys.readouterr().err
+        assert pod.told_zero_budget is False
+    finally:
+        pod.pool.shutdown()
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
 def test_a_crash_retried_after_completion_keeps_its_attempt_beside_a_later_reap() -> None:
     import fakeredis
 
@@ -438,9 +451,14 @@ def test_a_unit_report_carries_the_peak_of_its_sandboxed_runs_once(tmp_path: Pat
 
     size = 128 * 1024**2
     box = sandbox.Sandbox(tmp_path, tmp_path, sandbox.PortAllocator(20_000, 20_099, 10), {})
+    fresh: list[int] = []
+    thread = threading.Thread(target=lambda: fresh.append(sandbox.take_peak()))
+    thread.start()
+    thread.join()
+    assert fresh == [0]
     sandbox.take_peak()
-    small = box.run([sys.executable, "-c", ALLOCATE, str(size), "0"], 30.0, net=True)
     large = box.run([sys.executable, "-c", ALLOCATE, str(2 * size), "0"], 30.0, net=True)
+    small = box.run([sys.executable, "-c", ALLOCATE, str(size), "0"], 30.0, net=True)
     assert (small.code, large.code) == (0, 0)
     assert size <= small.peak_bytes < large.peak_bytes
     report = json.loads(executors._report(tmp_path, {"seconds": 1.0}).read_text())
@@ -456,7 +474,9 @@ def test_the_scheduler_publishes_each_kinds_last_measured_peak() -> None:
     metrics.observe_unit(registry, "queue", "static", 1, {"seconds": 2.0, "peak_memory_bytes": GIB})
     metrics.observe_unit(registry, "queue", "static", 1, {"seconds": 2.0, "peak_memory_bytes": 0})
     metrics.observe_unit(registry, "queue", "mutant", 1, {"seconds": 2.0})
+    metrics.observe_unit(registry, "queue", "stats", 1, {"seconds": 2.0, "peak_memory_bytes": 1})
     text = registry.render()
+    assert 'ci_lab_unit_peak_memory_bytes{kind="stats"} 1.0' in text
     assert f'ci_lab_unit_peak_memory_bytes{{kind="static"}} {float(GIB)}' in text
     assert 'ci_lab_unit_peak_memory_bytes{kind="mutant"}' not in text
 

@@ -27,13 +27,18 @@ __all__ = [
     "whitelist_key",
 ]
 
-_PEAK = threading.local()
+
+class _Peak(threading.local):
+    bytes: int = 0
+
+
+_PEAK = _Peak()
 
 
 def take_peak() -> int:
     """Return the largest peak resident bytes a sandboxed run on this thread reached since the last take, and start
     counting again from zero."""
-    peak = getattr(_PEAK, "bytes", 0)
+    peak = _PEAK.bytes
     _PEAK.bytes = 0
     return peak
 
@@ -160,7 +165,7 @@ class Sandbox:
             log = directory / "log.txt"
             command = argv_for(argv, env, bwrap, self.readonly, net)
             code, peak = measure_process(command, self.cwd, timeout, log)
-            _PEAK.bytes = max(getattr(_PEAK, "bytes", 0), peak)
+            _PEAK.bytes = max(_PEAK.bytes, peak)
             return Outcome(code=code, log=log, peak_bytes=peak)
         finally:
             self.ports.give(ports)
