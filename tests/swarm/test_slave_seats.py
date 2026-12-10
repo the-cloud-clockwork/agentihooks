@@ -73,6 +73,11 @@ def test_launch_front_follows_the_paired_masters_front_door_status() -> None:
 
 
 @pytest.mark.feature("slave-lane-quota-route-parity")
+def test_launch_front_matches_the_seat_before_the_first_at_sign_only() -> None:
+    assert launch_front(SLUG, "slave", f"slave@second@{SLUG}") is True
+
+
+@pytest.mark.feature("slave-lane-quota-route-parity")
 def test_quota_open_unreserves_a_master_reserved_account_for_the_slave_lane_too(tmp_path) -> None:
     from dataclasses import replace
 
