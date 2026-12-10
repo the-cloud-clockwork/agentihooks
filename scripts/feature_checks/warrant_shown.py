@@ -14,6 +14,7 @@ from typing import Any
 from scripts.inbox import note_age
 from scripts.seat_brief import sources
 from scripts.swarm import learned_cli, prompt
+from scripts.swarm.store import SwarmError
 
 SLUG = "sw"
 SEAT = "eng-1@sw"
@@ -72,9 +73,10 @@ def _resource() -> list[str]:
 
 
 def _listed() -> list[str]:
-    """What the learned listing prints, fifteen days on, for the two notes written at the start of the clock."""
+    """What the learned listing prints, fifteen days on, for the two notes written at the start of the clock: a
+    line it refuses as not six columns is left out."""
     printed = io.StringIO()
-    with contextlib.redirect_stdout(printed):
+    with contextlib.redirect_stdout(printed), contextlib.suppress(SwarmError):
         learned_cli.listing(_notes(0), AGED)
     return printed.getvalue().splitlines()
 

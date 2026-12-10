@@ -20,7 +20,12 @@ def refusal(maturity: str, warrant: str) -> str:
     return ONLY_CANON if warrant else ""
 
 
+def held(note: dict[str, Any]) -> str:
+    """The warrant the note carries when it is canon, empty for any other note."""
+    return note.get("warrant", "") if note.get("maturity") == CANON else ""
+
+
 def shown(note: dict[str, Any]) -> str:
-    """The note's text, with its warrant after it when the note carries one."""
-    held = note.get("warrant")
-    return f"{note['text']} (warrant: {held})" if held else note["text"]
+    """The note's text, with its warrant after it when the note is canon and carries one."""
+    kept = held(note)
+    return f"{note['text']} (warrant: {kept})" if kept else note["text"]

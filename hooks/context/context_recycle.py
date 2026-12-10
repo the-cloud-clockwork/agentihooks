@@ -259,8 +259,13 @@ def _allowed_command(command: str, slug: str, expert: bool) -> bool:
 
 
 def learned_step(args: list[str]) -> bool:
-    """Whether the words after `learned` are a note alone, with its maturity, or with its maturity and warrant."""
-    return len(args) % 2 == 1 and args[1::2] in ([], ["--maturity"], ["--maturity", "--warrant"])
+    """Whether the words after `learned` are a note alone, with its maturity, or as canon with its warrant."""
+    flags = dict(zip(args[1::2], args[2::2], strict=False))
+    if len(args) != 1 + 2 * len(flags):
+        return False
+    if set(flags) == {"--maturity", "--warrant"}:
+        return flags["--maturity"] == "canon"
+    return set(flags) <= {"--maturity"}
 
 
 def _swarm_step(args: list[str], slug: str, expert: bool) -> bool:

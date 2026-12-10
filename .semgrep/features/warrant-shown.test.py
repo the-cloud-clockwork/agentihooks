@@ -1,3 +1,5 @@
+from typing import Any
+
 from scripts.inbox import note_age, warrant
 from scripts.swarm import learned_cli
 
@@ -16,12 +18,12 @@ row = f"{NOTE['seat']}\t{NOTE['number']}\t{NOTE['maturity']}\t{NOTE['text']}"
 row = learned_cli.row(NOTE, 0)
 
 
-def _list_learned(store, slug, seat, *, all_seats):
+def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
     for note in store.memory.scoped(slug, seat, all_seats=all_seats):
         # ruleid: feature-warrant-shown
         print(note["text"])
 
 
-def _list_learned(store, slug, seat, *, all_seats):
+def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
     # ok: feature-warrant-shown
     learned_cli.listing(store.memory.scoped(slug, seat, all_seats=all_seats), 0)
