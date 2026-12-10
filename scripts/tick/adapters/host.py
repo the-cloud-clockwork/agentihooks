@@ -46,6 +46,7 @@ def _health_apply(slug: str, request: Mapping[str, Any]) -> object:
 
 def local_host(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> JobHost:
     """Wire the controller host sample and the refresh and snapshot jobs of one swarm."""
+    from scripts.hive import rollout_halts
     from scripts.ledger_knowledge import warm_job
     from scripts.swarm import host_budget, refresh_job, snapshot_job, workflow_job
 
@@ -58,5 +59,6 @@ def local_host(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> Jo
             "knowledge": lambda request: warm_job.start(slug, environ),
             "refresh": lambda request: refresh_job.start(store, slug),  # pyright: ignore[reportUnknownMemberType]
             "snapshot": lambda request: snapshot_job.start(store, slug, request["now_ms"], environ),  # pyright: ignore[reportUnknownMemberType]
+            "hive rollout halts": lambda request: rollout_halts.halted(store, slug, environ),
         },
     )
