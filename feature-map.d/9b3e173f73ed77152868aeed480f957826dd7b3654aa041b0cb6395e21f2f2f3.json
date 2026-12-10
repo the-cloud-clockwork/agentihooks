@@ -1,0 +1,15 @@
+{
+  "id": "slave-launch-clones-master",
+  "origin": "operator",
+  "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run. The slaves are rhe ones that will handle crons and all the shits that are over saturating the master everything that is not primary coding lr main tasks work goes to its slave, and the slave pings masters with reports every 30 mins only or asks the master stuff only when necessary. An slave has the same permissions that a master exactly the same profile model and effort. It is a clone bht with different name that work in in secondary type of work and lives to obey the master but it is as autonomous as possible.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-progress-stall",
+  "behaviour": "A slave launches on its live master's own account or claude ai login slot, the master profile, and the master's model; its effort follows the same front door versus backend split as a master (xhigh for the front door's slave, high otherwise), and runtime.spawn routes a slave's quota account lookup through the master-reserved pool the same way it does for a master.",
+  "seam": "scripts.swarm_v2.slave_seats._launch_assignment, scripts.swarm_v2.slave_seats.launch_front, scripts.swarm.effort_range.bounds, scripts.swarm.runtime.MASTER_LANES",
+  "semgrep_rule": "feature-slave-launch-clones-master",
+  "live_check": ["python", "-m", "scripts.swarm_v2.slave_seats"],
+  "tests": [
+    "tests/swarm/test_slave_seats.py::test_launch_assignment_clones_the_masters_harness_model_and_account",
+    "tests/swarm/test_slave_seats.py::test_launch_front_follows_the_paired_masters_front_door_status"
+  ]
+}

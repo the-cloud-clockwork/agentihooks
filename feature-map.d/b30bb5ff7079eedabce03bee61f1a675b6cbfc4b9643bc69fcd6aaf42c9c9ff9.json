@@ -1,0 +1,17 @@
+{
+  "id": "slave-seat-pairing",
+  "origin": "operator",
+  "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run. The slaves are rhe ones that will handle crons and all the shits that are over saturating the master everything that is not primary coding lr main tasks work goes to its slave, and the slave pings masters with reports every 30 mins only or asks the master stuff only when necessary. An slave has the same permissions that a master exactly the same profile model and effort. It is a clone bht with different name that work in in secondary type of work and lives to obey the master but it is as autonomous as possible.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-progress-stall",
+  "behaviour": "The slave lane pairs bare seat master with slave and master-N with slave-N (scripts.swarm.naming.TYPES, seat_label). scripts.swarm_v2.masters.held, scripts.inbox.pool.live_masters and front_door.door never recognize the slave lane: a slave record is never counted as a master seat, never numbered by the master pool and never becomes the front door's acting lead.",
+  "seam": "scripts.swarm.naming.seat_label, scripts.swarm_v2.slave_seats.slave_of, scripts.swarm_v2.slave_seats.master_of_slave, scripts.swarm_v2.masters.held",
+  "semgrep_rule": "feature-slave-never-counted-as-master",
+  "live_check": ["python", "-m", "scripts.swarm_v2.slave_seats"],
+  "tests": [
+    "tests/swarm/test_slave_seats.py::test_slave_lane_registers_and_pairs_positionally",
+    "tests/swarm/test_slave_seats.py::test_masters_held_never_counts_a_slave_record",
+    "tests/swarm/test_slave_seats.py::test_held_counts_any_master_lane_record_whatever_its_seat_string",
+    "tests/swarm/test_slave_seats.py::test_live_masters_includes_any_master_lane_seat_string"
+  ]
+}

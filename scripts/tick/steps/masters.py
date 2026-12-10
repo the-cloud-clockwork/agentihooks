@@ -28,7 +28,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
 from scripts.tick.ports.contracts import Coordination
 from scripts.tick.ports.tools import Tools
-from scripts.tick.step import Domain
+from scripts.tick.step import Domain, Lane
 from scripts.tick.steps import CallStep, Left, budgets, hold, pass_domains, tasks
 
 __all__ = [
@@ -576,3 +576,28 @@ def _master_tools(slug: str, store: RedisStore, runtime: Any) -> Tools:
 
 
 tick: Any = import_module("scripts.swarm.tick")
+
+
+def _slave_seats(tick: Any, get: Callable[[str], Any]) -> Any:
+    from scripts.swarm_v2 import slave_seats
+
+    return tick.skip_refused(
+        slave_seats.run, get("slug"), get("config"), get("store"), get("runtime"), get("doc"), get("now_ms")
+    )
+
+
+registry.register(
+    CallStep(
+        "slave-seats",
+        SEATS,
+        _slave_seats,
+        needs=RESUMED,
+        reads=pass_domains("config", "doc"),
+        writes=frozenset(),
+        lane=Lane("tick"),
+        effects=frozenset(),
+        feature="slave-seat-tick-step",
+        kept=True,
+        placing=True,
+    )
+)

@@ -7,7 +7,7 @@ from scripts.doctor import priming
 from scripts.inbox.seats import MATURITIES
 from scripts.swarm import expert_launch, naming, plan_review
 from scripts.swarm.health.verdicts import VERDICTS
-from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER
+from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER, SLAVE
 from scripts.swarm_ledger import ledger_close, ledger_kinds, plan_read
 from scripts.swarm_v2 import masters
 
@@ -321,6 +321,37 @@ def build_dispatcher(slug: str, repo: str, name: str, task: dict, autonomy: str 
     return "\n".join(lines) + "\n"
 
 
+def build_slave(slug: str, repo: str, name: str, task: dict, autonomy: str = DELEGATE) -> str:
+    me = f"agentihooks swarm {slug}"
+    led = f"agentihooks api --slug {slug} --as {name}"
+    master = task.get("master", f"{MASTER}@{slug}")
+    lines = [
+        f"You are {name}, the slave of {master}, working beside it in swarm {slug} over the repo {repo}. You hold "
+        f"the same profile, model and effort as your master and run at its {autonomy} authority. You are a clone "
+        "with a different name: it leads, you obey, and you are as autonomous as possible inside that.",
+        "Every seat cron, reminder, sweep, resource check, stall reading, follow up, health finding, alert, FYI and "
+        "tick notice routed to your master now reaches you instead, while you hold this seat: handle it with your "
+        "master's authority through the agentihooks commands and tools.",
+        "You never write to the operator first and never answer an operator line, page chat or a question only he "
+        "can decide; those stay with the front door master. You never use the operator question tool, the masters "
+        "channel, or claim a coding task: the master and its engineers do that.",
+        *priming_lines(task),
+        "",
+        f"Before anything else, run once: {led} join. {INBOX_LINE}",
+        f"Every 30 minutes a seat cron asks you to send {master} one report: "
+        f'agentihooks msg send {master} --fyi "<what you handled since the last report>".',
+        'Answer an inbox item with agentihooks msg reply <id> "<text>" or close it with agentihooks msg close <id> '
+        'done "<where the work went>". Ask your master only for a decision you cannot make: '
+        f'agentihooks msg send {master} "<the decision needed>".',
+        f'Record a lesson the next occupant of your seat should know with {me} learned "<lesson because reason>".',
+        "",
+        "If your context nears its limit a hook tells you to write a handoff document: use the handoff skill, "
+        f"run {me} handoff <doc> and stop. The next occupant of your seat continues from it.",
+        "Write messages in plain words: no ids, paths, hashes or dashes.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
     """The opening of an expert: its lineage, its one saved mission, its obligation, what its seat carries and the
     commands of its loop. The swarm's autonomy changes nothing in it."""
@@ -356,7 +387,7 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
     return "\n".join(lines) + "\n"
 
 
-SEATS = {MASTER: build_master, DISPATCH: build_dispatcher, expert_launch.LANE: build_expert}
+SEATS = {MASTER: build_master, SLAVE: build_slave, DISPATCH: build_dispatcher, expert_launch.LANE: build_expert}
 
 
 def build(
