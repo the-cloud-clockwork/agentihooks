@@ -323,7 +323,7 @@ def test_every_native_timeout_caller_routes_and_uploads_regular_dumps() -> None:
         for step in job.get("steps", [])
         if "-o faulthandler_timeout=" in step.get("run", "")
     ]
-    assert {step["name"] for _, step in callers} == {"Run tests", "Run selected tests"}
+    assert {step["name"] for _, step in callers} == {"Run tests", "Run the selected tests"}
     for job, step in callers:
         assert "-p scripts.ci_leg_evidence" in step["run"]
         assert step["env"]["CI_LEG_EVIDENCE"] == "${{ github.workspace }}/leg-evidence"
