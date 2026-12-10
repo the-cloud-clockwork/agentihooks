@@ -622,6 +622,13 @@ def _switch_interval_restored():
 
 
 @pytest.fixture(autouse=True)
+def _fresh_config_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config_probes
+
+    monkeypatch.setattr(config_probes, "RUNNING", {})
+
+
+@pytest.fixture(autouse=True)
 def _swarm_tick_reaps_no_real_process(tmp_path, monkeypatch):
     from scripts.swarm import tick_reaper
 

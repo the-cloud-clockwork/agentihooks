@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_scan:4a29f557d7dd2cbfa212f494446f6159788b34fa3cbba15148691df6114cc9a8": {
+    "reader": "standards-reader",
+    "reason": "Omitting text=True produces bytes stdout; JSON decoding and gate decisions remain identical."
+  }
+}

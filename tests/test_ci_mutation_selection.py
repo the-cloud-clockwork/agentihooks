@@ -175,7 +175,9 @@ def _assert_units_run_their_own_tests(monkeypatch, selection, runner, test_calls
 @pytest.mark.parametrize(
     "header", ["", '"""sample contract"""\n', '"""sample contract"""\nfrom __future__ import annotations\n']
 )
-def test_selection_passes_exact_lines_before_generation_and_reloads_source_packages(tmp_path, monkeypatch, header):
+def test_selection_passes_exact_lines_before_generation_and_reloads_source_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, header: str
+) -> None:
     from mutmut import configuration as engine_config
 
     from scripts.ci_mutation import selection as selection_module
@@ -310,6 +312,12 @@ def test_selection_passes_exact_lines_before_generation_and_reloads_source_packa
         engine_config.Config.reset()
         exec(stream.getvalue(), inner)
         assert engine_config.Config.get().source_paths == [Path("scripts/")]
+        with monkeypatch.context() as child:
+            child.setitem(sys.modules, "mutmut.__main__", SimpleNamespace(_mutmut_light=True))
+            engine_config.Config.reset()
+            namespace = {"__file__": str(project / "scripts/sample.py"), "observe": lambda: None}
+            exec(stream.getvalue(), namespace)
+            assert engine_config._config is None
         assert Path.cwd() == cwd
         assert calls == [("scripts/sample.py", "source", {2, 5})]
         assert runner.PytestRunner().run_tests(mutant_name=None, tests=[]) == 9
