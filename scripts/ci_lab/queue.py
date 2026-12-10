@@ -187,6 +187,15 @@ RETRY = (
     SCORE
     + """
 if redis.call('HGET', KEYS[1], 'state') ~= 'done' or redis.call('HGET', KEYS[1], 'retired') == '1' then return 0 end
+local history = cjson.decode(redis.call('HGET', KEYS[1], 'lease_history') or '[]')
+table.insert(history, {
+  leased_ms = tonumber(redis.call('HGET', KEYS[1], 'leased_ms') or 0),
+  heartbeat_ms = tonumber(redis.call('HGET', KEYS[1], 'heartbeat_ms') or 0),
+  expires_ms = tonumber(redis.call('HGET', KEYS[1], 'expires_ms') or 0),
+  outcome = redis.call('HGET', KEYS[1], 'outcome') or '',
+  worker = redis.call('HGET', KEYS[1], 'worker') or ''
+})
+redis.call('HSET', KEYS[1], 'lease_history', cjson.encode(history))
 redis.call('HINCRBY', KEYS[1], 'attempts', 1)
 redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'outcome', '')
 redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
@@ -522,7 +531,8 @@ class Queue:
         return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms]))
 
     def retry(self, job: Job) -> bool:
-        """Move a finished job back to pending with one more attempt, its record kept with no expiry; False when it is
+        """Move a finished job back to pending with one more attempt, its record kept with no expiry and the finished
+        attempt's lease times, worker and outcome appended to its lease history in the same script; False when it is
         not finished."""
         keys = [_job(job.id), _key("pending"), _key("seq"), _head(job.head, "done"), _head(job.head, "pending")]
         return bool(self._retry(keys=keys, args=[job.id]))

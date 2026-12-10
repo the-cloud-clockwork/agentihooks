@@ -174,7 +174,7 @@ def test_legacy_quota_runtime_forwards_parent_calls_under_lock(
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
-@pytest.mark.parametrize("changed", ["quota", "reservation", "account", "heads", "capacity", "task", "config", "panic"])
+@pytest.mark.parametrize("changed", ["quota", "reservation", "account", "heads", "config", "panic"])
 @pytest.mark.parametrize("active_panic", [False, True])
 def test_changed_quota_authority_discards_reply_without_parent_application(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str, active_panic: bool
@@ -184,10 +184,6 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
     def run(*args: Any) -> Any:
         if changed in {"quota", "reservation", "account"}:
             parent.state["numeric"][changed] = "changed"
-        elif changed == "capacity":
-            parent.state["previous"]["at"] = 2
-        elif changed == "task":
-            parent.state["ready"]["eng"] = []
         elif changed == "panic":
             parent.state["panic"] = None if active_panic else tick.panic.Panic(1, "quota repair", False, ())
         else:
@@ -205,6 +201,28 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
 
     assert not {"accept", "apply", "notices"}.intersection(parent.events)
     parent.runtime.quota_capacity.assert_not_called()
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("changed", ["previous_decision", "ready_lane"])
+@pytest.mark.parametrize("active_panic", [False, True])
+def test_unrelated_prepared_churn_keeps_fresh_quota_application(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str, active_panic: bool
+) -> None:
+    parent.state["panic"] = tick.panic.Panic(1, "quota repair", False, ()) if active_panic else None
+
+    def run(*args: Any) -> Any:
+        if changed == "previous_decision":
+            parent.state["previous"]["at"] = 2
+        else:
+            parent.state["ready"]["eng"] = []
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
+
+    assert actions == ["capacity changed", "quota warning"]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
@@ -264,6 +282,46 @@ def test_host_description_changes_keep_fresh_numeric_capacity(
 ) -> None:
     def run(*args: Any) -> Any:
         parent.state["details"]["host"]["reason"] = "memory sample changed without changing room"
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
+
+    assert actions == ["capacity changed", "quota warning"]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+def test_host_room_limit_held_changes_keep_fresh_numeric_capacity(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent.state["details"]["autoscale"] = {"eng": 2, "host": {"room": 2, "limit": "", "held": False}}
+
+    def run(*args: Any) -> Any:
+        parent.state["details"]["host"] = {"room": 0, "limit": "memory", "held": True}
+        parent.state["details"]["autoscale"]["host"] = {"room": 0, "limit": "memory", "held": True}
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
+
+    assert actions == ["capacity changed", "quota warning"]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+def test_autoscale_reason_text_changes_keep_fresh_numeric_capacity(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent.state["details"]["autoscale"] = {
+        "eng": 2,
+        "reason": "Quota seats 0 (claude 0, codex 0); host room 25; ceiling 0 of 0.",
+    }
+
+    def run(*args: Any) -> Any:
+        parent.state["details"]["autoscale"]["reason"] = (
+            "Quota seats 0 (claude 0, codex 0); host room 26; ceiling 0 of 0."
+        )
         return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
 
     monkeypatch.setattr(cpu_worker.WORKER, "run", run)
@@ -358,14 +416,21 @@ def test_quota_authority_reads_sorted_reservation_and_placement_keys(monkeypatch
     }
 
 
-@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
 def test_autoscale_authority_ignores_only_host_description() -> None:
     found = {
+        "prepared": {"rows": {"one": {"id": "one", "done": True}}, "agents": [{"id": "a"}]},
         "numeric": {"capacity": 2},
         "details": {
             "host": {"room": 2, "reason": "first sample"},
-            "autoscale": {"eng": 2, "host": {"room": 2, "reason": "second sample"}},
+            "autoscale": {
+                "eng": 2,
+                "reason": "host room 2; ceiling 2 of 2.",
+                "host": {"room": 2, "reason": "second sample"},
+            },
         },
+        "heads": "generation-1",
+        "reservations": [["one"], ["eng"]],
     }
     original = copy.deepcopy(found)
 
@@ -374,5 +439,11 @@ def test_autoscale_authority_ignores_only_host_description() -> None:
     assert found == original
     assert authority == {
         "numeric": {"capacity": 2},
-        "details": {"host": {"room": 2}, "autoscale": {"eng": 2, "host": {"room": 2}}},
+        "details": {"autoscale": {"eng": 2}},
+        "heads": "generation-1",
+        "reservations": [["one"], ["eng"]],
     }
+    assert "host" not in authority["details"]
+    assert "host" not in authority["details"]["autoscale"]
+    assert "reason" not in authority["details"]["autoscale"]
+    assert "prepared" not in authority

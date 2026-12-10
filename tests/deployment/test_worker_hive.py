@@ -1,8 +1,10 @@
 import json
 import os
+import re
 import signal
 import ssl
 import subprocess
+import sys
 import time
 from contextlib import suppress
 from pathlib import Path
@@ -791,6 +793,53 @@ def test_a_kept_bundle_clone_that_cannot_fast_forward_is_logged_and_kept(tmp_pat
         "herdr check",
         "deps ensure",
     ]
+
+
+INSTALL_ENV_TARGET = re.compile(
+    r"(?m)^(?![ \t]*(?:#|echo|printf)\b)[^\n]*\b(?:scripts\.hive\.linked_profiles|agentihooks[ \t]+init|scripts\.install)\b[^\n]*$"
+)
+
+
+@pytest.mark.feature("hive-worker-start-install-env-scrub")
+def test_every_global_install_path_runs_through_install_env_defined_first() -> None:
+    text = START.read_text()
+    matches = list(INSTALL_ENV_TARGET.finditer(text))
+    assert matches
+    defined_at = text.index("install_env=(")
+    for match in matches:
+        assert match.start() > defined_at, match.group(0)
+        assert '"${install_env[@]}"' in match.group(0), match.group(0)
+
+
+def _install_env_words() -> list[str]:
+    text = START.read_text()
+    start = text.index("install_env=(")
+    end = text.index(")", start) + 1
+    assignment = text[start:end]
+    script = f'{assignment}\nprintf "%s\\0" "${{install_env[@]}}"\n'
+    result = subprocess.run(["bash", "-c", script], capture_output=True, check=True)
+    return result.stdout.decode().split("\0")[:-1]
+
+
+@pytest.mark.feature("hive-worker-start-install-env-scrub")
+def test_install_env_keeps_the_rendered_home_guard_passing_with_a_profile_carrying_environment(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "agentihooks-home"
+    home.mkdir()
+    (home / "hive-container.env").write_text("AGENTIHOOKS_PROFILE=probe-profile\nAGENTIHOOKS_SWARM=probe-swarm\n")
+    env = dict(os.environ)
+    env["AGENTIHOOKS_PROFILE"] = "probe-profile"
+    env["AGENTIHOOKS_SWARM"] = "probe-swarm"
+    command = [
+        *_install_env_words(),
+        f"AGENTIHOOKS_HOME={home}",
+        sys.executable,
+        "-c",
+        "import scripts.install as i; i._refuse_inside_rendered_home()",
+    ]
+    result = subprocess.run(command, env=env, cwd=ROOT, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_linked_profiles_are_cloned_and_registered_before_init(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

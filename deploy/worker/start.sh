@@ -170,9 +170,9 @@ place_ledger_ca
 env -u LEDGER_CA_PEM agentihooks hive join "$AGENTIHOOKS_HOME/hive.env"
 bundle=()
 [[ -n "${HIVE_BUNDLE_URL:-}" && -d "$bundle_dir/.git" ]] && bundle=(--bundle "$bundle_dir")
-python3 -m scripts.hive.linked_profiles
+install_env=(env -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u COPILOT_HOME AGENTIHOOKS_SWARM= AGENTIHOOKS_PROFILE=)
+"${install_env[@]}" python3 -m scripts.hive.linked_profiles
 worker_profile="${AGENTIHOOKS_PROFILE:-default}"
-install_env=(env -u AGENTIHOOKS_SWARM -u AGENTIHOOKS_PROFILE -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u COPILOT_HOME)
 if (( ${#bundle[@]} )) && ! "${install_env[@]}" agentihooks init "${bundle[@]}" --profile "$worker_profile"; then
   echo "worker-hive: agentihooks init with the bundle failed; init runs on the package roles alone" >&2
   bundle=()

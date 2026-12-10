@@ -213,7 +213,10 @@ def folder(root: Path, name: str, files: dict[str, str]) -> Path:
 def report(finished: Finished, pod: executors.Pod) -> dict[str, Any]:
     assert finished.report.name == "report.json"
     assert finished.report.parent.parent == pod.runs
-    return json.loads(finished.report.read_text())
+    record = json.loads(finished.report.read_text())
+    peak = record.pop("peak_memory_bytes")
+    assert isinstance(peak, int) and peak >= 0
+    return record
 
 
 @pytest.fixture

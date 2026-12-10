@@ -111,6 +111,7 @@ def test_balance_table_names_the_reservation() -> None:
 
 MASTER_ENV = {"AGENTIHOOKS_AGENT_NAME": "master@1"}
 WORKER_ENV = {"AGENTIHOOKS_AGENT_NAME": "engineer@1"}
+SWARM_ENV = {"AGENTIHOOKS_SWARM": "rig"}
 
 
 @pytest.mark.feature("worker-refused-on-master-login-past-reservation")
@@ -191,7 +192,7 @@ def test_forced_claude_worker_routes_obey_the_slot_gate(
     monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "shared"))
     collect = Mock(return_value=([_result("shared", used)], "cached"))
     monkeypatch.setattr(balancer, "collect_results", collect)
-    environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture", "AH_CC_TOKEN_other": "other-fixture"}
+    environ = {**WORKER_ENV, **SWARM_ENV, "AH_CC_TOKEN_shared": "fixture", "AH_CC_TOKEN_other": "other-fixture"}
 
     def chosen(active_env: dict[str, str], selected_route: str) -> str:
         decision = balancer.forced(active_env, selected_route)
@@ -217,7 +218,7 @@ def test_forced_claude_worker_route_reopens_after_the_week_resets(monkeypatch: p
         "shared", "allowed", "NORMAL", 10.0, balancer.QuotaWindow(10.0, 1000), balancer.QuotaWindow(90.0, 100)
     )
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([reading], "cached"))
-    environ = {**WORKER_ENV, "AH_CC_TOKEN_shared": "fixture"}
+    environ = {**WORKER_ENV, **SWARM_ENV, "AH_CC_TOKEN_shared": "fixture"}
     monkeypatch.setattr(balancer.time, "time", lambda: 99.0)
     with pytest.raises(balancer.RoutingError, match="reserved master slot") as refused:
         balancer.forced(environ, "shared")
@@ -227,3 +228,19 @@ def test_forced_claude_worker_route_reopens_after_the_week_resets(monkeypatch: p
     assert decision.credential is not None
     assert decision.credential.account == "shared"
     assert decision.source == "forced"
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+@pytest.mark.parametrize("outside", [{}, WORKER_ENV])
+def test_an_operator_forced_route_outside_a_swarm_or_hive_ignores_the_slot_gate(
+    monkeypatch: pytest.MonkeyPatch, outside: dict[str, str]
+) -> None:
+    monkeypatch.setattr(reservation, "slot_gate", _gate_for("claude", "shared"))
+    collect = Mock(return_value=([_result("shared", 99.0)], "cached"))
+    monkeypatch.setattr(balancer, "collect_results", collect)
+    decision = balancer.forced({**outside, "AH_CC_TOKEN_shared": "fixture"}, "shared")
+    assert decision.credential is not None
+    assert decision.credential.account == "shared"
+    collect.assert_not_called()
+    with pytest.raises(balancer.RoutingError, match="reserved master slot"):
+        balancer.forced({**outside, "AGENTIHOOKS_SLOT_HIVE": "hive-1", "AH_CC_TOKEN_shared": "fixture"}, "shared")

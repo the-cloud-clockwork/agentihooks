@@ -1,0 +1,17 @@
+rules:
+  - id: feature-slave-lane-quota-route-parity
+    languages: [python]
+    severity: ERROR
+    message: >-
+      scripts/swarm/runtime.py decides which quota accounts a lane may see, and whether a lane keeps its
+      recorded effort, by lane. Comparing lane only against MASTER here would drop the slave lane out of
+      its paired master's reserved-account visibility, or treat a slave's own effort as unrecorded,
+      breaking the quota and effort parity a slave clones from its master. Compare lane against
+      MASTER_LANES instead.
+    pattern-either:
+      - pattern: $ACCOUNTS if lane == MASTER else self._quota_accounts
+      - pattern: $RECORDED and lane != MASTER
+    paths:
+      include:
+        - /scripts/swarm/runtime.py
+        - slave-lane-quota-route-parity.test.py
