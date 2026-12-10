@@ -18674,6 +18674,7 @@
         "tests/ci_lab/test_worker_memory.py::test_static_sandbox_uses_lease_slots_and_trusted_startup_code",
         "tests/test_ci_semgrep_workers.py::test_scanner_and_fixture_pools_fit_the_lease_slots",
         "tests/ci_lab/test_worker_memory.py::test_a_zero_memory_budget_is_reported_once_and_leases_nothing",
+        "tests/ci_lab/test_worker_memory.py::test_a_one_byte_memory_budget_is_not_reported_as_zero",
         "tests/ci_lab/test_worker_memory.py::test_a_crash_retried_after_completion_keeps_its_attempt_beside_a_later_reap",
         "tests/ci_lab/test_worker_memory.py::test_a_process_run_measures_its_peak_resident_memory",
         "tests/ci_lab/test_worker_memory.py::test_a_unit_report_carries_the_peak_of_its_sandboxed_runs_once",
