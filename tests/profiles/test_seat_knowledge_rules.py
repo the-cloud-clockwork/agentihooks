@@ -47,6 +47,7 @@ TRANSFER = {
 COMMAND = f"agentihooks swarm sw confirm-handoff transfer-fixed --next {shlex.quote(TRANSFER['next'])}"
 
 
+@pytest.mark.feature("master-golden-rules")
 def test_the_golden_rules_file_holds_the_four_sections_word_for_word() -> None:
     headings = [line for line in GOLDEN.read_text().splitlines() if line.startswith("## ")]
 
@@ -54,6 +55,7 @@ def test_the_golden_rules_file_holds_the_four_sections_word_for_word() -> None:
     assert hashlib.sha256(GOLDEN.read_bytes()).hexdigest() == seat_knowledge.GOLDEN_SHA256
 
 
+@pytest.mark.feature("master-golden-rules")
 def test_the_golden_rules_are_named_and_carry_the_operator_order_as_their_warrant() -> None:
     text = GOLDEN.read_text()
     opening = text[: text.index(SECTIONS[0])]
@@ -103,6 +105,7 @@ def test_every_text_a_successor_reads_calls_an_inherited_decision_a_claim(path: 
     assert CLAIM in _flat(path.read_text())
 
 
+@pytest.mark.feature("handoff-decisions-are-claims")
 def test_the_take_master_skill_no_longer_makes_the_handoff_a_standing_instruction() -> None:
     text = _flat((PACKAGE / "skills" / "take-master" / "SKILL.md").read_text())
     section = text[text.index("## Act on the priming") :]
