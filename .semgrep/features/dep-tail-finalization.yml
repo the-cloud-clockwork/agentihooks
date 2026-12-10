@@ -1,0 +1,21 @@
+rules:
+  - id: feature-dep-tail-finalization
+    languages: [python]
+    severity: ERROR
+    message: Recorder file checks must use the captured stat operation to avoid tracing their own metadata.
+    paths:
+      include:
+        - /tests/dep_inputs.py
+        - dep-tail-finalization.test.py
+    patterns:
+      - pattern-inside: |
+          class DepInputs:
+              ...
+      - pattern-either:
+          - pattern-inside: |
+              def relative(...):
+                  ...
+          - pattern-inside: |
+              def shared_relative(...):
+                  ...
+      - pattern: os.path.isfile(...)
