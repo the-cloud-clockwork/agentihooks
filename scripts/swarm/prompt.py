@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from scripts.doctor import priming
+from scripts.inbox import note_age
 from scripts.inbox.seats import MATURITIES
 from scripts.swarm import expert_launch, naming, plan_review
 from scripts.swarm.health.verdicts import VERDICTS
@@ -208,7 +209,7 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         f'- Record a lesson the next master should know with {me} learned "<lesson because reason>".',
         f"- Raise a learned note that has held up: {me} learned --all lists every seat's notes with their numbers, and "
         f'{me} promote <seat> <number> insight|canon --reason "<why>" raises one. Only you and the operator make '
-        "a note canon.",
+        'a note canon, and only with --warrant "<the operator\'s quoted words or the evidence that earned it>".',
         f"- Keep the swarm culture current: {me} culture add TEXT registers one new line and retires superseded guidance. "
         f"{me} culture show prints it; {me} culture set FILE replaces and reindexes the whole text. "
         f"Use {me} reindex for existing notes and culture. Every new occupant of every seat reads it.",
@@ -526,7 +527,8 @@ def continued(steps, name, task):
     return [step.replace(cut, f"{cut} --from {ref}") for step in steps]
 
 
-def learned_lines(learned):
+def learned_lines(learned: list[dict[str, Any]], now: int | None = None) -> list[str]:
+    now = note_age.now_ms() if now is None else now
     rank = {maturity: -level for level, maturity in enumerate(MATURITIES)}
     learned = [note for note in learned if not note.get("withheld") and "retired" not in note]
     shown = sorted((note for note in learned if note["maturity"] != "data"), key=lambda note: rank[note["maturity"]])
@@ -535,7 +537,7 @@ def learned_lines(learned):
     if shown:
         return [
             "4. Learned notes, canon first:",
-            *(f"- {note['maturity']}: {note['text']}" for note in shown),
+            *(f"- {note_age.label(note, now)}: {note['text']}" for note in shown),
             *counted,
         ]
     if data:
