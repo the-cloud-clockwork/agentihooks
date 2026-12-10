@@ -93,7 +93,7 @@ def test_the_env_checks_every_configured_lease(monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
     environ = {rollout_halts.ENV: f"team/rollout-a,{LEASE}"}
     found = rollout_halts.halted(store, SLUG, environ)
-    assert [call[4] for call in calls] == ["rollout-a", "agentihooks-hive-rollout"]
+    assert [call[3] for call in calls] == ["rollout-a", "agentihooks-hive-rollout"]
     assert found == [
         {"namespace": "team", "name": "rollout-a", "holder": "swarm-hive-003/swarm-hive-003"},
         {"namespace": "default", "name": "agentihooks-hive-rollout", "holder": "swarm-hive-003/swarm-hive-003"},
