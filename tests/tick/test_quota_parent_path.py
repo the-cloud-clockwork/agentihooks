@@ -174,7 +174,7 @@ def test_legacy_quota_runtime_forwards_parent_calls_under_lock(
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
-@pytest.mark.parametrize("changed", ["quota", "reservation", "account", "heads", "capacity", "task", "config", "panic"])
+@pytest.mark.parametrize("changed", ["quota", "reservation", "account", "heads", "config", "panic"])
 @pytest.mark.parametrize("active_panic", [False, True])
 def test_changed_quota_authority_discards_reply_without_parent_application(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str, active_panic: bool
@@ -184,10 +184,6 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
     def run(*args: Any) -> Any:
         if changed in {"quota", "reservation", "account"}:
             parent.state["numeric"][changed] = "changed"
-        elif changed == "capacity":
-            parent.state["previous"]["at"] = 2
-        elif changed == "task":
-            parent.state["ready"]["eng"] = []
         elif changed == "panic":
             parent.state["panic"] = None if active_panic else tick.panic.Panic(1, "quota repair", False, ())
         else:
@@ -205,6 +201,25 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
 
     assert not {"accept", "apply", "notices"}.intersection(parent.events)
     parent.runtime.quota_capacity.assert_not_called()
+
+
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+@pytest.mark.parametrize("changed", ["previous_decision", "ready_lane"])
+def test_unrelated_prepared_churn_keeps_fresh_quota_application(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    def run(*args: Any) -> Any:
+        if changed == "previous_decision":
+            parent.state["previous"]["at"] = 2
+        else:
+            parent.state["ready"]["eng"] = []
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
+
+    assert actions == ["capacity changed", "quota warning"]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
@@ -361,11 +376,14 @@ def test_quota_authority_reads_sorted_reservation_and_placement_keys(monkeypatch
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 def test_autoscale_authority_ignores_only_host_description() -> None:
     found = {
+        "prepared": {"rows": {"one": {"id": "one", "done": True}}, "agents": [{"id": "a"}]},
         "numeric": {"capacity": 2},
         "details": {
             "host": {"room": 2, "reason": "first sample"},
             "autoscale": {"eng": 2, "host": {"room": 2, "reason": "second sample"}},
         },
+        "heads": "generation-1",
+        "reservations": [["one"], ["eng"]],
     }
     original = copy.deepcopy(found)
 
@@ -375,4 +393,7 @@ def test_autoscale_authority_ignores_only_host_description() -> None:
     assert authority == {
         "numeric": {"capacity": 2},
         "details": {"host": {"room": 2}, "autoscale": {"eng": 2, "host": {"room": 2}}},
+        "heads": "generation-1",
+        "reservations": [["one"], ["eng"]],
     }
+    assert "prepared" not in authority
