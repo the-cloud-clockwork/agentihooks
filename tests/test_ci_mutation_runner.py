@@ -1,5 +1,5 @@
+import os
 import signal
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -31,21 +31,22 @@ def test_missing_tests_fails_closed(tmp_path):
 
 def test_process_timeout_returns_no_status_and_records_output(tmp_path, monkeypatch):
     log = tmp_path / "process.log"
-    wait = subprocess.Popen.wait
-    started = []
+    wait4 = os.wait4
+    statuses = []
 
-    def wait_for_output(process, timeout=None):
-        started.append(process)
+    def wait_for_output(pid, options):
         deadline = time.monotonic() + 10
-        while timeout is not None and not log.read_text() and process.poll() is None and time.monotonic() < deadline:
+        while options & os.WNOHANG and not log.read_text() and time.monotonic() < deadline:
             time.sleep(0.01)
-        return wait(process, timeout)
+        result = wait4(pid, options)
+        statuses.append(result[1])
+        return result
 
-    monkeypatch.setattr(subprocess.Popen, "wait", wait_for_output)
+    monkeypatch.setattr(os, "wait4", wait_for_output)
     code = "import time; time.sleep(0.5); print('started', flush=True); time.sleep(60)"
     assert run_process([sys.executable, "-c", code], tmp_path, 0.2, log) is None
     assert log.read_text() == "started\n"
-    assert started[0].returncode == -signal.SIGKILL
+    assert os.WTERMSIG(statuses[-1]) == signal.SIGKILL
 
 
 def test_process_exit_status_is_preserved(tmp_path):
