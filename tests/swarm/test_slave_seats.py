@@ -54,7 +54,6 @@ def test_held_counts_any_master_lane_record_whatever_its_seat_string(swarm) -> N
     assert held == {"bogus@sw": "sw-master-9"}
 
 
-@pytest.mark.feature("slave-seat-pairing")
 def test_slave_of_is_empty_off_a_bare_seat_that_is_not_master_shaped() -> None:
     assert slave_of("engineer") == ""
 
