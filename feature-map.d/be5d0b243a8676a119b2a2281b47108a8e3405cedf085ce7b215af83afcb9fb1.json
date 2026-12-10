@@ -7,7 +7,5 @@
   "tests": [
     "tests/deployment/test_worker_hive.py::test_every_global_install_path_runs_through_install_env_defined_first"
   ],
-  "rules": [
-    "feature-hive-worker-start-install-env-scrub"
-  ]
+  "semgrep_rule": "feature-hive-worker-start-install-env-scrub"
 }
