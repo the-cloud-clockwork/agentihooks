@@ -179,6 +179,7 @@ def _health_current(get: Get, deadline: Deadline, doc: Any, view: Any, record: A
 
 def _health_findings(cli: Any, get: Get) -> None:
     doc, view, box = get("doc"), get("view"), get("box")
+    box["health attempted"] = True
     deadline, current = get(DEADLINE), timing.PASS.get()
     if not _health_current(get, deadline, doc, view, current, box):
         return
@@ -271,12 +272,13 @@ def early_end(store: Any, slug: str, missing: KeyError, left: list[str]) -> list
 
 
 def _status_publish(cli: Any, get: Get) -> None:
-    """Publish current or cached findings without rebuilding after a worker failure."""
-    found = get("box").get("found")
-    failure = get("failure")
-    if found is None and (failure is None or isinstance(failure, cpu_worker.WorkerError)):
+    """Publish current or cached findings without rebuilding after an attempted health computation."""
+    box, failure = get("box"), get("failure")
+    found = box.get("found")
+    attempted = box.get("health attempted") or isinstance(failure, cpu_worker.WorkerError)
+    if found is None and (failure is None or attempted):
         found = commands.published_findings(get("store"), get("slug"))
-    if found is None and isinstance(failure, cpu_worker.WorkerError):
+    if found is None and attempted:
         found = []
     cli._publish_tick_status(get("store"), get("slug"), get("doc"), get("view"), failure, found)
 
@@ -355,7 +357,7 @@ STEPS = (
         held(_health_findings),
         VIEWED,
         VIEW | CONFIGURED,
-        pass_domains("found"),
+        pass_domains("found", "health attempted"),
         lane=SLOW,
         effects=frozenset({"coordination", "host"}),
         feature="tick-health-findings-worker",
@@ -381,7 +383,7 @@ STEPS = (
         CLOSING_GROUP,
         held(_status_publish),
         FOUND,
-        pass_domains("found", "view") | DOC,
+        pass_domains("found", "view", "health attempted") | DOC,
         lane=CLOSING,
         kept=True,
         feature="tick-status-publish-last-findings",

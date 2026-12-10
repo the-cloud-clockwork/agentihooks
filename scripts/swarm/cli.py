@@ -741,7 +741,7 @@ def run_tick(
         return host_steps.held_failure(exc, box, getattr(wrapper, "judging", {}))
     finally:
         try:
-            published: dict[str, Any] = PassBox()
+            published: dict[str, Any] = PassBox({"health attempted": box.get("health attempted", False)})
             closing: dict[str, Any] = {
                 "store": store,
                 "slug": slug,
