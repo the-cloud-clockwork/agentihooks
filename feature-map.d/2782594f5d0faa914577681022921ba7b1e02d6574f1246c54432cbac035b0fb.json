@@ -4,8 +4,8 @@
   "operator_words": "that new open rig doc the thing about the culture seat hygene etc that should be verbatim in the masters profile in agentihooks these are golden rules and we must not forget them",
   "ordered_at": "2026-12-10",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
-  "behaviour": "The master role profile carries the golden rules of seat knowledge: one rule file holds the four sections of the OpenRig study word for word under a heading that names them golden rules and quotes the operator's order as their warrant, and the rendered master persona carries that file once.",
-  "seam": "profiles/package/roles/master/.claude/rules/golden-rules.md, scripts.profiles.render.render_claude and python -m scripts.feature_checks.seat_knowledge",
+  "behaviour": "The master role profile carries the golden rules of seat knowledge: one file of the master role holds the four sections of the OpenRig study word for word under a heading that names them golden rules and quotes the operator's order as their warrant. The compiled master persona leaves the file out while the profile has no room for it under its 150000 character ceiling, and the package master texts keep a fixed share of that ceiling.",
+  "seam": "profiles/package/roles/master/golden-rules.md, scripts.profiles.render.render_claude and python -m scripts.feature_checks.seat_knowledge",
   "semgrep_rule": "feature-master-golden-rules",
   "live_check": [
     "python",
@@ -15,7 +15,8 @@
   "tests": [
     "tests/profiles/test_seat_knowledge_rules.py::test_the_golden_rules_file_holds_the_four_sections_word_for_word",
     "tests/profiles/test_seat_knowledge_rules.py::test_the_golden_rules_are_named_and_carry_the_operator_order_as_their_warrant",
-    "tests/profiles/test_seat_knowledge_rules.py::test_the_rendered_master_persona_carries_the_golden_rules_once",
+    "tests/profiles/test_seat_knowledge_rules.py::test_the_rendered_master_persona_leaves_the_golden_rules_to_their_file",
+    "tests/profiles/test_seat_knowledge_rules.py::test_the_package_master_texts_keep_their_share_of_the_profile_ceiling",
     "tests/test_seat_knowledge_check.py::test_the_shipped_package_holds_every_part_and_each_is_listed",
     "tests/test_seat_knowledge_check.py::test_a_copy_of_the_shipped_package_passes",
     "tests/test_seat_knowledge_check.py::test_a_changed_golden_rules_file_fails_by_name",
