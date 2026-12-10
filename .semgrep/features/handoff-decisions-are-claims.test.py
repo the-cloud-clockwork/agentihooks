@@ -8,7 +8,9 @@ def priming(slug, transfer, *, seated=True):
     if not transfer or not transfer["handoff"]:
         return ""
     command = f"agentihooks swarm {slug} confirm-handoff {transfer['id']} --next " + shlex.quote(transfer["next"])
-    carried = "" if seated else f"\n{transfer['handoff']}"
+    carried = ""
+    if not seated:
+        carried = f"\n{transfer['handoff']}"
     return "Confirm you read it by running " + command + "\n" + CLAIMS + carried
 
 
@@ -17,5 +19,7 @@ def priming(slug, transfer, *, seated=True):
     if not transfer or not transfer["handoff"]:
         return ""
     command = f"agentihooks swarm {slug} confirm-handoff {transfer['id']} --next " + shlex.quote(transfer["next"])
-    carried = "" if seated else f"\n{transfer['handoff']}"
+    carried = ""
+    if not seated:
+        carried = f"\n{transfer['handoff']}"
     return "Confirm you read it and will take its first Next action by running " + command + carried

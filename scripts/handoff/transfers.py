@@ -210,5 +210,7 @@ def priming(slug: str, transfer: dict[str, Any] | None, *, seated: bool = True) 
         else "Read this handoff before continuing. Confirm you read it and will take its first Next action by running "
     )
     command = f"agentihooks swarm {slug} confirm-handoff {transfer['id']} --next " + shlex.quote(transfer["next"])
-    carried = "" if seated else f"\n{transfer['handoff']}"
+    carried = ""
+    if not seated:
+        carried = f"\n{transfer['handoff']}"
     return instruction + command + "\n" + CLAIMS + carried
