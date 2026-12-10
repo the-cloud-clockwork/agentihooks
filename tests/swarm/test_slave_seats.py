@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -122,7 +123,7 @@ def test_slave_lane_gets_master_permission_and_quota_parity() -> None:
     assert _block_author("eng@abcdef-0001") is False
     doc = {"tasks": [{"id": "t1", "lane": "eng", "state": "open", "enhancement": ""}]}
     op = {"op": "task_enhancement", "id": "e1", "by": "slave@abcdef-0001", "item": "tasks/t1", "enhancement": "planned"}
-    ctx = SimpleNamespace(
+    ctx: Any = SimpleNamespace(
         meta={}, refused=[], dirty=False, record=lambda *a, **k: None, stamp=lambda *a: None, slug="proof"
     )
     assert ledger_enhancement.apply(doc, op, ctx) is True
