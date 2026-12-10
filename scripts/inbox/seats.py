@@ -241,6 +241,7 @@ class SeatMemory:
         at: int,
         maturity: str = DEFAULT_MATURITY,
         failed: list[Outcome] | None = None,
+        warrant: str = "",
     ) -> tuple[int, tuple[int, ...]]:
         from scripts.instruction_register.swarm import register_note
 
@@ -349,7 +350,9 @@ class SeatMemory:
         members: set[str] = self.redis.smembers(index)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         return members
 
-    def promote(self, address, number, maturity, by, reason, at):
+    def promote(
+        self, address: str, number: int, maturity: str, by: str, reason: str, at: int, warrant: str = ""
+    ) -> dict[str, Any]:
         """Raise learned note `number` (1 based) on the seat to a higher maturity, keeping who and why."""
         _known(maturity)
         key = self.key(address, "learned")

@@ -201,7 +201,8 @@ def test_learned_takes_a_maturity_and_only_the_master_writes_canon(env: tuple[An
     assert (
         run("sw", "--as", "engineer@a1b2c3-0001", "learned", "law because it always held", "--maturity", "canon") == 1
     )
-    assert run("sw", "--as", "master@a1b2c3-0001", "learned", "law because it always held", "--maturity", "canon") == 0
+    master = ("sw", "--as", "master@a1b2c3-0001", "learned", "law because it always held", "--maturity", "canon")
+    assert run(*master, "--warrant", "it held on every task") == 0
     assert [n["maturity"] for n in swarm.memory.learned("eng-1@sw")] == ["data"]
     assert [n["maturity"] for n in swarm.memory.learned("master@sw")] == ["canon"]
 
@@ -221,7 +222,8 @@ def test_promote_rules_by_caller(
     assert "only the master or the operator" in capsys.readouterr().err
     assert run("sw", "--as", "engineer@a1b2c3-0001", "promote", "eng-1", "1", "note", "--reason", "back down") == 1
     assert run("sw", "--as", "engineer@a1b2c3-0001", "promote", "eng-1@other", "1", "canon", "--reason", "x") == 1
-    assert run("sw", "--as", "master@a1b2c3-0001", "promote", "eng-1@sw", "1", "canon", "--reason", "always held") == 0
+    master = ("sw", "--as", "master@a1b2c3-0001", "promote", "eng-1@sw", "1", "canon", "--reason", "always held")
+    assert run(*master, "--warrant", "it held on every task") == 0
     (entry,) = swarm.memory.learned("eng-1@sw")
     assert entry["maturity"] == "canon"
     assert [(p["to"], p["by"]) for p in entry["promotions"]] == [
@@ -240,7 +242,8 @@ def test_the_operator_may_promote_to_canon(
     run("sw", "start")
     seat_agent(swarm, ledger, SLUG, "t1")
     run("sw", "--as", "engineer@a1b2c3-0001", "learned", "lesson one because it held")
-    assert run("sw", "promote", "eng-1", "1", "canon", "--reason", "the operator says so") == 0
+    operator = ("sw", "promote", "eng-1", "1", "canon", "--reason", "the operator says so")
+    assert run(*operator, "--warrant", 'he typed "make it canon"') == 0
     assert swarm.memory.learned("eng-1@sw")[0]["promotions"][0]["by"] == "operator"
 
 
