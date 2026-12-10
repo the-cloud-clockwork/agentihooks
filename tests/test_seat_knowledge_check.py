@@ -239,6 +239,13 @@ def test_a_role_text_that_names_the_command_and_drops_the_claim_fails_by_path(
     assert _lines(capsys) == [line for index, line in enumerate(HELD) if index != NAMED + FOUND.index(path)]
 
 
+@pytest.mark.feature("handoff-decisions-are-claims")
+@pytest.mark.parametrize("path", FOUND, ids=[Path(path).parent.name for path in FOUND])
+def test_a_shipped_role_text_names_the_command_and_carries_the_claim(path: str) -> None:
+    assert check.CONFIRMATION in check.read(PACKAGE / path)
+    assert check.claimed(PACKAGE, path)
+
+
 @pytest.mark.feature("master-golden-rules")
 @pytest.mark.parametrize("damaged,status", [(False, 0), (True, 1)], ids=["shipped", "damaged"])
 def test_run_as_a_program_the_check_exits_with_its_status(

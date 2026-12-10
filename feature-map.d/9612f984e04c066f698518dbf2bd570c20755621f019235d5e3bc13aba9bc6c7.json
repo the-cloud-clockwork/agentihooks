@@ -27,6 +27,7 @@
     "tests/profiles/test_seat_knowledge_rules.py::test_the_live_check_and_the_opening_hold_the_same_claim_wording",
     "tests/test_seat_knowledge_check.py::test_another_text_that_names_the_confirmation_command_is_found_and_held_to_the_claim",
     "tests/profiles/test_seat_knowledge_rules.py::test_the_handoff_skill_asks_an_author_for_the_evidence_behind_each_decision",
-    "tests/test_seat_knowledge_check.py::test_a_role_text_that_names_the_command_and_drops_the_claim_fails_by_path"
+    "tests/test_seat_knowledge_check.py::test_a_role_text_that_names_the_command_and_drops_the_claim_fails_by_path",
+    "tests/test_seat_knowledge_check.py::test_a_shipped_role_text_names_the_command_and_carries_the_claim"
   ]
 }
