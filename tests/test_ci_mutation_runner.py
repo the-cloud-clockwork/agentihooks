@@ -5,6 +5,7 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -31,12 +32,12 @@ def test_missing_tests_fails_closed(tmp_path):
     assert report["not_mutated"] == [{"path": "hooks/unknown.py", "reason": "no matching or importing test modules"}]
 
 
-def test_process_timeout_returns_no_status_and_records_output(tmp_path, monkeypatch):
+def test_process_timeout_returns_no_status_and_records_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     log = tmp_path / "process.log"
-    made = []
+    made: list[subprocess.Popen[bytes]] = []
 
-    class Recorded(subprocess.Popen):
-        def __init__(self, *args, **kwargs):
+    class Recorded(subprocess.Popen[bytes]):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             made.append(self)
 
@@ -48,10 +49,11 @@ def test_process_timeout_returns_no_status_and_records_output(tmp_path, monkeypa
     assert made[0].returncode == -signal.SIGKILL
 
 
-def test_process_peak_is_the_reaped_rusage_maxrss_in_bytes(tmp_path, monkeypatch):
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_process_peak_is_the_reaped_rusage_maxrss_in_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     wait4 = os.wait4
 
-    def reported(pid, options):
+    def reported(pid: int, options: int) -> tuple[int, int, SimpleNamespace]:
         found, status, _ = wait4(pid, options)
         return found, status, SimpleNamespace(ru_maxrss=3)
 
@@ -59,11 +61,12 @@ def test_process_peak_is_the_reaped_rusage_maxrss_in_bytes(tmp_path, monkeypatch
     assert runner.measure_process(["true"], tmp_path, 10, tmp_path / "log") == (0, 3 * 1024)
 
 
-def test_process_exit_records_its_status_on_the_process(tmp_path, monkeypatch):
-    made = []
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_process_exit_records_its_status_on_the_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    made: list[subprocess.Popen[bytes]] = []
 
-    class Recorded(subprocess.Popen):
-        def __init__(self, *args, **kwargs):
+    class Recorded(subprocess.Popen[bytes]):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             made.append(self)
 
