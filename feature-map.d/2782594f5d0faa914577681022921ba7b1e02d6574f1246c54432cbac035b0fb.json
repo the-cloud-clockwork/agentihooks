@@ -4,7 +4,7 @@
   "operator_words": "that new open rig doc the thing about the culture seat hygene etc that should be verbatim in the masters profile in agentihooks these are golden rules and we must not forget them",
   "ordered_at": "2026-12-10",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
-  "behaviour": "The master role profile carries the golden rules of seat knowledge: one file of the master role holds the four sections of the OpenRig study word for word under a heading that names them golden rules and quotes the operator's order as their warrant. The compiled master persona leaves the file out while the profile has no room for it under its 150000 character ceiling, and the package master texts keep a fixed share of that ceiling.",
+  "behaviour": "The master role profile carries the golden rules of seat knowledge: one file of the master role holds the four sections of the OpenRig study word for word under a heading that names them golden rules and quotes the operator's order as their warrant. The compiled master persona holds none of the four sections, and the package master texts stay within 30300 characters, their share of the 150000 character profile ceiling.",
   "seam": "profiles/package/roles/master/golden-rules.md, scripts.profiles.render.render_claude and python -m scripts.feature_checks.seat_knowledge",
   "semgrep_rule": "feature-master-golden-rules",
   "live_check": [
