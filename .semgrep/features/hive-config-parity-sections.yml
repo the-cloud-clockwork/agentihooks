@@ -34,6 +34,15 @@ rules:
           - metavariable-regex:
               metavariable: $ENV
               regex: ^(environ|os\.environ)$
+      - patterns:
+          - pattern-inside: |
+              def crons(...):
+                  ...
+          - pattern-either:
+              - pattern: $RECORD["owner"]
+              - pattern: $RECORD["expression"]
+              - pattern: $RECORD["kind"]
+              - pattern: $RECORD["state"]
     paths:
       include:
         - /scripts/hive/config.py

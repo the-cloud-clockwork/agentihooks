@@ -1,0 +1,26 @@
+rules:
+  - id: feature-pytest-native-timeout-regular-file
+    languages: [python]
+    severity: ERROR
+    message: Native pytest dumps need regular files and lazy configuration after native descriptor setup.
+    pattern-either:
+      - patterns:
+          - pattern: os.dup2($SOURCE, $CONFIG.stash[fault_handler_stderr_fd_key])
+          - pattern-not-inside: |
+              with $PATH.open("w") as $DUMP:
+                  ...
+                  os.dup2($DUMP.fileno(), $CONFIG.stash[fault_handler_stderr_fd_key])
+      - patterns:
+          - pattern: |
+              def pytest_configure(...):
+                  from scripts import ci_leg_evidence
+                  ...
+          - pattern-not: |
+              @pytest.hookimpl(trylast=True)
+              def pytest_configure(...):
+                  ...
+    paths:
+      include:
+        - scripts/ci_leg_evidence.py
+        - tests/ci_leg_evidence.py
+        - '*.test.py'

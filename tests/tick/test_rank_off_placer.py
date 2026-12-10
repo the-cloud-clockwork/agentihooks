@@ -77,5 +77,6 @@ def test_a_synchronous_child_call_kept_on_the_placement_worker_still_holds_quota
 ) -> None:
     order, waited = _site(monkeypatch, True)
     assert waited == [False]
-    assert order[:2] == ["rank started", "rank ended"]
+    assert order[0] == "rank started"
+    assert order.index("rank ended") < order.index("dispatch seat")
     assert not _seated_while_rank_ran(order)

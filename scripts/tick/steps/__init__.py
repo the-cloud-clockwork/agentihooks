@@ -29,6 +29,8 @@ BOX_KEYS = frozenset(
         "doc",
         "finished",
         "found",
+        "health attempted",
+        "health failure",
         "judged",
         "live",
         "phase changed",

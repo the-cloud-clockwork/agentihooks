@@ -76,7 +76,16 @@ def test_a_grade_lookup_refuses_anything_but_one_full_commit_sha(routes: service
 @pytest.mark.feature("lab-scheduler-service")
 def test_the_scheduler_port_keeps_every_lease_route(routes: service.Routes, jobs: queue.Queue) -> None:
     [job] = jobs.enqueue([Unit("static", "k", ("lint",))], HEAD, {})
-    body = json.dumps({"worker": "w", "free_slots": 1, "capabilities": [], "wait_ms": 0}).encode()
+    body = json.dumps(
+        {
+            "worker": "w",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": [],
+            "wait_ms": 0,
+        }
+    ).encode()
     status, reply = routes.respond("POST", "/lease", body, None)
     assert status == 200 and [grant["job"] for grant in reply["leases"]] == [job]
     assert routes.respond("POST", "/capacity", b"", None) == (404, {"error": "not found"})
@@ -98,7 +107,16 @@ def test_the_scheduler_port_serves_its_routes_over_http(routes: service.Routes) 
             assert json.loads(reply.read()) == json.loads(json.dumps(document(LOAD)))
         with urllib.request.urlopen(f"{base}/grades/{HEAD}", timeout=5) as reply:
             assert json.loads(reply.read()) == {"head": HEAD, "grades": [{"run": f"run-of-{HEAD}"}]}
-        body = json.dumps({"worker": "w", "free_slots": 1, "capabilities": [], "wait_ms": 0}).encode()
+        body = json.dumps(
+            {
+                "worker": "w",
+                "free_slots": 1,
+                "free_memory_bytes": 100 * 1024**3,
+                "memory_bytes": 100 * 1024**3,
+                "capabilities": [],
+                "wait_ms": 0,
+            }
+        ).encode()
         with urllib.request.urlopen(urllib.request.Request(f"{base}/lease", data=body), timeout=5) as reply:
             assert json.loads(reply.read()) == {"leases": []}
         with pytest.raises(urllib.error.HTTPError) as refused:

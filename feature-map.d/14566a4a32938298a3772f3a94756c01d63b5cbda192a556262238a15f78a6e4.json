@@ -1,0 +1,13 @@
+{
+  "id": "night-watch-decisions-deterministic",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2999",
+  "behaviour": "The night watch decides the same ordered actions and leaves the same marks for the same sequence of passes over the same swarm state. An empty front door seat under an enforced gate respawns at ten, twenty and thirty minutes, raises its alert once at ten minutes and respawns no more inside the hour, and a quiet spawn path and merge queue leave no spawn or merge mark.",
+  "seam": "scripts.swarm.health.night_watch.run and the marks night_watch.read returns",
+  "tests": [
+    "tests/tick/test_night_watch_worker.py::test_worker_decisions_match_the_recorded_in_process_watch",
+    "tests/swarm/health/test_night_watch_decisions.py::test_identical_snapshots_give_identical_watch_decisions_and_marks",
+    "tests/swarm/health/test_night_watch_decisions.py::test_an_empty_seat_leaves_respawn_and_alert_marks_capped_at_three_an_hour",
+    "tests/swarm/health/test_night_watch_decisions.py::test_decisions_preserve_alert_suppression_and_exact_mail_actions"
+  ]
+}

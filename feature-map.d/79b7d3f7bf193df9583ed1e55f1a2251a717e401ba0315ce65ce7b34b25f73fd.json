@@ -1,0 +1,20 @@
+{
+  "id": "shared-thread-patches-baseline",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3003",
+  "behaviour": "Shared threading Thread replacements and method patches are detected with exact reviewed suppressions that only shrink.",
+  "seam": "Shared thread patch scan and baseline comparison",
+  "tests": [
+    "tests/test_ci_thread_patches.py::test_shared_thread_baseline_only_shrinks",
+    "tests/test_ci_thread_patches.py::test_finding_identity_keeps_the_exact_site_but_ignores_line_shifts",
+    "tests/test_ci_thread_patches.py::test_shared_thread_scan_refuses_errors_and_an_empty_scan",
+    "tests/test_ci_thread_patches.py::test_cli_uses_the_protected_baseline_and_reports_every_site",
+    "tests/test_ci_thread_patches.py::test_cli_refuses_unreviewed_baseline_entries",
+    "tests/test_ci_thread_patches.py::test_finding_identity_tracks_nested_final_line_and_repeated_sites",
+    "tests/test_ci_thread_patches.py::test_successful_scan_reads_all_sites_with_the_guard_options",
+    "tests/test_ci_thread_patches.py::test_cli_defaults_to_the_current_root_and_verifies_the_development_base"
+  ],
+  "rules": [
+    "hive-thread-mock-alive-leaks"
+  ]
+}

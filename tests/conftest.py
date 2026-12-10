@@ -14,7 +14,7 @@ from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -622,6 +622,13 @@ def _switch_interval_restored():
 
 
 @pytest.fixture(autouse=True)
+def _fresh_config_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config_probes
+
+    monkeypatch.setattr(config_probes, "RUNNING", {})
+
+
+@pytest.fixture(autouse=True)
 def _swarm_tick_reaps_no_real_process(tmp_path, monkeypatch):
     from scripts.swarm import tick_reaper
 
@@ -742,6 +749,22 @@ def _github_status_offline(request, monkeypatch):
 
     if not getattr(request.module, "GITHUB_STATUS_READ", False):
         monkeypatch.setattr(github_status, "_fetch", lambda url: b'{"incidents": []}')
+
+
+@pytest.fixture
+def tick_github() -> Iterator[Mock]:
+    from contextlib import ExitStack
+
+    from scripts.swarm import github_reads
+
+    fake = Mock()
+    with ExitStack() as stack:
+        for name in ("rest", "snapshot", "conditional_pages", "job_log", "run"):
+            boundary = stack.enter_context(
+                patch.object(github_reads, name, side_effect=FileNotFoundError("GitHub is offline in tick tests"))
+            )
+            fake.attach_mock(boundary, name)
+        yield fake
 
 
 @pytest.fixture(autouse=True)

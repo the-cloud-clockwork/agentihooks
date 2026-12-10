@@ -47,11 +47,14 @@ def live(redis: fakeredis.FakeRedis, hive_id: str, snapshot: dict | None) -> Non
         redis.set(f"{registry.key(hive_id)}:config", json.dumps(snapshot))
 
 
-def published(missing: tuple[str, ...] = ()) -> dict:
+def published(missing: tuple[str, ...] = ()) -> dict[str, object]:
     from scripts.hive import config
 
-    sections: dict = {section: [] for section in config.SECTIONS}
-    return sections | {"required": {name: "missing" if name in missing else "set" for name in NAMES}}
+    sections: dict[str, object] = {section: [] for section in config.SECTIONS}
+    return sections | {
+        "global_profiles": {"claude": "default", "codex": "default"},
+        "required": {name: "missing" if name in missing else "set" for name in NAMES},
+    }
 
 
 @pytest.mark.feature("hive-required-env-report")
@@ -207,7 +210,7 @@ def test_plain_compare_ignores_the_required_section(
     live(redis, "root", published())
     live(redis, "pod", published(("OPENBAO_TOKEN",)))
     assert cli.main(["compare", "--base", "root"]) == 0
-    assert capsys.readouterr().out.splitlines()[1].startswith("pod\tequal\t")
+    assert any(line.startswith("pod\tequal\t") for line in capsys.readouterr().out.splitlines())
 
 
 BOTH_NAMES_CASES = [

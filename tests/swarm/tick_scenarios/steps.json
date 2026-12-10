@@ -19,6 +19,9 @@
   "focus unclaimed": [
    "running"
   ],
+  "health findings": [
+   "running"
+  ],
   "hive drain notice": [
    "running"
   ],
@@ -110,7 +113,6 @@
   "fleet red notice",
   "grouping release",
   "handoff transfers",
-  "health findings",
   "heartbeat",
   "hive ledger",
   "host pressure",

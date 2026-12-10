@@ -239,6 +239,7 @@ def test_night_watch_runs_the_watch_with_a_respawn_that_places_the_master_past_t
     monkeypatch: pytest.MonkeyPatch, alerted: bool, deleted: list[str]
 ) -> None:
     store = _WatchStore()
+    monkeypatch.setattr(night_watch.tick_master, "finish_dead_starting", lambda *_: [])
     started: list[tuple[Any, ...]] = []
     monkeypatch.setattr(
         tick, "master_start", SimpleNamespace(read=lambda s, slug: {"alerted": alerted} if slug == "sw" else {})

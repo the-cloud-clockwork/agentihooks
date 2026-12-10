@@ -1,0 +1,35 @@
+rules:
+  - id: requeue-normalization-drops-evidence
+    languages: [python]
+    severity: ERROR
+    message: Queue evidence normalization must copy records, exclude only base and grader identities, and retain full trees and required effective inputs.
+    paths:
+      include:
+        - /scripts/ci_requeue_reuse.py
+        - requeue-normalization-drops-evidence.py
+    patterns:
+      - pattern: |
+          def $FUNC(...):
+              ...
+      - metavariable-regex:
+          metavariable: $FUNC
+          regex: ^same_inputs
+      - pattern-not: |
+          def $FUNC(...):
+              required = {"workflow", "day"}
+              current = {
+                  **current,
+                  "inputs": {key: value for key, value in current["inputs"].items() if key not in {"base", "grader"}},
+              }
+              earlier = {
+                  **earlier,
+                  "inputs": {key: value for key, value in earlier["inputs"].items() if key not in {"base", "grader"}},
+              }
+              return (
+                  earlier["tree"] == current["tree"]
+                  and required <= current["inputs"].keys()
+                  and required <= earlier["inputs"].keys()
+                  and earlier["inputs"] == current["inputs"]
+                  and earlier["reused"] is False
+              )
+

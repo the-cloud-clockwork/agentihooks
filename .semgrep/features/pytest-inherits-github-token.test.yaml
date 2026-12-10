@@ -1,0 +1,224 @@
+steps:
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    id: tests
+    env:
+      GH_TOKEN: ${{ steps.app-token.outputs.token }}
+      PYTHONUNBUFFERED: "1"
+    run: python -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    run: python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      PYTHONUNBUFFERED: "1"
+    run: python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Cancel an obsolete queue run after the execution check
+    env:
+      GH_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: python -c 'pytest.main()'
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN python -m scripts.ci_cpu_quota
+      python -c 'pytest.main()'
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      (cd "$RUNNER_TEMP/currency-grader" && GH_TOKEN="$CI_QUEUE_TOKEN" python3 -m scripts.ci_queue_order leg)
+      if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then exit 1; fi
+      env -u CI_QUEUE_TOKEN python -c 'pytest.main()' --shard "$SHARD"
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN python -c 'pytest.main()'
+      python -c 'pytest.main()'
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: python -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: python3 -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: env -u CI_QUEUE_TOKEN python -c 'pytest.main()' && python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: env -u CI_QUEUE_TOKEN python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN python -c 'pytest.main()'
+      env -u CI_QUEUE_TOKEN python3 -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      python -c '
+      import pytest
+      pytest.main()
+      '
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      python \
+        -m \
+        pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      python3 \
+        -c \
+        "
+      import pytest
+      pytest.main()
+      "
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN python \
+        -m \
+        pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN python -c '
+      import pytest
+      pytest.main()
+      '
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN \
+        python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN \
+        python3 \
+        -c '
+      import pytest
+      pytest.main()
+      '
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u OTHER_TOKEN \
+        python -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u OTHER_TOKEN \
+        python3 -c 'pytest.main()'
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN \
+        python -m pytest tests && python3 -c 'pytest.main()'
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      env -u CI_QUEUE_TOKEN \
+        python3 -c 'pytest.main()'
+      python -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      echo ready
+      python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      echo ready
+      env -u CI_QUEUE_TOKEN \
+        python -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      # env -u CI_QUEUE_TOKEN \
+        python -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |2
+        # env -u CI_QUEUE_TOKEN \
+      python3 -c 'pytest.main()'
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      # env -u CI_QUEUE_TOKEN \
+      env -u CI_QUEUE_TOKEN \
+        python -m pytest tests
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: |
+      # env -u CI_QUEUE_TOKEN \
+      env -u CI_QUEUE_TOKEN \
+        python3 -c 'pytest.main()'
+  # ok: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: echo ready; env -u CI_QUEUE_TOKEN python -m pytest tests
+  # ruleid: pytest-inherits-github-token
+  - name: Run tests
+    env:
+      CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
+    run: echo '#'; python -m pytest tests

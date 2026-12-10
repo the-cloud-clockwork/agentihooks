@@ -1,5 +1,6 @@
 import time
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -62,12 +63,12 @@ def test_a_stalled_redis_ends_the_pass_within_its_budget_and_records_a_skip(monk
     assert night_watch.read(RedisStore(store.redis.client), SLUG)["at"] == 1_000
 
 
-def test_a_pass_inside_its_budget_saves_its_state_and_records_no_skip(monkeypatch):
+def test_a_pass_inside_its_budget_saves_its_state_and_records_no_skip(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(merge_stall, "findings", lambda *args: [])
     store = stalled_store()
 
     assert night_watch.run(watch(store)) == []
-    assert night_watch.read(store, SLUG) == {"at": 1_000, night_watch.SEAT: {"since": 1_000}}
+    assert night_watch.read(store, SLUG) == {"at": 1_000, night_watch.SEAT: {"since": 1_000}, "generation": 1}
 
 
 def test_a_redis_failure_records_a_skip_instead_of_failing_the_tick(capsys):
@@ -87,11 +88,11 @@ def test_a_redis_failure_records_a_skip_instead_of_failing_the_tick(capsys):
 
 
 class SetRefused(Stalled):
-    def __getattr__(self, name):
-        if name != "set":
+    def __getattr__(self, name: str) -> Any:
+        if name not in ("set", "eval"):
             return getattr(self.client, name)
 
-        def refused(*args, **kwargs):
+        def refused(*args: Any, **kwargs: Any) -> None:
             from redis.exceptions import ConnectionError as RedisConnectionError
 
             raise RedisConnectionError("Connection reset by peer")
