@@ -84,6 +84,14 @@ def _answer(write: Write, memory: _Memory, given: str) -> tuple[str, str]:
     return refused, printed.getvalue()
 
 
+def _shown(printed: str) -> bool:
+    """Whether what the command printed is its JSON carrying the cleaned warrant."""
+    try:
+        return json.loads(printed).get("warrant") == WORDS
+    except (ValueError, AttributeError):
+        return False
+
+
 def _command(part: str, write: Write, wrote: tuple[Any, ...]) -> str:
     """One command: it refuses canon with no warrant before any write, hands a given warrant on, cleaned, in the
     one write it makes, and prints it."""
@@ -93,8 +101,7 @@ def _command(part: str, write: Write, wrote: tuple[Any, ...]) -> str:
     memory.writes.clear()
     refused, printed = _answer(write, memory, SPACED)
     handed = refused == BARE and memory.writes == [wrote]
-    shown = json.loads(printed or "{}").get("warrant") == WORDS
-    parts = ((NO_WARRANT, bare), (CLEANED, handed), (PRINTED, shown))
+    parts = ((NO_WARRANT, bare), (CLEANED, handed), (PRINTED, _shown(printed)))
     return _line(part, [what for what, held in parts if not held])
 
 

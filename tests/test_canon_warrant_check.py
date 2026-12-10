@@ -121,14 +121,16 @@ def test_a_command_that_writes_before_it_refuses_fails_by_name(
 
 @pytest.mark.feature("canon-warrant")
 @pytest.mark.parametrize("command,at", [("learn", 1), ("promote", 2)])
+@pytest.mark.parametrize("said", ["", "done", "[]"], ids=["nothing", "plain words", "a list"])
 def test_a_command_that_prints_no_warrant_fails_by_name(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, at: int
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, at: int, said: str
 ) -> None:
     real = getattr(learned_cli, command)
 
-    def write(store: Any, seat: str, by: str, args: argparse.Namespace, *rest: Any) -> None:
+    def write(store: Any, *given: Any) -> None:
         with contextlib.redirect_stdout(io.StringIO()):
-            real(store, seat, by, args, *rest)
+            real(store, *given)
+        print(said, end="")
 
     monkeypatch.setattr(learned_cli, command, write)
 
@@ -138,13 +140,19 @@ def test_a_command_that_prints_no_warrant_fails_by_name(
 
 @pytest.mark.feature("canon-warrant")
 @pytest.mark.parametrize("command,at", [("learn", 1), ("promote", 2)])
-def test_a_command_that_writes_to_another_seat_fails_by_name(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, at: int
+@pytest.mark.parametrize("field,other", [(0, "engineer@sw"), (1, "engineer"), (3, 1)], ids=["seat", "occupant", "time"])
+def test_a_command_that_writes_another_seat_occupant_or_time_fails_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    at: int,
+    field: int,
+    other: Any,
 ) -> None:
     real = getattr(learned_cli, command)
 
-    def write(store: Any, seat: str, by: str, args: argparse.Namespace, *rest: Any) -> None:
-        real(store, "engineer@sw", by, args, *rest)
+    def write(store: Any, *given: Any) -> None:
+        real(store, *given[:field], other, *given[field + 1 :])
 
     monkeypatch.setattr(learned_cli, command, write)
 

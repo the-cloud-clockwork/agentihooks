@@ -44,7 +44,7 @@
     "tests/test_canon_warrant_check.py::test_a_command_that_writes_without_the_warrant_fails_by_name",
     "tests/test_canon_warrant_check.py::test_a_command_that_writes_before_it_refuses_fails_by_name",
     "tests/test_canon_warrant_check.py::test_a_command_that_prints_no_warrant_fails_by_name",
-    "tests/test_canon_warrant_check.py::test_a_command_that_writes_to_another_seat_fails_by_name",
+    "tests/test_canon_warrant_check.py::test_a_command_that_writes_another_seat_occupant_or_time_fails_by_name",
     "tests/test_canon_warrant_check.py::test_run_as_a_program_the_check_exits_with_its_status"
   ]
 }
