@@ -2014,7 +2014,6 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: ${{ matrix.python-version == '3.12' && format('{0}/.playwright', github.workspace) || '' }}
           SHARD: ${{ matrix.shard }}/${{ matrix.python-version == '3.12' && 20 || 20 }}
           QUEUE_SHARDS: ${{ matrix.total }}
-          CI_LEG_CAPTURE_SECONDS: '660'
           CI_LEG_EVIDENCE: ${{ github.workspace }}/leg-evidence
           NODE_OPTIONS: ${{ matrix.python-version == '3.12' && format('--require {0}/tests/node_capture.cjs', github.workspace) || '' }}
           CI_FLAKES: ${{ github.workspace }}/flakes.jsonl
@@ -2023,6 +2022,7 @@ jobs:
           CI_RESULTS: &ci-results ${{ matrix.python-version == '3.12' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && format('{0}/ci-results', github.workspace) || '' }}
           JS_COVERAGE_DIR: ${{ matrix.python-version == '3.12' && format('{0}/js-coverage', github.workspace) || '' }}
         run: |
+          export CI_LEG_CAPTURE_DEADLINE="$(env -u CI_QUEUE_TOKEN python -c 'import time; print(time.monotonic() + 660)')"
           if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
             (cd "$RUNNER_TEMP/currency-grader" && GH_TOKEN="$CI_QUEUE_TOKEN" python3 -m scripts.ci_queue_order leg)
             if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then

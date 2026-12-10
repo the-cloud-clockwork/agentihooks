@@ -759,7 +759,7 @@ def tick_github() -> Iterator[Mock]:
 
     fake = Mock()
     with ExitStack() as stack:
-        for name in ("rest", "snapshot", "conditional_pages", "job_log"):
+        for name in ("rest", "snapshot", "conditional_pages", "job_log", "run"):
             boundary = stack.enter_context(
                 patch.object(github_reads, name, side_effect=FileNotFoundError("GitHub is offline in tick tests"))
             )

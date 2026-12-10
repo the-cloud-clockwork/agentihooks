@@ -1493,7 +1493,9 @@ def test_has_capacity_asks_the_rotation_with_this_environment(tmp_path):
     assert seen[0] == ("", dict(os.environ))
 
 
-def test_quota_capacity_reads_this_environment_and_hands_demand_on(tmp_path, monkeypatch):
+def test_quota_capacity_reads_this_environment_and_hands_demand_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
 
     from scripts.swarm import capacity
 
@@ -1501,11 +1503,12 @@ def test_quota_capacity_reads_this_environment_and_hands_demand_on(tmp_path, mon
     monkeypatch.setattr(
         capacity, "accounts", lambda environ, now, refresh: seen.update(environ=environ, now=now, refresh=refresh) or []
     )
+    numeric_inputs = capacity.numeric_inputs
     monkeypatch.setattr(
         capacity,
-        "calculate",
+        "numeric_inputs",
         lambda config, rows, agents, demand, requirements, accounts, warned: (
-            seen.update(demand=demand) or {"allocation": {}, "placements": {}}
+            seen.update(demand=demand) or numeric_inputs(config, rows, agents, demand, requirements, accounts, warned)
         ),
     )
     runtime = HerdrRuntime(home=tmp_path)

@@ -157,10 +157,18 @@ jobs:
         timeout-minutes: 12
         env:
           PYTHONPATH: ${{ github.workspace }}
-          CI_LEG_CAPTURE_SECONDS: '660'
           CI_LEG_EVIDENCE: ${{ runner.temp }}/queue-evidence/leg-evidence
         working-directory: ${{ runner.temp }}/queue-evidence
-        run: python -m pytest -c /dev/null test_slow.py -v -n 2 -p tests.cpu_record -p scripts.ci_leg_evidence --cpu-path cpu.json
+        run: |
+          export CI_LEG_CAPTURE_DEADLINE="$(python -c 'import time; print(time.monotonic() + 660)')"
+          python - <<'PYCODE'
+          import json, os
+          from pathlib import Path
+          deadline = float(os.environ['CI_LEG_CAPTURE_DEADLINE'])
+          Path('step-clock.json').write_text(json.dumps({'started': deadline - 660, 'deadline': deadline}))
+          PYCODE
+          sleep 70
+          python -m pytest -c /dev/null test_slow.py -v -n 2 -p tests.cpu_record -p scripts.ci_leg_evidence --cpu-path cpu.json
       - name: Upload the killed leg evidence
         if: always()
         uses: ./.github/actions/retry-upload
@@ -198,13 +206,15 @@ jobs:
           assert not (root / 'cpu.json').exists()
           snapshots = [json.loads(path.read_text()) for path in (root / 'leg-evidence').glob('snapshot-*.json')]
           assert {row['role'] for row in snapshots} == {'controller', 'gw0', 'gw1'}
-          assert len({row['deadline'] for row in snapshots}) == 1
+          clock = json.loads((root / 'step-clock.json').read_text())
+          assert {row['deadline'] for row in snapshots} == {clock['deadline']}
           for row in snapshots:
-              assert row['elapsed'] >= 600
+              assert row['captured_at'] - row['elapsed'] >= clock['started'] + 70
+              assert clock['deadline'] <= row['captured_at'] < clock['started'] + 720
               assert {'cpu.stat', 'cpu.pressure', 'memory.pressure', 'io.pressure'} <= row['cgroup'].keys()
               stack = (root / 'leg-evidence' / ('stacks-' + str(row['pid']) + '.txt')).read_text()
               assert 'Thread' in stack or 'thread' in stack
-          print('Timeout retained one completed CPU and duration record, controller and two worker stacks, and cgroup counters.')
+          print('After seventy seconds of setup, timeout retained one completed record, controller and two worker stacks, and cgroup counters before the step kill.')
           PY
 
   mutation-deadlines:
