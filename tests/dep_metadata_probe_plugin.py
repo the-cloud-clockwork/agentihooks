@@ -55,4 +55,29 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     return result
 
 
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    from pathlib import Path
+
+    folder = Path(os.environ["DEP_INPUTS_DIR"])
+    folder.mkdir(parents=True, exist_ok=True)
+    options = session.config.option
+    (folder / f"session-{os.getpid()}.json").write_text(
+        json.dumps(
+            {
+                "exitstatus": exitstatus,
+                "testscollected": session.testscollected,
+                "testsfailed": session.testsfailed,
+                "args": session.config.args,
+                "collectonly": options.collectonly,
+                "keyword": options.keyword,
+                "markexpr": options.markexpr,
+                "deselect": options.deselect,
+                "plugins": [
+                    name for name, plugin in session.config.pluginmanager.list_name_plugin() if plugin is not None
+                ],
+            }
+        )
+    )
+
+
 DepInputs.pytest_sessionfinish = sampled_finish
