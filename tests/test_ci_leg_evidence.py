@@ -203,7 +203,8 @@ def test_run_tests_records_deadline_before_preamble() -> None:
 
 @pytest.mark.feature("pytest-native-timeout-regular-file")
 @pytest.mark.parametrize("failure", ["communicate", "thread"])
-def test_native_timeout_finishes_with_a_full_captured_pipe(tmp_path: Path, failure: str) -> None:
+@pytest.mark.parametrize("plugin", ["scripts.ci_leg_evidence", "tests.ci_leg_evidence"])
+def test_native_timeout_finishes_with_a_full_captured_pipe(tmp_path: Path, failure: str, plugin: str) -> None:
     root = Path(__file__).resolve().parents[1]
     source = (
         "import pathlib, subprocess, sys, time\n"
@@ -325,7 +326,7 @@ def test_every_native_timeout_caller_routes_and_uploads_regular_dumps() -> None:
     ]
     assert {step["name"] for _, step in callers} == {"Run tests", "Run the selected tests"}
     for job, step in callers:
-        assert "-p scripts.ci_leg_evidence" in step["run"]
+        assert "-p tests.ci_leg_evidence" in step["run"]
         assert step["env"]["CI_LEG_EVIDENCE"] == "${{ github.workspace }}/leg-evidence"
         uploads = [
             candidate for candidate in job["steps"] if "leg-evidence/" in str(candidate.get("with", {}).get("path", ""))
