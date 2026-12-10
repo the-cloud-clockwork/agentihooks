@@ -175,6 +175,8 @@ def test_the_live_incident_lease_recovers_its_own_owner_and_halts_every_other_hi
     module = rollout()
     cluster = Cluster()
     cluster.lease = {
+        "apiVersion": "coordination.k8s.io/v1",
+        "kind": "Lease",
         "metadata": {"name": "agentihooks-hive-rollout", "namespace": "default", "resourceVersion": "1"},
         "spec": {
             "holderIdentity": "swarm-hive-001/swarm-hive-001",
