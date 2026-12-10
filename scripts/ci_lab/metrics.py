@@ -67,6 +67,7 @@ HELP = {
     contract.SLOTS_WANTED: "Slots the queue asks the autoscaler for.",
     contract.QUEUE_WAIT_SECONDS: "Predicted queue wait per class.",
     contract.UNIT_DURATION_SECONDS: "Last unit duration per kind.",
+    contract.UNIT_PEAK_MEMORY_BYTES: "Last unit peak resident memory per kind.",
     contract.CACHE_HITS_TOTAL: "Cache hits per cache.",
     contract.CACHE_MISSES_TOTAL: "Cache misses per cache.",
     contract.MIRROR_AGE_SECONDS: "Age of the git mirror.",
@@ -217,11 +218,14 @@ def observe_load(registry: Registry, load: Load) -> None:
 
 def observe_unit(registry: Registry, priority: str, kind: str, slots: int, report: Mapping[str, Any]) -> None:
     """Count a finished attempt's core seconds in its class and the worker cache lookups its report carries, and set
-    its kind's last duration when the report measured one."""
+    its kind's last duration and last peak memory when the report measured them."""
     seconds = report.get("seconds")
     registry.inc(contract.CORE_SECONDS_TOTAL, slots * float(seconds or 0.0), {"class": priority})
     if seconds is not None:
         registry.set(contract.UNIT_DURATION_SECONDS, float(seconds), {"kind": kind})
+    peak = int(report.get("peak_memory_bytes") or 0)
+    if peak > 0:
+        registry.set(contract.UNIT_PEAK_MEMORY_BYTES, float(peak), {"kind": kind})
     for cache, (hits, misses) in caches.read(report).items():
         registry.inc(contract.CACHE_HITS_TOTAL, hits, {"cache": cache})
         registry.inc(contract.CACHE_MISSES_TOTAL, misses, {"cache": cache})

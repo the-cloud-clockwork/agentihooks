@@ -51,6 +51,10 @@ CAPABILITIES = frozenset({"net", "browser"})
 LEASE_WAIT_MS = 5_000
 BACKOFF_SECONDS = 1.0
 BACKOFF_CAP_SECONDS = 10.0
+ZERO_BUDGET = (
+    "ci-lab worker: memory budget is zero, so no unit is leased; give the container a memory limit that "
+    "memory.max or memory/memory.limit_in_bytes reads as a number"
+)
 HEARTBEAT_SECONDS = 10.0
 UNIT_TIMEOUT_SECONDS = 1_800.0
 TIMEOUT_SECONDS = 60.0
@@ -222,6 +226,7 @@ class Worker:
     pool: ThreadPoolExecutor = field(init=False)
     backoff_s: float = field(default=BACKOFF_SECONDS, init=False)
     memory_bytes: int = field(default_factory=requirements.budget)
+    told_zero_budget: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         """Give every slot a thread to run a unit on."""
@@ -246,6 +251,9 @@ class Worker:
         memory = self.memory_bytes - sum(
             max(lease.memory_bytes, requirements.memory_for(lease.unit.kind)) for lease in self.running.values()
         )
+        if self.memory_bytes <= 0 and not self.told_zero_budget:
+            self.told_zero_budget = True
+            print(ZERO_BUDGET, file=sys.stderr)
         if free <= 0 or memory <= 0:
             if self.running:
                 wait(list(self.running), return_when=FIRST_COMPLETED)
