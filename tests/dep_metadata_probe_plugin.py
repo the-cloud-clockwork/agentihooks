@@ -27,4 +27,32 @@ def sampled_finish(self: DepInputs, session: pytest.Session | None) -> None:
             destination.write_text(json.dumps(record))
 
 
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> object:
+    before = len(items)
+    result = yield
+    folder = os.environ.get("DEP_INPUTS_DIR")
+    if folder:
+        options = config.option
+        from pathlib import Path
+
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        Path(folder, f"selection-{os.getpid()}.json").write_text(
+            json.dumps(
+                {
+                    "before": before,
+                    "after": len(items),
+                    "args": config.args,
+                    "collectonly": options.collectonly,
+                    "keyword": options.keyword,
+                    "markexpr": options.markexpr,
+                    "shard": getattr(options, "shard", None),
+                    "deselect": options.deselect,
+                    "worker": getattr(config, "workerinput", {}).get("workerid"),
+                }
+            )
+        )
+    return result
+
+
 DepInputs.pytest_sessionfinish = sampled_finish

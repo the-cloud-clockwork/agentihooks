@@ -15,7 +15,7 @@ def test_baseline_unit_finish() -> None:
         "DEP_INPUTS_DIR": str(report / "inputs"),
         "COVERAGE_FILE": str(report / ".coverage"),
     }
-    for key in ("PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "GH_TOKEN", "GITHUB_TOKEN", "CI_QUEUE_TOKEN"):
+    for key in ("PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "CI_REUSED", "GH_TOKEN", "GITHUB_TOKEN", "CI_QUEUE_TOKEN"):
         environment.pop(key, None)
     command = [
         sys.executable,
@@ -48,4 +48,4 @@ def test_baseline_unit_finish() -> None:
         )
     rows = [json.loads(path.read_text()) for path in (report / "inputs").glob("finish-*.json")]
     print(json.dumps({"returncode": result.returncode, "finish": rows}), flush=True)
-    assert rows
+    assert sum(row["tests"] for row in rows) > 0, (result.returncode, rows)
