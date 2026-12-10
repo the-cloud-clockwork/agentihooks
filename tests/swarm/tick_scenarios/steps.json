@@ -25,6 +25,9 @@
   "hive drain notice": [
    "running"
   ],
+  "hive rollout halt": [
+   "running"
+  ],
   "hive sweep": [
    "running"
   ],
