@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1439 · 2026-12-10
+
+### 2026-12-10 · 4da15077473b · #15662 · @nestorcolt
+
+**Keep the agent variables empty, not unset, for hive worker installs**
+
+This change fixes a regression in hive worker installs where `deploy/worker/start.sh` unset AGENTIHOOKS_SWARM and AGENTIHOOKS_PROFILE with `-u` before calling into `scripts.install`. Because `hooks.config` reloads any missing variable from `hive-container.env`, the unset values came right back, re-triggering the guard that refuses profile installs from agent sessions and crashlooping the pod. Setting both variables to empty strings instead of unsetting them keeps them present but falsy, so the env-file reload is skipped and the guard passes, closing the gap left by PR #15659's incomplete fix.
+
+### 2026-12-10 · 00d82cdbcde6 · #15653 · @agenticore-app
+
+**Fix lab memory admission review findings**
+
+This change resolves the four review findings from #15625: a worker given a zero memory budget now logs "ci-lab worker: memory budget is zero" and leases nothing instead of hanging silently, the image smoke test starts the worker with an explicit `--memory 8g` cap, retries append to `lease_history` via the `RETRY` Lua script so a finished attempt's lease times are no longer clobbered by the next claim, and every lab unit report now carries `peak_memory_bytes`, exposed as `ci_lab_unit_peak_memory_bytes` per kind so per-kind memory charges can be set from real measurements rather than slot-only admission.
+
 ## v2.17.1438 · 2026-12-10
 
 ### 2026-12-10 · 3318327e845e · #15659 · @nestorcolt
