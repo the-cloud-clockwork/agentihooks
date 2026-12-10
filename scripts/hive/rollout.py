@@ -67,14 +67,14 @@ def expired(spec: Json, now: float) -> bool:
     return now > datetime.strptime(renewed, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC).timestamp() + duration
 
 
-def healthy_at(lease: Json | None) -> float:
-    """Epoch seconds the lease last recorded a confirmed-healthy release, 0.0 when it never has."""
+def healthy_at(lease: Json | None) -> float | None:
+    """Epoch seconds the lease last recorded a confirmed-healthy release, None when it never has."""
     if lease is None:
-        return 0.0
+        return None
     metadata: Json = lease.get("metadata") or {}
     annotations: Json = metadata.get("annotations") or {}
     value: Any = annotations.get(HEALTHY_ANNOTATION)
-    return float(value) if value else 0.0
+    return float(value) if value else None
 
 
 def alert(api: Kubernetes, hive_namespace: str, owner: str, message: str) -> None:
@@ -122,7 +122,8 @@ def acquire(
         now = time.time()
         holder = lease["spec"].get("holderIdentity") if lease else ""
         if lease is None or not holder:
-            if now - healthy_at(lease) < cool_off_seconds:
+            healthy = healthy_at(lease)
+            if healthy is not None and now - healthy < cool_off_seconds:
                 pass
             else:
                 wanted = lease or {

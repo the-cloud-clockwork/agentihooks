@@ -7,6 +7,7 @@
   "tests": [
     "tests/hive/test_rollout.py::test_a_lease_left_by_a_dead_sync_halts_the_rollout_for_the_waiting_hive",
     "tests/hive/test_rollout.py::test_a_healthy_release_still_holds_the_next_hive_for_its_cool_off",
+    "tests/hive/test_rollout.py::test_a_lease_that_never_existed_skips_the_cool_off_at_any_clock_value",
     "tests/hive/test_rollout.py::test_release_records_when_the_hive_was_confirmed_healthy",
     "tests/hive/test_rollout.py::test_hook_cli_defaults_and_overrides_reach_the_protocol"
   ],
