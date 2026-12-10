@@ -30,7 +30,19 @@ def sites(root: Path, report: dict[str, Any]) -> set[str]:
         )
         name = ".".join(node.name for node in parents)
         statement = dedent("\n".join(source.splitlines()[start - 1 : end]))
-        digest = hashlib.sha256(ast.dump(ast.parse(statement)).encode()).hexdigest()
+        try:
+            identity = ast.parse(statement)
+        except SyntaxError:
+            call = next(
+                node
+                for node in ast.walk(ast.parse(source))
+                if isinstance(node, ast.Call)
+                and node.lineno == start
+                and node.end_lineno == end
+                and node.col_offset + 1 == result["start"]["col"]
+            )
+            identity = ast.Module(body=[ast.Expr(value=call)], type_ignores=[])
+        digest = hashlib.sha256(ast.dump(identity).encode()).hexdigest()
         found[f"{relative.as_posix()}::{name}::{digest}"] += 1
     return {f"{key}::{index}" for key, count in found.items() for index in range(count)}
 

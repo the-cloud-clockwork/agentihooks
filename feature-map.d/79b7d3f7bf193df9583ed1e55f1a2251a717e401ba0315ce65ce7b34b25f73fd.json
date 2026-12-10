@@ -2,7 +2,7 @@
   "id": "shared-thread-patches-baseline",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3003",
-  "behaviour": "Shared threading Thread replacements and method patches are detected with exact reviewed suppressions that only shrink.",
+  "behaviour": "Shared threading Thread replacements through setattr, mock patch and object patch are detected with exact reviewed suppressions that only shrink.",
   "seam": "Shared thread patch scan and baseline comparison",
   "tests": [
     "tests/test_ci_thread_patches.py::test_shared_thread_baseline_only_shrinks",
@@ -12,7 +12,9 @@
     "tests/test_ci_thread_patches.py::test_cli_refuses_unreviewed_baseline_entries",
     "tests/test_ci_thread_patches.py::test_finding_identity_tracks_nested_final_line_and_repeated_sites",
     "tests/test_ci_thread_patches.py::test_successful_scan_reads_all_sites_with_the_guard_options",
-    "tests/test_ci_thread_patches.py::test_cli_defaults_to_the_current_root_and_verifies_the_development_base"
+    "tests/test_ci_thread_patches.py::test_cli_defaults_to_the_current_root_and_verifies_the_development_base",
+    "tests/test_ci_thread_patches.py::test_mock_patch_findings_use_the_existing_baseline",
+    "tests/test_ci_thread_patches.py::test_mock_patch_headers_keep_exact_call_identities"
   ],
   "rules": [
     "hive-thread-mock-alive-leaks"
