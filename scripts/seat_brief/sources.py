@@ -115,7 +115,6 @@ class RedisSeat:
     slug: str
     name: str
     store: Callable[[], Any]
-    clock: Callable[[], int] = note_age.now_ms
 
     def brief(self) -> Brief | None:
         store: Any = self.store()
@@ -137,7 +136,7 @@ class RedisSeat:
             handoff=store.handoff(self.slug, agent.task) or transfers.last_handoff(store, self.slug, agent.task),  # pyright: ignore[reportUnknownMemberType]
             culture=held["culture"],
             recap=recaps[0]["text"] if recaps else "",
-            learned=seat_notes(held["learned"], agent.seat, self.clock()),
+            learned=seat_notes(held["learned"], agent.seat, note_age.now_ms()),
             reads=Reads(culture=f"agentihooks swarm {self.slug} culture show"),
         )
 

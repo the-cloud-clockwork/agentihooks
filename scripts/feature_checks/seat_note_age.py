@@ -16,23 +16,21 @@ HELD = "the {renderer} renderer holds the age and the mark"
 LACKS = "FAIL: the {renderer} renderer lacks {what}"
 
 
-def _checked(renderer: str, text: str) -> str:
-    missing = [needle for needle in NEEDLES if needle not in text]
+def _checked(renderer: str, printed: list[str]) -> str:
+    """The line for one renderer: held when some printed line carries each needle, else failing by what is missing."""
+    missing = [needle for needle in NEEDLES if not any(needle in line for line in printed)]
     if missing:
         return LACKS.format(renderer=renderer, what=" and ".join(missing))
     return HELD.format(renderer=renderer)
 
 
 def lines() -> list[str]:
-    """One line per renderer, failing where its printed text lacks the fresh age or the stale mark."""
+    """One line per renderer, failing where its printed lines lack the fresh age or the stale mark."""
     learned = sources.seat_notes([FRESH, STALE], SEAT, NOW)
-    seat_notes_text = "\n".join((*learned.own, *learned.canon))
-    learned_lines_text = "\n".join(prompt.learned_lines([FRESH, STALE], NOW))
-    label_text = f"{note_age.label(FRESH, NOW)}\n{note_age.label(STALE, NOW)}"
     return [
-        _checked("seat_notes", seat_notes_text),
-        _checked("learned_lines", learned_lines_text),
-        _checked("label", label_text),
+        _checked("seat_notes", [*learned.own, *learned.canon]),
+        _checked("learned_lines", prompt.learned_lines([FRESH, STALE], NOW)),
+        _checked("label", [note_age.label(FRESH, NOW), note_age.label(STALE, NOW)]),
     ]
 
 

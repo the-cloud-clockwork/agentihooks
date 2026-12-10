@@ -52,7 +52,7 @@ def plain_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sources.note_age.time, "time", lambda: 0.0)
+    monkeypatch.setattr(sources.note_age, "now_ms", lambda: 0)
 
 
 @pytest.fixture
@@ -118,7 +118,7 @@ def test_a_fresh_own_note_and_a_stale_canon_note_print_both_labels(
     store: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = 15 * sources.note_age.DAY_MS
-    monkeypatch.setattr(sources.note_age.time, "time", lambda: now / 1000)
+    monkeypatch.setattr(sources.note_age, "now_ms", lambda: now)
     store.memory.learn(SEAT, "earlier", "fresh note", now, "note")
     store.memory.learn("ci-1@sw", "earlier", "old canon", 0, "canon")
 

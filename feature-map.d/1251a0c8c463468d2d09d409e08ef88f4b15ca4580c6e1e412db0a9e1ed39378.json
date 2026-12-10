@@ -27,6 +27,8 @@
     "tests/test_mcp_culture.py::test_the_seat_resource_passes_the_clock_to_the_note_age",
     "tests/swarm/test_learned_scope.py::test_the_listing_prints_five_columns_with_the_age",
     "tests/test_seat_note_age_check.py::test_the_shipped_build_holds_every_renderer",
-    "tests/test_seat_note_age_check.py::test_a_renderer_with_the_age_dropped_fails_by_name"
+    "tests/test_seat_note_age_check.py::test_a_seat_brief_renderer_that_drops_the_age_or_the_mark_fails_by_name",
+    "tests/test_seat_note_age_check.py::test_a_priming_renderer_that_drops_the_age_or_the_mark_fails_by_name",
+    "tests/test_seat_note_age_check.py::test_a_label_that_drops_the_age_or_the_mark_fails_every_renderer"
   ]
 }

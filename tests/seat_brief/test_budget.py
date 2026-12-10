@@ -18,7 +18,7 @@ ENVIRON = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "engineer@323133
 
 @pytest.fixture(autouse=True)
 def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sources.note_age.time, "time", lambda: 0.0)
+    monkeypatch.setattr(note_age, "now_ms", lambda: 0)
 
 
 @pytest.fixture
