@@ -11,8 +11,16 @@ LEASE_SECONDS = 3600
 ACQUIRE_SECONDS = LEASE_SECONDS + 1800
 
 
+DEFAULT_COOL_OFF_SECONDS = 1800
+HEALTHY_ANNOTATION = "agentihooks.io/healthy-at"
+
+
 class Conflict(Exception):
     pass
+
+
+class Halted(Exception):
+    """A hive's rollout lease sat past its lease limit with no confirmed healthy release; the rollout stops here."""
 
 
 class Kubernetes:
@@ -59,8 +67,50 @@ def expired(spec: Json, now: float) -> bool:
     return now > datetime.strptime(renewed, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC).timestamp() + duration
 
 
-def acquire(api: Kubernetes, namespace: str, name: str, owner: str, timeout: int = ACQUIRE_SECONDS) -> None:
-    """Take the rollout lease for owner, waiting for a free or expired lease until timeout."""
+def healthy_at(lease: Json | None) -> float:
+    """Epoch seconds the lease last recorded a confirmed-healthy release, 0.0 when it never has."""
+    if lease is None:
+        return 0.0
+    value = (lease.get("metadata", {}).get("annotations") or {}).get(HEALTHY_ANNOTATION)
+    return float(value) if value else 0.0
+
+
+def alert(api: Kubernetes, hive_namespace: str, owner: str, message: str) -> None:
+    """Raise a Warning Event in hive_namespace so the swarm master sees a halted rollout; never masks a Halted."""
+    now = micro_time(time.time())
+    event = {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {"generateName": "hive-rollout-halted-", "namespace": hive_namespace},
+        "involvedObject": {"apiVersion": "v1", "kind": "Namespace", "name": hive_namespace},
+        "reason": "HiveRolloutHalted",
+        "message": message,
+        "type": "Warning",
+        "source": {"component": owner},
+        "firstTimestamp": now,
+        "lastTimestamp": now,
+        "count": 1,
+    }
+    try:
+        api.request("POST", f"/api/v1/namespaces/{quote(hive_namespace, safe='')}/events", event)
+    except Exception:
+        pass
+
+
+def acquire(
+    api: Kubernetes,
+    namespace: str,
+    name: str,
+    owner: str,
+    timeout: int = ACQUIRE_SECONDS,
+    cool_off_seconds: int = DEFAULT_COOL_OFF_SECONDS,
+    hive_namespace: str = "",
+) -> None:
+    """Take the rollout lease for owner, waiting for a free, cooled-off lease until timeout.
+
+    A lease still held past its lease limit with no confirmed-healthy release raises Halted instead of
+    being handed to owner: the previous hive was never proven healthy, so the rollout stops here. A
+    Halted lease also raises a Warning Event in hive_namespace, when given, for the swarm master to see."""
     path = lease_path(namespace, name)
     deadline = time.monotonic() + timeout
     while True:
@@ -68,19 +118,33 @@ def acquire(api: Kubernetes, namespace: str, name: str, owner: str, timeout: int
         if lease is not None and lease["spec"].get("holderIdentity") == owner:
             return
         now = time.time()
-        if lease is None or not lease["spec"].get("holderIdentity") or expired(lease["spec"], now):
-            wanted = lease or {
-                "apiVersion": "coordination.k8s.io/v1",
-                "kind": "Lease",
-                "metadata": {"name": name, "namespace": namespace},
-                "spec": {},
-            }
-            wanted["spec"].update(holderIdentity=owner, leaseDurationSeconds=LEASE_SECONDS, renewTime=micro_time(now))
-            try:
-                api.request("PUT" if lease else "POST", path if lease else path.rsplit("/", 1)[0], wanted)
-                return
-            except Conflict:
+        holder = lease["spec"].get("holderIdentity") if lease else ""
+        if lease is None or not holder:
+            if now - healthy_at(lease) < cool_off_seconds:
                 pass
+            else:
+                wanted = lease or {
+                    "apiVersion": "coordination.k8s.io/v1",
+                    "kind": "Lease",
+                    "metadata": {"name": name, "namespace": namespace},
+                    "spec": {},
+                }
+                wanted["spec"].update(
+                    holderIdentity=owner, leaseDurationSeconds=LEASE_SECONDS, renewTime=micro_time(now)
+                )
+                try:
+                    api.request("PUT" if lease else "POST", path if lease else path.rsplit("/", 1)[0], wanted)
+                    return
+                except Conflict:
+                    pass
+        elif expired(lease["spec"], now):
+            message = (
+                f"hive rollout lease is still held by {holder} past its {LEASE_SECONDS}s lease limit with no "
+                "confirmed healthy release; halting the rollout for every later hive"
+            )
+            if hive_namespace:
+                alert(api, hive_namespace, owner, message)
+            raise Halted(message)
         if time.monotonic() >= deadline:
             raise TimeoutError("another hive rollout owns the lease; no workload was changed")
         time.sleep(5)
@@ -108,6 +172,7 @@ def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespa
         if workload is None or not serving(workload):
             raise RuntimeError("replacement hive is not serving; rollout ownership retained")
     lease["spec"]["holderIdentity"] = ""
+    lease.setdefault("metadata", {}).setdefault("annotations", {})[HEALTHY_ANNOTATION] = str(time.time())
     api.request("PUT", path, lease)
 
 
@@ -123,12 +188,20 @@ def main() -> None:
     parser.add_argument("--owner", default="")
     parser.add_argument("--hive-namespace", default="")
     parser.add_argument("--deployment", default="")
+    parser.add_argument("--cool-off-seconds", type=int, default=DEFAULT_COOL_OFF_SECONDS)
     args = parser.parse_args()
     if args.action == "ready":
         raise SystemExit(0 if ready(Path(os.environ["HIVE_READY_FILE"]), time.time()) else 1)
     api = Kubernetes()
     if args.action == "acquire":
-        acquire(api, args.namespace, args.name, args.owner)
+        acquire(
+            api,
+            args.namespace,
+            args.name,
+            args.owner,
+            cool_off_seconds=args.cool_off_seconds,
+            hive_namespace=args.hive_namespace,
+        )
     elif args.action == "abandon":
         abandon(api, args.namespace, args.name, args.owner)
     else:

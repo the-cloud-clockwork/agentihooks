@@ -1,0 +1,16 @@
+rules:
+  - id: feature-hive-rollout-lease-owner-only
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Only scripts.hive.rollout's acquire, release and abandon hand over the hive rollout lease's holderIdentity,
+      gated on a confirmed-healthy release and its cool off (hive-staggered-rollout, release 2.17.1437 incident).
+      Setting holderIdentity directly elsewhere bypasses that gate and can roll two hives at once again.
+    patterns:
+      - pattern: $LEASE["spec"]["holderIdentity"] = $VALUE
+    paths:
+      include:
+        - /scripts/
+        - '*.test.py'
+      exclude:
+        - /scripts/hive/rollout.py

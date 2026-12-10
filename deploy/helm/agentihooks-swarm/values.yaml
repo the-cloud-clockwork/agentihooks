@@ -357,6 +357,8 @@ workers:
     namespace: default
     leaseName: agentihooks-hive-rollout
     drainSeconds: 1200
+    # With more than one hive on this lease, the time a newly healthy hive holds off the next hive's acquire.
+    coolOffSeconds: 1800
     # Pod stamp; each new value rolls the hives one at a time. Empty takes the release chart's version when the worker tag is release.
     release: ""
   excluded: [master]

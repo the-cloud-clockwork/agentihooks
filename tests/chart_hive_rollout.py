@@ -51,6 +51,12 @@ def test_every_roll_acquires_before_sync_and_releases_after_serving() -> None:
     }
     abandon = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "SyncFail")
     assert "abandon" in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
+    acquire = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync")
+    acquire_command = acquire["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert acquire_command[acquire_command.index("--cool-off-seconds") + 1] == "1800"
+    release = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PostSync")
+    assert "--cool-off-seconds" not in release["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert "--cool-off-seconds" not in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
     for job in jobs:
         assert job["spec"]["ttlSecondsAfterFinished"] == 3600
         assert job["spec"]["activeDeadlineSeconds"] > ROLLOUT.ACQUIRE_SECONDS > ROLLOUT.LEASE_SECONDS
