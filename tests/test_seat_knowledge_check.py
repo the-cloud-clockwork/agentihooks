@@ -28,13 +28,10 @@ OPENINGS_LOST = [
     "FAIL: the seated successor opening no longer calls inherited decisions claims to verify",
     "FAIL: the unseated successor opening no longer calls inherited decisions claims to verify",
 ]
-TEXTS = [
-    ("skills/handoff/SKILL.md", "handoff skill", 3),
-    ("skills/take-master/SKILL.md", "take master skill", 4),
-    ("roles/master/.claude/skills/swarm-master/SKILL.md", "master loop skill", 5),
-    ("roles/master/.claude/rules/master-role.md", "master rule", 6),
-    ("roles/expert/.claude/skills/expert-handoff/SKILL.md", "expert handoff skill", 7),
-]
+TEXTS = [(path, part, line) for line, (part, path) in enumerate(check.TEXTS, 3)]
+TITLE = "# Golden Rules"
+ORDER = "these are golden rules and we must not forget them."
+FIRST_SECTION = "## What OpenRig does"
 SLIPPED = "\n- A rule nobody ordered, slipped in above the pinned sections.\n"
 
 
@@ -69,11 +66,12 @@ def test_a_copy_of_the_shipped_package_passes(copy: Path, capsys: pytest.Capture
         lambda text: "",
         lambda text: text.replace("Knowledge has trust levels", "Knowledge has levels of trust"),
         lambda text: text + "- One more rule nobody ordered.\n",
-        lambda text: text.replace(check.WARRANT, "these are rules."),
-        lambda text: text.replace(check.FIRST_SECTION, "## What it does"),
-        lambda text: text[text.index(check.FIRST_SECTION) :] + text[: text.index(check.FIRST_SECTION)],
-        lambda text: text.replace(check.TITLE, "# Seat Rules", 1),
-        lambda text: text.replace(check.FIRST_SECTION, check.FIRST_SECTION + SLIPPED + check.FIRST_SECTION),
+        lambda text: text.replace(ORDER, "these are rules."),
+        lambda text: text.replace(FIRST_SECTION, "## What it does"),
+        lambda text: text[text.index(FIRST_SECTION) :] + text[: text.index(FIRST_SECTION)],
+        lambda text: text.replace(TITLE, "# Seat Rules", 1),
+        lambda text: text.replace(FIRST_SECTION, FIRST_SECTION + SLIPPED + FIRST_SECTION),
+        lambda text: text.replace("creayed", "created"),
     ],
     ids=[
         "emptied",
@@ -84,6 +82,7 @@ def test_a_copy_of_the_shipped_package_passes(copy: Path, capsys: pytest.Capture
         "order after the sections",
         "title renamed",
         "first heading twice",
+        "order reworded",
     ],
 )
 def test_a_changed_golden_rules_file_fails_by_name(copy: Path, capsys: pytest.CaptureFixture[str], damage: Any) -> None:

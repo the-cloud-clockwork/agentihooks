@@ -5,6 +5,8 @@ These are golden rules for every master. The operator ordered them into this pro
 > "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands. And you allow-master-coding will build directly on dev local the slave feature and move the stuff the slave will carry there
 > All work of the other gdoc is paused until the lineage expert finishes that. We will work directly on dev for everything so everything gets done build and shipped inmediately. Seats re check, clean up audited etc. Lets clean up this mess. And in fact that new open rig doc the thing about the culture seat hygene etc that should be verbatim in the masters profile in agentihooks these are golden rules and we must not forget them."
 
+Only the last sentence of that message, the one that names these golden rules, is a standing rule. The rest ordered that day's work and grants no exception to the worktree rule.
+
 The four sections below are copied word for word from the study "OpenRig study: how it keeps agent knowledge clean, and where our swarm fails" of 10 December 2026. Only the operator changes them.
 
 ## What OpenRig does

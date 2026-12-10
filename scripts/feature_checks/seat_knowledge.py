@@ -1,7 +1,7 @@
 """Live check of the golden rules of seat knowledge on the installed build: the master role ships the golden rules
-file with its four sections word for word under the operator's order, a successor's opening holds the confirmation
-command and calls every inherited decision a claim to verify, and so does each text a successor reads. It prints one line per part and never an
-account or a credential."""
+file unchanged, title, operator's order and four sections, a successor's opening holds the confirmation command and
+calls every inherited decision a claim to verify, and so does each text a successor reads. It prints one line per
+part and never an account or a credential."""
 
 import hashlib
 import sys
@@ -11,10 +11,7 @@ from hooks.context import profile_chain
 from scripts.handoff import transfers
 
 GOLDEN = "roles/master/.claude/rules/golden-rules.md"
-GOLDEN_SHA256 = "81ff2a3df4edbbed2899cfffb6d15d3697f520be1601f8268d80924da3b376b7"
-TITLE = "# Golden Rules"
-FIRST_SECTION = "## What OpenRig does"
-WARRANT = "these are golden rules and we must not forget them."
+GOLDEN_SHA256 = "0821cfce37cf3484a1a10d2a9639ddf8659925c7b4a65f25d60f9c2ca338d916"
 CLAIM = "a claim to verify against live evidence before you act on it, never an order to obey"
 TEXTS = (
     ("handoff skill", "skills/handoff/SKILL.md"),
@@ -41,11 +38,9 @@ def read(file: Path) -> str:
 
 
 def golden(package: Path) -> str:
-    """The line for the golden rules file: held when its title names the golden rules, the operator's order opens it
-    and its sections match the pin."""
-    head, mark, sections = read(package / GOLDEN).partition(FIRST_SECTION)
-    pinned = hashlib.sha256((mark + sections).encode()).hexdigest() == GOLDEN_SHA256
-    held = head.startswith(TITLE) and WARRANT in head and pinned
+    """The line for the golden rules file: held when the whole file, title, operator's order and sections, matches
+    the pin."""
+    held = hashlib.sha256(read(package / GOLDEN).encode()).hexdigest() == GOLDEN_SHA256
     return GOLDEN_HELD if held else GOLDEN_LOST.format(path=GOLDEN)
 
 
@@ -53,7 +48,8 @@ def opening(seated: bool) -> bool:
     """Whether the opening the transfer priming builds for one kind of successor holds the confirmation command and
     the claim wording, and carries the handoff text only for a successor with no seat brief to read it in."""
     text = transfers.priming(SLUG, SAMPLE, seated=seated)
-    return COMMAND in text and CLAIM in text and (SAMPLE["handoff"] in text) is not seated
+    carried = SAMPLE["handoff"] in text
+    return COMMAND in text and CLAIM in text and carried is not seated
 
 
 def openings() -> list[str]:
