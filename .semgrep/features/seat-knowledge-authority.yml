@@ -3,7 +3,7 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Ordered 2026-12-10, canon, retirement and the swarm culture belong to the master, its slave and the operator: the
+      Canon, retirement and the swarm culture belong to the master, its slave and the operator: the
       command that promotes a learned note, retires one or changes the culture calls _master_or_operator in the
       same function before it writes. This rule holds only that no such write sits in a function without that
       call; the tests and the live check hold who is refused, the refusal words and the order themselves.
