@@ -47,7 +47,7 @@ def test_run_init_restores_the_guard_env_between_targets(monkeypatch, capsys):
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "")
     monkeypatch.setenv("AGENTIHOOKS_PROFILE", "")
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
-    seen: list[tuple[str, str, str, bool]] = []
+    seen: list[tuple[str, str | None, str | None, bool]] = []
 
     def fake_cmd_init_unified(args):
         seen.append(
