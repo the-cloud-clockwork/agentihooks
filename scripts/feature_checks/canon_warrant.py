@@ -1,10 +1,12 @@
 """Live check of the canon warrant feature: the refusal turns down canon with no warrant and a warrant below canon,
-and the learned and promote commands refuse canon with no warrant before any write and hand a given warrant to the
-seat memory with its whitespace collapsed. It prints one line per part and reads no files."""
+and the learned and promote commands refuse canon with no warrant before any write, hand a given warrant to the seat
+memory with its whitespace collapsed beside the seat, the occupant and the time of the write, and print it. It prints
+one line per part and reads no files."""
 
 import argparse
 import contextlib
 import io
+import json
 import sys
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -25,11 +27,15 @@ LACKS = "FAIL: the {part} lacks {what}"
 NO_WARRANT = "the refusal of canon with no warrant"
 BELOW_CANON = "the refusal of a warrant below canon"
 CLEANED = "the cleaned warrant on the write"
+PRINTED = "the cleaned warrant in what it printed"
 OCCUPANT = "master"
 AT = 0
 BARE = ""
 BELOW = "note"
 NOTE = {"text": LAW, "maturity": warrant.CANON, "number": 1, "reason": "kept"}
+KEPT = {"warrant": WORDS}
+LEARNED: tuple[Any, ...] = (SEAT, OCCUPANT, LAW, AT, warrant.CANON, [], KEPT)
+PROMOTED: tuple[Any, ...] = (SEAT, NOTE["number"], warrant.CANON, OCCUPANT, NOTE["reason"], AT, KEPT)
 CASES = (
     (warrant.CANON, BARE, warrant.NEEDED, NO_WARRANT),
     (warrant.CANON, WORDS, BARE, NO_WARRANT),
@@ -39,17 +45,17 @@ CASES = (
 
 
 class _Memory:
-    """A seat memory that keeps the warrant each write hands it and stores nothing."""
+    """A seat memory that keeps everything each write hands it and stores nothing."""
 
     def __init__(self) -> None:
-        self.warrants: list[Any] = []
+        self.writes: list[tuple[Any, ...]] = []
 
     def learn(self, *note: Any, **fields: Any) -> tuple[int, tuple[int, ...]]:
-        self.warrants.append(fields.get("warrant"))
-        return len(self.warrants), ()
+        self.writes.append((*note, fields))
+        return len(self.writes), ()
 
     def promote(self, *step: Any, **fields: Any) -> dict[str, Any]:
-        self.warrants.append(fields.get("warrant"))
+        self.writes.append((*step, fields))
         return {"maturity": warrant.CANON}
 
 
@@ -64,25 +70,32 @@ def _refusal() -> str:
     return _line("warrant refusal", list(dict.fromkeys(wrong)))
 
 
-def _refused(write: Write, memory: _Memory, given: str) -> str:
-    """What the command answers a canon write that brings this warrant: its refusal, or nothing when it wrote."""
+def _answer(write: Write, memory: _Memory, given: str) -> tuple[str, str]:
+    """What the command answers a canon write that brings this warrant: its refusal, empty when it wrote, and what
+    it printed."""
     args = argparse.Namespace(**NOTE, warrant=given)
+    printed = io.StringIO()
+    refused = BARE
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(printed):
             write(SimpleNamespace(memory=memory), args)
-    except SwarmError as refused:
-        return str(refused)
-    return ""
+    except SwarmError as exc:
+        refused = str(exc)
+    return refused, printed.getvalue()
 
 
-def _command(part: str, write: Write) -> str:
-    """One command: it refuses canon with no warrant before any write and hands a given warrant on, cleaned."""
+def _command(part: str, write: Write, wrote: tuple[Any, ...]) -> str:
+    """One command: it refuses canon with no warrant before any write, hands a given warrant on, cleaned, in the
+    one write it makes, and prints it."""
     memory = _Memory()
-    missing = [NO_WARRANT] if _refused(write, memory, "") != warrant.NEEDED or memory.warrants else []
-    memory.warrants.clear()
-    if _refused(write, memory, SPACED) or memory.warrants != [WORDS]:
-        missing.append(CLEANED)
-    return _line(part, missing)
+    refused, _ = _answer(write, memory, BARE)
+    bare = refused == warrant.NEEDED and not memory.writes
+    memory.writes.clear()
+    refused, printed = _answer(write, memory, SPACED)
+    handed = refused == BARE and memory.writes == [wrote]
+    shown = json.loads(printed or "{}").get("warrant") == WORDS
+    parts = ((NO_WARRANT, bare), (CLEANED, handed), (PRINTED, shown))
+    return _line(part, [what for what, held in parts if not held])
 
 
 def _learn(store: Any, args: argparse.Namespace) -> None:
@@ -95,7 +108,11 @@ def _promote(store: Any, args: argparse.Namespace) -> None:
 
 def lines() -> list[str]:
     """One line per part of the feature, failing where the part lacks what it must hold."""
-    return [_refusal(), _command("learned command", _learn), _command("promote command", _promote)]
+    return [
+        _refusal(),
+        _command("learned command", _learn, LEARNED),
+        _command("promote command", _promote, PROMOTED),
+    ]
 
 
 def main() -> int:
