@@ -188,6 +188,15 @@ def test_a_healthy_release_still_holds_the_next_hive_for_its_cool_off(monkeypatc
 
 
 @pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_a_lease_that_never_existed_skips_the_cool_off_at_any_clock_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    monkeypatch.setattr(module.time, "time", lambda: 1.0)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
 def test_release_records_when_the_hive_was_confirmed_healthy(monkeypatch: pytest.MonkeyPatch) -> None:
     module = rollout()
     cluster = Cluster()
@@ -196,7 +205,7 @@ def test_release_records_when_the_hive_was_confirmed_healthy(monkeypatch: pytest
     module.release(cluster, "default", "shared", "first", "hive", "own")
     assert cluster.lease["metadata"]["annotations"][module.HEALTHY_ANNOTATION] == "123.0"
     assert module.healthy_at(cluster.lease) == 123.0
-    assert module.healthy_at(None) == 0.0
+    assert module.healthy_at(None) is None
 
 
 def test_a_lease_without_a_renew_time_or_duration_never_expires() -> None:
