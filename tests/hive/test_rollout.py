@@ -14,7 +14,7 @@ class Cluster:
         self.healthy = True
         self.events: list[Any] = []
 
-    def request(self, method, path, body=None):
+    def request(self, method: str, path: str, body: Any = None) -> Any:
         import re
 
         assert method in ("GET", "POST", "PUT")
@@ -159,7 +159,7 @@ def test_a_failed_alert_post_never_masks_the_halted_rollout(monkeypatch: pytest.
     cluster = Cluster()
     original = cluster.request
 
-    def broken(method, path, body=None):
+    def broken(method: str, path: str, body: Any = None) -> Any:
         if "events" in path:
             raise RuntimeError("Kubernetes refused rollout request: 403")
         return original(method, path, body)
