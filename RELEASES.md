@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1438 · 2026-12-10
+
+### 2026-12-10 · 3318327e845e · #15659 · @nestorcolt
+
+**Scrub the agent environment before the hive linked profile install**
+
+This fix moves the `install_env` definition earlier in `deploy/worker/start.sh` so the `scripts.hive.linked_profiles` step runs through it, just like every other global install call already does. Previously that step ran before `install_env` existed, letting the subprocess it spawns inherit `AGENTIHOOKS_PROFILE` from the pod's environment and trip the installer's refusal guard, crashlooping hive three's worker. Hive one hasn't restarted yet but would hit the same failure. No other behavior changes: profile selection still reads the unscrubbed environment, and pods without linked profiles configured take the same no-op path.
+
+### 2026-12-10 · e0a5e2350478 · #15649 · @agenticore-app
+
+**Catch mock patch replacements in the shared Thread guard**
+
+This change extends the shared Thread guard so that mock.patch-style replacements, whether via decorator, context manager, string target, or object target, are caught by the same baseline review as direct setattr-based constructor or method swaps. Previously these fixture calls slipped past the Semgrep rule entirely, letting risky thread replacements through untracked. Now all supported mock APIs funnel into the existing incident rule, exact call identities and hashes are preserved for current passing cases, and new regression and mutation tests confirm full coverage with no survivors.
+
 ## v2.17.1436 · 2026-12-09
 
 ### 2026-12-09 · dc8b10034a74 · #15573 · @agenticore-app
