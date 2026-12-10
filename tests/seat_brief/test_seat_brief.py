@@ -50,6 +50,11 @@ def plain_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sources.note_age, "now_ms", lambda: 0)
+
+
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
     import fakeredis
@@ -103,9 +108,25 @@ def test_a_swarm_seat_brief_prints_its_culture_handoff_latest_recap_canon_and_ow
     assert _part(out, "Handoff") == HANDOFF.strip()
     assert _part(out, "Culture") == "Merge on green."
     assert _part(out, "Latest recap") == "newest recap"
-    assert _part(out, "Canon notes") == "- canon: shared canon"
-    assert _part(out, "Learned notes") == "- note: own note"
+    assert _part(out, "Canon notes") == "- canon, 0 days old: shared canon"
+    assert _part(out, "Learned notes") == "- note, 0 days old: own note"
     assert out.endswith("1 notes omitted; read them with agentihooks seat notes.\n")
+
+
+@pytest.mark.feature("seat-note-age")
+def test_a_fresh_own_note_and_a_stale_canon_note_print_both_labels(
+    store: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 15 * sources.note_age.DAY_MS
+    monkeypatch.setattr(sources.note_age, "now_ms", lambda: now)
+    store.memory.learn(SEAT, "earlier", "fresh note", now, "note")
+    store.memory.learn("ci-1@sw", "earlier", "old canon", 0, "canon")
+
+    assert seat_brief.main(["brief"], SEATED) == 0
+
+    out = capsys.readouterr().out
+    assert _part(out, "Learned notes") == "- note, 0 days old: fresh note"
+    assert _part(out, "Canon notes") == "- canon, 15 days old, check before acting: old canon"
 
 
 @pytest.mark.feature("seat-brief")
@@ -133,7 +154,7 @@ def test_a_corrected_learned_note_stays_withheld_from_the_brief(
 
     assert seat_brief.main(["brief"], SEATED) == 0
 
-    assert _part(capsys.readouterr().out, "Learned notes") == "- note: kept note"
+    assert _part(capsys.readouterr().out, "Learned notes") == "- note, 0 days old: kept note"
 
 
 @pytest.mark.feature("seat-brief")
