@@ -1,0 +1,16 @@
+rules:
+  - id: feature-slave-inbox-reroute
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A master or slave lane check in the inbox reroute goes through scripts.swarm_v2.slave_seats._is_bare, never
+      a hand rolled startswith: a bare startswith("master") also matches "masters-channel" or any other seat label
+      sharing the prefix, so an unrelated sender could dodge the operator, master and slave exclusions and have its
+      item rerouted to the wrong slave.
+    pattern-either:
+      - pattern: $SENDER.startswith("master")
+      - pattern: $SENDER.startswith("slave")
+    paths:
+      include:
+        - /scripts/swarm_v2/slave_seats.py
+        - slave-inbox-reroute.test.py
