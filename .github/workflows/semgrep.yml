@@ -50,9 +50,29 @@ jobs:
           BASE: ${{ inputs.base }}
         run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
+      - name: Shared Thread patches keep an exact shrinking baseline
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          base="$(git merge-base "$BASE" HEAD)"
+          grader=scripts/ci_thread_patches.py
+          if [[ -f "$RUNNER_TEMP/grader/$grader" ]]; then grader="$RUNNER_TEMP/grader/$grader"; fi
+          python "$grader" --root "$PWD" --base "$base" --report "$RUNNER_TEMP/thread-patches.json" \
+            --rule .semgrep-incidents/hive-thread-mock-alive-leaks.yml \
+            --rule "$RUNNER_TEMP/grader/.semgrep-incidents/hive-thread-mock-alive-leaks.yml"
+
+      - name: Retain every shared Thread patch identity
+        if: always()
+        uses: ./.github/actions/retry-upload
+        with:
+          name: shared-thread-patches
+          path: ${{ runner.temp }}/thread-patches.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Outage rules for tests hold on every test file
         env:
-          RULES: .semgrep-incidents/hive-thread-mock-alive-leaks.yml .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml
+          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml
         run: |
           args=()
           for rule in $RULES; do
@@ -165,7 +185,7 @@ jobs:
           RULES: .semgrep
           BASE: ${{ steps.baseline.outputs.sha }}
           CONFIGS: p/ci p/secrets p/python .semgrep-incidents
-          EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag
+          EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag hive-thread-mock-alive-leaks
           TIMEOUT: "30"
           WORKER_SECONDS: "180"
           WORKER_GRACE: "5"
@@ -200,10 +220,14 @@ jobs:
         run: python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2
 
       - name: Operator feature regressions and passing fixtures
+        env:
+          BASH_ENV: .github/scripts/semgrep-concurrency.sh
         run: semgrep --metrics off --test --strict .semgrep/features
 
       # Each rule matches a pattern behind an outage; the scan job fails only instances new against the base.
       - name: Outage rules fire on their planted faults and pass their clean cases
+        env:
+          BASH_ENV: .github/scripts/semgrep-concurrency.sh
         run: |
           copy="$(mktemp -d -p "$RUNNER_TEMP")"
           cp -r .semgrep-incidents "$copy/rules"

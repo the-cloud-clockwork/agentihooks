@@ -34,5 +34,51 @@ def test_a_factory_of_live_mocks_on_the_module_under_test(monkeypatch: Any, reco
 def test_a_finished_mock_on_the_shared_module(monkeypatch: Any, recovery: Any) -> None:
     worker = Mock()
     worker.is_alive.return_value = False
-    # ok: hive-thread-mock-alive-leaks
+    # ruleid: hive-thread-mock-alive-leaks
     monkeypatch.setattr(recovery.threading, "Thread", Mock(return_value=worker))
+
+
+def test_any_shared_thread_replacement(monkeypatch: Any, module: Any) -> None:
+    # ruleid: hive-thread-mock-alive-leaks
+    monkeypatch.setattr(module.threading, "Thread", Mock())
+
+
+def test_shared_thread_methods(monkeypatch: Any, module: Any) -> None:
+    # ruleid: hive-thread-mock-alive-leaks
+    monkeypatch.setattr(module.threading.Thread, "start", Mock())
+
+
+def test_import_alias(monkeypatch: Any) -> None:
+    import threading as threads
+
+    # ruleid: hive-thread-mock-alive-leaks
+    monkeypatch.setattr(threads, "Thread", Mock())
+
+
+def test_dotted_target(monkeypatch: Any) -> None:
+    # ruleid: hive-thread-mock-alive-leaks
+    monkeypatch.setattr("threading.Thread.start", Mock())
+
+
+def test_builtin_setattr(module: Any) -> None:
+    # ruleid: hive-thread-mock-alive-leaks
+    setattr(module.threading, "Thread", Mock())
+
+
+def test_class_double(monkeypatch: Any, module: Any) -> None:
+    class Worker:
+        def __init__(self) -> None:
+            self.alive = True
+
+        def is_alive(self) -> bool:
+            return self.alive
+
+    # ruleid: hive-thread-mock-alive-leaks
+    monkeypatch.setattr(module.threading, "Thread", Worker)
+
+
+def test_qualified_dotted_target(monkeypatch: Any) -> None:
+    # ruleid: hive-thread-mock-alive-leaks
+    monkeypatch.setattr("scripts.hive.config_probes.threading.Thread", Mock())
+    # ruleid: hive-thread-mock-alive-leaks
+    monkeypatch.setattr("scripts.hive.config_probes.threading.Thread.start", Mock())

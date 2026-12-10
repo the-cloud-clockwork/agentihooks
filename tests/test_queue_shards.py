@@ -173,7 +173,13 @@ def test_the_unit_command_uses_the_computed_queue_partition(tmp_path: Path) -> N
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         cwd=tmp_path,
-        env={**os.environ, "SHARD": "7/12", "QUEUE_SHARDS": "48", "PYTEST_ADDOPTS": ""},
+        env={
+            **os.environ,
+            "SHARD": "7/12",
+            "QUEUE_SHARDS": "48",
+            "PYTEST_ADDOPTS": "",
+            "GITHUB_EVENT_NAME": "pull_request",
+        },
         capture_output=True,
         text=True,
     )

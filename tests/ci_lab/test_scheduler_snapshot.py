@@ -13,7 +13,16 @@ from tests.ci_lab.test_scheduler import HEAD_A, Run, _built, _read, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
-LEASE = json.dumps({"worker": "w", "free_slots": 1, "capabilities": [], "wait_ms": 0}).encode()
+LEASE = json.dumps(
+    {
+        "worker": "w",
+        "free_slots": 1,
+        "free_memory_bytes": 100 * 1024**3,
+        "memory_bytes": 100 * 1024**3,
+        "capabilities": [],
+        "wait_ms": 0,
+    }
+).encode()
 AGE_ZERO = "\nci_lab_load_age_seconds 0.0\n"
 RUNNING = 'ci_lab_units_running{class="promotion"}'
 

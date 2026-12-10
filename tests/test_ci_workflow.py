@@ -26,10 +26,9 @@ _EQUIVALENCE = _ROOT / "tests/swarm_ledger/equivalence.sh"
 
 
 def _pytest_command() -> str:
-    for line in (_ROOT / ".github/workflows/test.yml").read_text().splitlines():
-        if "pytest" in line and line.strip().startswith("run:"):
-            return line
-    raise AssertionError("no pytest step in test.yml")
+    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    step = next(step for step in workflow["jobs"]["unit"]["steps"] if step.get("name") == "Run tests")
+    return next(line for line in step["run"].splitlines() if "pytest.main" in line)
 
 
 def _rearms_hung_test_dump(fixture: ast.FunctionDef) -> bool:
@@ -82,25 +81,29 @@ def test_dev_extra_declares_test_plugin(plugin):
     assert any(dep.startswith(plugin) for dep in dev)
 
 
-def test_workflow_runs_whole_suite_in_parallel():
+def test_workflow_runs_whole_suite_in_parallel() -> None:
     command = _pytest_command()
     assert command.strip().startswith(
         (
-            "run: workers=$(",
-            "run: start=$SECONDS && status=0 && workers=$(",
-            'run: if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; '
+            "workers=$(",
+            "start=$SECONDS && status=0 && workers=$(",
+            'if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; '
             "start=$SECONDS && status=0 && workers=$(",
         )
     )
-    assert "ci_cpu_quota) && python -c " in command
+    assert "workers=$(env -u CI_QUEUE_TOKEN python -m scripts.ci_cpu_quota)" in command
+    assert "ci_cpu_quota) && env -u CI_QUEUE_TOKEN python -c " in command
     assert '-n "$workers"' in command
     assert "-n auto" not in command
     assert "tests/" in command
     assert "-m unit" not in command
 
 
-def test_workflow_worker_count_stays_within_this_container():
-    prefix = _pytest_command().strip().removeprefix("run: ").split(" && python -c ")[0]
+def test_workflow_worker_count_stays_within_this_container() -> None:
+    prefix, separator, _ = (
+        _pytest_command().strip().removeprefix("run: ").partition(" && env -u CI_QUEUE_TOKEN python -c ")
+    )
+    assert separator
     result = subprocess.run(
         ["bash", "-e", "-c", f'{prefix} && echo "$workers"'], cwd=_ROOT, capture_output=True, text=True, check=True
     )
@@ -1643,6 +1646,7 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
         if not step["name"].endswith((", wait before attempt 2", ", attempt 2"))
     ]
     assert [step["name"] for step in between] == [
+        "Cancel an obsolete queue run after the execution check",
         "Mint the token that restores queue unit artifacts",
         "Restore every queue leg",
         "Restore torn queue legs again",
@@ -1652,12 +1656,25 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
         "Upload every push leg",
     ]
     torn = ("Restore torn queue legs again", "Check the queue legs restored again")
+    conditions = {
+        "Cancel an obsolete queue run after the execution check": (
+            "failure() && github.event_name == 'merge_group' && steps.tests.outputs.current == 'false'"
+        ),
+        **dict.fromkeys(torn, _UNFINISHED_QUEUE_LEGS),
+    }
     for step in between:
-        assert step["if"] == (_UNFINISHED_QUEUE_LEGS if step["name"] in torn else "needs.split.outputs.source != ''")
-    assert upload.get("if") in (None, "${{ !cancelled() && hashFiles('durations.json') != '' }}")
+        assert step["if"] == conditions.get(step["name"], "needs.split.outputs.source != ''")
+    assert upload["if"] == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
     assert upload["uses"] == "./.github/actions/retry-upload" or upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
-    assert upload["with"]["path"].split() == ["durations.json", "cpu.json", "durations.sha256", "elapsed.json"]
+    assert upload["with"]["path"].split() == [
+        "durations.json",
+        "cpu.json",
+        "cpu.jsonl",
+        "leg-evidence/",
+        "durations.sha256",
+        "elapsed.json",
+    ]
 
 
 _UNFINISHED_QUEUE_LEGS = (
@@ -1743,7 +1760,7 @@ def test_unit_shards_retry_coverage_upload_without_changing_the_artifact() -> No
 
 
 @pytest.mark.parametrize("status", [0, 3])
-def test_unit_step_records_elapsed_time_and_preserves_pytest_status(tmp_path, status):
+def test_unit_step_records_elapsed_time_and_preserves_pytest_status(tmp_path: Path, status: int) -> None:
     import json
 
     _, step = _unit_step_index(lambda item: item.get("name") == "Run tests")
@@ -1757,7 +1774,7 @@ def test_unit_step_records_elapsed_time_and_preserves_pytest_status(tmp_path, st
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         cwd=tmp_path,
-        env={**os.environ, "PYTEST_ADDOPTS": ""},
+        env={**os.environ, "PYTEST_ADDOPTS": "", "GITHUB_EVENT_NAME": "pull_request"},
         capture_output=True,
         text=True,
     )
@@ -1768,9 +1785,10 @@ def test_unit_step_records_elapsed_time_and_preserves_pytest_status(tmp_path, st
     assert elapsed["seconds"] >= 0
 
 
-def test_unit_shards_upload_elapsed_time_after_failed_pytest():
+def test_unit_shards_upload_elapsed_time_after_failed_pytest() -> None:
     _, upload = _unit_step_index(lambda step: step.get("name") == "Upload durations")
-    assert upload["if"] == "${{ !cancelled() && hashFiles('durations.json') != '' }}"
+    assert upload["if"] == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
+    assert upload["with"]["after-cancel"] == "true"
     assert "elapsed.json" in upload["with"]["path"].split()
 
 

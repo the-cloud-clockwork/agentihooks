@@ -346,7 +346,10 @@ def test_the_copy_job_sets_up_the_python_its_layout_runs_and_skips_every_leg_upl
         assert steps[name]["if"] == "needs.split.outputs.source == '' && matrix.python-version == '3.12'"
     for name in ("Record flaky tests", "Upload the flake report"):
         assert steps[name]["if"] == "${{ !cancelled() && needs.split.outputs.source == '' }}"
-    assert steps["Upload durations"]["if"] == "${{ !cancelled() && hashFiles('durations.json') != '' }}"
+    assert (
+        steps["Upload durations"]["if"]
+        == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
+    )
 
 
 def _summarized(tmp_path: Path, *, reused: bool, failing: int | None = None) -> tuple[int, list[str], Path, Path]:
@@ -600,6 +603,16 @@ def test_signed_mismatched_provenance_falls_back(tmp_path, field, value, capsys)
     assert ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY) is None
     if field != "commit":
         assert capsys.readouterr().out == "No dev unit reuse from run 123: provenance does not describe this attempt\n"
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_record_preserves_authenticated_tree_and_workflow_evidence(tmp_path: Path) -> None:
+    run, record, folder = evidence(tmp_path)
+    record["inputs"].update(base="old-base", grader="old-grader")
+    attest(folder, record)
+    assert ci_dev_reuse._record(tmp_path, run) == record
+    assert ci_dev_reuse._record(tmp_path, run)["tree"] == TREE
+    assert ci_dev_reuse._record(tmp_path, run)["inputs"] == record["inputs"]
 
 
 @pytest.mark.parametrize("mismatch", ["head", "commit", "source_id", "source_event", "source_tree", "source_inputs"])

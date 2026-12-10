@@ -1025,7 +1025,7 @@ Five more sections carry states, never values:
 | `gws` | `installed=no`, or `installed=yes` and `login=ok` or `login=signed out` |
 | `openbao` | `address=set` or `missing`, `token=present` or `missing`, and with both `lookup=ok`, `refused` or `unreachable` from the token lookup |
 | `conditions` | the installed condition keys, `<step>-<matcher>-<name>` |
-| `crons` | each open scheduler cron on this machine as `<owner> <expression>` |
+| `crons` | shared lifecycle, swarm tick and standing seat schedule declarations as `<owner> <expression>`, plus `scheduler=ready` after a successful backend read |
 
 Each probe runs under one ten second deadline; a probe that fails or hangs publishes `unknown` and the beat goes on.
 A hive on an older release publishes none of these sections, and compare reads each as empty.
@@ -1038,6 +1038,8 @@ agentihooks hive compare --sections herdr,gws,openbao,conditions,crons
 
 `--sections` grades and summarises only the named sections, so a parity check can leave out accounts and repos that
 differ by design; an unknown section name is refused.
+
+Global profiles, rules and skills are traced to the installed profile sources. The profiles section also reads each hive global Claude and Codex chain from its installation record, independent of swarm overrides: `hive compare --base root --sections profiles` prints these names without SSH, an upgrade or a restart. Different target chains and an older report with no global profile data fail the profile comparison. Unmanaged folders and files are listed as information and do not become parity requirements. Scoped role installs are checked against their own source chain; a missing managed output fails comparison even when the global name lists match. Host owned live jobs are excluded from cron parity; master seat jobs follow their seat.
 
 The first line is the base with a count per section; every other live hive follows as `equal`, `differs` with one
 `<section> missing|extra <name>` line per difference, or `no configuration published`. The command exits 1 when

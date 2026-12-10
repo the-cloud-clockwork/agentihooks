@@ -13,7 +13,6 @@ from typing import Any
 PROBE_TIMEOUT_S = 5
 SECTIONS_TIMEOUT_S = 10.0
 UNKNOWN = "unknown"
-LIVE_CRONS = ("ready", "active", "pending")
 LOOKUP_PATH = "/v1/auth/token/lookup-self"
 TOKEN_HEADER = "X-Vault-Token"
 RUNNING: dict[str, threading.Thread] = {}
@@ -76,13 +75,16 @@ def conditions(environ: Mapping[str, str]) -> list[str]:
 
 def crons(environ: Mapping[str, str]) -> list[str]:
     import scripts.scheduler
+    from hooks.lifecycle import timer
+    from scripts.swarm import scheduled_tick, seat_crons
 
-    records: list[dict[str, Any]] = scripts.scheduler.Scheduler().records()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    scripts.scheduler.Scheduler().records()  # pyright: ignore[reportUnknownMemberType]
     return sorted(
         {
-            f"{record['owner']} {record['expression']}"
-            for record in records
-            if record["kind"] == "cron" and record["state"] in LIVE_CRONS
+            "scheduler=ready",
+            f"{timer.UNIT} {timer.CRON}",
+            f"{scheduled_tick.OWNER} {scheduled_tick.EXPRESSION}",
+            *(f"{seat_crons.OWNER} {cron.expression}" for cron in seat_crons.CRONS),
         }
     )
 

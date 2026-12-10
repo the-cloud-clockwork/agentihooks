@@ -12,9 +12,9 @@ import textwrap
 import threading
 import time
 from collections.abc import Iterator
-from multiprocessing import Pipe, get_context
+from multiprocessing import Pipe
 from multiprocessing.connection import Connection
-from multiprocessing.context import SpawnProcess
+from subprocess import Popen, TimeoutExpired
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
@@ -306,16 +306,25 @@ def test_the_child_is_a_named_daemon_spawned_process(worker: cpu_worker.Worker) 
     worker.start()
     child = worker._child
     assert child is not None
-    assert (type(child), child.name, child.daemon) == (SpawnProcess, "tick-cpu-worker", True)
+    assert isinstance(child, Popen)
+    assert cast(list[str], child.args)[:3] == [sys.executable, "-c", cpu_worker.ENTRYPOINT]
+    assert worker.run(PID, None, _soon()).value == child.pid
+    worker.close()
+    assert child.poll() is not None
 
 
 @pytest.mark.feature("bounded-cpu-worker")
 def test_dropping_a_child_that_outlives_terminate_waits_the_reap_bound_before_and_after_kill() -> None:
     calls: list[tuple[str, Any]] = []
+
+    def wait(timeout: float) -> None:
+        calls.append(("wait", timeout))
+        if len(calls) == 2:
+            raise TimeoutExpired("worker", timeout)
+
     child = SimpleNamespace(
         terminate=lambda: calls.append(("terminate", None)),
-        join=lambda timeout: calls.append(("join", timeout)),
-        is_alive=lambda: True,
+        wait=wait,
         kill=lambda: calls.append(("kill", None)),
     )
     fresh = cpu_worker.Worker(JOBS)
@@ -323,9 +332,9 @@ def test_dropping_a_child_that_outlives_terminate_waits_the_reap_bound_before_an
     fresh._drop()
     assert calls == [
         ("terminate", None),
-        ("join", cpu_worker.REAP_S),
+        ("wait", cpu_worker.REAP_S),
         ("kill", None),
-        ("join", cpu_worker.REAP_S),
+        ("wait", cpu_worker.REAP_S),
     ]
     assert (fresh._child, fresh._conn) == (None, None)
 
@@ -371,7 +380,7 @@ def test_a_connection_without_its_child_is_replaced(worker: cpu_worker.Worker) -
         assert conn is worker._conn and worker.live() == 1
     finally:
         old.terminate()
-        old.join(cpu_worker.REAP_S)
+        old.wait(cpu_worker.REAP_S)
 
 
 @pytest.mark.feature("bounded-cpu-worker")
@@ -394,7 +403,7 @@ def test_a_child_that_never_reads_a_large_payload_times_out_its_job_and_is_reape
     with pytest.raises(cpu_worker.WorkerTimeout, match=f"^job {ECHO} gave no reply before its deadline$"):
         worker.run(ECHO, b"x" * (8 * 1024 * 1024), _soon(1.0))
     assert time.monotonic() - started < 15.0
-    assert stalled is not None and not stalled.is_alive()
+    assert stalled is not None and stalled.poll() is not None
     assert worker._flight.acquire(blocking=False)
     worker._flight.release()
 
@@ -410,7 +419,7 @@ def test_a_child_that_stalls_midway_through_its_reply_times_out_its_job_and_is_r
     with pytest.raises(cpu_worker.WorkerTimeout, match=f"^job {HALF} gave no reply before its deadline$"):
         worker.run(HALF, 1000, _soon(1.0))
     assert time.monotonic() - started < 15.0
-    assert stalled is not None and not stalled.is_alive()
+    assert stalled is not None and stalled.poll() is not None
     assert worker.run(ECHO, 2, _soon()).value["echo"] == 2
 
 
@@ -418,27 +427,17 @@ def test_a_child_that_stalls_midway_through_its_reply_times_out_its_job_and_is_r
 def test_close_waits_for_a_paused_replacement_and_reaps_the_child_it_published(
     worker: cpu_worker.Worker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spawn = get_context("spawn")
     started, go = threading.Event(), threading.Event()
-    made: list[Any] = []
+    made: list[Popen[bytes]] = []
 
-    class Paused:
-        def __init__(self, inner: Any) -> None:
-            self.inner = inner
+    def process(*args: Any, **kwargs: Any) -> Popen[bytes]:
+        child = cast(Popen[bytes], Popen(*args, **kwargs))
+        made.append(child)
+        started.set()
+        go.wait(30)
+        return child
 
-        def start(self) -> None:
-            self.inner.start()
-            started.set()
-            go.wait(30)
-
-        def __getattr__(self, name: str) -> Any:
-            return getattr(self.inner, name)
-
-    def process(**kwargs: Any) -> Paused:
-        made.append(Paused(spawn.Process(**kwargs)))
-        return made[-1]
-
-    monkeypatch.setattr(cpu_worker, "get_context", lambda method: SimpleNamespace(Pipe=spawn.Pipe, Process=process))
+    monkeypatch.setattr(cpu_worker.subprocess, "Popen", process)
     replacing = threading.Thread(target=worker.start)
     replacing.start()
     assert started.wait(30)
@@ -451,7 +450,7 @@ def test_close_waits_for_a_paused_replacement_and_reaps_the_child_it_published(
     closing.join(30)
     assert worker.live() == 0
     assert (worker._child, worker._conn) == (None, None)
-    assert [found.inner.is_alive() for found in made] == [False]
+    assert [found.poll() is not None for found in made] == [True]
 
 
 @pytest.mark.feature("bounded-cpu-worker")
@@ -497,7 +496,7 @@ def test_an_expired_transport_replaces_the_child_and_preserves_its_timeout_reaso
 def test_the_transport_timer_terminates_its_child_and_forwards_expiry(
     worker: cpu_worker.Worker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    child = Mock(spec=SpawnProcess)
+    child = Mock(spec=Popen)
     conn = Mock(spec=Connection, closed=False)
     conn.send_bytes.side_effect = EOFError()
     replaced = Mock()

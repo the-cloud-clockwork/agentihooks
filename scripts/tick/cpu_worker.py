@@ -8,14 +8,16 @@ once; the dead child's late reply is never read. There is no inline fallback in 
 
 import atexit
 import importlib
+import json
 import os
 import pickle
 import resource
+import subprocess
+import sys
 import threading
 from dataclasses import dataclass
 from multiprocessing import get_context
 from multiprocessing.connection import Connection
-from multiprocessing.process import BaseProcess
 from typing import Any, cast
 
 from scripts.tick.deadline import Deadline
@@ -23,8 +25,18 @@ from scripts.tick.deadline import Deadline
 PAYLOAD_LIMIT = 64 * 1024 * 1024
 REPLY_LIMIT = 4 * 1024 * 1024
 RANK = "scripts.swarm.dispatcher.rank_plan"
-JOBS = frozenset({RANK})
+QUOTA = "scripts.tick.quota_compute.compute"
+HEALTH = "scripts.swarm.health.compute.compute"
+NIGHT_WATCH = "scripts.tick.night_watch.decide"
+JOBS = frozenset({RANK, QUOTA, HEALTH, NIGHT_WATCH})
 REAP_S = 5.0
+ENTRYPOINT = (
+    "import json, sys; "
+    "sys.path[:] = json.loads(sys.argv[2]); "
+    "from multiprocessing.connection import Connection; "
+    "from scripts.tick.cpu_worker import serve; "
+    "serve(Connection(int(sys.argv[1])), frozenset(sys.argv[3:]))"
+)
 
 
 class WorkerError(RuntimeError):
@@ -62,7 +74,7 @@ def _job(name: str) -> Any:
     return getattr(importlib.import_module(module), attr)
 
 
-def _expire(child: BaseProcess | None, fired: threading.Event) -> None:
+def _expire(child: subprocess.Popen[bytes] | None, fired: threading.Event) -> None:
     fired.set()
     if child is not None:
         child.terminate()
@@ -100,7 +112,7 @@ class Worker:
         self.reply_limit = reply_limit
         self._flight = threading.Lock()
         self._life = threading.Lock()
-        self._child: BaseProcess | None = None
+        self._child: subprocess.Popen[bytes] | None = None
         self._conn: Connection | None = None
         self._closed = False
 
@@ -158,7 +170,7 @@ class Worker:
     def _started(self) -> Connection:
         if self._closed:
             raise WorkerError("the worker is closed")
-        if self._child is None or self._conn is None or not self._child.is_alive():
+        if self._child is None or self._conn is None or self._child.poll() is not None:
             self._replace()
         return cast(Connection, self._conn)
 
@@ -177,16 +189,28 @@ class Worker:
             self._drop()
             if self._closed:
                 return
-            spawn = get_context("spawn")
-            parent, child = spawn.Pipe()
-            process = spawn.Process(target=serve, args=(child, self.jobs), name="tick-cpu-worker", daemon=True)
-            process.start()
-            child.close()
+            parent, child = get_context("spawn").Pipe()
+            try:
+                with child:
+                    process = subprocess.Popen(
+                        [
+                            sys.executable,
+                            "-c",
+                            ENTRYPOINT,
+                            str(child.fileno()),
+                            json.dumps(sys.path),
+                            *sorted(self.jobs),
+                        ],
+                        pass_fds=(child.fileno(),),
+                    )
+            except BaseException:
+                parent.close()
+                raise
             self._child, self._conn = process, parent
 
     def live(self) -> int:
         """Return how many children this worker has alive: zero or one."""
-        return int(self._child is not None and self._child.is_alive())
+        return int(self._child is not None and self._child.poll() is None)
 
     def close(self) -> None:
         """Close the worker: terminate and reap its child, failing a job still waiting on it, and start no other."""
@@ -202,10 +226,11 @@ class Worker:
         if child is None:
             return
         child.terminate()
-        child.join(REAP_S)
-        if child.is_alive():
+        try:
+            child.wait(REAP_S)
+        except subprocess.TimeoutExpired:
             child.kill()
-            child.join(REAP_S)
+            child.wait(REAP_S)
 
 
 WORKER = Worker()

@@ -1802,12 +1802,20 @@ jobs:
           permission-actions: write
           permission-contents: read
 
+      - name: Extract the protected queue currency grader
+        if: github.event_name == 'merge_group'
+        env:
+          CURRENCY_GRADER: ${{ github.event.merge_group.base_sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/currency-grader"
+          git archive "$CURRENCY_GRADER" scripts hooks | tar -x -C "$RUNNER_TEMP/currency-grader"
+
       - name: Refuse an obsolete queue group before the heavy leg
         id: currency
         if: github.event_name == 'merge_group'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: python3 -m scripts.ci_queue_order leg
+        run: cd "$RUNNER_TEMP/currency-grader" && python3 -m scripts.ci_queue_order leg
 
       - name: Cancel the obsolete queue run before its heavy steps
         if: github.event_name == 'merge_group' && steps.currency.outputs.current == 'false'
@@ -1818,7 +1826,8 @@ jobs:
           if gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; then
             sleep 600
           else
-            echo "::warning::Cannot cancel the obsolete queue run; running the full leg"
+            echo "::error::Cannot cancel the obsolete queue run"
+            exit 1
           fi
 
       - *python
@@ -1998,19 +2007,36 @@ jobs:
         if: needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'
         timeout-minutes: 12
         env:
+          CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
           PYTHONUNBUFFERED: "1"
           PYTEST_ADDOPTS: ${{ matrix.python-version == '3.12' && format('--cov=hooks --cov=scripts --cov-report= --cov-config={0}/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs', github.workspace) || '-p no:pytest_cov' }}
           DEP_INPUTS_DIR: ${{ matrix.python-version == '3.12' && format('{0}/dep-inputs', github.workspace) || '' }}
           PLAYWRIGHT_BROWSERS_PATH: ${{ matrix.python-version == '3.12' && format('{0}/.playwright', github.workspace) || '' }}
           SHARD: ${{ matrix.shard }}/${{ matrix.python-version == '3.12' && 20 || 20 }}
           QUEUE_SHARDS: ${{ matrix.total }}
+          CI_LEG_EVIDENCE: ${{ github.workspace }}/leg-evidence
           NODE_OPTIONS: ${{ matrix.python-version == '3.12' && format('--require {0}/tests/node_capture.cjs', github.workspace) || '' }}
           CI_FLAKES: ${{ github.workspace }}/flakes.jsonl
           CI_REUSED: ${{ github.workspace }}/reused.json
           CI_CPU_REQUEST_LIMIT: ${{ github.event_name == 'merge_group' && '1' || '' }}
           CI_RESULTS: &ci-results ${{ matrix.python-version == '3.12' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && format('{0}/ci-results', github.workspace) || '' }}
           JS_COVERAGE_DIR: ${{ matrix.python-version == '3.12' && format('{0}/js-coverage', github.workspace) || '' }}
-        run: if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; start=$SECONDS && status=0 && workers=$(python -m scripts.ci_cpu_quota) && python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' tests/ -v -n "$workers" --dist loadgroup --shard "$SHARD" -p tests.pass_record -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?; echo "{\"seconds\":$((SECONDS - start))}" > elapsed.json; exit "$status"
+        run: |
+          export CI_LEG_CAPTURE_DEADLINE="$(env -u CI_QUEUE_TOKEN python -c 'import time; print(time.monotonic() + 660)')"
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            (cd "$RUNNER_TEMP/currency-grader" && GH_TOKEN="$CI_QUEUE_TOKEN" python3 -m scripts.ci_queue_order leg)
+            if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then
+              exit 1
+            fi
+          fi
+          if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; start=$SECONDS && status=0 && workers=$(env -u CI_QUEUE_TOKEN python -m scripts.ci_cpu_quota) && env -u CI_QUEUE_TOKEN python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' tests/ -v -n "$workers" --dist loadgroup --shard "$SHARD" -p tests.pass_record -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json -p tests.ci_leg_evidence -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?; echo "{\"seconds\":$((SECONDS - start))}" > elapsed.json; exit "$status"
+
+      - name: Cancel an obsolete queue run after the execution check
+        id: cancel-obsolete-unit
+        if: failure() && github.event_name == 'merge_group' && steps.tests.outputs.current == 'false'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" || echo "::warning::Cannot cancel the obsolete queue run"
 
       - name: Mint the token that restores queue unit artifacts
         id: unit-token
@@ -2113,19 +2139,23 @@ jobs:
 
       # Shards balance on these: per-test times here differ from a local run.
       - name: Upload durations
-        if: ${{ !cancelled() && hashFiles('durations.json') != '' }}
+        if: ${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}
         uses: ./.github/actions/retry-upload
         with:
+          after-cancel: "true"
           name: durations-${{ matrix.python-version }}-${{ matrix.shard }}
           path: |
             durations.json
             cpu.json
+            cpu.jsonl
+            leg-evidence/
             durations.sha256
             elapsed.json
           retention-days: 14
 
       - &record-leg
         name: Record this leg's passed tests
+        id: branch-record
         if: always() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure' || steps.tests.outcome == 'cancelled') && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -2135,10 +2165,13 @@ jobs:
           python -m tests.branch_record --coverage-dir . --inputs dep-inputs --results ci-results --flakes flakes.jsonl --root . \
             --commit "$GITHUB_SHA" --head "$HEAD_SHA" --pull "$PULL" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
             --leg "$LEG" --environment "$ENVIRONMENT" --out branch-record/record.json
+          if [[ -f branch-record/record.json ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - &upload-branch-coverage
         name: Upload this leg's branch coverage
-        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('branch-record/record.json') != ''
+        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && steps.branch-record.outputs.ready == 'true'
         uses: ./.github/actions/retry-upload
         with:
           name: branch-coverage-${{ matrix.python-version }}-${{ env.LEG }}-${{ github.run_attempt }}
@@ -2154,7 +2187,7 @@ jobs:
 
       - &upload-record
         name: Upload this leg's branch record
-        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('branch-record/record.json') != ''
+        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && steps.branch-record.outputs.ready == 'true'
         uses: ./.github/actions/retry-upload
         with:
           name: branch-record-${{ matrix.python-version }}-${{ env.LEG }}-${{ github.run_attempt }}
@@ -2479,12 +2512,13 @@ jobs:
           DEP_INPUTS_DIR: ${{ matrix.python-version == '3.12' && format('{0}/dep-inputs', github.workspace) || '' }}
           CI_RESULTS: *ci-results
           CI_REUSED: ${{ steps.reuse.outputs.reused }}
+          CI_LEG_EVIDENCE: ${{ github.workspace }}/leg-evidence
         run: |
           read -ra files <<< "$FILES"
           start=$SECONDS
           status=0
           workers=$(python -m scripts.ci_cpu_quota)
-          python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${files[@]}" --cov-context=test -p tests.dep_inputs -p tests.pass_record -v -n "$workers" --dist loadgroup -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?
+          python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${files[@]}" --cov-context=test -p tests.dep_inputs -p tests.pass_record -p tests.ci_leg_evidence -v -n "$workers" --dist loadgroup -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?
           echo "{\"seconds\":$((SECONDS - start)),\"job\":\"$GITHUB_JOB\"}" > elapsed.json
           exit "$status"
 
@@ -2513,6 +2547,7 @@ jobs:
           path: |
             .coverage
             .coverage.*
+            leg-evidence/
             js-coverage/
             record.json
             durations.json
@@ -5036,6 +5071,16 @@ jobs:
           name: mutation-report-0
           path: ${{ job.status == 'success' && '.mutation-gate/report.json' || '.mutation-gate/' }}
           include-hidden-files: true
+          retention-days: 7
+
+      - name: Retain the native timeout hook mutation source
+        if: always() && steps.mutate.outcome != 'skipped' && hashFiles('.mutation-gate/*/mutants/scripts/ci_leg_evidence.py') != ''
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: native-timeout-mutation-source
+          path: .mutation-gate/*/mutants/scripts/ci_leg_evidence.py
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 7
 
       - name: Refine mutation shards from measured statistics

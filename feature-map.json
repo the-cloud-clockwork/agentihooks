@@ -2,6 +2,28 @@
   "fragments": true,
   "features": [
     {
+      "id": "count-floor-synthetic-collection-isolation",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-count-floor-test-overhead",
+      "behaviour": "Synthetic count floor fixture trees collect real tests in separate processes without loading unrelated installed pytest plugins.",
+      "seam": "count floor synthetic collection environment fixture",
+      "tests": [
+        "tests/test_count_floor.py::test_synthetic_collectors_skip_unrelated_plugin_autoload"
+      ],
+      "semgrep_rule": "feature-count-floor-fixture-isolation"
+    },
+    {
+      "id": "count-floor-fixture-collection-reuse",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-count-floor-test-overhead",
+      "behaviour": "Synthetic count floor admission fixtures capture the floor directly and reuse only successful identical real collections, with independent returned lists and fresh collection for changed inputs, selection or environment, side effects, symlinks, persistent caches and unsuccessful collections.",
+      "seam": "_floor direct capture and _collect_fixtures collection reuse",
+      "tests": [
+        "tests/test_count_floor.py::test_fixture_collection_reuses_only_successful_identical_inputs"
+      ],
+      "semgrep_rule": "feature-count-floor-fixture-cli-startup"
+    },
+    {
       "id": "protected-current-lab-verdict-transport",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-stale-outputs",
@@ -16717,12 +16739,14 @@
     {
       "id": "preparse-plugins-import-no-graded-module",
       "origin": "regression",
+      "semgrep_rule": "feature-preparse-plugins-import-no-graded-module",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-44318348402-0",
-      "behaviour": "Every tests plugin that the workflows, their actions, the pytest config or the CI lab pass to pytest with -p imports no hooks or scripts module when it loads. pytest imports those plugins before pytest-cov starts measuring in any process, so the graded packages first import after measuring starts in the controller and the coverage ratchet sees the import time lines of the scripts package and scripts.gh_config on every head.",
-      "seam": "a fresh interpreter per plugin imports each tests plugin named after -p and lists the hooks and scripts modules its import added to sys.modules",
+      "behaviour": "Every repository plugin that the workflows, their actions, the pytest config or the CI lab pass to pytest with -p imports no hooks or scripts module when it loads. pytest imports those plugins before pytest-cov starts measuring in any process, so the graded packages first import after measuring starts in the controller and the coverage ratchet sees the import time lines of the scripts package and scripts.gh_config on every head.",
+      "seam": "a fresh interpreter per plugin imports each repository plugin named after -p and lists the hooks and scripts modules its import added to sys.modules",
       "tests": [
         "tests/test_plugin_imports.py::test_no_preparse_plugin_imports_a_hooks_or_scripts_module_when_it_loads",
-        "tests/test_plugin_imports.py::test_the_import_check_reports_each_graded_module_an_import_adds"
+        "tests/test_plugin_imports.py::test_the_import_check_reports_each_graded_module_an_import_adds",
+        "tests/test_plugin_imports.py::test_discovery_includes_every_repository_plugin"
       ]
     },
     {
@@ -18623,6 +18647,71 @@
         "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses"
       ],
       "semgrep_rule": "feature-queue-exit-infrastructure-patterns-in-one-place"
+    },
+    {
+      "id": "lab-worker-memory-admission",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-memory-admission",
+      "behaviour": "Lab workers reserve each unit kind memory charge against their own finite cgroup memory budget with worker overhead reserved. Five heavy mutation units cannot fit an eight GiB worker; running units retain their charge until their executor finishes. Semgrep scanner and fixture pools fit the lease slots. Lease recovery retains every attempt start, last heartbeat, expiry and reap time so execution and expiry detection remain distinguishable.",
+      "seam": "scripts.ci_lab.queue requirements, Leases.lease and Worker.run_once",
+      "tests": [
+        "tests/ci_lab/test_worker_memory.py::test_five_mutation_units_do_not_fit_an_eight_gib_worker",
+        "tests/ci_lab/test_worker_memory.py::test_running_units_keep_their_memory_charge_until_the_executor_ends",
+        "tests/ci_lab/test_worker_memory.py::test_cgroup_budget_reserves_worker_usage_and_overhead",
+        "tests/ci_lab/test_worker_memory.py::test_missing_or_unlimited_cgroup_never_uses_host_memory",
+        "tests/ci_lab/test_worker_memory.py::test_worker_startup_reads_its_cgroup_budget",
+        "tests/ci_lab/test_worker_memory.py::test_http_leases_share_one_memory_budget_across_requests",
+        "tests/ci_lab/test_worker_memory.py::test_small_units_can_fill_the_memory_a_heavy_unit_leaves",
+        "tests/ci_lab/test_worker_memory.py::test_legacy_jobs_keep_a_positive_kind_charge",
+        "tests/ci_lab/test_worker_memory.py::test_http_rejects_invalid_memory_offers",
+        "tests/ci_lab/test_worker_memory.py::test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap",
+        "tests/ci_lab/test_worker_memory.py::test_custom_memory_charge_survives_storage_and_http",
+        "tests/ci_lab/test_worker_memory.py::test_an_old_held_lease_without_a_charge_still_reserves_memory",
+        "tests/ci_lab/test_worker_memory.py::test_no_heartbeat_is_recorded_as_zero_when_only_expiry_is_extended",
+        "tests/ci_lab/test_worker_memory.py::test_memory_offer_boundaries",
+        "tests/ci_lab/test_worker_memory.py::test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler",
+        "tests/ci_lab/test_worker_memory.py::test_cgroup_scalar_boundaries_and_missing_usage",
+        "tests/ci_lab/test_worker_memory.py::test_static_sandbox_uses_lease_slots_and_trusted_startup_code",
+        "tests/test_ci_semgrep_workers.py::test_scanner_and_fixture_pools_fit_the_lease_slots"
+      ]
+    },
+    {
+      "id": "lab-obsolete-merged-retirement",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-obsolete-merged",
+      "behaviour": "A merged queue grade retires only after a registered strict newer development descendant replaces it in the same repository. Exact jobs owned by current grades and active leases survive. Retirement is durable across completion, retry, reap, interruption, restart and budget reset and creates no synthetic check or grade.",
+      "seam": "Scheduler.tick over persisted grade identity and ancestry, exact job ownership and Queue pending, lease, retry and reap boundaries",
+      "tests": [
+        "tests/ci_lab/test_scheduler_obsolete_merged.py::test_registered_newer_development_grade_retires_merged_pending_work",
+        "tests/ci_lab/test_scheduler_obsolete_merged.py::test_uncertain_or_ineligible_replacement_preserves_merged_grade",
+        "tests/ci_lab/test_scheduler_obsolete_merged.py::test_completed_registered_replacement_survives_restart_and_missing_origins",
+        "tests/ci_lab/test_scheduler_obsolete_merged.py::test_replacement_does_not_publish_a_verdict_or_grade_for_retired_head",
+        "tests/ci_lab/test_scheduler_obsolete_merged.py::test_a_single_newer_grade_retires_multiple_merged_generations",
+        "tests/ci_lab/test_scheduler_obsolete_merged.py::test_taking_the_development_lane_registers_an_existing_grade",
+        "tests/ci_lab/test_scheduler_obsolete_merged.py::test_historical_replacement_lookup_is_bounded_and_resumes_after_restart",
+        "tests/ci_lab/test_scheduler_retirement_owners.py::test_exact_shared_job_survives_even_when_its_head_is_retired",
+        "tests/ci_lab/test_scheduler_retirement_owners.py::test_retirement_keeps_a_lease_and_reap_never_readmits_it",
+        "tests/ci_lab/test_scheduler_retirement_owners.py::test_retirement_preserves_newer_lane_owner",
+        "tests/ci_lab/test_scheduler_retirement_owners.py::test_interrupted_retirement_replays_after_grade_document_is_deleted",
+        "tests/ci_lab/test_scheduler_retirement_owners.py::test_replacement_cleanup_precedes_held_admission",
+        "tests/ci_lab/test_scheduler_retirement_owners.py::test_shared_held_jobs_survive_retirement_admission_and_restart",
+        "tests/ci_lab/test_scheduler_retirement_owners.py::test_a_current_group_keeps_the_lease_carried_from_an_obsolete_group",
+        "tests/ci_lab/test_queue_retirement.py::test_exact_retirement_drops_only_selected_pending_jobs",
+        "tests/ci_lab/test_queue_retirement.py::test_a_claim_during_retirement_keeps_its_lease",
+        "tests/ci_lab/test_queue_retirement.py::test_reap_rechecks_retirement_before_requeue",
+        "tests/ci_lab/test_queue_retirement.py::test_retry_rechecks_retirement_after_successful_late_finish",
+        "tests/ci_lab/test_retirement_boundaries.py::test_a_missing_ancestry_capability_keeps_the_merged_grade",
+        "tests/ci_lab/test_retirement_boundaries.py::test_only_development_promotion_registration_can_replace_a_merged_grade",
+        "tests/ci_lab/test_retirement_boundaries.py::test_registered_replacement_evidence_persists_without_current_merge_groups",
+        "tests/ci_lab/test_retirement_boundaries.py::test_a_failed_repository_lookup_does_not_hold_other_repository_retirement",
+        "tests/ci_lab/test_retirement_boundaries.py::test_retirement_removes_kept_rows_for_a_requeued_test_job",
+        "tests/ci_lab/test_retirement_ancestry.py::test_replacement_ancestry_bounds_git_and_preserves_unknown_result_details",
+        "tests/ci_lab/test_retirement_ancestry.py::test_missing_head_reachability_keeps_a_bounded_quiet_git_check",
+        "tests/ci_lab/test_retirement_ancestry.py::test_development_head_listing_is_bounded_before_mirror_fetch"
+      ],
+      "rules": [
+        "lab-merged-retirement-without-proof-or-ownership"
+      ]
     }
   ],
   "unmapped_rules": [

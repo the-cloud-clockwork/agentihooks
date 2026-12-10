@@ -1,0 +1,20 @@
+rules:
+  - id: feature-night-watch-worker-pure
+    languages: [python]
+    severity: ERROR
+    message: Night watch worker computation returns plain decisions; Redis, alerts, mail and respawn remain in the parent.
+    pattern-either:
+      - pattern: $S.redis.$METHOD(...)
+      - pattern: $S.respawn(...)
+      - pattern: $S.mail(...)
+      - pattern: $S.raise_alert(...)
+      - pattern: $S.close_alert(...)
+      - pattern: $S.finish_dead_starting(...)
+      - pattern: $S._master(...)
+      - pattern: $S.live_names(...)
+      - pattern: $S.agents(...)
+      - pattern: $S.config(...)
+    paths:
+      include:
+        - /scripts/tick/night_watch.py
+        - '*.test.py'

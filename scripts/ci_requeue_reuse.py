@@ -12,7 +12,22 @@ KINDS = ("durations", "flakes", "coverage")
 
 
 def same_inputs(current: dict[str, Any], earlier: dict[str, Any]) -> bool:
-    return earlier["tree"] == current["tree"] and earlier["inputs"] == current["inputs"] and earlier["reused"] is False
+    required = {"workflow", "day"}
+    current = {
+        **current,
+        "inputs": {key: value for key, value in current["inputs"].items() if key not in {"base", "grader"}},
+    }
+    earlier = {
+        **earlier,
+        "inputs": {key: value for key, value in earlier["inputs"].items() if key not in {"base", "grader"}},
+    }
+    return (
+        earlier["tree"] == current["tree"]
+        and required <= current["inputs"].keys()
+        and required <= earlier["inputs"].keys()
+        and earlier["inputs"] == current["inputs"]
+        and earlier["reused"] is False
+    )
 
 
 def plan_digests(folder: Path) -> dict[str, str]:
@@ -70,7 +85,13 @@ def _offer(evidence: Path, current: dict[str, Any], candidate: dict[str, Any]) -
             archive.extractall(folder / "split")
     with zipfile.ZipFile(folder / "dev-durations.zip") as archive:
         archive.extractall(folder / "dev-durations")
-    return {"run": candidate["id"], "legs": legs, "digests": plan_digests(folder / "split")}
+    return {
+        "run": candidate["id"],
+        "legs": legs,
+        "digests": plan_digests(folder / "split"),
+        "source": record,
+        "current": current,
+    }
 
 
 def choose(evidence: Path, current: dict[str, Any], run: int) -> dict[str, Any]:

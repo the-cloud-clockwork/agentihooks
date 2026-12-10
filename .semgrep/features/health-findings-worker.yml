@@ -1,0 +1,67 @@
+rules:
+  - id: feature-health-findings-worker
+    languages: [python]
+    severity: ERROR
+    message: Compute health in the worker, keep effects in parent adapters, and guard found publication with the current pass and deadline.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              def _status_publish(...):
+                ...
+          - pattern-either:
+              - pattern: |
+                  if $FOUND is None and get("failure") is None:
+                    ...
+              - pattern: |
+                  if $FOUND is None and $FAILURE is None:
+                    ...
+              - pattern: |
+                  if $FOUND is None and isinstance($FAILURE, cpu_worker.WorkerError):
+                    ...
+      - patterns:
+          - pattern-inside: |
+              def _health_findings(...):
+                ...
+          - pattern-either:
+              - pattern: findings(...)
+              - pattern: $S.findings(...)
+              - pattern: $S.compute(...)
+              - pattern: $TIMING.call(findings, ...)
+      - patterns:
+          - pattern-inside: |
+              def _health_findings(...):
+                ...
+          - pattern: $BOX["found"] = $VALUE
+          - pattern-not-inside: |
+              if _health_current(...):
+                ...
+      - patterns:
+          - pattern-inside: |
+              def run_tick(...):
+                ...
+          - pattern: published = PassBox()
+      - patterns:
+          - pattern-inside: |
+              def gather_findings(...):
+                ...
+          - pattern: return Gathered($SNAPSHOT, $AGENTS)
+          - pattern-not: return Gathered(health_compute.compact(...), ...)
+      - patterns:
+          - pattern-inside: |
+              def compute(...):
+                ...
+          - pattern-either:
+              - pattern: $STORE.redis
+              - pattern: get_redis(...)
+              - pattern: $STORE.prune(...)
+              - pattern: $CHECKS.cached(...)
+              - pattern: $VERDICTS.visible(...)
+              - pattern: os.getenv(...)
+              - pattern: os.environ
+    paths:
+      include:
+        - /scripts/tick/steps/report.py
+        - /scripts/swarm/cli.py
+        - /scripts/swarm/health/compute.py
+        - /scripts/swarm/status.py
+        - '*.test.py'

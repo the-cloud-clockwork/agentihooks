@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/delivery_relations.py:scripts.swarm.delivery_relations.x_strings:be95398abcd425783750716fa6fb5a82bad688102b7c02ade1bf388b8ea69116": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns its second argument unchanged. Replacing only the first type argument with None changes no runtime result. Independently reviewed against complete query mutation run 48283665704."
+  }
+}

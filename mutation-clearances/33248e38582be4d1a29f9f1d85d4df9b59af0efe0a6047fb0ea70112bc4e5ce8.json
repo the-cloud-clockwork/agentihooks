@@ -1,0 +1,6 @@
+{
+  "scripts/tick/quota_compute.py:scripts.tick.quota_compute.x__mapping:bdd3aafd4c00efe513af5c279950723ef06fe09947ccb232511eec05becad834": {
+    "reader": "master@323133-1509 independent Standards reader",
+    "reason": "Independent Standards ruling delivered in message 49c0b0c67e99: typing.cast is imported without shadowing and returns its second argument unchanged. Replacing only the cast type argument with None changes no runtime value or output."
+  }
+}
