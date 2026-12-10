@@ -2,14 +2,18 @@
   "id": "hive-rollout-staggered-cooloff",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-staggered-rollout",
-  "behaviour": "With more than one hive sharing a rollout lease, a release reaches one hive at a time: scripts.hive.rollout.acquire refuses the freed lease until workers.rollout.coolOffSeconds (default 1800) has passed since the previous hive's confirmed-healthy release, and a lease still held past its lease duration with no confirmed-healthy release raises Halted instead of being handed to the waiting hive, stopping the rollout for every later hive and raising a Warning Event in the waiting hive's own namespace for the swarm master to see.",
-  "seam": "scripts.hive.rollout.acquire, scripts.hive.rollout.release, scripts.hive.rollout.healthy_at, deploy/helm/agentihooks-swarm/templates/hive-rollout.yaml --cool-off-seconds",
+  "behaviour": "With more than one hive sharing a rollout lease, a release reaches one hive at a time: scripts.hive.rollout.acquire refuses the freed lease until workers.rollout.coolOffSeconds (default 1800) has passed since the previous hive's confirmed-healthy release, and a lease still held past its lease duration with no confirmed-healthy release raises Halted instead of being handed to the waiting hive, stopping the rollout for every later hive and raising a Warning Event in the waiting hive's own namespace. A failed release marks the lease so the SyncFail abandon hook keeps it held instead of freeing the very failure the gate exists to stop; abandon still frees a sync failure that never reached release, and clears any stale healthy-at. The master frees a halted lease by hand with scripts.hive.rollout clear, and a swarm tick step alerts the master's inbox once per halted lease and holder.",
+  "seam": "scripts.hive.rollout.acquire, scripts.hive.rollout.release, scripts.hive.rollout.abandon, scripts.hive.rollout.clear, scripts.hive.rollout.healthy_at, scripts.hive.rollout_halts.halted, scripts.tick.steps.hive_rollout_halt, deploy/helm/agentihooks-swarm/templates/hive-rollout.yaml --cool-off-seconds",
   "tests": [
     "tests/hive/test_rollout.py::test_a_lease_left_by_a_dead_sync_halts_the_rollout_for_the_waiting_hive",
     "tests/hive/test_rollout.py::test_a_healthy_release_still_holds_the_next_hive_for_its_cool_off",
     "tests/hive/test_rollout.py::test_a_lease_that_never_existed_skips_the_cool_off_at_any_clock_value",
     "tests/hive/test_rollout.py::test_release_records_when_the_hive_was_confirmed_healthy",
-    "tests/hive/test_rollout.py::test_hook_cli_defaults_and_overrides_reach_the_protocol"
+    "tests/hive/test_rollout.py::test_hook_cli_defaults_and_overrides_reach_the_protocol",
+    "tests/hive/test_rollout.py::test_a_failed_release_marks_the_lease_so_syncfail_abandon_keeps_it_held",
+    "tests/hive/test_rollout.py::test_abandon_on_a_preroll_sync_failure_frees_the_lease_and_clears_a_stale_healthy_at",
+    "tests/hive/test_rollout.py::test_clear_frees_a_lease_and_drops_the_release_failed_marker",
+    "tests/hive/test_rollout.py::test_the_live_incident_lease_recovers_its_own_owner_and_halts_every_other_hive"
   ],
   "semgrep_rule": "feature-hive-rollout-lease-owner-only"
 }
