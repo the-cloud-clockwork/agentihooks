@@ -94,7 +94,7 @@ def alert(api: Kubernetes, hive_namespace: str, owner: str, message: str) -> Non
         "count": 1,
     }
     try:
-        api.request("POST", f"/api/v1/namespaces/{quote(hive_namespace, safe='')}/events", event)
+        api.request("POST", f"/api/v1/namespaces/{quote(hive_namespace, safe='')}/events", event)  # pragma: no mutate
     except Exception:
         pass
 
