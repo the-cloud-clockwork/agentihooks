@@ -146,9 +146,9 @@ def test_learned_notes_list_canon_first_then_insights_and_notes_and_count_data()
     canon, insight = "canon note entry", "insight note entry"
     hidden = ("first hidden data entry", "second hidden data entry")
     ranked = [_note(first, "note"), _note(hidden[0], "data"), _note(canon, "canon"), _note(insight, "insight")]
-    text = "\n".join(prompt.learned_lines([*ranked, _note(hidden[1], "data"), _note(second, "note")]))
+    text = "\n".join(prompt.learned_lines([*ranked, _note(hidden[1], "data"), _note(second, "note")], 0))
     order = [
-        text.index(f"- {m}: {t}")
+        text.index(f"- {m}, 0 days old: {t}")
         for m, t in (("canon", canon), ("insight", insight), ("note", first), ("note", second))
     ]
     assert order == sorted(order)
@@ -157,8 +157,20 @@ def test_learned_notes_list_canon_first_then_insights_and_notes_and_count_data()
 
 
 def test_a_seat_with_only_data_says_so_and_counts_it() -> None:
-    text = "\n".join(prompt.learned_lines([_note("only hidden data entry", "data")]))
+    text = "\n".join(prompt.learned_lines([_note("only hidden data entry", "data")], 0))
     assert "only hidden data entry" not in text and "1 data entries are kept on the seat" in text
+
+
+@pytest.mark.feature("seat-note-age")
+def test_learned_lines_prints_the_age_label_for_each_note() -> None:
+    now = 15 * 86_400_000
+    notes = [
+        {"maturity": "canon", "text": "shared canon", "at": 0},
+        {"maturity": "note", "text": "own note", "at": now},
+    ]
+    text = "\n".join(prompt.learned_lines(notes, now))
+    assert "- canon, 15 days old, check before acting: shared canon" in text
+    assert "- note, 0 days old: own note" in text
 
 
 @pytest.mark.parametrize("lane", ["eng", "ci", MASTER])
@@ -247,8 +259,10 @@ def test_the_operator_may_promote_to_canon(
 def test_learned_without_text_lists_entries_with_seat_and_number(
     env: tuple[Any, Any, Any],  # noqa: F811
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     swarm, ledger, _ = env
+    monkeypatch.setattr(cli, "now_ms", lambda: 0)
     run("sw", "create", "--repo", "/repo")
     run("sw", "start")
     seat_agent(swarm, ledger, SLUG, "t1")
@@ -257,8 +271,8 @@ def test_learned_without_text_lists_entries_with_seat_and_number(
     capsys.readouterr()
     assert run("sw", "learned", "--all") == 0
     assert capsys.readouterr().out.splitlines() == [
-        "eng-1@sw\t1\tnote\tlesson one because it held",
-        "eng-1@sw\t2\tinsight\tlesson two because it held twice",
+        "eng-1@sw\t1\tnote\t0 days old\tlesson one because it held",
+        "eng-1@sw\t2\tinsight\t0 days old\tlesson two because it held twice",
     ]
 
 
@@ -268,6 +282,7 @@ def test_only_the_master_or_operator_retires_a_note_and_the_listing_drops_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     swarm, ledger, _ = env
+    monkeypatch.setattr(cli, "now_ms", lambda: 0)
     run("sw", "create", "--repo", "/repo")
     run("sw", "start")
     seat_agent(swarm, ledger, SLUG, "t1")
@@ -284,7 +299,7 @@ def test_only_the_master_or_operator_retires_a_note_and_the_listing_drops_it(
     run("sw", "--as", "engineer@a1b2c3-0001", "learned", "lesson three because it held")
     capsys.readouterr()
     assert run("sw", "learned", "--all") == 0
-    assert capsys.readouterr().out.splitlines() == ["eng-1@sw\t3\tnote\tlesson three because it held"]
+    assert capsys.readouterr().out.splitlines() == ["eng-1@sw\t3\tnote\t0 days old\tlesson three because it held"]
 
 
 def test_retire_reports_what_it_did_and_names_each_refusal(
@@ -330,8 +345,8 @@ def test_a_retired_note_no_longer_reaches_the_next_master(store: Any) -> None:  
     tick("sw", store, tasks(), runtime, 2)
     name, primed = runtime.masters[-1]
     text = prompt.build("sw", "/repo", MASTER, name, {**primed, "id": MASTER})
-    assert "keep caps at four" in "\n".join(prompt.learned_lines(primed["learned"]))
-    assert "enable voice" not in "\n".join(prompt.learned_lines(primed["learned"]))
+    assert "keep caps at four" in "\n".join(prompt.learned_lines(primed["learned"], 0))
+    assert "enable voice" not in "\n".join(prompt.learned_lines(primed["learned"], 0))
     assert "keep caps at four" not in text and "enable voice" not in text
 
 

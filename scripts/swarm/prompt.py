@@ -526,7 +526,7 @@ def continued(steps, name, task):
     return [step.replace(cut, f"{cut} --from {ref}") for step in steps]
 
 
-def learned_lines(learned):
+def learned_lines(learned: list[dict[str, Any]], now: int) -> list[str]:
     rank = {maturity: -level for level, maturity in enumerate(MATURITIES)}
     learned = [note for note in learned if not note.get("withheld") and "retired" not in note]
     shown = sorted((note for note in learned if note["maturity"] != "data"), key=lambda note: rank[note["maturity"]])

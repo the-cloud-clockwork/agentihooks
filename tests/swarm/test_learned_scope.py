@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import priming_trace, prompt
+from scripts.swarm import cli, priming_trace, prompt
 from scripts.tick.steps.place import primed
 from tests.helpers.seat import seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
@@ -13,9 +13,11 @@ from tests.swarm.test_cli import env, run  # noqa: F401
 def test_returned_notes_stay_with_the_caller_and_shared_guidance(
     env: tuple[Any, Any, Any],  # noqa: F811
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
     entrypoint: str,
 ) -> None:
     store, ledger, _ = env
+    monkeypatch.setattr(cli, "now_ms", lambda: 0)
     assert run("sw", "create", "--repo", "/repo") == 0
     agent = seat_agent(store, ledger, "sw", "t1")
     own = [
@@ -42,7 +44,7 @@ def test_returned_notes_stay_with_the_caller_and_shared_guidance(
     if entrypoint == "start":
         task = primed(store, "sw", agent.seat, {"id": "t1"})
         assert {note["text"] for note in task["learned"]} == {text for text, _ in selected}
-        returned = "\n".join(prompt.learned_lines(task["learned"]))
+        returned = "\n".join(prompt.learned_lines(task["learned"], 0))
         assert "shared canon" in returned and "shared insight" in returned
         assert "own data" not in returned
         notes = {note["text"]: note for note in task["learned"]}
@@ -55,9 +57,11 @@ def test_returned_notes_stay_with_the_caller_and_shared_guidance(
         arguments = ("--all",) if entrypoint == "all" else ()
         assert run("sw", "--as", agent.name, "learned", *arguments) == 0
         returned = capsys.readouterr().out
-        expected = {f"{agent.seat}\t{number}\t{maturity}\t{text}" for number, (text, maturity) in enumerate(own, 1)}
+        expected = {
+            f"{agent.seat}\t{number}\t{maturity}\t0 days old\t{text}" for number, (text, maturity) in enumerate(own, 1)
+        }
         expected.update(
-            f"ci-1@sw\t{number}\t{maturity}\t{text}"
+            f"ci-1@sw\t{number}\t{maturity}\t0 days old\t{text}"
             for number, (text, maturity) in enumerate(foreign, 1)
             if entrypoint == "all" or maturity in ("canon", "insight")
         )
@@ -66,6 +70,28 @@ def test_returned_notes_stay_with_the_caller_and_shared_guidance(
         assert len(returned.encode()) > 32768
     else:
         assert len(returned.encode()) < 1000
+
+
+@pytest.mark.feature("seat-note-age")
+def test_the_listing_prints_five_columns_with_the_age(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, ledger, _ = env
+    assert run("sw", "create", "--repo", "/repo") == 0
+    agent = seat_agent(store, ledger, "sw", "t1")
+    monkeypatch.setattr(cli, "now_ms", lambda: 15 * 86_400_000)
+    store.memory.learn(agent.seat, "previous occupant", "fresh note", 15 * 86_400_000, "note")
+    store.memory.learn(agent.seat, "previous occupant", "old canon", 0, "canon")
+    capsys.readouterr()
+
+    assert run("sw", "--as", agent.name, "learned") == 0
+
+    assert set(capsys.readouterr().out.splitlines()) == {
+        f"{agent.seat}\t1\tnote\t0 days old\tfresh note",
+        f"{agent.seat}\t2\tcanon\t15 days old, check before acting\told canon",
+    }
 
 
 @pytest.mark.feature("swarm-learned-scope")

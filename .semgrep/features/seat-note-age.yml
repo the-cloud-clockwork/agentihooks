@@ -1,0 +1,16 @@
+rules:
+  - id: feature-seat-note-age
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-10, every learned note shows its age wherever it is printed: build the line from
+      note_age.label, never from the bare maturity. This rule holds only that the seat brief and the priming
+      renderers do not print the bare maturity line again; the tests and the live check hold the age and the
+      14 day mark themselves.
+    patterns:
+      - pattern: 'f"- {$NOTE[''maturity'']}: {$NOTE[''text'']}"'
+    paths:
+      include:
+        - /scripts/seat_brief/sources.py
+        - /scripts/swarm/prompt.py
+        - '*.test.py'

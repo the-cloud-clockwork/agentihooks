@@ -47,7 +47,8 @@ def seat_text(store: Any, slug: str, seat: str) -> str:
         lines += [f"Latest recap, by {recaps[0]['occupant']} on task {recaps[0]['task']}:", recaps[0]["text"]]
     else:
         lines.append("Latest recap: none, no occupant of this seat left one.")
-    notes: list[str] = _module("scripts.swarm.prompt").learned_lines(learned)
+    now = _module("scripts.inbox.note_age").now_ms()
+    notes: list[str] = _module("scripts.swarm.prompt").learned_lines(learned, now)
     return "\n".join([*lines, re.sub(r"^\d+\. ", "", notes[0]), *notes[1:]])
 
 
