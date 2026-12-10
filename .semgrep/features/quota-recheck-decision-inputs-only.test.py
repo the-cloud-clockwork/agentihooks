@@ -70,3 +70,17 @@ def snapshot_authority(found):
     # ok: feature-quota-recheck-decision-inputs-only
     details = {key: value for key, value in found["details"].items() if key != "host"}
     return {"numeric": found["numeric"], "heads": found["heads"], "reservations": found["reservations"], "details": details}
+
+
+def snapshot_authority(found):
+    details = {key: value for key, value in found["details"].items() if key != "host"}
+    # ruleid: feature-quota-recheck-decision-inputs-only
+    details["autoscale"] = {key: value for key, value in details["autoscale"].items() if key != "host"}
+    return {"numeric": found["numeric"], "heads": found["heads"], "reservations": found["reservations"], "details": details}
+
+
+def snapshot_authority(found):
+    details = {key: value for key, value in found["details"].items() if key != "host"}
+    # ok: feature-quota-recheck-decision-inputs-only
+    details["autoscale"] = {key: value for key, value in details["autoscale"].items() if key not in {"host", "reason"}}
+    return {"numeric": found["numeric"], "heads": found["heads"], "reservations": found["reservations"], "details": details}
