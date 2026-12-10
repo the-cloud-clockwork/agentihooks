@@ -3,7 +3,7 @@ import pytest
 from scripts.swarm.effort_range import bounds, master
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import masters
-from scripts.swarm_v2.slave_seats import launch_front
+from scripts.swarm_v2.slave_seats import launch_front, slave_of
 
 pytestmark = pytest.mark.unit
 
@@ -52,6 +52,11 @@ def test_held_counts_any_master_lane_record_whatever_its_seat_string(swarm) -> N
     swarm.seats.occupy("bogus@sw", "sw-master-9", at=1)
     held = masters.held(swarm.redis, SLUG, swarm.agents(SLUG))
     assert held == {"bogus@sw": "sw-master-9"}
+
+
+@pytest.mark.feature("slave-seat-pairing")
+def test_slave_of_is_empty_off_a_bare_seat_that_is_not_master_shaped() -> None:
+    assert slave_of("engineer") == ""
 
 
 @pytest.mark.feature("slave-seat-pairing")

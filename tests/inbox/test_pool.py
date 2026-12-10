@@ -925,3 +925,10 @@ def test_an_item_for_an_engineer_seat_or_the_front_door_keeps_its_address(swarm,
     _masters(swarm, 1)
     assert inbox.send("ledger", "eng-1@sw", "rebase").address == "eng-1@sw"
     assert inbox.send("ledger", FRONT, "status").address == FRONT
+
+
+def test_a_masters_pool_claim_reroutes_to_its_live_slave_instead_of_the_master(swarm, inbox):
+    _masters(swarm, 2)
+    swarm.seats.occupy(f"slave-2@{SLUG}", "sw-slave-2", at=1)
+    items = [inbox.send("ledger", FRONT, f"item {n}") for n in range(2)]
+    assert [inbox.get(i.id).address for i in items] == [FRONT, f"slave-2@{SLUG}"]
