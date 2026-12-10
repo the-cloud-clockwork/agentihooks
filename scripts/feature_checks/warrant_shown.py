@@ -72,13 +72,17 @@ def _resource() -> list[str]:
     return text.splitlines()
 
 
-def _listed() -> list[str]:
-    """What the learned listing prints, fifteen days on, for the two notes written at the start of the clock: a
-    line it refuses as not six columns is left out."""
+def _listed() -> tuple[list[str], str]:
+    """What the learned listing prints, fifteen days on, for the two notes written at the start of the clock, and
+    the refusal it ends with when it leaves a line out, empty when it lists both."""
     printed = io.StringIO()
-    with contextlib.redirect_stdout(printed), contextlib.suppress(SwarmError):
-        learned_cli.listing(_notes(0), AGED)
-    return printed.getvalue().splitlines()
+    refused = ""
+    try:
+        with contextlib.redirect_stdout(printed):
+            learned_cli.listing(_notes(0), AGED)
+    except SwarmError as exc:
+        refused = f": {exc}"
+    return printed.getvalue().splitlines(), refused
 
 
 def _gate() -> str:
@@ -92,11 +96,12 @@ def lines() -> list[str]:
     """One line per part of the feature, failing where the part lacks what it must print or allow."""
     notes = _notes(NOW)
     learned = sources.seat_notes(notes, SEAT, NOW)
+    listed, refused = _listed()
     return [
         _checked("seat_notes renderer", [*learned.own, *learned.canon], LINES, NAMES),
         _checked("learned_lines renderer", prompt.learned_lines(notes, NOW), LINES, NAMES),
         _checked("seat_text renderer", _resource(), LINES, NAMES),
-        _checked("learned listing", _listed(), ROWS, COLUMNS),
+        _checked("learned listing", listed, ROWS, COLUMNS) + refused,
         _gate(),
     ]
 

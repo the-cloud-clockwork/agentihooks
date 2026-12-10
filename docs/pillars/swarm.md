@@ -4040,7 +4040,7 @@ thousand tokens above the limit (default 50, so 650 by default); there a hook te
 `agentihooks swarm <id> handoff <doc> --recap <recap>`, then stop. From that point PreToolUse denies every tool call except
 reading files (in the shell too: cat, head, tail, ls, wc, grep, git status, log, diff, show), writing or
 editing files under `~/scratchpad`, `agentihooks swarm <id> handoff <doc> [--recap <recap>]`,
-`agentihooks swarm <id> learned <text> [--maturity <level>]`, `agentihooks swarm <id> learned <text> --maturity canon --warrant <text>` with its two options in either order, and the `agentihooks ledger` comment, say, leave and ack commands, each as one command with no chaining; the deny
+`agentihooks swarm <id> learned <text> [--maturity <level>]` for a level below canon, `agentihooks swarm <id> learned <text> --maturity canon --warrant <text>` with its two options in either order, and the `agentihooks ledger` comment, say, leave and ack commands, each as one command with no chaining; the deny
 reason repeats the handoff command. The task stays claimed, and the next tick starts a
 successor on the same task with the document in its opening prompt. A task that already has a pull request
 keeps it and stays in `pr` state under its successor. `agentihooks swarm <id> set compact-limit=N`

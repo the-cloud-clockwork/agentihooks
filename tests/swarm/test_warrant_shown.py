@@ -34,6 +34,7 @@ REFUSED = [
     [],
     [LAW, "--maturity"],
     [LAW, "--warrant", WORDS],
+    [LAW, "--maturity", "canon"],
     [LAW, "--maturity", "canon", "--warrant"],
     [LAW, "--maturity", "note", "--warrant", WORDS],
     [LAW, "--maturity", "insight", "--warrant", WORDS],
@@ -49,6 +50,7 @@ BREAK_IDS = [f"U+{ord(mark):04X}" for mark in BREAKS]
 ROOT = Path(__file__).resolve().parents[2]
 READERS = {"age", "label"}
 PRINTERS = {"held", "shown"}
+LABEL_CHECK = "scripts/feature_checks/seat_note_age.py::lines"
 
 
 def _note(maturity: str, text: str, number: int, **fields: Any) -> dict[str, Any]:
@@ -73,17 +75,17 @@ def _renamed(node: ast.AST) -> bool:
 
 
 def _age_readers(source: str) -> dict[str, bool]:
-    """Each function of the source that reads a note's age, with whether it also takes the note's warrant. A read
-    outside every function is the unit `module` and a note age module imported under another name is the unit
-    `import`: neither can take the warrant."""
+    """Each function name of the source that reads a note's age, with whether every function of that name also
+    takes the note's warrant. A read outside every function is the unit `module` and a note age module imported
+    under another name is the unit `import`: neither can take the warrant."""
     tree = ast.parse(source)
     functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
     inside = {id(node) for function in functions for node in ast.walk(function)}
-    readers = {
-        function.name: any(_is_call(node, "warrant", PRINTERS) for node in ast.walk(function))
-        for function in functions
-        if any(_is_call(node, "note_age", READERS) for node in ast.walk(function))
-    }
+    readers: dict[str, bool] = {}
+    for function in functions:
+        if any(_is_call(node, "note_age", READERS) for node in ast.walk(function)):
+            takes = any(_is_call(node, "warrant", PRINTERS) for node in ast.walk(function))
+            readers[function.name] = readers.get(function.name, True) and takes
     loose = any(_is_call(node, "note_age", READERS) and id(node) not in inside for node in ast.walk(tree))
     renamed = any(_renamed(node) for node in ast.walk(tree))
     return readers | ({"module": False} if loose else {}) | ({"import": False} if renamed else {})
@@ -126,7 +128,7 @@ def test_every_reader_of_a_note_age_under_scripts_and_hooks_takes_the_warrant_to
         for name, takes in _age_readers(path.read_text()).items()
     }
 
-    assert {name for name, takes in readers.items() if not takes} == {"scripts/feature_checks/seat_note_age.py::lines"}
+    assert {name for name, takes in readers.items() if not takes} == {LABEL_CHECK}
     assert {name for name, takes in readers.items() if takes} >= {
         "scripts/seat_brief/sources.py::seat_notes",
         "scripts/swarm/prompt.py::learned_lines",
@@ -143,9 +145,14 @@ def test_a_reader_of_a_note_age_that_prints_the_bare_text_is_found() -> None:
         "def column(note, now):\n    return note_age.age(note, now) + warrant.held(note)\n"
         "def other(note, now):\n    return note_age.now_ms() + other.label(note) + warrant.clean(label(note))\n"
     )
+    whole = "def line(note, now):\n    return note_age.label(note, now) + warrant.shown(note)\n"
+    bare = "def line(note, now):\n    return note_age.label(note, now)\n"
 
     assert _age_readers(source) == {"bare": False, "aged": False, "whole": True, "column": True}
     assert _age_readers(source + "LINE = note_age.label(NOTE, 0)\n")["module"] is False
+    assert _age_readers(whole + bare) == {"line": False}
+    assert _age_readers(bare + whole) == {"line": False}
+    assert _age_readers(whole + whole) == {"line": True}
 
 
 @pytest.mark.feature("warrant-shown")

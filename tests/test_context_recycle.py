@@ -97,6 +97,7 @@ def test_recycle_check_returns_the_slug_only_at_or_over_the_hard_gate(monkeypatc
         ("Bash", {"command": "agentihooks swarm my-swarm learned 'ruff twice' --warrant 'he said so'"}),
         ("Bash", {"command": "agentihooks swarm my-swarm learned 'ruff twice' --maturity canon --warrant"}),
         ("Bash", {"command": "agentihooks swarm my-swarm learned 'ruff twice' --maturity note --warrant 'he said so'"}),
+        ("Bash", {"command": "agentihooks swarm my-swarm learned 'ruff twice' --maturity canon"}),
         ("Agent", {"prompt": "keep going"}),
     ],
 )

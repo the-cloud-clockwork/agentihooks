@@ -101,7 +101,11 @@ def test_a_seat_resource_that_drops_the_warrant_fails_by_name(
 @pytest.mark.feature("warrant-shown")
 @pytest.mark.parametrize(
     "row,what",
-    [(_four_columns, f"{SIX} and {EMPTY}"), (_no_warrant, SIX), (_no_empty_column, EMPTY)],
+    [
+        (_four_columns, f"{SIX} and {EMPTY}: {learned_cli.UNLISTED.format(notes='eng-1@sw 1, eng-1@sw 2')}"),
+        (_no_warrant, SIX),
+        (_no_empty_column, f"{EMPTY}: {learned_cli.UNLISTED.format(notes='eng-1@sw 2')}"),
+    ],
     ids=["four columns", "warrant dropped", "empty column dropped"],
 )
 def test_a_listing_row_that_drops_a_column_fails_by_name(
