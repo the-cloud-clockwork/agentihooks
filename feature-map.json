@@ -18730,6 +18730,17 @@
       "tests": [
         "tests/ci_lab/test_run_tests.py::test_a_batch_runs_only_its_selected_tests_when_a_node_exceeds_the_kernel_argument_limit"
       ]
+    },
+    {
+      "id": "hive-launch-profile-override",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-launch-profile-override",
+      "behaviour": "The claude command retains an exported launch profile over primary and companion environment files, loads an absent profile from files, and preserves existing unrelated setting and proof Redis precedence.",
+      "seam": "scripts.install.cmd_claude runtime environment loading and scripts.runtime_env.shell_kept",
+      "tests": [
+        "tests/test_hive_launch_profile_override.py::test_claude_keeps_exported_profile_over_companion_environment",
+        "tests/test_hive_launch_profile_override.py::test_shell_kept_preserves_only_exported_profile_and_proof_redis"
+      ]
     }
   ],
   "unmapped_rules": [
