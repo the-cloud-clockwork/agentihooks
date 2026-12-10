@@ -73,7 +73,7 @@ from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRef
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import DROPPED, FAILED, PASSED, UNGRADED
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue
+from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids
@@ -1870,10 +1870,13 @@ class Scheduler:
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
                 if prompt:
-                    self.queue.enqueue(prompt, state.head, {}, base, state.grader, state.tier, state.graded_commit)
-                if spare:
                     self.queue.enqueue(
-                        spare, state.head, {}, base, state.grader, int(Priority.PULL_REQUEST), state.graded_commit
+                        prompt, state.head, charged(prompt), base, state.grader, state.tier, state.graded_commit
+                    )
+                if spare:
+                    priority = int(Priority.PULL_REQUEST)
+                    self.queue.enqueue(
+                        spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit
                     )
                 if (state.repo, state.head) in self._reached:
                     self.queue.demote(state.head)

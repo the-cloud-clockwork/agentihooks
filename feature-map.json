@@ -18649,6 +18649,33 @@
       "semgrep_rule": "feature-queue-exit-infrastructure-patterns-in-one-place"
     },
     {
+      "id": "lab-worker-memory-admission",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-memory-admission",
+      "behaviour": "Lab workers reserve each unit kind memory charge against their own finite cgroup memory budget with worker overhead reserved. Five heavy mutation units cannot fit an eight GiB worker; running units retain their charge until their executor finishes. Semgrep scanner and fixture pools fit the lease slots. Lease recovery retains every attempt start, last heartbeat, expiry and reap time so execution and expiry detection remain distinguishable.",
+      "seam": "scripts.ci_lab.queue requirements, Leases.lease and Worker.run_once",
+      "tests": [
+        "tests/ci_lab/test_worker_memory.py::test_five_mutation_units_do_not_fit_an_eight_gib_worker",
+        "tests/ci_lab/test_worker_memory.py::test_running_units_keep_their_memory_charge_until_the_executor_ends",
+        "tests/ci_lab/test_worker_memory.py::test_cgroup_budget_reserves_worker_usage_and_overhead",
+        "tests/ci_lab/test_worker_memory.py::test_missing_or_unlimited_cgroup_never_uses_host_memory",
+        "tests/ci_lab/test_worker_memory.py::test_worker_startup_reads_its_cgroup_budget",
+        "tests/ci_lab/test_worker_memory.py::test_http_leases_share_one_memory_budget_across_requests",
+        "tests/ci_lab/test_worker_memory.py::test_small_units_can_fill_the_memory_a_heavy_unit_leaves",
+        "tests/ci_lab/test_worker_memory.py::test_legacy_jobs_keep_a_positive_kind_charge",
+        "tests/ci_lab/test_worker_memory.py::test_http_rejects_invalid_memory_offers",
+        "tests/ci_lab/test_worker_memory.py::test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap",
+        "tests/ci_lab/test_worker_memory.py::test_custom_memory_charge_survives_storage_and_http",
+        "tests/ci_lab/test_worker_memory.py::test_an_old_held_lease_without_a_charge_still_reserves_memory",
+        "tests/ci_lab/test_worker_memory.py::test_no_heartbeat_is_recorded_as_zero_when_only_expiry_is_extended",
+        "tests/ci_lab/test_worker_memory.py::test_memory_offer_boundaries",
+        "tests/ci_lab/test_worker_memory.py::test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler",
+        "tests/ci_lab/test_worker_memory.py::test_cgroup_scalar_boundaries_and_missing_usage",
+        "tests/ci_lab/test_worker_memory.py::test_static_sandbox_uses_lease_slots_and_trusted_startup_code",
+        "tests/test_ci_semgrep_workers.py::test_scanner_and_fixture_pools_fit_the_lease_slots"
+      ]
+    },
+    {
       "id": "lab-obsolete-merged-retirement",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-obsolete-merged",

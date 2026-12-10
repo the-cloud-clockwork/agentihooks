@@ -211,7 +211,9 @@ def _reached_source(path: Path) -> str:
 
 
 def _native_runs() -> list[tuple[str, Path]]:
-    return [(step.get("run", ""), here) for _, step, here in _all_steps()]
+    return [
+        (f"{step.get('run', '')}\n{step.get('env', {}).get('BASH_ENV', '')}", here) for _, step, here in _all_steps()
+    ]
 
 
 def test_no_script_a_step_runs_calls_the_api() -> None:
@@ -229,6 +231,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/queue_watch.py",
         ".github/coverage/sonar-retry.sh",
         ".github/scripts/pypi-retry.sh",
+        ".github/scripts/semgrep-concurrency.sh",
         ".github/scripts/semgrep-parallel.sh",
         "deploy/helm/agentihooks-swarm/ci/kind-smoke.sh",
         "docker/swarm-node/base-copy.sh",

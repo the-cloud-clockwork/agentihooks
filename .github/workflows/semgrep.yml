@@ -220,10 +220,14 @@ jobs:
         run: python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2
 
       - name: Operator feature regressions and passing fixtures
+        env:
+          BASH_ENV: .github/scripts/semgrep-concurrency.sh
         run: semgrep --metrics off --test --strict .semgrep/features
 
       # Each rule matches a pattern behind an outage; the scan job fails only instances new against the base.
       - name: Outage rules fire on their planted faults and pass their clean cases
+        env:
+          BASH_ENV: .github/scripts/semgrep-concurrency.sh
         run: |
           copy="$(mktemp -d -p "$RUNNER_TEMP")"
           cp -r .semgrep-incidents "$copy/rules"
