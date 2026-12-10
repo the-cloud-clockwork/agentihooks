@@ -41,6 +41,31 @@ def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _print_diff(before: dict[str, Any], after: dict[str, Any]) -> None:
+    import sys
+    from typing import cast
+
+    def walk(path: str, old: object, new: object) -> None:
+        if old == new:
+            return
+        if isinstance(old, dict) and isinstance(new, dict):
+            old_map = cast(dict[str, object], old)
+            new_map = cast(dict[str, object], new)
+            for key in sorted(set(old_map) | set(new_map)):
+                walk(f"{path}.{key}", old_map.get(key), new_map.get(key))
+            return
+        if isinstance(old, list) and isinstance(new, list):
+            old_list = cast(list[object], old)
+            new_list = cast(list[object], new)
+            if len(old_list) == len(new_list):
+                for index, (item_old, item_new) in enumerate(zip(old_list, new_list)):
+                    walk(f"{path}[{index}]", item_old, item_new)
+                return
+        print(f"DIFFCHECK quota-recheck-diff key={path} before={old!r} after={new!r}", file=sys.stderr)
+
+    walk("authority", before, after)
+
+
 def refresh(
     slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int, deadline: Deadline
 ) -> list[str]:
@@ -65,7 +90,9 @@ def refresh(
         if store.config(slug) != config or tick.panic.state(store, slug) != authority:
             raise RevisionConflict("quota placement authority changed")
         fresh = gather(slug, config, store, ledger, runtime, now_ms)
-        if snapshot_authority(fresh) != snapshot_authority(found):
+        before, after = snapshot_authority(found), snapshot_authority(fresh)
+        if before != after:
+            _print_diff(before, after)
             raise RevisionConflict("quota inputs changed while computing")
         deadline.live()
         timing.keep()
