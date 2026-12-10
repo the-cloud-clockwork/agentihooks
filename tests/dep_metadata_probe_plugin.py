@@ -5,12 +5,41 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Generator
+from pathlib import Path
 
 import pytest
 
 from tests.dep_inputs import DepInputs
 
 original_finish = DepInputs.pytest_sessionfinish
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> Generator[None, object, object]:
+    import threading
+    import traceback
+
+    before = {thread.ident for thread in threading.enumerate()}
+    result = yield
+    frames = sys._current_frames()
+    found = [
+        {
+            "name": thread.name,
+            "ident": thread.ident,
+            "native_id": thread.native_id,
+            "daemon": thread.daemon,
+            "stack": traceback.format_stack(frames[thread.ident]),
+        }
+        for thread in threading.enumerate()
+        if thread.ident not in before and thread.ident in frames
+    ]
+    if found:
+        folder = Path(os.environ["DEP_INPUTS_DIR"])
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / "new-threads.jsonl").open("a") as output:
+            output.write(json.dumps({"test": item.nodeid, "threads": found}) + "\n")
+    return result
 
 
 def sampled_finish(self: DepInputs, session: pytest.Session | None) -> None:
@@ -21,7 +50,7 @@ def sampled_finish(self: DepInputs, session: pytest.Session | None) -> None:
     destination = self.folder / f"finish-{os.getpid()}.json"
     destination.write_text(json.dumps(record))
     with (self.folder / f"finish-stacks-{os.getpid()}.txt").open("a") as stack:
-        faulthandler.register(signal.SIGUSR2, file=stack, all_threads=False)
+        faulthandler.register(signal.SIGUSR2, file=stack, all_threads=True)
         sampler = subprocess.Popen(
             [
                 sys.executable,
@@ -36,15 +65,9 @@ def sampled_finish(self: DepInputs, session: pytest.Session | None) -> None:
                 stack.name,
             ]
         )
-        import cProfile
-
-        profiler = cProfile.Profile()
         try:
-            profiler.enable()
             original_finish(self, session)
         finally:
-            profiler.disable()
-            profiler.dump_stats(str(self.folder / f"finish-profile-{os.getpid()}.pstats"))
             sampler.terminate()
             sampler.wait(timeout=10)
             faulthandler.unregister(signal.SIGUSR2)
