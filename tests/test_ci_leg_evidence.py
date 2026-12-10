@@ -250,7 +250,7 @@ def test_native_timeout_finishes_with_a_full_captured_pipe(tmp_path: Path, failu
                 "-q",
                 "-s",
                 "-p",
-                "scripts.ci_leg_evidence",
+                plugin,
                 "-p",
                 "pytest_timeout",
                 "-o",
