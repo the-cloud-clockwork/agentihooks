@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-pytest-dump-regular-file",
   "behaviour": "Native pytest timeout dumps use distinct regular files for each process so captured output cannot stall cancellation; timeout failures and child reaping remain bounded and stacks survive as artifacts.",
-  "seam": "scripts.ci_leg_evidence pytest configuration and native traceback descriptor",
+  "seam": "Native traceback descriptor routing and lazy evidence plugin configuration after native descriptor setup",
   "tests": [
     "tests/test_ci_leg_evidence.py::test_native_timeout_finishes_with_a_full_captured_pipe",
     "tests/test_ci_leg_evidence.py::test_native_dump_descriptor_is_a_distinct_regular_file",
