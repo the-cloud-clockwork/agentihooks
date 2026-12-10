@@ -14,6 +14,24 @@ from scripts.ci_lab.units import Unit
 GIB = 1024**3
 
 
+@pytest.fixture(autouse=True)
+def require_complete_lease_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = leases.Leases.lease
+
+    def lease(
+        self: leases.Leases,
+        name: str,
+        slots: int,
+        capabilities: frozenset[str],
+        wait_ms: int,
+        free_memory_bytes: int,
+        memory_bytes: int,
+    ) -> list[leases.Grant]:
+        return original(self, name, slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
+
+    monkeypatch.setattr(leases.Leases, "lease", lease)
+
+
 @pytest.mark.feature("lab-worker-memory-admission")
 @pytest.mark.parametrize("kind", ["stats", "mutant"])
 def test_five_mutation_units_do_not_fit_an_eight_gib_worker(kind: str) -> None:
