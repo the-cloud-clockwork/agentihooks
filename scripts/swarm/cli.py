@@ -2650,18 +2650,15 @@ def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
         print(f"{note['seat']}\t{note['number']}\t{note['maturity']}\t{note['text']}")
 
 
-def cmd_promote(store, args):
+def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
     store.config(args.slug)
     name = _caller(args)
     agent = next((a for a in store.agents(args.slug) if a.name == name), None)
     if args.maturity == CANON and agent is not None and agent.lane != MASTER:
         raise SwarmError(ONLY_MASTER_CANON)
-    seat = _swarm_seat(args.slug, args.seat)
-    try:
-        entry = store.memory.promote(seat, args.number, args.maturity, name or "operator", args.reason, now_ms())
-    except SeatError as exc:
-        raise SwarmError(str(exc)) from exc
-    print(json.dumps({"seat": seat, "number": args.number, "maturity": entry["maturity"]}))
+    learned_cli.promote(store, _swarm_seat(args.slug, args.seat), name or "operator", args, now_ms())
 
 
 def cmd_retire(store, args):

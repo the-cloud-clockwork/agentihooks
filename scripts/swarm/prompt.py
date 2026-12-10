@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from scripts.doctor import priming
-from scripts.inbox import note_age
+from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import MATURITIES
 from scripts.swarm import expert_launch, naming, plan_review
 from scripts.swarm.health.verdicts import VERDICTS
@@ -537,7 +537,7 @@ def learned_lines(learned: list[dict[str, Any]], now: int | None = None) -> list
     if shown:
         return [
             "4. Learned notes, canon first:",
-            *(f"- {note_age.label(note, now)}: {note['text']}" for note in shown),
+            *(f"- {note_age.label(note, now)}: {warrant.shown(note)}" for note in shown),
             *counted,
         ]
     if data:

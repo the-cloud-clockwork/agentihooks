@@ -2,6 +2,7 @@ import argparse
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from scripts.inbox import warrant
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
         enhance_sweep,
@@ -191,11 +192,13 @@ def build_parser() -> argparse.ArgumentParser:
     learned.add_argument("--all", action="store_true", help="list every seat instead of the caller and shared guidance")
     learned.add_argument("--maturity", choices=MATURITIES, default=DEFAULT_MATURITY)
     learned.add_argument("--prune", action="store_true", help="retire excess non canon notes across every seat")
+    learned.add_argument("--warrant", default="", help=warrant.HELP)
     promote = sub.add_parser("promote")
     promote.add_argument("seat")
     promote.add_argument("number", type=int)
     promote.add_argument("maturity", choices=MATURITIES)
     promote.add_argument("--reason", required=True)
+    promote.add_argument("--warrant", default="", help=warrant.HELP)
     retire = sub.add_parser("retire")
     retire.add_argument("seat")
     retire.add_argument("number", type=int)
