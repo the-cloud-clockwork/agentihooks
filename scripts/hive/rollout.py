@@ -71,7 +71,9 @@ def healthy_at(lease: Json | None) -> float:
     """Epoch seconds the lease last recorded a confirmed-healthy release, 0.0 when it never has."""
     if lease is None:
         return 0.0
-    value = (lease.get("metadata", {}).get("annotations") or {}).get(HEALTHY_ANNOTATION)
+    metadata: Json = lease.get("metadata") or {}
+    annotations: Json = metadata.get("annotations") or {}
+    value: Any = annotations.get(HEALTHY_ANNOTATION)
     return float(value) if value else 0.0
 
 
