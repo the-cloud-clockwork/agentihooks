@@ -1,0 +1,11 @@
+{
+  "id": "timer-test-hub-cleanup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-metadata-finish-stall",
+  "behaviour": "The timer lease guard test stops its configured hub before returning so its detached reactor cannot run through dependency metadata finalization.",
+  "seam": "tests.hub.test_timers.test_timer_callbacks_receive_the_current_lease_guard",
+  "tests": [
+    "tests/hub/test_timer_cleanup.py::test_timer_guard_test_ends_its_detached_hub"
+  ],
+  "semgrep_rule": "feature-timer-test-hub-cleanup"
+}
