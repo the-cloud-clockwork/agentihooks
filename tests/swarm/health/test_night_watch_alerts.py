@@ -47,3 +47,22 @@ def test_enforced_alert_raises_even_after_observation(monkeypatch: pytest.Monkey
     assert episode == {**original, "raised": 456}
     allows.assert_called_once_with(watch, "alert spawn", "held work")
     ledger.raise_alert.assert_called_once_with("sw", "spawn", "held work")
+
+
+@pytest.mark.feature("night-watch-alert-suppression")
+def test_observed_alert_logs_without_raising(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Mock()
+    store.config.return_value = SimpleNamespace(gates={"nightwatch": "observe"})
+    ledger = Mock()
+    watch = night_watch.Watch(store, "sw", ledger, Mock(), {}, 456, False, Mock())
+    allows = Mock(return_value=False)
+    monkeypatch.setattr(night_watch, "_allows", allows)
+    episode: dict[str, int] = {}
+
+    assert night_watch._alert(watch, episode, "spawn", "held work") == [
+        "night watch gate not at deny: would raise the spawn alert: held work"
+    ]
+
+    assert episode == {"logged": 456}
+    allows.assert_called_once_with(watch, "alert spawn", "held work")
+    assert ledger.mock_calls == []

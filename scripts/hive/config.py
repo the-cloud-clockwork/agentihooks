@@ -104,10 +104,6 @@ def _settings(environ: Mapping[str, str], home: Path, state: Path) -> list[str]:
     return sorted(names - PER_HIVE_SETTINGS)
 
 
-def _names(folder: Path) -> list[str]:
-    return sorted(path.name for path in folder.iterdir()) if folder.is_dir() else []
-
-
 def _deps() -> list[str]:
     from scripts import deps_preflight
 
