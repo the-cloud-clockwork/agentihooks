@@ -14,6 +14,6 @@ def shell_kept(environ: Mapping[str, str]) -> set[str]:
 
     swarm = environ.get("AGENTIHOOKS_SWARM")
     # ok: feature-hive-launch-profile-override
-    return (({"AGENTIHOOKS_SWARM_REDIS_URL"} & set(environ)) if swarm and PROOF_RE.fullmatch(swarm) else set()) | (
+    return (({"AGENTIHOOKS_SWARM_REDIS_URL"} & set(environ)) if swarm and PROOF_RE.fullmatch(swarm) else set[str]()) | (
         {"AGENTIHOOKS_PROFILE"} & set(environ)
     )
