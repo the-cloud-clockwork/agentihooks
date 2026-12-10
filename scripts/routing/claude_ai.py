@@ -136,11 +136,12 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     try:
         title = next((args[index + 1] for index, flag in enumerate(args[:-1]) if flag == "--name"), "")
         front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [])
-        child, found, number = (
-            _front(environ, Path.cwd())
-            if front
-            else prepare(environ, Path.cwd(), None if chosen is None else _number(chosen))
-        )
+        if front:
+            child, found, number = _front(environ, Path.cwd())
+        elif chosen is None:
+            child, found, number = prepare(environ, Path.cwd())
+        else:
+            child, found, number = prepare(environ, Path.cwd(), _number(chosen))
     except login.LoginRefused as exc:
         if forced or (front and (str(exc) == native_login.EXPIRED or login.drained_or_held(exc))):
             print(f"[agenti] claude ai login refused: {exc}", file=sys.stderr)
