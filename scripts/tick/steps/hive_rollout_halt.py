@@ -12,7 +12,7 @@ from scripts.tick.steps.host import Get, held
 
 
 def _item_id(namespace: str, name: str, holder: str) -> str:
-    """Stable inbox dedupe key for one halted lease and its holder, so each gets only one fyi item."""
+    """Stable inbox dedupe key for one halted lease and its holder, so each gets only one inbox item."""
     return hashlib.sha256(f"hive-rollout-halt:{namespace}:{name}:{holder}".encode()).hexdigest()[:12]
 
 
@@ -33,7 +33,7 @@ def _hive_rollout_halt(cli: Any, get: Get) -> list[str]:
             "with no confirmed healthy release; fix that hive, then clear the lease before any later hive rolls"
         )
         item_id = _item_id(halt["namespace"], halt["name"], halt["holder"])
-        tools.inbox.send(f"master@{slug}", text, deadline=deadline, fyi=True, item_id=item_id)
+        tools.inbox.send(f"master@{slug}", text, deadline=deadline, item_id=item_id)
         lines.append(text)
     return lines
 

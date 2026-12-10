@@ -52,6 +52,7 @@ def test_a_halted_lease_sends_one_master_fyi_naming_its_holder() -> None:
     assert sent.args[0] == f"master@{SLUG}"
     assert sent.args[1] == lines[0]
     assert sent.args[-1] == "8b89d3e522e8"
+    assert not sent.args[-2]
 
 
 @pytest.mark.feature("hive-rollout-halt-alert")
