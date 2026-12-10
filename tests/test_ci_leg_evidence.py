@@ -50,6 +50,7 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
         process.wait(timeout=10)
     snapshots = [json.loads(path.read_text()) for path in (tmp_path / "evidence").glob("snapshot-*.json")]
     assert len(snapshots) == expected
+    assert len(list((tmp_path / "evidence").glob("native-timeout-*.txt"))) == expected
     assert {row["role"] for row in snapshots} == ({"controller"} if workers == "0" else {"controller", "gw0", "gw1"})
     assert len({row["deadline"] for row in snapshots}) == 1
     assert all(row["elapsed"] >= 0 and "cpu.stat" in row["cgroup"] for row in snapshots)
@@ -198,3 +199,137 @@ def test_run_tests_records_deadline_before_preamble() -> None:
     first = step["run"].splitlines()[0]
     assert first.startswith("export CI_LEG_CAPTURE_DEADLINE=")
     assert "time.monotonic() + 660" in first
+
+
+@pytest.mark.feature("pytest-native-timeout-regular-file")
+@pytest.mark.parametrize("failure", ["communicate", "thread"])
+@pytest.mark.parametrize("plugin", ["scripts.ci_leg_evidence", "tests.ci_leg_evidence"])
+def test_native_timeout_finishes_with_a_full_captured_pipe(tmp_path: Path, failure: str, plugin: str) -> None:
+    root = Path(__file__).resolve().parents[1]
+    source = (
+        "import pathlib, subprocess, sys, time\n"
+        "def test_wait():\n"
+        "    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+        "    try:\n"
+        "        child.communicate(timeout=0.3)\n"
+        "    finally:\n"
+        "        child.kill()\n"
+        "        child.wait(timeout=2)\n"
+        "        pathlib.Path('reaped').write_text(str(child.returncode))\n"
+    )
+    if failure == "thread":
+        source = "import time\ndef test_wait():\n    time.sleep(30)\n"
+    (tmp_path / "test_wait.py").write_text(source)
+    (tmp_path / "conftest.py").write_text(
+        "import os\n"
+        "def pytest_sessionstart(session):\n"
+        "    with open(os.devnull, 'w') as stream:\n"
+        "        os.dup2(stream.fileno(), 2)\n"
+    )
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("COV_CORE_", "COVERAGE_", "PYTEST_", "CI_LEG_"))
+    }
+    env.update(PYTHONPATH=str(root), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", CI_LEG_EVIDENCE=str(tmp_path / "evidence"))
+    read_fd, write_fd = os.pipe()
+    process = None
+    try:
+        os.set_blocking(write_fd, False)
+        while True:
+            try:
+                os.write(write_fd, b"x" * 4096)
+            except BlockingIOError:
+                break
+        os.set_blocking(write_fd, True)
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "-s",
+                "-p",
+                plugin,
+                "-p",
+                "pytest_timeout",
+                "-o",
+                "faulthandler_timeout=0.1",
+                "--timeout=1",
+                "--timeout-method=thread",
+                "test_wait.py",
+            ],
+            cwd=tmp_path,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=write_fd,
+            start_new_session=True,
+        )
+        assert process.wait(timeout=10) == 1
+        dump = tmp_path / "evidence" / f"native-timeout-{process.pid}.txt"
+        assert dump.is_file()
+        assert "test_wait" in dump.read_text()
+        assert "Timeout" in dump.read_text()
+        if failure == "communicate":
+            assert int((tmp_path / "reaped").read_text()) < 0
+    finally:
+        if process is not None:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=10)
+        os.close(write_fd)
+        os.close(read_fd)
+
+
+@pytest.mark.feature("pytest-native-timeout-regular-file")
+def test_native_dump_descriptor_is_a_distinct_regular_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import stat
+    from unittest.mock import Mock, patch
+
+    from _pytest.faulthandler import fault_handler_stderr_fd_key
+
+    from scripts.ci_leg_evidence import pytest_configure
+
+    monkeypatch.delenv("CI_LEG_CAPTURE_DEADLINE", raising=False)
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path / "nested" / "evidence"))
+    paths = []
+    for pid in (111, 222):
+        read_fd, write_fd = os.pipe()
+        config = Mock(spec=["stash", "add_cleanup"])
+        config.stash = {fault_handler_stderr_fd_key: write_fd}
+        try:
+            with patch("scripts.ci_leg_evidence.os.getpid", return_value=pid):
+                pytest_configure(config)
+            assert stat.S_ISREG(os.fstat(write_fd).st_mode)
+            os.write(write_fd, str(pid).encode())
+            path = tmp_path / "nested" / "evidence" / f"native-timeout-{pid}.txt"
+            assert path.read_text() == str(pid)
+            paths.append(path)
+            config.add_cleanup.assert_not_called()
+        finally:
+            os.close(write_fd)
+            os.close(read_fd)
+    assert paths[0] != paths[1]
+
+
+@pytest.mark.feature("pytest-native-timeout-regular-file")
+def test_every_native_timeout_caller_routes_and_uploads_regular_dumps() -> None:
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
+    callers = [
+        (job, step)
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if "-o faulthandler_timeout=" in step.get("run", "")
+    ]
+    assert {step["name"] for _, step in callers} == {"Run tests", "Run the selected tests"}
+    for job, step in callers:
+        assert "-p tests.ci_leg_evidence" in step["run"]
+        assert step["env"]["CI_LEG_EVIDENCE"] == "${{ github.workspace }}/leg-evidence"
+        uploads = [
+            candidate for candidate in job["steps"] if "leg-evidence/" in str(candidate.get("with", {}).get("path", ""))
+        ]
+        assert uploads
+        assert any("always()" in str(upload.get("if", "")) for upload in uploads)

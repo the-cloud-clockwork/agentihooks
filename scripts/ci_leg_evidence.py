@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _pytest.faulthandler import fault_handler_stderr_fd_key
 
 
 def append_completed(path: Path, nodeid: str, seconds: float, cpu_seconds: float) -> None:
@@ -76,7 +77,14 @@ def pytest_configure_node(node: Any) -> None:
         node.workerinput["ci_leg_deadline"] = node.config.stash[STATE].deadline
 
 
+@pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
+    directory = os.environ.get("CI_LEG_EVIDENCE")
+    if directory is not None and fault_handler_stderr_fd_key in config.stash:
+        output = Path(directory)
+        output.mkdir(parents=True, exist_ok=True)
+        with (output / f"native-timeout-{os.getpid()}.txt").open("w") as dump:
+            os.dup2(dump.fileno(), config.stash[fault_handler_stderr_fd_key])
     absolute = os.environ.get("CI_LEG_CAPTURE_DEADLINE")
     if absolute is None:
         return
