@@ -29,6 +29,7 @@ def test_parent_alert_mutations_are_detected(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / "cold-cache"))
     monkeypatch.setenv("MUTATION_STATS_ROOT", str(root))
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    assert function.end_lineno is not None
     report = runner.run_gate(
         root,
         {source: set(range(function.lineno, function.end_lineno + 1))},
