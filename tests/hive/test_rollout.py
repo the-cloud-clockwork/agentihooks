@@ -248,7 +248,7 @@ def test_only_the_owner_can_release_after_the_current_generation_serves():
     with pytest.raises(RuntimeError, match="^only the rollout owner can release the lease$"):
         module.release(cluster, "default", "shared", "second", "hive", "hive-worker-hive")
     module.release(cluster, "default", "shared", "first", "hive", "hive-worker-hive")
-    module.acquire(cluster, "default", "shared", "second", timeout=0)
+    module.acquire(cluster, "default", "shared", "second", timeout=0, cool_off_seconds=0)
     assert cluster.lease["spec"]["holderIdentity"] == "second"
 
 
@@ -367,7 +367,7 @@ def test_owner_retry_and_waiting_retry_preserve_the_same_lease(monkeypatch):
         module.release(cluster, "default", "shared", "first", "hive", "own")
 
     monkeypatch.setattr(module.time, "sleep", recovered)
-    module.acquire(cluster, "default", "shared", "next")
+    module.acquire(cluster, "default", "shared", "next", cool_off_seconds=0)
     assert slept == [5]
     assert cluster.lease["spec"]["holderIdentity"] == "next"
     assert cluster.calls[-1][2]["metadata"]["resourceVersion"]
