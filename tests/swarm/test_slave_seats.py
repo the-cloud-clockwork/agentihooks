@@ -70,3 +70,33 @@ def test_launch_front_follows_the_paired_masters_front_door_status() -> None:
     assert launch_front(SLUG, "master", FRONT) is True
     assert bounds(None, "slave", True) == master(True)
     assert bounds(None, "slave", False) == master(False)
+
+
+@pytest.mark.feature("slave-lane-quota-route-parity")
+def test_quota_open_unreserves_a_master_reserved_account_for_the_slave_lane_too(tmp_path) -> None:
+    from dataclasses import replace
+
+    from scripts.swarm.runtime import HerdrRuntime
+    from tests.swarm.test_capacity import account
+
+    runtime = HerdrRuntime(home=tmp_path)
+    runtime._quota_accounts = [replace(account(), reserved="eng", cap=0, unreserved_cap=3)]
+    assert [row.cap for row in runtime._quota_open("master")] == [3]
+    assert [row.cap for row in runtime._quota_open("slave")] == [3]
+    assert runtime._quota_open("eng") == []
+
+
+@pytest.mark.feature("slave-lane-quota-route-parity")
+def test_quota_account_picks_a_master_reserved_account_for_the_slave_lane_too(tmp_path) -> None:
+    from dataclasses import replace
+
+    from scripts.swarm.runtime import HerdrRuntime
+    from scripts.swarm.tick import SpawnError
+    from tests.swarm.test_capacity import account
+
+    runtime = HerdrRuntime(home=tmp_path)
+    runtime._quota_accounts = [replace(account(), reserved="eng", cap=0, unreserved_cap=3)]
+    assert runtime._quota_account("claude", None, None, "master").name == "a"
+    assert runtime._quota_account("claude", None, None, "slave").name == "a"
+    with pytest.raises(SpawnError):
+        runtime._quota_account("claude", None, None, "eng")

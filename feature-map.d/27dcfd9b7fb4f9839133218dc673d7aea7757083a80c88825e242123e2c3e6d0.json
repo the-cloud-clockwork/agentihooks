@@ -15,8 +15,8 @@
   "tests": [
     "tests/swarm/test_slave_seats.py::test_launch_front_follows_the_paired_masters_front_door_status",
     "tests/test_profile_binding_transfers.py::test_only_a_lane_keeps_its_recorded_effort",
-    "tests/swarm/test_capacity.py::test_quota_open_unreserves_a_master_reserved_account_for_the_slave_lane_too",
-    "tests/swarm/test_capacity.py::test_quota_account_picks_a_master_reserved_account_for_the_slave_lane_too",
+    "tests/swarm/test_slave_seats.py::test_quota_open_unreserves_a_master_reserved_account_for_the_slave_lane_too",
+    "tests/swarm/test_slave_seats.py::test_quota_account_picks_a_master_reserved_account_for_the_slave_lane_too",
     "tests/swarm/test_interactive_routes.py::test_the_slave_lane_never_takes_the_native_login_route"
   ]
 }

@@ -572,29 +572,6 @@ def test_runtime_refuses_an_account_when_its_harness_has_no_free_seat(tmp_path):
     assert runtime._quota_account("codex", None, None, "eng").name == "cx"
 
 
-@pytest.mark.feature("slave-lane-quota-route-parity")
-def test_quota_open_unreserves_a_master_reserved_account_for_the_slave_lane_too(tmp_path):
-    from scripts.swarm.runtime import HerdrRuntime
-
-    runtime = HerdrRuntime(home=tmp_path)
-    runtime._quota_accounts = [replace(account(), reserved="eng", cap=0, unreserved_cap=3)]
-    assert [row.cap for row in runtime._quota_open("master")] == [3]
-    assert [row.cap for row in runtime._quota_open("slave")] == [3]
-    assert runtime._quota_open("eng") == []
-
-
-@pytest.mark.feature("slave-lane-quota-route-parity")
-def test_quota_account_picks_a_master_reserved_account_for_the_slave_lane_too(tmp_path):
-    from scripts.swarm.runtime import HerdrRuntime
-
-    runtime = HerdrRuntime(home=tmp_path)
-    runtime._quota_accounts = [replace(account(), reserved="eng", cap=0, unreserved_cap=3)]
-    assert runtime._quota_account("claude", None, None, "master").name == "a"
-    assert runtime._quota_account("claude", None, None, "slave").name == "a"
-    with pytest.raises(SpawnError):
-        runtime._quota_account("claude", None, None, "eng")
-
-
 def test_failed_fresh_probe_does_not_leave_a_stale_healthy_account_placeable(monkeypatch):
     healthy = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 90, balancer.QuotaWindow(used=10), balancer.QuotaWindow(used=10)
