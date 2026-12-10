@@ -2,7 +2,7 @@ import argparse
 import json
 from typing import Any
 
-from scripts.inbox import warrant
+from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import DEFAULT_MATURITY, SeatError
 from scripts.instruction_register.model import Outcome
 from scripts.swarm.instruction_cli import diagnostics
@@ -34,6 +34,8 @@ def _warrant(maturity: str, given: str) -> str:
 def learn(store: RedisStore, address: str, occupant: str, args: argparse.Namespace, at: int, given: str = "") -> None:
     """Write the note the arguments name to the seat with the given warrant and print what was written."""
     failed: list[Outcome] = []
+    if any(mark in args.text for mark in ("\t", "\r", "\n")):
+        raise SwarmError(ONE_LINE)
     held = _warrant(args.maturity, given)
     try:
         store.memory.learn(address, occupant, args.text, at, args.maturity, failed, warrant=held)
@@ -56,7 +58,8 @@ def promote(store: RedisStore, seat: str, by: str, args: argparse.Namespace, at:
 
 def row(note: dict[str, Any], now: int) -> str:
     """One listing line of a note: its seat, number, maturity, age, text and warrant, tab separated."""
-    return f"{note['seat']}\t{note['number']}\t{note['maturity']}\t{note['text']}"
+    aged, held = note_age.age(note, now), note.get("warrant", "")
+    return "\t".join(str(field) for field in (note["seat"], note["number"], note["maturity"], aged, note["text"], held))
 
 
 def listing(notes: list[dict[str, Any]], now: int) -> None:

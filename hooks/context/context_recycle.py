@@ -260,7 +260,7 @@ def _allowed_command(command: str, slug: str, expert: bool) -> bool:
 
 def learned_step(args: list[str]) -> bool:
     """Whether the words after `learned` are a note alone, with its maturity, or with its maturity and warrant."""
-    return len(args) == 1 or (len(args) == 3 and args[1] == "--maturity")
+    return len(args) % 2 == 1 and args[1::2] in ([], ["--maturity"], ["--maturity", "--warrant"])
 
 
 def _swarm_step(args: list[str], slug: str, expert: bool) -> bool:

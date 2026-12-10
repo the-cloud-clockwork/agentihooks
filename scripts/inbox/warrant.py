@@ -22,4 +22,5 @@ def refusal(maturity: str, warrant: str) -> str:
 
 def shown(note: dict[str, Any]) -> str:
     """The note's text, with its warrant after it when the note carries one."""
-    return note["text"]
+    held = note.get("warrant")
+    return f"{note['text']} (warrant: {held})" if held else note["text"]
