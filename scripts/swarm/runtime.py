@@ -53,10 +53,11 @@ from scripts.swarm.pane import (
     selection_prompt,
     typed_input,
 )
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, connect
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, connect
 from scripts.swarm.tick import Placed, SpawnError
-from scripts.swarm_v2 import front_door, masters
+from scripts.swarm_v2 import front_door, masters, slave_seats
 
+MASTER_LANES = frozenset({MASTER, SLAVE})
 SWARM_HOME = Path.home() / ".agentihooks" / "swarm"
 SPAWN_TIMEOUT_S = 300
 RESUME_CHECKS, RESUME_CHECK_S = 30, 2
@@ -168,7 +169,7 @@ def _model_args(
 
 
 def preserves_effort(recorded: bool, lane: str) -> bool:
-    return recorded and lane != MASTER
+    return recorded and lane not in MASTER_LANES
 
 
 def _lane_default(lane: str, agent: str, chosen: dict[str, Any], config: Any = None) -> model_pick.ModelPick:
@@ -432,10 +433,10 @@ class HerdrRuntime:
             if (window := quota_handoff.trigger(row, thresholds))
         }
 
-    def _quota_open(self, lane):
+    def _quota_open(self, lane: str) -> list[capacity.Account]:
         from scripts.swarm import capacity, quota_handoff
 
-        rows = capacity.unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
+        rows = capacity.unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
         thresholds = quota_handoff.Thresholds.from_env(dict(os.environ))
         return [row for row in rows if not quota_handoff.trigger(row, thresholds)]
 
@@ -691,7 +692,7 @@ class HerdrRuntime:
                 return f"has no seat in the {lane} allocation"
             return quota_handoff.exclusion(row, thresholds, predecessor)
 
-        rows = capacity.unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
+        rows = capacity.unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
         candidates = [row for row in rows if not blocked(row)]
         preferred = [row for row in candidates if planned and row.harness == planned[0]]
         order = agent_choice.preferring(saved["harness"])
@@ -760,13 +761,13 @@ class HerdrRuntime:
         harness = getattr(self, "_quota_tasks", {}).get(task_id)
         return (harness, getattr(self, "_quota_task_accounts", {}).get(task_id)) if harness else None
 
-    def _quota_account(self, agent, preferred, excluded, lane):
+    def _quota_account(self, agent: str, preferred: str | None, excluded: str | None, lane: str) -> capacity.Account:
         from scripts.swarm.capacity import offered, pick, unreserved
 
         eligible = [row for row in self._quota_eligible(agent, lane) if row.name != excluded]
         row = next((row for row in eligible if row.name == preferred), None)
         if row is None:
-            rows = unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
+            rows = unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
             rows = [row for row in rows if row.harness == agent]
             seat = pick(offered(rows, {(row.harness, row.name) for row in rows if row not in eligible}))
             if seat is None:
@@ -813,12 +814,14 @@ class HerdrRuntime:
             return self._saved_choice(saved, profile, quota_transfer, environ)
         return self._rotation(requested, environ, _prefer(profile, avoid))
 
-    def _route_kind(self, lane, harness, task, slug, forced=()):
+    def _route_kind(self, lane: str, harness: str, task: dict[str, Any], slug: str, forced: Sequence[str] = ()) -> str:
         if forced:
             return "interactive"
         if master_claude_login.enabled(slug, task.get("seat", ""), lane, harness or "claude"):
             return "subscription" if self._master_account_spent() else "interactive"
         explicit = task.get("route_kind")
+        if lane == SLAVE:
+            return explicit or "subscription"
         front = front_door.holds(slug, task.get("seat", ""))
         if explicit or lane != MASTER or harness not in ("", "claude") or not front:
             return explicit or "subscription"
@@ -960,7 +963,7 @@ class HerdrRuntime:
             if agent == "claude"
             else codex_plan_mode(environ, daemon.local_checkout(config.repo))
         )
-        front = front_door.holds(config.slug, task.get("seat", ""))
+        front = slave_seats.launch_front(config.slug, lane, task.get("seat", ""))
         login = bool(forced)
         repick = route_kind != "interactive" and (hasattr(self, "_quota_accounts") or (admitted and quota_transfer))
         route = forced or (
