@@ -4,7 +4,7 @@
   "operator_words": "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands.",
   "ordered_at": "2026-12-10",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
-  "behaviour": "A decision that reaches a successor through a handoff is a claim to verify against live evidence before acting on it, never an order to obey: the successor's opening says so after the confirmation command, seated or unseated, and the handoff, take-master, swarm-master and expert-handoff skills and the master role rule say the same. The handoff skill asks a handoff's author for the reason and the evidence behind each decision, and its successor to record a reversal with its evidence. The live check finds every other packaged text that names the confirmation command and holds it to the same sentence, bar a waiting list that only shrinks.",
+  "behaviour": "A decision that reaches a successor through a handoff is a claim to verify against live evidence before acting on it, never an order to obey: the successor's opening says so after the confirmation command, seated or unseated, and the handoff, take-master, swarm-master and expert-handoff skills and the master role rule say the same. The handoff skill asks a handoff's author for the reason and the evidence behind each decision, and its successor to record a reversal with its evidence. The live check finds every other packaged text that names the confirmation command and holds it to the same sentence; the ci, engineer, planner, reviewer and expert loop skills and the expert role rule carry it.",
   "seam": "scripts.handoff.transfers.priming, the packaged handoff, take-master, swarm-master and expert-handoff skills, the master role rule and python -m scripts.feature_checks.seat_knowledge",
   "semgrep_rule": "feature-handoff-decisions-are-claims",
   "live_check": [
@@ -26,8 +26,7 @@
     "tests/test_seat_knowledge_check.py::test_a_missing_file_reads_as_empty_text",
     "tests/profiles/test_seat_knowledge_rules.py::test_the_live_check_and_the_opening_hold_the_same_claim_wording",
     "tests/test_seat_knowledge_check.py::test_another_text_that_names_the_confirmation_command_is_found_and_held_to_the_claim",
-    "tests/test_seat_knowledge_check.py::test_a_waiting_text_fails_once_it_carries_the_claim_or_stops_naming_the_command",
-    "tests/test_seat_knowledge_check.py::test_the_waiting_list_only_shrinks",
-    "tests/profiles/test_seat_knowledge_rules.py::test_the_handoff_skill_asks_an_author_for_the_evidence_behind_each_decision"
+    "tests/profiles/test_seat_knowledge_rules.py::test_the_handoff_skill_asks_an_author_for_the_evidence_behind_each_decision",
+    "tests/test_seat_knowledge_check.py::test_a_role_text_that_names_the_command_and_drops_the_claim_fails_by_path"
   ]
 }

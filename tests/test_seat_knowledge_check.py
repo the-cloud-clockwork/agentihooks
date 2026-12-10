@@ -14,7 +14,7 @@ from scripts.handoff import transfers
 pytestmark = pytest.mark.unit
 
 PACKAGE = Path(__file__).resolve().parents[1] / "profiles" / "package"
-WAITED = (
+FOUND = (
     "roles/cicd/.claude/skills/swarm-ci/SKILL.md",
     "roles/engineer/.claude/skills/swarm-engineer/SKILL.md",
     "roles/expert/.claude/rules/expert-role.md",
@@ -32,7 +32,7 @@ HELD = [
     "the master loop skill calls an inherited decision a claim to verify",
     "the master rule calls an inherited decision a claim to verify",
     "the expert handoff skill calls an inherited decision a claim to verify",
-    *(f"{path} names the confirmation command and waits for its claim sentence" for path in WAITED),
+    *(f"{path} names the confirmation command and calls an inherited decision a claim to verify" for path in FOUND),
 ]
 ADDED = "roles/master/.claude/skills/another/SKILL.md"
 NAMING = "Confirm it with `agentihooks swarm <slug> confirm-handoff <transfer>`.\n"
@@ -215,34 +215,28 @@ def test_another_text_that_names_the_confirmation_command_is_found_and_held_to_t
     file.parent.mkdir(parents=True)
     file.write_text(NAMING + claim + "\n")
 
+    expected = [*HELD]
+    expected.insert(NAMED + sorted([*FOUND, ADDED]).index(ADDED), line)
     assert check.main(copy) == status
-    assert _lines(capsys) == [*HELD[:NAMED], line, *HELD[NAMED:]]
+    assert _lines(capsys) == expected
 
 
 @pytest.mark.feature("handoff-decisions-are-claims")
-@pytest.mark.parametrize("path", WAITED, ids=[Path(path).parent.name for path in WAITED])
-def test_a_waiting_text_fails_once_it_carries_the_claim_or_stops_naming_the_command(
+@pytest.mark.parametrize("path", FOUND, ids=[Path(path).parent.name for path in FOUND])
+def test_a_role_text_that_names_the_command_and_drops_the_claim_fails_by_path(
     copy: Path, capsys: pytest.CaptureFixture[str], path: str
 ) -> None:
-    expected = [*HELD]
-    expected[NAMED + WAITED.index(path)] = (
-        f"FAIL: {path} no longer waits for its claim sentence: take it off the waiting list"
+    lost = [*HELD]
+    lost[NAMED + FOUND.index(path)] = (
+        f"FAIL: {path} names the confirmation command and does not call an inherited decision a claim to verify"
     )
     file = copy / path
-    file.write_text(file.read_text() + check.CLAIM + "\n")
+    file.write_text(" ".join(file.read_text().split()).replace("never an order", "always an order"))
     assert check.main(copy) == 1
-    assert _lines(capsys) == expected
-    file.write_text("A text that names no command.\n")
-    assert check.main(copy) == 1
-    assert _lines(capsys) == expected
+    assert _lines(capsys) == lost
     file.unlink()
-    assert check.main(copy) == 1
-    assert _lines(capsys) == expected
-
-
-@pytest.mark.feature("handoff-decisions-are-claims")
-def test_the_waiting_list_only_shrinks() -> None:
-    assert set(check.WAITING) <= set(WAITED)
+    assert check.main(copy) == 0
+    assert _lines(capsys) == [line for index, line in enumerate(HELD) if index != NAMED + FOUND.index(path)]
 
 
 @pytest.mark.feature("master-golden-rules")
