@@ -32,7 +32,7 @@ printf 'def fee(amount, rate):\n    return amount * rate + 1\n' > "$tree/scripts
 CHECKS
 
 docker run --rm -i --network none --user 1001:1001 --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --tmpfs /work:mode=0777 --tmpfs /tmp:mode=1777 \
+  --memory 8g --tmpfs /work:mode=0777 --tmpfs /tmp:mode=1777 \
   -e CI_LAB_SCHEDULER_URL=http://127.0.0.1:9 -e CI_LAB_SLOTS=1 -e CI_LAB_GIT_MIRROR=/cache/git/agentihooks.git \
   -e UV_CACHE_DIR=/cache/uv -e CI_LAB_WORK_ROOT=/work -e CI_LAB_MANIFEST=/work/manifest.json \
   -e CI_LAB_FLAKES=/work/flakes.jsonl -e CI_LAB_MUTATION_CACHE=/work/mutation-cache -e CI_LAB_KILLERS=/work/killers \

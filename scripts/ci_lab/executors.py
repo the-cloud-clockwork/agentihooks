@@ -32,7 +32,7 @@ from typing import Any
 from scripts import ci_cpu_quota, ci_wiring
 from scripts.ci_lab import caches, contract, metrics, run_mutation, run_static, run_tests, venvs, worker, worktrees
 from scripts.ci_lab.outcomes import FAILED, PASSED
-from scripts.ci_lab.sandbox import PortAllocator, Sandbox
+from scripts.ci_lab.sandbox import PortAllocator, Sandbox, take_peak
 from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WORKFLOW, StaticGate, commit_ids, discover
 from scripts.ci_lab.units import Unit
 from scripts.ci_lab.venvs import Build
@@ -230,9 +230,10 @@ def lockfile_digest(tree: Path) -> str:
 
 
 def _report(root: Path, record: Mapping[str, Any]) -> Path:
-    """Write a unit's JSON report into a fresh folder under root and return its path."""
+    """Write a unit's JSON report into a fresh folder under root, with the peak resident bytes its sandboxed runs on
+    this thread reached as peak_memory_bytes, and return its path."""
     path = Path(tempfile.mkdtemp(dir=root)) / "report.json"
-    path.write_text(json.dumps(record))
+    path.write_text(json.dumps({**record, "peak_memory_bytes": take_peak()}))
     return path
 
 
@@ -301,6 +302,7 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
     the shared one; the report counts the git and uv cache lookups it made, and each secret value the steps printed
     reads *** in the log and the summary, as Actions masks it. A lease that names a graded commit reads and checks
     out that test merge instead of the bare head."""
+    take_peak()
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
         _ensure_graded(pod, lease)
@@ -339,6 +341,7 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
     if hashlib.sha256(lease.unit.manifest.encode()).hexdigest() != lease.unit.manifest_digest:
         raise ManifestRefused(f"{lease.unit.key}: manifest digest mismatch")
     manifest = json.loads(lease.unit.manifest)
+    take_peak()
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
         _ensure_graded(pod, lease)
@@ -410,6 +413,7 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
     the report counts the git and uv cache lookups it made. A lease that names a graded commit runs in that
     commit's tree and traces its changes against the lease's base instead of the bare head."""
     unit = lease.unit
+    take_peak()
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
         _ensure_graded(pod, lease)
