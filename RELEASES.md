@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1447 · 2026-12-10
+
+### 2026-12-10 · 9583a3ea1d2b · #15689 · @agenticore-app
+
+**The six role texts that name the confirmation command call inherited decisions claims; no text waits**
+
+This change finishes the earlier handoff-verification rule by adding the same claim sentence to all six remaining role texts that mention the confirmation command—the ci, engineer, planner, reviewer and expert loop skills plus the expert role rule—so that every successor reading them is told that a decision in a handoff is a claim to verify, not an order to follow. It also removes the live check's waiting list, since no text is now exempt, and fixes a leftover docstring nit from the prior pull request. No runners, services, or resource requests change.
+
 ## v2.17.1446 · 2026-12-10
 
 ### 2026-12-10 · f4fa9594ce34 · #15684 · @nestorcolt
