@@ -324,7 +324,10 @@ def test_a_chosen_slot_wins_over_the_login_order(
 
 
 def test_a_chosen_slot_routes_without_reading_its_quota(
-    rendered: Path, monkeypatch: pytest.MonkeyPatch, checked: list[tuple[str, str, str]]
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     _slot(1, PREFERRED)
     _slot(2, SECOND)
@@ -336,6 +339,7 @@ def test_a_chosen_slot_routes_without_reading_its_quota(
     monkeypatch.setattr(master_logins, "week_left", unread)
     assert claude_ai.prepare(_environ(rendered), rendered.parent, 1)[1:] == ("nestor_coltatgmail_com", 1)
     assert [account for account, _, _ in checked] == ["nestor_coltatgmail_com"]
+    assert capsys.readouterr().err == ""
 
 
 def test_every_spent_login_still_routes_on_the_first_in_order(
