@@ -30,6 +30,7 @@ def test_baseline_unit_finish() -> None:
         "--cov=hooks",
         "--cov=scripts",
         "--cov-report=",
+        "--cov-config=.github/coverage/coverage.ini",
         "--cov-context=test",
         "-p",
         "tests.dep_metadata_probe_plugin",
@@ -49,3 +50,4 @@ def test_baseline_unit_finish() -> None:
     rows = [json.loads(path.read_text()) for path in (report / "inputs").glob("finish-*.json")]
     print(json.dumps({"returncode": result.returncode, "finish": rows}), flush=True)
     assert sum(row["tests"] for row in rows) == len(nodes), (result.returncode, rows)
+    assert all("seconds" in row for row in rows if row["tests"]), rows

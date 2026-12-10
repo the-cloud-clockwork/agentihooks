@@ -1,6 +1,9 @@
 import faulthandler
 import json
 import os
+import signal
+import subprocess
+import sys
 import time
 
 import pytest
@@ -17,12 +20,28 @@ def sampled_finish(self: DepInputs, session: pytest.Session | None) -> None:
     record = {"pid": os.getpid(), "started": started, "tests": len(self.tests)}
     destination = self.folder / f"finish-{os.getpid()}.json"
     destination.write_text(json.dumps(record))
-    with (self.folder / f"finish-stacks-{os.getpid()}.txt").open("w") as stack:
-        faulthandler.dump_traceback_later(2, repeat=True, file=stack)
+    with (self.folder / f"finish-stacks-{os.getpid()}.txt").open("a") as stack:
+        faulthandler.register(signal.SIGUSR2, file=stack, all_threads=False)
+        sampler = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import os,signal,sys,time\n"
+                "for index in range(300):\n"
+                " time.sleep(2)\n"
+                " with open(sys.argv[2], 'a') as output:\n"
+                "  output.write(f'Sample {index} monotonic {time.monotonic()}\\n')\n"
+                " os.kill(int(sys.argv[1]),signal.SIGUSR2)\n",
+                str(os.getpid()),
+                stack.name,
+            ]
+        )
         try:
             original_finish(self, session)
         finally:
-            faulthandler.cancel_dump_traceback_later()
+            sampler.terminate()
+            sampler.wait(timeout=10)
+            faulthandler.unregister(signal.SIGUSR2)
             record.update(seconds=time.monotonic() - started, cpu=time.process_time() - cpu)
             destination.write_text(json.dumps(record))
 
