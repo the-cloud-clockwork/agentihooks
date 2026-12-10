@@ -335,19 +335,22 @@ def test_configured_registry_uses_its_clock_for_deadline_boundaries():
     assert [delivery.event for delivery in output.fetch(10, 0)] == [deadlines.expired(request)]
 
 
-def test_timer_callbacks_receive_the_current_lease_guard(monkeypatch):
+def test_timer_callbacks_receive_the_current_lease_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events import deadlines
 
     bus, clock = open_bus(BusConfig()), Clock()
     declared = registry.configured(bus, clock)
     hub = runner.HubRunner(bus, declared, "holder", clock)
-    request = deadlines.schedule(source(), "idle", 1000)
-    bus.events.publish(deadlines.subject(request), request)
-    held = hub._leases["timers"]
-    decisions = iter([True, False])
-    monkeypatch.setattr(held, "acquire", lambda: next(decisions))
-    assert hub.run_once(timeout_ms=0)["timers"] == ["handled"]
-    assert bus.events.consumer("expiry", "swarm.*.deadline.expired").fetch(10, 0) == []
+    try:
+        request = deadlines.schedule(source(), "idle", 1000)
+        bus.events.publish(deadlines.subject(request), request)
+        held = hub._leases["timers"]
+        decisions = iter([True, False])
+        monkeypatch.setattr(held, "acquire", lambda: next(decisions))
+        assert hub.run_once(timeout_ms=0)["timers"] == ["handled"]
+        assert bus.events.consumer("expiry", "swarm.*.deadline.expired").fetch(10, 0) == []
+    finally:
+        hub.stop()
 
 
 def test_shared_reactor_timer_callbacks_receive_an_allowed_guard():
