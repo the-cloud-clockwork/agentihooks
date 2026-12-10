@@ -23,7 +23,7 @@ def test_deadline_captures_every_pytest_process_before_kill(tmp_path: Path, work
         CI_LEG_EVIDENCE=str(tmp_path / "evidence"),
     )
     process = subprocess.Popen(
-        [sys.executable, "-m", "pytest", "-q", "-p", "scripts.ci_leg_evidence", "-n", workers, "test_wait.py"],
+        [sys.executable, "-m", "pytest", "-q", "-p", "tests.ci_leg_evidence", "-n", workers, "test_wait.py"],
         cwd=tmp_path,
         env=env,
         stdout=subprocess.DEVNULL,
