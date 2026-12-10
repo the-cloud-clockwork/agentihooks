@@ -459,11 +459,15 @@ def test_a_unit_report_carries_the_peak_of_its_sandboxed_runs_once(tmp_path: Pat
     assert fresh == [0]
     sandbox.take_peak()
     large = box.run([sys.executable, "-c", ALLOCATE, str(2 * size), "0"], 30.0, net=True)
+    large_peak = sandbox.take_peak()
     small = box.run([sys.executable, "-c", ALLOCATE, str(size), "0"], 30.0, net=True)
+    small_peak = sandbox.take_peak()
     assert (small.code, large.code) == (0, 0)
-    assert size <= small.peak_bytes < large.peak_bytes
+    assert size <= small_peak < 2 * size <= large_peak
+    box.run([sys.executable, "-c", ALLOCATE, str(2 * size), "0"], 30.0, net=True)
+    box.run([sys.executable, "-c", ALLOCATE, str(size), "0"], 30.0, net=True)
     report = json.loads(executors._report(tmp_path, {"seconds": 1.0}).read_text())
-    assert report["peak_memory_bytes"] == large.peak_bytes
+    assert report["peak_memory_bytes"] >= 2 * size
     assert json.loads(executors._report(tmp_path, {}).read_text())["peak_memory_bytes"] == 0
 
 

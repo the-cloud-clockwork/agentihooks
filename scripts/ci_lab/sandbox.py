@@ -57,7 +57,6 @@ class PortRange:
 class Outcome:
     code: int | None
     log: Path
-    peak_bytes: int = 0
 
 
 class PortAllocator:
@@ -166,6 +165,6 @@ class Sandbox:
             command = argv_for(argv, env, bwrap, self.readonly, net)
             code, peak = measure_process(command, self.cwd, timeout, log)
             _PEAK.bytes = max(_PEAK.bytes, peak)
-            return Outcome(code=code, log=log, peak_bytes=peak)
+            return Outcome(code=code, log=log)
         finally:
             self.ports.give(ports)

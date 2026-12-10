@@ -32,6 +32,7 @@ def test_missing_tests_fails_closed(tmp_path):
     assert report["not_mutated"] == [{"path": "hooks/unknown.py", "reason": "no matching or importing test modules"}]
 
 
+@pytest.mark.wall_clock
 def test_process_timeout_returns_no_status_and_records_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     log = tmp_path / "process.log"
     made: list[subprocess.Popen[bytes]] = []
