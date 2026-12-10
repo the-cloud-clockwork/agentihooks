@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from scripts.inbox import note_age
 from scripts.swarm import cli, prompt
 from scripts.swarm.store import MASTER
 from scripts.swarm.tick import tick
@@ -173,6 +174,15 @@ def test_learned_lines_prints_the_age_label_for_each_note() -> None:
     assert "- note, 0 days old: own note" in text
 
 
+@pytest.mark.feature("seat-note-age")
+def test_learned_lines_without_a_clock_reads_the_wall_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(note_age, "now_ms", lambda: 3 * note_age.DAY_MS)
+    assert prompt.learned_lines([{"maturity": "note", "text": "own note", "at": 0}]) == [
+        "4. Learned notes, canon first:",
+        "- note, 3 days old: own note",
+    ]
+
+
 @pytest.mark.parametrize("lane", ["eng", "ci", MASTER])
 @pytest.mark.feature("swarm-culture")
 def test_the_culture_sits_ahead_of_the_seat_recap_for_every_lane_and_the_master(lane: str) -> None:
@@ -259,10 +269,8 @@ def test_the_operator_may_promote_to_canon(
 def test_learned_without_text_lists_entries_with_seat_and_number(
     env: tuple[Any, Any, Any],  # noqa: F811
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     swarm, ledger, _ = env
-    monkeypatch.setattr(cli, "now_ms", lambda: 0)
     run("sw", "create", "--repo", "/repo")
     run("sw", "start")
     seat_agent(swarm, ledger, SLUG, "t1")
@@ -271,8 +279,8 @@ def test_learned_without_text_lists_entries_with_seat_and_number(
     capsys.readouterr()
     assert run("sw", "learned", "--all") == 0
     assert capsys.readouterr().out.splitlines() == [
-        "eng-1@sw\t1\tnote\t0 days old\tlesson one because it held",
-        "eng-1@sw\t2\tinsight\t0 days old\tlesson two because it held twice",
+        "eng-1@sw\t1\tnote\tlesson one because it held",
+        "eng-1@sw\t2\tinsight\tlesson two because it held twice",
     ]
 
 
@@ -282,7 +290,6 @@ def test_only_the_master_or_operator_retires_a_note_and_the_listing_drops_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     swarm, ledger, _ = env
-    monkeypatch.setattr(cli, "now_ms", lambda: 0)
     run("sw", "create", "--repo", "/repo")
     run("sw", "start")
     seat_agent(swarm, ledger, SLUG, "t1")
@@ -299,7 +306,7 @@ def test_only_the_master_or_operator_retires_a_note_and_the_listing_drops_it(
     run("sw", "--as", "engineer@a1b2c3-0001", "learned", "lesson three because it held")
     capsys.readouterr()
     assert run("sw", "learned", "--all") == 0
-    assert capsys.readouterr().out.splitlines() == ["eng-1@sw\t3\tnote\t0 days old\tlesson three because it held"]
+    assert capsys.readouterr().out.splitlines() == ["eng-1@sw\t3\tnote\tlesson three because it held"]
 
 
 def test_retire_reports_what_it_did_and_names_each_refusal(
@@ -345,8 +352,8 @@ def test_a_retired_note_no_longer_reaches_the_next_master(store: Any) -> None:  
     tick("sw", store, tasks(), runtime, 2)
     name, primed = runtime.masters[-1]
     text = prompt.build("sw", "/repo", MASTER, name, {**primed, "id": MASTER})
-    assert "keep caps at four" in "\n".join(prompt.learned_lines(primed["learned"], 0))
-    assert "enable voice" not in "\n".join(prompt.learned_lines(primed["learned"], 0))
+    assert "keep caps at four" in "\n".join(prompt.learned_lines(primed["learned"]))
+    assert "enable voice" not in "\n".join(prompt.learned_lines(primed["learned"]))
     assert "keep caps at four" not in text and "enable voice" not in text
 
 

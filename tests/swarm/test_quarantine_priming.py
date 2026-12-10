@@ -44,7 +44,7 @@ def test_a_corrected_learned_note_and_culture_line_drop_out_of_priming() -> None
 
     lines = "\n".join(prompt.priming_lines(task))
     assert BAD not in lines and GOOD not in lines
-    assert f"- insight: {GOOD}" in "\n".join(prompt.learned_lines(task["learned"], 0))
+    assert f"- insight: {GOOD}" in "\n".join(prompt.learned_lines(task["learned"]))
     assert "- plain words" in task["culture"] and BAD not in task["culture"]
     found = priming_trace.rows("sw", task)
     assert all(row["layer"] == "withheld" for row in found)
@@ -92,7 +92,7 @@ def test_shared_notes_keep_their_source_seat_and_number() -> None:
 
 def test_a_withheld_note_is_not_counted_as_data():
     task = {"learned": [{"maturity": "data", "text": "x", "withheld": True}, {"maturity": "data", "text": "y"}]}
-    assert prompt.learned_lines(task["learned"], 0) == [
+    assert prompt.learned_lines(task["learned"]) == [
         "4. Learned notes: only data so far.",
         "1 data entries are kept on the seat and not shown.",
     ]
@@ -104,7 +104,7 @@ def test_observe_mode_keeps_the_note_and_logs_it(monkeypatch: pytest.MonkeyPatch
 
     task = priming_trace.withhold("sw", _task())
 
-    assert BAD in "\n".join(prompt.learned_lines(task["learned"], 0))
+    assert BAD in "\n".join(prompt.learned_lines(task["learned"]))
     assert BAD not in "\n".join(prompt.priming_lines(task))
     modes = {r["locator"]["mode"] for r in priming_trace.rows("sw", task) if r["layer"] == "withheld"}
     assert modes == {"observe"}
