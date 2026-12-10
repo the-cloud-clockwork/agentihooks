@@ -124,7 +124,8 @@ def test_an_unseated_transfer_keeps_its_inline_handoff_after_the_exact_confirmat
     transfer = _task("eng", "claude")["transfer"]
     assert transfers.priming("sw", transfer, seated=False) == (
         "Read this handoff before continuing. Confirm you read it and will take its first Next action by running "
-        f"agentihooks swarm sw confirm-handoff transfer-fixed --next {shlex.quote(ACTION)}\n{transfer['handoff']}"
+        f"agentihooks swarm sw confirm-handoff transfer-fixed --next {shlex.quote(ACTION)}\n"
+        f"{transfers.CLAIMS}\n{transfer['handoff']}"
     )
 
 
