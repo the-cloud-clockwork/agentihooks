@@ -29,6 +29,24 @@ def refresh(slug, config, store, ledger, runtime, now_ms, deadline):
 def refresh(slug, config, store, ledger, runtime, now_ms, deadline):
     found = gather(slug, config, store, ledger, runtime, now_ms)
     fresh = gather(slug, config, store, ledger, runtime, now_ms)
+    # ruleid: feature-quota-recheck-decision-inputs-only
+    if found == fresh:
+        return []
+    raise RevisionConflict("quota inputs changed while computing")
+
+
+def refresh(slug, config, store, ledger, runtime, now_ms, deadline):
+    found = gather(slug, config, store, ledger, runtime, now_ms)
+    fresh = gather(slug, config, store, ledger, runtime, now_ms)
+    # ruleid: feature-quota-recheck-decision-inputs-only
+    if fresh == found:
+        return []
+    raise RevisionConflict("quota inputs changed while computing")
+
+
+def refresh(slug, config, store, ledger, runtime, now_ms, deadline):
+    found = gather(slug, config, store, ledger, runtime, now_ms)
+    fresh = gather(slug, config, store, ledger, runtime, now_ms)
     # ok: feature-quota-recheck-decision-inputs-only
     if snapshot_authority(fresh) != snapshot_authority(found):
         raise RevisionConflict("quota inputs changed while computing")
