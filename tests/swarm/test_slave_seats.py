@@ -204,6 +204,8 @@ def test_taken_slave_seats_excludes_a_finished_slave_no_longer_live(swarm) -> No
 def test_taken_slave_seats_excludes_a_non_slave_lane_agent(swarm) -> None:
     swarm.put_agent(SLUG, AgentRecord("sw-master-1", "master", "master", seat=FRONT, state="working"))
     assert taken_slave_seats(swarm, SLUG, set()) == set()
+
+
 @pytest.mark.feature("slave-permission-quota-parity")
 def test_slave_lane_gets_master_permission_and_quota_parity() -> None:
     environ = {"AGENTIHOOKS_AGENT_NAME": "slave@abcdef-0001"}
