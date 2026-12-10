@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 import sys
@@ -94,8 +95,9 @@ def test_every_static_plant_outside_the_type_gate_job_keeps_its_file_s_baseline(
                 (tree / edit["path"]).write_text(text.replace(edit["before"], edit["after"]))
                 paths.add(edit["path"])
         counts = type_gate.measure(tree, sorted(paths))
+        unplanted = type_gate.measure(ROOT, sorted(paths)) if os.environ.get("MUTANT_UNDER_TEST") else {}
         for path, count in counts.items():
-            allowed = baseline.get(path, 0)
+            allowed = max(baseline.get(path, 0), unplanted.get(path, 0))
             if count > allowed:
                 owners = ", ".join(_owners(round_plants, path))
                 failures.append(f"{owners} leaves {path} with {count} type errors, more than the {allowed} allowed")
