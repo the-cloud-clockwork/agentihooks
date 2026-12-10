@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1441 · 2026-12-10
+
+### 2026-12-10 · fd648bc1f3ec · #15671 · @nestorcolt
+
+**Drop the live host sample from the quota recheck authority**
+
+This change fixes intermittent `RevisionConflict` failures seen in dev promotion and hive worker crashloops by having `quota_path.snapshot_authority` drop the live host sample (`details["host"]` and `details["autoscale"]["host"]`) entirely from its comparison, rather than only stripping their `reason` field. Those host dicts are resampled from `/proc/loadavg` and `/proc/meminfo` on every `gather()` call and can jitter between the two gathers inside a single `refresh()`, falsely signalling changed inputs. The actual applied decision still uses the fresh host sample, and real autoscale ceiling changes remain caught via the unchanged numeric comparison, so detection of genuine staleness is unaffected.
+
 ## v2.17.1439 · 2026-12-10
 
 ### 2026-12-10 · 4da15077473b · #15662 · @nestorcolt
