@@ -13,7 +13,6 @@ if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore
 
 ENV = "AGENTIHOOKS_HIVE_ROLLOUT_LEASES"
-DEFAULT_LEASE = "default/agentihooks-hive-rollout"
 TIMEOUT_S = 10
 
 
@@ -34,11 +33,15 @@ def _lease(namespace: str, name: str) -> dict[str, Any] | None:
 
 
 def halted(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> list[dict[str, str]]:
-    """List each configured rollout lease held past its duration with no confirmed healthy release, whose holder
-    hive serves ``slug``."""
+    """List each rollout lease named in AGENTIHOOKS_HIVE_ROLLOUT_LEASES held past its duration with no confirmed
+    healthy release, whose holder hive serves ``slug``; an unset AGENTIHOOKS_HIVE_ROLLOUT_LEASES reads no lease
+    and calls no live command."""
+    configured = environ.get(ENV)
+    if not configured:
+        return []
     client = cast(Any, store.redis)
     found: list[dict[str, str]] = []
-    for pair in environ.get(ENV, DEFAULT_LEASE).split(","):
+    for pair in configured.split(","):
         namespace, _, name = pair.strip().partition("/")
         if not name:
             continue

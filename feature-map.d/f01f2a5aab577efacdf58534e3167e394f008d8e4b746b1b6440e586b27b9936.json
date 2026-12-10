@@ -2,7 +2,7 @@
   "id": "hive-rollout-halt-alert",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-staggered-rollout",
-  "behaviour": "The tick step hive rollout halt runs in group wrapper events on the slow lane every 600 seconds, reading halted hive rollout leases through the host port's hive rollout halts job (scripts.hive.rollout_halts.halted) and sending this swarm's master one fyi inbox item per halted lease and holder through the inbox port, once each.",
+  "behaviour": "The tick step hive rollout halt runs in group wrapper events on the slow lane every 600 seconds, reading halted hive rollout leases through the host port's hive rollout halts job (scripts.hive.rollout_halts.halted) and sending this swarm's master one fyi inbox item per halted lease and holder through the inbox port, once each. The host job reads no lease and calls no live command unless AGENTIHOOKS_HIVE_ROLLOUT_LEASES names which lease or leases to watch.",
   "seam": "scripts.tick.steps.hive_rollout_halt._hive_rollout_halt registered as tick step hive rollout halt, scripts.tick.adapters.host.local_host hive rollout halts job",
   "tests": [
     "tests/tick/steps/test_hive_rollout_halt.py::test_hive_rollout_halt",

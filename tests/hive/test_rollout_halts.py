@@ -13,6 +13,7 @@ from scripts.swarm.store import RedisStore
 
 SLUG = "rig-grade-swarm"
 OTHER_SLUG = "other-swarm"
+LEASE = "default/agentihooks-hive-rollout"
 
 
 def _lease_json(holder: str, renewed: float, duration: int = 3600) -> str:
@@ -37,13 +38,21 @@ def store() -> RedisStore:
     return RedisStore(fakeredis.FakeRedis(decode_responses=True))
 
 
+def test_an_unset_env_reads_no_lease_and_calls_no_live_command(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore
+) -> None:
+    calls = _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=0.0))
+    assert rollout_halts.halted(store, SLUG, {}) == []
+    assert calls == []
+
+
 def test_a_held_expired_lease_whose_hive_serves_the_swarm_is_halted(
     monkeypatch: pytest.MonkeyPatch, store: RedisStore
 ) -> None:
     registry.update(store.redis, "swarm-hive-001", [f"master_swarms={SLUG}"])
     calls = _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=0.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
-    assert rollout_halts.halted(store, SLUG, {}) == [
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == [
         {"namespace": "default", "name": "agentihooks-hive-rollout", "holder": "swarm-hive-001/swarm-hive-001"}
     ]
     assert calls == [
@@ -55,7 +64,7 @@ def test_a_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPat
     registry.update(store.redis, "swarm-hive-001", [f"master_swarms={SLUG}"])
     _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=9_000.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
-    assert rollout_halts.halted(store, SLUG, {}) == []
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
 
 
 def test_a_halt_for_a_hive_serving_another_swarm_is_not_reported(
@@ -64,24 +73,24 @@ def test_a_halt_for_a_hive_serving_another_swarm_is_not_reported(
     registry.update(store.redis, "swarm-hive-001", [f"master_swarms={OTHER_SLUG}"])
     _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=0.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
-    assert rollout_halts.halted(store, SLUG, {}) == []
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
 
 
 def test_a_free_lease_is_not_halted(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     _kubectl(monkeypatch, json.dumps({"spec": {"holderIdentity": ""}}))
-    assert rollout_halts.halted(store, SLUG, {}) == []
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
 
 
 def test_an_unreadable_lease_is_skipped(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     _kubectl(monkeypatch, "", returncode=1)
-    assert rollout_halts.halted(store, SLUG, {}) == []
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
 
 
-def test_the_env_override_checks_every_configured_lease(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
+def test_the_env_checks_every_configured_lease(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     registry.update(store.redis, "swarm-hive-003", [f"master_swarms={SLUG}"])
     calls = _kubectl(monkeypatch, _lease_json("swarm-hive-003/swarm-hive-003", renewed=0.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
-    environ = {rollout_halts.ENV: "team/rollout-a,default/agentihooks-hive-rollout"}
+    environ = {rollout_halts.ENV: f"team/rollout-a,{LEASE}"}
     found = rollout_halts.halted(store, SLUG, environ)
     assert [call[4] for call in calls] == ["rollout-a", "agentihooks-hive-rollout"]
     assert found == [
