@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import resource
 import sys
 import threading
 from concurrent.futures import Future
@@ -449,7 +450,7 @@ def test_a_process_run_measures_its_peak_resident_memory(
 def test_a_unit_report_carries_the_peak_of_its_sandboxed_runs_once(tmp_path: Path) -> None:
     from scripts.ci_lab import executors, sandbox
 
-    size = 128 * 1024**2
+    size = max(128 * 1024**2, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
     box = sandbox.Sandbox(tmp_path, tmp_path, sandbox.PortAllocator(20_000, 20_099, 10), {})
     fresh: list[int] = []
     thread = threading.Thread(target=lambda: fresh.append(sandbox.take_peak()))
