@@ -31,7 +31,7 @@ def test_baseline_unit_finish() -> None:
         *nodes,
         "-v",
         "-n",
-        "2",
+        "0",
         "--dist",
         "loadgroup",
         "--cov=hooks",
