@@ -37,6 +37,7 @@ SUCCESSOR_TEXTS = (
     PACKAGE / "skills" / "take-master" / "SKILL.md",
     MASTER / ".claude" / "skills" / "swarm-master" / "SKILL.md",
     MASTER / ".claude" / "rules" / "master-role.md",
+    PACKAGE / "roles" / "expert" / ".claude" / "skills" / "expert-handoff" / "SKILL.md",
 )
 TRANSFER = {
     "id": "transfer-fixed",

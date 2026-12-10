@@ -21,21 +21,27 @@ HELD = [
     "the take master skill calls an inherited decision a claim to verify",
     "the master loop skill calls an inherited decision a claim to verify",
     "the master rule calls an inherited decision a claim to verify",
+    "the expert handoff skill calls an inherited decision a claim to verify",
 ]
 GOLDEN_LOST = "FAIL: the master role lost or changed the golden rules: roles/master/.claude/rules/golden-rules.md"
+OPENINGS_LOST = [
+    "FAIL: the seated successor opening no longer calls inherited decisions claims to verify",
+    "FAIL: the unseated successor opening no longer calls inherited decisions claims to verify",
+]
 TEXTS = [
     ("skills/handoff/SKILL.md", "handoff skill", 3),
     ("skills/take-master/SKILL.md", "take master skill", 4),
     ("roles/master/.claude/skills/swarm-master/SKILL.md", "master loop skill", 5),
     ("roles/master/.claude/rules/master-role.md", "master rule", 6),
+    ("roles/expert/.claude/skills/expert-handoff/SKILL.md", "expert handoff skill", 7),
 ]
+SLIPPED = "\n- A rule nobody ordered, slipped in above the pinned sections.\n"
 
 
 @pytest.fixture
 def copy(tmp_path: Path) -> Path:
-    shutil.copytree(PACKAGE / "roles" / "master", tmp_path / "roles" / "master")
-    for skill in ("handoff", "take-master"):
-        shutil.copytree(PACKAGE / "skills" / skill, tmp_path / "skills" / skill)
+    for part in ("roles/master", "roles/expert", "skills/handoff", "skills/take-master"):
+        shutil.copytree(PACKAGE / part, tmp_path / part)
     return tmp_path
 
 
@@ -66,8 +72,19 @@ def test_a_copy_of_the_shipped_package_passes(copy: Path, capsys: pytest.Capture
         lambda text: text.replace(check.WARRANT, "these are rules."),
         lambda text: text.replace(check.FIRST_SECTION, "## What it does"),
         lambda text: text[text.index(check.FIRST_SECTION) :] + text[: text.index(check.FIRST_SECTION)],
+        lambda text: text.replace(check.TITLE, "# Seat Rules", 1),
+        lambda text: text.replace(check.FIRST_SECTION, check.FIRST_SECTION + SLIPPED + check.FIRST_SECTION),
     ],
-    ids=["emptied", "reworded", "extended", "warrant gone", "heading renamed", "order after the sections"],
+    ids=[
+        "emptied",
+        "reworded",
+        "extended",
+        "warrant gone",
+        "heading renamed",
+        "order after the sections",
+        "title renamed",
+        "first heading twice",
+    ],
 )
 def test_a_changed_golden_rules_file_fails_by_name(copy: Path, capsys: pytest.CaptureFixture[str], damage: Any) -> None:
     file = copy / check.GOLDEN
@@ -128,3 +145,41 @@ def test_an_opening_that_drops_the_claims_sentence_fails_by_kind(
 
     assert check.main() == 1
     assert _lines(capsys) == expected
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda real, slug, transfer, seated: real(slug, transfer, seated=seated).replace("confirm-handoff", "confirm"),
+        lambda real, slug, transfer, seated: real(slug, transfer, seated=not seated),
+    ],
+    ids=["confirmation command changed", "seated flag swapped"],
+)
+def test_an_opening_with_another_command_or_the_handoff_on_the_wrong_kind_fails_both_kinds(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], damage: Any
+) -> None:
+    real = transfers.priming
+
+    def priming(slug: str, transfer: dict[str, Any] | None, *, seated: bool = True) -> str:
+        return damage(real, slug, transfer, seated)
+
+    monkeypatch.setattr(transfers, "priming", priming)
+
+    assert check.main() == 1
+    assert _lines(capsys) == [HELD[0], *OPENINGS_LOST, *HELD[3:]]
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
+def test_a_weakened_claims_constant_fails_both_openings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(transfers, "CLAIMS", transfers.CLAIMS.replace("never an order", "sometimes an order"))
+
+    assert check.main() == 1
+    assert _lines(capsys) == [HELD[0], *OPENINGS_LOST, *HELD[3:]]
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
+def test_a_missing_file_reads_as_empty_text(copy: Path) -> None:
+    assert check.read(copy / "skills" / "gone" / "SKILL.md") == ""
