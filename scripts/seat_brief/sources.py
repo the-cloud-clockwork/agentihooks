@@ -88,7 +88,7 @@ def ordered_notes(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def seat_notes(notes: list[dict[str, Any]], seat: str, now: int) -> Learned:
     """The shared canon and the seat's own notes and data, one printed line each, in brief order."""
     kept = [
-        (note["maturity"], f"- {note['maturity']}: {note['text']}")
+        (note["maturity"], f"- {note_age.label(note, now)}: {note['text']}")
         for note in ordered_notes(notes)
         if note["maturity"] == CANON or note["seat"] == seat
     ]
