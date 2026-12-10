@@ -134,7 +134,7 @@ def test_slow_health_child_expires_while_reap_and_experts_progress_without_late_
             host.raise_held(state["box"])
         assert calls == ["health gather", "reap", "expert seats"]
         assert "found" not in state["box"]
-        assert not child.is_alive()
+        assert child.poll() is not None
         published: list[Any] = []
         monkeypatch.setattr(report.commands, "published_findings", lambda *args: None)
         monkeypatch.setattr(cli, "_publish_tick_status", lambda *args: published.append(args[-1]))
