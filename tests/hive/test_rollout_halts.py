@@ -4,7 +4,6 @@ import json
 from typing import Any
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts.hive import registry, rollout_halts
@@ -35,6 +34,8 @@ def _kubectl(monkeypatch: pytest.MonkeyPatch, stdout: str, returncode: int = 0) 
 
 @pytest.fixture
 def store() -> RedisStore:
+    import fakeredis
+
     return RedisStore(fakeredis.FakeRedis(decode_responses=True))
 
 
@@ -49,7 +50,7 @@ def test_an_unset_env_reads_no_lease_and_calls_no_live_command(
 def test_a_held_expired_lease_whose_hive_serves_the_swarm_is_halted(
     monkeypatch: pytest.MonkeyPatch, store: RedisStore
 ) -> None:
-    registry.update(store.redis, "swarm-hive-001", [f"master_swarms={SLUG}"])
+    registry.update(store.redis, "swarm-hive-001", [f"master-swarms={SLUG}"])
     calls = _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=0.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
     assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == [
@@ -61,7 +62,7 @@ def test_a_held_expired_lease_whose_hive_serves_the_swarm_is_halted(
 
 
 def test_a_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
-    registry.update(store.redis, "swarm-hive-001", [f"master_swarms={SLUG}"])
+    registry.update(store.redis, "swarm-hive-001", [f"master-swarms={SLUG}"])
     _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=9_000.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
     assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
@@ -70,7 +71,7 @@ def test_a_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPat
 def test_a_halt_for_a_hive_serving_another_swarm_is_not_reported(
     monkeypatch: pytest.MonkeyPatch, store: RedisStore
 ) -> None:
-    registry.update(store.redis, "swarm-hive-001", [f"master_swarms={OTHER_SLUG}"])
+    registry.update(store.redis, "swarm-hive-001", [f"master-swarms={OTHER_SLUG}"])
     _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=0.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
     assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
@@ -87,7 +88,7 @@ def test_an_unreadable_lease_is_skipped(monkeypatch: pytest.MonkeyPatch, store: 
 
 
 def test_the_env_checks_every_configured_lease(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
-    registry.update(store.redis, "swarm-hive-003", [f"master_swarms={SLUG}"])
+    registry.update(store.redis, "swarm-hive-003", [f"master-swarms={SLUG}"])
     calls = _kubectl(monkeypatch, _lease_json("swarm-hive-003/swarm-hive-003", renewed=0.0))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
     environ = {rollout_halts.ENV: f"team/rollout-a,{LEASE}"}
