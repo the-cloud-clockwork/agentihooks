@@ -433,7 +433,7 @@ class HerdrRuntime:
             if (window := quota_handoff.trigger(row, thresholds))
         }
 
-    def _quota_open(self, lane):
+    def _quota_open(self, lane: str) -> list[capacity.Account]:
         from scripts.swarm import capacity, quota_handoff
 
         rows = capacity.unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
@@ -761,7 +761,7 @@ class HerdrRuntime:
         harness = getattr(self, "_quota_tasks", {}).get(task_id)
         return (harness, getattr(self, "_quota_task_accounts", {}).get(task_id)) if harness else None
 
-    def _quota_account(self, agent, preferred, excluded, lane):
+    def _quota_account(self, agent: str, preferred: str | None, excluded: str | None, lane: str) -> capacity.Account:
         from scripts.swarm.capacity import offered, pick, unreserved
 
         eligible = [row for row in self._quota_eligible(agent, lane) if row.name != excluded]
@@ -814,7 +814,7 @@ class HerdrRuntime:
             return self._saved_choice(saved, profile, quota_transfer, environ)
         return self._rotation(requested, environ, _prefer(profile, avoid))
 
-    def _route_kind(self, lane, harness, task, slug, forced=()):
+    def _route_kind(self, lane: str, harness: str, task: dict[str, Any], slug: str, forced: Sequence[str] = ()) -> str:
         if forced:
             return "interactive"
         if master_claude_login.enabled(slug, task.get("seat", ""), lane, harness or "claude"):

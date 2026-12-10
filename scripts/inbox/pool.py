@@ -184,7 +184,7 @@ class MasterPool:
                 continue
         return None
 
-    def _try_claim(self, slug, live, routed):
+    def _try_claim(self, slug: str, live: list[str], routed: dict[str, str | None] | None) -> "object | None":
         from scripts.swarm_v2 import slave_seats
 
         pool, last = self.key(slug), self.key(slug, "last")

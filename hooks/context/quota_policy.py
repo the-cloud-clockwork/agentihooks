@@ -286,7 +286,7 @@ def evaluate(session_id: str) -> Decision | None:
     return decision
 
 
-def _master(environ) -> bool:
+def _master(environ: "os._Environ[str] | dict[str, str]") -> bool:
     from scripts.routing import reservation
 
     return str(environ.get(reservation.AGENT_NAME)).startswith((reservation.MASTER_NAME, reservation.SLAVE_NAME))
