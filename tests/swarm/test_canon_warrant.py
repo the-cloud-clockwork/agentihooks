@@ -1,13 +1,15 @@
 """Canon only with a warrant: the refusal, the stored field and the learned and promote commands."""
 
+import argparse
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.inbox import warrant
 from scripts.inbox.seats import SeatError, SeatMemory
-from scripts.swarm import cli
+from scripts.swarm import cli, learned_cli, prompt
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
 
@@ -228,3 +230,64 @@ def test_a_warrant_does_not_let_an_engineer_make_canon(
     assert run("sw", "--as", ENGINEER, "learned", LAW, "--maturity", "canon", "--warrant", WORDS) == 1
     assert capsys.readouterr().err == f"swarm: {cli.ONLY_MASTER_CANON}\n"
     assert [note["maturity"] for note in swarm.memory.learned("eng-1@sw")] == ["note"]
+
+
+@pytest.mark.feature("canon-warrant")
+def test_the_learn_command_prints_and_stores_the_cleaned_warrant(
+    memory: SeatMemory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = argparse.Namespace(text=LAW, maturity="canon")
+    store: Any = SimpleNamespace(memory=memory)
+    learned_cli.learn(store, "master@sw", "master", args, 5, SPACED)
+    printed = json.loads(capsys.readouterr().out)
+    assert {key: printed[key] for key in ("seat", "learned", "maturity", "warrant")} == {
+        "seat": "master@sw",
+        "learned": LAW,
+        "maturity": "canon",
+        "warrant": WORDS,
+    }
+    assert memory.learned("master@sw") == [
+        {"occupant": "master", "text": LAW, "at": 5, "maturity": "canon", "warrant": WORDS}
+    ]
+
+
+@pytest.mark.feature("canon-warrant")
+def test_the_promote_command_keeps_its_time_and_prints_the_note_with_its_warrant(
+    memory: SeatMemory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    memory.learn("eng-1@sw", "engineer", "lesson one because it held", 1)
+    args = argparse.Namespace(number=1, maturity="canon", reason="always held", warrant=SPACED)
+    store: Any = SimpleNamespace(memory=memory)
+    learned_cli.promote(store, "eng-1@sw", "master", args, 7_000)
+    assert json.loads(capsys.readouterr().out) == {
+        "seat": "eng-1@sw",
+        "number": 1,
+        "maturity": "canon",
+        "warrant": WORDS,
+    }
+    assert memory.learned("eng-1@sw")[0]["promotions"] == [
+        {"from": "note", "to": "canon", "by": "master", "reason": "always held", "at": 7_000}
+    ]
+
+
+@pytest.mark.feature("canon-warrant")
+def test_a_promotion_through_the_command_keeps_the_time_it_ran(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    swarm = _swarm(env)
+    run("sw", "--as", ENGINEER, "learned", "lesson one because it held")
+    monkeypatch.setattr(cli, "now_ms", lambda: 7_000)
+    command = ("sw", "--as", MASTER, "promote", "eng-1", "1", "canon", "--reason", "always held", "--warrant", WORDS)
+    assert run(*command) == 0
+    assert swarm.memory.learned("eng-1@sw")[0]["promotions"][0]["at"] == 7_000
+
+
+@pytest.mark.feature("canon-warrant")
+def test_the_master_prompt_names_the_warrant_a_canon_note_needs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(prompt, "summary_lines", lambda slug: [])
+    text = prompt.build_master("probe", "/repo", "master", {})
+    assert (
+        "Only you and the operator make a note canon, and only with --warrant \"<the operator's quoted words or the "
+        'evidence that earned it>".'
+    ) in text

@@ -98,6 +98,24 @@ def test_a_command_that_writes_without_the_warrant_fails_by_name(
 
 
 @pytest.mark.feature("canon-warrant")
+@pytest.mark.parametrize("command,at", [("learn", 1), ("promote", 2)])
+def test_a_command_that_writes_before_it_refuses_fails_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, at: int
+) -> None:
+    real = getattr(learned_cli, command)
+
+    def write(store: Any, seat: str, by: str, args: argparse.Namespace, *rest: Any) -> None:
+        if not args.warrant:
+            getattr(store.memory, command)(warrant=args.warrant)
+        real(store, seat, by, args, *rest)
+
+    monkeypatch.setattr(learned_cli, command, write)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing({at: NO_WARRANT})
+
+
+@pytest.mark.feature("canon-warrant")
 @pytest.mark.parametrize("spaced", [False, True], ids=["shipped", "spacing kept"])
 def test_run_as_a_program_the_check_exits_with_its_status(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], spaced: bool

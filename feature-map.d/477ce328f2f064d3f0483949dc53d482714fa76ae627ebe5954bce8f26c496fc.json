@@ -29,12 +29,17 @@
     "tests/swarm/test_canon_warrant.py::test_promote_below_canon_refuses_a_warrant_and_prints_its_three_fields_without_one",
     "tests/swarm/test_canon_warrant.py::test_the_master_records_a_warrant_on_held_canon_once",
     "tests/swarm/test_canon_warrant.py::test_a_warrant_does_not_let_an_engineer_make_canon",
+    "tests/swarm/test_canon_warrant.py::test_the_learn_command_prints_and_stores_the_cleaned_warrant",
+    "tests/swarm/test_canon_warrant.py::test_the_promote_command_keeps_its_time_and_prints_the_note_with_its_warrant",
+    "tests/swarm/test_canon_warrant.py::test_a_promotion_through_the_command_keeps_the_time_it_ran",
+    "tests/swarm/test_canon_warrant.py::test_the_master_prompt_names_the_warrant_a_canon_note_needs",
     "tests/test_canon_warrant_check.py::test_the_shipped_build_holds_every_part",
     "tests/test_canon_warrant_check.py::test_a_refusal_that_lets_bare_canon_through_fails_the_refusal_and_both_commands",
     "tests/test_canon_warrant_check.py::test_a_refusal_that_lets_a_warrant_below_canon_through_fails_by_name",
     "tests/test_canon_warrant_check.py::test_a_refusal_that_turns_down_warranted_canon_fails_the_refusal_and_both_commands",
     "tests/test_canon_warrant_check.py::test_a_clean_that_keeps_the_spacing_fails_both_commands",
     "tests/test_canon_warrant_check.py::test_a_command_that_writes_without_the_warrant_fails_by_name",
+    "tests/test_canon_warrant_check.py::test_a_command_that_writes_before_it_refuses_fails_by_name",
     "tests/test_canon_warrant_check.py::test_run_as_a_program_the_check_exits_with_its_status"
   ]
 }
