@@ -167,23 +167,75 @@ def test_conditions_name_every_installed_condition(monkeypatch: pytest.MonkeyPat
 @pytest.mark.feature("hive-config-parity-sections")
 def test_crons_name_each_open_cron_by_owner_and_expression(monkeypatch: pytest.MonkeyPatch) -> None:
     import scripts.scheduler
+    from hooks.lifecycle import timer
     from scripts.hive import config_probes
+    from scripts.swarm import scheduled_tick, seat_crons
 
-    records = [
-        {"kind": "cron", "state": "active", "owner": "master@slug", "expression": "*/30 * * * *", "payload": SENTINEL},
-        {"kind": "cron", "state": "ready", "owner": "eng@slug", "expression": "0 * * * *", "payload": "x"},
-        {"kind": "cron", "state": "cancelled", "owner": "old@slug", "expression": "0 0 * * *", "payload": "x"},
-        {"kind": "timer", "state": "active", "owner": "timer@slug", "payload": "x"},
-    ]
+    reads = []
 
     class Scheduler:
-        def records(self) -> list[dict]:
+        def records(self) -> list[dict[str, str]]:
+            reads.append(True)
+            return [
+                {
+                    "kind": "cron",
+                    "state": "active",
+                    "owner": "master@elsewhere",
+                    "expression": "7 * * * *",
+                    "payload": SENTINEL,
+                }
+            ]
+
+    monkeypatch.setattr(scripts.scheduler, "Scheduler", Scheduler)
+    monkeypatch.setattr(timer, "UNIT", "shared-gc")
+    monkeypatch.setattr(timer, "CRON", "0 * * * *")
+    monkeypatch.setattr(scheduled_tick, "OWNER", "shared-tick")
+    monkeypatch.setattr(scheduled_tick, "EXPRESSION", "* * * * *")
+    monkeypatch.setattr(seat_crons, "OWNER", "shared-seat")
+    monkeypatch.setattr(seat_crons, "CRONS", (seat_crons.SeatCron("5 * * * *", SENTINEL, lambda place: []),))
+    assert config_probes.crons({}) == [
+        "scheduler=ready",
+        "shared-gc 0 * * * *",
+        "shared-seat 5 * * * *",
+        "shared-tick * * * * *",
+    ]
+    assert reads == [True]
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_cron_parity_ignores_host_jobs_but_tracks_shared_declaration_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.scheduler
+    from hooks.lifecycle import timer
+    from scripts.hive import config_probes
+
+    records = []
+
+    class Scheduler:
+        def records(self) -> list[dict[str, str]]:
             return records
 
     monkeypatch.setattr(scripts.scheduler, "Scheduler", Scheduler)
-    found = config_probes.crons({})
-    assert found == ["eng@slug 0 * * * *", "master@slug */30 * * * *"]
-    assert SENTINEL not in json.dumps(found)
+    baseline = config_probes.crons({})
+    records.append({"kind": "cron", "state": "active", "owner": "master@other", "expression": "3 * * * *"})
+    assert config_probes.crons({}) == baseline
+    monkeypatch.setattr(timer, "CRON", "17 * * * *")
+    changed = config_probes.crons({})
+    assert f"{timer.UNIT} 17 * * * *" in changed
+    assert changed != baseline
+
+
+@pytest.mark.feature("hive-config-parity-sections")
+def test_cron_scheduler_read_failure_publishes_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.scheduler
+    from scripts.hive import config_probes
+
+    class Scheduler:
+        def records(self) -> list[dict[str, str]]:
+            raise RuntimeError("scheduler refused")
+
+    monkeypatch.setattr(scripts.scheduler, "Scheduler", Scheduler)
+    monkeypatch.setattr(config_probes, "PROBES", {"crons": config_probes.crons})
+    assert config_probes.sections({}) == {"crons": ["unknown"]}
 
 
 @pytest.mark.wall_clock
