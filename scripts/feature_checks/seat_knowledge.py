@@ -1,6 +1,7 @@
 """Live check of the golden rules of seat knowledge on the installed build: the master role ships the golden rules
 file unchanged, title, operator's order and four sections, a successor's opening holds the confirmation command and
-calls every inherited decision a claim to verify, and so does each text a successor reads. It prints one line per
+calls every inherited decision a claim to verify, and so does each text a successor reads: the named texts and every
+other packaged text that names the confirmation command, bar a waiting list that only shrinks. It prints one line per
 part and never an account or a credential."""
 
 import hashlib
@@ -20,6 +21,15 @@ TEXTS = (
     ("master rule", "roles/master/.claude/rules/master-role.md"),
     ("expert handoff skill", "roles/expert/.claude/skills/expert-handoff/SKILL.md"),
 )
+CONFIRMATION = "confirm-handoff"
+WAITING = (
+    "roles/cicd/.claude/skills/swarm-ci/SKILL.md",
+    "roles/engineer/.claude/skills/swarm-engineer/SKILL.md",
+    "roles/expert/.claude/rules/expert-role.md",
+    "roles/expert/.claude/skills/swarm-expert/SKILL.md",
+    "roles/planner/.claude/skills/swarm-planner/SKILL.md",
+    "roles/reviewer/.claude/skills/swarm-reviewer/SKILL.md",
+)
 OPENINGS = (("seated", True), ("unseated", False))
 SLUG = "swarm"
 SAMPLE = {"id": "sample", "next": "1. Read the inbox.", "handoff": "# Handoff v2"}
@@ -30,6 +40,10 @@ OPENING_HELD = "the {kind} successor opening calls inherited decisions claims to
 OPENING_LOST = "FAIL: the {kind} successor opening no longer calls inherited decisions claims to verify"
 TEXT_HELD = "the {part} calls an inherited decision a claim to verify"
 TEXT_LOST = "FAIL: the {part} no longer calls an inherited decision a claim to verify: {path}"
+FOUND_HELD = "{path} names the confirmation command and calls an inherited decision a claim to verify"
+FOUND_LOST = "FAIL: {path} names the confirmation command and does not call an inherited decision a claim to verify"
+WAITING_HELD = "{path} names the confirmation command and waits for its claim sentence"
+WAITING_DONE = "FAIL: {path} no longer waits for its claim sentence: take it off the waiting list"
 
 
 def read(file: Path) -> str:
@@ -49,7 +63,7 @@ def opening(seated: bool) -> bool:
     the claim wording, and carries the handoff text only for a successor with no seat brief to read it in."""
     text = transfers.priming(SLUG, SAMPLE, seated=seated)
     carried = SAMPLE["handoff"] in text
-    return COMMAND in text and CLAIM in text and carried is not seated
+    return COMMAND in text and CLAIM in text and carried != seated
 
 
 def openings() -> list[str]:
@@ -57,19 +71,44 @@ def openings() -> list[str]:
     return [(OPENING_HELD if opening(seated) else OPENING_LOST).format(kind=kind) for kind, seated in OPENINGS]
 
 
+def claimed(package: Path, path: str) -> bool:
+    """Whether a packaged text carries the claim wording, however its lines wrap."""
+    return CLAIM in " ".join(read(package / path).split())
+
+
+def named(package: Path) -> list[str]:
+    """Every packaged Markdown text that names the confirmation command, as its path under the package, sorted."""
+    return sorted(file.relative_to(package).as_posix() for file in package.rglob("*.md") if CONFIRMATION in read(file))
+
+
 def texts(package: Path) -> list[str]:
-    """One line per packaged text a successor reads."""
+    """One line per named text a successor reads."""
+    return [(TEXT_HELD if claimed(package, path) else TEXT_LOST).format(part=part, path=path) for part, path in TEXTS]
+
+
+def found(package: Path) -> list[str]:
+    """One line per other packaged text that names the confirmation command and is not on the waiting list."""
+    listed = {path for _, path in TEXTS} | set(WAITING)
     return [
-        TEXT_HELD.format(part=part)
-        if CLAIM in " ".join(read(package / path).split())
-        else TEXT_LOST.format(part=part, path=path)
-        for part, path in TEXTS
+        (FOUND_HELD if claimed(package, path) else FOUND_LOST).format(path=path)
+        for path in named(package)
+        if path not in listed
+    ]
+
+
+def waiting(package: Path) -> list[str]:
+    """One line per text on the waiting list: it waits while it names the confirmation command without the claim, and
+    fails once it carries the claim or stops naming the command, so the list only shrinks."""
+    names = named(package)
+    return [
+        (WAITING_HELD if path in names and not claimed(package, path) else WAITING_DONE).format(path=path)
+        for path in WAITING
     ]
 
 
 def lines(package: Path) -> list[str]:
     """Every line of the check over the given package folder."""
-    return [golden(package), *openings(), *texts(package)]
+    return [golden(package), *openings(), *texts(package), *found(package), *waiting(package)]
 
 
 def main(package: Path | None = None) -> int:

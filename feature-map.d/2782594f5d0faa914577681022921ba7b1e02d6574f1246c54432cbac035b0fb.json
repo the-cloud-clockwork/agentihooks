@@ -19,6 +19,7 @@
     "tests/test_seat_knowledge_check.py::test_the_shipped_package_holds_every_part_and_each_is_listed",
     "tests/test_seat_knowledge_check.py::test_a_copy_of_the_shipped_package_passes",
     "tests/test_seat_knowledge_check.py::test_a_changed_golden_rules_file_fails_by_name",
-    "tests/test_seat_knowledge_check.py::test_a_missing_golden_rules_file_fails_by_name"
+    "tests/test_seat_knowledge_check.py::test_a_missing_golden_rules_file_fails_by_name",
+    "tests/test_seat_knowledge_check.py::test_run_as_a_program_the_check_exits_with_its_status"
   ]
 }

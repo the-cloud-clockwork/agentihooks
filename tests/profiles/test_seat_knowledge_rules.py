@@ -78,6 +78,12 @@ def test_the_rendered_master_persona_carries_the_golden_rules_once(world: dict[s
 
 
 @pytest.mark.feature("handoff-decisions-are-claims")
+def test_the_live_check_and_the_opening_hold_the_same_claim_wording() -> None:
+    assert seat_knowledge.CLAIM == CLAIM
+    assert transfers.CLAIMS == CLAIMS
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
 def test_a_seated_successor_is_told_inherited_decisions_are_claims_to_verify() -> None:
     assert transfers.priming("sw", TRANSFER) == (
         "After reading the handoff in your seat brief, confirm you read it and will take its first Next action by "

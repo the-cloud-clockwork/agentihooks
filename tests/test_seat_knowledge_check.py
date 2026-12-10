@@ -1,5 +1,6 @@
 """The live check of the golden rules of seat knowledge over the shipped package and over damaged copies of it."""
 
+import runpy
 import shutil
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,15 @@ from scripts.handoff import transfers
 pytestmark = pytest.mark.unit
 
 PACKAGE = Path(__file__).resolve().parents[1] / "profiles" / "package"
+WAITED = (
+    "roles/cicd/.claude/skills/swarm-ci/SKILL.md",
+    "roles/engineer/.claude/skills/swarm-engineer/SKILL.md",
+    "roles/expert/.claude/rules/expert-role.md",
+    "roles/expert/.claude/skills/swarm-expert/SKILL.md",
+    "roles/planner/.claude/skills/swarm-planner/SKILL.md",
+    "roles/reviewer/.claude/skills/swarm-reviewer/SKILL.md",
+)
+NAMED = 8
 HELD = [
     "the master role holds the golden rules word for word under the operator's order",
     "the seated successor opening calls inherited decisions claims to verify",
@@ -22,7 +32,10 @@ HELD = [
     "the master loop skill calls an inherited decision a claim to verify",
     "the master rule calls an inherited decision a claim to verify",
     "the expert handoff skill calls an inherited decision a claim to verify",
+    *(f"{path} names the confirmation command and waits for its claim sentence" for path in WAITED),
 ]
+ADDED = "roles/master/.claude/skills/another/SKILL.md"
+NAMING = "Confirm it with `agentihooks swarm <slug> confirm-handoff <transfer>`.\n"
 GOLDEN_LOST = "FAIL: the master role lost or changed the golden rules: roles/master/.claude/rules/golden-rules.md"
 OPENINGS_LOST = [
     "FAIL: the seated successor opening no longer calls inherited decisions claims to verify",
@@ -37,9 +50,7 @@ SLIPPED = "\n- A rule nobody ordered, slipped in above the pinned sections.\n"
 
 @pytest.fixture
 def copy(tmp_path: Path) -> Path:
-    for part in ("roles/master", "roles/expert", "skills/handoff", "skills/take-master"):
-        shutil.copytree(PACKAGE / part, tmp_path / part)
-    return tmp_path
+    return Path(shutil.copytree(PACKAGE, tmp_path / "package"))
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
@@ -134,11 +145,11 @@ def test_an_opening_that_drops_the_claims_sentence_fails_by_kind(
     kind = "seated" if seated else "unseated"
     expected = [*HELD]
     expected[line] = f"FAIL: the {kind} successor opening no longer calls inherited decisions claims to verify"
-    real, dropped = transfers.priming, seated
+    real, damaged = transfers.priming, seated
 
     def priming(slug: str, transfer: dict[str, Any] | None, *, seated: bool = True) -> str:
         text = real(slug, transfer, seated=seated)
-        return text.replace(transfers.CLAIMS, "") if seated is dropped else text
+        return text.replace(transfers.CLAIMS, "") if seated is damaged else text
 
     monkeypatch.setattr(transfers, "priming", priming)
 
@@ -182,3 +193,69 @@ def test_a_weakened_claims_constant_fails_both_openings(
 @pytest.mark.feature("handoff-decisions-are-claims")
 def test_a_missing_file_reads_as_empty_text(copy: Path) -> None:
     assert check.read(copy / "skills" / "gone" / "SKILL.md") == ""
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
+@pytest.mark.parametrize(
+    "claim,status,line",
+    [
+        (check.CLAIM, 0, f"{ADDED} names the confirmation command and calls an inherited decision a claim to verify"),
+        (
+            "",
+            1,
+            f"FAIL: {ADDED} names the confirmation command and does not call an inherited decision a claim to verify",
+        ),
+    ],
+    ids=["with the claim", "without the claim"],
+)
+def test_another_text_that_names_the_confirmation_command_is_found_and_held_to_the_claim(
+    copy: Path, capsys: pytest.CaptureFixture[str], claim: str, status: int, line: str
+) -> None:
+    file = copy / ADDED
+    file.parent.mkdir(parents=True)
+    file.write_text(NAMING + claim + "\n")
+
+    assert check.main(copy) == status
+    assert _lines(capsys) == [*HELD[:NAMED], line, *HELD[NAMED:]]
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
+@pytest.mark.parametrize("path", WAITED, ids=[Path(path).parent.name for path in WAITED])
+def test_a_waiting_text_fails_once_it_carries_the_claim_or_stops_naming_the_command(
+    copy: Path, capsys: pytest.CaptureFixture[str], path: str
+) -> None:
+    expected = [*HELD]
+    expected[NAMED + WAITED.index(path)] = (
+        f"FAIL: {path} no longer waits for its claim sentence: take it off the waiting list"
+    )
+    file = copy / path
+    file.write_text(file.read_text() + check.CLAIM + "\n")
+    assert check.main(copy) == 1
+    assert _lines(capsys) == expected
+    file.write_text("A text that names no command.\n")
+    assert check.main(copy) == 1
+    assert _lines(capsys) == expected
+    file.unlink()
+    assert check.main(copy) == 1
+    assert _lines(capsys) == expected
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
+def test_the_waiting_list_only_shrinks() -> None:
+    assert set(check.WAITING) <= set(WAITED)
+
+
+@pytest.mark.feature("master-golden-rules")
+@pytest.mark.parametrize("damaged,status", [(False, 0), (True, 1)], ids=["shipped", "damaged"])
+def test_run_as_a_program_the_check_exits_with_its_status(
+    copy: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], damaged: bool, status: int
+) -> None:
+    if damaged:
+        (copy / check.GOLDEN).unlink()
+    monkeypatch.setattr(profile_chain, "PACKAGE_ROLES", copy / "roles")
+
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(str(check.__file__), run_name="__main__")
+
+    assert stopped.value.code == status
+    assert _lines(capsys) == ([GOLDEN_LOST, *HELD[1:]] if damaged else HELD)
