@@ -99,6 +99,27 @@ def test_a_failed_release_marks_the_lease_so_syncfail_abandon_keeps_it_held() ->
 
 
 @pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_a_broken_serving_read_marks_the_lease_too_instead_of_leaving_it_unmarked() -> None:
+    module = rollout()
+    cluster = Cluster()
+    original = cluster.request
+
+    def broken(method: str, path: str, body: Any = None) -> Any:
+        if "deployments" in path:
+            raise RuntimeError("Kubernetes refused rollout request: 500")
+        return original(method, path, body)
+
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.request = broken
+    with pytest.raises(RuntimeError, match="^Kubernetes refused rollout request: 500$"):
+        module.release(cluster, "default", "shared", "first", "hive", "own")
+    cluster.request = original
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+    module.abandon(cluster, "default", "shared", "first")
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
 def test_abandon_on_a_preroll_sync_failure_frees_the_lease_and_clears_a_stale_healthy_at() -> None:
     module = rollout()
     cluster = Cluster()

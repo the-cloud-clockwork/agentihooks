@@ -169,20 +169,28 @@ def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
 
 
 def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespace: str, deployment: str) -> None:
-    """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving; a failed
-    serving check marks the lease release-failed and keeps ownership instead of freeing it."""
+    """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving; any
+    failure before that, including a failed status read, marks the lease release-failed and keeps ownership
+    instead of freeing it, so a SyncFail abandon can never free a hive this never confirmed healthy."""
     path = lease_path(namespace, name)
     lease = api.request("GET", path)
     if lease is None or lease["spec"].get("holderIdentity") != owner:
         raise RuntimeError("only the rollout owner can release the lease")
-    for worker in deployment.split(","):
-        workload = api.request(
-            "GET", f"/apis/apps/v1/namespaces/{quote(hive_namespace, safe='')}/deployments/{quote(worker, safe='')}"
-        )
-        if workload is None or not serving(workload):
+    try:
+        for worker in deployment.split(","):
+            workload = api.request(
+                "GET",
+                f"/apis/apps/v1/namespaces/{quote(hive_namespace, safe='')}/deployments/{quote(worker, safe='')}",
+            )
+            if workload is None or not serving(workload):
+                raise RuntimeError("replacement hive is not serving; rollout ownership retained")
+    except Exception as failure:
+        try:
             lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = "1"
             api.request("PUT", path, lease)
-            raise RuntimeError("replacement hive is not serving; rollout ownership retained")
+        except Exception:
+            pass
+        raise failure
     lease["spec"]["holderIdentity"] = ""
     annotations = lease["metadata"].setdefault("annotations", {})
     annotations[HEALTHY_ANNOTATION] = str(time.time())
