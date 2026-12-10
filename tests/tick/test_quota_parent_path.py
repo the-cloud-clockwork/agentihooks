@@ -309,6 +309,28 @@ def test_host_room_limit_held_changes_keep_fresh_numeric_capacity(
     assert parent.events[-3:] == ["accept", "apply", "notices"]
 
 
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+def test_autoscale_reason_text_changes_keep_fresh_numeric_capacity(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent.state["details"]["autoscale"] = {
+        "eng": 2,
+        "reason": "Quota seats 0 (claude 0, codex 0); host room 25; ceiling 0 of 0.",
+    }
+
+    def run(*args: Any) -> Any:
+        parent.state["details"]["autoscale"]["reason"] = (
+            "Quota seats 0 (claude 0, codex 0); host room 26; ceiling 0 of 0."
+        )
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
+
+    assert actions == ["capacity changed", "quota warning"]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]
+
+
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 def test_actual_quota_refresh_frees_expert_and_applies_before_dispatch(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
@@ -401,7 +423,11 @@ def test_autoscale_authority_ignores_only_host_description() -> None:
         "numeric": {"capacity": 2},
         "details": {
             "host": {"room": 2, "reason": "first sample"},
-            "autoscale": {"eng": 2, "host": {"room": 2, "reason": "second sample"}},
+            "autoscale": {
+                "eng": 2,
+                "reason": "host room 2; ceiling 2 of 2.",
+                "host": {"room": 2, "reason": "second sample"},
+            },
         },
         "heads": "generation-1",
         "reservations": [["one"], ["eng"]],
@@ -419,4 +445,5 @@ def test_autoscale_authority_ignores_only_host_description() -> None:
     }
     assert "host" not in authority["details"]
     assert "host" not in authority["details"]["autoscale"]
+    assert "reason" not in authority["details"]["autoscale"]
     assert "prepared" not in authority
