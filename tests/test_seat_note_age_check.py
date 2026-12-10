@@ -45,6 +45,14 @@ def test_the_shipped_build_holds_every_renderer(capsys: pytest.CaptureFixture[st
 
 
 @pytest.mark.feature("seat-note-age")
+def test_a_name_with_no_expected_line_stops_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "NAMES", (*check.NAMES, "a third part"))
+
+    with pytest.raises(ValueError, match="shorter"):
+        check.main()
+
+
+@pytest.mark.feature("seat-note-age")
 @pytest.mark.parametrize("dropped,what", DROPS, ids=IDS)
 def test_a_seat_brief_renderer_that_drops_the_age_or_the_mark_fails_by_name(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dropped: tuple[str, ...], what: str

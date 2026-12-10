@@ -37,6 +37,7 @@
     "tests/test_seat_note_age_check.py::test_a_seat_resource_that_prints_bare_lines_fails_by_name",
     "tests/test_seat_note_age_check.py::test_a_label_that_drops_the_age_or_the_mark_fails_every_renderer",
     "tests/test_seat_note_age_check.py::test_a_label_that_marks_a_fresh_note_fails_every_renderer",
-    "tests/test_seat_note_age_check.py::test_run_as_a_program_the_check_exits_with_its_status"
+    "tests/test_seat_note_age_check.py::test_run_as_a_program_the_check_exits_with_its_status",
+    "tests/test_seat_note_age_check.py::test_a_name_with_no_expected_line_stops_the_check"
   ]
 }
