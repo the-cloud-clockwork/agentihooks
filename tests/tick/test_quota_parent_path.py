@@ -291,6 +291,24 @@ def test_host_description_changes_keep_fresh_numeric_capacity(
     assert parent.events[-3:] == ["accept", "apply", "notices"]
 
 
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
+def test_host_room_limit_held_changes_keep_fresh_numeric_capacity(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent.state["details"]["autoscale"] = {"eng": 2, "host": {"room": 2, "limit": "", "held": False}}
+
+    def run(*args: Any) -> Any:
+        parent.state["details"]["host"] = {"room": 0, "limit": "memory", "held": True}
+        parent.state["details"]["autoscale"]["host"] = {"room": 0, "limit": "memory", "held": True}
+        return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
+
+    monkeypatch.setattr(cpu_worker.WORKER, "run", run)
+    actions = quota_path.refresh("quota", "same", parent.store, parent.ledger, parent.runtime, 1000, Deadline.after(10))
+
+    assert actions == ["capacity changed", "quota warning"]
+    assert parent.events[-3:] == ["accept", "apply", "notices"]
+
+
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 def test_actual_quota_refresh_frees_expert_and_applies_before_dispatch(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
@@ -376,7 +394,7 @@ def test_quota_authority_reads_sorted_reservation_and_placement_keys(monkeypatch
     }
 
 
-@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+@pytest.mark.feature("quota-recheck-decision-inputs-only")
 def test_autoscale_authority_ignores_only_host_description() -> None:
     found = {
         "prepared": {"rows": {"one": {"id": "one", "done": True}}, "agents": [{"id": "a"}]},
@@ -395,8 +413,10 @@ def test_autoscale_authority_ignores_only_host_description() -> None:
     assert found == original
     assert authority == {
         "numeric": {"capacity": 2},
-        "details": {"host": {"room": 2}, "autoscale": {"eng": 2, "host": {"room": 2}}},
+        "details": {"autoscale": {"eng": 2}},
         "heads": "generation-1",
         "reservations": [["one"], ["eng"]],
     }
+    assert "host" not in authority["details"]
+    assert "host" not in authority["details"]["autoscale"]
     assert "prepared" not in authority
