@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from unittest.mock import Mock
 
@@ -28,6 +29,48 @@ def test_init_targets_ignore_previous_copilot(options, expected, monkeypatch, ca
     install.main()
     assert calls == expected
     assert "herdr detail" not in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-init-guard-env-restore")
+def test_run_init_restores_the_guard_env_between_targets(monkeypatch, capsys):
+    """A target's cmd_init_unified must not leak CLAUDE_CONFIG_DIR/CODEX_HOME/COPILOT_HOME/AGENTIHOOKS_SWARM/
+    AGENTIHOOKS_PROFILE into the next target's own call, in the same `agentihooks init` run (proven cause: a hive
+    worker's install_env wrapper keeps AGENTIHOOKS_SWARM/AGENTIHOOKS_PROFILE present but empty so the install guard
+    stays open across both default targets; render_claude()'s _load_claude_runtime_env() can repopulate them from an
+    AGENTIHOOKS_HOME *.env file mid-run, and without a restore the second target's own guard check then refuses).
+    Exercises both the restore-to-saved-value and the remove-the-leaked-key branches: AGENTIHOOKS_SWARM and
+    AGENTIHOOKS_PROFILE are present (empty) before the loop, CLAUDE_CONFIG_DIR is absent."""
+    from scripts import install
+
+    monkeypatch.delenv("AGENTIHOOKS_TARGET", raising=False)
+    monkeypatch.setattr(install, "_load_state", lambda: {})
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "")
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", "")
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    seen: list[tuple[str, str, str, bool]] = []
+
+    def fake_cmd_init_unified(args):
+        seen.append(
+            (
+                args.install_target,
+                os.environ.get("AGENTIHOOKS_SWARM"),
+                os.environ.get("AGENTIHOOKS_PROFILE"),
+                "CLAUDE_CONFIG_DIR" in os.environ,
+            )
+        )
+        if args.install_target == "claude":
+            os.environ["AGENTIHOOKS_SWARM"] = "rig-grade-swarm"
+            os.environ["AGENTIHOOKS_PROFILE"] = "anton,brain"
+            os.environ["CLAUDE_CONFIG_DIR"] = "/leaked/path"
+
+    monkeypatch.setattr(install, "cmd_init_unified", fake_cmd_init_unified)
+    from scripts import herdr_setup
+
+    monkeypatch.setattr(herdr_setup, "init_step", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", ["agentihooks", "init", "--profile", "default"])
+    install.main()
+
+    assert seen == [("claude", "", "", False), ("codex", "", "", False)]
 
 
 @pytest.mark.parametrize("verbose", [False, True])
