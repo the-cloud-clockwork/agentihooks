@@ -228,9 +228,10 @@ def layout(crew: Crew) -> str:
     return f"{text}, above high on the operator's words: {crew.effort_words}" if crew.effort_words else text
 
 
-def canon_note(slug: str, crew: Crew) -> list[str]:
-    """Record the crew order verbatim and this run's layout as a canon seat note."""
-    return swarm(slug, "learned", CANON_TEXT.format(order=ORDER, layout=layout(crew)), "--maturity", "canon")
+def canon_note(slug: str, crew: Crew, quote: str) -> list[str]:
+    """Record the crew order verbatim and this run's layout as a canon seat note warranted by the operator's words."""
+    text = CANON_TEXT.format(order=ORDER, layout=layout(crew))
+    return swarm(slug, "learned", text, "--maturity", "canon", "--warrant", quote)
 
 
 def cron(slug: str, crew: Crew) -> dict[str, Any]:
@@ -402,7 +403,7 @@ def stage_scout(args: argparse.Namespace, crew: Crew, runner: Runner) -> dict[st
         scout_task(args.slug, args.who, t, args.problem, h) for t, h in hypotheses if t not in state.scout_tasks
     ]
     commands += focus_commands(args.slug, scouts, args.quote, "--only" if first else "--bottom")
-    commands += [canon_note(args.slug, crew), *stop_commands(args.slug, state)] if first else []
+    commands += [canon_note(args.slug, crew, args.quote), *stop_commands(args.slug, state)] if first else []
     if not args.dry_run:
         save_state(args.slug, state)
     execute(commands, runner, args.dry_run, recorder(args.slug, state))

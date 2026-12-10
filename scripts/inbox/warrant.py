@@ -8,9 +8,11 @@ HELP = "what warrants a canon note: the operator's quoted words or the evidence 
 
 def clean(warrant: str) -> str:
     """The warrant with every run of whitespace collapsed to one space and none at either end."""
-    return warrant
+    return " ".join(warrant.split())
 
 
 def refusal(maturity: str, warrant: str) -> str:
     """Why a note of this maturity is refused with this cleaned warrant, empty when it stands."""
-    return ""
+    if maturity == CANON:
+        return "" if warrant else NEEDED
+    return ONLY_CANON if warrant else ""

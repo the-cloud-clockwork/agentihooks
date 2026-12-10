@@ -1,6 +1,7 @@
 import argparse
 import json
 
+from scripts.inbox import warrant
 from scripts.inbox.seats import DEFAULT_MATURITY, SeatError
 from scripts.instruction_register.model import Outcome
 from scripts.swarm.instruction_cli import diagnostics
@@ -19,21 +20,32 @@ def prune(store: RedisStore, args: argparse.Namespace, at: int) -> None:
     print(json.dumps({"retired": counts}))
 
 
+def _warrant(maturity: str, given: str) -> str:
+    """The given warrant, cleaned, refused when a note of this maturity does not take it."""
+    held = warrant.clean(given)
+    if refused := warrant.refusal(maturity, held):
+        raise SwarmError(refused)
+    return held
+
+
 def learn(store: RedisStore, address: str, occupant: str, args: argparse.Namespace, at: int, given: str = "") -> None:
     """Write the note the arguments name to the seat with the given warrant and print what was written."""
     failed: list[Outcome] = []
+    held = _warrant(args.maturity, given)
     try:
-        store.memory.learn(address, occupant, args.text, at, args.maturity, failed)
+        store.memory.learn(address, occupant, args.text, at, args.maturity, failed, warrant=held)
     except SeatError as exc:
         raise SwarmError(str(exc)) from exc
-    result = {"seat": address, "learned": args.text, "maturity": args.maturity}
+    result = {"seat": address, "learned": args.text, "maturity": args.maturity} | ({"warrant": held} if held else {})
     print(json.dumps(result | ({"failed": diagnostics(failed)} if failed else {})))
 
 
 def promote(store: RedisStore, seat: str, by: str, args: argparse.Namespace, at: int) -> None:
     """Raise the learned note the arguments name on the seat and print its seat, number, maturity and warrant."""
+    held = _warrant(args.maturity, args.warrant)
     try:
-        entry = store.memory.promote(seat, args.number, args.maturity, by, args.reason, at)
+        entry = store.memory.promote(seat, args.number, args.maturity, by, args.reason, at, warrant=held)
     except SeatError as exc:
         raise SwarmError(str(exc)) from exc
-    print(json.dumps({"seat": seat, "number": args.number, "maturity": entry["maturity"]}))
+    result = {"seat": seat, "number": args.number, "maturity": entry["maturity"]}
+    print(json.dumps(result | ({"warrant": held} if held else {})))
