@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from concurrent.futures import Future
 from pathlib import Path
@@ -364,6 +365,100 @@ def test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler(tmp_path: 
         assert client.lease.call_args.kwargs["free_memory_bytes"] == 1
     finally:
         pod.pool.shutdown()
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_a_zero_memory_budget_is_reported_once_and_leases_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = Mock(spec=worker.Client)
+    stopping = Mock(spec=threading.Event)
+    pod = worker.Worker(client, {}, "pod", 5, tmp_path, wait_ms=0, stopping=stopping, memory_bytes=0)
+    try:
+        assert pod.run_once() == []
+        assert pod.run_once() == []
+        client.lease.assert_not_called()
+        lines = [line for line in capsys.readouterr().err.splitlines() if "memory budget" in line]
+        assert lines == [worker.ZERO_BUDGET]
+        assert "memory.max" in worker.ZERO_BUDGET
+    finally:
+        pod.pool.shutdown()
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_a_crash_retried_after_completion_keeps_its_attempt_beside_a_later_reap() -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    jobs = queue.Queue(client)
+    [identity] = jobs.enqueue([Unit("mutant", "key", ())], "head", {})
+    now = [100]
+    lab = leases.Leases(jobs, 120, lambda: now[0], lambda _: None, 10)
+    [first] = lab.lease("pod", 5, frozenset(), 0, 7 * GIB, 7 * GIB)
+    now[0] = 150
+    assert lab.heartbeat(first.job, first.token) == 270
+    assert lab.complete(first.job, first.token, "crash")
+    record = jobs.job(identity)
+    assert record is not None
+    assert jobs.retry(record)
+    [second] = lab.lease("other", 5, frozenset(), 0, 7 * GIB, 7 * GIB)
+    now[0] = 400
+    lab.reap(now[0])
+    history = json.loads(client.hget(queue._job(identity), "lease_history") or "[]")
+    assert history == [
+        {"leased_ms": 100, "heartbeat_ms": 150, "expires_ms": 270, "outcome": "crash", "worker": "pod"},
+        {"leased_ms": 150, "heartbeat_ms": 0, "expires_ms": 270, "reaped_ms": 400, "worker": "other"},
+    ]
+    assert second.job == identity
+
+
+ALLOCATE = (
+    "import sys, time; block = bytearray(int(sys.argv[1])); block[::4096] = b'x' * len(block[::4096]); "
+    "time.sleep(float(sys.argv[2]))"
+)
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+@pytest.mark.parametrize(("pause", "timeout", "code"), [("0", 30.0, 0), ("30", 1.0, None)])
+def test_a_process_run_measures_its_peak_resident_memory(
+    tmp_path: Path, pause: str, timeout: float, code: int | None
+) -> None:
+    from scripts.ci_mutation import runner
+
+    size = 256 * 1024**2
+    command = [sys.executable, "-c", ALLOCATE, str(size), pause]
+    result, peak = runner.measure_process(command, tmp_path, timeout, tmp_path / "log")
+    assert result == code
+    assert size <= peak < 4 * size
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_a_unit_report_carries_the_peak_of_its_sandboxed_runs_once(tmp_path: Path) -> None:
+    from scripts.ci_lab import executors, sandbox
+
+    size = 128 * 1024**2
+    box = sandbox.Sandbox(tmp_path, tmp_path, sandbox.PortAllocator(20_000, 20_099, 10), {})
+    sandbox.take_peak()
+    small = box.run([sys.executable, "-c", ALLOCATE, str(size), "0"], 30.0, net=True)
+    large = box.run([sys.executable, "-c", ALLOCATE, str(2 * size), "0"], 30.0, net=True)
+    assert (small.code, large.code) == (0, 0)
+    assert size <= small.peak_bytes < large.peak_bytes
+    report = json.loads(executors._report(tmp_path, {"seconds": 1.0}).read_text())
+    assert report["peak_memory_bytes"] == large.peak_bytes
+    assert json.loads(executors._report(tmp_path, {}).read_text())["peak_memory_bytes"] == 0
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_the_scheduler_publishes_each_kinds_last_measured_peak() -> None:
+    from scripts.ci_lab import metrics
+
+    registry = metrics.Registry()
+    metrics.observe_unit(registry, "queue", "static", 1, {"seconds": 2.0, "peak_memory_bytes": GIB})
+    metrics.observe_unit(registry, "queue", "static", 1, {"seconds": 2.0, "peak_memory_bytes": 0})
+    metrics.observe_unit(registry, "queue", "mutant", 1, {"seconds": 2.0})
+    text = registry.render()
+    assert f'ci_lab_unit_peak_memory_bytes{{kind="static"}} {float(GIB)}' in text
+    assert 'ci_lab_unit_peak_memory_bytes{kind="mutant"}' not in text
 
 
 @pytest.mark.feature("lab-worker-memory-admission")

@@ -26,6 +26,12 @@ IDENTITY = "scripts/ci_mutation/identity.py"
 
 
 def run_process(command: list[str], cwd: Path, timeout: float, log: Path) -> int | None:
+    return measure_process(command, cwd, timeout, log)[0]
+
+
+def measure_process(command: list[str], cwd: Path, timeout: float, log: Path) -> tuple[int | None, int]:
+    """Run command like run_process and also return the peak resident bytes of the largest process its tree reaped,
+    as wait4 reports it for the child."""
     with log.open("w") as stream:
         process = subprocess.Popen(
             command,
@@ -35,14 +41,25 @@ def run_process(command: list[str], cwd: Path, timeout: float, log: Path) -> int
             start_new_session=True,
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         )
+        deadline = time.monotonic() + timeout
+        delay = 0.0005
+        code: int | None = None
+        usage = None
         try:
-            return process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return None
+            while time.monotonic() < deadline:
+                pid, status, usage = os.wait4(process.pid, os.WNOHANG)
+                if pid:
+                    process.returncode = code = os.waitstatus_to_exitcode(status)
+                    break
+                time.sleep(min(delay, max(0.0, deadline - time.monotonic())))
+                delay = min(delay * 2, 0.05)
         finally:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+            if process.returncode is None:
+                _, status, usage = os.wait4(process.pid, 0)
+                process.returncode = os.waitstatus_to_exitcode(status)
+        return code, (usage.ru_maxrss * 1024 if usage is not None else 0)
 
 
 def failing_tests(log: Path) -> list[str]:

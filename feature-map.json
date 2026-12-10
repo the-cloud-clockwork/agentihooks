@@ -18652,7 +18652,7 @@
       "id": "lab-worker-memory-admission",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-memory-admission",
-      "behaviour": "Lab workers reserve each unit kind memory charge against their own finite cgroup memory budget with worker overhead reserved. Five heavy mutation units cannot fit an eight GiB worker; running units retain their charge until their executor finishes. Semgrep scanner and fixture pools fit the lease slots. Lease recovery retains every attempt start, last heartbeat, expiry and reap time so execution and expiry detection remain distinguishable.",
+      "behaviour": "Lab workers reserve each unit kind memory charge against their own finite cgroup memory budget with worker overhead reserved. Five heavy mutation units cannot fit an eight GiB worker; running units retain their charge until their executor finishes. Semgrep scanner and fixture pools fit the lease slots. Lease recovery retains every attempt start, last heartbeat, expiry and reap time so execution and expiry detection remain distinguishable. A retry after a finished attempt archives that attempt with its outcome before the next claim. A worker with a zero memory budget says so once. Every unit report carries its measured peak resident memory, published per kind.",
       "seam": "scripts.ci_lab.queue requirements, Leases.lease and Worker.run_once",
       "tests": [
         "tests/ci_lab/test_worker_memory.py::test_five_mutation_units_do_not_fit_an_eight_gib_worker",
@@ -18672,7 +18672,12 @@
         "tests/ci_lab/test_worker_memory.py::test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler",
         "tests/ci_lab/test_worker_memory.py::test_cgroup_scalar_boundaries_and_missing_usage",
         "tests/ci_lab/test_worker_memory.py::test_static_sandbox_uses_lease_slots_and_trusted_startup_code",
-        "tests/test_ci_semgrep_workers.py::test_scanner_and_fixture_pools_fit_the_lease_slots"
+        "tests/test_ci_semgrep_workers.py::test_scanner_and_fixture_pools_fit_the_lease_slots",
+        "tests/ci_lab/test_worker_memory.py::test_a_zero_memory_budget_is_reported_once_and_leases_nothing",
+        "tests/ci_lab/test_worker_memory.py::test_a_crash_retried_after_completion_keeps_its_attempt_beside_a_later_reap",
+        "tests/ci_lab/test_worker_memory.py::test_a_process_run_measures_its_peak_resident_memory",
+        "tests/ci_lab/test_worker_memory.py::test_a_unit_report_carries_the_peak_of_its_sandboxed_runs_once",
+        "tests/ci_lab/test_worker_memory.py::test_the_scheduler_publishes_each_kinds_last_measured_peak"
       ]
     },
     {
