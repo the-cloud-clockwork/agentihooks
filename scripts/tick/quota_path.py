@@ -32,7 +32,9 @@ def reservation_authority(store: Any, slug: str) -> list[Any]:
 def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     details = {key: value for key, value in found["details"].items() if key != "host"}
     if "autoscale" in details:
-        details["autoscale"] = {key: value for key, value in details["autoscale"].items() if key != "host"}
+        details["autoscale"] = {
+            key: value for key, value in details["autoscale"].items() if key not in {"host", "reason"}
+        }
     return {
         "numeric": found["numeric"],
         "heads": found["heads"],
