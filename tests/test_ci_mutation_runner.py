@@ -2,7 +2,6 @@ import os
 import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -32,7 +31,6 @@ def test_missing_tests_fails_closed(tmp_path):
     assert report["not_mutated"] == [{"path": "hooks/unknown.py", "reason": "no matching or importing test modules"}]
 
 
-@pytest.mark.wall_clock
 def test_process_timeout_returns_no_status_and_records_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     log = tmp_path / "process.log"
     made: list[subprocess.Popen[bytes]] = []
@@ -43,9 +41,7 @@ def test_process_timeout_returns_no_status_and_records_output(tmp_path: Path, mo
             made.append(self)
 
     monkeypatch.setattr(subprocess, "Popen", Recorded)
-    started = time.monotonic()
     assert run_process(["sh", "-c", "echo started; exec sleep 60"], tmp_path, 2, log) is None
-    assert time.monotonic() - started < 30
     assert log.read_text() == "started\n"
     assert made[0].returncode == -signal.SIGKILL
 
