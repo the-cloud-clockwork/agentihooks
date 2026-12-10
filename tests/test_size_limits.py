@@ -382,8 +382,8 @@ def test_the_measure_pool_starts_its_children_with_spawn(tmp_path: Path, monkeyp
 
 
 class _SerialPool:
-    def __init__(self, **options: object) -> None:
-        self.options = options
+    def __init__(self, **_: object) -> None:
+        pass
 
     def __enter__(self) -> "_SerialPool":
         return self
