@@ -112,6 +112,14 @@ def test_every_text_a_successor_reads_calls_an_inherited_decision_a_claim(path: 
 
 
 @pytest.mark.feature("handoff-decisions-are-claims")
+def test_the_handoff_skill_asks_an_author_for_the_evidence_behind_each_decision() -> None:
+    text = _flat((PACKAGE / "skills" / "handoff" / "SKILL.md").read_text())
+
+    assert "Decisions carry their reason and the evidence a successor can check them against" in text
+    assert "record the reversal and its evidence in your own Decisions and promises" in text
+
+
+@pytest.mark.feature("handoff-decisions-are-claims")
 def test_the_take_master_skill_no_longer_makes_the_handoff_a_standing_instruction() -> None:
     text = _flat((PACKAGE / "skills" / "take-master" / "SKILL.md").read_text())
     section = text[text.index("## Act on the priming") :]

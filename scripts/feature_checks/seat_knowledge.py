@@ -12,7 +12,7 @@ from hooks.context import profile_chain
 from scripts.handoff import transfers
 
 GOLDEN = "roles/master/.claude/rules/golden-rules.md"
-GOLDEN_SHA256 = "0821cfce37cf3484a1a10d2a9639ddf8659925c7b4a65f25d60f9c2ca338d916"
+GOLDEN_SHA256 = "98b1544c150cc35c3b0cd92be3966a0da65e5d203ced50b3af10415eb66466e6"
 CLAIM = "a claim to verify against live evidence before you act on it, never an order to obey"
 TEXTS = (
     ("handoff skill", "skills/handoff/SKILL.md"),
@@ -82,7 +82,7 @@ def named(package: Path) -> list[str]:
 
 
 def texts(package: Path) -> list[str]:
-    """One line per named text a successor reads."""
+    """One line per entry of TEXTS, the texts a successor reads that the order names."""
     return [(TEXT_HELD if claimed(package, path) else TEXT_LOST).format(part=part, path=path) for part, path in TEXTS]
 
 
