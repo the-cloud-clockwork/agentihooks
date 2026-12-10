@@ -278,3 +278,34 @@ def on_join(slug: str, name: str) -> None:
     keeps its own scheduler and a second set would deliver every reminder twice."""
     if naming.lane_of(name) == MASTER:
         _guarded(slug, "ensured", lambda: _join(slug, name))
+
+
+SLAVE_REPORT = SeatCron(
+    "9,39 * * * *",
+    "Slave report (seat cron): send {master} one report of what you handled since the last report, through "
+    'agentihooks msg send {master} --fyi "<what you handled since the last report>". ' + QUIET,
+    _always,
+)
+
+
+def ensure_slave(on: Scheduler, slave: str, master: str) -> None:
+    """Keep the 30 minute report cron aimed at a live slave seat."""
+    text = SLAVE_REPORT.prompt.format(master=master)
+    with held(on.state, on.name(LOCK), WAIT_S):
+        _settle(on, slave, SLAVE_REPORT, text, aimed(on, slave))
+
+
+def cancel_slave(on: Scheduler, slave: str) -> None:
+    """Cancel the report cron of a slave seat that retired."""
+    with held(on.state, on.name(LOCK), WAIT_S):
+        _drop(on, aimed(on, slave))
+
+
+def on_slave_placed(slug: str, slave: str, master: str) -> None:
+    """Ensure the slave's report cron once it is placed; a scheduler this host cannot reach leaves a warning."""
+    _guarded(slug, "ensured", lambda: ensure_slave(scheduler(), slave, master))
+
+
+def on_slave_retired(slug: str, slave: str) -> None:
+    """Cancel the slave's report cron once it retires."""
+    _guarded(slug, "cancelled", lambda: cancel_slave(scheduler(), slave))
