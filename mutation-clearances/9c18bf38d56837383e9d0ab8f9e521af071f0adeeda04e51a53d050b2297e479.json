@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/hive_rollout_halt.py:scripts.tick.steps.hive_rollout_halt.x__hive_rollout_halt:08a4e02bcabcc68ddfb901cb3f20224ef7559c6797a30329a8bae2e984e6a2a0": {
+    "reader": "standards_reader",
+    "reason": "Mutates cast(\"list[dict[str, str]]\", ...) to cast(None, ...). typing.cast is a no-op at runtime; it returns its second argument unchanged regardless of the first, so this mutant is behaviourally identical to the original and cannot be killed by any test."
+  }
+}

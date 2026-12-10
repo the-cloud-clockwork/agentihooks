@@ -163,6 +163,7 @@ FLOORS: dict[str, Timing] = {
     "master loop": Timing(LIGHT_S, WIDE_S),
     "quota pace sample": Timing(LIGHT_S, SLOW_S),
     "live agents": Timing(10.0, CRITICAL_S),
+    "hive rollout halt": Timing(LIGHT_S, SLOW_S),
 }
 
 

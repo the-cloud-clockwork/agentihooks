@@ -12,8 +12,9 @@ class Cluster:
         self.lease: Any = None
         self.calls = []
         self.healthy = True
+        self.events: list[Any] = []
 
-    def request(self, method, path, body=None):
+    def request(self, method: str, path: str, body: Any = None) -> Any:
         import re
 
         assert method in ("GET", "POST", "PUT")
@@ -31,6 +32,11 @@ class Cluster:
                     "availableReplicas": int(self.healthy),
                 },
             }
+        if "events" in path:
+            assert method == "POST"
+            assert re.fullmatch(r"/api/v1/namespaces/[^/]+/events", path)
+            self.events.append(copy.deepcopy(body))
+            return copy.deepcopy(body)
         route = re.fullmatch(r"/apis/coordination.k8s.io/v1/namespaces/([^/]+)/leases(?:/([^/]+))?", path)
         assert route is not None
         if method == "GET":
@@ -79,6 +85,124 @@ def test_a_failed_replacement_holds_the_lock_with_an_expiry() -> None:
     assert cluster.lease["spec"]["leaseDurationSeconds"] == module.LEASE_SECONDS
 
 
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_a_failed_release_marks_the_lease_so_syncfail_abandon_keeps_it_held() -> None:
+    module = rollout()
+    cluster = Cluster()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.healthy = False
+    with pytest.raises(RuntimeError, match="^replacement hive is not serving; rollout ownership retained$"):
+        module.release(cluster, "default", "shared", "first", "hive", "own")
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+    module.abandon(cluster, "default", "shared", "first")
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_a_broken_serving_read_marks_the_lease_too_instead_of_leaving_it_unmarked() -> None:
+    module = rollout()
+    cluster = Cluster()
+    original = cluster.request
+
+    def broken(method: str, path: str, body: Any = None) -> Any:
+        if "deployments" in path:
+            raise RuntimeError("Kubernetes refused rollout request: 500")
+        return original(method, path, body)
+
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.request = broken
+    with pytest.raises(RuntimeError, match="^Kubernetes refused rollout request: 500$"):
+        module.release(cluster, "default", "shared", "first", "hive", "own")
+    cluster.request = original
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+    module.abandon(cluster, "default", "shared", "first")
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_abandon_on_a_preroll_sync_failure_frees_the_lease_and_clears_a_stale_healthy_at() -> None:
+    module = rollout()
+    cluster = Cluster()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "own")
+    assert module.HEALTHY_ANNOTATION in cluster.lease["metadata"]["annotations"]
+    module.acquire(cluster, "default", "shared", "first", timeout=0, cool_off_seconds=0)
+    module.abandon(cluster, "default", "shared", "first")
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_clear_frees_a_lease_and_drops_the_release_failed_marker() -> None:
+    module = rollout()
+    cluster = Cluster()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.healthy = False
+    with pytest.raises(RuntimeError):
+        module.release(cluster, "default", "shared", "first", "hive", "own")
+    module.clear(cluster, "default", "shared", "first")
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    assert module.RELEASE_FAILED_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_clear_refuses_a_healthy_lease_or_the_wrong_owner() -> None:
+    module = rollout()
+    cluster = Cluster()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(RuntimeError, match="^lease is not a stuck owner's; refusing to clear$"):
+        module.clear(cluster, "default", "shared", "first")
+    cluster.healthy = False
+    with pytest.raises(RuntimeError):
+        module.release(cluster, "default", "shared", "first", "hive", "own")
+    with pytest.raises(RuntimeError, match="^lease is not a stuck owner's; refusing to clear$"):
+        module.clear(cluster, "default", "shared", "second")
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+
+
+def test_clear_without_a_lease_changes_nothing() -> None:
+    module = rollout()
+    cluster = Cluster()
+    module.clear(cluster, "default", "shared", "first")
+    assert cluster.lease is None
+    assert [call[0] for call in cluster.calls] == ["GET"]
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_the_live_incident_lease_recovers_its_own_owner_and_halts_every_other_hive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    cluster.lease = {
+        "apiVersion": "coordination.k8s.io/v1",
+        "kind": "Lease",
+        "metadata": {"name": "agentihooks-hive-rollout", "namespace": "default", "resourceVersion": "1"},
+        "spec": {
+            "holderIdentity": "swarm-hive-001/swarm-hive-001",
+            "leaseDurationSeconds": module.LEASE_SECONDS,
+            "renewTime": module.micro_time(0.0),
+        },
+    }
+    monkeypatch.setattr(module.time, "time", lambda: 10_000.0)
+    module.acquire(cluster, "default", "agentihooks-hive-rollout", "swarm-hive-001/swarm-hive-001", timeout=0)
+    assert cluster.lease["spec"]["holderIdentity"] == "swarm-hive-001/swarm-hive-001"
+    with pytest.raises(module.Halted):
+        module.acquire(
+            cluster,
+            "default",
+            "agentihooks-hive-rollout",
+            "swarm-hive-003/swarm-hive-003",
+            timeout=0,
+            hive_namespace="swarm-hive-003",
+        )
+    assert len(cluster.events) == 1
+    module.clear(cluster, "default", "agentihooks-hive-rollout", "swarm-hive-001/swarm-hive-001")
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    module.acquire(cluster, "default", "agentihooks-hive-rollout", "swarm-hive-003/swarm-hive-003", timeout=0)
+    assert cluster.lease["spec"]["holderIdentity"] == "swarm-hive-003/swarm-hive-003"
+
+
 def wall_clock(monkeypatch: pytest.MonkeyPatch, module: ModuleType, step: Callable[[float], None]) -> list[float]:
     clock = [1_000_000.0]
 
@@ -114,8 +238,8 @@ def test_a_failed_sync_frees_the_lease_for_the_next_hive(monkeypatch: pytest.Mon
     assert cluster.lease["spec"]["holderIdentity"] == "second"
 
 
-@pytest.mark.feature("hive-rollout-lease-failed-sync")
-def test_a_lease_left_by_a_dead_sync_expires_to_the_waiting_hive(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_a_lease_left_by_a_dead_sync_halts_the_rollout_for_the_waiting_hive(monkeypatch: pytest.MonkeyPatch) -> None:
     module = rollout()
     cluster = Cluster()
     seen = []
@@ -126,12 +250,111 @@ def test_a_lease_left_by_a_dead_sync_expires_to_the_waiting_hive(monkeypatch: py
     clock = wall_clock(monkeypatch, module, sync_died)
     start = clock[0]
     module.acquire(cluster, "default", "shared", "first", timeout=0)
-    module.acquire(cluster, "default", "shared", "second")
+    with pytest.raises(module.Halted) as failed:
+        module.acquire(cluster, "default", "shared", "second", hive_namespace="hive")
+    assert str(failed.value) == (
+        f"hive rollout lease is still held by first past its {module.LEASE_SECONDS}s lease limit with no "
+        "confirmed healthy release; halting the rollout for every later hive"
+    )
     assert set(seen) == {"first"}
     assert module.LEASE_SECONDS < clock[0] - start <= module.LEASE_SECONDS + 5
-    assert module.ACQUIRE_SECONDS > module.LEASE_SECONDS
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert len(cluster.events) == 1
+    assert cluster.events[0]["reason"] == "HiveRolloutHalted"
+    assert cluster.events[0]["metadata"]["namespace"] == "hive"
+    assert cluster.events[0]["message"] == str(failed.value)
+    assert cluster.events[0]["source"]["component"] == "second"
+
+
+def test_halted_without_a_hive_namespace_raises_no_alert(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = wall_clock(monkeypatch, module, lambda now: None)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(module.Halted):
+        module.acquire(cluster, "default", "shared", "second")
+    assert cluster.events == []
+    assert clock[0] > 0
+
+
+def test_a_failed_alert_post_never_masks_the_halted_rollout(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    original = cluster.request
+
+    def broken(method: str, path: str, body: Any = None) -> Any:
+        if "events" in path:
+            raise RuntimeError("Kubernetes refused rollout request: 403")
+        return original(method, path, body)
+
+    cluster.request = broken
+    wall_clock(monkeypatch, module, lambda now: None)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(module.Halted, match="first"):
+        module.acquire(cluster, "default", "shared", "second", hive_namespace="hive")
+
+
+def test_alert_raises_the_exact_warning_event_the_master_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    monkeypatch.setattr(module.time, "time", lambda: 200.0)
+    module.alert(cluster, "team/one", "swarm-hive-001/swarm-hive-001", "halted: lease stuck")
+    assert len(cluster.events) == 1
+    assert cluster.calls[-1][1] == "/api/v1/namespaces/team%2Fone/events"
+    stamp = module.micro_time(200.0)
+    assert cluster.events[0] == {
+        "apiVersion": "v1",
+        "kind": "Event",
+        "metadata": {"generateName": "hive-rollout-halted-", "namespace": "team/one"},
+        "involvedObject": {"apiVersion": "v1", "kind": "Namespace", "name": "team/one"},
+        "reason": "HiveRolloutHalted",
+        "message": "halted: lease stuck",
+        "type": "Warning",
+        "source": {"component": "swarm-hive-001/swarm-hive-001"},
+        "firstTimestamp": stamp,
+        "lastTimestamp": stamp,
+        "count": 1,
+    }
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_a_healthy_release_still_holds_the_next_hive_for_its_cool_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    waited: list[float] = []
+    clock = wall_clock(monkeypatch, module, lambda now: waited.append(now))
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "own")
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    start = clock[0]
+    module.acquire(cluster, "default", "shared", "second", cool_off_seconds=20)
     assert cluster.lease["spec"]["holderIdentity"] == "second"
-    assert cluster.lease["spec"]["renewTime"] == module.micro_time(clock[0])
+    assert all(moment - start < 20 for moment in waited[:-1])
+    assert clock[0] - start >= 20
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+@pytest.mark.parametrize("clock", [0.0, 1.0, 1800.0, 1_700_000_000.0])
+def test_a_lease_that_never_existed_skips_the_cool_off_at_any_clock_value(
+    monkeypatch: pytest.MonkeyPatch, clock: float
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    monkeypatch.setattr(module.time, "time", lambda: clock)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_release_records_when_the_hive_was_confirmed_healthy(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    monkeypatch.setattr(module.time, "time", lambda: 123.0)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "own")
+    assert cluster.lease["metadata"]["annotations"][module.HEALTHY_ANNOTATION] == "123.0"
+    assert module.healthy_at(cluster.lease) == 123.0
+    assert module.healthy_at(None) is None
 
 
 def test_a_lease_without_a_renew_time_or_duration_never_expires() -> None:
@@ -174,7 +397,7 @@ def test_only_the_owner_can_release_after_the_current_generation_serves():
     with pytest.raises(RuntimeError, match="^only the rollout owner can release the lease$"):
         module.release(cluster, "default", "shared", "second", "hive", "hive-worker-hive")
     module.release(cluster, "default", "shared", "first", "hive", "hive-worker-hive")
-    module.acquire(cluster, "default", "shared", "second", timeout=0)
+    module.acquire(cluster, "default", "shared", "second", timeout=0, cool_off_seconds=0)
     assert cluster.lease["spec"]["holderIdentity"] == "second"
 
 
@@ -293,7 +516,7 @@ def test_owner_retry_and_waiting_retry_preserve_the_same_lease(monkeypatch):
         module.release(cluster, "default", "shared", "first", "hive", "own")
 
     monkeypatch.setattr(module.time, "sleep", recovered)
-    module.acquire(cluster, "default", "shared", "next")
+    module.acquire(cluster, "default", "shared", "next", cool_off_seconds=0)
     assert slept == [5]
     assert cluster.lease["spec"]["holderIdentity"] == "next"
     assert cluster.calls[-1][2]["metadata"]["resourceVersion"]
@@ -310,6 +533,15 @@ def test_missing_lease_and_missing_replacement_never_release_ownership():
     with pytest.raises(RuntimeError, match="^replacement hive is not serving; rollout ownership retained$"):
         module.release(cluster, "default", "shared", "first", "hive", "own")
     assert cluster.lease["spec"]["holderIdentity"] == "first"
+
+
+def test_a_successful_release_clears_any_stale_release_failed_annotation():
+    module = rollout()
+    cluster = Cluster()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.lease["metadata"].setdefault("annotations", {})[module.RELEASE_FAILED_ANNOTATION] = "1"
+    module.release(cluster, "default", "shared", "first", "hive", "own")
+    assert module.RELEASE_FAILED_ANNOTATION not in cluster.lease["metadata"]["annotations"]
 
 
 @pytest.mark.parametrize("action", ["acquire", "release", "ready"])
@@ -418,18 +650,25 @@ def test_resource_names_are_quoted_as_single_url_segments():
     assert cluster.calls[-2][:2] == ("GET", "/apis/apps/v1/namespaces/team%2Fone/deployments/hive%2Ftwo")
 
 
-@pytest.mark.parametrize("action", ["acquire", "release", "abandon"])
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+@pytest.mark.parametrize("action", ["acquire", "release", "abandon", "clear"])
 def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.MonkeyPatch, action: str) -> None:
     import sys
 
     module = rollout()
     api, calls = object(), []
     monkeypatch.setattr(module, "Kubernetes", lambda: api)
-    monkeypatch.setattr(module, action, lambda *args: calls.append(args))
+    monkeypatch.setattr(module, action, lambda *args, **kwargs: calls.append((args, kwargs)))
     monkeypatch.setattr(sys, "argv", ["rollout", action])
     module.main()
     defaults = (api, "default", "agentihooks-hive-rollout", "")
-    assert calls == [defaults if action != "release" else (*defaults, "", "")]
+    if action == "acquire":
+        expected = (defaults, {"cool_off_seconds": module.DEFAULT_COOL_OFF_SECONDS, "hive_namespace": ""})
+    elif action == "release":
+        expected = ((*defaults, "", ""), {})
+    else:
+        expected = (defaults, {})
+    assert calls == [expected]
     calls.clear()
     monkeypatch.setattr(
         sys,
@@ -447,11 +686,19 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
             "workers",
             "--deployment",
             "one,two",
+            "--cool-off-seconds",
+            "60",
         ],
     )
     module.main()
     override = (api, "rolls", "shared", "hive/app")
-    assert calls == [override if action != "release" else (*override, "workers", "one,two")]
+    if action == "acquire":
+        expected = (override, {"cool_off_seconds": 60, "hive_namespace": "workers"})
+    elif action == "release":
+        expected = ((*override, "workers", "one,two"), {})
+    else:
+        expected = (override, {})
+    assert calls == [expected]
 
 
 def test_unknown_hook_actions_never_contact_kubernetes(monkeypatch):

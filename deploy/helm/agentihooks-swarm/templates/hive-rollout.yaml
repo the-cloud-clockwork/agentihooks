@@ -3,6 +3,7 @@
 {{- $name := printf "%s-rollout" (include "swarm.fullname" .) }}
 {{- $namespace := required "workers.rollout.namespace is required" $workers.rollout.namespace }}
 {{- $lease := required "workers.rollout.leaseName is required" $workers.rollout.leaseName }}
+{{- $coolOff := required "workers.rollout.coolOffSeconds is required" $workers.rollout.coolOffSeconds }}
 {{- $hookImage := $workers.image }}
 {{- if regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" (toString .Chart.AppVersion) }}
 {{- $hookImage = merge (dict "tag" (toString .Chart.AppVersion)) $workers.image }}
@@ -74,6 +75,9 @@ rules:
     resources: [deployments]
     resourceNames: {{ $deployments | toJson }}
     verbs: [get]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -131,6 +135,10 @@ spec:
             - {{ $.Release.Namespace | quote }}
             - --deployment
             - {{ join "," $deployments | quote }}
+            {{- if eq $action "acquire" }}
+            - --cool-off-seconds
+            - {{ $coolOff | quote }}
+            {{- end }}
           resources:
             requests:
               cpu: 50m
