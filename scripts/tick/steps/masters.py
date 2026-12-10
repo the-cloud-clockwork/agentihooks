@@ -578,7 +578,7 @@ def _master_tools(slug: str, store: RedisStore, runtime: Any) -> Tools:
 tick: Any = import_module("scripts.swarm.tick")
 
 
-def _slave_seats(tick: Any, get: Callable[[str], Any]) -> Any:
+def _slave_seats(tick: Any, get: Get) -> Any:
     from scripts.swarm_v2 import slave_seats
 
     return tick.skip_refused(
