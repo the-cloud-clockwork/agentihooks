@@ -140,17 +140,18 @@ def test_the_primary_login_at_its_reserve_is_skipped_for_the_next_in_order(rende
     assert [account for account, _, _ in checked] == ["thecloudclockworkatgmail_com"]
 
 
-def test_a_reserved_primary_login_refusal_names_its_account_and_week(
-    rendered: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_reserved_primary_login_alone_still_routes_and_names_its_week(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     _slot(1, PREFERRED)
     monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
     monkeypatch.setattr(master_logins, "week_left", lambda *_: 2.0)
-    with pytest.raises(login.LoginRefused) as refused:
-        claude_ai.prepare(_environ(rendered), rendered.parent)
-    assert (
-        str(refused.value)
-        == "no usable claude ai login: nestor_coltatgmail_com is the primary login reserve at 2% of the week left"
+    assert claude_ai.prepare(_environ(rendered), rendered.parent)[1:] == ("nestor_coltatgmail_com", 1)
+    assert capsys.readouterr().err == (
+        "[agenti] nestor_coltatgmail_com is the primary login reserve at 2% of the week left; routing on it anyway\n"
     )
 
 
@@ -289,8 +290,8 @@ def test_no_usable_login_refuses_with_every_reason_and_never_routes_a_token(rend
     with pytest.raises(RoutingError) as refused:
         claude_ai.launch_claude("/opt/claude", [], _environ(rendered, AH_CC_TOKEN_workeratexample_com="x"), "")
     assert str(refused.value) == (
-        "no usable claude ai login: nestor_coltatgmail_com has 3% left; "
-        f"thecloudclockworkatgmail_com: {native_login.EXPIRED}"
+        f"no usable claude ai login: thecloudclockworkatgmail_com: {native_login.EXPIRED}; "
+        f"nestor_coltatgmail_com: {native_login.EXPIRED}"
     )
     assert executed == []
 
@@ -322,20 +323,32 @@ def test_a_chosen_slot_wins_over_the_login_order(
     assert capsys.readouterr().out == "[agenti] account=thecloudclockworkatgmail_com route=claude-ai slot=2\n"
 
 
-def test_a_spent_chosen_slot_refuses_without_trying_another(
-    rendered: Path, monkeypatch: pytest.MonkeyPatch, executed: list[tuple[str, list[str], dict[str, str]]]
+def test_a_chosen_slot_routes_without_reading_its_quota(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, checked: list[tuple[str, str, str]]
 ) -> None:
-    from scripts.claude_quota_balancer import RoutingError
-
     _slot(1, PREFERRED)
     _slot(2, SECOND)
-    monkeypatch.setattr(
-        master_logins, "left", _left({"nestor_coltatgmail_com": 3.0, "thecloudclockworkatgmail_com": 60.0})
-    )
-    with pytest.raises(RoutingError) as refused:
-        claude_ai.launch_claude("/opt/claude", ["--slot=1"], _environ(rendered), "")
-    assert str(refused.value) == "no usable claude ai login: nestor_coltatgmail_com has 3% left"
-    assert executed == []
+
+    def unread(*_: object) -> float:
+        raise AssertionError("a chosen slot never reads quota")
+
+    monkeypatch.setattr(master_logins, "left", unread)
+    monkeypatch.setattr(master_logins, "week_left", unread)
+    assert claude_ai.prepare(_environ(rendered), rendered.parent, 1)[1:] == ("nestor_coltatgmail_com", 1)
+    assert [account for account, _, _ in checked] == ["nestor_coltatgmail_com"]
+
+
+def test_every_spent_login_still_routes_on_the_first_in_order(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _slot(1, SECOND)
+    _slot(2, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 3.0)
+    assert claude_ai.prepare(_environ(rendered), rendered.parent)[1:] == ("nestor_coltatgmail_com", 2)
+    assert capsys.readouterr().err == "[agenti] nestor_coltatgmail_com has 3% left; routing on it anyway\n"
 
 
 def test_an_empty_chosen_slot_refuses_naming_the_slot(
@@ -346,7 +359,7 @@ def test_an_empty_chosen_slot_refuses_naming_the_slot(
     _slot(1, PREFERRED)
     monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
     with pytest.raises(RoutingError, match="^master login slot 3 holds no login$"):
-        claude_ai.launch_claude("/opt/claude", ["--slot", "3"], _environ(rendered), "")
+        claude_ai.launch_claude("/opt/claude", ["--slot=3"], _environ(rendered), "")
     assert executed == []
 
 

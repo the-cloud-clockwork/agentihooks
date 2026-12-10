@@ -168,16 +168,19 @@ on.
   `operator@example.com,second@example.com`); logins it does not
   name follow in slot order. The first entry is the primary login: at or under
   `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` (default 2) of its week left,
-  nothing new places there and it is skipped for the next login in order,
-  above that reserve it is still offered first. A login with 10% or less left
-  on its five hour or week window (the shared drain floor) is skipped, and so
-  is one whose `claude auth status --text` check fails. A slot with only an
+  it moves behind the other logins, above that reserve it is still offered
+  first. A login with 10% or less left on its five hour or week window (the
+  shared drain floor) also moves behind the others. Quota only orders the
+  logins: the route is a force, so when every login is spent it still launches
+  on the first in order that passes its `claude auth status --text` check and
+  prints `[agenti] <reason>; routing on it anyway` on stderr. A login whose
+  status check fails is skipped. A slot with only an
   OpenBao copy is restored into its home first, unless a master holds that
   slot.
 - **Chosen slot.** `--slot N` (or `--slot=N`) tries only stored slot `N`,
-  ignoring the order, with the same reserve, drain floor and status checks.
-  When that slot is unusable the launch refuses with its reason and tries no
-  other slot; an empty slot refuses with `master login slot N holds no login`,
+  ignoring the order and whatever quota it has left; only its status check
+  applies. When that check fails the launch refuses with its reason and tries
+  no other slot; an empty slot refuses with `master login slot N holds no login`,
   and a value outside 1 to `AGENTIHOOKS_MASTER_LOGIN_SLOTS` with
   `master login slot N is outside 1 to <cap>`. The flag never reaches Claude.
   `agentihooks claude login --master --list` shows which account each slot
@@ -275,8 +278,6 @@ see [saved account on a hive launch](../pillars/hives.md#saved-account-on-a-hive
 |---|---|---|
 | `no claude ai login is stored: run agentihooks claude login --master` | No slot holds a login and no OpenBao record has one | Run the command it names |
 | `no usable claude ai login: <reasons>` | Every login was skipped; the reasons are joined with `; ` | Read each reason below |
-| `<account> has <n>% left` (a reason) | The tighter of the five hour and week windows is at or under 10% left | Wait for the window to reset, or store another login |
-| `<account> is the primary login reserve at <n>% of the week left` (a reason) | The first login in the order is at its week reserve | Wait for its week to reset; the next login in the order is tried meanwhile |
 | `<account>: native Claude login is expired or missing; renew the native Claude login` (a reason) | `claude auth status --text` did not report a Claude account | `agentihooks claude login --master --slot <n>` for that slot |
 | `<account>: native Claude login could not be checked` (a reason) | `claude` was missing or the check took over 30 seconds | Check that `claude` is on `PATH` and starts |
 | `<path> sets apiKeyHelper`, `<path> sets <names>`, `<path> sets forceLoginMethod <value>` | `/etc/claude-code/managed-settings.json`, the rendered profile's `settings.json`, or the project's `.claude/settings.json` or `.claude/settings.local.json` sets an `apiKeyHelper`, an `env` entry such as `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` or a `CLAUDE_CODE_OAUTH_` variable, or a `forceLoginMethod` other than `claudeai` | Remove that setting from the named file; this check runs before any login is read |

@@ -73,6 +73,14 @@ def _number(chosen: str) -> int:
     return number
 
 
+def _spent(environ: Mapping[str, str], found: str, now: float) -> str:
+    week_left = master_logins.week_left(found, now)
+    if reservation.primary_reserved(found, week_left, environ):
+        return RESERVED.format(account=found, left=week_left)
+    left = master_logins.left(found, now)
+    return SPENT.format(account=found, left=left) if quota_state.draining(left) else ""
+
+
 def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> tuple[dict[str, str], str, int]:
     refused = login.refusal(claude_home(environ), cwd)
     if refused:
@@ -85,15 +93,8 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
     if not candidates:
         raise login.LoginRefused(EMPTY)
     now, reasons = time.time(), list[str]()
-    for number, found, copy in candidates:
-        week_left = master_logins.week_left(found, now)
-        if reservation.primary_reserved(found, week_left, environ):
-            reasons.append(RESERVED.format(account=found, left=week_left))
-            continue
-        left = master_logins.left(found, now)
-        if quota_state.draining(left):
-            reasons.append(SPENT.format(account=found, left=left))
-            continue
+    spent = {number: "" if slot is not None else _spent(environ, found, now) for number, found, _ in candidates}
+    for number, found, copy in sorted(candidates, key=lambda candidate: bool(spent[candidate[0]])):
         _restored(number, copy)
         child = {**login.child(environ, _home(environ, number), found), STORE: str(login.home(number))}
         try:
@@ -101,6 +102,8 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
         except native_login.LoginError as exc:
             reasons.append(f"{found}: {exc}")
             continue
+        if spent[number]:
+            print(f"[agenti] {spent[number]}; routing on it anyway", file=sys.stderr)
         return child, found, number
     raise login.LoginRefused(NONE.format(reasons="; ".join(reasons)))
 

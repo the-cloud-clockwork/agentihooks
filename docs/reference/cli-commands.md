@@ -424,7 +424,7 @@ agenti --route work             # force AH_CC_TOKEN_work, ignore the cap
 agenti --model fable            # Fable models also weigh the separate Fable quota
 agenti --route api              # force the api side; fails when no api endpoint is configured
 agenti --route claude-ai        # a stored claude ai login; only a front door master falls back to a token
-agenti --route claude-ai --slot 2   # only stored claude ai login slot 2; refuses if it is unusable
+agenti --route claude-ai --slot 2   # only stored claude ai login slot 2, whatever quota it has left
 ```
 
 `--route claude-ai` picks a stored claude ai login by

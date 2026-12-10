@@ -1000,7 +1000,8 @@ def forced(environ: Mapping[str, str], route: str) -> RouteDecision:
 def _forced_credential(credential: Credential, environ: Mapping[str, str]) -> RouteDecision:
     from scripts.routing import reservation
 
-    if not reservation.is_master_session(environ):
+    worker = environ.get("AGENTIHOOKS_SWARM") or environ.get("AGENTIHOOKS_SLOT_HIVE")
+    if worker and not reservation.is_master_session(environ):
         gate = reservation.slot_gate(HARNESS, environ)
         if account_key(credential.account) in gate.accounts:
             results, _ = collect_results([credential], environ=environ)
