@@ -16717,6 +16717,7 @@
     {
       "id": "preparse-plugins-import-no-graded-module",
       "origin": "regression",
+      "semgrep_rule": "feature-preparse-plugins-import-no-graded-module",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-44318348402-0",
       "behaviour": "Every repository plugin that the workflows, their actions, the pytest config or the CI lab pass to pytest with -p imports no hooks or scripts module when it loads. pytest imports those plugins before pytest-cov starts measuring in any process, so the graded packages first import after measuring starts in the controller and the coverage ratchet sees the import time lines of the scripts package and scripts.gh_config on every head.",
       "seam": "a fresh interpreter per plugin imports each repository plugin named after -p and lists the hooks and scripts modules its import added to sys.modules",
