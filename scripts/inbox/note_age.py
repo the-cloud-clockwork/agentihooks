@@ -18,8 +18,8 @@ def age(note: dict[str, Any], now: int) -> str:
     at = note.get("at")
     if not isinstance(at, int):
         return ""
-    elapsed = max(0, now - at)
-    days = elapsed // DAY_MS
+    elapsed = now - at
+    days = max(0, elapsed // DAY_MS)
     text = f"{days} day old" if days == 1 else f"{days} days old"
     return text + STALE if elapsed > FRESH_DAYS * DAY_MS else text
 

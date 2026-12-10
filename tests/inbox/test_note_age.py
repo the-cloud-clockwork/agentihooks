@@ -1,8 +1,11 @@
+import copy
 from types import SimpleNamespace
 
 import pytest
 
 from scripts.inbox import note_age
+from scripts.seat_brief import sources
+from scripts.swarm import prompt
 
 DAY = note_age.DAY_MS
 
@@ -15,6 +18,7 @@ def test_a_note_with_no_at_has_no_age() -> None:
 @pytest.mark.feature("seat-note-age")
 def test_a_note_with_a_non_integer_at_has_no_age() -> None:
     assert note_age.age({"text": "x", "at": "10"}, 100) == ""
+    assert note_age.age({"text": "x", "at": 1.5}, 100) == ""
 
 
 @pytest.mark.feature("seat-note-age")
@@ -66,3 +70,12 @@ def test_label_with_no_time_is_the_bare_maturity() -> None:
 def test_now_ms_reads_the_wall_clock_in_milliseconds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(note_age, "time", SimpleNamespace(time=lambda: 12.5))
     assert note_age.now_ms() == 12_500
+
+
+@pytest.mark.feature("seat-note-age")
+def test_printing_a_note_leaves_the_stored_note_as_it_was() -> None:
+    notes = [{"maturity": "canon", "text": "kept", "at": 0, "number": 1, "seat": "eng-1@sw"}]
+    stored = copy.deepcopy(notes)
+    assert sources.seat_notes(notes, "eng-1@sw", 20 * DAY).canon == ("- canon, 20 days old, check before acting: kept",)
+    assert prompt.learned_lines(notes, 20 * DAY)[1] == "- canon, 20 days old, check before acting: kept"
+    assert notes == stored
