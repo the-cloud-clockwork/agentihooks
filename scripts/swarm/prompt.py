@@ -209,7 +209,7 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         f'- Record a lesson the next master should know with {me} learned "<lesson because reason>".',
         f"- Raise a learned note that has held up: {me} learned --all lists every seat's notes with their numbers, and "
         f'{me} promote <seat> <number> insight|canon --reason "<why>" raises one. Only you and the operator make '
-        "a note canon.",
+        'a note canon, and only with --warrant "<the operator\'s quoted words or the evidence that earned it>".',
         f"- Keep the swarm culture current: {me} culture add TEXT registers one new line and retires superseded guidance. "
         f"{me} culture show prints it; {me} culture set FILE replaces and reindexes the whole text. "
         f"Use {me} reindex for existing notes and culture. Every new occupant of every seat reads it.",
