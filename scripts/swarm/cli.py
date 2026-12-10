@@ -55,7 +55,7 @@ from scripts.handoff import envelope as handoff_envelope
 from scripts.handoff import transfers
 from scripts.handoff.resolve import Resolver
 from scripts.hive import scope
-from scripts.inbox import exits, outbox
+from scripts.inbox import exits, note_age, outbox
 from scripts.inbox import relay as relay
 from scripts.inbox import wake as wake
 from scripts.inbox.seats import CANON, SeatError, is_seat, seat_address
@@ -2646,8 +2646,9 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
 
 def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
     store.config(slug)
+    now = now_ms()
     for note in store.memory.scoped(slug, seat, all_seats=all_seats):
-        print(f"{note['seat']}\t{note['number']}\t{note['maturity']}\t{note['text']}")
+        print(f"{note['seat']}\t{note['number']}\t{note['maturity']}\t{note_age.age(note, now)}\t{note['text']}")
 
 
 def cmd_promote(store, args):

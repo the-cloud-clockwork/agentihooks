@@ -1,0 +1,14 @@
+rules:
+  - id: feature-seat-note-age
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-10, every learned note shows its age wherever it is printed: build the line from
+      note_age.label, never from the bare maturity.
+    patterns:
+      - pattern: 'f"- {$NOTE[''maturity'']}: {$NOTE[''text'']}"'
+    paths:
+      include:
+        - /scripts/seat_brief/sources.py
+        - /scripts/swarm/prompt.py
+        - '*.test.py'

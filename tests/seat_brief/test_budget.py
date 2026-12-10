@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from scripts import seat_brief
+from scripts.inbox import note_age
 from scripts.quick import member, paths, registry
 from scripts.seat_brief import sources
 from scripts.swarm.store import AgentRecord, RedisStore
@@ -13,6 +14,11 @@ pytestmark = pytest.mark.unit
 
 SEAT = "eng-1@sw"
 ENVIRON = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "engineer@323133-0001"}
+
+
+@pytest.fixture(autouse=True)
+def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sources.note_age.time, "time", lambda: 0.0)
 
 
 @pytest.fixture
@@ -66,9 +72,9 @@ def test_default_budget_keeps_culture_canon_and_newest_own_notes_from_1100(
     assert out.startswith(f"Seat {SEAT}.\nCulture:\nCulture takes priority.\nHandoff:\n")
     labels = ["Culture", "Handoff", "Latest recap", "Canon notes", "Learned notes"]
     assert [out.index(f"\n{label}:\n") for label in labels] == sorted(out.index(f"\n{label}:\n") for label in labels)
-    assert "- canon: The shared canon." in out
+    assert "- canon, 0 days old: The shared canon." in out
     assert "Another seat insight." not in out
-    shown = re.findall(r"(?m)^- note: own-(\d{4}) 漢字$", out)
+    shown = re.findall(r"(?m)^- note, 0 days old: own-(\d{4}) 漢字$", out)
     assert shown[0] == "1099"
     assert "0000" not in shown
     assert shown == sorted(shown, reverse=True)
@@ -85,9 +91,9 @@ def test_configured_budget_counts_utf8_and_the_final_newline(
     assert seat_brief.main(["brief"], environ) == 0
     out = capsys.readouterr().out
     assert len(out.encode("utf-8")) <= budget
-    assert "- note: own-1099 漢字\n" in out
+    assert "- note, 0 days old: own-1099 漢字\n" in out
     assert "�" not in out
-    shown = re.findall(r"(?m)^- note: own-\d{4} 漢字$", out)
+    shown = re.findall(r"(?m)^- note, 0 days old: own-\d{4} 漢字$", out)
     assert out.endswith(f"{1100 - len(shown)} notes omitted; read them with agentihooks seat notes.\n")
 
 
@@ -103,8 +109,8 @@ def test_canon_overflow_keeps_newest_canon_and_the_own_notes_share(
     assert len(out.encode("utf-8")) <= 512
     assert "canon-29" in out
     assert "canon-00" not in out
-    assert "- note: own-0001 漢字\n- note: own-0000 漢字\n" in out
-    shown = re.findall(r"(?m)^- canon: canon-\d{2} ", out)
+    assert "- note, 0 days old: own-0001 漢字\n- note, 0 days old: own-0000 漢字\n" in out
+    shown = re.findall(r"(?m)^- canon, 0 days old: canon-\d{2} ", out)
     assert out.endswith(f"{30 - len(shown)} notes omitted; read them with agentihooks seat notes.\n")
 
 
@@ -120,10 +126,10 @@ def test_seat_notes_order_canon_first_then_newest_own_notes_and_data() -> None:
         {"maturity": "note", "text": "withheld", "at": 6, "seat": SEAT, "withheld": True},
         {"maturity": "data", "text": "raw data", "at": 7, "seat": SEAT},
     ]
-    assert sources.seat_notes(notes, SEAT) == sources.Learned(
-        canon=("- canon: new canon", "- canon: old canon"),
-        own=("- note: new own", "- insight: new insight", "- note: old own"),
-        data=("- data: raw data",),
+    assert sources.seat_notes(notes, SEAT, 0) == sources.Learned(
+        canon=("- canon, 0 days old: new canon", "- canon, 0 days old: old canon"),
+        own=("- note, 0 days old: new own", "- insight, 0 days old: new insight", "- note, 0 days old: old own"),
+        data=("- data, 0 days old: raw data",),
     )
 
 
@@ -174,7 +180,7 @@ def test_oversized_culture_is_clipped_at_a_utf8_boundary_and_leaves_notes_their_
     assert kept and set(kept) == {"漢"}
     assert f"\nCulture clipped: {3300 - len(kept.encode())} bytes dropped; read it whole with " in out
     assert "agentihooks swarm sw culture show.\nHandoff:\nnone\n" in out
-    assert "- note: own-0001 漢字\n- note: own-0000 漢字\n" in out
+    assert "- note, 0 days old: own-0001 漢字\n- note, 0 days old: own-0000 漢字\n" in out
     assert "�" not in out
     assert out.endswith("0 notes omitted; read them with agentihooks seat notes.\n")
 
@@ -201,7 +207,8 @@ def test_all_complete_notes_that_exactly_fit_are_shown(store: RedisStore, capsys
     store.memory.learn(SEAT, "earlier", "two", 2)
     expected = (
         "Seat eng-1@sw.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
-        "Learned notes:\n- note: two\n- note: one\n0 notes omitted; read them with agentihooks seat notes.\n"
+        "Learned notes:\n- note, 0 days old: two\n- note, 0 days old: one\n"
+        "0 notes omitted; read them with agentihooks seat notes.\n"
     )
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(len(expected.encode()))}) == 0
     assert capsys.readouterr().out == expected
@@ -244,9 +251,30 @@ def test_seat_notes_order_ties_and_keep_legacy_records() -> None:
         {"maturity": "note", "text": "timestamp", "at": 3, "number": 0, "seat": SEAT},
         {"maturity": "note", "text": "number one", "at": 0, "number": 1, "seat": SEAT},
     ]
-    assert sources.seat_notes(notes, SEAT) == sources.Learned(
-        canon=("- canon: newer canon", "- canon: older canon", "- canon: tied canon B", "- canon: tied canon A"),
-        own=("- note: timestamp", "- note: number one", "- note: legacy"),
+    assert sources.seat_notes(notes, SEAT, 0) == sources.Learned(
+        canon=(
+            "- canon, 0 days old: newer canon",
+            "- canon, 0 days old: older canon",
+            "- canon, 0 days old: tied canon B",
+            "- canon, 0 days old: tied canon A",
+        ),
+        own=("- note, 0 days old: timestamp", "- note, 0 days old: number one", "- note: legacy"),
+    )
+
+
+@pytest.mark.feature("seat-note-age")
+def test_seat_notes_prints_the_age_and_mark_and_leaves_a_note_with_no_at_unchanged() -> None:
+    now = 20 * note_age.DAY_MS
+    notes = [
+        {"maturity": "canon", "text": "shared canon", "at": 0, "number": 1, "seat": "ci-1@sw"},
+        {"maturity": "note", "text": "own note", "at": now, "number": 1, "seat": SEAT},
+        {"maturity": "data", "text": "own figure", "at": now, "number": 2, "seat": SEAT},
+        {"maturity": "note", "text": "legacy", "seat": SEAT},
+    ]
+    assert sources.seat_notes(notes, SEAT, now) == sources.Learned(
+        canon=("- canon, 20 days old, check before acting: shared canon",),
+        own=("- note, 0 days old: own note", "- note: legacy"),
+        data=("- data, 0 days old: own figure",),
     )
 
 

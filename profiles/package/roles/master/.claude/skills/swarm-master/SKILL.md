@@ -127,7 +127,10 @@ ledger refuses the write when they do not, instead of writing it unlocked;
   order, inside a byte budget. A clipped part ends on a line naming the
   command that prints it whole; the footer counts the notes left out and
   names `agentihooks seat notes`, which pages them. Done when you have read
-  all five parts and the footer.
+  all five parts and the footer. Each note prints its age, and one marked to
+  check before acting is checked against live evidence before you act on it;
+  when it still holds, write the lesson again with what you found so the
+  newer note replaces it.
 - `agentihooks api --slug <slug> --as <name> join --role orchestrator`, once.
 - Keep `agentihooks ledger watch <slug> --as <name>` running in the
   background for the whole session (a Monitor in Claude Code) and re-arm it

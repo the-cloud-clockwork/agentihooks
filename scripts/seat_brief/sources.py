@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from scripts.gates.base import Who
 from scripts.handoff import check, transfers
+from scripts.inbox import note_age
 from scripts.quick import member, paths
 from scripts.swarm import naming, priming_trace
 from scripts.swarm import store as swarm_store
@@ -84,10 +85,10 @@ def ordered_notes(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
-def seat_notes(notes: list[dict[str, Any]], seat: str) -> Learned:
+def seat_notes(notes: list[dict[str, Any]], seat: str, now: int) -> Learned:
     """The shared canon and the seat's own notes and data, one printed line each, in brief order."""
     kept = [
-        (note["maturity"], f"- {note['maturity']}: {note['text']}")
+        (note["maturity"], f"- {note_age.label(note, now)}: {note['text']}")
         for note in ordered_notes(notes)
         if note["maturity"] == CANON or note["seat"] == seat
     ]
@@ -114,6 +115,7 @@ class RedisSeat:
     slug: str
     name: str
     store: Callable[[], Any]
+    clock: Callable[[], int] = note_age.now_ms
 
     def brief(self) -> Brief | None:
         store: Any = self.store()
@@ -135,7 +137,7 @@ class RedisSeat:
             handoff=store.handoff(self.slug, agent.task) or transfers.last_handoff(store, self.slug, agent.task),  # pyright: ignore[reportUnknownMemberType]
             culture=held["culture"],
             recap=recaps[0]["text"] if recaps else "",
-            learned=seat_notes(held["learned"], agent.seat),
+            learned=seat_notes(held["learned"], agent.seat, self.clock()),
             reads=Reads(culture=f"agentihooks swarm {self.slug} culture show"),
         )
 
