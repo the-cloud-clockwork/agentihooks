@@ -37,6 +37,7 @@
     "tests/test_warrant_shown_check.py::test_a_renderer_that_prints_the_bare_text_fails_by_name",
     "tests/test_warrant_shown_check.py::test_a_seat_resource_that_drops_the_warrant_fails_by_name",
     "tests/test_warrant_shown_check.py::test_a_listing_row_that_drops_a_column_fails_by_name",
+    "tests/test_warrant_shown_check.py::test_a_listing_that_prints_every_row_and_then_refuses_fails_by_name",
     "tests/test_warrant_shown_check.py::test_a_hard_gate_that_misjudges_a_learned_form_fails_by_name",
     "tests/test_warrant_shown_check.py::test_a_name_with_no_expected_answer_stops_the_check",
     "tests/test_warrant_shown_check.py::test_run_as_a_program_the_check_exits_with_its_status"

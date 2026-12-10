@@ -28,6 +28,7 @@ STALE = "15 days old, check before acting"
 ROWS = (f"{SEAT}\t1\tcanon\t{STALE}\tcaps stay at four\t{WORDS}", f"{SEAT}\t2\tnote\t{STALE}\tplain note\t")
 NAMES = ("the canon note's warrant after its text", "the plain note's unchanged line")
 COLUMNS = ("the canon note's six columns", "the plain note's empty warrant column")
+WHOLE = "an end with no refusal"
 GATE = ("the canon note with its warrant", "the refusal of a warrant with no maturity")
 NOTE = "caps stay at four because the operator said so"
 ALLOWED = [NOTE, "--maturity", "canon", "--warrant", WORDS]
@@ -46,9 +47,14 @@ def _line(part: str, missing: list[str]) -> str:
     return LACKS.format(part=part, what=" and ".join(missing)) if missing else HELD.format(part=part)
 
 
+def _missing(printed: list[str], expected: tuple[str, ...], names: tuple[str, ...]) -> list[str]:
+    """The name of every expected line that is not among what was printed."""
+    return [name for name, line in zip(names, expected, strict=True) if line not in printed]
+
+
 def _checked(part: str, printed: list[str], expected: tuple[str, ...], names: tuple[str, ...]) -> str:
     """The line for one printing part: every expected line is among what it printed."""
-    return _line(part, [name for name, line in zip(names, expected, strict=True) if line not in printed])
+    return _line(part, _missing(printed, expected, names))
 
 
 class _Memory:
@@ -92,16 +98,22 @@ def _gate() -> str:
     return _line("hard gate", [name for name, held in zip(GATE, answers, strict=True) if not held])
 
 
+def _listing() -> str:
+    """The line for the learned listing: failing when a row is missing or when the listing ends with a refusal,
+    which the line then carries."""
+    printed, refused = _listed()
+    return _line("learned listing", [*_missing(printed, ROWS, COLUMNS), *([WHOLE] if refused else [])]) + refused
+
+
 def lines() -> list[str]:
     """One line per part of the feature, failing where the part lacks what it must print or allow."""
     notes = _notes(NOW)
     learned = sources.seat_notes(notes, SEAT, NOW)
-    listed, refused = _listed()
     return [
         _checked("seat_notes renderer", [*learned.own, *learned.canon], LINES, NAMES),
         _checked("learned_lines renderer", prompt.learned_lines(notes, NOW), LINES, NAMES),
         _checked("seat_text renderer", _resource(), LINES, NAMES),
-        _checked("learned listing", listed, ROWS, COLUMNS) + refused,
+        _listing(),
         _gate(),
     ]
 

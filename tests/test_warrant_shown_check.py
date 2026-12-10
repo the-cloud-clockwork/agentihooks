@@ -13,6 +13,7 @@ from scripts.feature_checks import warrant_shown as check
 from scripts.inbox import warrant
 from scripts.seat_brief import sources
 from scripts.swarm import learned_cli, prompt
+from scripts.swarm.store import SwarmError
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -20,6 +21,7 @@ PARTS = ("seat_notes renderer", "learned_lines renderer", "seat_text renderer", 
 HELD = [f"the {part} holds the shown warrant" for part in PARTS]
 WARRANT, PLAIN = "the canon note's warrant after its text", "the plain note's unchanged line"
 SIX, EMPTY = "the canon note's six columns", "the plain note's empty warrant column"
+WHOLE = "an end with no refusal"
 PASSES, STOPS = "the canon note with its warrant", "the refusal of a warrant with no maturity"
 Row = Callable[[dict[str, Any], int], str]
 
@@ -102,9 +104,12 @@ def test_a_seat_resource_that_drops_the_warrant_fails_by_name(
 @pytest.mark.parametrize(
     "row,what",
     [
-        (_four_columns, f"{SIX} and {EMPTY}: {learned_cli.UNLISTED.format(notes='eng-1@sw 1, eng-1@sw 2')}"),
+        (
+            _four_columns,
+            f"{SIX} and {EMPTY} and {WHOLE}: {learned_cli.UNLISTED.format(notes='eng-1@sw 1, eng-1@sw 2')}",
+        ),
         (_no_warrant, SIX),
-        (_no_empty_column, f"{EMPTY}: {learned_cli.UNLISTED.format(notes='eng-1@sw 2')}"),
+        (_no_empty_column, f"{EMPTY} and {WHOLE}: {learned_cli.UNLISTED.format(notes='eng-1@sw 2')}"),
     ],
     ids=["four columns", "warrant dropped", "empty column dropped"],
 )
@@ -119,6 +124,22 @@ def test_a_listing_row_that_drops_a_column_fails_by_name(
 
     assert check.main() == 1
     assert _lines(capsys) == _failing({3: what})
+
+
+@pytest.mark.feature("warrant-shown")
+def test_a_listing_that_prints_every_row_and_then_refuses_fails_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = learned_cli.listing
+
+    def late(notes: list[dict[str, Any]], now: int) -> None:
+        real(notes, now)
+        raise SwarmError("a late refusal")
+
+    monkeypatch.setattr(learned_cli, "listing", late)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing({3: f"{WHOLE}: a late refusal"})
 
 
 @pytest.mark.feature("warrant-shown")
