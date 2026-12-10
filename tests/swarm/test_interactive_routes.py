@@ -196,6 +196,23 @@ def test_only_the_front_door_master_seat_takes_the_native_login_route(tmp_path, 
     assert runtime._route_kind(lane, harness, task, "proof") == kind
 
 
+@pytest.mark.feature("slave-lane-quota-route-parity")
+@pytest.mark.parametrize(
+    "task,kind",
+    [
+        ({"seat": "slave@proof"}, "subscription"),
+        ({"seat": "slave-2@proof"}, "subscription"),
+        ({"seat": "slave@proof", "route_kind": "interactive"}, "interactive"),
+    ],
+)
+def test_the_slave_lane_never_takes_the_native_login_route(tmp_path, monkeypatch, task, kind):
+    from scripts import master_claude_login
+
+    monkeypatch.setattr(master_claude_login, "enabled", lambda *_: False)
+    runtime = HerdrRuntime(home=tmp_path, run=lambda *_, **__: pytest.fail("the route choice ran a command"))
+    assert runtime._route_kind("slave", "claude", task, "proof") == kind
+
+
 @pytest.mark.parametrize("handoff", [False, True])
 def test_a_front_door_master_successor_leaves_the_closed_reserved_login_account_for_an_open_one(
     tmp_path, monkeypatch, handoff

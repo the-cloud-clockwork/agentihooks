@@ -63,8 +63,10 @@ def test_live_masters_includes_any_master_lane_seat_string(swarm) -> None:
     assert live_masters(swarm.redis, SLUG) == ["bogus@sw"]
 
 
+@pytest.mark.feature("slave-lane-quota-route-parity")
 def test_launch_front_follows_the_paired_masters_front_door_status() -> None:
     assert launch_front(SLUG, "slave", SLAVE_FRONT) is True
     assert launch_front(SLUG, "slave", SLAVE_SECOND) is False
+    assert launch_front(SLUG, "master", FRONT) is True
     assert bounds(None, "slave", True) == master(True)
     assert bounds(None, "slave", False) == master(False)

@@ -1,0 +1,22 @@
+{
+  "id": "slave-lane-quota-route-parity",
+  "origin": "operator",
+  "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run. The slaves are rhe ones that will handle crons and all the shits that are over saturating the master everything that is not primary coding lr main tasks work goes to its slave, and the slave pings masters with reports every 30 mins only or asks the master stuff only when necessary. An slave has the same permissions that a master exactly the same profile model and effort. It is a clone bht with different name that work in in secondary type of work and lives to obey the master but it is as autonomous as possible.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-progress-stall",
+  "behaviour": "A slave seat launches held to its paired master's own front-door-versus-backend effort split (scripts.swarm_v2.slave_seats.launch_front, scripts.swarm.effort_range.bounds), and the slave lane sees the same reserved-account visibility, quota-account choice and route kind as the master lane (scripts.swarm.runtime.MASTER_LANES, _quota_open, _quota_account, _route_kind, preserves_effort), never the eng or ci treatment.",
+  "seam": "scripts.swarm_v2.slave_seats.launch_front, scripts.swarm.effort_range.bounds, scripts.swarm.runtime.preserves_effort, scripts.swarm.runtime.HerdrRuntime._quota_open, scripts.swarm.runtime.HerdrRuntime._quota_account, scripts.swarm.runtime.HerdrRuntime._route_kind",
+  "semgrep_rule": "feature-slave-lane-quota-route-parity",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.runtime"
+  ],
+  "tests": [
+    "tests/swarm/test_slave_seats.py::test_launch_front_follows_the_paired_masters_front_door_status",
+    "tests/test_profile_binding_transfers.py::test_only_a_lane_keeps_its_recorded_effort",
+    "tests/swarm/test_capacity.py::test_quota_open_unreserves_a_master_reserved_account_for_the_slave_lane_too",
+    "tests/swarm/test_capacity.py::test_quota_account_picks_a_master_reserved_account_for_the_slave_lane_too",
+    "tests/swarm/test_interactive_routes.py::test_the_slave_lane_never_takes_the_native_login_route"
+  ]
+}
