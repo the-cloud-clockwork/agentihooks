@@ -74,6 +74,9 @@
   "seat alarm": [
    "running"
   ],
+  "slave-seats": [
+   "running"
+  ],
   "status publish": [
    "running"
   ],
@@ -94,9 +97,6 @@
    "running"
   ]
  },
- "slave-seats": [
-  "running"
- ],
  "unmapped": [
   "automated cleanup",
   "bottleneck remedy",
