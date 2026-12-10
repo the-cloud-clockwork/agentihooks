@@ -1,7 +1,10 @@
 import pytest
 
+from hooks.context.quota_policy import _master as quota_master
+from scripts.routing.reservation import is_master_session
 from scripts.swarm.effort_range import bounds, master
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_ledger.ledger_tasks import _block_author
 from scripts.swarm_v2 import masters
 from scripts.swarm_v2.slave_seats import launch_front
 
@@ -105,3 +108,12 @@ def test_quota_account_picks_a_master_reserved_account_for_the_slave_lane_too(tm
     assert runtime._quota_account("claude", None, None, "slave").name == "a"
     with pytest.raises(SpawnError):
         runtime._quota_account("claude", None, None, "eng")
+
+
+@pytest.mark.feature("slave-permission-quota-parity")
+def test_slave_lane_gets_master_permission_and_quota_parity() -> None:
+    environ = {"AGENTIHOOKS_AGENT_NAME": "slave@abcdef-0001"}
+    assert is_master_session(environ) is True
+    assert quota_master(environ) is True
+    assert _block_author("slave@abcdef-0001") is True
+    assert _block_author("eng@abcdef-0001") is False
