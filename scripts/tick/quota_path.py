@@ -30,20 +30,15 @@ def reservation_authority(store: Any, slug: str) -> list[Any]:
 
 
 def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
-    details = {**found["details"], "host": host_authority(found["details"]["host"])}
+    details = {key: value for key, value in found["details"].items() if key != "host"}
     if "autoscale" in details:
-        scaled = details["autoscale"]
-        details["autoscale"] = {**scaled, "host": host_authority(scaled["host"])}
+        details["autoscale"] = {key: value for key, value in details["autoscale"].items() if key != "host"}
     return {
         "numeric": found["numeric"],
         "heads": found["heads"],
         "reservations": found["reservations"],
         "details": details,
     }
-
-
-def host_authority(host: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in host.items() if key != "reason"}
 
 
 def refresh(

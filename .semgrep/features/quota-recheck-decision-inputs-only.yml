@@ -4,9 +4,11 @@ rules:
     severity: ERROR
     message: >-
       The quota refresh staleness recheck compares only the numeric snapshot, heads, reservations
-      and details (host reason stripped) the decision uses. Never widen snapshot_authority to carry
-      the whole gather() result, and never compare found/fresh directly instead of through
-      snapshot_authority — unrelated ledger or agent-record churn must not raise RevisionConflict.
+      and details minus the live host sample the decision uses. Never widen snapshot_authority to
+      carry the whole gather() result, never compare found/fresh directly instead of through
+      snapshot_authority, and never keep a "host" key in the compared details, stripped reason or
+      not — unrelated ledger or agent-record churn, and host-sample jitter alike, must not raise
+      RevisionConflict.
     paths:
       include:
         - /scripts/tick/quota_path.py
@@ -17,3 +19,5 @@ rules:
       - pattern: fresh != found
       - pattern: found == fresh
       - pattern: fresh == found
+      - pattern: 'details = {**$DETAILS, "host": $HOST}'
+      - pattern: '$DETAILS["autoscale"] = {**$SCALED, "host": $HOST}'

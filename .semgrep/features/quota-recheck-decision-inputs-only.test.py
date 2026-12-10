@@ -50,3 +50,23 @@ def refresh(slug, config, store, ledger, runtime, now_ms, deadline):
     # ok: feature-quota-recheck-decision-inputs-only
     if snapshot_authority(fresh) != snapshot_authority(found):
         raise RevisionConflict("quota inputs changed while computing")
+
+
+def snapshot_authority(found):
+    # ruleid: feature-quota-recheck-decision-inputs-only
+    details = {**found["details"], "host": host_authority(found["details"]["host"])}
+    return {"numeric": found["numeric"], "heads": found["heads"], "reservations": found["reservations"], "details": details}
+
+
+def snapshot_authority(found):
+    details = {key: value for key, value in found["details"].items() if key != "host"}
+    scaled = details["autoscale"]
+    # ruleid: feature-quota-recheck-decision-inputs-only
+    details["autoscale"] = {**scaled, "host": host_authority(scaled["host"])}
+    return {"numeric": found["numeric"], "heads": found["heads"], "reservations": found["reservations"], "details": details}
+
+
+def snapshot_authority(found):
+    # ok: feature-quota-recheck-decision-inputs-only
+    details = {key: value for key, value in found["details"].items() if key != "host"}
+    return {"numeric": found["numeric"], "heads": found["heads"], "reservations": found["reservations"], "details": details}
