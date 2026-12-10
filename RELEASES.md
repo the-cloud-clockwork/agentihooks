@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1444 · 2026-12-10
+
+### 2026-12-10 · 970c47ca771d · #15656 · @agenticore-app
+
+**Golden rules of seat knowledge in the master profile; inherited handoff decisions are claims**
+
+This change adds the OpenRig study's golden rules of seat knowledge, word for word, into the master role profile, and rewrites the transfer priming so a handoff decision is a claim to verify against live evidence, never an order to obey. It matters because two inherited handoff decisions were followed blindly on 10 December and each cost hours; the fix closes that gap for the master seat now, with the remaining six packaged texts tracked on a shrinking list until a follow-up pull request covers them.
+
 ## v2.17.1441 · 2026-12-10
 
 ### 2026-12-10 · fd648bc1f3ec · #15671 · @nestorcolt
