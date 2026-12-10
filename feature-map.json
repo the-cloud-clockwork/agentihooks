@@ -18720,6 +18720,16 @@
       "rules": [
         "lab-merged-retirement-without-proof-or-ownership"
       ]
+    },
+    {
+      "id": "lab-test-argument-file",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-env-argv-too-long",
+      "behaviour": "Lab test batches preserve their exact selected node ids when a parametrized node exceeds the kernel per argument limit, including spaces and quotes, without running unselected tests.",
+      "seam": "scripts.ci_lab.run_tests.run and Sandbox.run process launch",
+      "tests": [
+        "tests/ci_lab/test_run_tests.py::test_a_batch_runs_only_its_selected_tests_when_a_node_exceeds_the_kernel_argument_limit"
+      ]
     }
   ],
   "unmapped_rules": [
