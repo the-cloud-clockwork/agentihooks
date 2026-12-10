@@ -17,6 +17,7 @@ TIMEOUT_S = 10
 
 
 def _lease(namespace: str, name: str) -> dict[str, Any] | None:
+    """Read one Lease by kubectl; an unreadable or unparsable lease is reported as None, not a halt."""
     result = subprocess.run(
         ["kubectl", "get", "lease", name, "-n", namespace, "-o", "json", "--request-timeout=10s"],
         capture_output=True,

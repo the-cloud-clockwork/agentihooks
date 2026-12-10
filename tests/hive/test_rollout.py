@@ -119,15 +119,30 @@ def test_clear_frees_a_lease_and_drops_the_release_failed_marker() -> None:
     cluster.healthy = False
     with pytest.raises(RuntimeError):
         module.release(cluster, "default", "shared", "first", "hive", "own")
-    module.clear(cluster, "default", "shared")
+    module.clear(cluster, "default", "shared", "first")
     assert cluster.lease["spec"]["holderIdentity"] == ""
     assert module.RELEASE_FAILED_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+
+
+@pytest.mark.feature("hive-rollout-staggered-cooloff")
+def test_clear_refuses_a_healthy_lease_or_the_wrong_owner() -> None:
+    module = rollout()
+    cluster = Cluster()
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(RuntimeError, match="^lease is not a stuck owner's; refusing to clear$"):
+        module.clear(cluster, "default", "shared", "first")
+    cluster.healthy = False
+    with pytest.raises(RuntimeError):
+        module.release(cluster, "default", "shared", "first", "hive", "own")
+    with pytest.raises(RuntimeError, match="^lease is not a stuck owner's; refusing to clear$"):
+        module.clear(cluster, "default", "shared", "second")
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
 
 
 def test_clear_without_a_lease_changes_nothing() -> None:
     module = rollout()
     cluster = Cluster()
-    module.clear(cluster, "default", "shared")
+    module.clear(cluster, "default", "shared", "first")
     assert cluster.lease is None
     assert [call[0] for call in cluster.calls] == ["GET"]
 
@@ -159,7 +174,7 @@ def test_the_live_incident_lease_recovers_its_own_owner_and_halts_every_other_hi
             hive_namespace="swarm-hive-003",
         )
     assert len(cluster.events) == 1
-    module.clear(cluster, "default", "agentihooks-hive-rollout")
+    module.clear(cluster, "default", "agentihooks-hive-rollout", "swarm-hive-001/swarm-hive-001")
     assert cluster.lease["spec"]["holderIdentity"] == ""
     module.acquire(cluster, "default", "agentihooks-hive-rollout", "swarm-hive-003/swarm-hive-003", timeout=0)
     assert cluster.lease["spec"]["holderIdentity"] == "swarm-hive-003/swarm-hive-003"

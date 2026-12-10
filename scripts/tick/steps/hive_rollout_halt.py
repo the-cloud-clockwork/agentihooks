@@ -12,6 +12,7 @@ from scripts.tick.steps.host import Get, held
 
 
 def _item_id(namespace: str, name: str, holder: str) -> str:
+    """Stable inbox dedupe key for one halted lease and its holder, so each gets only one fyi item."""
     return hashlib.sha256(f"hive-rollout-halt:{namespace}:{name}:{holder}".encode()).hexdigest()[:12]
 
 

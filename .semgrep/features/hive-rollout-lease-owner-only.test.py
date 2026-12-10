@@ -15,3 +15,10 @@ def through_rollout(api, namespace, name, owner):
 
     # ok: feature-hive-rollout-lease-owner-only
     acquire(api, namespace, name, owner)
+
+
+def clear(api, namespace, name, owner):
+    lease = api.request("GET", namespace, name)
+    # ok: feature-hive-rollout-lease-owner-only
+    lease["spec"]["holderIdentity"] = ""
+    return lease

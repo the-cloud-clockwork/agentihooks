@@ -96,7 +96,7 @@ def alert(api: Kubernetes, hive_namespace: str, owner: str, message: str) -> Non
     }
     try:
         api.request("POST", f"/api/v1/namespaces/{quote(hive_namespace, safe='')}/events", event)  # pragma: no mutate
-    except (RuntimeError, Conflict):
+    except (RuntimeError, Conflict, OSError):
         pass
 
 
@@ -169,6 +169,8 @@ def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
 
 
 def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespace: str, deployment: str) -> None:
+    """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving; a failed
+    serving check marks the lease release-failed and keeps ownership instead of freeing it."""
     path = lease_path(namespace, name)
     lease = api.request("GET", path)
     if lease is None or lease["spec"].get("holderIdentity") != owner:
@@ -188,16 +190,21 @@ def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespa
     api.request("PUT", path, lease)
 
 
-def clear(api: Kubernetes, namespace: str, name: str) -> None:
-    """Free a halted lease by hand, for the master's recovery command: run only once the holder named in the
-    alert is confirmed unhealthy, never to bypass a hive that might still recover on its own."""
+def clear(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
+    """Free a halted lease by hand, for the master's recovery command: refuses unless the lease is still held by
+    owner and is either expired or marked release-failed, so a healthy or still-cooling rollout is never cleared
+    by mistake; run only once the named owner is confirmed unhealthy."""
     path = lease_path(namespace, name)
     lease = api.request("GET", path)
     if lease is None:
         return
-    lease["spec"]["holderIdentity"] = ""
+    spec = lease["spec"]
     metadata: Json = lease.get("metadata") or {}
     annotations: Json = metadata.get("annotations") or {}
+    stuck = expired(spec, time.time()) or bool(annotations.get(RELEASE_FAILED_ANNOTATION))
+    if spec.get("holderIdentity") != owner or not stuck:
+        raise RuntimeError("lease is not a stuck owner's; refusing to clear")
+    spec["holderIdentity"] = ""
     annotations.pop(RELEASE_FAILED_ANNOTATION, None)
     api.request("PUT", path, lease)
 
@@ -231,7 +238,7 @@ def main() -> None:
     elif args.action == "abandon":
         abandon(api, args.namespace, args.name, args.owner)
     elif args.action == "clear":
-        clear(api, args.namespace, args.name)
+        clear(api, args.namespace, args.name, args.owner)
     else:
         release(api, args.namespace, args.name, args.owner, args.hive_namespace, args.deployment)
 
