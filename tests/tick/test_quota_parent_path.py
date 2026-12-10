@@ -117,9 +117,11 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+@pytest.mark.parametrize("active_panic", [False, True])
 def test_fresh_quota_applies_under_parent_lock_after_unlocked_worker_wait(
-    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, active_panic: bool
 ) -> None:
+    parent.state["panic"] = tick.panic.Panic(1, "quota repair", False, ()) if active_panic else None
     budget = Deadline.after(10)
     record: dict[str, Any] = {}
     measured = Mock(return_value=nullcontext(record))
@@ -173,9 +175,12 @@ def test_legacy_quota_runtime_forwards_parent_calls_under_lock(
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 @pytest.mark.parametrize("changed", ["quota", "reservation", "account", "heads", "capacity", "task", "config", "panic"])
+@pytest.mark.parametrize("active_panic", [False, True])
 def test_changed_quota_authority_discards_reply_without_parent_application(
-    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str, active_panic: bool
 ) -> None:
+    parent.state["panic"] = tick.panic.Panic(1, "quota repair", False, ()) if active_panic else None
+
     def run(*args: Any) -> Any:
         if changed in {"quota", "reservation", "account"}:
             parent.state["numeric"][changed] = "changed"
@@ -183,6 +188,8 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
             parent.state["previous"]["at"] = 2
         elif changed == "task":
             parent.state["ready"]["eng"] = []
+        elif changed == "panic":
+            parent.state["panic"] = None if active_panic else tick.panic.Panic(1, "quota repair", False, ())
         else:
             parent.state[changed] = "changed"
         return SimpleNamespace(value={"capacity": 2}, pid=1, cpu_s=0.1)
