@@ -120,8 +120,7 @@ def acquire(
         if lease is not None and lease["spec"].get("holderIdentity") == owner:
             return
         now = time.time()
-        holder = lease["spec"].get("holderIdentity") if lease else ""
-        if lease is None or not holder:
+        if lease is None or not lease["spec"].get("holderIdentity"):
             healthy = healthy_at(lease)
             if healthy is not None and now - healthy < cool_off_seconds:
                 pass
@@ -141,6 +140,7 @@ def acquire(
                 except Conflict:
                     pass
         elif expired(lease["spec"], now):
+            holder = lease["spec"]["holderIdentity"]
             message = (
                 f"hive rollout lease is still held by {holder} past its {LEASE_SECONDS}s lease limit with no "
                 "confirmed healthy release; halting the rollout for every later hive"
@@ -175,7 +175,7 @@ def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespa
         if workload is None or not serving(workload):
             raise RuntimeError("replacement hive is not serving; rollout ownership retained")
     lease["spec"]["holderIdentity"] = ""
-    lease.setdefault("metadata", {}).setdefault("annotations", {})[HEALTHY_ANNOTATION] = str(time.time())
+    lease["metadata"].setdefault("annotations", {})[HEALTHY_ANNOTATION] = str(time.time())
     api.request("PUT", path, lease)
 
 
