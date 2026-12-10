@@ -113,3 +113,32 @@ def test_mock_patch_targets(module: Any) -> None:
     patch("scripts.hive.config_probes.Thread", Mock())
     # ok: hive-thread-mock-alive-leaks
     patch("threading.ThreadPoolExecutor", Mock())
+
+
+def test_keyword_mock_patch_targets(module: Any) -> None:
+    # ruleid: hive-thread-mock-alive-leaks
+    patch(target="threading.Thread", new=Mock())
+    # ruleid: hive-thread-mock-alive-leaks
+    patch(target="threading.Thread.join")
+    # ruleid: hive-thread-mock-alive-leaks
+    patch.object(target=threading, attribute="Thread", new=Mock())
+    # ruleid: hive-thread-mock-alive-leaks
+    patch.object(threading.Thread, attribute="start", new=Mock())
+    # ruleid: hive-thread-mock-alive-leaks
+    patch.object(target=module.threading.Thread, attribute="join")
+    # ok: hive-thread-mock-alive-leaks
+    patch(target="scripts.hive.config_probes.threading", new=SimpleNamespace(Thread=Mock()))
+    # ok: hive-thread-mock-alive-leaks
+    patch.object(target=module, attribute="Thread", new=Mock())
+
+
+# ruleid: hive-thread-mock-alive-leaks
+@patch("threading.Thread")
+def test_mock_patch_decorator(worker: Any) -> None:
+    worker()
+
+
+def test_mock_patch_context() -> None:
+    # ruleid: hive-thread-mock-alive-leaks
+    with patch.object(threading.Thread, "start"):
+        pass
