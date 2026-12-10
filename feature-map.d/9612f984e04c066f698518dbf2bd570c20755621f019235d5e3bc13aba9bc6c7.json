@@ -1,0 +1,25 @@
+{
+  "id": "handoff-decisions-are-claims",
+  "origin": "operator",
+  "operator_words": "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
+  "behaviour": "A decision that reaches a successor through a handoff is a claim to verify against live evidence before acting on it, never an order to obey: the successor's opening says so after the confirmation command, seated or unseated, and the handoff, take-master and swarm-master skills and the master role rule say the same.",
+  "seam": "scripts.handoff.transfers.priming, the packaged handoff, take-master and swarm-master skills, the master role rule and python -m scripts.feature_checks.seat_knowledge",
+  "semgrep_rule": "feature-handoff-decisions-are-claims",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.seat_knowledge"
+  ],
+  "tests": [
+    "tests/profiles/test_seat_knowledge_rules.py::test_a_seated_successor_is_told_inherited_decisions_are_claims_to_verify",
+    "tests/profiles/test_seat_knowledge_rules.py::test_an_unseated_successor_reads_the_claims_sentence_before_the_inline_handoff",
+    "tests/profiles/test_seat_knowledge_rules.py::test_no_claims_sentence_is_printed_without_a_handoff",
+    "tests/profiles/test_seat_knowledge_rules.py::test_every_text_a_successor_reads_calls_an_inherited_decision_a_claim",
+    "tests/profiles/test_seat_knowledge_rules.py::test_the_take_master_skill_no_longer_makes_the_handoff_a_standing_instruction",
+    "tests/test_seat_knowledge_check.py::test_a_text_that_drops_the_claim_fails_by_name",
+    "tests/test_seat_knowledge_check.py::test_a_claim_wrapped_across_lines_still_counts",
+    "tests/test_seat_knowledge_check.py::test_an_opening_that_drops_the_claims_sentence_fails_by_kind"
+  ]
+}

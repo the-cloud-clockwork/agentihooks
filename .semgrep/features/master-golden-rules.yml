@@ -1,0 +1,16 @@
+rules:
+  - id: feature-master-golden-rules
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-10, the golden rules of seat knowledge live word for word in the master role profile and only
+      the operator changes them. The live check holds their four sections to a digest written out in the check, so a
+      changed word fails it; a digest computed from the file under check, or read from anywhere else, would pass any
+      text.
+    patterns:
+      - pattern: GOLDEN_SHA256 = $DIGEST
+      - pattern-not: GOLDEN_SHA256 = "..."
+    paths:
+      include:
+        - /scripts/feature_checks/seat_knowledge.py
+        - '*.test.py'
