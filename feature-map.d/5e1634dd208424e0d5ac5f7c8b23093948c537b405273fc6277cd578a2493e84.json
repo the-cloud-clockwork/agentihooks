@@ -32,7 +32,6 @@
     "tests/tick/test_quota_worker.py::test_quota_snapshot_forwards_urgent_demand",
     "tests/tick/test_quota_worker.py::test_runtime_snapshot_retains_the_declared_master_account",
     "tests/tick/test_quota_parent_path.py::test_quota_authority_reads_sorted_reservation_and_placement_keys",
-    "tests/tick/test_quota_parent_path.py::test_autoscale_authority_ignores_only_host_description",
     "tests/tick/steps/test_quota_notice.py::test_quota_notice_uses_its_named_budget",
     "tests/tick/test_quota_worker.py::test_numeric_capacity_preserves_sparse_demand_and_reason"
   ],
