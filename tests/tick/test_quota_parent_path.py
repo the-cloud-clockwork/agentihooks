@@ -205,9 +205,12 @@ def test_changed_quota_authority_discards_reply_without_parent_application(
 
 @pytest.mark.feature("quota-recheck-decision-inputs-only")
 @pytest.mark.parametrize("changed", ["previous_decision", "ready_lane"])
+@pytest.mark.parametrize("active_panic", [False, True])
 def test_unrelated_prepared_churn_keeps_fresh_quota_application(
-    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, changed: str, active_panic: bool
 ) -> None:
+    parent.state["panic"] = tick.panic.Panic(1, "quota repair", False, ()) if active_panic else None
+
     def run(*args: Any) -> Any:
         if changed == "previous_decision":
             parent.state["previous"]["at"] = 2
