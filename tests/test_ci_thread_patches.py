@@ -27,6 +27,55 @@ def test_shared_thread_baseline_only_shrinks(
 
 
 @pytest.mark.feature("shared-thread-patches-baseline")
+@pytest.mark.parametrize(
+    "statement",
+    [
+        'mp.setattr(threading, "Thread", factory)',
+        'patch("threading.Thread", factory)',
+        'patch.object(threading.Thread, "start", new=factory)',
+    ],
+)
+def test_mock_patch_findings_use_the_existing_baseline(tmp_path: Path, statement: str) -> None:
+    module = import_module("scripts.ci_thread_patches")
+    source = tmp_path / "test_fixture.py"
+    source.write_text(f"def test_replacement():\n    {statement}\n")
+    report = {"results": [{"path": "test_fixture.py", "start": {"line": 2}, "end": {"line": 2}}]}
+    found = module.sites(tmp_path, report)
+    assert len(found) == 1
+    assert next(iter(found)).startswith("test_fixture.py::test_replacement::")
+    assert module.check(found, set(), set()) == [f"new shared Thread patch: {next(iter(found))}"]
+    assert module.check(found, found, found) == []
+
+
+@pytest.mark.feature("shared-thread-patches-baseline")
+@pytest.mark.parametrize(
+    "source,line,column,name",
+    [
+        ('@patch("threading.Thread")\ndef test_shared():\n    pass\n', 1, 2, ""),
+        ('def test_shared():\n    with patch("threading.Thread"):\n        pass\n', 2, 10, "test_shared"),
+        ('def test_shared():\n    with patch.object(threading.Thread, "start"):\n        pass\n', 2, 10, "test_shared"),
+    ],
+)
+def test_mock_patch_headers_keep_exact_call_identities(
+    tmp_path: Path, source: str, line: int, column: int, name: str
+) -> None:
+    import ast
+    import hashlib
+
+    module = import_module("scripts.ci_thread_patches")
+    path = tmp_path / "test_fixture.py"
+    path.write_text(source)
+    call = next(node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call))
+    normalized = ast.Module(body=[ast.Expr(value=call)], type_ignores=[])
+    digest = hashlib.sha256(ast.dump(normalized).encode()).hexdigest()
+    report = {"results": [{"path": path.name, "start": {"line": line, "col": column}, "end": {"line": line}}]}
+    found = module.sites(tmp_path, report)
+    assert found == {f"{path.name}::{name}::{digest}::0"}
+    assert module.check(found, set(), set()) == [f"new shared Thread patch: {next(iter(found))}"]
+    assert module.check(found, found, found) == []
+
+
+@pytest.mark.feature("shared-thread-patches-baseline")
 def test_finding_identity_keeps_the_exact_site_but_ignores_line_shifts(tmp_path: Path) -> None:
     sites = import_module("scripts.ci_thread_patches").sites
 
