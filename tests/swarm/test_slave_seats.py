@@ -1,13 +1,16 @@
 import pytest
 
+from scripts.swarm.effort_range import bounds, master
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import masters
+from scripts.swarm_v2.slave_seats import launch_front
 
 pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 FRONT = f"master@{SLUG}"
 SLAVE_FRONT = f"slave@{SLUG}"
+SLAVE_SECOND = f"slave-2@{SLUG}"
 
 
 def _client(server):
@@ -58,3 +61,10 @@ def test_live_masters_includes_any_master_lane_seat_string(swarm) -> None:
     swarm.put_agent(SLUG, AgentRecord("sw-master-9", "master", "master", seat="bogus@sw", state="working"))
     swarm.seats.occupy("bogus@sw", "sw-master-9", at=1)
     assert live_masters(swarm.redis, SLUG) == ["bogus@sw"]
+
+
+def test_launch_front_follows_the_paired_masters_front_door_status() -> None:
+    assert launch_front(SLUG, "slave", SLAVE_FRONT) is True
+    assert launch_front(SLUG, "slave", SLAVE_SECOND) is False
+    assert bounds(None, "slave", True) == master(True)
+    assert bounds(None, "slave", False) == master(False)

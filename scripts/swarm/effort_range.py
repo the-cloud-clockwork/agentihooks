@@ -42,7 +42,7 @@ def bounds(config: Any, lane: str, front: bool = False) -> tuple[str, ...]:
     """The swarm range; the front door master held at xhigh, every other master at high; an expert's own range."""
     if lane == expert_launch.LANE:
         return expert_launch.EFFORTS
-    if lane != "master":
+    if lane not in ("master", "slave"):
         return of(config)
     return master(front)
 
