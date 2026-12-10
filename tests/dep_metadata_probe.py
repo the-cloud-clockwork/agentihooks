@@ -21,7 +21,7 @@ def test_baseline_unit_finish() -> None:
         sys.executable,
         "-m",
         "pytest",
-        *nodes[:1],
+        *nodes,
         "-v",
         "-n",
         "0",
@@ -48,4 +48,4 @@ def test_baseline_unit_finish() -> None:
         )
     rows = [json.loads(path.read_text()) for path in (report / "inputs").glob("finish-*.json")]
     print(json.dumps({"returncode": result.returncode, "finish": rows}), flush=True)
-    assert sum(row["tests"] for row in rows) > 0, (result.returncode, rows)
+    assert sum(row["tests"] for row in rows) == len(nodes), (result.returncode, rows)
