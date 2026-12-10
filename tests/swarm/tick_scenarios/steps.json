@@ -94,6 +94,9 @@
    "running"
   ]
  },
+ "slave-seats": [
+  "running"
+ ],
  "unmapped": [
   "automated cleanup",
   "bottleneck remedy",

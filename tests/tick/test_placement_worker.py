@@ -24,6 +24,7 @@ PLACING_STEPS = frozenset(
         "master down",
         "tick master",
         "master scale",
+        "slave-seats",
         "seat alarm",
         "dispatch seat",
         "expert seats",
