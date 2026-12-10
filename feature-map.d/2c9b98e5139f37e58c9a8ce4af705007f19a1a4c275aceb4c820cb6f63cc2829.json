@@ -1,0 +1,11 @@
+{
+  "id": "quota-recheck-decision-inputs-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-recheck-conflict",
+  "behaviour": "The quota refresh staleness recheck raises RevisionConflict only when the recomputed decision snapshot (the numeric capacity snapshot, the lane heads, the preemption reservations, or the details other than the host reason) differs between the two gather() calls; a change to a raw capacity.prepare field, such as the prior quota record or the ready-lane task lists, no longer forces a discard on its own when it leaves that recomputed snapshot unchanged. A change that does move the recomputed snapshot, such as ready-lane churn that changes a lane's demand count, still raises.",
+  "seam": "quota_path.snapshot_authority inside the quota_path.refresh staleness recheck",
+  "tests": [
+    "tests/tick/test_quota_parent_path.py::test_unrelated_prepared_churn_keeps_fresh_quota_application"
+  ],
+  "semgrep_rule": "feature-quota-recheck-decision-inputs-only"
+}

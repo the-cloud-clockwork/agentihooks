@@ -2,7 +2,7 @@
   "id": "worker-master-slot-gate",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
-  "behaviour": "A shared weekly slot gate closes a worker route only on configured master login accounts at or below seventy percent week left, independently of live masters; identity normalization, harness and API boundaries, forced Codex selection and weekly reset are protected.",
+  "behaviour": "A shared weekly slot gate closes a worker route only on configured master login accounts at or below seventy percent week left, independently of live masters; identity normalization, harness and API boundaries, forced Codex selection and weekly reset are protected. An operator's forced route outside any swarm or hive (no AGENTIHOOKS_SWARM or AGENTIHOOKS_SLOT_HIVE in its environment) is never gated: it routes onto the named account whatever quota it has left.",
   "seam": "reservation.slot_gate, SlotGate.closes, SlotGate.closes_row and worker account sources, claude_quota_balancer.forced",
   "semgrep_rule": "feature-worker-master-slot-gate",
   "tests": [
@@ -14,6 +14,7 @@
     "tests/routing/test_reservation_hooks.py::test_forced_claude_worker_routes_obey_the_slot_gate",
     "tests/routing/test_reservation_hooks.py::test_forced_claude_worker_route_reopens_after_the_week_resets",
     "tests/routing/test_reservation.py::test_slot_gate_reads_the_declared_login_for_each_harness",
-    "tests/routing/test_global_reservation.py::test_slot_gate_ignores_the_master_census"
+    "tests/routing/test_global_reservation.py::test_slot_gate_ignores_the_master_census",
+    "tests/routing/test_reservation_hooks.py::test_an_operator_forced_route_outside_a_swarm_or_hive_ignores_the_slot_gate"
   ]
 }

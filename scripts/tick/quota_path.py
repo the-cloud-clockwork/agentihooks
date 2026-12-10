@@ -34,7 +34,12 @@ def snapshot_authority(found: dict[str, Any]) -> dict[str, Any]:
     if "autoscale" in details:
         scaled = details["autoscale"]
         details["autoscale"] = {**scaled, "host": host_authority(scaled["host"])}
-    return {**found, "details": details}
+    return {
+        "numeric": found["numeric"],
+        "heads": found["heads"],
+        "reservations": found["reservations"],
+        "details": details,
+    }
 
 
 def host_authority(host: dict[str, Any]) -> dict[str, Any]:
