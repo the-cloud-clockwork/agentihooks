@@ -1,13 +1,11 @@
 import ast
 import json
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from scripts.ci_mutation import runner
-from scripts.ci_mutation.stats import SharedStats
 
 
 def test_parent_alert_mutations_are_detected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -28,14 +26,13 @@ def test_parent_alert_mutations_are_detected(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / "cold-cache"))
     monkeypatch.setenv("MUTATION_STATS_ROOT", str(root))
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     assert function.end_lineno is not None
     report = runner.run_gate(
         root,
         {source: set(range(function.lineno, function.end_lineno + 1))},
         folder / "gate",
         600,
-        stats=SharedStats(folder / "stats", head, (0, 1)),
     )
     print(json.dumps(report, sort_keys=True))
     assert not report["failed"], report
+    assert sum(file["counts"].get("killed", 0) for file in report["files"]) > 0, report
