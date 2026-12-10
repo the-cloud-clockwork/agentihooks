@@ -12,7 +12,14 @@ def test_slave_seats() -> None:
     """The slave-seats step registers kept and placing in group master seats on the tick lane with its feature."""
     import_module("scripts.tick.steps.masters")
     found = {step.name: step for step in registry.steps()}["slave-seats"]
-    assert (found.group, found.lane, found.feature, found.effects, found.kept, found.placing) == (
+    assert (
+        found.group,
+        found.lane,
+        found.feature,
+        found.effects,
+        found.kept,  # pyright: ignore[reportAttributeAccessIssue]
+        found.placing,  # pyright: ignore[reportAttributeAccessIssue]
+    ) == (
         "master seats",
         "tick",
         "slave-seat-tick-step",

@@ -7,7 +7,7 @@ the operator question tool or the masters channel: those stay keyed on the maste
 
 from typing import Any
 
-from scripts.inbox.seats import SeatRegistry, seat_address
+from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm import effort_range, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.templates import DEFAULT_PROFILES
@@ -67,7 +67,7 @@ def reroute_item(redis: Any, sender: str, address: str) -> str:
     if _is_bare(sender_bare, MASTER) or _is_bare(sender_bare, SLAVE):
         return address
     slave_bare = slave_of(bare)
-    occupant = SeatRegistry(redis).occupant(seat_address(slug, slave_bare)).occupant
+    occupant = SeatRegistry(redis).occupant(seat_address(slug, slave_bare)).occupant  # pyright: ignore[reportUnknownMemberType]
     return seat_address(slug, slave_bare) if occupant else address
 
 
@@ -91,8 +91,8 @@ def _launch_assignment(master: AgentRecord, front: bool) -> dict[str, Any]:
 
 def _paired(store: RedisStore, slug: str, live_masters: dict[str, str]) -> dict[str, AgentRecord]:
     """Each live master seat's bare label to its occupant's record, for an occupant that has already launched."""
-    records = {agent.name: agent for agent in store.agents(slug)}
-    found = {}
+    records = {agent.name: agent for agent in store.agents(slug)}  # pyright: ignore[reportUnknownMemberType]
+    found: dict[str, AgentRecord] = {}
     for address, name in live_masters.items():
         agent = records.get(name)
         if agent is not None and agent.harness and agent.model and agent.effort:
@@ -101,7 +101,7 @@ def _paired(store: RedisStore, slug: str, live_masters: dict[str, str]) -> dict[
 
 
 def taken_slave_seats(store: RedisStore, slug: str, live_names: set[str]) -> set[str]:
-    return {a.seat for a in store.agents(slug) if a.lane == SLAVE and (a.state != "finished" or a.name in live_names)}
+    return {a.seat for a in store.agents(slug) if a.lane == SLAVE and (a.state != "finished" or a.name in live_names)}  # pyright: ignore[reportUnknownMemberType]
 
 
 def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int) -> list[str]:
@@ -111,7 +111,7 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
     if config.state == ENDED:
         return []
     live_names = runtime.live_names()
-    live_masters = masters.held(store.redis, slug, store.agents(slug))
+    live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     actions = _retire_orphans(slug, store, runtime, live_masters, live_names)
     paired = _paired(store, slug, live_masters)
     taken = taken_slave_seats(store, slug, live_names)
@@ -120,48 +120,44 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
         address = seat_address(slug, slave_bare)
         if address in taken:
             continue
-        if refused := seat_spawn.placed_elsewhere(runtime, SLAVE, {"id": slave_bare, "seat": address}):
+        if refused := seat_spawn.placed_elsewhere(  # pyright: ignore[reportUnknownMemberType]
+            runtime, SLAVE, {"id": slave_bare, "seat": address}
+        ):
             actions.append(refused)
             continue
-        if refused := seat_spawn.no_slot(config, runtime, SLAVE):
+        if refused := seat_spawn.no_slot(config, runtime, SLAVE):  # pyright: ignore[reportUnknownMemberType]
             actions.append(refused)
             continue
-        front = launch_front(slug, MASTER, master_agent.seat or seat_address(slug, master_bare))
-        actions.append(_place(slug, config, store, runtime, slave_bare, master_agent, front, now_ms))
+        actions.append(_place(slug, config, store, runtime, slave_bare, master_agent, now_ms))
     return actions
 
 
 def _place(
-    slug: str,
-    config: SwarmConfig,
-    store: RedisStore,
-    runtime: Any,
-    slave_bare: str,
-    master: AgentRecord,
-    front: bool,
-    now_ms: int,
+    slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, slave_bare: str, master: AgentRecord, now_ms: int
 ) -> str:
     from scripts.swarm import tick
 
+    front = launch_front(slug, MASTER, master.seat or seat_address(slug, master_of_slave(slave_bare)))
+
     def prepare(record: AgentRecord) -> dict[str, Any]:
-        task = {
+        task: dict[str, Any] = {
             "id": slave_bare,
-            "handoff": store.handoff(slug, slave_bare),
+            "handoff": store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
             "master": master.name,
             "launch_assignment": _launch_assignment(master, front),
         }
-        return tick.primed(store, slug, record.seat, task)
+        return tick.primed(store, slug, record.seat, task)  # pyright: ignore[reportUnknownArgumentType]
 
     try:
         record, placed = seat_spawn.place_seat(
             slug, config, store, runtime, seat_spawn.Seat(SLAVE, slave_bare), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
-        store.drop_agent(slug, failed.record.name)
-        return FAILED.format(seat=failed.record.seat, error=failed.error)
+        store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
-    store.put_agent(slug, record)
-    store.clear_handoff(slug, slave_bare)
+    store.put_agent(slug, record)  # pyright: ignore[reportUnknownMemberType]
+    store.clear_handoff(slug, slave_bare)  # pyright: ignore[reportUnknownMemberType]
     from scripts.swarm import seat_crons
 
     seat_crons.on_slave_placed(slug, record.seat, seat_address(slug, master_of_slave(slave_bare)))
@@ -173,7 +169,7 @@ def _retire_orphans(
 ) -> list[str]:
     live_bares = {address.partition("@")[0] for address in live_masters}
     actions: list[str] = []
-    for agent in store.agents(slug):
+    for agent in store.agents(slug):  # pyright: ignore[reportUnknownMemberType]
         if agent.lane != SLAVE or agent.state == "finished":
             continue
         bare = agent.seat.partition("@")[0] if agent.seat else ""
@@ -197,7 +193,7 @@ def _redirect_to_master(store: RedisStore, slug: str, slave_seat: str, master_ba
 
     if not master_bare:
         return
-    inbox = InboxStore(store.redis)
+    inbox = InboxStore(store.redis)  # pyright: ignore[reportUnknownMemberType]
     front = seat_address(slug, master_bare)
     for item in inbox.inbox(slave_seat):
         if item.state not in CLOSED:
