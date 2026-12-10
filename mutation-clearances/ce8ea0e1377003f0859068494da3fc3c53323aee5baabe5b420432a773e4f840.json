@@ -1,0 +1,6 @@
+{
+  "scripts/hive/rollout_halts.py:scripts.hive.rollout_halts.x_halted:7122dd03d72579686cf4b214193c7fc85dc872a8f34c0ff67ddba565e79f8bd1": {
+    "reader": "standards_reader",
+    "reason": "Mutates cast(Any, store.redis) to cast(None, store.redis). typing.cast is a no-op at runtime; it returns its second argument unchanged regardless of the first, so this mutant is behaviourally identical to the original and cannot be killed by any test."
+  }
+}
