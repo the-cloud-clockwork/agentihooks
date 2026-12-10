@@ -24,9 +24,7 @@ def _hive_rollout_halt(cli: Any, get: Get) -> list[str]:
         return []
     deadline: Deadline = get("deadline")
     slug: str = get("slug")
-    halts = cast(
-        "list[dict[str, str]]", tools.host.run({"job": "hive rollout halts", "slug": slug}, deadline=deadline)
-    )
+    halts = cast("list[dict[str, str]]", tools.host.run({"job": "hive rollout halts", "slug": slug}, deadline=deadline))
     lines: list[str] = []
     for halt in halts or []:
         text = (
