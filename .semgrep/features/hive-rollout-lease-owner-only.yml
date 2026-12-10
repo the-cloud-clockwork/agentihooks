@@ -7,7 +7,9 @@ rules:
       gated on a confirmed-healthy release and its cool off (hive-staggered-rollout, release 2.17.1437 incident).
       Setting holderIdentity directly elsewhere bypasses that gate and can roll two hives at once again.
     patterns:
-      - pattern: $LEASE["spec"]["holderIdentity"] = $VALUE
+      - pattern-either:
+          - pattern: $LEASE["spec"]["holderIdentity"] = $VALUE
+          - pattern: $LEASE["spec"].update(holderIdentity=$VALUE, ...)
     paths:
       include:
         - /scripts/

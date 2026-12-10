@@ -4,6 +4,12 @@ def steal_lease(lease, owner):
     return lease
 
 
+def steal_lease_by_update(lease, owner):
+    # ruleid: feature-hive-rollout-lease-owner-only
+    lease["spec"].update(holderIdentity=owner, leaseDurationSeconds=3600)
+    return lease
+
+
 def through_rollout(api, namespace, name, owner):
     from scripts.hive.rollout import acquire
 

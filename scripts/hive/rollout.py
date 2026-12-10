@@ -13,6 +13,7 @@ ACQUIRE_SECONDS = LEASE_SECONDS + 1800
 
 DEFAULT_COOL_OFF_SECONDS = 1800
 HEALTHY_ANNOTATION = "agentihooks.io/healthy-at"
+RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
 
 
 class Conflict(Exception):
@@ -95,7 +96,7 @@ def alert(api: Kubernetes, hive_namespace: str, owner: str, message: str) -> Non
     }
     try:
         api.request("POST", f"/api/v1/namespaces/{quote(hive_namespace, safe='')}/events", event)  # pragma: no mutate
-    except Exception:
+    except (RuntimeError, Conflict):
         pass
 
 
@@ -122,9 +123,7 @@ def acquire(
         now = time.time()
         if lease is None or not lease["spec"].get("holderIdentity"):
             healthy = healthy_at(lease)
-            if healthy is not None and now - healthy < cool_off_seconds:
-                pass
-            else:
+            if healthy is None or now - healthy >= cool_off_seconds:
                 wanted = lease or {
                     "apiVersion": "coordination.k8s.io/v1",
                     "kind": "Lease",
@@ -154,12 +153,18 @@ def acquire(
 
 
 def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
-    """Free the rollout lease after a failed sync when owner still holds it."""
+    """Free the rollout lease after a sync failed before any release attempt; a failed release check keeps the
+    lease held instead, so the master's recovery command is the only way to free it."""
     path = lease_path(namespace, name)
     lease = api.request("GET", path)
     if lease is None or lease["spec"].get("holderIdentity") != owner:
         return
+    metadata: Json = lease.get("metadata") or {}
+    annotations: Json = metadata.get("annotations") or {}
+    if annotations.get(RELEASE_FAILED_ANNOTATION):
+        return
     lease["spec"]["holderIdentity"] = ""
+    annotations.pop(HEALTHY_ANNOTATION, None)
     api.request("PUT", path, lease)
 
 
@@ -173,9 +178,27 @@ def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespa
             "GET", f"/apis/apps/v1/namespaces/{quote(hive_namespace, safe='')}/deployments/{quote(worker, safe='')}"
         )
         if workload is None or not serving(workload):
+            lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = "1"
+            api.request("PUT", path, lease)
             raise RuntimeError("replacement hive is not serving; rollout ownership retained")
     lease["spec"]["holderIdentity"] = ""
-    lease["metadata"].setdefault("annotations", {})[HEALTHY_ANNOTATION] = str(time.time())
+    annotations = lease["metadata"].setdefault("annotations", {})
+    annotations[HEALTHY_ANNOTATION] = str(time.time())
+    annotations.pop(RELEASE_FAILED_ANNOTATION, None)
+    api.request("PUT", path, lease)
+
+
+def clear(api: Kubernetes, namespace: str, name: str) -> None:
+    """Free a halted lease by hand, for the master's recovery command: run only once the holder named in the
+    alert is confirmed unhealthy, never to bypass a hive that might still recover on its own."""
+    path = lease_path(namespace, name)
+    lease = api.request("GET", path)
+    if lease is None:
+        return
+    lease["spec"]["holderIdentity"] = ""
+    metadata: Json = lease.get("metadata") or {}
+    annotations: Json = metadata.get("annotations") or {}
+    annotations.pop(RELEASE_FAILED_ANNOTATION, None)
     api.request("PUT", path, lease)
 
 
@@ -185,7 +208,7 @@ def ready(marker: Path, now: float) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["acquire", "release", "abandon", "ready"])
+    parser.add_argument("action", choices=["acquire", "release", "abandon", "ready", "clear"])
     parser.add_argument("--namespace", default="default")
     parser.add_argument("--name", default="agentihooks-hive-rollout")
     parser.add_argument("--owner", default="")
@@ -207,6 +230,8 @@ def main() -> None:
         )
     elif args.action == "abandon":
         abandon(api, args.namespace, args.name, args.owner)
+    elif args.action == "clear":
+        clear(api, args.namespace, args.name)
     else:
         release(api, args.namespace, args.name, args.owner, args.hive_namespace, args.deployment)
 
