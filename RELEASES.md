@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1449 · 2026-12-10
+
+### 2026-12-10 · d388d478103f · #15700 · @agenticore-app
+
+**Keep the golden rules out of the compiled master persona until it has room**
+
+This hotfix resolves a live outage where every master launch was refused because the compiled master profile exceeded its 150,000 character ceiling. The golden rules file, added in a prior pull request, moves from the master role's rules folder to a file beside the role, so it stays intact and shipped but no longer compiles into the persona, shrinking it by 6,061 characters. A new test bounds the package master texts to a fixed share of the ceiling, guarding against recurrence until room is restored.
+
 ## v2.17.1447 · 2026-12-10
 
 ### 2026-12-10 · 9583a3ea1d2b · #15689 · @agenticore-app
