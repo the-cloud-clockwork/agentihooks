@@ -1,0 +1,6 @@
+{
+  "scripts/ci_lab/queue.py:scripts.ci_lab.queue.x__decode:639fab8947b142d5b7fbb2d26d12f478332595b8aa0aca85ab1f850e2f45ede5": {
+    "reader": "standards-reader",
+    "reason": "Equivalent mutant. Changing the missing memory_bytes default from zero to one affects only records lacking that field. After int conversion, max selects the kind memory floor with either default: every supported kind reserves at least 1073741824 bytes, and unknown kinds reserve 3221225472 bytes. Records containing memory_bytes and all other decoding behavior are unchanged."
+  }
+}
