@@ -136,6 +136,7 @@ from scripts.swarm import ledger_client as ledger_client
 from scripts.swarm import queue_exit as queue_exit
 from scripts.swarm import refresh_job as refresh_job
 from scripts.swarm import snapshot_job as snapshot_job
+from scripts.swarm.checkpoint_cli import cmd_checkpoint as cmd_checkpoint
 from scripts.swarm.cli_parser import build_parser
 from scripts.swarm.health import activity, focus_check, report
 from scripts.swarm.health import findings as health
@@ -2683,32 +2684,6 @@ def _swarm_seat(slug, seat):
     if not address.endswith(f"@{slug}"):
         raise SwarmError(f"{seat} is not a seat of swarm {slug}")
     return address
-
-
-def _master_seat(slug: str) -> str:
-    return seat_address(slug, MASTER)
-
-
-def cmd_checkpoint(store: RedisStore, args: argparse.Namespace) -> None:
-    from scripts.swarm import checkpoint_cli
-
-    seat = _master_seat(args.slug)
-    if args.action == "list":
-        store.config(args.slug)
-        checkpoint_cli.listing(store, seat)
-        return
-    if args.action == "show":
-        store.config(args.slug)
-        checkpoint_cli.show(store, seat, args.number or None, args.since)
-        return
-    by = _master_or_operator(store, args, "only the master or the operator keeps checkpoints")
-    if args.action == "add":
-        checkpoint_cli.add(store, seat, by, args, now_ms())
-    elif args.action == "update":
-        checkpoint_cli.update(store, seat, args.number, by, args, now_ms())
-    elif args.action == "resolve":
-        resolution = checkpoint_cli.Resolution(by, args.evidence, now_ms(), args.linked)
-        checkpoint_cli.resolve(store, seat, args.number, args.item, resolution)
 
 
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:

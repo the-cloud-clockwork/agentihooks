@@ -3,9 +3,9 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from scripts.inbox.seats import CheckpointFields, SeatError
+from scripts.inbox.seats import CheckpointFields, SeatError, seat_address
 from scripts.swarm import checkpoint_diff
-from scripts.swarm.store import RedisStore, SwarmError
+from scripts.swarm.store import MASTER, RedisStore, SwarmError
 
 
 @dataclass(frozen=True)
@@ -87,3 +87,25 @@ def show(store: RedisStore, address: str, number: int | None, since: int | None)
         **checkpoint_diff.diff(earlier, later),
     }
     print(json.dumps(result))
+
+
+def cmd_checkpoint(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm.cli import _master_or_operator, now_ms
+
+    seat = seat_address(args.slug, MASTER)
+    if args.action == "list":
+        store.config(args.slug)
+        listing(store, seat)
+        return
+    if args.action == "show":
+        store.config(args.slug)
+        show(store, seat, args.number or None, args.since)
+        return
+    by = _master_or_operator(store, args, "only the master or the operator keeps checkpoints")
+    if args.action == "add":
+        add(store, seat, by, args, now_ms())
+    elif args.action == "update":
+        update(store, seat, args.number, by, args, now_ms())
+    elif args.action == "resolve":
+        resolution = Resolution(by, args.evidence, now_ms(), args.linked)
+        resolve(store, seat, args.number, args.item, resolution)
