@@ -1,0 +1,13 @@
+{
+  "id": "hive-worker-start-install-env-scrub",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-hive-parity-proof",
+  "behaviour": "The hive worker entrypoint scrubs AGENTIHOOKS_SWARM, AGENTIHOOKS_PROFILE, CLAUDE_CONFIG_DIR, CODEX_HOME and COPILOT_HOME from every subprocess that installs or links a global profile, the linked-profile install included, so a worker pod whose settings Secret carries AGENTIHOOKS_PROFILE does not have that install refused by scripts.install's rendered-home guard. install_env is defined before the first such invocation and every one of them runs through it.",
+  "seam": "deploy/worker/start.sh invoking python3 -m scripts.hive.linked_profiles and agentihooks init, and scripts.install._refuse_inside_rendered_home reading AGENTIHOOKS_SWARM and AGENTIHOOKS_PROFILE from the inherited environment",
+  "tests": [
+    "tests/deployment/test_worker_hive.py::test_every_global_install_path_runs_through_install_env_defined_first"
+  ],
+  "rules": [
+    "feature-hive-worker-start-install-env-scrub"
+  ]
+}
