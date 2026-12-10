@@ -18740,7 +18740,8 @@
       "tests": [
         "tests/test_hive_launch_profile_override.py::test_claude_keeps_exported_profile_over_companion_environment",
         "tests/test_hive_launch_profile_override.py::test_shell_kept_preserves_only_exported_profile_and_proof_redis"
-      ]
+      ],
+      "semgrep_rule": "feature-hive-launch-profile-override"
     }
   ],
   "unmapped_rules": [
