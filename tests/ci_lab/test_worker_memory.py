@@ -181,14 +181,15 @@ def test_http_leases_share_one_memory_budget_across_requests(monkeypatch: pytest
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
-def test_small_units_can_fill_the_memory_a_heavy_unit_leaves() -> None:
+@pytest.mark.parametrize("capacity", [4 * GIB, 7 * GIB])
+def test_small_units_can_fill_the_memory_a_heavy_unit_leaves(capacity: int) -> None:
     import fakeredis
 
     jobs = queue.Queue(fakeredis.FakeRedis(decode_responses=True))
     units = [Unit("mutant", "heavy", ()), Unit("test", "small", ()), Unit("mutant", "too-big", ())]
     jobs.enqueue(units, "head", queue.charged(units))
     lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
-    grants = lab.lease("pod", 5, frozenset(), 0, 4 * GIB, 4 * GIB)
+    grants = lab.lease("pod", 5, frozenset(), 0, 4 * GIB, capacity)
     assert [grant.unit.key for grant in grants] == ["heavy", "small"]
     assert sum(grant.memory_bytes for grant in grants) == 4 * GIB
 
