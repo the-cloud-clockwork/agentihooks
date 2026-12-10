@@ -726,7 +726,7 @@ def _update_fields(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, An
 def _block_author(by: str) -> bool:
     lane_of = ports.swarm().naming.lane_of
 
-    return by == "operator" or lane_of(by) == "master"
+    return by == "operator" or lane_of(by) in ("master", "slave")
 
 
 def _held_block(task: dict, op: dict, ctx: OpContext) -> bool:

@@ -11,6 +11,7 @@ WORKER_WEEK_LEFT = 70.0
 WORKER_REASON = "reserved master slot: workers stop at 70% of the week left"
 MASTER_LEAVES = 98.0
 MASTER_NAME = "master@"
+SLAVE_NAME = "slave@"
 AGENT_NAME = "AGENTIHOOKS_AGENT_NAME"
 PRIMARY_RESERVE_ENV = "AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT"
 PRIMARY_RESERVE_DEFAULT = 2.0
@@ -118,7 +119,7 @@ def interactive_sessions(harness: str, slug: str, proc: Path = account_sessions.
 def is_master_session(environ: Mapping[str, str]) -> bool:
     if any(name.startswith(INTERACTIVE_PREFIX) for name in environ):
         return True
-    return AGENT_NAME in environ and environ[AGENT_NAME].startswith(MASTER_NAME)
+    return AGENT_NAME in environ and environ[AGENT_NAME].startswith((MASTER_NAME, SLAVE_NAME))
 
 
 _LAUNCH = """
