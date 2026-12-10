@@ -43,7 +43,7 @@ def measure_process(command: list[str], cwd: Path, timeout: float, log: Path) ->
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         )
         reaped: list[tuple[int, int, Any]] = []
-        reaper = threading.Thread(target=lambda: reaped.append(os.wait4(process.pid, 0)), daemon=True)
+        reaper = threading.Thread(target=lambda: reaped.append(os.wait4(process.pid, 0)))
         reaper.start()
         try:
             reaper.join(timeout)

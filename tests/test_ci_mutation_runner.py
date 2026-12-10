@@ -2,9 +2,9 @@ import os
 import signal
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,7 +33,6 @@ def test_missing_tests_fails_closed(tmp_path):
 
 def test_process_timeout_returns_no_status_and_records_output(tmp_path, monkeypatch):
     log = tmp_path / "process.log"
-    join = threading.Thread.join
     made = []
 
     class Recorded(subprocess.Popen):
@@ -41,18 +40,23 @@ def test_process_timeout_returns_no_status_and_records_output(tmp_path, monkeypa
             super().__init__(*args, **kwargs)
             made.append(self)
 
-    def join_after_output(thread, timeout=None):
-        deadline = time.monotonic() + 10
-        while timeout is not None and not log.read_text() and thread.is_alive() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        return join(thread, timeout)
-
-    monkeypatch.setattr(threading.Thread, "join", join_after_output)
     monkeypatch.setattr(subprocess, "Popen", Recorded)
-    code = "import time; time.sleep(0.5); print('started', flush=True); time.sleep(60)"
-    assert run_process([sys.executable, "-c", code], tmp_path, 0.2, log) is None
+    started = time.monotonic()
+    assert run_process(["sh", "-c", "echo started; exec sleep 60"], tmp_path, 2, log) is None
+    assert time.monotonic() - started < 30
     assert log.read_text() == "started\n"
     assert made[0].returncode == -signal.SIGKILL
+
+
+def test_process_peak_is_the_reaped_rusage_maxrss_in_bytes(tmp_path, monkeypatch):
+    wait4 = os.wait4
+
+    def reported(pid, options):
+        found, status, _ = wait4(pid, options)
+        return found, status, SimpleNamespace(ru_maxrss=3)
+
+    monkeypatch.setattr(os, "wait4", reported)
+    assert runner.measure_process(["true"], tmp_path, 10, tmp_path / "log") == (0, 3 * 1024)
 
 
 def test_process_exit_records_its_status_on_the_process(tmp_path, monkeypatch):
