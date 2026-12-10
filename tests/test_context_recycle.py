@@ -94,6 +94,8 @@ def test_recycle_check_returns_the_slug_only_at_or_over_the_hard_gate(monkeypatc
         ("Bash", {"command": "agentihooks swarm my-swarm done --pr x"}),
         ("Bash", {"command": "agentihooks swarm my-swarm handoff ~/scratchpad/h.md --pr x"}),
         ("Bash", {"command": "agentihooks swarm my-swarm handoff ~/scratchpad/h.md --recap"}),
+        ("Bash", {"command": "agentihooks swarm my-swarm learned 'ruff twice' --warrant 'he said so'"}),
+        ("Bash", {"command": "agentihooks swarm my-swarm learned 'ruff twice' --maturity canon --warrant"}),
         ("Agent", {"prompt": "keep going"}),
     ],
 )
@@ -116,6 +118,10 @@ def test_over_the_limit_work_is_denied_with_the_handoff_command(monkeypatch, too
         ("Bash", {"command": "agentihooks swarm my-swarm handoff ~/scratchpad/h.md --recap ~/scratchpad/r.md"}),
         ("Bash", {"command": "agentihooks swarm my-swarm learned 'run the whole suite, not -m unit'"}),
         ("Bash", {"command": "agentihooks swarm my-swarm learned 'ruff twice' --maturity insight"}),
+        (
+            "Bash",
+            {"command": "agentihooks swarm my-swarm learned 'ruff twice' --maturity canon --warrant 'he said so'"},
+        ),
         ("Bash", {"command": 'agentihooks ledger --slug my-swarm --as my-swarm-eng-4 comment phases/p1 "handed off"'}),
         ("Bash", {"command": "agentihooks ledger --slug my-swarm --as my-swarm-eng-4 say 'handing off now'"}),
         ("Bash", {"command": "agentihooks ledger --slug my-swarm --as my-swarm-eng-4 leave"}),

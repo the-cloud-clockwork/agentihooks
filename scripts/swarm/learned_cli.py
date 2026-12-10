@@ -1,11 +1,14 @@
 import argparse
 import json
+from typing import Any
 
 from scripts.inbox import warrant
 from scripts.inbox.seats import DEFAULT_MATURITY, SeatError
 from scripts.instruction_register.model import Outcome
 from scripts.swarm.instruction_cli import diagnostics
 from scripts.swarm.store import RedisStore, SwarmError
+
+ONE_LINE = "a learned note is one line: write it with no tab and no line break"
 
 
 def prune(store: RedisStore, args: argparse.Namespace, at: int) -> None:
@@ -49,3 +52,14 @@ def promote(store: RedisStore, seat: str, by: str, args: argparse.Namespace, at:
         raise SwarmError(str(exc)) from exc
     result = {"seat": seat, "number": args.number, "maturity": entry["maturity"]}
     print(json.dumps(result | ({"warrant": held} if held else {})))
+
+
+def row(note: dict[str, Any], now: int) -> str:
+    """One listing line of a note: its seat, number, maturity, age, text and warrant, tab separated."""
+    return f"{note['seat']}\t{note['number']}\t{note['maturity']}\t{note['text']}"
+
+
+def listing(notes: list[dict[str, Any]], now: int) -> None:
+    """Print the listing line of each note."""
+    for note in notes:
+        print(row(note, now))

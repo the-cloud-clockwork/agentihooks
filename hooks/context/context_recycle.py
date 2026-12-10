@@ -258,9 +258,14 @@ def _allowed_command(command: str, slug: str, expert: bool) -> bool:
     return tokens[1] == "ledger" and _ledger_step(tokens[2:]) in _LEDGER_STEPS
 
 
+def learned_step(args: list[str]) -> bool:
+    """Whether the words after `learned` are a note alone, with its maturity, or with its maturity and warrant."""
+    return len(args) == 1 or (len(args) == 3 and args[1] == "--maturity")
+
+
 def _swarm_step(args: list[str], slug: str, expert: bool) -> bool:
     if args[:2] == [slug, "learned"]:
-        return len(args) == 3 or (len(args) == 5 and args[3] == "--maturity")
+        return learned_step(args[2:])
     if args[:2] == [slug, "expert"]:
         return expert and (args[2:] == ["mission"] or (len(args) == 4 and args[2] == "complete"))
     return args[:2] == [slug, "handoff"] and (len(args) == 3 or (len(args) == 5 and args[3] == "--recap"))

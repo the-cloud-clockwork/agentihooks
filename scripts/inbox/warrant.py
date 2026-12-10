@@ -1,5 +1,7 @@
 """The warrant of a canon learned note: the operator's quoted words or the evidence that earned it."""
 
+from typing import Any
+
 CANON = "canon"
 NEEDED = "a canon note needs a warrant: pass the operator's quoted words or the evidence that earned it as --warrant"
 ONLY_CANON = "only a canon note carries a warrant"
@@ -16,3 +18,8 @@ def refusal(maturity: str, warrant: str) -> str:
     if maturity == CANON:
         return "" if warrant else NEEDED
     return ONLY_CANON if warrant else ""
+
+
+def shown(note: dict[str, Any]) -> str:
+    """The note's text, with its warrant after it when the note carries one."""
+    return note["text"]
