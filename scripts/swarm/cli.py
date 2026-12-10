@@ -141,7 +141,7 @@ from scripts.swarm.health import findings as health
 from scripts.swarm.ledger_client import FreezeWords, LedgerClient, LedgerGone, LedgerRefused
 from scripts.swarm.pull_head import PULL_SECONDS as PULL_SECONDS
 from scripts.swarm.pull_head import PullHead, pull_branch
-from scripts.swarm.runtime import REPO_VARIABLE, HerdrRuntime, deferring
+from scripts.swarm.runtime import MASTER_LANES, REPO_VARIABLE, HerdrRuntime, deferring
 from scripts.swarm.status import (
     agent_hive,
     auto_snapshot,
@@ -1816,7 +1816,9 @@ def _caller(args):
     return args.name or Who.from_env().name
 
 
-def _master_or_operator(store, args, message):
+def _master_or_operator(
+    store: RedisStore, args: argparse.Namespace, message: str, lanes: frozenset[str] = frozenset({MASTER})
+) -> str:
     store.config(args.slug)
     name = _caller(args)
     if name in ("", "operator"):
@@ -1825,7 +1827,7 @@ def _master_or_operator(store, args, message):
             return "operator"
         name = session.name
     agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if agent is None or agent.lane != MASTER:
+    if agent is None or agent.lane not in lanes:
         raise SwarmError(message)
     return name
 
@@ -2636,7 +2638,7 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
         _list_learned(store, args.slug, seat, all_seats=args.all)
         return
     agent = _me(store, args)
-    if args.maturity == CANON and agent.lane != MASTER:
+    if args.maturity == CANON and agent.lane not in MASTER_LANES:
         raise SwarmError(ONLY_MASTER_CANON)
     if not re.fullmatch(r".*\w.*\bbecause\b.*\w.*", args.text, re.IGNORECASE | re.DOTALL):
         raise SwarmError("a learned note needs a because clause with a reason")
@@ -2655,13 +2657,13 @@ def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
     canon = args.maturity == CANON
-    name = _master_or_operator(store, args, ONLY_MASTER_CANON) if canon else _caller(args) or "operator"
+    name = _master_or_operator(store, args, ONLY_MASTER_CANON, MASTER_LANES) if canon else _caller(args) or "operator"
     store.config(args.slug)
     learned_cli.promote(store, _swarm_seat(args.slug, args.seat), name, args, now_ms())
 
 
 def cmd_retire(store: RedisStore, args: argparse.Namespace) -> None:
-    name = _master_or_operator(store, args, ONLY_MASTER_RETIRE)
+    name = _master_or_operator(store, args, ONLY_MASTER_RETIRE, MASTER_LANES)
     seat = _swarm_seat(args.slug, args.seat)
     try:
         store.memory.retire(seat, args.number, name, args.reason, now_ms())
@@ -2681,7 +2683,7 @@ def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import instruction_cli
 
     if args.action != "show":
-        _master_or_operator(store, args, ONLY_MASTER_CULTURE)
+        _master_or_operator(store, args, ONLY_MASTER_CULTURE, MASTER_LANES)
     instruction_cli.culture(store, args, _read)
 
 

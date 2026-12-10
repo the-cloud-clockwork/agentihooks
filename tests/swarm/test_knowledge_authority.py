@@ -6,16 +6,18 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import cli
+from scripts.swarm import cli, store
+from scripts.swarm.store import AgentRecord
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
 
 pytestmark = pytest.mark.unit
 
-MASTER, ENGINEER = "master@a1b2c3-0001", "engineer@a1b2c3-0001"
+MASTER, SLAVE, ENGINEER = "master@a1b2c3-0001", "slave@a1b2c3-0001", "engineer@a1b2c3-0001"
 REFUSED = [ENGINEER, "engineer@unknown-0001", "master@unknown-0001"]
 IDS = ["worker", "unknown worker name", "unknown master name"]
 LAW = "caps stay at four because the operator said so"
+SECOND_LAW = "merges go through the queue because the operator said so"
 WORDS = 'the operator typed: "caps stay at four"'
 CANON = ("promote", "eng-1", "1", "canon", "--reason", "kept", "--warrant", WORDS)
 RETIRE = ("retire", "eng-1", "1", "--reason", "stale")
@@ -30,6 +32,11 @@ def _swarm(seated: tuple[Any, Any, Any], capsys: pytest.CaptureFixture[str]) -> 
     run("sw", "--as", ENGINEER, "learned", LAW)
     capsys.readouterr()
     return swarm
+
+
+def _slave(swarm: Any) -> None:
+    swarm.put_agent(SLUG, AgentRecord(SLAVE, store.SLAVE, "", seat=f"slave@{SLUG}"))
+    swarm.seats.occupy(f"slave@{SLUG}", SLAVE, at=1)
 
 
 def _file(folder: Path, text: str) -> str:
@@ -121,6 +128,42 @@ def test_the_master_promotes_to_canon_retires_and_changes_the_culture_under_its_
     (note,) = swarm.memory.learned("eng-1@sw")
     assert (note["promotions"][0]["by"], note["retired"]["by"]) == (MASTER, MASTER)
     assert swarm.culture.get("sw") == f"{CULTURE}- keep it short\n"
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_the_slave_promotes_to_canon_retires_and_changes_the_culture_under_its_own_name(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    swarm = _swarm(env, capsys)
+    _slave(swarm)
+
+    assert run("sw", "--as", SLAVE, *CANON) == 0
+    assert run("sw", "--as", SLAVE, *RETIRE) == 0
+    assert run("sw", "--as", SLAVE, "culture", "set", _file(tmp_path, CULTURE)) == 0
+    assert run("sw", "--as", SLAVE, "culture", "add", "keep it short") == 0
+    assert run("sw", "--as", SLAVE, "learned", SECOND_LAW, "--maturity", "canon", "--warrant", WORDS) == 0
+
+    (note,) = swarm.memory.learned("eng-1@sw")
+    assert (note["promotions"][0]["by"], note["retired"]["by"]) == (SLAVE, SLAVE)
+    assert swarm.culture.get("sw") == f"{CULTURE}- keep it short\n"
+    (law,) = swarm.memory.learned(f"slave@{SLUG}")
+    assert (law["text"], law["maturity"], law["warrant"], law["occupant"]) == (SECOND_LAW, "canon", WORDS, SLAVE)
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_the_slave_is_a_master_for_canon_retirement_and_culture_only(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    swarm = _swarm(env, capsys)
+    _slave(swarm)
+
+    assert run("sw", "--as", SLAVE, "learned", "--prune") == 1
+
+    assert capsys.readouterr().err == "swarm: only the master or the operator prunes learned notes\n"
+    assert run("sw", "--as", MASTER, "learned", "--prune") == 0
 
 
 @pytest.mark.feature("seat-knowledge-authority")

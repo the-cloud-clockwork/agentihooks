@@ -1,5 +1,5 @@
 """The live check of the seat knowledge authority feature over the shipped scripts.swarm.cli handlers and over
-handlers that drop a refusal, the master's write or the order of the two."""
+handlers that drop a refusal, the master's write, the slave's write or the order of refusal and write."""
 
 import argparse
 import contextlib
@@ -18,8 +18,10 @@ pytestmark = pytest.mark.unit
 
 PARTS = ("promote to canon", "retire", "culture set", "culture add")
 HELD = [f"the {part} command holds its authority" for part in PARTS]
-WORKER, STRANGER, WRITE = "the refusal of a worker", "the refusal of an unknown caller", "the master's write"
-Check = Callable[[Any, argparse.Namespace, str], str]
+WORKER, STRANGER = "the refusal of a worker", "the refusal of an unknown caller"
+WRITE, AIDE = "the master's write", "the slave's write"
+Lanes = frozenset[str]
+Check = Callable[[Any, argparse.Namespace, str, Lanes], str]
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
@@ -30,23 +32,30 @@ def _failing(what: str, parts: tuple[int, ...] = (0, 1, 2, 3)) -> list[str]:
     return [f"FAIL: the {part} command lacks {what}" if at in parts else HELD[at] for at, part in enumerate(PARTS)]
 
 
-def _everyone(store: Any, args: argparse.Namespace, message: str) -> str:
+def _everyone(store: Any, args: argparse.Namespace, message: str, lanes: Lanes) -> str:
     return args.name
 
 
-def _known_workers_only(store: Any, args: argparse.Namespace, message: str) -> str:
+def _known_workers_only(store: Any, args: argparse.Namespace, message: str, lanes: Lanes) -> str:
     agent = next((agent for agent in store.agents(args.slug) if agent.name == args.name), None)
-    if agent is not None and agent.lane != MASTER:
+    if agent is not None and agent.lane not in lanes:
         raise SwarmError(message)
     return args.name
 
 
-def _nobody(store: Any, args: argparse.Namespace, message: str) -> str:
+def _masters_only(store: Any, args: argparse.Namespace, message: str, lanes: Lanes) -> str:
+    agent = next((agent for agent in store.agents(args.slug) if agent.name == args.name), None)
+    if agent is None or agent.lane != MASTER:
+        raise SwarmError(message)
+    return args.name
+
+
+def _nobody(store: Any, args: argparse.Namespace, message: str, lanes: Lanes) -> str:
     raise SwarmError(message)
 
 
-def _other_words(store: Any, args: argparse.Namespace, message: str) -> str:
-    if args.name != check.LEAD:
+def _other_words(store: Any, args: argparse.Namespace, message: str, lanes: Lanes) -> str:
+    if args.name not in (check.LEAD, check.AIDE):
         raise SwarmError("no")
     return args.name
 
@@ -63,10 +72,11 @@ def test_the_shipped_build_holds_every_command(capsys: pytest.CaptureFixture[str
     [
         (_everyone, f"{WORKER} and {STRANGER}"),
         (_known_workers_only, STRANGER),
-        (_nobody, WRITE),
+        (_masters_only, AIDE),
+        (_nobody, f"{WRITE} and {AIDE}"),
         (_other_words, f"{WORKER} and {STRANGER}"),
     ],
-    ids=["everyone allowed", "unknown callers allowed", "nobody allowed", "another refusal"],
+    ids=["everyone allowed", "unknown callers allowed", "the slave refused", "nobody allowed", "another refusal"],
 )
 def test_an_authority_check_that_misjudges_a_caller_fails_every_command_by_name(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], allowed: Check, what: str
@@ -103,7 +113,7 @@ def test_a_command_that_writes_before_it_refuses_fails_by_name(
     monkeypatch.setattr(cli, handler, early)
 
     assert check.main() == 1
-    assert _lines(capsys) == _failing(f"{WORKER} and {STRANGER} and {WRITE}", parts)
+    assert _lines(capsys) == _failing(f"{WORKER} and {STRANGER} and {WRITE} and {AIDE}", parts)
 
 
 @pytest.mark.feature("seat-knowledge-authority")
@@ -135,7 +145,7 @@ def test_a_command_that_runs_silently_for_the_master_fails_by_name(
     monkeypatch.setattr(cli, "cmd_promote", promote)
 
     assert check.main() == 1
-    assert _lines(capsys) == _failing(WRITE, (0,))
+    assert _lines(capsys) == _failing(f"{WRITE} and {AIDE}", (0,))
 
 
 @pytest.mark.feature("seat-knowledge-authority")
