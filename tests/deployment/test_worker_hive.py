@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import signal
 import ssl
 import subprocess
@@ -791,6 +792,22 @@ def test_a_kept_bundle_clone_that_cannot_fast_forward_is_logged_and_kept(tmp_pat
         "herdr check",
         "deps ensure",
     ]
+
+
+INSTALL_ENV_TARGET = re.compile(
+    r"(?m)^(?![ \t]*(?:#|echo|printf)\b)[^\n]*\b(?:scripts\.hive\.linked_profiles|agentihooks[ \t]+init|scripts\.install)\b[^\n]*$"
+)
+
+
+@pytest.mark.feature("hive-worker-start-install-env-scrub")
+def test_every_global_install_path_runs_through_install_env_defined_first() -> None:
+    text = START.read_text()
+    matches = list(INSTALL_ENV_TARGET.finditer(text))
+    assert matches
+    defined_at = text.index("install_env=(")
+    for match in matches:
+        assert match.start() > defined_at, match.group(0)
+        assert '"${install_env[@]}"' in match.group(0), match.group(0)
 
 
 def test_linked_profiles_are_cloned_and_registered_before_init(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
