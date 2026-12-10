@@ -275,7 +275,7 @@ def test_native_timeout_finishes_with_a_full_captured_pipe(tmp_path: Path, failu
         if process is not None:
             if process.poll() is None:
                 os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=5)
+            process.wait(timeout=10)
         os.close(write_fd)
         os.close(read_fd)
 
