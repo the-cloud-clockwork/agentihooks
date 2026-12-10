@@ -296,6 +296,7 @@ HELD_NOTE = (
     "Panic held the push, so block saved the unpushed commits as a patch in the task work folder, {count} in all."
 )
 ONLY_MASTER_RETIRE = "only the master or the operator retires a learned note"
+ONLY_MASTER_CULTURE = "only the master or the operator changes the swarm culture"
 PARKED_NEXT = "stop now; the task waits on its branch"
 CONTROLLER_TICKS = "the controller tick spawns and reaps agents"
 READ_ONLY_PARKED_NEXT = "stop now; the task waits on its dependencies and the next engineer continues it"

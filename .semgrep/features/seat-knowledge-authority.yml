@@ -1,0 +1,36 @@
+rules:
+  - id: feature-seat-knowledge-authority
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-10, canon, retirement and the swarm culture belong to the master and the operator: the
+      command that promotes a learned note, retires one or changes the culture calls _master_or_operator in the
+      same function before it writes. This rule holds only that no such write sits in a function without that
+      call; the tests and the live check hold who is refused, the refusal words and the order themselves.
+    pattern-either:
+      - patterns:
+          - pattern: $STORE.memory.retire(...)
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+                  $NAME = _master_or_operator(...)
+                  ...
+      - patterns:
+          - pattern: learned_cli.promote(...)
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+                  $NAME = _master_or_operator(...) if $CANON else $OPEN
+                  ...
+      - patterns:
+          - pattern: instruction_cli.culture(...)
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+                  if $CHANGES:
+                      _master_or_operator(...)
+                  ...
+    paths:
+      include:
+        - /scripts/swarm/cli.py
+        - '*.test.py'
