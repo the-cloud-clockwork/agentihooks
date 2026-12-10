@@ -4,7 +4,7 @@ front-door-versus-backend effort split.
 
 from typing import Any
 
-from scripts.inbox.seats import SeatRegistry, seat_address
+from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm.store import MASTER, SLAVE
 from scripts.swarm_v2 import front_door
 
@@ -43,5 +43,5 @@ def reroute_item(redis: Any, sender: str, address: str) -> str:
     if _is_bare(sender_bare, MASTER) or _is_bare(sender_bare, SLAVE):
         return address
     slave_bare = slave_of(bare)
-    occupant = SeatRegistry(redis).occupant(seat_address(slug, slave_bare)).occupant
+    occupant = SeatRegistry(redis).occupant(seat_address(slug, slave_bare)).occupant  # pyright: ignore[reportUnknownMemberType]
     return seat_address(slug, slave_bare) if occupant else address
