@@ -152,6 +152,7 @@ restores it from there.
 
 ```bash
 agentihooks claude --route claude-ai
+agentihooks claude --route claude-ai --slot 2 -r
 agentihooks init-agent --dir ~/dev/project -- --route claude-ai
 ```
 
@@ -173,6 +174,14 @@ on.
   is one whose `claude auth status --text` check fails. A slot with only an
   OpenBao copy is restored into its home first, unless a master holds that
   slot.
+- **Chosen slot.** `--slot N` (or `--slot=N`) tries only stored slot `N`,
+  ignoring the order, with the same reserve, drain floor and status checks.
+  When that slot is unusable the launch refuses with its reason and tries no
+  other slot; an empty slot refuses with `master login slot N holds no login`,
+  and a value outside 1 to `AGENTIHOOKS_MASTER_LOGIN_SLOTS` with
+  `master login slot N is outside 1 to <cap>`. The flag never reaches Claude.
+  `agentihooks claude login --master --list` shows which account each slot
+  holds. A front door master ignores it.
 - **Master slots stay free.** The session never writes the slot's claim, so a
   master launch takes the same slot as if the session were not there. It runs
   in its own home, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, where `<name>` is

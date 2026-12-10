@@ -303,6 +303,66 @@ def test_no_stored_login_refuses_naming_the_login_command(rendered, executed):
     assert executed == []
 
 
+def test_a_chosen_slot_wins_over_the_login_order(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts import install
+
+    _slot(1, PREFERRED)
+    _slot(2, SECOND)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
+    claude_ai.launch_claude("/opt/claude", ["--slot", "2", "-r"], _environ(rendered), "")
+    assert [account for account, _, _ in checked] == ["thecloudclockworkatgmail_com"]
+    assert executed[0][2][claude_ai.STORE] == str(login.home(2))
+    assert executed[0][1] == install._claude_command("/opt/claude", [*login.SETTINGS, "-r"])
+    assert capsys.readouterr().out == "[agenti] account=thecloudclockworkatgmail_com route=claude-ai slot=2\n"
+
+
+def test_a_spent_chosen_slot_refuses_without_trying_another(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, executed: list[tuple[str, list[str], dict[str, str]]]
+) -> None:
+    from scripts.claude_quota_balancer import RoutingError
+
+    _slot(1, PREFERRED)
+    _slot(2, SECOND)
+    monkeypatch.setattr(
+        master_logins, "left", _left({"nestor_coltatgmail_com": 3.0, "thecloudclockworkatgmail_com": 60.0})
+    )
+    with pytest.raises(RoutingError) as refused:
+        claude_ai.launch_claude("/opt/claude", ["--slot=1"], _environ(rendered), "")
+    assert str(refused.value) == "no usable claude ai login: nestor_coltatgmail_com has 3% left"
+    assert executed == []
+
+
+def test_an_empty_chosen_slot_refuses_naming_the_slot(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, executed: list[tuple[str, list[str], dict[str, str]]]
+) -> None:
+    from scripts.claude_quota_balancer import RoutingError
+
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
+    with pytest.raises(RoutingError, match="^master login slot 3 holds no login$"):
+        claude_ai.launch_claude("/opt/claude", ["--slot", "3"], _environ(rendered), "")
+    assert executed == []
+
+
+@pytest.mark.parametrize("chosen", ["0", "9", "two", ""])
+def test_a_chosen_slot_outside_the_slot_range_refuses(
+    rendered: Path, executed: list[tuple[str, list[str], dict[str, str]]], chosen: str
+) -> None:
+    from scripts.claude_quota_balancer import RoutingError
+
+    _slot(1, PREFERRED)
+    with pytest.raises(RoutingError) as refused:
+        claude_ai.launch_claude("/opt/claude", ["--slot", chosen], _environ(rendered), "")
+    assert str(refused.value) == f"master login slot {chosen} is outside 1 to {login.MAX_SLOTS}"
+    assert executed == []
+
+
 def test_settings_that_bring_back_a_credential_refuse_before_any_login_is_read(rendered, monkeypatch, executed):
     from scripts.claude_quota_balancer import RoutingError
 
@@ -524,6 +584,17 @@ def test_an_expired_front_door_login_falls_back_to_a_quota_token_route(rendered,
     assert tokens == [(("/opt/claude", args, environ, "/run/route"), {"forced": False})]
     assert executed == []
     assert capsys.readouterr() == ("", f"[agenti] claude ai login refused: {native_login.EXPIRED}\n")
+
+
+def test_a_front_door_launch_ignores_a_chosen_slot_and_never_passes_it_on(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, executed: list[tuple[str, list[str], dict[str, str]]]
+) -> None:
+    from scripts import install
+
+    environ = _front_door(rendered)
+    monkeypatch.setattr(claude_ai, "_front", lambda environ, cwd: (dict(environ), "nestor_coltatgmail_com", 1))
+    claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig", "--slot", "9"], environ, "")
+    assert executed[0][1] == install._claude_command("/opt/claude", [*login.SETTINGS, "--name", "master 1 · rig"])
 
 
 def test_a_refused_login_outside_the_front_door_still_fails_the_route(rendered, monkeypatch):

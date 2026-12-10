@@ -20,6 +20,7 @@ EMPTY = "no claude ai login is stored: run agentihooks claude login --master"
 NONE = "no usable claude ai login: {reasons}"
 SPENT = "{account} has {left:.0f}% left"
 RESERVED = "{account} is the primary login reserve at {left:.0f}% of the week left"
+SLOT = "--slot"
 
 
 def _candidates(bao: openbao_kv.OpenBao | None) -> list[tuple[int, str, Mapping[str, str]]]:
@@ -48,11 +49,39 @@ def _home(environ: Mapping[str, str], number: int) -> Path:
     return target
 
 
-def prepare(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, int]:
+def _slot(args: list[str]) -> tuple[str | None, list[str]]:
+    chosen: str | None = None
+    kept = list[str]()
+    flags = iter(args)
+    for flag in flags:
+        if flag == SLOT:
+            chosen = next(flags, "")
+        elif flag.startswith(f"{SLOT}="):
+            chosen = flag.removeprefix(f"{SLOT}=")
+        else:
+            kept.append(flag)
+    return chosen, kept
+
+
+def _number(chosen: str) -> int:
+    try:
+        number = int(chosen)
+    except ValueError:
+        number = 0
+    if number not in login.numbers():
+        raise login.LoginRefused(login.SLOT_RANGE.format(number=chosen, cap=login.MAX_SLOTS))
+    return number
+
+
+def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> tuple[dict[str, str], str, int]:
     refused = login.refusal(claude_home(environ), cwd)
     if refused:
         raise login.LoginRefused(refused)
     candidates = _candidates(openbao_kv.from_env(environ))
+    if slot is not None:
+        candidates = [found for found in candidates if found[0] == slot]
+        if not candidates:
+            raise login.LoginRefused(login.EMPTY.format(number=slot))
     if not candidates:
         raise login.LoginRefused(EMPTY)
     now, reasons = time.time(), list[str]()
@@ -100,11 +129,15 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     from scripts.install import _claude_command, _write_route_report
 
     forced = front_door_route.FORCED in args
-    args = [arg for arg in args if arg != front_door_route.FORCED]
+    chosen, args = _slot([arg for arg in args if arg != front_door_route.FORCED])
     try:
         title = next((args[index + 1] for index, flag in enumerate(args[:-1]) if flag == "--name"), "")
         front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [])
-        child, found, number = (_front if front else prepare)(environ, Path.cwd())
+        child, found, number = (
+            _front(environ, Path.cwd())
+            if front
+            else prepare(environ, Path.cwd(), None if chosen is None else _number(chosen))
+        )
     except login.LoginRefused as exc:
         if forced or (front and (str(exc) == native_login.EXPIRED or login.drained_or_held(exc))):
             print(f"[agenti] claude ai login refused: {exc}", file=sys.stderr)
