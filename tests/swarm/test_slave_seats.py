@@ -1,9 +1,15 @@
 from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
+from hooks.context.quota_policy import _master as quota_master
+from scripts.routing.reservation import is_master_session
 from scripts.swarm.effort_range import bounds, master
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_ledger import ledger_enhancement
+from scripts.swarm_ledger.ledger_tasks import _block_author
 from scripts.swarm_v2 import masters, slave_seats
 from scripts.swarm_v2.slave_seats import (
     _launch_assignment,
@@ -198,3 +204,17 @@ def test_taken_slave_seats_excludes_a_finished_slave_no_longer_live(swarm) -> No
 def test_taken_slave_seats_excludes_a_non_slave_lane_agent(swarm) -> None:
     swarm.put_agent(SLUG, AgentRecord("sw-master-1", "master", "master", seat=FRONT, state="working"))
     assert taken_slave_seats(swarm, SLUG, set()) == set()
+@pytest.mark.feature("slave-permission-quota-parity")
+def test_slave_lane_gets_master_permission_and_quota_parity() -> None:
+    environ = {"AGENTIHOOKS_AGENT_NAME": "slave@abcdef-0001"}
+    assert is_master_session(environ) is True
+    assert quota_master(environ) is True
+    assert _block_author("slave@abcdef-0001") is True
+    assert _block_author("eng@abcdef-0001") is False
+    doc = {"tasks": [{"id": "t1", "lane": "eng", "state": "open", "enhancement": ""}]}
+    op = {"op": "task_enhancement", "id": "e1", "by": "slave@abcdef-0001", "item": "tasks/t1", "enhancement": "planned"}
+    ctx: Any = SimpleNamespace(
+        meta={}, refused=[], dirty=False, record=lambda *a, **k: None, stamp=lambda *a: None, slug="proof"
+    )
+    assert ledger_enhancement.apply(doc, op, ctx) is True
+    assert doc["tasks"][0]["enhancement"] == "planned"

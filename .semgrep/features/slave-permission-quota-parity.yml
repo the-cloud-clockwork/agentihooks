@@ -1,0 +1,18 @@
+rules:
+  - id: feature-slave-permission-quota-parity
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A session-name check for master seat quota treatment and permission parity must test both MASTER_NAME and
+      SLAVE_NAME together: testing MASTER_NAME alone would stop a slave's own account from getting the master's
+      70 percent worker-stop exemption and ledger authority parity the operator ordered.
+    patterns:
+      - pattern: $NAME.startswith($PREFIX)
+      - metavariable-regex:
+          metavariable: $PREFIX
+          regex: ^(reservation\.)?MASTER_NAME$
+    paths:
+      include:
+        - /scripts/routing/reservation.py
+        - /hooks/context/quota_policy.py
+        - slave-permission-quota-parity.test.py
