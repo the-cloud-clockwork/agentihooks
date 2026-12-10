@@ -22,6 +22,7 @@ from scripts.swarm.name_state import KEEP, NameState, NamingError, row, state_ke
 PREFIX = f"{ROOT}:names"
 TYPES = {
     "master": "master",
+    "slave": "slave",
     "eng": "engineer",
     "ci": "ci",
     "plan": "planner",
@@ -141,7 +142,7 @@ def pane_label(title: str) -> str:
 def seat_label(lane: str, index: int) -> str:
     if lane not in TYPES or type(index) is not int or index < 1:
         raise NamingError("a seat needs a known lane and a positive integer")
-    return lane if lane in {"master", "dispatch"} and index == 1 else f"{lane}-{index}"
+    return lane if lane in {"master", "dispatch", "slave"} and index == 1 else f"{lane}-{index}"
 
 
 def repo_name(path):
