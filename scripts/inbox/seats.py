@@ -364,7 +364,8 @@ class SeatMemory:
             raise SeatError(f"seat {address} has no learned note {number}")
         entry = _entry(raw)
         held = entry["maturity"]
-        records = maturity == held == CANON and bool(warrant) and not entry.get("warrant")
+        bare = "retired" not in entry and not entry.get("warrant")
+        records = maturity == held == CANON and bool(warrant) and bare
         if MATURITIES.index(maturity) <= MATURITIES.index(held) and not records:
             raise SeatError(f"learned note {number} is already {held}; promote only raises it")
         if not reason.strip():

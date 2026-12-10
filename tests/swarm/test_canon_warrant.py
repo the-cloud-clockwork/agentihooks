@@ -9,7 +9,7 @@ import pytest
 
 from scripts.inbox import warrant
 from scripts.inbox.seats import SeatError, SeatMemory
-from scripts.swarm import cli, learned_cli, prompt
+from scripts.swarm import cli, learned_cli, prompt, troubleshooting_crew
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
 
@@ -115,6 +115,15 @@ def test_held_canon_refuses_a_promote_that_brings_no_warrant(memory: SeatMemory)
 
 
 @pytest.mark.feature("canon-warrant")
+def test_retired_canon_takes_no_warrant(memory: SeatMemory) -> None:
+    memory.learn("master@sw", "master", LAW, 1, "canon")
+    memory.retire("master@sw", 1, "master", "stale", 2)
+    with pytest.raises(SeatError, match=f"^{RAISES_ONLY}$"):
+        memory.promote("master@sw", 1, "canon", "master", "kept", 3, warrant=WORDS)
+    assert "warrant" not in memory.learned("master@sw")[0]
+
+
+@pytest.mark.feature("canon-warrant")
 def test_a_warrant_never_lowers_a_note_or_skips_the_reason(memory: SeatMemory) -> None:
     memory.learn("master@sw", "master", LAW, 1, "canon")
     with pytest.raises(SeatError, match="learned note 1 is already canon; promote only raises it"):
@@ -170,6 +179,9 @@ def test_promote_to_canon_is_refused_without_a_warrant_and_accepted_with_one(
     run("sw", "--as", ENGINEER, "learned", "lesson one because it held")
     capsys.readouterr()
     assert run("sw", "--as", MASTER, "promote", "eng-1", "1", "canon", "--reason", "always held") == 1
+    assert capsys.readouterr().err == f"swarm: {warrant.NEEDED}\n"
+    blank = ("sw", "--as", MASTER, "promote", "eng-1", "1", "canon", "--reason", "always held", "--warrant", " \t ")
+    assert run(*blank) == 1
     assert capsys.readouterr().err == f"swarm: {warrant.NEEDED}\n"
     assert swarm.memory.learned("eng-1@sw")[0]["maturity"] == "note"
     command = ("sw", "--as", MASTER, "promote", "eng-1", "1", "canon", "--reason", "always held", "--warrant", SPACED)
@@ -291,3 +303,17 @@ def test_the_master_prompt_names_the_warrant_a_canon_note_needs(monkeypatch: pyt
         "Only you and the operator make a note canon, and only with --warrant \"<the operator's quoted words or the "
         'evidence that earned it>".'
     ) in text
+
+
+@pytest.mark.feature("canon-warrant")
+def test_the_refusals_keep_their_words() -> None:
+    assert warrant.NEEDED == (
+        "a canon note needs a warrant: pass the operator's quoted words or the evidence that earned it as --warrant"
+    )
+    assert warrant.ONLY_CANON == "only a canon note carries a warrant"
+
+
+@pytest.mark.feature("canon-warrant")
+def test_the_crew_canon_note_carries_the_operators_words_as_its_warrant() -> None:
+    command = troubleshooting_crew.canon_note("demo", troubleshooting_crew.Crew(), WORDS)
+    assert command[-4:] == ["--maturity", "canon", "--warrant", WORDS]
