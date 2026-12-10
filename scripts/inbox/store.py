@@ -218,10 +218,12 @@ class InboxStore:
         if not (sender and address and text.strip()):
             raise InboxError("a message needs a sender, an address and text")
         from scripts.hive import scope
+        from scripts.swarm_v2 import slave_seats
 
         requested = self.names.resolve(address)
         sender = self.names.resolve(sender)
         requested, address = self.pool.rerouted(requested, self.seats.recipient(requested))
+        requested = address = slave_seats.reroute_item(self.redis, sender, address)
         home = self.home(address)
         if home != self.world and not scope.member():
             routed = InboxStore(self.redis, persist=self.persist, world=home)

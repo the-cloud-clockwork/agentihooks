@@ -1,0 +1,14 @@
+{
+  "id": "slave-report-cron",
+  "origin": "operator",
+  "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run. The slaves are rhe ones that will handle crons and all the shits that are over saturating the master everything that is not primary coding lr main tasks work goes to its slave, and the slave pings masters with reports every 30 mins only or asks the master stuff only when necessary. An slave has the same permissions that a master exactly the same profile model and effort. It is a clone bht with different name that work in in secondary type of work and lives to obey the master but it is as autonomous as possible.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-progress-stall",
+  "behaviour": "Every slave seat gets a 30 minute seat cron, ensured when the slave is placed and cancelled when it retires, telling it to send its master one --fyi report of what it handled since the last report.",
+  "seam": "scripts.swarm.seat_crons.SLAVE_REPORT, scripts.swarm.seat_crons.ensure_slave, scripts.swarm.seat_crons.on_slave_placed, scripts.swarm.seat_crons.on_slave_retired",
+  "semgrep_rule": "feature-slave-report-cron",
+  "live_check": ["python", "-m", "scripts.swarm.seat_crons"],
+  "tests": [
+    "tests/swarm/test_slave_inbox_routing.py::test_slave_report_cron_is_every_thirty_minutes_and_fyi_only"
+  ]
+}

@@ -112,11 +112,11 @@ def live(entries: dict[str, Entry], proc: Path = PROC) -> dict[str, Entry]:
 
 
 def entry_of(environ: Mapping[str, str], pid: int, now: float) -> Entry | None:
-    """The registry entry for this session, None unless it is a swarm master inside a herdr pane."""
+    """The registry entry for this session, None unless it is a swarm master or slave inside a herdr pane."""
     from scripts.swarm.naming import lane_of
 
     name, slug, pane = (environ.get(k) for k in ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", "HERDR_PANE_ID"))
-    if not (name and slug and pane) or lane_of(name) != "master":
+    if not (name and slug and pane) or lane_of(name) not in ("master", "slave"):
         return None
     harness = environ.get("AGENTIHOOKS_TARGET") or "claude"
     return {"seat": name, "slug": slug, "harness": harness, "pane": pane, "pid": pid, "last_seen": int(now)}
@@ -176,8 +176,10 @@ def _log(environ: Mapping[str, str], rows: list[Entry]) -> None:
 def run_round(
     environ: Mapping[str, str], herdr: Messenger | None = None, now: float | None = None, proc: Path = PROC
 ) -> list[Entry]:
-    """One nudge round over the live masters in the registry, then the quick tick, each outcome appended to the log."""
+    """One nudge round over the live masters in the registry, then the quick tick, each outcome appended to the log.
+    A master whose swarm also has a live registered slave is skipped: the slave's own entry is nudged instead."""
     from scripts.quick.tick import run_round as quick_round
+    from scripts.swarm.naming import lane_of
 
     path = registry_path(environ)
     with locked(path):
@@ -185,7 +187,13 @@ def run_round(
         save(path, entries)
     at = int(time.time() if now is None else now)
     sender = (herdr or messenger()) if entries else None
-    results = [{**entry, "at": at, "outcome": nudge(sender, entry)} for entry in entries.values() if sender]
+    slave_slugs = {e["slug"] for e in entries.values() if lane_of(e["seat"]) == "slave"}
+    targets = {
+        name: entry
+        for name, entry in entries.items()
+        if not (lane_of(entry["seat"]) == "master" and entry["slug"] in slave_slugs)
+    }
+    results = [{**entry, "at": at, "outcome": nudge(sender, entry)} for entry in targets.values() if sender]
     _log(environ, results or [{"at": at, "outcome": "no-masters"}])
     quick = quick_round(environ)
     _log(environ, quick)

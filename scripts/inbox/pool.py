@@ -4,7 +4,7 @@ order, and each is claimed by exactly one live master, in round robin seat order
 from typing import Any, cast
 
 from scripts.inbox import intent
-from scripts.inbox.seats import is_seat, master_of
+from scripts.inbox.seats import is_seat, master_of, seat_address
 from scripts.inbox.store import POOL_HOLDER, POOL_SKIP
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
@@ -185,6 +185,8 @@ class MasterPool:
         return None
 
     def _try_claim(self, slug, live, routed):
+        from scripts.swarm_v2 import slave_seats
+
         pool, last = self.key(slug), self.key(slug, "last")
         with self.redis.pipeline() as pipe:
             pipe.watch(pool, last)
@@ -209,12 +211,17 @@ class MasterPool:
             seat = (routed or {}).get(item.id)
             if seat not in live or seat == skip:
                 seat = turn(live, pipe.get(last) or "", skip)
+            slave_bare = slave_seats.slave_of(seat.partition("@")[0])
+            slave_address = seat_address(slug, slave_bare) if slave_bare else ""
+            delivered = seat
+            if slave_address and pipe.hget(self.inbox.seats.key(slave_address), "occupant"):
+                delivered = slave_address
             pipe.multi()
             pipe.zrem(pool, item.id)
             pipe.set(last, seat)
             pipe.sadd(self.key(slug, "holders"), seat)
             if routed is not None:
                 intent.remember(pipe, self, slug, seat, item)
-            moved = self.inbox.stage_claim(pipe, item, seat, CLAIMER)
+            moved = self.inbox.stage_claim(pipe, item, delivered, CLAIMER)
             pipe.execute()
             return moved
