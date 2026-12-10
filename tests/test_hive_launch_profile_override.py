@@ -6,7 +6,7 @@ from scripts import install, runtime_env
 
 
 @pytest.mark.feature("hive-launch-profile-override")
-@pytest.mark.parametrize("swarm", ["rig-grade-swarm", "proof-123456"])
+@pytest.mark.parametrize("swarm", ["rig-grade-swarm", "proof-123abc-profile-1"])
 @pytest.mark.parametrize("profile", ["dispatcher", "", None])
 def test_claude_keeps_exported_profile_over_companion_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swarm: str, profile: str | None
@@ -36,7 +36,7 @@ def test_claude_keeps_exported_profile_over_companion_environment(
 
 
 @pytest.mark.feature("hive-launch-profile-override")
-@pytest.mark.parametrize("swarm", [None, "rig-grade-swarm", "proof-123456"])
+@pytest.mark.parametrize("swarm", [None, "rig-grade-swarm", "proof-123abc-profile-1"])
 @pytest.mark.parametrize("profile", [None, "dispatcher", ""])
 def test_shell_kept_preserves_only_exported_profile_and_proof_redis(swarm: str | None, profile: str | None) -> None:
     environ = {"AGENTIHOOKS_SWARM_REDIS_URL": "redis://shared:6379/0", "OTHER": "shell"}
@@ -45,7 +45,7 @@ def test_shell_kept_preserves_only_exported_profile_and_proof_redis(swarm: str |
     if profile is not None:
         environ["AGENTIHOOKS_PROFILE"] = profile
     expected = {"AGENTIHOOKS_PROFILE"} if profile is not None else set()
-    if swarm == "proof-123456":
+    if swarm == "proof-123abc-profile-1":
         expected.add("AGENTIHOOKS_SWARM_REDIS_URL")
 
     assert runtime_env.shell_kept(environ) == expected
