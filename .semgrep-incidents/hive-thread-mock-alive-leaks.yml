@@ -24,3 +24,25 @@ rules:
           - metavariable-regex:
               metavariable: $TARGET
               regex: ^["'](?:[A-Za-z_]\w*\.)*threading\.Thread(?:\.[A-Za-z_]\w*)?["']$
+      - patterns:
+          - pattern: unittest.mock.patch($TARGET, ...)
+          - metavariable-regex:
+              metavariable: $TARGET
+              regex: ^["'](?:[A-Za-z_]\w*\.)*threading\.Thread(?:\.[A-Za-z_]\w*)?["']$
+      - pattern: unittest.mock.patch.object(threading, "Thread", ...)
+      - pattern: unittest.mock.patch.object($MOD.threading, "Thread", ...)
+      - pattern: unittest.mock.patch.object(threading.Thread, $METHOD, ...)
+      - pattern: unittest.mock.patch.object($MOD.threading.Thread, $METHOD, ...)
+      - patterns:
+          - pattern: unittest.mock.patch(..., target=$TARGET, ...)
+          - metavariable-regex:
+              metavariable: $TARGET
+              regex: ^["'](?:[A-Za-z_]\w*\.)*threading\.Thread(?:\.[A-Za-z_]\w*)?["']$
+      - pattern: unittest.mock.patch.object(threading, ..., attribute="Thread", ...)
+      - pattern: unittest.mock.patch.object(..., target=threading, attribute="Thread", ...)
+      - pattern: unittest.mock.patch.object($MOD.threading, ..., attribute="Thread", ...)
+      - pattern: unittest.mock.patch.object(..., target=$MOD.threading, attribute="Thread", ...)
+      - pattern: unittest.mock.patch.object(threading.Thread, ..., attribute=$METHOD, ...)
+      - pattern: unittest.mock.patch.object(..., target=threading.Thread, attribute=$METHOD, ...)
+      - pattern: unittest.mock.patch.object($MOD.threading.Thread, ..., attribute=$METHOD, ...)
+      - pattern: unittest.mock.patch.object(..., target=$MOD.threading.Thread, attribute=$METHOD, ...)
