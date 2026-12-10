@@ -223,7 +223,7 @@ class InboxStore:
         requested = self.names.resolve(address)
         sender = self.names.resolve(sender)
         requested, address = self.pool.rerouted(requested, self.seats.recipient(requested))
-        requested = address = slave_seats.reroute_item(self.redis, sender, address)
+        address = slave_seats.reroute_item(self.redis, sender, address)
         home = self.home(address)
         if home != self.world and not scope.member():
             routed = InboxStore(self.redis, persist=self.persist, world=home)

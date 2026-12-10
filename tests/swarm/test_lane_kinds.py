@@ -31,6 +31,7 @@ TABLES: dict[str, Collection[str]] = {
 TASK_LANE = {*TABLES, "moving numbered seat", "capped seat"}
 PLACED = {
     "master": {"default profile", "configurable lane", "lane cap"},
+    "slave": {"default profile"},
     "eng": TASK_LANE,
     "ci": TASK_LANE,
     "plan": TASK_LANE - {"stall watched lane"},
