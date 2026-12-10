@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from scripts.doctor import priming
+from scripts.inbox import note_age
 from scripts.inbox.seats import MATURITIES
 from scripts.swarm import expert_launch, naming, plan_review
 from scripts.swarm.health.verdicts import VERDICTS
@@ -526,7 +527,8 @@ def continued(steps, name, task):
     return [step.replace(cut, f"{cut} --from {ref}") for step in steps]
 
 
-def learned_lines(learned):
+def learned_lines(learned: list[dict[str, Any]], now: int | None = None) -> list[str]:
+    now = note_age.now_ms() if now is None else now
     rank = {maturity: -level for level, maturity in enumerate(MATURITIES)}
     learned = [note for note in learned if not note.get("withheld") and "retired" not in note]
     shown = sorted((note for note in learned if note["maturity"] != "data"), key=lambda note: rank[note["maturity"]])
@@ -535,7 +537,7 @@ def learned_lines(learned):
     if shown:
         return [
             "4. Learned notes, canon first:",
-            *(f"- {note['maturity']}: {note['text']}" for note in shown),
+            *(f"- {note_age.label(note, now)}: {note['text']}" for note in shown),
             *counted,
         ]
     if data:
