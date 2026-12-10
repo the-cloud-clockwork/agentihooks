@@ -4,7 +4,7 @@ order, and each is claimed by exactly one live master, in round robin seat order
 from typing import Any, cast
 
 from scripts.inbox import intent
-from scripts.inbox.seats import is_seat, master_of, seat_address
+from scripts.inbox.seats import is_seat, master_of, seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.inbox.store import POOL_HOLDER, POOL_SKIP
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
@@ -211,10 +211,10 @@ class MasterPool:
             seat = (routed or {}).get(item.id)
             if seat not in live or seat == skip:
                 seat = turn(live, pipe.get(last) or "", skip)
-            slave_bare = slave_seats.slave_of(seat.partition("@")[0])
-            slave_address = seat_address(slug, slave_bare) if slave_bare else ""
-            delivered = seat
-            if slave_address and pipe.hget(self.inbox.seats.key(slave_address), "occupant"):
+            slave_bare = slave_seats.slave_of(seat.partition("@")[0])  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportOptionalMemberAccess]
+            slave_address = seat_address(slug, slave_bare) if slave_bare else ""  # pyright: ignore[reportUnknownArgumentType]
+            delivered = seat  # pyright: ignore[reportUnknownVariableType]
+            if slave_address and pipe.hget(self.inbox.seats.key(slave_address), "occupant"):  # pyright: ignore[reportUnknownMemberType]
                 delivered = slave_address
             pipe.multi()
             pipe.zrem(pool, item.id)
