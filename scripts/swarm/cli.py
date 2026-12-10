@@ -2654,20 +2654,14 @@ def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
 def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
+    canon = args.maturity == CANON
+    name = _master_or_operator(store, args, ONLY_MASTER_CANON) if canon else _caller(args) or "operator"
     store.config(args.slug)
-    name = _caller(args)
-    agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if args.maturity == CANON and agent is not None and agent.lane != MASTER:
-        raise SwarmError(ONLY_MASTER_CANON)
-    learned_cli.promote(store, _swarm_seat(args.slug, args.seat), name or "operator", args, now_ms())
+    learned_cli.promote(store, _swarm_seat(args.slug, args.seat), name, args, now_ms())
 
 
-def cmd_retire(store, args):
-    store.config(args.slug)
-    name = _caller(args) or "operator"
-    agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if agent is not None and agent.lane != MASTER:
-        raise SwarmError(ONLY_MASTER_RETIRE)
+def cmd_retire(store: RedisStore, args: argparse.Namespace) -> None:
+    name = _master_or_operator(store, args, ONLY_MASTER_RETIRE)
     seat = _swarm_seat(args.slug, args.seat)
     try:
         store.memory.retire(seat, args.number, name, args.reason, now_ms())
@@ -2686,6 +2680,8 @@ def _swarm_seat(slug, seat):
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import instruction_cli
 
+    if args.action != "show":
+        _master_or_operator(store, args, ONLY_MASTER_CULTURE)
     instruction_cli.culture(store, args, _read)
 
 
