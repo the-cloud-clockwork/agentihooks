@@ -390,6 +390,7 @@ def test_a_chart_check_refuses_a_grader_copy_that_ignores_the_root_instead_of_gr
             "scan",
             [
                 "Outage rules for tests hold on every test file",
+                "Shared Thread patches keep an exact shrinking baseline",
                 "New test waits keep a bound of ten seconds or more",
                 PARALLEL,
             ],

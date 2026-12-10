@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:cd52408e43105d3b2b8739d055f24b055615f482457a6032b323b2237fc121db": {
+    "reader": "standards-reader",
+    "reason": "Lowercase diagnostic preserves the exception condition and actionable wording."
+  }
+}

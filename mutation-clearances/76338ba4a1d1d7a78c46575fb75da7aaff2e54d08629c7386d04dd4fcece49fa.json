@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:f8a5193cbab7e7df77df6837a00079546bf3a87de1eb5c13267352027604d570": {
+    "reader": "standards-reader",
+    "reason": "Removing capture exposes unused commit verification output; verification, failures and baseline decisions are unchanged."
+  }
+}

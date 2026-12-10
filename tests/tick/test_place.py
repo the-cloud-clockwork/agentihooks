@@ -4,6 +4,7 @@ import runpy
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import ANY
 
 import pytest
 
@@ -198,10 +199,11 @@ def test_the_placement_notices_run_their_calls_with_the_pass_state(monkeypatch: 
         "ran 3",
     ]
     assert calls == [
-        (quota_notice.refresh, "sw", "config", "store", "ledger", "runtime", 7),
+        (quota_notice.refresh, "sw", "config", "store", "ledger", "runtime", 7, ANY),
         (lost_runner.sweep, "sw", "config", "store", 7),
         (time_left.refresh, "sw", "store", "ledger", "runtime", "config", "doc"),
     ]
+    assert isinstance(calls[0][-1], Deadline)
 
 
 def test_a_panic_holds_preempt_and_spawn(monkeypatch: pytest.MonkeyPatch) -> None:

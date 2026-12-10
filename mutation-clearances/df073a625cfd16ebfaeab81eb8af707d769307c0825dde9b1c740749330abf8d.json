@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:05bdeec92a059f000286c3a0e44dbb8f17469553e074e745e8b1ed6a72336f29": {
+    "reader": "standards-reader",
+    "reason": "Uppercase placeholder report prose preserves meaning and all gate behavior."
+  }
+}

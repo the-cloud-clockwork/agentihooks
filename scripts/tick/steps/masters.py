@@ -344,7 +344,7 @@ STEPS = (
         "dispatch seat",
         DISPATCH,
         _held(_dispatch_seat),
-        RESUMED | {"sleeping"},
+        RESUMED | {"sleeping", "quota notice"},
         pass_domains("config", "doc", "sleeping"),
         placing=True,
     ),
