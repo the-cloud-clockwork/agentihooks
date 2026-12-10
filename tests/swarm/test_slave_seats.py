@@ -134,3 +134,63 @@ def test_retire_orphans_drops_a_slave_whose_master_seat_is_gone(swarm, monkeypat
     actions = slave_seats._retire_orphans(SLUG, swarm, _Runtime(), {}, {"sw-slave-1"})
     assert actions == [slave_seats.RETIRED.format(name="sw-slave-1", seat=SLAVE_FRONT)]
     assert swarm.agents(SLUG) == []
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_paired_includes_an_occupant_with_harness_model_and_effort(swarm) -> None:
+    swarm.put_agent(
+        SLUG,
+        AgentRecord(
+            "sw-master-1",
+            "master",
+            "master",
+            seat=FRONT,
+            state="working",
+            harness="claude",
+            model="opus",
+            effort="high",
+        ),
+    )
+    agent = swarm.agents(SLUG)[0]
+    assert slave_seats._paired(swarm, SLUG, {FRONT: "sw-master-1"}) == {"master": agent}
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+@pytest.mark.parametrize("harness,model,effort", [("", "opus", "high"), ("claude", "", "high"), ("claude", "opus", "")])
+def test_paired_excludes_an_occupant_missing_harness_model_or_effort(swarm, harness, model, effort) -> None:
+    swarm.put_agent(
+        SLUG,
+        AgentRecord(
+            "sw-master-1", "master", "master", seat=FRONT, state="working", harness=harness, model=model, effort=effort
+        ),
+    )
+    assert slave_seats._paired(swarm, SLUG, {FRONT: "sw-master-1"}) == {}
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_paired_excludes_a_live_master_with_no_matching_agent_record(swarm) -> None:
+    assert slave_seats._paired(swarm, SLUG, {FRONT: "missing-name"}) == {}
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_taken_slave_seats_includes_a_working_slave(swarm) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
+    assert slave_seats.taken_slave_seats(swarm, SLUG, set()) == {SLAVE_FRONT}
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_taken_slave_seats_includes_a_finished_slave_still_in_live_names(swarm) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="finished"))
+    assert slave_seats.taken_slave_seats(swarm, SLUG, {"sw-slave-1"}) == {SLAVE_FRONT}
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_taken_slave_seats_excludes_a_finished_slave_no_longer_live(swarm) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="finished"))
+    assert slave_seats.taken_slave_seats(swarm, SLUG, set()) == set()
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_taken_slave_seats_excludes_a_non_slave_lane_agent(swarm) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-eng-1", "eng", "eng", seat="eng@sw", state="working"))
+    assert slave_seats.taken_slave_seats(swarm, SLUG, set()) == set()

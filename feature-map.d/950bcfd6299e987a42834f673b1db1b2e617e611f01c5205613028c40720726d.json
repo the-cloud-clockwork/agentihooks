@@ -10,6 +10,13 @@
   "live_check": ["python", "-m", "scripts.swarm_v2.slave_seats"],
   "tests": [
     "tests/swarm/test_slave_seats.py::test_run_does_nothing_once_the_swarm_is_stopping",
-    "tests/swarm/test_slave_seats.py::test_retire_orphans_drops_a_slave_whose_master_seat_is_gone"
+    "tests/swarm/test_slave_seats.py::test_retire_orphans_drops_a_slave_whose_master_seat_is_gone",
+    "tests/swarm/test_slave_seats.py::test_paired_includes_an_occupant_with_harness_model_and_effort",
+    "tests/swarm/test_slave_seats.py::test_paired_excludes_an_occupant_missing_harness_model_or_effort",
+    "tests/swarm/test_slave_seats.py::test_paired_excludes_a_live_master_with_no_matching_agent_record",
+    "tests/swarm/test_slave_seats.py::test_taken_slave_seats_includes_a_working_slave",
+    "tests/swarm/test_slave_seats.py::test_taken_slave_seats_includes_a_finished_slave_still_in_live_names",
+    "tests/swarm/test_slave_seats.py::test_taken_slave_seats_excludes_a_finished_slave_no_longer_live",
+    "tests/swarm/test_slave_seats.py::test_taken_slave_seats_excludes_a_non_slave_lane_agent"
   ]
 }
