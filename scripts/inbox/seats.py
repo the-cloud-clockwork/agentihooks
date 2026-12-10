@@ -241,11 +241,14 @@ class SeatMemory:
         at: int,
         maturity: str = DEFAULT_MATURITY,
         failed: list[Outcome] | None = None,
+        warrant: str = "",
     ) -> tuple[int, tuple[int, ...]]:
         from scripts.instruction_register.swarm import register_note
 
         _known(maturity)
-        entry = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
+        entry: dict[str, Any] = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
+        if warrant:
+            entry["warrant"] = warrant
         number = self._write_learned(address, at, _learned_cap(), entry)
         return number, register_note(self, address, number, failed)
 
@@ -349,20 +352,28 @@ class SeatMemory:
         members: set[str] = self.redis.smembers(index)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         return members
 
-    def promote(self, address, number, maturity, by, reason, at):
-        """Raise learned note `number` (1 based) on the seat to a higher maturity, keeping who and why."""
+    def promote(
+        self, address: str, number: int, maturity: str, by: str, reason: str, at: int, warrant: str = ""
+    ) -> dict[str, Any]:
+        """Raise learned note `number` (1 based) on the seat to a higher maturity, keeping who and why and the
+        warrant given; a canon note that carries no warrant takes one without rising."""
         _known(maturity)
         key = self.key(address, "learned")
         raw = self.redis.lindex(key, number - 1) if number > 0 else None
         if raw is None:
             raise SeatError(f"seat {address} has no learned note {number}")
         entry = _entry(raw)
-        if MATURITIES.index(maturity) <= MATURITIES.index(entry["maturity"]):
-            raise SeatError(f"learned note {number} is already {entry['maturity']}; promote only raises it")
+        held = entry["maturity"]
+        bare = "retired" not in entry and not entry.get("warrant")
+        records = maturity == held == CANON and bool(warrant) and bare
+        if MATURITIES.index(maturity) <= MATURITIES.index(held) and not records:
+            raise SeatError(f"learned note {number} is already {held}; promote only raises it")
         if not reason.strip():
             raise SeatError("a promotion needs a reason")
-        step = {"from": entry["maturity"], "to": maturity, "by": by, "reason": reason, "at": at}
+        step = {"from": held, "to": maturity, "by": by, "reason": reason, "at": at}
         entry = {**entry, "maturity": maturity, "promotions": [*entry.get("promotions", []), step]}
+        if warrant:
+            entry["warrant"] = warrant
         self.redis.lset(key, number - 1, json.dumps(entry))
         return entry
 

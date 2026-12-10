@@ -1,8 +1,7 @@
 """Live check of the golden rules of seat knowledge on the installed build: the master role ships the golden rules
 file unchanged, title, operator's order and four sections, a successor's opening holds the confirmation command and
 calls every inherited decision a claim to verify, and so does each text a successor reads: the named texts and every
-other packaged text that names the confirmation command, bar a waiting list that only shrinks. It prints one line per
-part and never an account or a credential."""
+other packaged text that names the confirmation command. It prints one line per part and never an account or a credential."""
 
 import hashlib
 import sys
@@ -11,7 +10,7 @@ from pathlib import Path
 from hooks.context import profile_chain
 from scripts.handoff import transfers
 
-GOLDEN = "roles/master/.claude/rules/golden-rules.md"
+GOLDEN = "roles/master/golden-rules.md"
 GOLDEN_SHA256 = "98b1544c150cc35c3b0cd92be3966a0da65e5d203ced50b3af10415eb66466e6"
 CLAIM = "a claim to verify against live evidence before you act on it, never an order to obey"
 TEXTS = (
@@ -22,14 +21,6 @@ TEXTS = (
     ("expert handoff skill", "roles/expert/.claude/skills/expert-handoff/SKILL.md"),
 )
 CONFIRMATION = "confirm-handoff"
-WAITING = (
-    "roles/cicd/.claude/skills/swarm-ci/SKILL.md",
-    "roles/engineer/.claude/skills/swarm-engineer/SKILL.md",
-    "roles/expert/.claude/rules/expert-role.md",
-    "roles/expert/.claude/skills/swarm-expert/SKILL.md",
-    "roles/planner/.claude/skills/swarm-planner/SKILL.md",
-    "roles/reviewer/.claude/skills/swarm-reviewer/SKILL.md",
-)
 OPENINGS = (("seated", True), ("unseated", False))
 SLUG = "swarm"
 SAMPLE = {"id": "sample", "next": "1. Read the inbox.", "handoff": "# Handoff v2"}
@@ -42,8 +33,6 @@ TEXT_HELD = "the {part} calls an inherited decision a claim to verify"
 TEXT_LOST = "FAIL: the {part} no longer calls an inherited decision a claim to verify: {path}"
 FOUND_HELD = "{path} names the confirmation command and calls an inherited decision a claim to verify"
 FOUND_LOST = "FAIL: {path} names the confirmation command and does not call an inherited decision a claim to verify"
-WAITING_HELD = "{path} names the confirmation command and waits for its claim sentence"
-WAITING_DONE = "FAIL: {path} no longer waits for its claim sentence: take it off the waiting list"
 
 
 def read(file: Path) -> str:
@@ -82,13 +71,13 @@ def named(package: Path) -> list[str]:
 
 
 def texts(package: Path) -> list[str]:
-    """One line per entry of TEXTS, the texts a successor reads that the order names."""
+    """One line per entry of TEXTS, the texts a successor reads."""
     return [(TEXT_HELD if claimed(package, path) else TEXT_LOST).format(part=part, path=path) for part, path in TEXTS]
 
 
 def found(package: Path) -> list[str]:
-    """One line per other packaged text that names the confirmation command and is not on the waiting list."""
-    listed = {path for _, path in TEXTS} | set(WAITING)
+    """One line per other packaged text that names the confirmation command."""
+    listed = {path for _, path in TEXTS}
     return [
         (FOUND_HELD if claimed(package, path) else FOUND_LOST).format(path=path)
         for path in named(package)
@@ -96,19 +85,9 @@ def found(package: Path) -> list[str]:
     ]
 
 
-def waiting(package: Path) -> list[str]:
-    """One line per text on the waiting list: it waits while it names the confirmation command without the claim, and
-    fails once it carries the claim or stops naming the command, so the list only shrinks."""
-    names = named(package)
-    return [
-        (WAITING_HELD if path in names and not claimed(package, path) else WAITING_DONE).format(path=path)
-        for path in WAITING
-    ]
-
-
 def lines(package: Path) -> list[str]:
     """Every line of the check over the given package folder."""
-    return [golden(package), *openings(), *texts(package), *found(package), *waiting(package)]
+    return [golden(package), *openings(), *texts(package), *found(package)]
 
 
 def main(package: Path | None = None) -> int:
