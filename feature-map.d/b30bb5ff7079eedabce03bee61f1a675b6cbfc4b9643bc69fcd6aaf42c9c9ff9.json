@@ -4,8 +4,8 @@
   "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run. The slaves are rhe ones that will handle crons and all the shits that are over saturating the master everything that is not primary coding lr main tasks work goes to its slave, and the slave pings masters with reports every 30 mins only or asks the master stuff only when necessary. An slave has the same permissions that a master exactly the same profile model and effort. It is a clone bht with different name that work in in secondary type of work and lives to obey the master but it is as autonomous as possible.",
   "ordered_at": "2026-12-10",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-progress-stall",
-  "behaviour": "The slave lane registers in scripts.swarm.naming.TYPES and seat_label. scripts.swarm_v2.masters.held and scripts.inbox.pool.live_masters never recognize the slave lane: a slave record is never counted as a master seat and never numbered by the master pool.",
-  "seam": "scripts.swarm.naming.seat_label, scripts.swarm_v2.masters.held",
+  "behaviour": "The slave lane registers in scripts.swarm.naming.TYPES and seat_label. scripts.swarm_v2.masters.held, and scripts.inbox.pool.live_masters built from it, never count a slave record as a master seat even while one coexists with a live master in the same swarm.",
+  "seam": "scripts.swarm.naming.seat_label, scripts.swarm_v2.masters.held, scripts.inbox.pool.live_masters",
   "semgrep_rule": "feature-slave-never-counted-as-master",
   "live_check": ["python", "-m", "scripts.swarm_v2.masters"],
   "tests": [

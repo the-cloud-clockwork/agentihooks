@@ -32,12 +32,15 @@ def swarm(server):
 
 @pytest.mark.feature("slave-seat-pairing")
 def test_masters_held_never_counts_a_slave_record(swarm) -> None:
+    from scripts.inbox.pool import live_masters
+
     swarm.put_agent(SLUG, AgentRecord("sw-master-1", "master", "master", seat=FRONT, state="working"))
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
     swarm.seats.occupy(SLAVE_FRONT, "sw-slave-1", at=1)
     held = masters.held(swarm.redis, SLUG, swarm.agents(SLUG))
     assert held == {FRONT: "sw-master-1"}
+    assert live_masters(swarm.redis, SLUG) == [FRONT]
 
 
 @pytest.mark.feature("slave-seat-pairing")
