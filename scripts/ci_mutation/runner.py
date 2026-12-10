@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -41,25 +42,19 @@ def measure_process(command: list[str], cwd: Path, timeout: float, log: Path) ->
             start_new_session=True,
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         )
-        deadline = time.monotonic() + timeout
-        delay = 0.0005
-        code: int | None = None
-        usage = None
+        reaped: list[tuple[int, int, Any]] = []
+        reaper = threading.Thread(target=lambda: reaped.append(os.wait4(process.pid, 0)), daemon=True)
+        reaper.start()
         try:
-            while time.monotonic() < deadline:
-                pid, status, usage = os.wait4(process.pid, os.WNOHANG)
-                if pid:
-                    process.returncode = code = os.waitstatus_to_exitcode(status)
-                    break
-                time.sleep(min(delay, max(0.0, deadline - time.monotonic())))
-                delay = min(delay * 2, 0.05)
+            reaper.join(timeout)
         finally:
+            ended = not reaper.is_alive()
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
-            if process.returncode is None:
-                _, status, usage = os.wait4(process.pid, 0)
-                process.returncode = os.waitstatus_to_exitcode(status)
-        return code, (usage.ru_maxrss * 1024 if usage is not None else 0)
+            reaper.join()
+        _, status, usage = reaped[0]
+        process.returncode = os.waitstatus_to_exitcode(status)
+        return (process.returncode if ended else None), usage.ru_maxrss * 1024
 
 
 def failing_tests(log: Path) -> list[str]:

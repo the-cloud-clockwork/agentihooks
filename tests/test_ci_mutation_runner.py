@@ -1,6 +1,8 @@
 import os
 import signal
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -31,22 +33,39 @@ def test_missing_tests_fails_closed(tmp_path):
 
 def test_process_timeout_returns_no_status_and_records_output(tmp_path, monkeypatch):
     log = tmp_path / "process.log"
-    wait4 = os.wait4
-    statuses = []
+    join = threading.Thread.join
+    made = []
 
-    def wait_for_output(pid, options):
+    class Recorded(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    def join_after_output(thread, timeout=None):
         deadline = time.monotonic() + 10
-        while options & os.WNOHANG and not log.read_text() and time.monotonic() < deadline:
+        while timeout is not None and not log.read_text() and thread.is_alive() and time.monotonic() < deadline:
             time.sleep(0.01)
-        result = wait4(pid, options)
-        statuses.append(result[1])
-        return result
+        return join(thread, timeout)
 
-    monkeypatch.setattr(os, "wait4", wait_for_output)
+    monkeypatch.setattr(threading.Thread, "join", join_after_output)
+    monkeypatch.setattr(subprocess, "Popen", Recorded)
     code = "import time; time.sleep(0.5); print('started', flush=True); time.sleep(60)"
     assert run_process([sys.executable, "-c", code], tmp_path, 0.2, log) is None
     assert log.read_text() == "started\n"
-    assert os.WTERMSIG(statuses[-1]) == signal.SIGKILL
+    assert made[0].returncode == -signal.SIGKILL
+
+
+def test_process_exit_records_its_status_on_the_process(tmp_path, monkeypatch):
+    made = []
+
+    class Recorded(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.setattr(subprocess, "Popen", Recorded)
+    assert run_process([sys.executable, "-c", "raise SystemExit(7)"], tmp_path, 10, tmp_path / "log") == 7
+    assert made[0].returncode == 7
 
 
 def test_process_exit_status_is_preserved(tmp_path):
@@ -368,7 +387,6 @@ def test_workspace_carries_the_repository_root_files_into_the_mutants_copy(tmp_p
     ],
 )
 def test_selected_test_clean_baseline_reads_only_its_extra_repository_fixtures(tmp_path, fixture):
-    import os
     import shutil
     import subprocess
     import sys
@@ -538,7 +556,6 @@ def test_workspace_extra_inputs_preserve_templates_and_exclude_credentials_cache
 
 
 def test_workspace_does_not_enumerate_fixture_directories_outside_the_repository(tmp_path, monkeypatch):
-    import os
     from pathlib import Path
 
     from scripts.ci_mutation.runner import prepare_workspace
@@ -802,7 +819,6 @@ def test_workspace_preserves_git_reads_without_copying_repository_configuration(
 
 @pytest.mark.parametrize("operation", ["init", "config"])
 def test_workspace_reports_a_failed_git_metadata_command(tmp_path, monkeypatch, operation):
-    import os
     import shlex
     import shutil
     import subprocess
