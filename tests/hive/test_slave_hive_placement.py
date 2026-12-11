@@ -1,5 +1,6 @@
 """A master's slave seat is placed on a hive beside its master under the distributed controller."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -126,6 +127,7 @@ def swarm() -> RedisStore:
 
 
 def _run_tasks(swarm: RedisStore, master: AgentRecord) -> list[tuple[str, dict[str, str]]]:
+    master = replace(master, name=swarm.next_name(SLUG, "master"))
     swarm.start_execution(SLUG, master)
     swarm.seats.occupy(MASTER_SEAT, master.name, at=1)
     calls: list[tuple[str, dict[str, str]]] = []
