@@ -1,0 +1,11 @@
+{
+  "id": "slave-seat-opening-prompt",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-prompt-entry",
+  "behaviour": "A slave seat opens with its own prompt from the slave seat builder: it names its master seat and master, the master seat crons that reach it and its own report cron, and states that verdicts, canon, operator questions, page chat and the front door stay with the master, with none of the engineer code steps.",
+  "seam": "scripts.swarm.prompt.build_slave, scripts.swarm.prompt.build, scripts.swarm_v2.slave_seats._place",
+  "tests": [
+    "tests/tick/steps/test_slave_seats_direct.py::test_the_slave_opening_names_its_master_and_its_crons_and_no_engineer_code_steps",
+    "tests/swarm/test_prompt_seat_builders.py::test_a_slave_prompt_comes_from_the_slave_builder"
+  ]
+}

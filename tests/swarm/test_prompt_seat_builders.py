@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm import prompt
-from scripts.swarm.store import DELEGATE, DISPATCH, FULL, MASTER
+from scripts.swarm.store import DELEGATE, DISPATCH, FULL, MASTER, SLAVE
 
 pytestmark = pytest.mark.unit
 
@@ -13,6 +13,8 @@ MASTER_NAME, DISPATCHER, ENGINEER = "master@a1b2c3-0001", "dispatcher@a1b2c3-000
 MASTER_TASK: dict[str, Any] = {"id": "master", "handoff": "caps go to four"}
 DISPATCH_TASK: dict[str, Any] = {"id": "dispatcher", "title": "Dispatch", "triggers": []}
 TASK: dict[str, Any] = {"id": "t1", "title": "Fix the parser", "phase": "p1"}
+SLAVE_NAME = "slave@a1b2c3-0001"
+SLAVE_TASK: dict[str, Any] = {"id": "slave", "title": "slave of master sw-master-1", "master": "sw-master-1"}
 
 
 @pytest.mark.parametrize("autonomy", [DELEGATE, FULL])
@@ -37,6 +39,17 @@ def test_a_dispatcher_prompt_comes_from_the_dispatcher_builder(autonomy: str) ->
         "The tick woke you because its deterministic passes could not settle these triggers:\n"
     )
     assert built == prompt.build_dispatcher("sw", "/repo", DISPATCHER, DISPATCH_TASK, autonomy)
+
+
+@pytest.mark.feature("slave-seat-opening-prompt")
+@pytest.mark.parametrize("autonomy", [DELEGATE, FULL])
+def test_a_slave_prompt_comes_from_the_slave_builder(autonomy: str) -> None:
+    built = prompt.build("sw", "/repo", SLAVE, SLAVE_NAME, SLAVE_TASK, autonomy=autonomy)
+    assert built.startswith(
+        f"You are {SLAVE_NAME}, a slave in swarm sw, working in the repo /repo: slave of master sw-master-1.\n"
+        "Your master seat is master@sw, held by sw-master-1.\n"
+    )
+    assert built == prompt.build_slave("sw", "/repo", SLAVE_NAME, SLAVE_TASK, autonomy)
 
 
 def test_a_worker_prompt_names_its_role_and_its_one_task() -> None:
