@@ -390,15 +390,20 @@ def _persona(root: Path, target: str, bundle: Path | None, dirs: list[tuple[str,
     text = quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
-    if len(text) > 150_000:
-        raise ValueError(f"Profile {root.parent.name} compiled to {len(text)} characters; Claude Code limit is 150000")
+    if len(text) > CEILING:
+        raise ValueError(
+            f"Profile {root.parent.name} compiled to {len(text)} characters; Claude Code limit is {CEILING}"
+        )
     return text
 
 
 def persona(name: str, scratch: Path, overlays: Sequence[str] = ()) -> str:
     """The Claude persona the profile compiles to with the linked bundle and its overlays. Only the persona's source
     record is written, under the scratch folder; no profile home is rendered."""
-    raise NotImplementedError
+    bundle, dirs = _bundle(), _chain(name, overlays)
+    root = scratch / home_key(name, overlays) / "persona"
+    root.mkdir(parents=True, exist_ok=True)
+    return _persona(root, "claude", bundle, dirs, [chained for chained, _ in dirs])
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -851,6 +856,19 @@ def _render_scratch(args: argparse.Namespace) -> int:
     return subprocess.run([*argv, *(["--force"] if args.force else [])], env=env, cwd=cwd).returncode
 
 
+def _print_persona(args: argparse.Namespace) -> int:
+    try:
+        sys.stdout.write(persona(args.name, args.scratch, args.overlay))
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _validate(args: argparse.Namespace) -> int:
+    return binding.main(args.canary)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks profile")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -872,9 +890,15 @@ def main(argv: list[str] | None = None) -> int:
     validate.add_argument("--canary", required=True)
     show = commands.add_parser("binding", help="Print a profile home's binding record, never an environment value")
     show.add_argument("--home", type=Path, help="Profile home to read (default: this session's)")
+    text = commands.add_parser("persona", help="Print the Claude persona a profile compiles to, rendering no home")
+    text.add_argument("name")
+    text.add_argument("--overlay", action="append", default=[], help="Wear this overlay; repeat for up to three")
+    text.add_argument("--scratch", type=Path, required=True, help="Folder that takes the persona's source record")
+    text.set_defaults(run=_print_persona)
+    validate.set_defaults(run=_validate)
     args = parser.parse_args(argv)
-    if args.command == "validate":
-        return binding.main(args.canary)
+    if "run" in vars(args):
+        return cast(Callable[[argparse.Namespace], int], args.run)(args)
     if args.command == "binding":
         try:
             print(json.dumps(cast(Callable[[Path | None], dict[str, Any]], binding.record)(args.home)))
