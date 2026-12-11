@@ -129,6 +129,9 @@ def _role(path: Path) -> str:
 
 
 def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str]]:
+    from scripts.hive import config_roles
+    from scripts.profiles import binding
+
     found: list[str] = []
     errors: list[str] = []
     represented: set[str] = set()
@@ -141,14 +144,27 @@ def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str
             errors.append(f"role {label} profile unknown")
             continue
         represented.update(name.removeprefix("package:") for name in chain)
-        missing = [f"role {label} profile missing {name}" for name in _missing_profiles(sources, ",".join(chain))]
-        for kind in ("rules", "skills") if home.name == "claude" else ("skills",):
-            expected = _features(sources, ",".join(chain), kind, home.name)
-            missing.extend(
-                f"role {label} {kind} missing {name}" for name in sorted(expected - _present(home / kind, kind))
+        manifest = home.parent / f"{home.name}.sources.json"
+        persona = binding.PERSONAS.get(home.name)
+        notes: list[str] = []
+        if manifest.exists() or (home / binding.FILE).exists() or (persona is not None and (home / persona).is_file()):
+            roots = tuple(
+                root
+                for root in (sources.bundle, sources.shared, sources.user, *sources.linked.values())
+                if root is not None
             )
+            missing, stale = config_roles.grade(home, label, roots, notes)
+            status = "incomplete" if missing else "stale" if stale else "complete"
+        else:
+            missing = [f"role {label} profile missing {name}" for name in _missing_profiles(sources, ",".join(chain))]
+            for kind in ("rules", "skills") if home.name == "claude" else ("skills",):
+                expected = _features(sources, ",".join(chain), kind, home.name)
+                missing.extend(
+                    f"role {label} {kind} missing {name}" for name in sorted(expected - _present(home / kind, kind))
+                )
+            status = "incomplete" if missing else "complete"
         errors.extend(missing)
-        found.append(f"{label} {'incomplete' if missing else 'complete'}")
+        found.append(f"{label} {status}" + (f" ({'; '.join(notes)})" if notes else ""))
     return found, errors, represented
 
 
@@ -198,6 +214,34 @@ def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, 
         "artifact_errors": sorted(errors),
         "global_profiles": {target: _global_chain(installed, target) or "uninstalled" for target in GLOBAL_TARGETS},
     }
+
+
+def mcp(home: Path, installed: Mapping[str, Any]) -> list[str]:
+    import json
+
+    sources = _sources(installed)
+    chain = _global_chain(installed)
+    dirs = (
+        profile_chain.profile_dirs(sources.bundle, chain, sources.linked, sources.user, sources.shared) if chain else []
+    )
+    roots = [root for root in (sources.bundle, sources.shared, sources.user) if root is not None]
+    roots.extend(path for _, path in dirs)
+    declared: set[str] = set()
+    for root in roots:
+        path = root / ".claude" / ".mcp.json"
+        if not path.is_file():
+            path = root / ".mcp.json"
+        try:
+            declared.update(json.loads(path.read_text()).get("mcpServers") or {})
+        except (OSError, ValueError):
+            continue
+    present: set[str] = set()
+    for path in (home / ".claude.json", home / ".claude" / ".mcp.json"):
+        try:
+            present.update(json.loads(path.read_text()).get("mcpServers", {}))
+        except (OSError, ValueError):
+            continue
+    return sorted(set(installed.get("managed_mcp_servers", [])) | (declared & present))
 
 
 def errors(snapshot: Mapping[str, Any], sections: tuple[str, ...]) -> list[str]:
