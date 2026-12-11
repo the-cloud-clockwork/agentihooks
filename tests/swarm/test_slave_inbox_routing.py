@@ -152,9 +152,7 @@ def test_master_owned_cron_keeps_provenance_across_inbox_worlds(
 
 
 @pytest.mark.feature("slave-inbox-reroute")
-def test_scheduler_cron_preserves_connected_inbox_storage(
-    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_scheduler_cron_preserves_connected_inbox_storage(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     _cron_inbox(swarm)
     inbox = InboxStore(
         swarm.redis,
