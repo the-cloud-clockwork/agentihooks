@@ -280,6 +280,7 @@ def test_compiled_roles_fail_closed_on_invalid_recorded_evidence(
 @pytest.mark.feature("hive-compiled-inventory")
 @pytest.mark.parametrize("target", ["claude", "codex"])
 def test_legacy_recorded_manifest_checks_package_and_native_skills(tmp_path: Path, target: str) -> None:
+    from hooks.context import profile_chain
     from scripts.profiles import binding, sources
 
     profile = tmp_path / "package" / "roles" / "engineer"
@@ -293,6 +294,7 @@ def test_legacy_recorded_manifest_checks_package_and_native_skills(tmp_path: Pat
     (scoped / "skills").mkdir(parents=True)
     (scoped / "skills" / "original").symlink_to(original, target_is_directory=True)
     (scoped / binding.PERSONAS[target]).write_text("Compiled engineer")
+    (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["engineer"]}))
     (scoped.parent / f"{target}.sources.json").write_text(json.dumps(rows))
     binding.write(scoped, "engineer", target)
     later = original.parent / "later"
