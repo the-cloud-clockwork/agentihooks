@@ -71,20 +71,20 @@ def test_a_slave_pinned_to_its_masters_hive_is_selected_there(setup: Any) -> Non
     assert fenced.runtime.hive_launch.select(setup.config, "slave", pinned).hive == "second"
 
 
-@pytest.mark.feature("slave-seat-hive-placement")
-def test_the_distributed_controller_spawns_the_pinned_slave_through_the_hive_runtime(setup: Any) -> None:
+def test_the_distributed_controller_spawns_the_pinned_slave_through_the_hive_runtime(
+    setup: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for hive in ("first", "second"):
         write_hive(setup, id=hive, ui="yes", excluded=[])
     fenced = _distributed(setup)
     pinned = {"id": "slave", "seat": SLAVE_SEAT, "hive": "second"}
     assert fenced.placement_refusal("slave", pinned) == ""
-    fenced.runtime.spawn = Mock(return_value="placed on the hive")
-    fenced.runtime.original_runtime = Mock()
+    hive_spawn, original = Mock(return_value="placed on the hive"), Mock()
+    monkeypatch.setattr(fenced.runtime, "spawn", hive_spawn)
+    monkeypatch.setattr(fenced.runtime, "original_runtime", original)
     assert fenced.spawn(setup.config, "slave", "name", pinned) == "placed on the hive"
-    fenced.runtime.spawn.assert_called_once_with(
-        setup.config, "slave", "name", {**pinned, "controller_epoch": setup.held.epoch}
-    )
-    fenced.runtime.original_runtime.spawn.assert_not_called()
+    hive_spawn.assert_called_once_with(setup.config, "slave", "name", {**pinned, "controller_epoch": setup.held.epoch})
+    original.spawn.assert_not_called()
     setup.herdr.spawn.assert_not_called()
 
 
