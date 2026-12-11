@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import reaper, seat_crons, seat_spawn, tick
+from scripts.swarm import prompt, reaper, seat_crons, seat_spawn, tick
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import slave_seats
 from scripts.tick.steps import masters
@@ -495,3 +495,43 @@ def test_place_uses_the_known_occupant_record_for_the_seat_it_placed(
 
     record = next(a for a in swarm.agents(SLUG) if a.name == "sw-slave-9")
     assert record.conversation_id == "kept-conversation"
+
+
+def _spawn_through_the_prompt_builder(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> tuple[str, list[dict[str, Any]], list[str]]:
+    master_agent = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", account="acc-1", effort="high"
+    )
+    swarm.put_agent(SLUG, master_agent)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+    tasks: list[dict[str, Any]] = []
+    texts: list[str] = []
+    monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
+
+    def building_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> tick.Placed:
+        tasks.append(task)
+        texts.append(prompt.build(cfg.slug, cfg.repo, lane, name, task, autonomy=cfg.autonomy))
+        return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
+
+    runtime = SimpleNamespace(spawn=building_spawn, retire=lambda agent: None)
+    result = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+    return result, tasks, texts
+
+
+@pytest.mark.feature("slave-seat-spawn-prompt")
+def test_place_spawns_a_slave_whose_prompt_renders_from_the_placed_record(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, _, texts = _spawn_through_the_prompt_builder(swarm, monkeypatch)
+
+    assert result.startswith("spawned slave ")
+    assert "slave of master sw-master-1" in texts[0]
+
+
+@pytest.mark.feature("slave-seat-spawn-prompt")
+def test_place_titles_the_slave_task_after_its_master(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, tasks, _ = _spawn_through_the_prompt_builder(swarm, monkeypatch)
+
+    assert tasks[0]["title"] == "slave of master sw-master-1"
