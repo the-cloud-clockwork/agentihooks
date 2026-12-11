@@ -282,8 +282,8 @@ def test_learned_without_text_lists_entries_with_seat_and_number(
     capsys.readouterr()
     assert run("sw", "learned", "--all") == 0
     assert capsys.readouterr().out.splitlines() == [
-        "eng-1@sw\t1\tnote\tlesson one because it held",
-        "eng-1@sw\t2\tinsight\tlesson two because it held twice",
+        "eng-1@sw\t1\tnote\t0 days old\tlesson one because it held\t",
+        "eng-1@sw\t2\tinsight\t0 days old\tlesson two because it held twice\t",
     ]
 
 
@@ -309,7 +309,7 @@ def test_only_the_master_or_operator_retires_a_note_and_the_listing_drops_it(
     run("sw", "--as", "engineer@a1b2c3-0001", "learned", "lesson three because it held")
     capsys.readouterr()
     assert run("sw", "learned", "--all") == 0
-    assert capsys.readouterr().out.splitlines() == ["eng-1@sw\t3\tnote\tlesson three because it held"]
+    assert capsys.readouterr().out.splitlines() == ["eng-1@sw\t3\tnote\t0 days old\tlesson three because it held\t"]
 
 
 def test_retire_reports_what_it_did_and_names_each_refusal(
