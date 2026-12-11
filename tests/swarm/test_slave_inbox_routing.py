@@ -2,7 +2,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from scripts.events.redis_state import RedisStateStore
 from scripts.inbox.store import InboxStore
+from scripts.scheduler.slots import InboxSlot
 from scripts.swarm.master_loop import deliver, item_id, ref
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2.slave_seats import reroute_item
@@ -70,3 +72,80 @@ def test_deliver_accepts_the_rerouted_slave_address() -> None:
     ok, action = deliver(inbox, Deadline.after(5), SLUG, None, "duties")
     assert ok is True
     assert action == f"sent the master loop duties to {SLAVE_FRONT}"
+
+
+def _cron_inbox(swarm: RedisStore, master: str = FRONT, slave: str = SLAVE_FRONT, state: str = "working") -> InboxStore:
+    swarm.put_agent(SLUG, AgentRecord("master@abcdef-0001", "master", "master", seat=master, state="working"))
+    swarm.seats.occupy(master, "master@abcdef-0001", at=1)
+    if state != "missing":
+        swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=slave, state=state))
+    swarm.seats.occupy(slave, "sw-slave-1", at=1)
+    return InboxStore(swarm.redis, session_id="s1")
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+@pytest.mark.parametrize("master,slave", [(FRONT, SLAVE_FRONT), (SECOND, "slave-2@sw")])
+@pytest.mark.parametrize("target", ["seat", "agent"])
+@pytest.mark.parametrize("owner", ["master@323133-1471", "agentihooks-master-seat-crons"])
+def test_master_owned_scheduler_cron_reaches_live_slave(
+    swarm: RedisStore, master: str, slave: str, target: str, owner: str
+) -> None:
+    inbox = _cron_inbox(swarm, master, slave)
+    address = master if target == "seat" else "master@abcdef-0001"
+    slot = InboxSlot(address)
+    event = {"kind": "cron", "owner": owner, "payload": "gdoc sweep"}
+    state = RedisStateStore(swarm.redis, "scheduler")
+    slot.deliver(event, "cron-delivery", state)
+    slot.deliver(event, "cron-delivery", state)
+    items = inbox.pending_items(slave)
+    assert len(items) == 1
+    assert (items[0].id, items[0].sender, items[0].text) == ("cron-delivery", owner, "gdoc sweep")
+    assert inbox.pending_items(master) == []
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+@pytest.mark.parametrize(
+    "kind,owner,state,expected",
+    [
+        ("cron", "operator", "working", FRONT),
+        ("cron", SLAVE_FRONT, "working", FRONT),
+        ("timer", "master@323133-1471", "working", FRONT),
+        ("", "master@323133-1471", "working", FRONT),
+        ("cron", "master@323133-1471", "finished", FRONT),
+        ("cron", "master@323133-1471", "ended", FRONT),
+        ("cron", "master@323133-1471", "missing", FRONT),
+        ("timer", "eng@abcdef-0001", "working", SLAVE_FRONT),
+    ],
+)
+def test_scheduler_delivery_preserves_sender_and_liveness_exclusions(
+    swarm: RedisStore, kind: str, owner: str, state: str, expected: str
+) -> None:
+    inbox = _cron_inbox(swarm, state=state)
+    event = {"kind": kind, "owner": owner, "payload": "status check"}
+    InboxSlot(FRONT).deliver(event, "preserved-delivery", RedisStateStore(swarm.redis, "scheduler"))
+    items = inbox.pending_items(expected)
+    assert len(items) == 1
+    assert (items[0].sender, items[0].text) == (owner, "status check")
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+def test_real_master_message_stays_with_master(swarm: RedisStore) -> None:
+    inbox = _cron_inbox(swarm)
+    item = inbox.send("master@323133-1471", FRONT, "direct master request")
+    assert item.address == FRONT
+    assert inbox.pending_items(SLAVE_FRONT) == []
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+def test_master_owned_cron_keeps_provenance_across_inbox_worlds(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cron_inbox(swarm)
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: "away")
+    event = {"kind": "cron", "owner": "master@323133-1471", "payload": "gdoc sweep"}
+    InboxSlot(FRONT).deliver(event, "world-delivery", RedisStateStore(swarm.redis, "scheduler"))
+    inbox = InboxStore(swarm.redis, world="away")
+    items = inbox.pending_items(SLAVE_FRONT)
+    assert len(items) == 1
+    assert (items[0].sender, items[0].text) == ("master@323133-1471", "gdoc sweep")
+    assert inbox.pending_items(FRONT) == []

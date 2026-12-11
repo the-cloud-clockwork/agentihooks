@@ -18,6 +18,10 @@
     "tests/swarm/test_slave_inbox_routing.py::test_send_reroutes_a_masters_item_to_its_live_slave",
     "tests/swarm/test_slave_seats.py::test_failed_slave_spawn_keeps_new_items_with_master",
     "tests/swarm/test_slave_seats.py::test_slave_reroute_keeps_terminal_occupants_with_master",
-    "tests/swarm/test_slave_seats.py::test_slave_reroute_requires_the_occupants_agent_record"
+    "tests/swarm/test_slave_seats.py::test_slave_reroute_requires_the_occupants_agent_record",
+    "tests/swarm/test_slave_inbox_routing.py::test_master_owned_scheduler_cron_reaches_live_slave",
+    "tests/swarm/test_slave_inbox_routing.py::test_scheduler_delivery_preserves_sender_and_liveness_exclusions",
+    "tests/swarm/test_slave_inbox_routing.py::test_real_master_message_stays_with_master",
+    "tests/swarm/test_slave_inbox_routing.py::test_master_owned_cron_keeps_provenance_across_inbox_worlds"
   ]
 }
