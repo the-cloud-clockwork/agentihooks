@@ -1300,11 +1300,12 @@ def test_missing_claude_binary_is_not_an_interactive_login(monkeypatch):
     assert daemon.claude_signed_in() is False
 
 
-def test_service_contract():
+def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/managed/bin:/usr/bin")
     assert daemon.unit("/bin/agentihooks") == (
         "[Unit]\nDescription=agentihooks hive heartbeat\n\n"
         "[Service]\nType=simple\n"
-        "Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin\n"
+        'Environment="PATH=/managed/bin:/usr/bin"\n'
         "EnvironmentFile=-%h/.agentihooks/.env\n"
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"
@@ -1312,6 +1313,12 @@ def test_service_contract():
         "Restart=always\nRestartSec=5\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
+
+
+@pytest.mark.feature("dependency-executable-resolution")
+def test_service_path_quotes_spaces_and_escapes_systemd_specifiers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/home/a b/%literal/bin:/usr/bin")
+    assert 'Environment="PATH=/home/a b/%%literal/bin:/usr/bin"\n' in daemon.unit("/bin/agentihooks")
 
 
 def test_cli_help_describes_run_and_install():
@@ -1676,8 +1683,10 @@ def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(monkey
     assert capsys.readouterr().err == ""
 
 
-def test_default_install_location_and_executable_discovery(monkeypatch, tmp_path):
-    monkeypatch.setattr(daemon.shutil, "which", lambda binary: "/bin/agentihooks" if binary == "agentihooks" else None)
+def test_default_install_location_and_executable_discovery(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        daemon.shutil, "which", lambda binary, path=None: "/bin/agentihooks" if binary == "agentihooks" else None
+    )
     monkeypatch.setattr(daemon.Path, "home", lambda: tmp_path)
     run = Mock(return_value=Mock(returncode=0))
     assert daemon.install(run=run)
