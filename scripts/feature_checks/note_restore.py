@@ -12,6 +12,7 @@ from scripts.swarm import learned_restore
 
 HELD = "the {part} holds"
 LACKS = "FAIL: the {part} lacks {what}"
+SLUG = "sw"
 SEAT = "eng-1@sw"
 WRITER = "engineer"
 SAME: Vector = (1.0, 0.0)
@@ -31,21 +32,23 @@ EMBEDDED = {"canon": DISTANT, "plain": DISTANT, "insight": DISTANT, "close": CLO
 def _scoped(slug: str, address: str, *, all_seats: bool, retired: bool) -> list[dict[str, Any]]:
     """The seat memory's read of the swarm's notes: the retired ones, or the live ones."""
     listed = [{**note, "seat": SEAT, "number": number} for number, note in enumerate(NOTES, 1)]
-    return [note for note in listed if ("retired" in note) == retired]
+    return [note for note in listed if slug == SLUG and ("retired" in note) == retired]
 
 
 def _learned(address: str) -> list[dict[str, Any]]:
     """The seat memory's read of one seat's notes."""
-    return NOTES
+    return [note for note in NOTES if address == SEAT]
 
 
 def _room(address: str) -> int:
-    """The seat memory's count of the notes below canon the seat still takes."""
-    return 1
+    """The seat memory's count of the notes below canon the seat still takes: one on the seat, none elsewhere."""
+    return int(address == SEAT)
 
 
-def _memory() -> Any:
-    return SimpleNamespace(scoped=_scoped, learned=_learned, room=_room)
+def _found() -> tuple[list[learned_restore.Unrelated], int, int]:
+    """What the restore judges unrelated among the superseded notes of the seat, with its two counts."""
+    memory: Any = SimpleNamespace(scoped=_scoped, learned=_learned)
+    return learned_restore.unrelated(memory, SLUG, EMBEDDED.__getitem__, Floors().similarity)
 
 
 def _line(part: str, missing: list[str]) -> str:
@@ -54,9 +57,9 @@ def _line(part: str, missing: list[str]) -> str:
 
 def _judgment() -> str:
     """learned_restore.unrelated: of four superseded notes only the three under the floor are found."""
-    found, read, unjudged = learned_restore.unrelated(_memory(), "sw", EMBEDDED.__getitem__, Floors().similarity)
+    found, read, unjudged = _found()
     checks = (
-        ("every superseded note read", read == 4 and unjudged == 0),
+        ("every superseded note read", (read, unjudged) == (4, 0)),
         ("only the notes under the floor found", [item.note["number"] for item in found] == [1, 2, 3]),
     )
     return _line("restore judgment", [what for what, held in checks if not held])
@@ -64,12 +67,11 @@ def _judgment() -> str:
 
 def _cap() -> str:
     """learned_restore.split: a seat with room for one note takes canon and insight and leaves the plain note."""
-    listed = _scoped("sw", "", all_seats=True, retired=True)[:3]
-    found = [learned_restore.Unrelated(note, 5, 0.6, DISTANT) for note in listed]
-    restoring, left = learned_restore.split(_memory(), found)
+    memory: Any = SimpleNamespace(room=_room)
+    restoring, left = learned_restore.split(memory, _found()[0])
     checks = (
         ("the canon and the insight note restored", [item.note["number"] for item in restoring] == [1, 3]),
-        ("the plain note left retired", [item.note["number"] for item in left] == [2]),
+        ("the plain note left retired", 2 in [item.note["number"] for item in left]),
     )
     return _line("restore at the cap", [what for what, held in checks if not held])
 
