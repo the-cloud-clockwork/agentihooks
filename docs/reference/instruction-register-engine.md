@@ -142,7 +142,9 @@ under it is never retired, whatever the models answer. Search applies no floor.
 `python -m scripts.swarm.learned_restore SLUG` lists the seat notes that were
 retired as superseded while under the floor against their successor, and with
 `--apply` restores them; only the operator or the master of the swarm runs it.
-A restored note counts toward the seat's learned cap again.
+It restores canon first, then insight, then the newest notes, for as many notes
+below canon as the seat's learned cap has room; a note that finds no room stays
+retired with the reason `wrongly superseded, not restored, seat at cap`.
 
 The reranker calls chat completions with the new instruction and indexed
 candidate texts, and asks for one score per candidate. Its scoring response is a

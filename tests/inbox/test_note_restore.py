@@ -86,3 +86,40 @@ def test_restore_refuses_and_writes_nothing(
         memory.restore(SEAT, number, "operator", reason, 9, given)
 
     assert memory.learned(SEAT) == before
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
+def test_rerecord_replaces_the_record_and_keeps_the_note_retired(memory: SeatMemory) -> None:
+    record = _superseded(memory)
+    replaced = {**record, "reason": "wrongly superseded, not restored, seat at cap"}
+
+    entry = memory.rerecord(SEAT, 1, record, replaced)
+
+    assert entry == {"occupant": "engineer@rig-1", "text": OLD, "at": 1, "maturity": "note", "retired": replaced}
+    assert memory.learned(SEAT)[0] == entry
+    assert [note["number"] for note in memory.scoped("rig", SEAT, retired=True)] == [1]
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
+@pytest.mark.parametrize("number", [1, 2], ids=["changed-record", "live-note"])
+def test_rerecord_refuses_a_note_that_changed_and_writes_nothing(memory: SeatMemory, number: int) -> None:
+    record = _superseded(memory)
+    before = memory.learned(SEAT)
+
+    with pytest.raises(SeatError, match=f"^learned note {number} changed since it was read$"):
+        memory.rerecord(SEAT, number, {**record, "at": 99}, {**record, "reason": "other"})
+
+    assert memory.learned(SEAT) == before
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
+@pytest.mark.parametrize(("cap", "room"), [("5", 3), ("2", 0), ("1", 0)], ids=["under", "at", "over"])
+def test_room_counts_the_live_notes_below_canon_against_the_cap(
+    memory: SeatMemory, monkeypatch: pytest.MonkeyPatch, cap: str, room: int
+) -> None:
+    _superseded(memory)
+    memory.learn(SEAT, "engineer@rig-3", "third lesson because it holds", at=3)
+    memory.learn(SEAT, "master@rig-1", "an order because he typed it", at=4, maturity="canon", warrant="he typed it")
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", cap)
+
+    assert memory.room(SEAT) == room

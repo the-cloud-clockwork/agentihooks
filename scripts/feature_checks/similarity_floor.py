@@ -24,7 +24,7 @@ CLOSE: Vector = (4.0, 3.0)
 DISTANT: Vector = (3.0, 4.0)
 UNRELATED = tuple(f"unrelated-{number}" for number in range(10))
 WRITER = "engineer"
-RECORD = {"by": WRITER, "reason": "superseded by learned note 3", "at": 3}
+RECORD = {"by": WRITER, "reason": "superseded by learned note 3", "at": 3, "successor": 3}
 NOTES: list[dict[str, Any]] = [
     {"occupant": WRITER, "text": "distant", "at": 1, "maturity": "note", "retired": RECORD},
     {"occupant": WRITER, "text": "close", "at": 2, "maturity": "note", "retired": RECORD},

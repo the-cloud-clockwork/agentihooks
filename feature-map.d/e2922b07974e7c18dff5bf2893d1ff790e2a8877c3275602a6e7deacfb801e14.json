@@ -2,8 +2,8 @@
   "id": "instruction-register-similarity-floor",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-learned-notes-wrong-supersede",
-  "behaviour": "Instruction registration shows the reranker and the judge only the stored instructions whose own cosine to the new one meets the configured finite similarity floor, so a judge that marks every candidate retires no unrelated note, while search keeps every candidate, both builders apply the configured floor, the judge is told to replace only the same specific subject, and a one time command restores the seat notes that supersession retired under the floor.",
-  "seam": "scripts.instruction_register.engine.Register.register, scripts.instruction_register.engine.Register.search, scripts.instruction_register.gateway.settings, scripts.instruction_register.gateway.ChatJudge.judge, scripts.inbox.seats.SeatMemory.restore, scripts.swarm.learned_restore.main",
+  "behaviour": "Instruction registration shows the reranker and the judge only the stored instructions whose own cosine to the new one meets the configured finite similarity floor, so a judge that marks every candidate retires no unrelated note, while search keeps every candidate, both builders apply the configured floor, the judge is told to replace only the same specific subject, and a one time command restores the seat notes that supersession retired under the floor for as many as the seat's learned cap has room, canon first, then insight, then the newest, and records on the rest that they found no room.",
+  "seam": "scripts.instruction_register.engine.Register.register, scripts.instruction_register.engine.Register.search, scripts.instruction_register.gateway.settings, scripts.instruction_register.gateway.ChatJudge.judge, scripts.inbox.seats.SeatMemory.restore, scripts.inbox.seats.SeatMemory.rerecord, scripts.inbox.seats.SeatMemory.room, scripts.swarm.learned_restore.main",
   "semgrep_rule": "feature-instruction-register-similarity-floor",
   "live_check": [
     "python",
@@ -35,6 +35,11 @@
     "tests/test_similarity_floor_check.py::test_a_selection_without_the_floor_fails_by_name",
     "tests/test_similarity_floor_check.py::test_a_search_that_applies_the_floor_fails_by_name",
     "tests/test_similarity_floor_check.py::test_the_newest_wins_wording_fails_by_name",
-    "tests/test_similarity_floor_check.py::test_a_restore_that_ignores_the_cosine_fails_by_name"
+    "tests/test_similarity_floor_check.py::test_a_restore_that_ignores_the_cosine_fails_by_name",
+    "tests/inbox/test_note_restore.py::test_rerecord_replaces_the_record_and_keeps_the_note_retired",
+    "tests/inbox/test_note_restore.py::test_rerecord_refuses_a_note_that_changed_and_writes_nothing",
+    "tests/inbox/test_note_restore.py::test_room_counts_the_live_notes_below_canon_against_the_cap",
+    "tests/swarm/test_learned_restore.py::test_a_seat_at_its_cap_takes_canon_then_insight_then_the_newest_and_the_rest_stay_retired",
+    "tests/swarm/test_learned_restore.py::test_a_left_out_note_changed_since_it_was_read_is_not_counted"
   ]
 }

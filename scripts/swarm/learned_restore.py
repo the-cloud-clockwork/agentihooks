@@ -1,8 +1,9 @@
 """One time restore of the learned notes the instruction register retired as superseded although they are unrelated
 to the note that retired them. It embeds each such note and its successor and, where their cosine is under the
-register's similarity floor, clears the retired record and stores the note's vector again. It prints one line per
-unrelated note (seat, number, successor, cosine) and a summary, and writes only with --apply. Run as
-python -m scripts.swarm.learned_restore SLUG."""
+register's similarity floor, clears the retired record and stores the note's vector again, for as many notes as
+the seat's learned cap has room: canon always, then insight, then the newest. A note that finds no room stays
+retired and its record says so. It prints one line per unrelated note (seat, number, successor, cosine, restore or
+left) and a summary, and writes only with --apply. Run as python -m scripts.swarm.learned_restore SLUG."""
 
 import argparse
 import json
@@ -16,7 +17,7 @@ from time import time
 from typing import Any
 
 from scripts.gates import Who
-from scripts.inbox.seats import SeatError, SeatMemory
+from scripts.inbox.seats import CANON, SeatError, SeatMemory
 from scripts.instruction_register import gateway, vectors
 from scripts.instruction_register.model import Instruction, Vector
 from scripts.instruction_register.ports import EmbeddingRefusal
@@ -28,6 +29,7 @@ from scripts.swarm.store import SwarmError
 SUPERSEDED = re.compile(r"superseded by learned note (\d+)")
 WORKERS = 8  # pragma: no mutate
 REASON = "unrelated to learned note {successor}: cosine {cosine:.4f} is under the similarity floor {floor}"
+LEFT = "wrongly superseded, not restored, seat at cap"
 ONLY = "only the operator or the master of the swarm restores learned notes"
 UNCONFIGURED = "instruction gateway is not configured"
 
@@ -96,6 +98,34 @@ def unrelated(
     return found, len(pairs), unjudged
 
 
+def split(memory: SeatMemory, found: list[Unrelated]) -> tuple[list[Unrelated], list[Unrelated]]:
+    """The notes to restore and the notes left retired: per seat every canon note, then insight, then the newest,
+    for as many notes below canon as the seat's learned cap has room."""
+    restoring: list[Unrelated] = []
+    left: list[Unrelated] = []
+    for seat in sorted({item.note["seat"] for item in found}):
+        mine = [item for item in found if item.note["seat"] == seat]
+        ranked = sorted(
+            (item for item in mine if item.note["maturity"] != CANON),
+            key=lambda item: (item.note["maturity"] != "insight", -item.note["number"]),
+        )
+        room = memory.room(seat)
+        restoring += [item for item in mine if item.note["maturity"] == CANON] + ranked[:room]
+        left += ranked[room:]
+    return restoring, left
+
+
+def leave(memory: SeatMemory, item: Unrelated) -> bool:
+    """Keep the note retired and record that it was wrongly superseded and found no room; False when the note
+    changed since it was read."""
+    record = {**item.note["retired"], "reason": LEFT, "successor": item.successor}
+    try:
+        memory.rerecord(item.note["seat"], item.note["number"], item.note["retired"], record)
+    except SeatError:
+        return False
+    return True
+
+
 def restore(memory: SeatMemory, item: Unrelated, by: str, floor: float, at: int) -> bool:
     """Bring the note back to its seat and store its vector; False when the note changed since it was read."""
     seat, number = item.note["seat"], item.note["number"]
@@ -126,17 +156,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     memory: SeatMemory = connected.memory  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     floor = config.similarity_floor
     found, read, unjudged = unrelated(memory, args.slug, gateway.GatewayEmbedder().embed, floor)
-    for item in found:
-        print(f"{item.note['seat']}\t{item.note['number']}\t{item.successor}\t{item.cosine:.4f}")
+    restoring, left = split(memory, found)
+    for verdict, items in (("restore", restoring), ("left", left)):
+        for item in items:
+            print(f"{item.note['seat']}\t{item.note['number']}\t{item.successor}\t{item.cosine:.4f}\t{verdict}")
     at = int(time() * 1000)
-    restored = sum(restore(memory, item, by, floor, at) for item in found) if args.apply else 0
+    kept, out = Counter(item.note["seat"] for item in restoring), Counter(item.note["seat"] for item in left)
     summary = {
         "floor": floor,
         "superseded": read,
         "unrelated": len(found),
         "unjudged": unjudged,
-        "restored": restored,
-        "seats": dict(sorted(Counter(item.note["seat"] for item in found).items())),
+        "restored": sum(restore(memory, item, by, floor, at) for item in restoring) if args.apply else 0,
+        "left": sum(leave(memory, item) for item in left) if args.apply else 0,
+        "seats": {seat: {"restore": kept[seat], "left": out[seat]} for seat in sorted(kept | out)},
     }
     print(json.dumps(summary))
     return 0

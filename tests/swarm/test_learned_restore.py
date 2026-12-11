@@ -28,6 +28,17 @@ VECTORS = {
     AFTER: (1.0, 0.0),
 }
 SUPERSEDED = {"by": WRITER, "reason": "superseded by learned note 3", "at": 30}
+CAPPED_SEAT = "rev-1@sw"
+BY_SIX = {"by": WRITER, "reason": "superseded by learned note 6", "at": 60}
+LEFT_OUT = {**BY_SIX, "reason": "wrongly superseded, not restored, seat at cap", "successor": 6}
+CAPPED_ROWS = [
+    f"{SEAT}\t1\t3\t0.6000\trestore",
+    f"{CAPPED_SEAT}\t1\t6\t0.6000\trestore",
+    f"{CAPPED_SEAT}\t3\t6\t0.6000\trestore",
+    f"{CAPPED_SEAT}\t5\t6\t0.6000\trestore",
+    f"{CAPPED_SEAT}\t4\t6\t0.6000\tleft",
+    f"{CAPPED_SEAT}\t2\t6\t0.6000\tleft",
+]
 STEP_REASON = "unrelated to learned note 3: cosine 0.6000 is under the similarity floor 0.7"
 
 
@@ -94,7 +105,8 @@ def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[list[str], dic
 
 
 def _summary(restored: int) -> dict[str, Any]:
-    return {"floor": 0.7, "superseded": 3, "unrelated": 1, "unjudged": 1, "restored": restored, "seats": {SEAT: 1}}
+    counts = {"superseded": 3, "unrelated": 1, "unjudged": 1, "restored": restored, "left": 0}
+    return {"floor": 0.7, **counts, "seats": {SEAT: {"restore": 1, "left": 0}}}
 
 
 @pytest.mark.feature("instruction-register-similarity-floor")
@@ -105,7 +117,7 @@ def test_a_dry_run_lists_the_unrelated_note_and_writes_nothing(
 
     rows, summary = _run(capsys, "sw")
 
-    assert rows == [f"{SEAT}\t1\t3\t0.6000"]
+    assert rows == [f"{SEAT}\t1\t3\t0.6000\trestore"]
     assert summary == _summary(0)
     assert {seat: swarm.memory.learned(seat) for seat in (SEAT, OTHER)} == before
     assert RedisVectorStore(swarm.memory.redis).references(f"swarm:sw:seat:{SEAT}") == ()
@@ -121,7 +133,7 @@ def test_apply_restores_the_unrelated_note_with_its_vector_and_only_it(
     rows, summary = _run(capsys, "sw", "--apply")
 
     step = {"by": "operator", "reason": STEP_REASON, "at": 9000, "retired": SUPERSEDED}
-    assert rows == [f"{SEAT}\t1\t3\t0.6000"]
+    assert rows == [f"{SEAT}\t1\t3\t0.6000\trestore"]
     assert summary == _summary(1)
     assert swarm.memory.learned(SEAT) == [_note(UNRELATED, 10) | {"restorations": [step]}, *before[1:]]
     assert "retired" in swarm.memory.learned(OTHER)[0]
@@ -138,8 +150,67 @@ def test_a_second_apply_restores_nothing(swarm: RedisStore, capsys: pytest.Captu
     rows, summary = _run(capsys, "sw", "--apply")
 
     assert rows == []
-    assert summary == {"floor": 0.7, "superseded": 2, "unrelated": 0, "unjudged": 1, "restored": 0, "seats": {}}
+    assert summary == {**_summary(0), "superseded": 2, "unrelated": 0, "seats": {}}
     assert swarm.memory.learned(SEAT) == after
+
+
+def _capped(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A seat with room for two notes below canon and five unrelated superseded notes: one canon, one insight and
+    three plain."""
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "3")
+    texts = ["canon line", "note two", "insight three", "note four", "note five"]
+    monkeypatch.setitem(VECTORS, "the sixth", (1.0, 0.0))
+    for text in texts:
+        monkeypatch.setitem(VECTORS, text, (3.0, 4.0))
+    notes = [_note(text, 10 * (index + 1), BY_SIX) for index, text in enumerate(texts)]
+    notes[0]["maturity"], notes[2]["maturity"] = "canon", "insight"
+    for note in [*notes, _note("the sixth", 60)]:
+        swarm.memory.redis.rpush(swarm.memory.key(CAPPED_SEAT, "learned"), json.dumps(note))
+
+
+def _capped_summary(restored: int, left: int) -> dict[str, Any]:
+    counts = {"superseded": 8, "unrelated": 6, "unjudged": 1, "restored": restored, "left": left}
+    seats = {SEAT: {"restore": 1, "left": 0}, CAPPED_SEAT: {"restore": 3, "left": 2}}
+    return {"floor": 0.7, **counts, "seats": seats}
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
+def test_a_seat_at_its_cap_takes_canon_then_insight_then_the_newest_and_the_rest_stay_retired(
+    swarm: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capped(swarm, monkeypatch)
+    before = swarm.memory.learned(CAPPED_SEAT)
+
+    assert _run(capsys, "sw") == (CAPPED_ROWS, _capped_summary(0, 0))
+    assert swarm.memory.learned(CAPPED_SEAT) == before
+    assert _run(capsys, "sw", "--apply") == (CAPPED_ROWS, _capped_summary(4, 2))
+
+    after = swarm.memory.learned(CAPPED_SEAT)
+    assert ["retired" in note for note in after] == [False, True, False, True, False, False]
+    assert [after[1]["retired"], after[3]["retired"]] == [LEFT_OUT, LEFT_OUT]
+    assert swarm.memory.room(CAPPED_SEAT) == 0
+    rows, summary = _run(capsys, "sw", "--apply")
+    assert (rows, summary["superseded"], summary["left"]) == ([], 2, 0)
+    assert swarm.memory.learned(CAPPED_SEAT) == after
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
+def test_a_left_out_note_changed_since_it_was_read_is_not_counted(
+    swarm: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capped(swarm, monkeypatch)
+    split = learned_restore.split
+    changed = _note("note four", 40, {**BY_SIX, "at": 61})
+
+    def racing(*given: Any) -> Any:
+        answer = split(*given)
+        swarm.memory.redis.lset(swarm.memory.key(CAPPED_SEAT, "learned"), 3, json.dumps(changed))
+        return answer
+
+    monkeypatch.setattr(learned_restore, "split", racing)
+
+    assert _run(capsys, "sw", "--apply") == (CAPPED_ROWS, _capped_summary(4, 1))
+    assert swarm.memory.learned(CAPPED_SEAT)[3] == changed
 
 
 @pytest.mark.feature("instruction-register-similarity-floor")
@@ -151,7 +222,7 @@ def test_the_configured_floor_decides_what_is_unrelated(
     rows, summary = _run(capsys, "sw")
 
     assert rows == []
-    assert summary == {"floor": 0.6, "superseded": 3, "unrelated": 0, "unjudged": 1, "restored": 0, "seats": {}}
+    assert summary == {**_summary(0), "floor": 0.6, "unrelated": 0, "seats": {}}
 
 
 @pytest.mark.feature("instruction-register-similarity-floor")
@@ -170,7 +241,7 @@ def test_a_note_changed_since_it_was_read_is_not_counted_as_restored(
 
     rows, summary = _run(capsys, "sw", "--apply")
 
-    assert rows == [f"{SEAT}\t1\t3\t0.6000"]
+    assert rows == [f"{SEAT}\t1\t3\t0.6000\trestore"]
     assert summary == _summary(0)
     assert swarm.memory.learned(SEAT)[0]["retired"] == {**SUPERSEDED, "at": 31}
     assert RedisVectorStore(swarm.memory.redis).references(f"swarm:sw:seat:{SEAT}") == ()
