@@ -32,6 +32,8 @@ VECTORS = {
 }
 SUPERSEDED = {"by": WRITER, "reason": "superseded by learned note 3", "at": 30}
 CAPPED_SEAT = "rev-1@sw"
+LATER_SEAT = "sre-1@sw"
+BY_ONE = {"by": WRITER, "reason": "superseded by learned note 1", "at": 5}
 BY_SIX = {"by": WRITER, "reason": "superseded by learned note 6", "at": 60}
 LEFT_OUT = {**BY_SIX, "reason": "wrongly superseded, not restored, seat at cap", "successor": 6}
 CAPPED_ROWS = [
@@ -242,6 +244,43 @@ def test_a_left_out_note_changed_since_it_was_read_is_not_counted(
     assert swarm.memory.learned(CAPPED_SEAT)[3] == changed
 
 
+def _later_seat(swarm: RedisStore, *notes: dict[str, Any]) -> None:
+    """A seat that sorts after the others: its first note is live and was written by the register's writer at 5."""
+    for note in (_note(AFTER, 5), *notes):
+        swarm.memory.redis.rpush(swarm.memory.key(LATER_SEAT, "learned"), json.dumps(note))
+
+
+@pytest.mark.feature("learned-note-restore")
+def test_a_seat_with_room_after_a_seat_at_its_cap_keeps_the_capped_notes_listed(
+    swarm: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capped(swarm, monkeypatch)
+    _later_seat(swarm, _note(UNRELATED, 10, BY_ONE))
+
+    rows, _ = _run(capsys, "sw")
+
+    assert rows == [*CAPPED_ROWS[:4], f"{LATER_SEAT}\t2\t1\t0.6000\trestore", *CAPPED_ROWS[4:]]
+
+
+@pytest.mark.feature("learned-note-restore")
+def test_only_the_registers_own_record_of_a_note_of_the_seat_is_read(
+    swarm: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _later_seat(
+        swarm,
+        _note(UNRELATED, 10, {**BY_ONE, "reason": "superseded by learned note 0", "at": 20}),
+        _note(RELATED, 15, BY_ONE),
+        _note(BY_HAND, 16, {**BY_ONE, "by": "master@a1b2c3-0001"}),
+        _note(CAPPED, 17, {**BY_ONE, "at": 6}),
+        _note(SUCCESSOR, 20),
+    )
+
+    rows, summary = _run(capsys, "sw")
+
+    assert rows == [f"{SEAT}\t1\t3\t0.6000\trestore"]
+    assert summary == {**_summary(0), "superseded": 4}
+
+
 @pytest.mark.feature("learned-note-restore")
 def test_the_configured_floor_decides_what_is_unrelated(
     swarm: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
@@ -304,7 +343,7 @@ def test_the_command_refuses_before_it_reads_a_note(
         learned_restore.main(["sw", "--apply"])
 
     assert stopped.value.code == 2
-    assert capsys.readouterr().err.rstrip().endswith(f": error: {refusal}")
+    assert capsys.readouterr().err.rstrip().endswith(f"\npython -m scripts.swarm.learned_restore: error: {refusal}")
     assert embedder.asked == []
     assert "retired" in swarm.memory.learned(SEAT)[0]
 

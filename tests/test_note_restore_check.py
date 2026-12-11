@@ -53,6 +53,22 @@ def test_a_restore_that_ignores_the_cosine_fails_by_name(
 
 
 @pytest.mark.feature("learned-note-restore")
+def test_a_restore_that_misses_a_superseded_note_fails_by_name(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = learned_restore.unrelated
+
+    def blind(memory: Any, slug: str, embed: Any, floor: float) -> Any:
+        items, read, unjudged = found(memory, slug, embed, floor)
+        return items, read - 1, unjudged
+
+    monkeypatch.setattr(learned_restore, "unrelated", blind)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing({0: "every superseded note read"})
+
+
+@pytest.mark.feature("learned-note-restore")
 def test_a_restore_that_ignores_the_cap_fails_by_name(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

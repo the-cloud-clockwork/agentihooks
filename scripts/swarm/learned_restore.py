@@ -51,7 +51,7 @@ class Unrelated:
 def successor(record: dict[str, Any]) -> int | None:
     """The number of the note the register retired this one for: named in the reason of a supersession, kept in
     the record of a note this command left out at the cap."""
-    reason = str(record.get("reason", ""))
+    reason = str(record.get("reason"))
     if reason == LEFT:
         kept = record.get("successor")
         return kept if isinstance(kept, int) else None

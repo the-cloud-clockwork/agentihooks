@@ -23,6 +23,8 @@
     "tests/swarm/test_learned_restore.py::test_a_seat_at_its_cap_takes_canon_then_insight_then_the_newest_and_the_rest_stay_retired",
     "tests/swarm/test_learned_restore.py::test_a_left_out_note_is_restored_by_a_later_run_once_its_seat_has_room",
     "tests/swarm/test_learned_restore.py::test_a_left_out_note_changed_since_it_was_read_is_not_counted",
+    "tests/swarm/test_learned_restore.py::test_a_seat_with_room_after_a_seat_at_its_cap_keeps_the_capped_notes_listed",
+    "tests/swarm/test_learned_restore.py::test_only_the_registers_own_record_of_a_note_of_the_seat_is_read",
     "tests/swarm/test_learned_restore.py::test_the_configured_floor_decides_what_is_unrelated",
     "tests/swarm/test_learned_restore.py::test_a_note_changed_since_it_was_read_is_not_counted_as_restored",
     "tests/swarm/test_learned_restore.py::test_the_command_refuses_before_it_reads_a_note",
@@ -34,6 +36,7 @@
     "tests/test_note_restore_check.py::test_the_shipped_build_holds_every_part",
     "tests/test_note_restore_check.py::test_the_check_runs_as_a_module",
     "tests/test_note_restore_check.py::test_a_restore_that_ignores_the_cosine_fails_by_name",
+    "tests/test_note_restore_check.py::test_a_restore_that_misses_a_superseded_note_fails_by_name",
     "tests/test_note_restore_check.py::test_a_restore_that_ignores_the_cap_fails_by_name"
   ]
 }
