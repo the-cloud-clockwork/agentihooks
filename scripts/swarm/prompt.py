@@ -372,7 +372,7 @@ def build_slave(slug: str, repo: str, name: str, task: dict[str, Any], autonomy:
     me, led = f"agentihooks swarm {slug}", f"agentihooks api --slug {slug} --as {name}"
     master = f"{slave_seats.master_of_slave(task['id'])}@{slug}"
     held = f", held by {task['master']}" if task.get("master") else ""
-    crons = ", ".join(cron.prompt.split(" (seat cron)", 1)[0].split(":", 1)[0] for cron in seat_crons.CRONS)
+    crons = ", ".join(cron.prompt.partition(" (seat cron)")[0].partition(":")[0] for cron in seat_crons.CRONS)
     front = front_door.seat(slug)
     taken = (
         f"The master seat crons that reach you this way: {crons}."

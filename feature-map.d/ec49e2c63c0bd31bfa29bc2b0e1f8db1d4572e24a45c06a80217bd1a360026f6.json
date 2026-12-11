@@ -6,6 +6,8 @@
   "seam": "scripts.swarm.prompt.build_slave, scripts.swarm.prompt.build, scripts.swarm_v2.slave_seats._place",
   "tests": [
     "tests/tick/steps/test_slave_seats_direct.py::test_the_slave_opening_names_its_master_and_its_crons_and_no_engineer_code_steps",
-    "tests/swarm/test_prompt_seat_builders.py::test_a_slave_prompt_comes_from_the_slave_builder"
+    "tests/swarm/test_prompt_seat_builders.py::test_a_slave_prompt_comes_from_the_slave_builder",
+    "tests/swarm/test_prompt_seat_builders.py::test_the_front_door_slave_prompt_matches_its_golden_byte_for_byte",
+    "tests/swarm/test_prompt_seat_builders.py::test_a_slave_of_a_second_master_names_only_its_seat_and_takes_no_seat_crons"
   ]
 }

@@ -1,5 +1,6 @@
 """Which builder each lane's opening prompt comes from, pinned before the seat lanes share one table."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ DISPATCH_TASK: dict[str, Any] = {"id": "dispatcher", "title": "Dispatch", "trigg
 TASK: dict[str, Any] = {"id": "t1", "title": "Fix the parser", "phase": "p1"}
 SLAVE_NAME = "slave@a1b2c3-0001"
 SLAVE_TASK: dict[str, Any] = {"id": "slave", "title": "slave of master sw-master-1", "master": "sw-master-1"}
+SLAVE_GOLDEN = Path(__file__).with_name("slave_prompt.golden")
 
 
 @pytest.mark.parametrize("autonomy", [DELEGATE, FULL])
@@ -50,6 +52,20 @@ def test_a_slave_prompt_comes_from_the_slave_builder(autonomy: str) -> None:
         "Your master seat is master@sw, held by sw-master-1.\n"
     )
     assert built == prompt.build_slave("sw", "/repo", SLAVE_NAME, SLAVE_TASK, autonomy)
+
+
+@pytest.mark.feature("slave-seat-opening-prompt")
+def test_the_front_door_slave_prompt_matches_its_golden_byte_for_byte() -> None:
+    assert prompt.build("sw", "/repo", SLAVE, SLAVE_NAME, SLAVE_TASK) == SLAVE_GOLDEN.read_text(encoding="utf-8")
+
+
+@pytest.mark.feature("slave-seat-opening-prompt")
+def test_a_slave_of_a_second_master_names_only_its_seat_and_takes_no_seat_crons() -> None:
+    built = prompt.build_slave("sw", "/repo", SLAVE_NAME, {"id": "slave-2", "title": "slave of master two"})
+
+    assert "Your master seat is master-2@sw.\n" in built
+    assert "The master seat crons go to the front door seat master@sw, not to your master, so none reach you." in built
+    assert "Master loop" not in built
 
 
 def test_a_worker_prompt_names_its_role_and_its_one_task() -> None:
