@@ -1,0 +1,11 @@
+{
+  "gate": "semgrep/scan/ledger-load-cpu-budgets-grade-the-executable-gate",
+  "reason": "feature-ledger-load-process-cpu-budgets: the load gate grades the summed CPU of both servers against one budget",
+  "edits": [
+    {
+      "path": "tests/ledger_load/gate.py",
+      "before": "    cores = busiest_window([(at, used[0]) for at, used in results[\"server_cpu\"]])\n",
+      "after": "    cores = busiest_window(results[\"cpu\"])\n"
+    }
+  ]
+}
