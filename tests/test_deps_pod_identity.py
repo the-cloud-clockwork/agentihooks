@@ -11,9 +11,6 @@ from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler import Scheduler
 from scripts.swarm_v2.herdr import operator_setup
 
-pytestmark = pytest.mark.feature("hive-stamp-identity-reset")
-
-
 @pytest.fixture
 def preflight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     manifest, stamp = tmp_path / "deps.json", tmp_path / "deps.stamp"
@@ -40,6 +37,7 @@ def preflight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Pa
         ("", "new-pod", True),
     ],
 )
+@pytest.mark.feature("hive-stamp-identity-reset")
 def test_stamp_identity_cache_rules(
     preflight: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, hive: str, hostname: str | None, fresh: bool
 ) -> None:
@@ -53,6 +51,7 @@ def test_stamp_identity_cache_rules(
     assert deps_preflight.stamp_fresh(manifest) is fresh
 
 
+@pytest.mark.feature("hive-stamp-identity-reset")
 def test_desktop_legacy_stamp_remains_fresh_without_hive_identity(
     preflight: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -63,6 +62,7 @@ def test_desktop_legacy_stamp_remains_fresh_without_hive_identity(
     assert deps_preflight.stamp_fresh(manifest)
 
 
+@pytest.mark.feature("hive-stamp-identity-reset")
 def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
     preflight: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
