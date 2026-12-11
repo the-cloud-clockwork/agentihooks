@@ -37,8 +37,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Take uv setup from the workflow revision
+        uses: actions/checkout@v4
+        with:
+          path: .workflow-revision
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: .github/actions/setup-uv
       - name: Set up uv
-        uses: ./head/.github/actions/setup-uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
         with:
           version: '0.12.23'
           enable-cache: false

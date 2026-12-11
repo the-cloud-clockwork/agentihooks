@@ -39,6 +39,22 @@ def test_self_hosted_uv_callers_use_the_shared_action() -> None:
 
 
 @pytest.mark.feature("ci-image-uv")
+def test_replay_head_gets_uv_from_the_workflow_revision() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/tick-equivalence.yml").read_text())
+    steps = workflow["jobs"]["tick-equivalence"]["steps"]
+    checkout = next(s for s in steps if s.get("name") == "Take uv setup from the workflow revision")
+    assert checkout["uses"] == "actions/checkout@v4"
+    assert checkout["with"] == {
+        "path": ".workflow-revision",
+        "ref": "${{ github.workflow_sha }}",
+        "sparse-checkout": ".github/actions/setup-uv",
+    }
+    setup = next(s for s in steps if s.get("name") == "Set up uv")
+    assert setup["uses"] == "./.workflow-revision/.github/actions/setup-uv"
+    assert steps.index(checkout) < steps.index(setup)
+
+
+@pytest.mark.feature("ci-image-uv")
 def test_shared_uv_downloads_only_on_hosted_runners() -> None:
     action = yaml.safe_load(ACTION.read_text())
     image, hosted = action["runs"]["steps"]
