@@ -133,6 +133,7 @@ MOVED = {
     ("test.yml", "unit-rerun"): QUEUED,
     ("test.yml", "unit-selected"): STANDARD,
     ("writer-lock.yml", "inputs"): LIGHT,
+    ("vm-release.yml", "raise"): LIGHT,
     ("writer-lock.yml", "scenario"): QUEUED,
     ("feature-suite.yml", "features"): QUEUED,
     ("worker-resources.yml", "measure"): BATCH,
