@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1462 · 2026-12-11
+
+### 2026-12-11 · 15db502ba412 · #15730 · @agenticore-app
+
+**Grade ledger load CPU per server process**
+
+This change fixes CPU grading for the ledger load test by scoring the writer and reader processes against separate one-core budgets instead of summing them into a single verdict. Previously a reader breaching its limit (observed at 1.239 cores) could be masked by a writer well under budget, letting the run pass incorrectly. Now each process's raw CPU window is graded independently, with legacy configurations falling back to a fixed reader ceiling chosen via minimum against the head value, so real reader regressions surface as failures instead of being hidden by averaging.
+
 ## v2.17.1461 · 2026-12-11
 
 ### 2026-12-11 · 5cdbe6332a23 · #15745 · @agenticore-app
