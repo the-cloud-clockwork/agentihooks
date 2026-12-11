@@ -2,7 +2,7 @@
   "id": "queue-shards-test-step-margin",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2962",
-  "behaviour": "Request aware queue sizing adds capacity for recorded aggregate wall loads using half the unchanged twelve minute test step as its planning target. Representative current loads receive twenty four shards within the existing pool, smaller workloads retain adaptive sizing, explicit counts remain supported, and the request derived two worker partition stays unchanged.",
+  "behaviour": "Request aware queue sizing adds capacity for recorded aggregate wall loads using half the unchanged twelve minute test step as its planning target. Representative current loads receive adaptive counts within the twenty eight shard ceiling and existing pool, smaller workloads retain adaptive sizing, explicit counts remain supported, and the request derived two worker partition stays unchanged.",
   "seam": "tests.queue_shards.matrix",
   "tests": [
     "tests/test_queue_shards.py::test_recorded_queue_workloads_fit_the_existing_runner_pool",
