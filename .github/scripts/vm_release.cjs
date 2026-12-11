@@ -48,10 +48,12 @@ async function gate(github, api, sha) {
   return 'pending';
 }
 
-async function closeSuperseded(github, api, keep) {
+async function closeSuperseded(github, api, keep, tag) {
   const pulls = await github.paginate(github.rest.pulls.list, { ...api, state: 'open', base: BASE, per_page: 100 });
   for (const pull of pulls) {
-    if (pull.number === keep || !pull.head.ref.startsWith(PREFIX) || pull.head.repo?.full_name !== `${OWNER}/${REPO}`) continue;
+    const older = pull.head.ref.slice(PREFIX.length);
+    if (pull.number === keep || !pull.head.ref.startsWith(PREFIX) || pull.head.repo?.full_name !== `${OWNER}/${REPO}` ||
+      !/^v\d+\.\d+\.\d+$/.test(older) || !newer(tag, older)) continue;
     await github.rest.pulls.update({ ...api, pull_number: pull.number, state: 'closed' });
     await deleteBranch(github, api, pull.head.ref);
   }
@@ -74,9 +76,9 @@ module.exports = async ({ github, core, release, sleep = ms => new Promise(resol
   const raised = (await github.rest.repos.createOrUpdateFileContents({ ...api, path: FILE, branch, sha: file.sha,
     message: title, content: Buffer.from(`${tag}\n`).toString('base64') })).data.commit.sha;
   const open = (await github.rest.pulls.list({ ...api, state: 'open', base: BASE, head: `${OWNER}:${branch}` })).data[0];
-  const pull = open || (await github.rest.pulls.create({ ...api, base: BASE, head: branch, title,
+  const pull = open || (await github.rest.pulls.create({ ...api, base: 'dev', head: branch, title,
     body: `Raised by the agentihooks release https://github.com/${OWNER}/agentihooks/releases/tag/${tag}.` })).data;
-  await closeSuperseded(github, api, pull.number);
+  await closeSuperseded(github, api, pull.number, tag);
   core.info(`Raise pull request ${pull.html_url} at ${raised}`);
   const deadline = now() + wait;
   for (;;) {

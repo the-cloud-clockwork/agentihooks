@@ -5,7 +5,7 @@ const raise = require('../../../.github/scripts/vm_release.cjs');
 const FILE = 'stacks/automation-vm/agentihooks-version';
 const encode = text => Buffer.from(text).toString('base64');
 
-function fixture({ pinned = 'v2.17.1436\n', gates = [['completed', 'success']], open = [] } = {}) {
+function fixture({ pinned = 'v2.17.1436\n', gates = [['completed', 'success']], open = [], existing = [], branchExists = false } = {}) {
   const calls = [];
   const infos = [];
   let polls = 0;
@@ -22,12 +22,16 @@ function fixture({ pinned = 'v2.17.1436\n', gates = [['completed', 'success']], 
       },
       git: {
         getRef: record('getRef', { object: { sha: 'devhead' } }),
-        createRef: record('createRef', {}),
+        createRef: async params => {
+          calls.push(['createRef', params]);
+          if (branchExists) throw Object.assign(new Error('Reference already exists'), { status: 422 });
+          return { data: {} };
+        },
         updateRef: record('updateRef', {}),
         deleteRef: record('deleteRef', {}),
       },
       pulls: {
-        list: record('list', params => (params.head ? [] : open)),
+        list: record('list', params => (params.head ? existing : open)),
         create: record('create', { number: 9, html_url: 'https://github.com/the-cloud-clockwork/antoncore/pull/9' }),
         update: record('update', {}),
         merge: record('merge', { merged: true }),
@@ -110,4 +114,23 @@ test('older raise pull requests are closed and other pull requests are left alon
   await raise({ github: f.github, core: f.core, release: '2.17.1453', sleep: f.sleep, now: f.now });
   assert.deepEqual(f.named('update').map(params => [params.pull_number, params.state]), [[4, 'closed']]);
   assert.ok(f.named('deleteRef').some(params => params.ref === 'heads/agentihooks-release/v2.17.1440'));
+});
+
+test('a newer open raise pull request is left open when an older release runs after it', async () => {
+  const repo = { full_name: 'the-cloud-clockwork/antoncore' };
+  const open = [{ number: 11, head: { ref: 'agentihooks-release/v2.17.1460', repo } }];
+  const f = fixture({ open });
+  await raise({ github: f.github, core: f.core, release: '2.17.1455', sleep: f.sleep, now: f.now });
+  assert.deepEqual(f.named('update'), []);
+  assert.ok(!f.named('deleteRef').some(params => params.ref === 'heads/agentihooks-release/v2.17.1460'));
+});
+
+test('a rerun resets the existing raise branch and reuses its open pull request', async () => {
+  const existing = [{ number: 12, html_url: 'https://github.com/the-cloud-clockwork/antoncore/pull/12' }];
+  const f = fixture({ existing, branchExists: true });
+  await raise({ github: f.github, core: f.core, release: '2.17.1453', sleep: f.sleep, now: f.now });
+  assert.deepEqual(f.named('updateRef'), [{ owner: 'the-cloud-clockwork', repo: 'antoncore', ref: 'heads/agentihooks-release/v2.17.1453', sha: 'devhead', force: true }]);
+  assert.equal(Buffer.from(f.named('createOrUpdateFileContents')[0].content, 'base64').toString(), 'v2.17.1453\n');
+  assert.deepEqual(f.named('create'), []);
+  assert.equal(f.named('merge')[0].pull_number, 12);
 });

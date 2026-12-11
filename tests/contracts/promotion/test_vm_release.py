@@ -2,6 +2,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.mark.feature("vm-release-raises-antoncore-version")
@@ -12,3 +15,24 @@ def test_a_release_raises_the_automation_vm_version_through_an_antoncore_dev_pul
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.feature("vm-release-raises-antoncore-version")
+def test_every_published_stable_release_starts_the_raise_with_its_tag() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/vm-release.yml").read_text())
+    triggers = workflow.get("on", workflow.get(True))
+    assert triggers["release"] == {"types": ["published"]}
+    assert triggers["workflow_dispatch"]["inputs"]["release"]["required"] is True
+    job = workflow["jobs"]["raise"]
+    assert job["if"] == (
+        "github.event_name == 'workflow_dispatch' || (!github.event.release.prerelease && !github.event.release.draft)"
+    )
+    mint = next(step for step in job["steps"] if step.get("id") == "app-token")
+    assert mint["with"]["repositories"] == "antoncore"
+    assert mint["with"]["permission-contents"] == "write"
+    assert mint["with"]["permission-pull-requests"] == "write"
+    assert mint["with"]["permission-actions"] == "read"
+    script = job["steps"][-1]
+    assert script["env"]["RELEASE"] == "${{ inputs.release || github.event.release.tag_name }}"
+    assert script["with"]["github-token"] == "${{ steps.app-token.outputs.token }}"
+    assert "require('./.github/scripts/vm_release.cjs')" in script["with"]["script"]
