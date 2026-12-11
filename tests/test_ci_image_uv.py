@@ -1,0 +1,64 @@
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("ci-image-uv")]
+
+ROOT = Path(__file__).resolve().parents[1]
+ACTION = ROOT / ".github/actions/setup-uv/action.yml"
+
+
+def test_self_hosted_uv_callers_use_the_shared_action() -> None:
+    violations = []
+    callers = 0
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        workflow = yaml.safe_load(path.read_text())
+        for name, job in workflow.get("jobs", {}).items():
+            if "anton-oss" not in str(job.get("runs-on", "")):
+                continue
+            for step in job.get("steps", []):
+                uses = step.get("uses", "")
+                if uses.startswith("astral-sh/setup-uv"):
+                    violations.append(f"{path.name}:{name}")
+                if uses.endswith("/.github/actions/setup-uv"):
+                    callers += 1
+    tick = yaml.safe_load((ROOT / ".github/actions/tick-scale/action.yml").read_text())
+    assert any(s.get("uses", "").endswith("/.github/actions/setup-uv") for s in tick["runs"]["steps"])
+    assert not violations, violations
+    assert callers >= 40
+
+
+def test_shared_uv_downloads_only_on_hosted_runners() -> None:
+    action = yaml.safe_load(ACTION.read_text())
+    image, hosted = action["runs"]["steps"]
+    assert image["if"] == "runner.environment == 'self-hosted'"
+    assert hosted["if"] == "runner.environment != 'self-hosted'"
+    assert hosted["uses"] == "astral-sh/setup-uv@v10.2.0"
+    assert hosted["with"]["version"] == "${{ inputs.version }}"
+    assert hosted["with"]["checksum"] == "${{ inputs.checksum }}"
+    assert hosted["with"]["enable-cache"] is False
+
+
+@pytest.mark.parametrize(
+    "reported,status", [("uv 0.12.23", 0), ("uv 0.12.22", 0), ("uv 0.12.230", 0), ("uv 0.12.23", 1)]
+)
+def test_image_uv_checks_the_exact_version(tmp_path: Path, reported: str, status: int) -> None:
+    action = yaml.safe_load(ACTION.read_text())
+    image = action["runs"]["steps"][0]
+    binary = tmp_path / "uv"
+    binary.write_text(f"#!/bin/sh\nprintf '%s\\n' '{reported}'\nexit {status}\n")
+    binary.chmod(0o755)
+    output = tmp_path / "path"
+    result = subprocess.run(
+        ["/bin/bash", "-euo", "pipefail", "-c", image["run"]],
+        env={**os.environ, "PATH": f"{tmp_path}:/usr/bin:/bin", "UV_VERSION": "0.12.23", "GITHUB_PATH": str(output)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    expected = reported == "uv 0.12.23" and status == 0
+    assert (result.returncode == 0) == expected, result.stderr
+    assert output.exists() == expected
