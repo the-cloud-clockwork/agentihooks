@@ -313,7 +313,7 @@ def continuation(args: list[str], target: str, environ: dict[str, str] | None = 
     return [*flags, *remaining]
 
 
-def write(home: Path, profile: str, target: str) -> None:
+def write(home: Path, profile: str, target: str, skills: tuple[str, ...] | None = None) -> None:
     manifest = home.parent / f"{target}.sources.json"
     rows = json.loads(manifest.read_text())
     revisions: dict[str, str | None] = {}
@@ -331,8 +331,9 @@ def write(home: Path, profile: str, target: str) -> None:
         "sources": digest(manifest),
         "revisions": revisions,
         "source_blobs": [row.get("locator", {}) for row in rows],
-        "skills": sorted(path.parent.name for path in (home / "skills").glob("*/SKILL.md") if path.is_file()),
     }
+    if skills is not None:
+        data["skills"] = sorted(skills)
     (home / FILE).write_text(json.dumps(data) + "\n")
 
 

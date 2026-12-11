@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from scripts.profiles import binding
+from scripts.profiles.render import split_key
 
 
 def _git(repo: str, *args: str) -> str:
@@ -50,10 +51,9 @@ def _historical_skills(rows: list[dict[str, Any]], data: dict[str, Any], target:
     return names
 
 
-def grade(home: Path, label: str) -> tuple[list[str], bool]:
+def grade(home: Path, label: str, current: tuple[Path, ...] = ()) -> tuple[list[str], bool]:
     try:
-        raw = json.loads((home / binding.FILE).read_text())
-        data = binding.inspect(home, raw["profile"], home.name)
+        data = binding.inspect(home, split_key(home.parent.name)[0], home.name)
         rows = json.loads((home.parent / f"{home.name}.sources.json").read_text())
         if not isinstance(rows, list) or not rows:
             raise ValueError("recorded source manifest empty")
@@ -66,8 +66,9 @@ def grade(home: Path, label: str) -> tuple[list[str], bool]:
         errors = [f"role {label} skills missing {name}" for name in sorted(expected - present)]
         if home.name == "claude" and (home / "rules").exists():
             errors.append(f"role {label} rules directory unexpected")
+        live = {root.name: str(root) for root in current}
         stale = any(
-            revision and _git(repo, "rev-parse", "HEAD") != revision
+            revision and _git(live.get(Path(repo).name, repo), "rev-parse", "HEAD") != revision
             for repo, revision in data.get("revisions", {}).items()
         )
         return errors, stale

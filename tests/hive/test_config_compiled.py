@@ -69,6 +69,19 @@ def test_compiled_roles_require_binding_evidence_instead_of_loose_rules(
 
 
 @pytest.mark.feature("hive-compiled-inventory")
+def test_recorded_skill_requirements_detect_output_omitted_during_render(
+    compiled: tuple[Path, Path, dict[str, Any], Path],
+) -> None:
+    from scripts.profiles import binding
+
+    _, _, _, scoped = compiled
+    binding.write(scoped, "engineer", "claude", ("omitted", "original"))
+    errors, stale = config_roles.grade(scoped, "claude engineer")
+    assert errors == ["role claude engineer skills missing omitted"]
+    assert not stale
+
+
+@pytest.mark.feature("hive-compiled-inventory")
 @pytest.mark.parametrize("operand", ["CLAUDE.md", "../claude.sources.json", ".agentihooks-binding.json"])
 def test_broken_compiled_evidence_fails_even_when_names_match(
     compiled: tuple[Path, Path, dict[str, Any], Path], operand: str
@@ -90,7 +103,7 @@ def test_recorded_role_sources_do_not_require_skills_added_after_render(
     from scripts.profiles import binding
 
     evidence = json.loads((scoped / binding.FILE).read_text())
-    evidence.pop("skills")
+    evidence.pop("skills", None)
     (scoped / binding.FILE).write_text(json.dumps(evidence))
     bundle = Path(installed["bundle"]["path"])
     later = bundle / "profiles" / "engineer" / ".claude" / "skills" / "later"
@@ -106,6 +119,32 @@ def test_recorded_role_sources_do_not_require_skills_added_after_render(
     broken = config_inventory.collect(home, state, installed)
     assert "role claude engineer skills missing original" in broken["artifact_errors"]
     assert not any("missing later" in error for error in broken["artifact_errors"])
+
+
+@pytest.mark.feature("hive-compiled-inventory")
+def test_pinned_role_sources_are_stale_against_the_current_global_bundle(
+    compiled: tuple[Path, Path, dict[str, Any], Path], tmp_path: Path
+) -> None:
+    import shutil
+
+    from scripts.profiles import binding
+
+    home, state, installed, scoped = compiled
+    bundle = Path(installed["bundle"]["path"])
+    pinned = tmp_path / "pinned" / "bundle"
+    shutil.copytree(bundle, pinned)
+    manifest = scoped.parent / "claude.sources.json"
+    rows = json.loads(manifest.read_text())
+    for row in rows:
+        row["locator"]["repo"] = str(pinned)
+    manifest.write_text(json.dumps(rows))
+    binding.write(scoped, "engineer", "claude")
+    (bundle / "later.md").write_text("Later revision")
+    git(bundle, "add", ".")
+    git(bundle, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Later")
+    found = config_inventory.collect(home, state, installed)
+    assert found["artifact_errors"] == []
+    assert found["role_installs"] == ["claude engineer stale"]
 
 
 @pytest.mark.feature("hive-compiled-inventory")
@@ -200,7 +239,7 @@ def test_unhealthy_snapshot_refreshes_early_and_returns_to_healthy_cache(
 
 
 @pytest.mark.feature("hive-compiled-inventory")
-@pytest.mark.parametrize("damage", ["empty manifest", "loose rules", "unavailable revision"])
+@pytest.mark.parametrize("damage", ["empty manifest", "loose rules", "unavailable revision", "wrong identity"])
 def test_compiled_roles_fail_closed_on_invalid_recorded_evidence(
     compiled: tuple[Path, Path, dict[str, Any], Path], damage: str
 ) -> None:
@@ -214,8 +253,11 @@ def test_compiled_roles_fail_closed_on_invalid_recorded_evidence(
         (scoped / "rules").mkdir()
     else:
         evidence = json.loads((scoped / binding.FILE).read_text())
-        evidence.pop("skills")
-        evidence["revisions"] = {repo: "unavailable" for repo in evidence["revisions"]}
+        evidence.pop("skills", None)
+        if damage == "wrong identity":
+            evidence["profile"] = "another"
+        else:
+            evidence["revisions"] = {repo: "unavailable" for repo in evidence["revisions"]}
         (scoped / binding.FILE).write_text(json.dumps(evidence))
     errors, stale = config_roles.grade(scoped, "claude engineer")
     assert errors
@@ -248,7 +290,7 @@ def test_legacy_recorded_manifest_checks_package_and_native_skills(tmp_path: Pat
     (scoped.parent / f"{target}.sources.json").write_text(json.dumps(rows))
     binding.write(scoped, "engineer", target)
     data = json.loads((scoped / binding.FILE).read_text())
-    data.pop("skills")
+    data.pop("skills", None)
     (scoped / binding.FILE).write_text(json.dumps(data))
     errors, stale = config_roles.grade(scoped, f"{target} engineer")
     expected = {"claude", "fleet"} | ({"codex"} if target == "codex" else set())

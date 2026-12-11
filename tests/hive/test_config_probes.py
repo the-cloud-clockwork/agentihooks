@@ -235,7 +235,9 @@ def test_cron_scheduler_read_failure_publishes_unknown(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(scripts.scheduler, "Scheduler", Scheduler)
     monkeypatch.setattr(config_probes, "PROBES", {"crons": config_probes.crons})
-    assert config_probes.sections({}) == {"crons": ["unknown"]}
+    found = config_probes.sections({})
+    assert found["crons"] == ["unknown"]
+    assert found["probe_errors"] == {"crons": "RuntimeError: scheduler refused"}
 
 
 @pytest.mark.wall_clock

@@ -16,7 +16,9 @@
     "tests/hive/test_config_compiled.py::test_legacy_recorded_manifest_checks_package_and_native_skills",
     "tests/hive/test_config_compiled.py::test_failed_exception_diagnostics_are_bounded_and_hide_paths",
     "tests/hive/test_config_compiled.py::test_each_unhealthy_probe_state_uses_the_short_cache",
-    "tests/hive/test_config_compiled.py::test_a_long_cached_failure_is_refreshed_immediately"
+    "tests/hive/test_config_compiled.py::test_a_long_cached_failure_is_refreshed_immediately",
+    "tests/hive/test_config_compiled.py::test_pinned_role_sources_are_stale_against_the_current_global_bundle",
+    "tests/hive/test_config_compiled.py::test_recorded_skill_requirements_detect_output_omitted_during_render"
   ],
   "semgrep_rule": "feature-hive-compiled-inventory"
 }
