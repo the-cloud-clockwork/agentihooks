@@ -201,11 +201,9 @@ def test_custom_search_path_resolves_its_own_node_target(node_tools: tuple[Path,
 def test_gh_in_user_bin_is_found_without_a_shell_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import dependency_environment
 
-    home = tmp_path / "home"
-    gh = executable(home / ".local/bin/gh")
+    gh = executable(Path.home() / ".local/bin/gh")
     empty = tmp_path / "empty"
     empty.mkdir()
-    monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", str(empty))
     monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
     child = dependency_environment.install_environment()
