@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1451 · 2026-12-11
+
+### 2026-12-10 · 2240feef52d3 · #15692 · @nestorcolt
+
+**Slave lane slice 4/7: reroute non master inbox items to the live slave**
+
+This change makes inbox items addressed to a master seat get redirected to that master's live slave whenever the sender isn't the operator or a master/slave-lane seat itself, so routine traffic stops piling onto the master and only primary coding work reaches it directly; if no slave is running, delivery falls back to the master unchanged. The rerouting logic lives in new `slave_seats` helpers and is wired into both `InboxStore.send` and `MasterPool._try_claim`'s final delivery address, leaving existing claim/round-robin bookkeeping untouched.
+
 ## v2.17.1449 · 2026-12-10
 
 ### 2026-12-10 · d388d478103f · #15700 · @agenticore-app
