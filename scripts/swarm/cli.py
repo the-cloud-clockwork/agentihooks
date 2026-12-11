@@ -2648,9 +2648,10 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
 
 
 def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
+    from scripts.swarm import learned_cli
+
     store.config(slug)
-    for note in store.memory.scoped(slug, seat, all_seats=all_seats):
-        print(f"{note['seat']}\t{note['number']}\t{note['maturity']}\t{note['text']}")
+    learned_cli.listing(store.memory.scoped(slug, seat, all_seats=all_seats), now_ms())
 
 
 def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
