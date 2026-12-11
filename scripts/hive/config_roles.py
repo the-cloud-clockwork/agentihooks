@@ -2,7 +2,7 @@ import json
 import subprocess
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts.profiles import binding
 
@@ -57,7 +57,11 @@ def grade(home: Path, label: str) -> tuple[list[str], bool]:
         rows = json.loads((home.parent / f"{home.name}.sources.json").read_text())
         if not isinstance(rows, list) or not rows:
             raise ValueError("recorded source manifest empty")
-        expected = set(data["skills"]) if "skills" in data else _historical_skills(rows, data, home.name)
+        expected = (
+            set(data["skills"])
+            if "skills" in data
+            else _historical_skills(cast(list[dict[str, Any]], rows), data, home.name)
+        )
         present = {path.parent.name for path in (home / "skills").glob("*/SKILL.md") if path.is_file()}
         errors = [f"role {label} skills missing {name}" for name in sorted(expected - present)]
         if home.name == "claude" and (home / "rules").exists():

@@ -212,8 +212,6 @@ def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, 
 def mcp(home: Path, installed: Mapping[str, Any]) -> list[str]:
     import json
 
-    from scripts import install
-
     sources = _sources(installed)
     chain = _global_chain(installed)
     dirs = (
@@ -223,9 +221,13 @@ def mcp(home: Path, installed: Mapping[str, Any]) -> list[str]:
     roots.extend(path for _, path in dirs)
     declared: set[str] = set()
     for root in roots:
-        path = install._native_layer_path(root, "claude", install._NATIVE_MCP_NAME)
-        if path:
-            declared.update(install._load_native_layer(path).get("mcpServers") or {})
+        path = root / ".claude" / ".mcp.json"
+        if not path.is_file():
+            path = root / ".mcp.json"
+        try:
+            declared.update(json.loads(path.read_text()).get("mcpServers") or {})
+        except (OSError, ValueError):
+            continue
     present: set[str] = set()
     for path in (home / ".claude.json", home / ".claude" / ".mcp.json"):
         try:
