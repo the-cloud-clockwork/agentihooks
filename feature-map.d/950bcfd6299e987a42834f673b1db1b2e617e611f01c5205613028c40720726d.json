@@ -18,6 +18,8 @@
     "tests/swarm/test_slave_seats.py::test_taken_slave_seats_includes_a_finished_slave_still_in_live_names",
     "tests/swarm/test_slave_seats.py::test_taken_slave_seats_excludes_a_finished_slave_no_longer_live",
     "tests/swarm/test_slave_seats.py::test_taken_slave_seats_excludes_a_non_slave_lane_agent",
-    "tests/swarm/test_dead_resume.py::test_owns_resumes_a_slave_seat_the_same_as_a_master"
+    "tests/swarm/test_dead_resume.py::test_owns_resumes_a_slave_seat_the_same_as_a_master",
+    "tests/swarm/test_slave_seats.py::test_place_primes_the_slave_and_notifies_its_report_cron",
+    "tests/swarm/test_slave_seats.py::test_place_drops_the_record_and_reports_the_error_when_spawn_fails"
   ]
 }

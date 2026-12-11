@@ -694,12 +694,14 @@ def test_on_slave_retired_warns_with_the_slug_and_the_right_word_when_the_schedu
 
 @pytest.mark.feature("slave-report-cron")
 def test_ensure_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.bus import StateStore
+
     created()
     on = seat_crons.scheduler()
     real_held = seat_crons.held
     captured: list[str] = []
 
-    def spying_held(state: object, name: str, wait_s: float) -> object:
+    def spying_held(state: StateStore, name: str, wait_s: float) -> object:
         captured.append(name)
         return real_held(state, name, wait_s)
 
@@ -710,12 +712,14 @@ def test_ensure_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monke
 
 @pytest.mark.feature("slave-report-cron")
 def test_cancel_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.bus import StateStore
+
     created()
     on = seat_crons.scheduler()
     real_held = seat_crons.held
     captured: list[str] = []
 
-    def spying_held(state: object, name: str, wait_s: float) -> object:
+    def spying_held(state: StateStore, name: str, wait_s: float) -> object:
         captured.append(name)
         return real_held(state, name, wait_s)
 

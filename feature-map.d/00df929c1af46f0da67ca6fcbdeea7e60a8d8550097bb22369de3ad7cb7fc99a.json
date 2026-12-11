@@ -11,6 +11,11 @@
   "tests": [
     "tests/swarm/test_seat_crons.py::test_slave_report_cron_is_every_thirty_minutes_and_fyi_only",
     "tests/swarm/test_seat_crons.py::test_on_slave_placed_adds_the_slave_report_cron",
-    "tests/swarm/test_seat_crons.py::test_on_slave_retired_cancels_the_slave_report_cron"
+    "tests/swarm/test_seat_crons.py::test_on_slave_retired_cancels_the_slave_report_cron",
+    "tests/swarm/test_seat_crons.py::test_on_slave_placed_warns_with_the_slug_and_the_right_word_when_the_scheduler_errs",
+    "tests/swarm/test_seat_crons.py::test_on_slave_retired_warns_with_the_slug_and_the_right_word_when_the_scheduler_errs",
+    "tests/swarm/test_seat_crons.py::test_ensure_slave_takes_its_lock_by_the_seat_crons_lock_name",
+    "tests/swarm/test_seat_crons.py::test_cancel_slave_takes_its_lock_by_the_seat_crons_lock_name",
+    "tests/swarm/test_seat_crons.py::test_ensure_slave_keeps_one_schedule_across_a_repeated_call"
   ]
 }
