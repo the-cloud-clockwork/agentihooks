@@ -30,6 +30,7 @@ def test_load_cpu_mutation(monkeypatch: pytest.MonkeyPatch) -> None:
         project["tool"]["mutmut"]["source_paths"].append(target)
         config.write_text(tomlkit.dumps(project))
 
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     monkeypatch.setattr(runner, "prepare_workspace", prepare_load)
     monkeypatch.setattr(runner, "select_tests", lambda *args: ["tests/ledger_load/test_gate.py"])
     report = runner.run_gate(root, {target: lines}, output, 600)
