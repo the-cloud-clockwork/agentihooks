@@ -331,6 +331,7 @@ def write(home: Path, profile: str, target: str) -> None:
         "sources": digest(manifest),
         "revisions": revisions,
         "source_blobs": [row.get("locator", {}) for row in rows],
+        "skills": sorted(path.parent.name for path in (home / "skills").glob("*/SKILL.md") if path.is_file()),
     }
     (home / FILE).write_text(json.dumps(data) + "\n")
 

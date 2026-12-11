@@ -270,9 +270,13 @@ def test_a_failing_or_hung_probe_reads_unknown_within_the_deadline(monkeypatch: 
     }
     try:
         started = time.monotonic()
-        assert config_probes.sections({}) == expected
+        assert {
+            name: values for name, values in config_probes.sections({}).items() if name != "probe_errors"
+        } == expected
         assert time.monotonic() - started < 5
-        assert config_probes.sections({}) == expected
+        assert {
+            name: values for name, values in config_probes.sections({}).items() if name != "probe_errors"
+        } == expected
         assert calls == ["hung"]
     finally:
         release.set()
@@ -352,7 +356,13 @@ def test_a_probe_still_running_is_skipped_while_the_rest_start(monkeypatch: pyte
         "PROBES",
         {"herdr": lambda environ: ["a"], "gws": lambda environ: ["b"], "openbao": lambda environ: ["c"]},
     )
-    assert config_probes.sections({}) == {"herdr": [config_probes.UNKNOWN], "gws": ["b"], "openbao": ["c"]}
+    found = config_probes.sections({})
+    assert {name: values for name, values in found.items() if name != "probe_errors"} == {
+        "herdr": [config_probes.UNKNOWN],
+        "gws": ["b"],
+        "openbao": ["c"],
+    }
+    assert found["probe_errors"] == {"herdr": "previous probe still running"}
     assert [thread.name for thread in made] == ["gws", "openbao"]
     assert config_probes.RUNNING == {"herdr": hung, "gws": made[0], "openbao": made[1]}
 

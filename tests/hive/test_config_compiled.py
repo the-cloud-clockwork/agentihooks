@@ -87,6 +87,11 @@ def test_recorded_role_sources_do_not_require_skills_added_after_render(
     compiled: tuple[Path, Path, dict[str, Any], Path],
 ) -> None:
     home, state, installed, scoped = compiled
+    from scripts.profiles import binding
+
+    evidence = json.loads((scoped / binding.FILE).read_text())
+    evidence.pop("skills")
+    (scoped / binding.FILE).write_text(json.dumps(evidence))
     bundle = Path(installed["bundle"]["path"])
     later = bundle / "profiles" / "engineer" / ".claude" / "skills" / "later"
     later.mkdir()

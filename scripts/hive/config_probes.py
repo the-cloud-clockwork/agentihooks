@@ -1,3 +1,5 @@
+from contextvars import ContextVar
+
 """Hive parity probes: herdr, gws, OpenBao, conditions and crons, published as names and states only."""
 
 import shutil
@@ -20,6 +22,25 @@ RUNNING: dict[str, threading.Thread] = {}
 Opener = Callable[..., AbstractContextManager[Any]]
 
 
+_ERRORS: ContextVar[dict[str, str] | None] = ContextVar("hive_probe_errors", default=None)
+
+
+def _diagnostic(name: str, message: str, environ: Mapping[str, str]) -> None:
+    import re
+
+    from hooks.secrets import redact
+
+    errors = _ERRORS.get()
+    if errors is None:
+        return
+    for key, value in environ.items():
+        if value and re.search(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|KEY", key, re.IGNORECASE):
+            message = message.replace(value, "[redacted]")
+    message = redact(message)
+    message = re.sub(r"(?:[A-Za-z]:\\|/)[^\s]+", "[path]", message)
+    errors[name] = " ".join(message.split())[:300]
+
+
 def _run(argv: list[str], environ: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, capture_output=True, text=True, env=environ, timeout=PROBE_TIMEOUT_S)
 
@@ -32,9 +53,13 @@ def herdr(environ: Mapping[str, str]) -> list[str]:
         return ["installed=no"]
     words = _run([exe, "--version"], dict(environ)).stdout.split()
     try:
-        server = "answers" if _run([exe, "workspace", "list"], dict(environ)).returncode == 0 else "silent"
+        result = _run([exe, "workspace", "list"], dict(environ))
+        server = "answers" if result.returncode == 0 else "silent"
+        if result.returncode:
+            _diagnostic("herdr", f"exit {result.returncode}: {result.stderr or result.stdout}", environ)
     except subprocess.TimeoutExpired:
         server = "silent"
+        _diagnostic("herdr", "terminal server timeout", environ)
     return [f"server={server}", f"version={words[-1] if words else UNKNOWN}"]
 
 
@@ -99,27 +124,41 @@ PROBES: dict[str, Callable[[Mapping[str, str]], list[str]]] = {
 
 
 def _probe(
-    name: str, probe: Callable[[Mapping[str, str]], list[str]], environ: Mapping[str, str], found: dict[str, list[str]]
+    name: str,
+    probe: Callable[[Mapping[str, str]], list[str]],
+    environ: Mapping[str, str],
+    found: dict[str, list[str]],
+    errors: dict[str, str] | None = None,
 ) -> None:
+    token = _ERRORS.set(errors)
     try:
         found[name] = probe(environ)
-    except Exception:
+    except Exception as exc:
         found[name] = [UNKNOWN]
+        _diagnostic(name, f"{type(exc).__name__}: {exc}", environ)
+    finally:
+        _ERRORS.reset(token)
 
 
-def sections(environ: Mapping[str, str]) -> dict[str, list[str]]:
-    """Every probe runs in a daemon thread under one deadline; a probe still hung from an earlier pass is not started
-    again, so hung probes read unknown, the beat goes on and threads never pile up."""
+def sections(environ: Mapping[str, str]) -> dict[str, list[str] | dict[str, str]]:
     found: dict[str, list[str]] = {}
+    errors: dict[str, str] = {}
     started: list[threading.Thread] = []
     for name, probe in PROBES.items():
         if (running := RUNNING.get(name)) is not None and running.is_alive():
+            errors[name] = "previous probe still running"
             continue
-        thread = threading.Thread(target=_probe, args=(name, probe, environ, found), daemon=True)
+        thread = threading.Thread(target=_probe, args=(name, probe, environ, found, errors), daemon=True)
         RUNNING[name] = thread
         thread.start()
         started.append(thread)
     deadline = time.monotonic() + SECTIONS_TIMEOUT_S
     for thread in started:
         thread.join(max(0.0, deadline - time.monotonic()))
-    return {name: list(found.get(name, [UNKNOWN])) for name in PROBES}
+    result: dict[str, list[str] | dict[str, str]] = {name: list(found.get(name, [UNKNOWN])) for name in PROBES}
+    for name in PROBES:
+        if name not in found:
+            errors.setdefault(name, "probe deadline exceeded")
+    if errors:
+        result["probe_errors"] = dict(errors)
+    return result

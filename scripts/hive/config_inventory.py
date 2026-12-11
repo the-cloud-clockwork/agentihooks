@@ -129,6 +129,9 @@ def _role(path: Path) -> str:
 
 
 def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str]]:
+    from scripts.hive import config_roles
+    from scripts.profiles import binding
+
     found: list[str] = []
     errors: list[str] = []
     represented: set[str] = set()
@@ -141,14 +144,20 @@ def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str
             errors.append(f"role {label} profile unknown")
             continue
         represented.update(name.removeprefix("package:") for name in chain)
-        missing = [f"role {label} profile missing {name}" for name in _missing_profiles(sources, ",".join(chain))]
-        for kind in ("rules", "skills") if home.name == "claude" else ("skills",):
-            expected = _features(sources, ",".join(chain), kind, home.name)
-            missing.extend(
-                f"role {label} {kind} missing {name}" for name in sorted(expected - _present(home / kind, kind))
-            )
+        manifest = home.parent / f"{home.name}.sources.json"
+        if manifest.exists() or (home / binding.FILE).exists():
+            missing, stale = config_roles.grade(home, label)
+            status = "incomplete" if missing else "stale" if stale else "complete"
+        else:
+            missing = [f"role {label} profile missing {name}" for name in _missing_profiles(sources, ",".join(chain))]
+            for kind in ("rules", "skills") if home.name == "claude" else ("skills",):
+                expected = _features(sources, ",".join(chain), kind, home.name)
+                missing.extend(
+                    f"role {label} {kind} missing {name}" for name in sorted(expected - _present(home / kind, kind))
+                )
+            status = "incomplete" if missing else "complete"
         errors.extend(missing)
-        found.append(f"{label} {'incomplete' if missing else 'complete'}")
+        found.append(f"{label} {status}")
     return found, errors, represented
 
 
@@ -200,13 +209,39 @@ def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, 
     }
 
 
+def mcp(home: Path, installed: Mapping[str, Any]) -> list[str]:
+    import json
+
+    from scripts import install
+
+    sources = _sources(installed)
+    chain = _global_chain(installed)
+    dirs = (
+        profile_chain.profile_dirs(sources.bundle, chain, sources.linked, sources.user, sources.shared) if chain else []
+    )
+    roots = [root for root in (sources.bundle, sources.shared, sources.user) if root is not None]
+    roots.extend(path for _, path in dirs)
+    declared: set[str] = set()
+    for root in roots:
+        path = install._native_layer_path(root, "claude", install._NATIVE_MCP_NAME)
+        if path:
+            declared.update(install._load_native_layer(path).get("mcpServers") or {})
+    present: set[str] = set()
+    for path in (home / ".claude.json", home / ".claude" / ".mcp.json"):
+        try:
+            present.update(json.loads(path.read_text()).get("mcpServers", {}))
+        except (OSError, ValueError):
+            continue
+    return sorted(set(installed.get("managed_mcp_servers", [])) | (declared & present))
+
+
 def errors(snapshot: Mapping[str, Any], sections: tuple[str, ...]) -> list[str]:
     return [
         entry
         for entry in snapshot.get("artifact_errors", [])
         if any(f" {section} " in entry for section in sections)
         or (
-            (" profile " in entry or " source " in entry)
+            (" profile " in entry or " source " in entry or " compiled " in entry)
             and bool({"profiles", "rules", "skills", "mcp", "conditions"}.intersection(sections))
         )
     ]
