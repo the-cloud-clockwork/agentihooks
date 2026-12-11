@@ -3,8 +3,8 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      A retired learned note comes back only through SeatMemory.restore, which keeps who restored it, why and
-      the record it undid. This rule holds only that no module under scripts or hooks drops a retired record
+      The restore of wrongly superseded learned notes keeps who restored a note, why and the record it undid.
+      This rule holds only that no module under scripts or hooks pops or deletes the retired key of a mapping
       in place; the tests and the live check hold the restore, its cap and its refusals themselves.
     pattern-either:
       - pattern: $NOTE.pop("retired", ...)
