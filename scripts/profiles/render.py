@@ -37,6 +37,7 @@ COPILOT_STATE = ("config.json", "settings.json", "agentihooks-hook.sh", "hooks",
 STAMP = ".agentihooks-render.json"
 PLUGINS = ".agentihooks-plugins.json"
 KEY_SEPARATOR = "+"
+CEILING = 150_000
 CHANNELS, BRAIN = "AGENTIHOOKS_BASE_CHANNELS", "brain"
 HEADER = "<!-- agentihooks rendered profile -->"
 FOOTER = "<!-- end agentihooks rendered profile -->"
@@ -392,6 +393,12 @@ def _persona(root: Path, target: str, bundle: Path | None, dirs: list[tuple[str,
     if len(text) > 150_000:
         raise ValueError(f"Profile {root.parent.name} compiled to {len(text)} characters; Claude Code limit is 150000")
     return text
+
+
+def persona(name: str, scratch: Path, overlays: Sequence[str] = ()) -> str:
+    """The Claude persona the profile compiles to with the linked bundle and its overlays. Only the persona's source
+    record is written, under the scratch folder; no profile home is rendered."""
+    raise NotImplementedError
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
