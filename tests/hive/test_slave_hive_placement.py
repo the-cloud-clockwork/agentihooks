@@ -71,6 +71,8 @@ def test_a_slave_pinned_to_its_masters_hive_is_selected_there(setup: Any) -> Non
     assert fenced.runtime.hive_launch.select(setup.config, "slave", pinned).hive == "second"
 
 
+@pytest.mark.feature("slave-seat-hive-placement")
+
 def test_the_distributed_controller_spawns_the_pinned_slave_through_the_hive_runtime(
     setup: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
