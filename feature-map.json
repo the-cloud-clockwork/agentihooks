@@ -9333,6 +9333,7 @@
         "tests/swarm/test_parser_equivalence.py::test_recorded_arguments_cover_every_parser_leaf",
         "tests/swarm/test_parser_equivalence.py::test_namespaces_help_and_refusals_equal_recorded_base",
         "tests/swarm/test_parser_equivalence.py::test_equivalence_reporting_accepts_current_and_rejects_stale_records",
+        "tests/swarm/test_parser_equivalence.py::test_a_stale_builder_refusal_names_the_first_differing_byte_and_stays_short",
         "tests/swarm/test_parser_equivalence.py::test_recorded_invalid_arguments_are_refused",
         "tests/swarm/test_parser_equivalence.py::test_builder_resolves_current_cli_handlers",
         "tests/swarm/test_parser_equivalence.py::test_parser_is_separate_and_cli_has_size_headroom",

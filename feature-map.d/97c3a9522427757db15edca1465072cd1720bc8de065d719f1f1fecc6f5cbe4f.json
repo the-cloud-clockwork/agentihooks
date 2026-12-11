@@ -1,0 +1,40 @@
+{
+  "id": "seat-knowledge-authority",
+  "origin": "operator",
+  "operator_words": "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
+  "behaviour": "Canon, retirement, demotion and the swarm culture belong to the master, its slave and the operator. agentihooks swarm <slug> promote SEAT NUMBER canon, retire SEAT NUMBER, demote SEAT NUMBER MATURITY, culture set FILE and culture add TEXT refuse a worker and a caller the swarm does not know before anything is written or printed, each with its own refusal. The master's, the slave's and the operator's calls run, and a promotion, a retirement and a demotion record who made them. A slave also writes a canon note with its warrant as the master does, and counts as a master nowhere else: every other master only command still refuses it. culture show stays open to everyone and a promotion below canon stays open to every agent and keeps who made it. The Doctor's culture intervention writes through the store and is outside this entry.",
+  "seam": "scripts.swarm.cli.cmd_promote, scripts.swarm.cli.cmd_retire, scripts.swarm.cli.cmd_demote, scripts.swarm.cli.cmd_culture, scripts.swarm.cli.cmd_learned",
+  "semgrep_rule": "feature-seat-knowledge-authority",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.knowledge_authority"
+  ],
+  "tests": [
+    "tests/swarm/test_knowledge_authority.py::test_a_worker_or_an_unknown_caller_may_not_promote_a_note_to_canon",
+    "tests/swarm/test_knowledge_authority.py::test_a_worker_or_an_unknown_caller_may_not_retire_a_note",
+    "tests/swarm/test_knowledge_authority.py::test_a_worker_or_an_unknown_caller_may_not_change_the_culture",
+    "tests/swarm/test_knowledge_authority.py::test_everyone_may_read_the_culture",
+    "tests/swarm/test_knowledge_authority.py::test_the_master_promotes_to_canon_retires_and_changes_the_culture_under_its_own_name",
+    "tests/swarm/test_knowledge_authority.py::test_the_slave_promotes_to_canon_retires_and_changes_the_culture_under_its_own_name",
+    "tests/swarm/test_knowledge_authority.py::test_the_slave_is_a_master_for_canon_retirement_and_culture_only",
+    "tests/swarm/test_knowledge_authority.py::test_the_operator_promotes_to_canon_retires_and_changes_the_culture_as_the_operator",
+    "tests/swarm/test_knowledge_authority.py::test_a_promotion_below_canon_stays_open_and_keeps_who_made_it",
+    "tests/swarm/test_knowledge_authority.py::test_the_three_refusals_keep_their_words",
+    "tests/test_knowledge_authority_check.py::test_the_shipped_build_holds_every_command",
+    "tests/test_knowledge_authority_check.py::test_an_authority_check_that_misjudges_a_caller_fails_every_command_by_name",
+    "tests/test_knowledge_authority_check.py::test_a_command_that_writes_before_it_refuses_fails_by_name",
+    "tests/test_knowledge_authority_check.py::test_a_command_that_prints_before_it_refuses_fails_by_name",
+    "tests/test_knowledge_authority_check.py::test_a_command_that_runs_silently_for_the_master_fails_by_name",
+    "tests/test_knowledge_authority_check.py::test_run_as_a_program_the_check_exits_with_its_status",
+    "tests/test_knowledge_authority_check.py::test_a_changed_set_of_master_lanes_fails_every_command_by_name",
+    "tests/test_knowledge_authority_check.py::test_every_culture_action_that_writes_is_graded",
+    "tests/swarm/test_knowledge_authority.py::test_only_the_five_knowledge_commands_name_the_lanes_that_count_as_a_master",
+    "tests/swarm/test_knowledge_authority.py::test_a_worker_or_an_unknown_caller_may_not_demote_a_note",
+    "tests/swarm/test_knowledge_authority.py::test_the_master_demotes_a_note_under_its_own_name",
+    "tests/swarm/test_knowledge_authority.py::test_the_slave_demotes_a_note_under_its_own_name",
+    "tests/swarm/test_knowledge_authority.py::test_the_operator_demotes_a_note_under_its_own_name"
+  ]
+}
