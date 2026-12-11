@@ -1,6 +1,7 @@
 """Who may change seat knowledge through scripts.swarm.cli: canon, retirement and the swarm culture belong to the
 master and the operator, and a worker or a caller the swarm does not know is refused before anything is written."""
 
+import ast
 from pathlib import Path
 from typing import Any
 
@@ -164,6 +165,18 @@ def test_the_slave_is_a_master_for_canon_retirement_and_culture_only(
 
     assert capsys.readouterr().err == "swarm: only the master or the operator prunes learned notes\n"
     assert run("sw", "--as", MASTER, "learned", "--prune") == 0
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_only_the_four_knowledge_commands_name_the_lanes_that_count_as_a_master() -> None:
+    functions = [node for node in ast.parse(Path(cli.__file__).read_text()).body if isinstance(node, ast.FunctionDef)]
+    naming = {
+        function.name.removeprefix("x_").partition("__mutmut_")[0]
+        for function in functions
+        if any(isinstance(node, ast.Name) and node.id == "MASTER_LANES" for node in ast.walk(function))
+    }
+
+    assert naming == {"cmd_culture", "cmd_learned", "cmd_promote", "cmd_retire"}
 
 
 @pytest.mark.feature("seat-knowledge-authority")

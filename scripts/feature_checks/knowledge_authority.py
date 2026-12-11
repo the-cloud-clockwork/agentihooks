@@ -1,7 +1,7 @@
-"""Live check of the seat knowledge authority feature: promoting a learned note to canon, retiring a note and setting
-or adding to the swarm culture are refused for a worker and for a caller the swarm does not know before anything is
-written or printed, and run for the master and for its slave. It prints one line per command, reads the null device as the culture file
-and the local correction index, and writes nothing."""
+"""Live check of the seat knowledge authority feature: promoting a learned note to canon, retiring a note, setting
+or adding to the swarm culture and writing a canon note are refused for a worker and for a caller the swarm does not
+know before anything is written or printed, and run for the master and for its slave. It prints one line per
+command, reads the null device as the culture file and the local correction index, and writes nothing."""
 
 import argparse
 import contextlib
@@ -21,22 +21,32 @@ WORKER = "engineer@a1b2c3-0001"
 STRANGER = "engineer@unknown-0001"
 ROSTER = {
     SLUG: [
-        SimpleNamespace(name=LEAD, lane=MASTER),
-        SimpleNamespace(name=AIDE, lane=SLAVE),
-        SimpleNamespace(name=WORKER, lane="eng"),
+        SimpleNamespace(name=LEAD, lane=MASTER, seat=f"master@{SLUG}"),
+        SimpleNamespace(name=AIDE, lane=SLAVE, seat=f"slave@{SLUG}"),
+        SimpleNamespace(name=WORKER, lane="eng", seat=f"eng-1@{SLUG}"),
     ]
 }
 WORDS = 'the operator typed: "caps stay at four"'
 NOTE = {"seat": "eng-1", "number": 1}
 RAISED = {**NOTE, "maturity": "canon", "reason": "kept", "warrant": WORDS}
 ENTRY = {"maturity": "canon"}
-COMMANDS: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
-    ("promote to canon", "promote", cli.ONLY_MASTER_CANON, RAISED),
-    ("retire", "retire", cli.ONLY_MASTER_RETIRE, {**NOTE, "reason": "stale"}),
-    ("culture set", "culture", cli.ONLY_MASTER_CULTURE, {"action": "set", "file": os.devnull}),
-    ("culture add", "culture", cli.ONLY_MASTER_CULTURE, {"action": "add", "text": "say it plainly"}),
+LAW = {"text": "caps stay at four because the operator said so", "maturity": "canon", "warrant": WORDS}
+LISTED = {"prune": False, "all": False}
+OUTSIDE = f"{STRANGER} is not an agent of swarm {SLUG}"
+COMMANDS: tuple[tuple[str, str, str, str, dict[str, Any]], ...] = (
+    ("promote to canon", "promote", cli.ONLY_MASTER_CANON, cli.ONLY_MASTER_CANON, RAISED),
+    ("retire", "retire", cli.ONLY_MASTER_RETIRE, cli.ONLY_MASTER_RETIRE, {**NOTE, "reason": "stale"}),
+    ("culture set", "culture", cli.ONLY_MASTER_CULTURE, cli.ONLY_MASTER_CULTURE, {"action": "set", "file": os.devnull}),
+    (
+        "culture add",
+        "culture",
+        cli.ONLY_MASTER_CULTURE,
+        cli.ONLY_MASTER_CULTURE,
+        {"action": "add", "text": "say it plainly"},
+    ),
+    ("learned canon", "learned", cli.ONLY_MASTER_CANON, OUTSIDE, {**LAW, **LISTED}),
 )
-REFUSALS = ((WORKER, "the refusal of a worker"), (STRANGER, "the refusal of an unknown caller"))
+REFUSED = ("the refusal of a worker", "the refusal of an unknown caller")
 WRITES = ((LEAD, "the master's write"), (AIDE, "the slave's write"))
 HELD = "the {part} command holds its authority"
 LACKS = "FAIL: the {part} command lacks {what}"
@@ -47,8 +57,9 @@ class _Store:
 
     def __init__(self) -> None:
         self.writes = 0
-        self.memory = SimpleNamespace(promote=self._wrote, retire=self._wrote)
+        self.memory = SimpleNamespace(promote=self._wrote, retire=self._wrote, learn=self._learned)
         self.culture = SimpleNamespace(set=self._set, add=self._wrote)
+        self.names = SimpleNamespace(resolve=str)
 
     def config(self, slug: str) -> None:
         return None
@@ -64,6 +75,10 @@ class _Store:
         self._wrote()
         return []
 
+    def _learned(self, *given: Any, **fields: Any) -> tuple[int, tuple[int, ...]]:
+        self._wrote()
+        return 1, ()
+
 
 def _answer(handler: str, caller: str, fields: dict[str, Any]) -> tuple[str, int, bool]:
     """What the command answers this caller: its refusal, empty when it ran, its writes and whether it printed."""
@@ -78,10 +93,11 @@ def _answer(handler: str, caller: str, fields: dict[str, Any]) -> tuple[str, int
     return refused, store.writes, bool(printed.getvalue())
 
 
-def _command(part: str, handler: str, message: str, fields: dict[str, Any]) -> str:
-    """One command: a worker and an unknown caller get its refusal before any write, the master and the slave each
-    write once."""
-    missing = [what for caller, what in REFUSALS if _answer(handler, caller, fields) != (message, 0, False)]
+def _command(part: str, handler: str, message: str, unknown: str, fields: dict[str, Any]) -> str:
+    """One command: a worker gets its refusal and an unknown caller the answer it gives one, each before any write,
+    and the master and the slave each write once."""
+    refusals = ((WORKER, message, REFUSED[0]), (STRANGER, unknown, REFUSED[1]))
+    missing = [what for caller, said, what in refusals if _answer(handler, caller, fields) != (said, 0, False)]
     missing += [what for caller, what in WRITES if _answer(handler, caller, fields) != ("", 1, True)]
     return LACKS.format(part=part, what=" and ".join(missing)) if missing else HELD.format(part=part)
 

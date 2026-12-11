@@ -12,11 +12,11 @@ import pytest
 
 from scripts.feature_checks import knowledge_authority as check
 from scripts.swarm import cli
-from scripts.swarm.store import MASTER, SwarmError
+from scripts.swarm.store import MASTER, SLAVE, SwarmError
 
 pytestmark = pytest.mark.unit
 
-PARTS = ("promote to canon", "retire", "culture set", "culture add")
+PARTS = ("promote to canon", "retire", "culture set", "culture add", "learned canon")
 HELD = [f"the {part} command holds its authority" for part in PARTS]
 WORKER, STRANGER = "the refusal of a worker", "the refusal of an unknown caller"
 WRITE, AIDE = "the master's write", "the slave's write"
@@ -89,13 +89,42 @@ def test_an_authority_check_that_misjudges_a_caller_fails_every_command_by_name(
 
 @pytest.mark.feature("seat-knowledge-authority")
 @pytest.mark.parametrize(
+    "lanes,what",
+    [(frozenset({MASTER}), AIDE), (frozenset({MASTER, SLAVE, "eng"}), WORKER)],
+    ids=["the slave lane dropped", "the engineer lane let through"],
+)
+def test_a_changed_set_of_master_lanes_fails_every_command_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lanes: Lanes, what: str
+) -> None:
+    monkeypatch.setattr(cli, "MASTER_LANES", lanes)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing(what, (0, 1, 2, 3, 4))
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_every_culture_action_that_writes_is_graded() -> None:
+    from scripts.swarm import cli_parser
+
+    def choices(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+        return next(action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+
+    culture = choices(choices(cli_parser.build_parser())["culture"])
+    graded = {fields["action"] for _, handler, _, _, fields in check.COMMANDS if handler == "culture"}
+
+    assert set(culture) - {"show"} == graded == {"set", "add"}
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.parametrize(
     "handler,write,parts",
     [
         ("cmd_promote", lambda store: store.memory.promote(), (0,)),
         ("cmd_retire", lambda store: store.memory.retire(), (1,)),
         ("cmd_culture", lambda store: store.culture.add(), (2, 3)),
+        ("cmd_learned", lambda store: store.memory.learn(), (4,)),
     ],
-    ids=["promote", "retire", "culture"],
+    ids=["promote", "retire", "culture", "learned"],
 )
 def test_a_command_that_writes_before_it_refuses_fails_by_name(
     monkeypatch: pytest.MonkeyPatch,

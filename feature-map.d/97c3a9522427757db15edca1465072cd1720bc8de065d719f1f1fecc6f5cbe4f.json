@@ -28,6 +28,9 @@
     "tests/test_knowledge_authority_check.py::test_a_command_that_writes_before_it_refuses_fails_by_name",
     "tests/test_knowledge_authority_check.py::test_a_command_that_prints_before_it_refuses_fails_by_name",
     "tests/test_knowledge_authority_check.py::test_a_command_that_runs_silently_for_the_master_fails_by_name",
-    "tests/test_knowledge_authority_check.py::test_run_as_a_program_the_check_exits_with_its_status"
+    "tests/test_knowledge_authority_check.py::test_run_as_a_program_the_check_exits_with_its_status",
+    "tests/swarm/test_knowledge_authority.py::test_only_the_four_knowledge_commands_name_the_lanes_that_count_as_a_master",
+    "tests/test_knowledge_authority_check.py::test_a_changed_set_of_master_lanes_fails_every_command_by_name",
+    "tests/test_knowledge_authority_check.py::test_every_culture_action_that_writes_is_graded"
   ]
 }
