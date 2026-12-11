@@ -96,6 +96,19 @@ def test_broken_compiled_evidence_fails_even_when_names_match(
 
 
 @pytest.mark.feature("hive-compiled-inventory")
+def test_compiled_persona_without_either_evidence_file_fails(
+    compiled: tuple[Path, Path, dict[str, Any], Path],
+) -> None:
+    from scripts.profiles import binding
+
+    home, state, installed, scoped = compiled
+    (scoped / binding.FILE).unlink()
+    (scoped.parent / "claude.sources.json").unlink()
+    found = config_inventory.collect(home, state, installed)
+    assert found["artifact_errors"] == ["role claude engineer compiled profile evidence invalid"]
+
+
+@pytest.mark.feature("hive-compiled-inventory")
 def test_recorded_role_sources_do_not_require_skills_added_after_render(
     compiled: tuple[Path, Path, dict[str, Any], Path],
 ) -> None:

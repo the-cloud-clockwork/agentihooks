@@ -145,7 +145,8 @@ def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str
             continue
         represented.update(name.removeprefix("package:") for name in chain)
         manifest = home.parent / f"{home.name}.sources.json"
-        if manifest.exists() or (home / binding.FILE).exists():
+        persona = home / binding.PERSONAS.get(home.name, "")
+        if manifest.exists() or (home / binding.FILE).exists() or persona.is_file():
             roots = tuple(
                 root
                 for root in (sources.bundle, sources.shared, sources.user, *sources.linked.values())

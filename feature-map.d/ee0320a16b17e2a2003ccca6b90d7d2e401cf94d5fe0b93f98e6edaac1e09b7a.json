@@ -18,7 +18,8 @@
     "tests/hive/test_config_compiled.py::test_each_unhealthy_probe_state_uses_the_short_cache",
     "tests/hive/test_config_compiled.py::test_a_long_cached_failure_is_refreshed_immediately",
     "tests/hive/test_config_compiled.py::test_pinned_role_sources_are_stale_against_the_current_global_bundle",
-    "tests/hive/test_config_compiled.py::test_recorded_skill_requirements_detect_output_omitted_during_render"
+    "tests/hive/test_config_compiled.py::test_recorded_skill_requirements_detect_output_omitted_during_render",
+    "tests/hive/test_config_compiled.py::test_compiled_persona_without_either_evidence_file_fails"
   ],
   "semgrep_rule": "feature-hive-compiled-inventory"
 }

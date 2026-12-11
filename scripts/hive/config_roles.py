@@ -67,9 +67,10 @@ def grade(home: Path, label: str, current: tuple[Path, ...] = ()) -> tuple[list[
         if home.name == "claude" and (home / "rules").exists():
             errors.append(f"role {label} rules directory unexpected")
         live = {root.name: str(root) for root in current}
+        revisions = cast(dict[str, str | None], data.get("revisions", {}))
         stale = any(
             revision and _git(live.get(Path(repo).name, repo), "rev-parse", "HEAD") != revision
-            for repo, revision in data.get("revisions", {}).items()
+            for repo, revision in revisions.items()
         )
         return errors, stale
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
