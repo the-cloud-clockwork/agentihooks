@@ -98,7 +98,7 @@ def swarm() -> RedisStore:
 
 
 def _run_tasks(swarm: RedisStore, master: AgentRecord) -> list[tuple[str, dict[str, str]]]:
-    swarm.put_agent(SLUG, master)
+    swarm.start_execution(SLUG, master)
     swarm.seats.occupy(MASTER_SEAT, master.name, at=1)
     calls: list[tuple[str, dict[str, str]]] = []
 
@@ -124,8 +124,6 @@ def test_run_leaves_the_slave_unpinned_when_its_master_names_no_hive(swarm: Redi
 
 
 def _placed_task(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, master: AgentRecord) -> dict[str, Any]:
-    swarm.put_agent(SLUG, master)
-    swarm.seats.occupy(MASTER_SEAT, master.name, at=1)
     monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
     tasks: list[dict[str, Any]] = []
 
