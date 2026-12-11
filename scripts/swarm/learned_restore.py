@@ -17,8 +17,6 @@ from functools import partial
 from time import time
 from typing import Any
 
-from redis.exceptions import RedisError
-
 from scripts.gates import Who
 from scripts.inbox.seats import CANON, SeatError, SeatMemory
 from scripts.instruction_register import gateway, vectors
@@ -147,6 +145,8 @@ def restore(memory: SeatMemory, item: Unrelated, by: str, floor: float, at: int)
     """Store the note's vector and bring the note back to its seat; the vector goes again when the seat's write
     fails for any reason, so a note is restored whole or stays retired. When Redis refuses to take the vector back
     too, the refusal says so: the vector stays until the next run stores it again or the register drops it."""
+    from redis.exceptions import RedisError
+
     seat, number = item.note["seat"], item.note["number"]
     reason = REASON.format(successor=item.successor, cosine=item.cosine, floor=floor)
     store, namespace = RedisVectorStore(memory.redis), NoteSource(memory, seat).namespace
@@ -164,6 +164,8 @@ def restore(memory: SeatMemory, item: Unrelated, by: str, floor: float, at: int)
 def written(change: Callable[[], None], item: Unrelated) -> bool:
     """Make the change and answer whether it was written; a note that changed since it was read, or that Redis
     refused, is named with the refusal on standard error and counts as not written, and the run goes on."""
+    from redis.exceptions import RedisError
+
     try:
         change()
     except (SeatError, RedisError) as error:
