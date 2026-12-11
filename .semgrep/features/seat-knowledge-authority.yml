@@ -6,9 +6,10 @@ rules:
       Canon, retirement and the swarm culture belong to the master, its slave and the operator: the
       command that promotes a learned note, retires one or changes the culture calls _master_or_operator in the
       same function before it writes, a promotion on the canon condition and a culture change on every action but
-      show. This rule holds only that no such write, through its command module or straight to the store, sits in a
-      function without that call; the tests and the live check hold who is refused, the refusal words and the
-      order themselves.
+      show, and the command that writes a learned note refuses canon to every lane that is not a master lane.
+      This rule holds only that no such write, through its command module or straight to the store, sits in a
+      function without that call or that refusal; the tests and the live check hold who is refused, the refusal
+      words and the order themselves.
     pattern-either:
       - patterns:
           - pattern: $STORE.memory.retire(...)
@@ -27,6 +28,16 @@ rules:
                   $CANON = $ARGS.maturity == CANON
                   ...
                   $NAME = _master_or_operator(...) if $CANON else $OPEN
+                  ...
+      - patterns:
+          - pattern-either:
+              - pattern: learned_cli.learn(...)
+              - pattern: $STORE.memory.learn(...)
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+                  if $ARGS.maturity == CANON and $AGENT.lane not in MASTER_LANES:
+                      raise SwarmError(...)
                   ...
       - patterns:
           - pattern-either:

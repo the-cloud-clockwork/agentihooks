@@ -4,6 +4,11 @@ from typing import Any
 from scripts.swarm import instruction_cli, learned_cli
 
 CANON = "canon"
+MASTER_LANES = frozenset({"master", "slave"})
+
+
+class SwarmError(Exception):
+    """The refusal a command raises."""
 
 
 def _master_or_operator(store: Any, args: argparse.Namespace, message: str) -> str:
@@ -98,3 +103,41 @@ def held_store_culture(store: Any, args: argparse.Namespace) -> None:
     store.culture.add(args.slug, args.text)
     # ok: feature-seat-knowledge-authority
     store.culture.set(args.slug, args.text)
+
+
+def open_learn(store: Any, args: argparse.Namespace, agent: Any) -> None:
+    # ruleid: feature-seat-knowledge-authority
+    learned_cli.learn(store, agent.seat, agent.name, args, 0, args.warrant)
+
+
+def held_learn(store: Any, args: argparse.Namespace, agent: Any) -> None:
+    if args.maturity == CANON and agent.lane not in MASTER_LANES:
+        raise SwarmError("refused")
+    # ok: feature-seat-knowledge-authority
+    learned_cli.learn(store, agent.seat, agent.name, args, 0, args.warrant)
+
+
+def master_refused_learn(store: Any, args: argparse.Namespace, agent: Any) -> None:
+    if args.maturity == CANON and agent.lane in MASTER_LANES:
+        raise SwarmError("refused")
+    # ruleid: feature-seat-knowledge-authority
+    learned_cli.learn(store, agent.seat, agent.name, args, 0, args.warrant)
+
+
+def below_canon_refused_learn(store: Any, args: argparse.Namespace, agent: Any) -> None:
+    if args.maturity != CANON and agent.lane not in MASTER_LANES:
+        raise SwarmError("refused")
+    # ruleid: feature-seat-knowledge-authority
+    learned_cli.learn(store, agent.seat, agent.name, args, 0, args.warrant)
+
+
+def open_store_learn(store: Any, args: argparse.Namespace, agent: Any) -> None:
+    # ruleid: feature-seat-knowledge-authority
+    store.memory.learn(agent.seat, agent.name, args.text, 0, args.maturity, [], warrant=args.warrant)
+
+
+def held_store_learn(store: Any, args: argparse.Namespace, agent: Any) -> None:
+    if args.maturity == CANON and agent.lane not in MASTER_LANES:
+        raise SwarmError("refused")
+    # ok: feature-seat-knowledge-authority
+    store.memory.learn(agent.seat, agent.name, args.text, 0, args.maturity, [], warrant=args.warrant)
