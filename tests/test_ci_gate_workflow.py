@@ -196,7 +196,7 @@ def test_lint_actions_grades_dashboard_columns_with_the_antoncore_dev_checker() 
     steps = _workflow()["jobs"]["lint-actions"]["steps"]
     token = next((s for s in steps if s.get("id") == "app-token"), None)
     assert token is not None
-    assert token["with"]["repositories"] == "antoncore"
+    assert token["with"]["repositories"] == "antoncore,agentihooks-bundle"
     assert token["with"]["permission-contents"] == "read"
     checkout = next((s for s in steps if s.get("env", {}).get("REPOSITORY") == "the-cloud-clockwork/antoncore"), None)
     assert checkout is not None

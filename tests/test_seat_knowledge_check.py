@@ -36,7 +36,7 @@ HELD = [
 ]
 ADDED = "roles/master/.claude/skills/another/SKILL.md"
 NAMING = "Confirm it with `agentihooks swarm <slug> confirm-handoff <transfer>`.\n"
-GOLDEN_LOST = "FAIL: the master role lost or changed the golden rules: roles/master/golden-rules.md"
+GOLDEN_LOST = "FAIL: the master role lost or changed the golden rules: roles/master/.claude/rules/golden-rules.md"
 OPENINGS_LOST = [
     "FAIL: the seated successor opening no longer calls inherited decisions claims to verify",
     "FAIL: the unseated successor opening no longer calls inherited decisions claims to verify",
