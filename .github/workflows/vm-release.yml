@@ -1,0 +1,64 @@
+name: VM release
+
+on:
+  push:
+    branches: [dev]
+  release:
+    types: [published]
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Stable release tag to raise the automation VM to, such as v2.17.1453"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && format('vm-release-{0}', github.ref) || format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
+  queue: max
+
+jobs:
+  raise:
+    if: github.event_name != 'release' || (!github.event.release.prerelease && !github.event.release.draft)
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Read the release to raise
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.release || github.event.release.tag_name }}
+        run: |
+          release="${REQUESTED:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}"
+          echo "tag=$release" >> "$GITHUB_OUTPUT"
+
+      - name: Mint the antoncore App token
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: antoncore
+          permission-metadata: read
+          permission-actions: read
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Raise the automation VM release and merge green raises in antoncore dev
+        uses: actions/github-script@v7
+        env:
+          RELEASE: ${{ steps.release.outputs.tag }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const raise = require('./.github/scripts/vm_release.cjs');
+            await raise({ github, core, release: process.env.RELEASE });

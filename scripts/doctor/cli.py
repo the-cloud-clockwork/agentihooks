@@ -485,9 +485,11 @@ def cmd_findings(store: RedisStore, args: Namespace) -> None:
     print(json.dumps(shown) if args.json else "\n".join(f"{row['id']} {row['summary']}" for row in shown))
 
 
-def cmd_intervene(store, args):
+def cmd_intervene(store: RedisStore, args: Namespace) -> None:
     slug, doctor = _pair_of(store, args.slug)
-    ctx = interventions.Context(store, swarm.LedgerClient(), slug, doctor)
+    who = Who.from_env()
+    by = clearance.OPERATOR if clearance.is_operator(store, who) else who.name
+    ctx = interventions.Context(store, swarm.LedgerClient(), slug, doctor, by=by)
     print(json.dumps({"intervention": args.action, "logged": interventions.apply(ctx, args.action, args)}))
 
 

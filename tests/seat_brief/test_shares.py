@@ -86,7 +86,7 @@ def sized_handoff(handoff_bytes: int, recap_bytes: int) -> tuple[str, str]:
 
 @pytest.mark.feature("seat-brief-budget")
 def test_live_sizes_show_the_newest_canon_and_own_notes(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
-    store.culture.set("sw", culture_of(21880))
+    store.culture.set("sw", culture_of(21880), by="operator")
     for number in range(147):
         store.memory.learn("master@sw", "earlier", f"canon-{number:03d} " + "c" * 360, number, "canon")
     for number in range(154):
@@ -107,7 +107,7 @@ def test_an_oversized_handoff_leaves_culture_its_share(store: RedisStore, capsys
     assert (len(handoff.encode()), len(recap.encode()), len(culture.encode())) == (15711, 7834, 1720)
     store.put_handoff("sw", "task", handoff, seat=SEAT)
     store.memory.add_recap(SEAT, "earlier", "task", recap, at=1)
-    store.culture.set("sw", culture)
+    store.culture.set("sw", culture, by="operator")
     out = run(capsys, ["brief"], ENVIRON)
     assert len(out.encode()) <= 16000
     assert part(out, "Culture") == culture
@@ -234,7 +234,7 @@ def test_a_clipped_part_names_its_bytes_dropped_and_read_command(
 ) -> None:
     full = culture_of(6000)
     if label == "Culture":
-        store.culture.set("sw", full)
+        store.culture.set("sw", full, by="operator")
     elif label == "Handoff":
         store.put_handoff("sw", "task", full, seat=SEAT)
     else:

@@ -488,28 +488,35 @@ class SeatMemory:
 
 
 class SwarmCulture:
-    """One shared text per swarm, kept apart from the swarm's own keys so it outlives a swarm remove."""
+    """One shared text per swarm, kept apart from the swarm's own keys so it outlives a swarm remove. A culture
+    built with a check hands it the swarm and the caller of every write before anything is written; the swarm
+    store builds its culture with one, and a culture built with none has no swarm to ask."""
 
-    def __init__(self, redis: Any) -> None:
+    def __init__(self, redis: Any, admit: Callable[[str, str], None] | None = None) -> None:
         self.redis = redis
+        self.admit = admit
 
     def key(self, slug: str) -> str:
         return f"{CULTURE_PREFIX}:{slug}"
 
-    def set(self, slug: str, text: str) -> tuple[Outcome, ...]:
+    def set(self, slug: str, text: str, *, by: str = "") -> tuple[Outcome, ...]:
         from scripts.instruction_register.swarm import reindex_culture
 
+        if self.admit:
+            self.admit(slug, by)
         self.redis.set(self.key(slug), text)
         return reindex_culture(self, slug)
 
     def get(self, slug: str) -> str:
         return self.redis.get(self.key(slug)) or ""
 
-    def add(self, slug: str, text: str, failed: list[Outcome] | None = None) -> str:
+    def add(self, slug: str, text: str, failed: list[Outcome] | None = None, *, by: str = "") -> str:
         from redis.exceptions import WatchError
 
         from scripts.instruction_register.swarm import register_culture
 
+        if self.admit:
+            self.admit(slug, by)
         if not text.strip() or text.splitlines() != [text] or text.lstrip().startswith("#"):
             raise SeatError("culture add needs one instruction line")
         line = text if text.lstrip().startswith("- ") else f"- {text}"
