@@ -145,10 +145,13 @@ def test_slave_of_and_master_of_slave_round_trip() -> None:
 
 @pytest.mark.feature("slave-launch-clones-master")
 def test_launch_assignment_clones_the_masters_harness_model_and_account() -> None:
+    from scripts.swarm.templates import DEFAULT_PROFILES
+
     agent = AgentRecord("sw-master-1", "master", "master", harness="claude", model="opus", account="acc-1")
     front_assignment = _launch_assignment(agent, True)
     backend_assignment = _launch_assignment(agent, False)
     assert front_assignment["harness"] == "claude"
+    assert front_assignment["profile"] == DEFAULT_PROFILES["slave"]
     assert front_assignment["model"] == "opus"
     assert front_assignment["account"] == "acc-1"
     assert front_assignment["effort"] == master(True)[0]
@@ -352,6 +355,109 @@ def test_retire_orphans_drops_a_dead_slave_without_calling_retire(swarm: RedisSt
     actions = slave_seats._retire_orphans(SLUG, swarm, _Runtime(), {}, set())
     assert actions == [slave_seats.RETIRED.format(name="sw-slave-1", seat=SLAVE_FRONT)]
     assert "sw-slave-1" not in {a.name for a in swarm.agents(SLUG)}
+
+
+@pytest.mark.feature("slave-seat-pairing")
+def test_redirect_to_master_moves_an_open_item_and_leaves_a_closed_one_untouched(swarm: RedisStore) -> None:
+    from scripts.inbox.store import InboxStore
+
+    inbox = InboxStore(swarm.redis)
+    open_item = inbox.send("operator", SLAVE_FRONT, "check this")
+    closed_item = inbox.send("operator", SLAVE_FRONT, "already settled")
+    inbox.close(closed_item.id, "operator", "done", "already settled")
+
+    slave_seats._redirect_to_master(swarm, SLUG, SLAVE_FRONT, "master")
+
+    moved = inbox.get(open_item.id)
+    assert moved.address == FRONT
+    assert moved.state == "pending"
+    assert moved.reason == f"its slave {SLAVE_FRONT} retired"
+    assert inbox.history(open_item.id)[-1]["by"] == "swarm"
+    untouched = inbox.get(closed_item.id)
+    assert untouched.address == SLAVE_FRONT
+    assert untouched.state == "done"
+
+
+@pytest.mark.feature("slave-seat-pairing")
+def test_redirect_to_master_does_nothing_without_a_paired_master(swarm: RedisStore) -> None:
+    from scripts.inbox.store import InboxStore
+
+    inbox = InboxStore(swarm.redis)
+    open_item = inbox.send("operator", SLAVE_FRONT, "check this")
+
+    slave_seats._redirect_to_master(swarm, SLUG, SLAVE_FRONT, "")
+
+    untouched = inbox.get(open_item.id)
+    assert untouched.address == SLAVE_FRONT
+    assert untouched.state == "pending"
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_place_primes_the_slave_and_notifies_its_report_cron(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import seat_crons
+    from scripts.swarm.tick import Placed
+
+    master_agent = AgentRecord(
+        "sw-master-1",
+        "master",
+        "master",
+        seat=FRONT,
+        harness="claude",
+        model="opus",
+        account="acc-1",
+        effort="high",
+        state="working",
+    )
+    swarm.put_agent(SLUG, master_agent)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+    tasks: list[dict[str, Any]] = []
+
+    def fake_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> Placed:
+        tasks.append(task)
+        return Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
+
+    cron_calls: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: cron_calls.append(args))
+    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
+
+    result = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+
+    placed_name = next(a.name for a in swarm.agents(SLUG) if a.lane == "slave")
+    assert result == f"spawned slave {placed_name} in seat {SLAVE_FRONT}"
+    assert tasks[0]["id"] == "slave"
+    assert tasks[0]["master"] == "sw-master-1"
+    assert tasks[0]["launch_assignment"]["effort"] == master(True)[0]
+    assert tasks[0]["seat"] == SLAVE_FRONT
+    assert cron_calls == [(SLUG, SLAVE_FRONT, FRONT)]
+    assert swarm.handoff(SLUG, "slave") == ""
+    record = next(a for a in swarm.agents(SLUG) if a.lane == "slave")
+    assert record.seat == SLAVE_FRONT
+    assert record.state == "working"
+    assert record.harness == "claude"
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_place_drops_the_record_and_reports_the_error_when_spawn_fails(swarm: RedisStore) -> None:
+    master_agent = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", state="working"
+    )
+    swarm.put_agent(SLUG, master_agent)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+
+    def failing_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
+        raise RuntimeError("no room on the host")
+
+    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
+
+    result = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+
+    assert "no room on the host" in result
+    assert result.startswith("slave spawn failed in seat")
+    assert not any(a.lane == "slave" for a in swarm.agents(SLUG))
 
 
 def test_run_skips_a_paired_master_whose_slave_seat_is_already_taken(swarm: RedisStore) -> None:
