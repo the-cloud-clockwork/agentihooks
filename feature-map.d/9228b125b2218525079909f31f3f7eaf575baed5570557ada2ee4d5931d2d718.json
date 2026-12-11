@@ -1,0 +1,11 @@
+{
+  "id": "dependency-executable-resolution",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-deps-workstation-probes",
+  "behaviour": "Daemon and interactive dependency probes discover version managed Node tools while preserving explicit executable precedence.",
+  "seam": "dependency probes and generated hive service PATH",
+  "tests": [
+    "tests/test_dependency_environment.py::test_daemon_and_interactive_probes_find_version_managed_node_tools",
+    "tests/test_dependency_environment.py::test_explicit_executable_precedence_survives_node_discovery"
+  ]
+}

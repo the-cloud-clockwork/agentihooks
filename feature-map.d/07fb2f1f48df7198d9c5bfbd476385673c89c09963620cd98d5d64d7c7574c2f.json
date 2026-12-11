@@ -1,0 +1,10 @@
+{
+  "id": "private-dependency-auth",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-deps-workstation-probes",
+  "behaviour": "Private dependency fetches authenticate with the gh login without retrieving tokens into the installer.",
+  "seam": "dependency installer subprocess environment",
+  "tests": [
+    "tests/test_dependency_environment.py::test_private_fetch_consumers_use_gh_without_reading_a_token"
+  ]
+}
