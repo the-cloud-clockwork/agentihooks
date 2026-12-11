@@ -545,6 +545,24 @@ def test_process_cpu_grading_preserves_request_failures(
     assert measure["errors"] == 1
 
 
+@pytest.mark.feature("ledger-load-process-cpu-budgets")
+def test_static_scan_includes_only_the_executable_load_gate(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    paths = subprocess.check_output(["git", "ls-files", "tests"], cwd=root, text=True).splitlines()
+    assert "tests/ledger_load/gate.py" in paths
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text((root / ".semgrepignore").read_text())
+    ignored = subprocess.run(
+        ["git", "check-ignore", "--no-index", "--stdin"],
+        cwd=tmp_path,
+        input="\n".join(paths) + "\n",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert set(ignored.stdout.splitlines()) == set(paths) - {"tests/ledger_load/gate.py"}
+
+
 def test_a_base_without_the_api_service_times_its_sweeps_and_expiry_by_the_ledger_server(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
