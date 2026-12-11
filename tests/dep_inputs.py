@@ -502,6 +502,26 @@ class DepInputs:
     def pytest_sessionfinish(self, session: pytest.Session | None) -> None:
         if not self.tests:
             return
+        import time
+
+        wall, cpu = time.perf_counter(), time.process_time()
+        try:
+            self.probe_finish()
+        finally:
+            evidence = os.environ.get("CI_LEG_EVIDENCE")
+            if evidence:
+                Path(evidence).mkdir(parents=True, exist_ok=True)
+                Path(evidence, f"dep-timing-{os.getpid()}.json").write_text(
+                    json.dumps(
+                        {
+                            "tests": len(self.tests),
+                            "finish_seconds": time.perf_counter() - wall,
+                            "cpu_seconds": time.process_time() - cpu,
+                        }
+                    )
+                )
+
+    def probe_finish(self) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         checked: dict[str, bool] = {}
         shared = set(self.relative(self.shared[0] | self.child_reads(self.children / f"{os.getpid()}-shared"), checked))
