@@ -4,6 +4,7 @@ only with --apply, restores each note once with its vector, and answers only the
 import json
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -86,6 +87,7 @@ def swarm(monkeypatch: pytest.MonkeyPatch, embedder: Embedder) -> RedisStore:
             _note(BY_HAND, 40, {"by": "master@a1b2c3-0001", "reason": "superseded by learned note 3", "at": 50}),
             _note(CAPPED, 60, {"by": "cap", "reason": "AGENTIHOOKS_SEAT_LEARNED_CAP=200", "at": 70}),
             _note("sixth", 80, {"by": WRITER, "reason": "superseded by learned note 9", "at": 30}),
+            _note("seventh", 90, {"by": WRITER, "reason": "replaced by a better note", "at": 30, "successor": 3}),
         ],
         OTHER: [
             _note(REFUSED, 10, {"by": WRITER, "reason": "superseded by learned note 2", "at": 20}),
@@ -98,10 +100,17 @@ def swarm(monkeypatch: pytest.MonkeyPatch, embedder: Embedder) -> RedisStore:
     return connected
 
 
-def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[list[str], dict[str, Any]]:
+def _run_with_refusals(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[list[str], dict[str, Any], list[str]]:
     assert learned_restore.main(list(argv)) == 0
-    *rows, summary = capsys.readouterr().out.splitlines()
-    return rows, json.loads(summary)
+    captured = capsys.readouterr()
+    *rows, summary = captured.out.splitlines()
+    return rows, json.loads(summary), captured.err.splitlines()
+
+
+def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[list[str], dict[str, Any]]:
+    rows, summary, refusals = _run_with_refusals(capsys, *argv)
+    assert refusals == []
+    return rows, summary
 
 
 def _summary(restored: int) -> dict[str, Any]:
@@ -209,7 +218,8 @@ def test_a_left_out_note_changed_since_it_was_read_is_not_counted(
 
     monkeypatch.setattr(learned_restore, "split", racing)
 
-    assert _run(capsys, "sw", "--apply") == (CAPPED_ROWS, _capped_summary(4, 1))
+    refused = [f"{CAPPED_SEAT}\t4\tlearned note 4 changed since it was read"]
+    assert _run_with_refusals(capsys, "sw", "--apply") == (CAPPED_ROWS, _capped_summary(4, 1), refused)
     assert swarm.memory.learned(CAPPED_SEAT)[3] == changed
 
 
@@ -239,7 +249,9 @@ def test_a_note_changed_since_it_was_read_is_not_counted_as_restored(
 
     monkeypatch.setattr(learned_restore, "unrelated", changed)
 
-    rows, summary = _run(capsys, "sw", "--apply")
+    rows, summary, refusals = _run_with_refusals(capsys, "sw", "--apply")
+
+    assert refusals == [f"{SEAT}\t1\tlearned note 1 was retired again since it was read"]
 
     assert rows == [f"{SEAT}\t1\t3\t0.6000\trestore"]
     assert summary == _summary(0)
@@ -291,3 +303,17 @@ def test_a_failing_gateway_stops_the_command_before_any_write(
         learned_restore.main(["sw", "--apply"])
 
     assert "retired" in swarm.memory.learned(SEAT)[0]
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
+def test_a_failing_vector_store_leaves_the_note_retired_for_the_next_run(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = swarm.memory.learned(SEAT)
+    failing = SimpleNamespace(put=Mock(side_effect=RuntimeError("redis down")))
+    monkeypatch.setattr(learned_restore, "RedisVectorStore", lambda client: failing)
+
+    with pytest.raises(RuntimeError, match="^redis down$"):
+        learned_restore.main(["sw", "--apply"])
+
+    assert swarm.memory.learned(SEAT) == before

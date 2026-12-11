@@ -9,6 +9,7 @@ import pytest
 from scripts.feature_checks import similarity_floor as check
 from scripts.instruction_register import gateway
 from scripts.instruction_register.engine import Register
+from scripts.instruction_register.model import Floors
 from scripts.swarm import learned_restore
 
 pytestmark = pytest.mark.unit
@@ -44,8 +45,8 @@ def test_the_check_runs_as_a_module(capsys: pytest.CaptureFixture[str]) -> None:
 def test_a_selection_without_the_floor_fails_by_name(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def unguarded(*ports: Any, similarity_floor: float) -> Register:
-        return Register(*ports, similarity_floor=-1.0)
+    def unguarded(*ports: Any, floors: Floors) -> Register:
+        return Register(*ports, floors=Floors(similarity=-1.0))
 
     monkeypatch.setattr(check, "Register", unguarded)
 

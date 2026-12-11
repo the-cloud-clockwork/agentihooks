@@ -3,15 +3,14 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Fixed 2026-12-11: one learned note retired up to ten unrelated notes of its seat as superseded, because
-      nothing in the register's selection looked at a candidate's own similarity. A stored instruction now
-      reaches the reranker and the judge only when its cosine to the new one meets the similarity floor. This
-      rule holds only that no module under scripts or hooks builds a Register without handing it the floor;
-      the tests and the live check hold the selection, the search, the judge wording and the restore
+      A stored instruction reaches the reranker and the judge of a registration only when its own cosine to
+      the new instruction meets the similarity floor, so no answer of either model retires an unrelated one.
+      This rule holds only that no module under scripts or hooks builds a Register without handing it its
+      floors; the tests and the live check hold the selection, the search, the judge wording and the restore
       themselves.
     patterns:
       - pattern: Register(...)
-      - pattern-not: Register(..., similarity_floor=$FLOOR, ...)
+      - pattern-not: Register(..., floors=$FLOORS, ...)
     paths:
       include:
         - /scripts/

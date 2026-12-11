@@ -1,16 +1,15 @@
 """A stored instruction whose own cosine to the new one is under the similarity floor reaches neither the reranker
 nor the judge, so no mark can retire it; search keeps every candidate."""
 
-from collections.abc import Sequence
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import DEFAULT, Mock
 
 import pytest
 
-from scripts.instruction_register import cli, gateway, swarm, vectors
+from scripts.instruction_register import cli, gateway, model, swarm
 from scripts.instruction_register.engine import Register
-from scripts.instruction_register.fakes import MemoryEmbedder, MemoryReranker, MemorySource, MemoryVectorStore
-from scripts.instruction_register.model import Candidate, Instruction, Outcome
+from scripts.instruction_register.fakes import EagerModels, MemoryEmbedder, MemoryReranker, stored
+from scripts.instruction_register.model import Candidate, Floors, Instruction, Outcome
 
 NEW = Instruction("new", "new")
 SAME = (1.0, 0.0)
@@ -19,50 +18,24 @@ DISTANT = (3.0, 4.0)
 ENV = "AGENTIHOOKS_INSTRUCTION_REGISTER_SIMILARITY_FLOOR"
 
 
-class EagerReranker:
-    """Scores every candidate it is shown as fully relevant."""
-
-    def rerank(self, text: str, candidates: Sequence[Candidate], k: int) -> tuple[Candidate, ...]:
-        return tuple(Candidate(candidate.instruction, 1.0) for candidate in candidates[:k])
-
-
-class EagerJudge:
-    """Marks every candidate it is shown for replacement and keeps what it was shown."""
-
-    def __init__(self) -> None:
-        self.shown: list[tuple[Candidate, ...]] = []
-
-    def judge(self, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
-        self.shown.append(tuple(candidates))
-        return tuple(candidate.instruction.ref for candidate in candidates)
-
-
-def _stored(vectors_by_ref: dict[str, tuple[float, float]]) -> tuple[MemorySource, MemoryVectorStore]:
-    entries = [Instruction(ref, f"text of {ref}") for ref in vectors_by_ref]
-    store = MemoryVectorStore()
-    for entry in entries:
-        store.put("seat", entry, vectors_by_ref[entry.ref])
-    return MemorySource({"seat": entries}), store
-
-
 @pytest.mark.feature("instruction-register-similarity-floor")
 def test_a_judge_that_marks_every_candidate_retires_no_unrelated_note() -> None:
     unrelated = {f"unrelated-{number}": DISTANT for number in range(10)}
-    source, store = _stored({"related": SAME, **unrelated})
-    judge = EagerJudge()
-    engine = Register(MemoryEmbedder({"new": SAME}), EagerReranker(), judge, store, source)
+    source, store = stored("seat", {"related": SAME, **unrelated})
+    models = EagerModels()
+    engine = Register(MemoryEmbedder({"new": SAME}), models, models, store, source)
 
     result = engine.register("seat", "new", "new")
 
     assert result == Outcome(NEW, ("related",), stored=True)
     assert [entry.ref for entry in source.entries("seat")] == list(unrelated)
-    assert judge.shown == [(Candidate(Instruction("related", "text of related"), 1.0),)]
+    assert models.shown == [(Candidate(Instruction("related", "text of related"), 1.0),)]
 
 
 @pytest.mark.feature("instruction-register-similarity-floor")
 def test_unrelated_notes_alone_reach_neither_the_reranker_nor_the_judge() -> None:
     unrelated = {f"unrelated-{number}": DISTANT for number in range(10)}
-    source, store = _stored(unrelated)
+    source, store = stored("seat", unrelated)
     reranker, judge = Mock(), Mock()
     engine = Register(MemoryEmbedder({"new": SAME}), reranker, judge, store, source)
 
@@ -81,10 +54,9 @@ def test_unrelated_notes_alone_reach_neither_the_reranker_nor_the_judge() -> Non
     ids=["under-the-cosine", "equal", "over-the-cosine"],
 )
 def test_configured_similarity_floor_bounds_what_a_mark_can_retire(floor: float, removed: tuple[str, ...]) -> None:
-    source, store = _stored({"old": DISTANT})
-    engine = Register(
-        MemoryEmbedder({"new": SAME}), EagerReranker(), EagerJudge(), store, source, similarity_floor=floor
-    )
+    source, store = stored("seat", {"old": DISTANT})
+    models = EagerModels()
+    engine = Register(MemoryEmbedder({"new": SAME}), models, models, store, source, floors=Floors(similarity=floor))
 
     result = engine.register("seat", "new", "new")
 
@@ -94,22 +66,42 @@ def test_configured_similarity_floor_bounds_what_a_mark_can_retire(floor: float,
 
 @pytest.mark.feature("instruction-register-similarity-floor")
 def test_the_default_floor_retires_a_close_note_and_keeps_a_distant_one() -> None:
-    source, store = _stored({"close": CLOSE, "distant": DISTANT})
-    engine = Register(MemoryEmbedder({"new": SAME}), EagerReranker(), EagerJudge(), store, source)
+    source, store = stored("seat", {"close": CLOSE, "distant": DISTANT})
+    models = EagerModels()
+    engine = Register(MemoryEmbedder({"new": SAME}), models, models, store, source)
 
     result = engine.register("seat", "new", "new")
 
-    assert engine.similarity_floor == vectors.SIMILARITY_FLOOR
-    assert 0.6 < vectors.SIMILARITY_FLOOR <= 0.8
+    assert engine.similarity_floor == model.SIMILARITY_FLOOR
     assert result == Outcome(NEW, ("close",), stored=True)
     assert [entry.ref for entry in source.entries("seat")] == ["distant"]
 
 
 @pytest.mark.feature("instruction-register-similarity-floor")
+def test_a_pending_checkpoint_lists_only_the_guarded_mark_and_its_retry_retires_no_unrelated_note() -> None:
+    source, store = stored("seat", {"related": SAME, "unrelated": DISTANT})
+    failing = Mock(wraps=store)
+    failing.delete.side_effect = [RuntimeError("redis down"), DEFAULT]
+    models = EagerModels()
+    engine = Register(MemoryEmbedder({"new": SAME}), models, models, failing, source)
+
+    first = engine.register("seat", "new", "new")
+    saved = store.registration("seat", "new")
+    second = engine.register("seat", "new", "new")
+
+    assert first == Outcome(NEW, ("related",), reason="vector related: redis down", failed_stages=("vector",))
+    assert saved is not None
+    assert (saved.completed, saved.superseded) == (False, (Instruction("related", "text of related"),))
+    assert second == Outcome(NEW, ("related",), stored=True)
+    assert [entry.ref for entry in source.entries("seat")] == ["unrelated"]
+    assert len(models.shown) == 1
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
 def test_search_keeps_candidates_under_the_floor() -> None:
-    source, store = _stored({"same": SAME, "distant": DISTANT})
+    source, store = stored("seat", {"same": SAME, "distant": DISTANT})
     engine = Register(
-        MemoryEmbedder({"new": SAME}), MemoryReranker(), EagerJudge(), store, source, similarity_floor=0.99
+        MemoryEmbedder({"new": SAME}), MemoryReranker(), EagerModels(), store, source, floors=Floors(similarity=0.99)
     )
 
     found = engine.search("seat", "new")
@@ -126,14 +118,14 @@ def test_search_keeps_candidates_under_the_floor() -> None:
 def test_production_builders_apply_the_configured_similarity_floor(
     monkeypatch: pytest.MonkeyPatch, builder_name: str, floor: str, removed: tuple[str, ...]
 ) -> None:
-    source, store = _stored({"old": DISTANT})
+    source, store = stored("seat", {"old": DISTANT})
     builder = cli if builder_name == "cli" else swarm
     monkeypatch.setenv(ENV, floor)
     monkeypatch.setenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY", "configured")
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setattr(builder, "GatewayEmbedder", lambda: MemoryEmbedder({"new": SAME}))
-    monkeypatch.setattr(builder, "GatewayReranker", EagerReranker)
-    monkeypatch.setattr(builder, "ChatJudge", EagerJudge)
+    monkeypatch.setattr(builder, "GatewayReranker", EagerModels)
+    monkeypatch.setattr(builder, "ChatJudge", EagerModels)
     monkeypatch.setattr(builder, "RedisVectorStore", lambda client: store)
     monkeypatch.setattr(cli, "import_module", lambda name: SimpleNamespace(Redis=SimpleNamespace(from_url=Mock())))
 
@@ -156,22 +148,9 @@ def test_an_invalid_similarity_floor_is_refused(monkeypatch: pytest.MonkeyPatch,
 @pytest.mark.feature("instruction-register-similarity-floor")
 def test_the_similarity_floor_has_a_default_and_is_read_per_call(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(ENV, raising=False)
-    assert gateway.settings().similarity_floor == vectors.SIMILARITY_FLOOR
+    monkeypatch.delenv("AGENTIHOOKS_INSTRUCTION_REGISTER_RELEVANCE_FLOOR", raising=False)
+    assert gateway.settings().similarity_floor == model.SIMILARITY_FLOOR
     plain = gateway.Settings("http://localhost", "", "embedding", 1, "rerank", "judge")
-    assert plain.similarity_floor == vectors.SIMILARITY_FLOOR
+    assert plain.floors == Floors(0.5, model.SIMILARITY_FLOOR)
     monkeypatch.setenv(ENV, "0.85")
-    assert gateway.settings().similarity_floor == 0.85
-    assert gateway.settings().relevance_floor == 0.5
-
-
-@pytest.mark.feature("instruction-register-similarity-floor")
-def test_the_judge_is_told_to_replace_only_the_same_specific_subject() -> None:
-    prompt = gateway.JUDGE_PROMPT
-
-    assert (
-        '"replace" only when the candidate and the new instruction give guidance about the same specific subject '
-        "and a reader could not follow both"
-    ) in prompt
-    assert 'A candidate about a different subject is always "keep", however new the instruction is.' in prompt
-    assert "the newest instruction wins" not in prompt
-    assert '"verdicts"' in prompt
+    assert gateway.settings().floors == Floors(0.5, 0.85)

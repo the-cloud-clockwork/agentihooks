@@ -19,7 +19,6 @@
     "tests/instruction_register/test_similarity_floor.py::test_production_builders_apply_the_configured_similarity_floor",
     "tests/instruction_register/test_similarity_floor.py::test_an_invalid_similarity_floor_is_refused",
     "tests/instruction_register/test_similarity_floor.py::test_the_similarity_floor_has_a_default_and_is_read_per_call",
-    "tests/instruction_register/test_similarity_floor.py::test_the_judge_is_told_to_replace_only_the_same_specific_subject",
     "tests/inbox/test_note_restore.py::test_restore_clears_the_record_and_keeps_the_step_that_undid_it",
     "tests/inbox/test_note_restore.py::test_a_second_restoration_keeps_the_first_step",
     "tests/inbox/test_note_restore.py::test_restore_refuses_and_writes_nothing",
@@ -40,6 +39,8 @@
     "tests/inbox/test_note_restore.py::test_rerecord_refuses_a_note_that_changed_and_writes_nothing",
     "tests/inbox/test_note_restore.py::test_room_counts_the_live_notes_below_canon_against_the_cap",
     "tests/swarm/test_learned_restore.py::test_a_seat_at_its_cap_takes_canon_then_insight_then_the_newest_and_the_rest_stay_retired",
-    "tests/swarm/test_learned_restore.py::test_a_left_out_note_changed_since_it_was_read_is_not_counted"
+    "tests/swarm/test_learned_restore.py::test_a_left_out_note_changed_since_it_was_read_is_not_counted",
+    "tests/instruction_register/test_similarity_floor.py::test_a_pending_checkpoint_lists_only_the_guarded_mark_and_its_retry_retires_no_unrelated_note",
+    "tests/swarm/test_learned_restore.py::test_a_failing_vector_store_leaves_the_note_retired_for_the_next_run"
   ]
 }

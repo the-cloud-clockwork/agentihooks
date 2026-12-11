@@ -518,7 +518,6 @@ settings on each adapter call. Its command reads `REDIS_URL` at invocation time.
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION` | `256` | Expected embedding dimension; reindex after changing it or the model |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL` | `instruction-register-rerank` | Chat route for relevance scoring |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat route returning a keep or replace verdict per candidate index as strict JSON |
-| `AGENTIHOOKS_INSTRUCTION_REGISTER_RELEVANCE_FLOOR` | `0.5` | Lowest reranker score a candidate needs to reach the judge; must be finite |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_SIMILARITY_FLOOR` | `0.7` | Lowest cosine to the new instruction a stored one needs to reach the reranker and the judge; must be finite |
 
 ---

@@ -1,14 +1,11 @@
 from dataclasses import replace
 from math import inf
 
-from scripts.instruction_register.model import Candidate, Instruction, Outcome, Registration, Vector
+from scripts.instruction_register.model import Candidate, Floors, Instruction, Outcome, Registration, Vector
 from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Judge, Reranker, Source, VectorStore
-from scripts.instruction_register.vectors import SIMILARITY_FLOOR
 
 
 class Register:
-    candidate_limit = 50
-
     def __init__(
         self,
         embedder: Embedder,
@@ -16,16 +13,17 @@ class Register:
         judge: Judge,
         store: VectorStore,
         source: Source,
-        relevance_floor: float = 0.5,
-        similarity_floor: float = SIMILARITY_FLOOR,
+        candidate_limit: int = 50,
+        floors: Floors = Floors(),
     ) -> None:
         self.embedder = embedder
         self.reranker = reranker
         self.judge = judge
         self.store = store
         self.source = source
-        self.relevance_floor = relevance_floor
-        self.similarity_floor = similarity_floor
+        self.candidate_limit = candidate_limit
+        self.relevance_floor = floors.relevance
+        self.similarity_floor = floors.similarity
 
     def register(self, namespace: str, text: str, ref: str) -> Outcome:
         instruction = Instruction(ref, text)

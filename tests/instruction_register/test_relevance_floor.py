@@ -6,7 +6,7 @@ import pytest
 from scripts.instruction_register import cli, gateway, swarm
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.fakes import MemoryEmbedder, MemorySource, MemoryVectorStore
-from scripts.instruction_register.model import Candidate, Instruction, Outcome
+from scripts.instruction_register.model import Candidate, Floors, Instruction, Outcome
 
 
 @pytest.mark.feature("instruction-register-relevance-floor")
@@ -60,7 +60,7 @@ def test_configured_floor_controls_register_outcome(score: float, removed: tuple
     reranker.rerank.return_value = (Candidate(old, score),)
     judge = Mock()
     judge.judge.return_value = ("old",)
-    engine = Register(MemoryEmbedder({"new": (1.0, 0.0)}), reranker, judge, store, source, relevance_floor=0.7)
+    engine = Register(MemoryEmbedder({"new": (1.0, 0.0)}), reranker, judge, store, source, floors=Floors(relevance=0.7))
 
     result = engine.register("seat", "new", "new")
 

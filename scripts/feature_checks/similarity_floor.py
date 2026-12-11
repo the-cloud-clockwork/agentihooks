@@ -5,20 +5,18 @@ note unrelated by its cosine to its successor. It prints one line per part, read
 outside process memory."""
 
 import sys
-from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any
 
-from scripts.instruction_register import gateway, vectors
+from scripts.instruction_register import gateway
 from scripts.instruction_register.engine import Register
-from scripts.instruction_register.fakes import MemoryEmbedder, MemorySource, MemoryVectorStore
-from scripts.instruction_register.model import Candidate, Instruction, Vector
+from scripts.instruction_register.fakes import EagerModels, MemoryEmbedder, MemorySource, stored
+from scripts.instruction_register.model import Floors, Vector
 from scripts.swarm import learned_restore
 
 HELD = "the {part} holds the similarity floor"
 LACKS = "FAIL: the {part} lacks {what}"
 NEW = "new"
-FLOOR = vectors.SIMILARITY_FLOOR
 SAME: Vector = (1.0, 0.0)
 CLOSE: Vector = (4.0, 3.0)
 DISTANT: Vector = (3.0, 4.0)
@@ -31,16 +29,6 @@ NOTES: list[dict[str, Any]] = [
     {"occupant": WRITER, "text": "same", "at": 3, "maturity": "note"},
 ]
 EMBEDDED = {"distant": DISTANT, "close": CLOSE, "same": SAME}
-
-
-def _rerank(text: str, candidates: Sequence[Candidate], k: int) -> tuple[Candidate, ...]:
-    """A reranker's answer that scores every candidate as fully relevant."""
-    return tuple(Candidate(candidate.instruction, 1.0) for candidate in candidates[:k])
-
-
-def _judge(text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
-    """A judge's answer that marks every candidate."""
-    return tuple(candidate.instruction.ref for candidate in candidates)
 
 
 def _scoped(slug: str, address: str, *, all_seats: bool, retired: bool) -> list[dict[str, Any]]:
@@ -59,13 +47,9 @@ def _line(part: str, missing: list[str]) -> str:
 
 
 def _engine() -> tuple[Register, MemorySource]:
-    entries = [Instruction("related", "related"), *(Instruction(ref, ref) for ref in UNRELATED)]
-    store = MemoryVectorStore()
-    for entry in entries:
-        store.put("seat", entry, SAME if entry.ref == "related" else DISTANT)
-    source = MemorySource({"seat": entries})
-    eager: Any = SimpleNamespace(rerank=_rerank, judge=_judge)
-    return Register(MemoryEmbedder({NEW: SAME}), eager, eager, store, source, similarity_floor=FLOOR), source
+    source, store = stored("seat", {"related": SAME, **dict.fromkeys(UNRELATED, DISTANT)})
+    models = EagerModels()
+    return Register(MemoryEmbedder({NEW: SAME}), models, models, store, source, floors=Floors()), source
 
 
 def _selection() -> str:
@@ -101,7 +85,7 @@ def _judge_wording() -> str:
 def _restore_judgment() -> str:
     """learned_restore.unrelated: of two superseded notes only the one under the floor is found."""
     memory: Any = SimpleNamespace(scoped=_scoped, learned=_learned)
-    found, read, unjudged = learned_restore.unrelated(memory, "sw", EMBEDDED.__getitem__, FLOOR)
+    found, read, unjudged = learned_restore.unrelated(memory, "sw", EMBEDDED.__getitem__, Floors().similarity)
     checks = (
         ("both superseded notes read", read == 2 and unjudged == 0),
         ("only the note under the floor found", [item.note["number"] for item in found] == [1]),

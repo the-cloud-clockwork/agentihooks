@@ -17,9 +17,8 @@ from hooks.memory.embedding_process import (
     refuse_constant,
 )
 from hooks.memory.embeddings import EmbeddingModel
-from scripts.instruction_register.model import Candidate, Vector
+from scripts.instruction_register.model import RELEVANCE_FLOOR, SIMILARITY_FLOOR, Candidate, Floors, Vector
 from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Reranker
-from scripts.instruction_register.vectors import SIMILARITY_FLOOR
 
 PREFIX = "AGENTIHOOKS_INSTRUCTION_REGISTER"
 DEFAULT_URL = "https://llm.homeofanton.com"
@@ -60,8 +59,13 @@ class Settings:
     dimension: int
     rerank_model: str
     judge_model: str
-    relevance_floor: float = 0.5
+    relevance_floor: float = RELEVANCE_FLOOR
     similarity_floor: float = SIMILARITY_FLOOR
+
+    @property
+    def floors(self) -> Floors:
+        """Both floors as the register takes them."""
+        return Floors(self.relevance_floor, self.similarity_floor)
 
 
 def checked_gateway_url(url: str) -> str:
@@ -106,7 +110,7 @@ def settings() -> Settings:
         dimension,
         os.environ.get(f"{PREFIX}_RERANK_MODEL", "instruction-register-rerank"),
         os.environ.get(f"{PREFIX}_JUDGE_MODEL", "instruction-register-judge"),
-        relevance_floor=_floor("relevance", 0.5),
+        relevance_floor=_floor("relevance", RELEVANCE_FLOOR),
         similarity_floor=_floor("similarity", SIMILARITY_FLOOR),
     )
 

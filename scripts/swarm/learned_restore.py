@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from time import time
 from typing import Any
 
@@ -115,27 +116,34 @@ def split(memory: SeatMemory, found: list[Unrelated]) -> tuple[list[Unrelated], 
     return restoring, left
 
 
-def leave(memory: SeatMemory, item: Unrelated) -> bool:
-    """Keep the note retired and record that it was wrongly superseded and found no room; False when the note
-    changed since it was read."""
+def leave(memory: SeatMemory, item: Unrelated) -> None:
+    """Keep the note retired and record that it was wrongly superseded and found no room."""
     record = {**item.note["retired"], "reason": LEFT, "successor": item.successor}
-    try:
-        memory.rerecord(item.note["seat"], item.note["number"], item.note["retired"], record)
-    except SeatError:
-        return False
-    return True
+    memory.rerecord(item.note["seat"], item.note["number"], item.note["retired"], record)
 
 
-def restore(memory: SeatMemory, item: Unrelated, by: str, floor: float, at: int) -> bool:
-    """Bring the note back to its seat and store its vector; False when the note changed since it was read."""
+def restore(memory: SeatMemory, item: Unrelated, by: str, floor: float, at: int) -> None:
+    """Store the note's vector and bring the note back to its seat; the vector goes again when the note changed
+    since it was read, so a note is either restored whole or left as it was."""
     seat, number = item.note["seat"], item.note["number"]
     reason = REASON.format(successor=item.successor, cosine=item.cosine, floor=floor)
+    store, namespace = RedisVectorStore(memory.redis), NoteSource(memory, seat).namespace
+    store.put(namespace, Instruction(str(number), item.note["text"]), item.vector)
     try:
         memory.restore(seat, number, by, reason, at, item.note["retired"])
     except SeatError:
+        store.delete(namespace, str(number))
+        raise
+
+
+def written(change: Callable[[], None], item: Unrelated) -> bool:
+    """Make the change and answer whether it was written; a note that changed since it was read is named with
+    the refusal on standard error and counts as not written."""
+    try:
+        change()
+    except SeatError as error:
+        print(f"{item.note['seat']}\t{item.note['number']}\t{error}", file=sys.stderr)
         return False
-    instruction = Instruction(str(number), item.note["text"])
-    RedisVectorStore(memory.redis).put(NoteSource(memory, seat).namespace, instruction, item.vector)
     return True
 
 
@@ -161,14 +169,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         for item in items:
             print(f"{item.note['seat']}\t{item.note['number']}\t{item.successor}\t{item.cosine:.4f}\t{verdict}")
     at = int(time() * 1000)
+    applied: tuple[list[Unrelated], list[Unrelated]] = (restoring, left) if args.apply else ([], [])
     kept, out = Counter(item.note["seat"] for item in restoring), Counter(item.note["seat"] for item in left)
     summary = {
         "floor": floor,
         "superseded": read,
         "unrelated": len(found),
         "unjudged": unjudged,
-        "restored": sum(restore(memory, item, by, floor, at) for item in restoring) if args.apply else 0,
-        "left": sum(leave(memory, item) for item in left) if args.apply else 0,
+        "restored": sum(written(partial(restore, memory, item, by, floor, at), item) for item in applied[0]),
+        "left": sum(written(partial(leave, memory, item), item) for item in applied[1]),
         "seats": {seat: {"restore": kept[seat], "left": out[seat]} for seat in sorted(kept | out)},
     }
     print(json.dumps(summary))
