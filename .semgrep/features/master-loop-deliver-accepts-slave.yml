@@ -1,0 +1,13 @@
+rules:
+  - id: feature-master-loop-deliver-accepts-slave
+    languages: [python]
+    severity: ERROR
+    message: >-
+      master_loop.deliver must accept either the master seat or its live slave's address as proof the window's
+      item landed: comparing held against the bare master seat tuple alone would retry forever once a live slave
+      exists, because the inbox reroutes the item to the slave before deliver ever reads it back.
+    pattern: $HELD == ($WANTED, $NAMED, $SEAT)
+    paths:
+      include:
+        - /scripts/swarm/master_loop.py
+        - master-loop-deliver-accepts-slave.test.py

@@ -45,3 +45,9 @@ def reroute_item(redis: Any, sender: str, address: str) -> str:
     slave_bare = slave_of(bare)
     occupant = SeatRegistry(redis).occupant(seat_address(slug, slave_bare)).occupant  # pyright: ignore[reportUnknownMemberType]
     return seat_address(slug, slave_bare) if occupant else address
+
+
+def slave_seat_address(slug: str, master_address: str) -> str:
+    """The slave seat address pairing with a master seat address, '' off a master seat address."""
+    bare = slave_of(master_address.partition("@")[0])
+    return seat_address(slug, bare) if bare else ""
