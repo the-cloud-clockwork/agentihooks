@@ -72,7 +72,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v10.2.0
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
         with:
           version: '0.12.23'
           enable-cache: false
@@ -240,7 +241,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v10.2.0
+      - name: Set up uv
+        uses: ./head/.github/actions/setup-uv
         with:
           version: '0.12.23'
           enable-cache: false
@@ -285,7 +287,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v10.2.0
+      - name: Set up uv
+        uses: ./head/.github/actions/setup-uv
         with:
           version: '0.12.23'
           enable-cache: false
@@ -519,7 +522,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
         with:
           version: '0.12.23'
           checksum: '9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'
