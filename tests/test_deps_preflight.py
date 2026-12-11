@@ -13,11 +13,10 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
-import install
 import pytest
 
 from hooks.lifecycle import deps_kick
-from scripts import deps_preflight, tool_deps
+from scripts import deps_preflight, install, tool_deps
 
 
 @pytest.fixture
