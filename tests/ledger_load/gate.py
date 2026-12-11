@@ -527,7 +527,7 @@ def run(folder: Path) -> tuple[list[str], float | None]:
             for server in reversed(servers):
                 stop_server(server)
     writes = results["writes"]
-    cores = busiest_window([(at, used[0]) for at, used in results["server_cpu"]])
+    cores = busiest_window(results["cpu"])
     read_cores = busiest_window([(at, used[1]) for at, used in results["server_cpu"]]) if len(servers) > 1 else None
     expected = CLIENTS * math.ceil(seconds / write_every())
     problems = verdict(writes, expected, cores, results["errors"], read_cores, len(servers))
