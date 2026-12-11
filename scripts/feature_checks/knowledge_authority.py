@@ -1,7 +1,8 @@
-"""Live check of the seat knowledge authority feature: promoting a learned note to canon, retiring a note, setting
-or adding to the swarm culture and writing a canon note are refused for a worker and for a caller the swarm does not
-know before anything is written or printed, and run for the master and for its slave. It prints one line per
-command, reads the null device as the culture file and the local correction index, and writes nothing."""
+"""Live check of the seat knowledge authority feature: promoting a learned note to canon, retiring a note, demoting
+a note, setting or adding to the swarm culture and writing a canon note are refused for a worker and for a caller
+the swarm does not know before anything is written or printed, and run for the master and for its slave. It prints
+one line per command, reads the null device as the culture file and the local correction index, and writes
+nothing."""
 
 import argparse
 import contextlib
@@ -11,7 +12,7 @@ import sys
 from types import SimpleNamespace
 from typing import Any
 
-from scripts.swarm import cli
+from scripts.swarm import cli, learned_cli
 from scripts.swarm.store import MASTER, SLAVE, SwarmError
 
 SLUG = "sw"
@@ -31,11 +32,17 @@ NOTE = {"seat": "eng-1", "number": 1}
 RAISED = {**NOTE, "maturity": "canon", "reason": "kept", "warrant": WORDS}
 ENTRY = {"maturity": "canon"}
 LAW = {"text": "caps stay at four because the operator said so", "maturity": "canon", "warrant": WORDS}
-LISTED = {"prune": False, "all": False}
+LISTED = {"prune": False, "all": False, "retired": False}
 OUTSIDE = f"{STRANGER} is not an agent of swarm {SLUG}"
 COMMANDS: tuple[tuple[str, str, str, str, dict[str, Any]], ...] = (
     ("promote to canon", "promote", cli.ONLY_MASTER_CANON, cli.ONLY_MASTER_CANON, RAISED),
-    ("retire", "retire", cli.ONLY_MASTER_RETIRE, cli.ONLY_MASTER_RETIRE, {**NOTE, "reason": "stale"}),
+    (
+        "retire",
+        "retire",
+        cli.ONLY_MASTER_RETIRE,
+        cli.ONLY_MASTER_RETIRE,
+        {**NOTE, "reason": "stale", "successor": None},
+    ),
     ("culture set", "culture", cli.ONLY_MASTER_CULTURE, cli.ONLY_MASTER_CULTURE, {"action": "set", "file": os.devnull}),
     (
         "culture add",
@@ -45,6 +52,13 @@ COMMANDS: tuple[tuple[str, str, str, str, dict[str, Any]], ...] = (
         {"action": "add", "text": "say it plainly"},
     ),
     ("learned canon", "learned", cli.ONLY_MASTER_CANON, OUTSIDE, {**LAW, **LISTED}),
+    (
+        "demote",
+        "demote",
+        learned_cli.ONLY_MASTER_DEMOTE,
+        learned_cli.ONLY_MASTER_DEMOTE,
+        {**NOTE, "maturity": "insight", "reason": "stale"},
+    ),
 )
 REFUSED = ("the refusal of a worker", "the refusal of an unknown caller")
 WRITES = ((LEAD, "the master's write"), (AIDE, "the slave's write"))
@@ -57,7 +71,7 @@ class _Store:
 
     def __init__(self) -> None:
         self.writes = 0
-        self.memory = SimpleNamespace(promote=self._wrote, retire=self._wrote, learn=self._wrote)
+        self.memory = SimpleNamespace(promote=self._wrote, retire=self._wrote, learn=self._wrote, demote=self._demoted)
         self.culture = SimpleNamespace(set=self._set, add=self._wrote)
         self.names = SimpleNamespace(resolve=str)
 
@@ -74,6 +88,10 @@ class _Store:
     def _set(self, *given: Any) -> list[Any]:
         self._wrote()
         return []
+
+    def _demoted(self, *given: Any, **fields: Any) -> dict[str, Any]:
+        self._wrote()
+        return {"maturity": "insight", "demotions": [{"from": "canon", "to": "insight"}]}
 
 
 def _answer(handler: str, caller: str, fields: dict[str, Any]) -> tuple[str, int, bool]:

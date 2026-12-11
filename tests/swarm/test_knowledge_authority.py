@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import cli, store
+from scripts.swarm import cli, learned_cli, store
 from scripts.swarm.store import AgentRecord
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
@@ -22,6 +22,7 @@ SECOND_LAW = "merges go through the queue because the operator said so"
 WORDS = 'the operator typed: "caps stay at four"'
 CANON = ("promote", "eng-1", "1", "canon", "--reason", "kept", "--warrant", WORDS)
 RETIRE = ("retire", "eng-1", "1", "--reason", "stale")
+DEMOTE = ("demote", "eng-1", "1", "data", "--reason", "one incident")
 CULTURE = "say it plainly\n"
 
 
@@ -168,7 +169,7 @@ def test_the_slave_is_a_master_for_canon_retirement_and_culture_only(
 
 
 @pytest.mark.feature("seat-knowledge-authority")
-def test_only_the_four_knowledge_commands_name_the_lanes_that_count_as_a_master() -> None:
+def test_only_the_five_knowledge_commands_name_the_lanes_that_count_as_a_master() -> None:
     functions = [node for node in ast.parse(Path(cli.__file__).read_text()).body if isinstance(node, ast.FunctionDef)]
     naming = {
         function.name.removeprefix("x_").partition("__mutmut_")[0]
@@ -176,7 +177,62 @@ def test_only_the_four_knowledge_commands_name_the_lanes_that_count_as_a_master(
         if any(isinstance(node, ast.Name) and node.id == "MASTER_LANES" for node in ast.walk(function))
     }
 
-    assert naming == {"cmd_culture", "cmd_learned", "cmd_promote", "cmd_retire"}
+    assert naming == {"cmd_culture", "cmd_demote", "cmd_learned", "cmd_promote", "cmd_retire"}
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.parametrize("caller", REFUSED, ids=IDS)
+def test_a_worker_or_an_unknown_caller_may_not_demote_a_note(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    caller: str,
+) -> None:
+    swarm = _swarm(env, capsys)
+    before = swarm.memory.learned("eng-1@sw")
+
+    assert run("sw", "--as", caller, *DEMOTE) == 1
+
+    assert capsys.readouterr().err == f"swarm: {learned_cli.ONLY_MASTER_DEMOTE}\n"
+    assert swarm.memory.learned("eng-1@sw") == before
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_the_master_demotes_a_note_under_its_own_name(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    swarm = _swarm(env, capsys)
+
+    assert run("sw", "--as", MASTER, *DEMOTE) == 0
+
+    assert swarm.memory.learned("eng-1@sw")[0]["demotions"][0]["by"] == MASTER
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_the_slave_demotes_a_note_under_its_own_name(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    swarm = _swarm(env, capsys)
+    _slave(swarm)
+
+    assert run("sw", "--as", SLAVE, *DEMOTE) == 0
+
+    assert swarm.memory.learned("eng-1@sw")[0]["demotions"][0]["by"] == SLAVE
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_the_operator_demotes_a_note_under_its_own_name(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    swarm = _swarm(env, capsys)
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME", raising=False)
+
+    assert run("sw", *DEMOTE) == 0
+
+    assert swarm.memory.learned("eng-1@sw")[0]["demotions"][0]["by"] == "operator"
 
 
 @pytest.mark.feature("seat-knowledge-authority")
