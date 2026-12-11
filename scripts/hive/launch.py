@@ -76,7 +76,7 @@ def loaded_hives(
     agents than the live worker records any swarm places on it. ``reservations`` reads a hive's pending admission
     count."""
     agents = [agent for slug in store.slugs() for agent in store.agents(slug)]
-    masters = {agent.execution_id for agent in agents if agent.lane == "master"}
+    masters = {agent.execution_id for agent in agents if agent.lane in (placement.MASTER, SLAVE)}
     hives, now = registry.hives(store.redis), lease.now_ms(store)
     for hive in hives:
         counts = json.loads(store.redis.get(f"{registry.key(hive['id'])}:sessions") or "{}")
@@ -91,7 +91,11 @@ def loaded_hives(
         pending: dict[str, int] = {}
         recorded = 0
         for agent in agents:
-            if agent.hive == hive["id"] and agent.lane != "master" and agent.state not in ("finished", "ended"):
+            if (
+                agent.hive == hive["id"]
+                and agent.lane not in (placement.MASTER, SLAVE)
+                and agent.state not in ("finished", "ended")
+            ):
                 recorded += 1
                 if agent.state in ("launching", "working", "suspect") and agent.execution_id not in seen:
                     slot = f"{agent.harness}:{agent.account}"

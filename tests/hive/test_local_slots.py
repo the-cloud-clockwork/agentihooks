@@ -114,7 +114,11 @@ def test_a_hive_with_limit_two_one_ci_agent_and_one_slave_admits_one_more_eng_ag
     monkeypatch.setattr(commands, "hive_id", lambda: "workstation")
     rows = [session("ci@bbbbbb-0001"), session("slave@bbbbbb-0002"), session("slave-bbbbbb-0003")]
     monkeypatch.setattr(terminate_agent, "sessions", lambda: rows)
-    setup.store.put_agent(setup.config.slug, AgentRecord("slave@bbbbbb-0002", "slave", "slave", hive="workstation"))
+    slug = setup.config.slug
+    slave = AgentRecord(
+        setup.store.next_name(slug, "slave"), "slave", "slave", seat=f"slave@{slug}", hive="workstation"
+    )
+    setup.store.start_execution(slug, slave)
     write_hive(setup, id="workstation", ui="yes", max_agents=2)
     root = next(hive for hive in launch.loaded_hives(setup.store) if hive["id"] == "workstation")
     assert (root["agents"], root["room"]) == (1, 1)

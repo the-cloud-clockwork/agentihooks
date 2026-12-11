@@ -22,7 +22,7 @@ from scripts.hub import admission_seats, branch_heads, lease
 from scripts.swarm import admission_view, effort_range, offer_quota, readiness, run_window, successor_fill
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient
-from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 
 ADMITTED = "spoke-admission"
@@ -405,7 +405,7 @@ class Admission:
             live += sum(
                 1
                 for agent in agents
-                if agent.hive in hosts and agent.lane != "master" and agent.state not in TERMINAL_STATES
+                if agent.hive in hosts and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
             )
             waiting += expert_lineage.waiting(self.store, slug, agents) if experts else 0
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
