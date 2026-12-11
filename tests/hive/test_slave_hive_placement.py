@@ -49,7 +49,9 @@ def _master(hive: str) -> AgentRecord:
 def test_the_hive_controller_routes_a_slave_pinned_to_its_masters_hive(setup: Any) -> None:
     fenced = _distributed(setup)
     pinned = {"id": "slave", "seat": SLAVE_SEAT, "hive": "root"}
-    assert fenced.runtime.router.placement.backend_for("slave", pinned) == "hive"
+    placement = fenced.runtime.router.placement
+    assert placement is not None
+    assert placement.backend_for("slave", pinned) == "hive"
 
 
 @pytest.mark.feature("slave-seat-hive-placement")
