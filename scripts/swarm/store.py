@@ -291,9 +291,10 @@ class RedisStore:
         master or a slave of the Doctor crew that watches it. The name is the one the calling path checked."""
         from scripts.doctor.priming import TEMPLATE, doctor_slug
 
+        if by == OPERATOR or by in self.masters(slug):
+            return
         doctor = doctor_slug(slug)
-        watched = doctor in self.slugs() and self.config(doctor).template == TEMPLATE
-        if by != OPERATOR and by not in self.masters(slug, *([doctor] if watched else [])):
+        if by not in self.masters(doctor) or self.config(doctor).template != TEMPLATE:
             raise SwarmError(ONLY_MASTER_CULTURE)
 
     def refusal(self, config: SwarmConfig) -> str:
