@@ -2659,10 +2659,9 @@ def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool, retired:
 def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
-    canon = args.maturity == CANON
     name = (
         _master_or_operator(store, args, ONLY_MASTER_CANON, frozenset({MASTER}))
-        if canon
+        if args.maturity == CANON
         else _caller(args) or "operator"
     )
     store.config(args.slug)
