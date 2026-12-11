@@ -578,6 +578,7 @@ def test_the_fake_redis_reads_a_list_the_way_redis_does() -> None:
     assert redis.lrange("held", 1, -1) == ["b", "c"]
     assert redis.lindex("held", -3) == "a"
     assert redis.lindex("held", 3) is None
+    assert redis.lindex("missing", 0) is None
     assert check._Pipe(redis).lrange("held", 1, -1) == ["b", "c"]
 
 
