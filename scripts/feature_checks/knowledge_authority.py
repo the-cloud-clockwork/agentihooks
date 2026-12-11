@@ -91,7 +91,7 @@ class _Store:
 
     def _demoted(self, *given: Any, **fields: Any) -> dict[str, Any]:
         self._wrote()
-        return {"maturity": "insight", "demotions": [{"from": "canon", "to": "insight"}]}
+        return {"demotions": [{}]}
 
 
 def _answer(handler: str, caller: str, fields: dict[str, Any]) -> tuple[str, int, bool]:
