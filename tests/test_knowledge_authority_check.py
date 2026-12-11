@@ -264,3 +264,49 @@ def test_the_fake_store_counts_a_demotion_and_answers_its_recorded_step() -> Non
 
     assert store.memory.demote() == {"maturity": "insight", "demotions": [{"from": "canon", "to": "insight"}]}
     assert store.writes == 1
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_the_fake_redis_ends_a_write_by_naming_what_was_asked() -> None:
+    with pytest.raises(check._Reached) as reached:
+        getattr(check._Redis(), "set")
+
+    assert reached.value.args == ("set",)
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_a_culture_write_that_neither_refuses_nor_asks_redis_is_called_silent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def nothing(self: Any, slug: str, text: str, *, by: str = "") -> None:
+        return None
+
+    monkeypatch.setattr(SwarmCulture, "set", nothing)
+
+    assert check._written("set", check.LEAD) == "silent"
+
+
+def _asking(action: str, asked: list[tuple[str, str, str, str]]) -> Callable[..., Any]:
+    real = getattr(SwarmCulture, action)
+
+    def spied(self: Any, slug: str, text: str, *given: Any, by: str = "", **more: Any) -> Any:
+        asked.append((action, slug, text, by))
+        return real(self, slug, text, *given, by=by, **more)
+
+    return spied
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_the_store_write_asks_each_caller_with_the_fixed_swarm_and_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, str, str, str]] = []
+    for action in ("set", "add"):
+        monkeypatch.setattr(SwarmCulture, action, _asking(action, asked))
+    turned, let = (check.WORKER, check.STRANGER, ""), ("operator", check.LEAD, check.AIDE)
+
+    assert check._store_write() == STORE
+    assert asked == [
+        (action, check.SLUG, "say it plainly", caller)
+        for callers in (turned, let)
+        for action in ("set", "add")
+        for caller in callers
+    ]

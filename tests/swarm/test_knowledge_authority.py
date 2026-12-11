@@ -1,15 +1,16 @@
 """Who may change seat knowledge through scripts.swarm.cli: canon, retirement and the swarm culture belong to the
 master and the operator, and a worker or a caller the swarm does not know is refused before anything is written."""
 
+import argparse
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.inbox.seats import SwarmCulture
-from scripts.swarm import cli, learned_cli, store
+from scripts.swarm import cli, instruction_cli, learned_cli, store
 from scripts.swarm.store import AgentRecord, SwarmError
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
@@ -157,12 +158,64 @@ def test_the_store_refuses_a_slave_that_has_finished(
 
 @pytest.mark.feature("culture-write-authority")
 def test_a_culture_built_with_no_store_has_no_swarm_to_ask_and_checks_nothing() -> None:
+    import fakeredis
+
     culture = SwarmCulture(fakeredis.FakeRedis(decode_responses=True))
 
     culture.set("sw", CULTURE)
     culture.add("sw", "keep it short", by=ENGINEER)
 
+    assert culture.admit is None
     assert culture.get("sw") == f"{CULTURE}- keep it short\n"
+
+
+@pytest.mark.feature("culture-write-authority")
+@pytest.mark.parametrize("write,change", [("set", "- shout\n"), ("add", "shout")])
+def test_a_write_that_names_no_caller_asks_the_check_with_an_empty_name(write: str, change: str) -> None:
+    asked: list[tuple[str, str]] = []
+
+    def admit(slug: str, by: str) -> None:
+        asked.append((slug, by))
+        raise SwarmError("asked")
+
+    with pytest.raises(SwarmError, match="asked"):
+        getattr(SwarmCulture(None, admit), write)("sw", change)
+
+    assert asked == [("sw", "")]
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_the_culture_command_hands_no_name_on_when_it_only_shows(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _swarm(env, capsys)
+    handed: list[str] = []
+    real = instruction_cli.culture
+
+    def spied(store: Any, args: Any, read: Any, by: str) -> None:
+        handed.append(by)
+        real(store, args, read, by)
+
+    monkeypatch.setattr(instruction_cli, "culture", spied)
+
+    assert run("sw", "--as", ENGINEER, "culture", "show") == 0
+    assert handed == [""]
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_the_culture_function_hands_an_empty_name_on_when_it_is_given_none() -> None:
+    handed: list[str] = []
+
+    def keep(slug: str, text: str, *, by: str) -> tuple[()]:
+        handed.append(by)
+        return ()
+
+    held: Any = SimpleNamespace(culture=SimpleNamespace(set=keep), config=lambda slug: None)
+    instruction_cli.culture(held, argparse.Namespace(slug="sw", action="set", file="culture.md"), lambda *_: CULTURE)
+
+    assert handed == [""]
 
 
 @pytest.mark.feature("culture-write-authority")
