@@ -69,8 +69,7 @@ def reroute_item(redis: Any, sender: str, address: str) -> str:
     slave_bare = slave_of(bare)
     occupant = SeatRegistry(redis).occupant(seat_address(slug, slave_bare)).occupant  # pyright: ignore[reportUnknownMemberType]
     live = any(
-        agent.name == occupant and agent.state not in ("finished", "ended")
-        for agent in RedisStore(redis).agents(slug)
+        agent.name == occupant and agent.state not in ("finished", "ended") for agent in RedisStore(redis).agents(slug)  # pyright: ignore[reportUnknownMemberType]
     )
     return seat_address(slug, slave_bare) if live else address
 
