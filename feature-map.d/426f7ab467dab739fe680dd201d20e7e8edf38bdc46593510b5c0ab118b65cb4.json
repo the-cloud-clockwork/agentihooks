@@ -4,13 +4,20 @@
   "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run. The slaves are rhe ones that will handle crons and all the shits that are over saturating the master everything that is not primary coding lr main tasks work goes to its slave, and the slave pings masters with reports every 30 mins only or asks the master stuff only when necessary. An slave has the same permissions that a master exactly the same profile model and effort. It is a clone bht with different name that work in in secondary type of work and lives to obey the master but it is as autonomous as possible.",
   "ordered_at": "2026-12-10",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-progress-stall",
-  "behaviour": "An inbox item for a master seat whose sender is not the operator, not a master seat or agent and not that master's own slave reaches the live slave instead, through scripts.inbox.store.InboxStore.send; a pooled item the round robin claims for a master seat is handed to that master's slave in scripts.inbox.pool.MasterPool._try_claim when the slave is live. With no live slave every item reaches the master exactly as before.",
+  "behaviour": "An inbox item for a master seat whose sender is not the operator, not a master seat or agent and not that master's own slave reaches the live slave instead, through scripts.inbox.store.InboxStore.send; a pooled item the round robin claims for a master seat is handed to that master's slave in scripts.inbox.pool.MasterPool._try_claim when the slave is live. With no live slave every item reaches the master exactly as before. A slave seat occupant reroutes only if its current swarm agent record exists and is neither finished nor ended; stale occupied seats after failed spawns keep new items with the master.",
   "seam": "scripts.swarm_v2.slave_seats.reroute_item, scripts.inbox.store.InboxStore.send, scripts.inbox.pool.MasterPool._try_claim",
   "semgrep_rule": "feature-slave-inbox-reroute",
-  "live_check": ["python", "-m", "scripts.swarm_v2.slave_seats"],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm_v2.slave_seats"
+  ],
   "tests": [
     "tests/swarm/test_slave_inbox_routing.py::test_inbox_reroute_sends_non_operator_items_to_the_live_slave",
     "tests/swarm/test_slave_inbox_routing.py::test_inbox_reroute_keeps_items_with_the_master_when_no_slave_is_live",
-    "tests/swarm/test_slave_inbox_routing.py::test_send_reroutes_a_masters_item_to_its_live_slave"
+    "tests/swarm/test_slave_inbox_routing.py::test_send_reroutes_a_masters_item_to_its_live_slave",
+    "tests/swarm/test_slave_seats.py::test_place_drops_the_record_and_reports_the_error_when_spawn_fails",
+    "tests/swarm/test_slave_seats.py::test_slave_reroute_keeps_terminal_occupants_with_master",
+    "tests/swarm/test_slave_seats.py::test_slave_reroute_requires_the_occupants_agent_record"
   ]
 }

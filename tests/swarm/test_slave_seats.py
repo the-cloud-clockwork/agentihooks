@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from hooks.context.quota_policy import _master as quota_master
+from scripts.inbox.store import InboxStore
 from scripts.routing.reservation import is_master_session
 from scripts.swarm.effort_range import bounds, master
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -440,6 +441,7 @@ def test_place_primes_the_slave_and_notifies_its_report_cron(
 
 
 @pytest.mark.feature("slave-seat-tick-lifecycle")
+@pytest.mark.feature("slave-inbox-reroute")
 def test_place_drops_the_record_and_reports_the_error_when_spawn_fails(swarm: RedisStore) -> None:
     master_agent = AgentRecord(
         "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", state="working"
@@ -458,6 +460,30 @@ def test_place_drops_the_record_and_reports_the_error_when_spawn_fails(swarm: Re
     assert "no room on the host" in result
     assert result.startswith("slave spawn failed in seat")
     assert not any(a.lane == "slave" for a in swarm.agents(SLUG))
+    assert swarm.seats.occupant(SLAVE_FRONT).occupant
+    item = InboxStore(swarm.redis, session_id="s1").send("engineer@sw", FRONT, "status check")
+    assert item.address == FRONT
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+@pytest.mark.parametrize("state", ["finished", "ended"])
+def test_slave_reroute_keeps_terminal_occupants_with_master(swarm: RedisStore, state: str) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state=state))
+    swarm.seats.occupy(SLAVE_FRONT, "sw-slave-1", at=1)
+
+    item = InboxStore(swarm.redis, session_id="s1").send("engineer@sw", FRONT, "status check")
+
+    assert item.address == FRONT
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+def test_slave_reroute_requires_the_occupants_agent_record(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-2", "slave", "slave", seat=SLAVE_SECOND, state="working"))
+    swarm.seats.occupy(SLAVE_FRONT, "sw-slave-1", at=1)
+
+    item = InboxStore(swarm.redis, session_id="s1").send("engineer@sw", FRONT, "status check")
+
+    assert item.address == FRONT
 
 
 def test_run_skips_a_paired_master_whose_slave_seat_is_already_taken(swarm: RedisStore) -> None:
