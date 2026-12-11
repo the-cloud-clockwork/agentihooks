@@ -13,7 +13,6 @@ import sys
 from types import SimpleNamespace
 from typing import Any
 
-from scripts.inbox.seats import SwarmCulture
 from scripts.swarm import cli, learned_cli
 from scripts.swarm.store import MASTER, ONLY_MASTER_CULTURE, SLAVE, RedisStore, SwarmError
 
@@ -24,9 +23,9 @@ WORKER = "engineer@a1b2c3-0001"
 STRANGER = "engineer@unknown-0001"
 ROSTER = {
     SLUG: [
-        SimpleNamespace(name=LEAD, lane=MASTER, seat=f"master@{SLUG}"),
-        SimpleNamespace(name=AIDE, lane=SLAVE, seat=f"slave@{SLUG}"),
-        SimpleNamespace(name=WORKER, lane="eng", seat=f"eng-1@{SLUG}"),
+        SimpleNamespace(name=LEAD, lane=MASTER, seat=f"master@{SLUG}", state="working"),
+        SimpleNamespace(name=AIDE, lane=SLAVE, seat=f"slave@{SLUG}", state="working"),
+        SimpleNamespace(name=WORKER, lane="eng", seat=f"eng-1@{SLUG}", state="working"),
     ]
 }
 WORDS = 'the operator typed: "caps stay at four"'
@@ -85,9 +84,6 @@ class _Store:
     def config(self, slug: str) -> None:
         return None
 
-    def slugs(self) -> list[str]:
-        return list(ROSTER)
-
     def agents(self, slug: str) -> list[Any]:
         return ROSTER[slug]
 
@@ -115,10 +111,20 @@ class _Redis:
         raise _Reached(name)
 
 
+class _Swarm(RedisStore):
+    """The swarm store itself, seated with the roster, over a Redis that ends a write at its first use."""
+
+    def slugs(self) -> list[str]:
+        return list(ROSTER)
+
+    def agents(self, slug: str) -> list[Any]:
+        return ROSTER[slug]
+
+
 def _written(action: str, caller: str) -> str:
-    """How the store's own culture answers this caller's write: its refusal, or `reached` once it asks Redis."""
-    store: Any = _Store()
-    culture = SwarmCulture(_Redis(), lambda slug, by: RedisStore.culture_writer(store, slug, by))
+    """How the culture the swarm store builds answers this caller's write: its refusal, or `reached` once it asks
+    Redis."""
+    culture = _Swarm(_Redis()).culture
     try:
         getattr(culture, action)(SLUG, "say it plainly", by=caller)
     except SwarmError as exc:

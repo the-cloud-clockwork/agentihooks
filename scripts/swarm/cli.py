@@ -2682,7 +2682,9 @@ def cmd_demote(store: RedisStore, args: argparse.Namespace) -> None:
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import instruction_cli
 
-    by = "" if args.action == "show" else _master_or_operator(store, args, ONLY_MASTER_CULTURE, MASTER_LANES)
+    by = ""
+    if args.action != "show":
+        by = _master_or_operator(store, args, ONLY_MASTER_CULTURE, MASTER_LANES)
     instruction_cli.culture(store, args, _read, by)
 
 

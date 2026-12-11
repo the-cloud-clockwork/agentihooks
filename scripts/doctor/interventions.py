@@ -16,7 +16,7 @@ from scripts.inbox.seats import of_swarm, seat_address
 from scripts.inbox.store import InboxStore
 from scripts.swarm import apply_wait, control_notifications, stack
 from scripts.swarm.ledger_client import LEDGER_DIR
-from scripts.swarm.store import MASTER, SLAVE, SwarmError
+from scripts.swarm.store import MASTER, OPERATOR, SwarmError
 from scripts.swarm_ledger import server_code
 
 PROC = Path("/proc")
@@ -170,8 +170,7 @@ def refresh_rules(ctx: Context, args: object) -> str:
 
 def culture(ctx: Context, args: Any) -> str:
     store: Any = ctx.store
-    crew = {agent.name for agent in store.agents(ctx.doctor) if agent.lane in (MASTER, SLAVE)}
-    if ctx.by != "operator" and ctx.by not in crew:
+    if ctx.by != OPERATOR and ctx.by not in store.masters(ctx.doctor):
         raise SwarmError(ONLY_CREW_CULTURE)
     try:
         text = Path(args.file).expanduser().read_text(encoding="utf-8")

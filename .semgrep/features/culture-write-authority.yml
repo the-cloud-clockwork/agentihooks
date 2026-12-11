@@ -3,11 +3,12 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      The swarm store checks who writes the swarm culture: every culture write under scripts and hooks names its
-      caller with by, and that caller is the name an authority check returned, never a text written at the call.
-      A write with no caller is refused by the store as an unknown caller, and a caller spelled out at the call
-      would pass the store's check with no check behind it. This rule holds only the shape of the call; the tests
-      and the live check hold who is refused, the refusal words and the order themselves.
+      The swarm store checks the caller every culture write names: a culture write under scripts and hooks
+      goes through the store's culture, names its caller with by, and never spells the caller out at the
+      call or builds a culture of its own to write through. A write with no caller is refused by the store
+      as an unknown caller, a caller spelled out at the call would pass with no check behind it, and a
+      culture built with no store checks nothing. This rule holds only the shape of the call; the tests and
+      the live check hold who is refused, the refusal words and the order themselves.
     pattern-either:
       - patterns:
           - pattern: $STORE.culture.set(...)
@@ -17,6 +18,8 @@ rules:
           - pattern-not: $STORE.culture.add(..., by=$BY, ...)
       - pattern: $STORE.culture.set(..., by="...", ...)
       - pattern: $STORE.culture.add(..., by="...", ...)
+      - pattern: SwarmCulture(...).set(...)
+      - pattern: SwarmCulture(...).add(...)
     paths:
       include:
         - /scripts/

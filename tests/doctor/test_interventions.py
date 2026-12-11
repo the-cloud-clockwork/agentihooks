@@ -431,6 +431,7 @@ def test_culture_refuses_anyone_but_the_crew_master_or_the_operator_before_it_re
 
 @pytest.mark.feature("culture-write-authority")
 def test_culture_refuses_a_crew_name_while_the_doctor_swarm_seats_no_master(store: Any, tmp_path: Path) -> None:
+    store.put_agent(DOCTOR, AgentRecord(HAND, "eng", "t1", seat=f"eng-1@{DOCTOR}"))
     (tmp_path / "culture.md").write_text("Prove every fix.\n")
     ctx = _called(store, {"by": CHIEF})
 
@@ -464,6 +465,52 @@ def test_the_store_lets_the_crew_master_change_the_watched_culture_and_refuses_a
 
     assert str(refused.value) == "only the master or the operator changes the swarm culture"
     assert store.culture.get(WATCHED) == "Prove every fix.\n"
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_the_store_refuses_the_master_of_another_swarm_and_of_a_swarm_that_only_carries_the_doctor_name(
+    store: Any,
+) -> None:
+    store.create(SwarmConfig("other", "/repo", 1, 0))
+    store.create(SwarmConfig("other-doctor", "/repo", 1, 0))
+    store.put_agent(WATCHED, AgentRecord(LEAD, "master", "", seat=f"master@{WATCHED}"))
+    store.put_agent("other-doctor", AgentRecord("other-doctor-master", "master", "", seat="master@other-doctor"))
+
+    for stranger in (LEAD, "other-doctor-master"):
+        with pytest.raises(SwarmError) as refused:
+            store.culture.set("other", "Shout.\n", by=stranger)
+        assert str(refused.value) == "only the master or the operator changes the swarm culture"
+
+    assert store.culture.get("other") == ""
+
+
+@pytest.mark.feature("culture-write-authority")
+@pytest.mark.parametrize(
+    "session,by",
+    [("", "operator"), (CHIEF, CHIEF), (ENGINEER, ENGINEER)],
+    ids=["no agent session", "the crew master", "a watched worker"],
+)
+def test_intervene_hands_the_session_it_runs_in_to_the_intervention(
+    store: Any, monkeypatch: pytest.MonkeyPatch, session: str, by: str
+) -> None:
+    from scripts.doctor import cli as doctor
+
+    _crew(store)
+    seen: list[str] = []
+    read = doctor.Who.from_env
+
+    def applied(ctx: Any, action: str, args: Any) -> str:
+        seen.append(ctx.by)
+        return "done"
+
+    monkeypatch.setattr(interventions, "apply", applied)
+    monkeypatch.setattr(doctor.swarm, "LedgerClient", FakeLedger)
+    monkeypatch.setattr(doctor.Who, "from_env", lambda: read({"AGENTIHOOKS_AGENT_NAME": session}))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", session)
+
+    doctor.cmd_intervene(store, Namespace(slug=WATCHED, action="culture"))
+
+    assert seen == [by]
 
 
 def test_culture_names_a_file_it_cannot_read(store: Any, tmp_path: Path) -> None:

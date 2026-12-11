@@ -5,8 +5,10 @@ import ast
 from pathlib import Path
 from typing import Any
 
+import fakeredis
 import pytest
 
+from scripts.inbox.seats import SwarmCulture
 from scripts.swarm import cli, learned_cli, store
 from scripts.swarm.store import AgentRecord, SwarmError
 from tests.helpers.seat import SLUG, seat_agent
@@ -135,6 +137,65 @@ def test_the_store_lets_the_operator_the_master_and_the_slave_change_the_culture
     swarm.culture.add("sw", "keep it short", **named)
 
     assert swarm.culture.get("sw") == f"{CULTURE}- keep it short\n"
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_the_store_refuses_a_slave_that_has_finished(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    swarm = _swarm(env, capsys)
+    swarm.redis.set(swarm.culture.key("sw"), CULTURE)
+    swarm.put_agent(SLUG, AgentRecord(SLAVE, store.SLAVE, "", seat=f"slave@{SLUG}", state="finished"))
+
+    with pytest.raises(SwarmError) as refused:
+        swarm.culture.set("sw", "- shout\n", by=SLAVE)
+
+    assert str(refused.value) == "only the master or the operator changes the swarm culture"
+    assert swarm.culture.get("sw") == CULTURE
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_a_culture_built_with_no_store_has_no_swarm_to_ask_and_checks_nothing() -> None:
+    culture = SwarmCulture(fakeredis.FakeRedis(decode_responses=True))
+
+    culture.set("sw", CULTURE)
+    culture.add("sw", "keep it short", by=ENGINEER)
+
+    assert culture.get("sw") == f"{CULTURE}- keep it short\n"
+
+
+@pytest.mark.feature("culture-write-authority")
+@pytest.mark.parametrize(
+    "caller,name",
+    [(("--as", MASTER), MASTER), (("--as", SLAVE), SLAVE), ((), "operator")],
+    ids=["the master", "the slave", "the operator"],
+)
+@pytest.mark.parametrize("action", ["set", "add"])
+def test_the_culture_command_hands_the_name_its_check_returned_to_the_store(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caller: tuple[str, ...],
+    name: str,
+    action: str,
+) -> None:
+    swarm = _swarm(env, capsys)
+    _slave(swarm)
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME", raising=False)
+    handed: list[str] = []
+    real = getattr(SwarmCulture, action)
+
+    def spied(self: Any, *given: Any, by: str = "", **more: Any) -> Any:
+        handed.append(by)
+        return real(self, *given, by=by, **more)
+
+    monkeypatch.setattr(SwarmCulture, action, spied)
+    change = _file(tmp_path, CULTURE) if action == "set" else "keep it short"
+
+    assert run("sw", *caller, "culture", action, change) == 0
+    assert handed == [name]
 
 
 @pytest.mark.feature("seat-knowledge-authority")

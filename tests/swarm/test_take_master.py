@@ -328,7 +328,7 @@ def test_take_master_outside_a_claude_session_traces_nothing(taker, monkeypatch)
     from hooks import config
 
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
-    taker[0].culture.set("sw", "- merge fast")
+    taker[0].culture.set("sw", "- merge fast", by="operator")
     assert run("sw", "take-master") == 0
     assert not (config.AGENTIHOOKS_HOME / "injections").exists()
 

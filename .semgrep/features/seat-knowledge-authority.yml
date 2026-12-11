@@ -51,7 +51,8 @@ rules:
           - pattern-not-inside: |
               def $FUNCTION(...):
                   ...
-                  $BY = "" if $ARGS.action == "show" else _master_or_operator(...)
+                  if $ARGS.action != "show":
+                      _master_or_operator(...)
                   ...
     paths:
       include:

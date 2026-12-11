@@ -104,6 +104,7 @@ class SwarmError(RuntimeError):
     pass
 
 
+OPERATOR = "operator"
 ONLY_MASTER_CULTURE = "only the master or the operator changes the swarm culture"
 
 
@@ -279,14 +280,20 @@ class RedisStore:
     def slugs(self):
         return sorted(self.redis.smembers(f"{PREFIX}:index"))
 
-    def culture_writer(self, slug: str, by: str) -> None:
-        """Refuse a culture write by anyone but the operator, a master or a slave of the swarm, or a master or a
-        slave of the Doctor crew that watches it."""
-        from scripts.doctor.priming import doctor_slug
+    def masters(self, *crews: str) -> set[str]:
+        """The names of the masters and slaves at work in the given swarms; a swarm the store does not hold has none."""
+        known = self.slugs()
+        seated = (agent for crew in crews if crew in known for agent in self.agents(crew))
+        return {agent.name for agent in seated if agent.lane in (MASTER, SLAVE) and agent.state != "finished"}
 
-        crews = [crew for crew in (slug, doctor_slug(slug)) if crew in self.slugs()]
-        masters = {agent.name for crew in crews for agent in self.agents(crew) if agent.lane in (MASTER, SLAVE)}
-        if by != "operator" and by not in masters:
+    def culture_writer(self, slug: str, by: str) -> None:
+        """Refuse a culture write whose named caller is not the operator, a master or a slave of the swarm, or a
+        master or a slave of the Doctor crew that watches it. The name is the one the calling path checked."""
+        from scripts.doctor.priming import TEMPLATE, doctor_slug
+
+        doctor = doctor_slug(slug)
+        watched = doctor in self.slugs() and self.config(doctor).template == TEMPLATE
+        if by != OPERATOR and by not in self.masters(slug, *([doctor] if watched else [])):
             raise SwarmError(ONLY_MASTER_CULTURE)
 
     def refusal(self, config: SwarmConfig) -> str:

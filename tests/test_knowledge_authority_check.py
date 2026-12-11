@@ -115,6 +115,22 @@ def test_a_culture_that_writes_before_it_asks_fails_the_store_write_by_name(
     assert _lines(capsys) == _store_failing(TURNED, ("set",))
 
 
+@pytest.mark.feature("culture-write-authority")
+def test_a_store_that_builds_its_culture_with_no_check_fails_the_store_write_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    built = RedisStore.__init__
+
+    def unchecked(self: Any, redis: Any) -> None:
+        built(self, redis)
+        self.culture = SwarmCulture(redis)
+
+    monkeypatch.setattr(RedisStore, "__init__", unchecked)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _store_failing(TURNED)
+
+
 @pytest.mark.feature("seat-knowledge-authority")
 @pytest.mark.parametrize(
     "allowed,what",
