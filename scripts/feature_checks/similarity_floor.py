@@ -29,12 +29,14 @@ def _engine() -> tuple[Register, MemorySource]:
 
 
 def _selection() -> str:
-    """Register.register: a judge that marks every candidate retires the related instruction and no unrelated one."""
+    """Register.register: a judge that marks every candidate retires the related instruction and no unrelated one,
+    and the new instruction is indexed under its ref."""
     engine, source = _engine()
     outcome = engine.register("seat", NEW, NEW)
     checks = (
         ("the related instruction retired", outcome.removed == ("related",)),
         ("every unrelated instruction kept", tuple(entry.ref for entry in source.entries("seat")) == UNRELATED),
+        ("the new instruction indexed", NEW in engine.store.references("seat")),
     )
     return _line("selection", [what for what, held in checks if not held])
 

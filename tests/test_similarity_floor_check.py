@@ -9,7 +9,7 @@ import pytest
 from scripts.feature_checks import similarity_floor as check
 from scripts.instruction_register import gateway
 from scripts.instruction_register.engine import Register
-from scripts.instruction_register.model import Floors
+from scripts.instruction_register.model import Floors, Instruction, Outcome, Vector
 
 pytestmark = pytest.mark.unit
 
@@ -51,6 +51,21 @@ def test_a_selection_without_the_floor_fails_by_name(
 
     assert check.main() == 1
     assert _lines(capsys) == _failing({0: "the related instruction retired, every unrelated instruction kept"})
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
+def test_a_registration_that_indexes_nothing_fails_by_name(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unsaved(
+        self: Register, namespace: str, instruction: Instruction, vector: Vector, removed: tuple[str, ...], *rest: Any
+    ) -> Outcome:
+        return Outcome(instruction, removed, stored=True)
+
+    monkeypatch.setattr(Register, "_save", unsaved)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing({0: "the new instruction indexed"})
 
 
 @pytest.mark.feature("instruction-register-similarity-floor")

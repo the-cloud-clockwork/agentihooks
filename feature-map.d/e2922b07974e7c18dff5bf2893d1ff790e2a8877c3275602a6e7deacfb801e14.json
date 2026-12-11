@@ -25,6 +25,7 @@
     "tests/test_similarity_floor_check.py::test_a_search_that_applies_the_floor_fails_by_name",
     "tests/test_similarity_floor_check.py::test_the_newest_wins_wording_fails_by_name",
     "tests/instruction_register/test_similarity_floor.py::test_a_pending_checkpoint_lists_only_the_guarded_mark_and_its_retry_retires_no_unrelated_note",
-    "tests/instruction_register/test_gateway.py::test_the_judge_request_tells_the_judge_to_replace_only_the_same_specific_subject"
+    "tests/instruction_register/test_gateway.py::test_the_judge_request_tells_the_judge_to_replace_only_the_same_specific_subject",
+    "tests/test_similarity_floor_check.py::test_a_registration_that_indexes_nothing_fails_by_name"
   ]
 }
