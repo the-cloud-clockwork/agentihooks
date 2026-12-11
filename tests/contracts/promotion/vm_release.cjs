@@ -10,7 +10,8 @@ const raisePull = (number, tag, login = 'tcc-main-ci[bot]') => ({ number, user: 
   html_url: `https://github.com/the-cloud-clockwork/antoncore/pull/${number}`,
   head: { ref: `agentihooks-release/${tag}`, sha: `head${number}`, repo: REPO } });
 
-function fixture({ pinned = 'v2.17.1436\n', open = [], branchExists = false, files = [FILE], gate = ['completed', 'success'] } = {}) {
+function fixture({ pinned = 'v2.17.1436\n', raisedPin = 'v2.17.1453\n', open = [], branchExists = false, files = [FILE],
+  gate = ['completed', 'success'] } = {}) {
   const calls = [];
   const record = (name, result) => async params => {
     calls.push([name, params]);
@@ -20,7 +21,10 @@ function fixture({ pinned = 'v2.17.1436\n', open = [], branchExists = false, fil
     paginate: async (method, params) => (await method(params)).data,
     rest: {
       repos: {
-        getContent: record('getContent', { content: encode(pinned), sha: 'blob' }),
+        getContent: async params => {
+          calls.push(['getContent', params]);
+          return { data: { content: encode(params.ref === 'devhead' ? pinned : raisedPin), sha: 'blob' } };
+        },
         createOrUpdateFileContents: record('createOrUpdateFileContents', { commit: { sha: 'raised' } }),
       },
       git: {
@@ -53,7 +57,7 @@ function fixture({ pinned = 'v2.17.1436\n', open = [], branchExists = false, fil
 test('a newer release raises the antoncore dev version file through a pull request into dev', async () => {
   const f = fixture();
   await raise({ github: f.github, core: f.core, release: '2.17.1453' });
-  assert.deepEqual(f.named('getContent'), [{ ...API, path: FILE, ref: 'devhead' }]);
+  assert.deepEqual(f.named('getContent')[0], { ...API, path: FILE, ref: 'devhead' });
   assert.deepEqual(f.named('createRef'), [{ ...API, ref: 'refs/heads/agentihooks-release/v2.17.1453', sha: 'devhead' }]);
   const [write] = f.named('createOrUpdateFileContents');
   assert.equal(write.path, FILE);
@@ -121,6 +125,7 @@ test('a raise is never merged on a red or pending gate, by another author or wit
     { gate: ['in_progress', null] },
     { open: [raisePull(12, 'v2.17.1453', 'someone')] },
     { files: [FILE, '.github/workflows/ci-validate.yml'] },
+    { raisedPin: 'v2.17.1452\n' },
   ];
   for (const options of cases) {
     const f = fixture({ open: [raisePull(12, 'v2.17.1453')], ...options });

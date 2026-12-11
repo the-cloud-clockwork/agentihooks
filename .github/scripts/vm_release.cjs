@@ -66,6 +66,11 @@ async function mergeGreen(github, core, api, current) {
       core.info(`${pull.html_url} changes more than ${FILE}; left for a person`);
       continue;
     }
+    const raised = (await github.rest.repos.getContent({ ...api, path: FILE, ref: pull.head.sha })).data;
+    if (Buffer.from(raised.content, 'base64').toString().trim() !== tag) {
+      core.info(`${pull.html_url} does not pin ${tag}; left for a person`);
+      continue;
+    }
     if (!await gate(github, api, pull.head.sha)) {
       core.info(`${pull.html_url} waits for ${GATE} on ${pull.head.sha}`);
       continue;
@@ -88,7 +93,7 @@ async function raise(github, core, api, release) {
   }
   const raises = (await github.paginate(github.rest.pulls.list, { ...api, state: 'open', base: BASE, per_page: 100 }))
     .map(pull => ({ pull, raised: raiseTag(pull) })).filter(({ raised }) => raised);
-  const ahead = raises.find(({ raised }) => !newer(tag, raised));
+  const ahead = raises.find(({ pull, raised }) => pull.user?.login === AUTHOR && !newer(tag, raised));
   if (ahead) {
     core.info(`${ahead.pull.html_url} already raises ${ahead.raised}; nothing newer to raise`);
     return current;
