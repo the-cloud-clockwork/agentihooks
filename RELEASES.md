@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1460 · 2026-12-11
+
+### 2026-12-11 · 797055122c08 · #15742 · @agenticore-app
+
+**Keep master inbox items when the slave occupant is no longer live**
+
+This change fixes master-to-slave inbox routing so items only redirect to a slave seat when that occupant has a current swarm agent record whose state is neither finished nor ended; otherwise the master keeps the item instead of silently forwarding to an absent recipient. Previously, any occupied seat was treated as a valid target even after the agent had failed to spawn, finished, or ended, causing dropped work. The fix reads live agent state from RedisStore rather than stale execution history, closing a routing gap without touching seat ownership, launch, cleanup, or cron logic.
+
 ## v2.17.1459 · 2026-12-11
 
 ### 2026-12-11 · 942daa967d13 · #15740 · @nestorcolt
