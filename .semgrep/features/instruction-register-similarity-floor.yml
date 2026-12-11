@@ -6,8 +6,7 @@ rules:
       A stored instruction reaches the reranker and the judge of a registration only when its own cosine to
       the new instruction meets the similarity floor, so no answer of either model retires an unrelated one.
       This rule holds only that no module under scripts or hooks builds a Register without handing it its
-      floors; the tests and the live check hold the selection, the search, the judge wording and the restore
-      themselves.
+      floors; the tests and the live check hold the selection, the search and the judge wording themselves.
     patterns:
       - pattern: Register(...)
       - pattern-not: Register(..., floors=$FLOORS, ...)
