@@ -1941,6 +1941,7 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Tests | `test.yml` | `workflow_dispatch` runs |
 | Tick equivalence | `tick-equivalence.yml` | runs under its own name |
 | Tick scale | `tick-scale.yml` | every run |
+| VM release | `vm-release.yml` | every run except a push to `dev` |
 | Worker hive pod | `hive-worker.yml` | every run except a push to `dev` |
 | Worker resources | `worker-resources.yml` | `workflow_dispatch` runs |
 | Writer lock | `writer-lock.yml` | runs under its own name |

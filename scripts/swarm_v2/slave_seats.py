@@ -68,7 +68,11 @@ def reroute_item(redis: Any, sender: str, address: str) -> str:
         return address
     slave_bare = slave_of(bare)
     occupant = SeatRegistry(redis).occupant(seat_address(slug, slave_bare)).occupant  # pyright: ignore[reportUnknownMemberType]
-    return seat_address(slug, slave_bare) if occupant else address
+    live = any(
+        agent.name == occupant and agent.state not in ("finished", "ended")
+        for agent in RedisStore(redis).agents(slug)  # pyright: ignore[reportUnknownMemberType]
+    )
+    return seat_address(slug, slave_bare) if live else address
 
 
 def slave_seat_address(slug: str, master_address: str) -> str:
@@ -87,6 +91,11 @@ def _launch_assignment(master: AgentRecord, front: bool) -> dict[str, Any]:
         "effort": effort_range.master(front)[0],
         "account": master.account,
     }
+
+
+def _beside(master: AgentRecord) -> dict[str, str]:
+    """The hive pin that places a slave on the hive its master runs on, empty when the master names no hive."""
+    return {"hive": master.hive} if master.hive else {}
 
 
 def _paired(store: RedisStore, slug: str, live_masters: dict[str, str]) -> dict[str, AgentRecord]:
@@ -121,7 +130,7 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
         if address in taken:
             continue
         if refused := seat_spawn.placed_elsewhere(  # pyright: ignore[reportUnknownMemberType]
-            runtime, SLAVE, {"id": slave_bare, "seat": address}
+            runtime, SLAVE, {"id": slave_bare, "seat": address, **_beside(master_agent)}
         ):
             actions.append(refused)
             continue
@@ -142,9 +151,11 @@ def _place(
     def prepare(record: AgentRecord) -> dict[str, Any]:
         task: dict[str, Any] = {
             "id": slave_bare,
+            "title": f"slave of master {master.name}",
             "handoff": store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
             "master": master.name,
             "launch_assignment": _launch_assignment(master, front),
+            **_beside(master),
         }
         return tick.primed(store, slug, record.seat, task)  # pyright: ignore[reportUnknownArgumentType]
 

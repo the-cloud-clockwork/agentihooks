@@ -54,7 +54,7 @@ def snapshot(
         "settings": _settings(environ, home, state),
         "bundle": [identity] if identity else [],
         **config_inventory.collect(home, state, installed),
-        "mcp": sorted(installed.get("managed_mcp_servers", [])),
+        "mcp": config_inventory.mcp(home, installed),
         "deps": _deps(),
         "repos": sorted(repo for repo in repos if not repo.startswith("/")),
         **config_probes.sections(environ),
@@ -141,6 +141,9 @@ def failures(found: Mapping[str, Any], sections: tuple[str, ...]) -> list[str]:
     from scripts.hive import config_inventory
 
     errors = config_inventory.errors(found, sections)
+    errors.extend(
+        f"{name} probe {message}" for name, message in found.get("probe_errors", {}).items() if name in sections
+    )
     if "profiles" in sections:
         profiles = config_inventory.reported_profiles(found)
         errors.extend(
@@ -155,6 +158,11 @@ def failures(found: Mapping[str, Any], sections: tuple[str, ...]) -> list[str]:
 
 def summary(found: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> str:
     return " ".join(f"{section}={len(found.get(section, []))}" for section in sections)
+
+
+def unhealthy(found: Mapping[str, Any]) -> bool:
+    failed = {"unknown", "server=silent", "lookup=unreachable", "lookup=refused", "login=signed out"}
+    return bool(found.get("probe_errors")) or any(failed.intersection(found.get(name, [])) for name in PROBED)
 
 
 def _key(hive_id: str) -> str:
@@ -176,11 +184,12 @@ def _repositories(redis: "Redis", repos: list[str]) -> list[str]:
 
 
 def publish(redis: "Redis", local_id: str, repos: list[str]) -> None:
-    """Dependency checks run commands, so a hive refreshes its snapshot only shortly before the last one expires."""
-    if redis.ttl(_key(local_id)) > REFRESH_SECONDS:
+    remaining = redis.ttl(_key(local_id))
+    if remaining > REFRESH_SECONDS and (remaining <= REFRESH_SECONDS * 2 or not unhealthy(read(redis, local_id) or {})):
         return
     found = snapshot(os.environ, Path.home(), registry.home(), _repositories(redis, repos))
-    redis.set(_key(local_id), json.dumps(found), ex=TTL_SECONDS)
+    expiry = REFRESH_SECONDS * 2 if unhealthy(found) else TTL_SECONDS
+    redis.set(_key(local_id), json.dumps(found), ex=expiry)
 
 
 def read(redis: "Redis", hive_id: str) -> dict | None:

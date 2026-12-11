@@ -16,7 +16,7 @@ from scripts.quota_state import CLOSED
 from scripts.routing.reservation import LaunchSlots, master_five_floor, master_week_floor
 from scripts.routing.slots import account_key
 from scripts.swarm import capacity, launch_endings, lease, profile_choice
-from scripts.swarm.store import ROUND_ROBIN, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import ACK_LATER, Placed
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2 import front_door
@@ -422,7 +422,7 @@ class HiveLaunch:
 
         A master may place only on the first live hive of the master hive list."""
         hives = self.hives()
-        hosts = placement.master_hosts(hives, config.master_hives, now) if lane == placement.MASTER else hives
+        hosts = placement.master_hosts(hives, config.master_hives, now) if lane in (placement.MASTER, SLAVE) else hives
         return ([], hosts) if isinstance(hosts, placement.Wait) else (hosts, None)
 
     def _select(
