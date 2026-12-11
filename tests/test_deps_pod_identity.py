@@ -11,6 +11,7 @@ from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler import Scheduler
 from scripts.swarm_v2.herdr import operator_setup
 
+
 @pytest.fixture
 def preflight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     manifest, stamp = tmp_path / "deps.json", tmp_path / "deps.stamp"
