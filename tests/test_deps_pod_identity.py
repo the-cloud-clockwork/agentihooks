@@ -102,7 +102,7 @@ def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
     monkeypatch.setattr(socket, "gethostname", lambda: "new-pod")
     current = Scheduler(state)
     assert current.key("entries") != old_machine.key("entries")
-    assert all(current.get(old[name]) is None for name in ("refresh", "sync"))
+    assert list(current.owned(operator_setup.OWNER)) == []
     assert not operator_setup.installed(root, address, units, current)
     assert deps_preflight.ensure(quiet=True) == 0
 

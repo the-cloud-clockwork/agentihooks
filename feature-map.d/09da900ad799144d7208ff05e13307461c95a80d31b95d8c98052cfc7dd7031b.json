@@ -4,6 +4,7 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-stamp-identity-reset",
   "behaviour": "A hive dependency success stamp is reused only by the hostname that wrote it, so a replacement pod verifies dependencies and recreates both terminal jobs under its current scheduler identity, while same pod caching and desktop legacy stamps remain supported.",
   "seam": "deps_preflight.ensure and stamp_fresh through operator_setup.installed and install with hostname scoped Scheduler job keys",
+  "semgrep_rule": "feature-hive-stamp-identity-reset",
   "tests": [
     "tests/test_deps_pod_identity.py::test_stamp_identity_cache_rules",
     "tests/test_deps_pod_identity.py::test_desktop_legacy_stamp_remains_fresh_without_hive_identity",
