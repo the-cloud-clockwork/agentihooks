@@ -19,9 +19,11 @@ runs:
       env:
         UV_VERSION: ${{ inputs.version }}
       run: |
-        uv_path="$(command -v uv)"
+        uv_path="$HOME/.local/bin/uv"
+        if [[ ! -x "$uv_path" ]]; then uv_path="$(command -v uv)"; fi
         actual="$("$uv_path" --version)"
-        [[ "$actual" == "uv $UV_VERSION" ]] || { echo "::error::Expected uv $UV_VERSION from the runner image, found $actual"; exit 1; }
+        read -r tool version _ <<< "$actual"
+        [[ "$tool" == uv && "$version" == "$UV_VERSION" ]] || { echo "::error::Expected uv $UV_VERSION from the runner image, found $actual"; exit 1; }
         printf '%s\n' "${uv_path%/*}" >> "$GITHUB_PATH"
     - name: Install uv on the hosted runner
       if: runner.environment != 'self-hosted'
