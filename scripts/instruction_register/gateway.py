@@ -19,6 +19,7 @@ from hooks.memory.embedding_process import (
 from hooks.memory.embeddings import EmbeddingModel
 from scripts.instruction_register.model import Candidate, Vector
 from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Reranker
+from scripts.instruction_register.vectors import SIMILARITY_FLOOR
 
 PREFIX = "AGENTIHOOKS_INSTRUCTION_REGISTER"
 DEFAULT_URL = "https://llm.homeofanton.com"
@@ -59,6 +60,7 @@ class Settings:
     rerank_model: str
     judge_model: str
     relevance_floor: float = 0.5
+    similarity_floor: float = SIMILARITY_FLOOR
 
 
 def checked_gateway_url(url: str) -> str:

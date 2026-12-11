@@ -3,6 +3,8 @@ from math import hypot
 
 from scripts.instruction_register.model import Candidate, Instruction, Vector
 
+SIMILARITY_FLOOR = 0.7
+
 
 def cosine(left: Vector, right: Vector) -> float:
     product = sum(a * b for a, b in zip(left, right, strict=True))

@@ -14,7 +14,7 @@ from scripts.instruction_register.model import Candidate, Instruction, Outcome
     ("vector", "relevance", "removed"),
     [
         ((1.0, 0.0), 0.1, ()),
-        ((0.0, 1.0), 0.9, ("old",)),
+        ((0.8, 0.6), 0.9, ("old",)),
         ((1.0, 0.0), 0.49, ()),
         ((1.0, 0.0), 0.5, ("old",)),
         ((1.0, 0.0), 0.51, ("old",)),
@@ -75,7 +75,7 @@ def test_only_eligible_candidates_reach_the_judge_and_search_keeps_all() -> None
     source = MemorySource({"seat": [low, high]})
     store = MemoryVectorStore()
     store.put("seat", low, (1.0, 0.0))
-    store.put("seat", high, (0.0, 1.0))
+    store.put("seat", high, (0.8, 0.6))
     reranker = Mock()
     reranker.rerank.return_value = (Candidate(low, 0.1), Candidate(high, 0.9))
     judge = Mock()

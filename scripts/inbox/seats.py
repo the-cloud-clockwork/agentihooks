@@ -406,6 +406,13 @@ class SeatMemory:
 
         return self._rewrite(address, number, retired)
 
+    def restore(
+        self, address: str, number: int, by: str, reason: str, at: int, retired: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Bring retired learned note `number` (1 based) back to the seat while its retired record is still the one
+        given, keeping who restored it, why and the record it undid."""
+        raise NotImplementedError
+
     def demote(self, address: str, number: int, maturity: str, by: str, reason: str, at: int) -> dict[str, Any]:
         """Lower learned note `number` (1 based) on the seat to a lower maturity, keeping who lowered it, why and the
         warrant it lost."""
