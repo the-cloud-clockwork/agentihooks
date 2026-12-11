@@ -1,0 +1,17 @@
+{
+  "id": "hive-compiled-inventory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-compare-compiled-rules",
+  "behaviour": "Hive comparison verifies compiled role persona bindings and recorded source inventories, includes required installed MCP names independently of foreign ownership, and keeps sanitized failed probe diagnostics while retrying unhealthy snapshots earlier than healthy ones. Older valid renders are informationally stale rather than missing newly added skills.",
+  "seam": "config_inventory.collect, config.snapshot, config_probes.sections and config.publish",
+  "tests": [
+    "tests/hive/test_config_compiled.py::test_compiled_roles_require_binding_evidence_instead_of_loose_rules",
+    "tests/hive/test_config_compiled.py::test_broken_compiled_evidence_fails_even_when_names_match",
+    "tests/hive/test_config_compiled.py::test_recorded_role_sources_do_not_require_skills_added_after_render",
+    "tests/hive/test_config_compiled.py::test_missing_original_skill_and_global_rule_still_fail",
+    "tests/hive/test_config_compiled.py::test_required_installed_foreign_mcp_names_keep_their_ownership",
+    "tests/hive/test_config_compiled.py::test_failed_probe_keeps_redacted_diagnostics_outside_parity_lists",
+    "tests/hive/test_config_compiled.py::test_unhealthy_snapshot_refreshes_early_and_returns_to_healthy_cache"
+  ],
+  "semgrep_rule": "feature-hive-compiled-inventory"
+}
