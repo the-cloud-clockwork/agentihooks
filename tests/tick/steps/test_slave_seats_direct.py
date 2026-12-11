@@ -535,3 +535,20 @@ def test_place_titles_the_slave_task_after_its_master(swarm: RedisStore, monkeyp
     _, tasks, _ = _spawn_through_the_prompt_builder(swarm, monkeypatch)
 
     assert tasks[0]["title"] == "slave of master sw-master-1"
+
+
+ENGINEER_STEPS = ("dev-cycle", "wt.sh new", "Red test, least code to green", "pull request into dev")
+
+
+@pytest.mark.feature("slave-seat-opening-prompt")
+def test_the_slave_opening_names_its_master_and_its_crons_and_no_engineer_code_steps(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, _, texts = _spawn_through_the_prompt_builder(swarm, monkeypatch)
+    opening = texts[0]
+
+    assert "Your master seat is master@sw, held by sw-master-1." in opening
+    assert "Master loop" in opening
+    assert "Slave report" in opening
+    assert all(word in opening for word in ("verdicts", "canon", "operator questions"))
+    assert [step for step in ENGINEER_STEPS if step in opening] == []
