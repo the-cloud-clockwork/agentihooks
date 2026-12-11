@@ -38,7 +38,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - uses: ./.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
         with:
           version: '0.12.23'
           checksum: '9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'

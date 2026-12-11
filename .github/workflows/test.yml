@@ -235,7 +235,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: ./.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -4477,7 +4478,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: ./.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -4820,7 +4822,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: ./.workflow-revision/.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -5189,7 +5192,8 @@ jobs:
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
 
-      - uses: ./.workflow-revision/.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
           version: "0.12.23"
@@ -5415,7 +5419,8 @@ jobs:
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload .github/actions/pattern-download | tar -x -C .workflow-revision
 
-      - uses: ./.workflow-revision/.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -5526,7 +5531,8 @@ jobs:
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
 
-      - uses: ./.workflow-revision/.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -5672,7 +5678,8 @@ jobs:
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload | tar -x -C .workflow-revision
 
-      - uses: ./.workflow-revision/.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -5834,7 +5841,8 @@ jobs:
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
 
-      - uses: ./.workflow-revision/.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
           version: "0.12.23"

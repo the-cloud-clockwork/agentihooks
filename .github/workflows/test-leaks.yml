@@ -37,7 +37,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: ./.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           enable-cache: false

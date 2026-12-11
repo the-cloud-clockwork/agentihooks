@@ -46,7 +46,8 @@ jobs:
           path: ${{ runner.temp }}/swarm-smoke-layers
           key: swarm-smoke-layers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'pyproject.toml', 'README.md', 'docker/swarm/requirements.lock', 'docker/swarm-node/versions.lock', 'docker/swarm-node/requirements.lock', 'scripts/swarm_v2/worker_image.py') }}
           restore-keys: swarm-smoke-layers-${{ runner.os }}-${{ runner.arch }}-
-      - uses: ./.github/actions/setup-uv
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
         with:
           version: '0.12.23'
           enable-cache: false
