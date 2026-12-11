@@ -82,7 +82,6 @@ class InboxSlot:
                 inbox = InboxStore(
                     inbox.redis,
                     persist=inbox.persist,
-                    session_id=inbox.session_id,
                     world=inbox.world,
                     scheduler_cron=True,
                 )

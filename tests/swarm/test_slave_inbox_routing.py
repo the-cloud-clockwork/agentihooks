@@ -149,3 +149,25 @@ def test_master_owned_cron_keeps_provenance_across_inbox_worlds(
     assert len(items) == 1
     assert (items[0].sender, items[0].text) == ("master@323133-1471", "gdoc sweep")
     assert inbox.pending_items(FRONT) == []
+
+
+@pytest.mark.feature("slave-inbox-reroute")
+def test_scheduler_cron_preserves_connected_inbox_storage(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cron_inbox(swarm)
+    inbox = InboxStore(
+        swarm.redis,
+        world="chosen",
+        persist=lambda pipe: pipe.set("cron-proof:persisted", "yes"),
+    )
+    monkeypatch.setattr("scripts.scheduler.slots._inbox", lambda state: inbox)
+    monkeypatch.setattr("scripts.hive.scope.member", lambda environ=None: "member")
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: "chosen")
+    event = {"kind": "cron", "owner": "master@323133-1471", "payload": "gdoc sweep"}
+    InboxSlot(FRONT).deliver(event, "storage-delivery", RedisStateStore(swarm.redis, "scheduler"))
+    items = inbox.pending_items(SLAVE_FRONT)
+    assert len(items) == 1
+    assert (items[0].sender, items[0].text) == ("master@323133-1471", "gdoc sweep")
+    assert swarm.redis.get("cron-proof:persisted") == "yes"
+    assert InboxStore(swarm.redis, world="member").pending_items(SLAVE_FRONT) == []

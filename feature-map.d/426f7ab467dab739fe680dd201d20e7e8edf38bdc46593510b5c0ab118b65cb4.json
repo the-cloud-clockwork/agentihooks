@@ -22,6 +22,7 @@
     "tests/swarm/test_slave_inbox_routing.py::test_master_owned_scheduler_cron_reaches_live_slave",
     "tests/swarm/test_slave_inbox_routing.py::test_scheduler_delivery_preserves_sender_and_liveness_exclusions",
     "tests/swarm/test_slave_inbox_routing.py::test_real_master_message_stays_with_master",
-    "tests/swarm/test_slave_inbox_routing.py::test_master_owned_cron_keeps_provenance_across_inbox_worlds"
+    "tests/swarm/test_slave_inbox_routing.py::test_master_owned_cron_keeps_provenance_across_inbox_worlds",
+    "tests/swarm/test_slave_inbox_routing.py::test_scheduler_cron_preserves_connected_inbox_storage"
   ]
 }
