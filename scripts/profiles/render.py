@@ -519,7 +519,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
     (out / "plans").mkdir()
     if all(mounts[server]["mounted"] for server in required):
         _i.save_json(out / STAMP, current)
-    binding.write(out, name, "claude")
+    binding.write(out, name, "claude", tuple(_features("skills", lambda p: (p / "SKILL.md").is_file(), bundle, dirs)))
     homes.promote(rendered_root(), key, root)
     if not master:
         _drop_login_links(key)
@@ -686,7 +686,12 @@ def render_codex(
         doc["skills"] = {"config": [{"path": str(p / "SKILL.md"), "enabled": False} for p in hidden_skills]}
     _atomic_write(out / "config.toml", tomlkit.dumps(doc))
     _i.save_json(out / STAMP, current)
-    binding.write(out, name, "codex")
+    binding.write(
+        out,
+        name,
+        "codex",
+        tuple({**below, **_features("skills", lambda p: (p / "SKILL.md").is_file(), bundle, dirs), **above}),
+    )
     legacy = operator / f"{name}.config.toml"
     if _codex_stamp(legacy):
         legacy.unlink()

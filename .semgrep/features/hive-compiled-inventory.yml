@@ -1,0 +1,26 @@
+rules:
+  - id: feature-hive-compiled-inventory
+    languages: [python]
+    severity: ERROR
+    message: Grade compiled roles from binding evidence, include installed required MCP names independently of ownership, and give unhealthy probes a shorter cache interval.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              def snapshot(...):
+                  ...
+          - pattern: sorted($INSTALLED.get("managed_mcp_servers", ...))
+      - patterns:
+          - pattern-inside: |
+              def grade(...):
+                  ...
+          - pattern: _present($HOME / "rules", ...)
+      - patterns:
+          - pattern-inside: |
+              def publish(...):
+                  ...
+          - pattern: $REDIS.set(..., ex=TTL_SECONDS)
+    paths:
+      include:
+        - /scripts/hive/config.py
+        - /scripts/hive/config_roles.py
+        - '*.test.py'
