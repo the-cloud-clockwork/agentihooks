@@ -53,7 +53,7 @@ function fixture({ pinned = 'v2.17.1436\n', gates = [['completed', 'success']], 
 test('a newer release raises the antoncore dev version file and merges on a green gate', async () => {
   const f = fixture();
   await raise({ github: f.github, core: f.core, release: '2.17.1453', sleep: f.sleep, now: f.now });
-  assert.deepEqual(f.named('getContent'), [{ owner: 'the-cloud-clockwork', repo: 'antoncore', path: FILE, ref: 'dev' }]);
+  assert.deepEqual(f.named('getContent'), [{ owner: 'the-cloud-clockwork', repo: 'antoncore', path: FILE, ref: 'devhead' }]);
   assert.deepEqual(f.named('createRef'), [{ owner: 'the-cloud-clockwork', repo: 'antoncore', ref: 'refs/heads/agentihooks-release/v2.17.1453', sha: 'devhead' }]);
   const [write] = f.named('createOrUpdateFileContents');
   assert.equal(write.path, FILE);
@@ -71,7 +71,7 @@ test('an equal or older release writes nothing', async () => {
   for (const release of ['v2.17.1436', '2.17.1435', 'v2.16.2000']) {
     const f = fixture();
     await raise({ github: f.github, core: f.core, release, sleep: f.sleep, now: f.now });
-    assert.deepEqual(f.calls.map(([name]) => name), ['getContent'], release);
+    assert.deepEqual(f.calls.map(([name]) => name), ['getRef', 'getContent'], release);
   }
 });
 

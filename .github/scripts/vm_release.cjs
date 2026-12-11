@@ -64,7 +64,8 @@ module.exports = async ({ github, core, release, sleep = ms => new Promise(resol
   const tag = release.startsWith('v') ? release : `v${release}`;
   parse(tag);
   const api = { owner: OWNER, repo: REPO };
-  const file = (await github.rest.repos.getContent({ ...api, path: FILE, ref: BASE })).data;
+  const head = (await github.rest.git.getRef({ ...api, ref: `heads/${BASE}` })).data.object.sha;
+  const file = (await github.rest.repos.getContent({ ...api, path: FILE, ref: head })).data;
   const current = Buffer.from(file.content, 'base64').toString().trim();
   if (!newer(tag, current)) {
     core.info(`antoncore ${BASE} pins ${current}; ${tag} is not newer, nothing to raise`);
@@ -72,7 +73,7 @@ module.exports = async ({ github, core, release, sleep = ms => new Promise(resol
   }
   const branch = `${PREFIX}${tag}`;
   const title = `Install agentihooks ${tag} on the automation VM`;
-  await branchFrom(github, api, branch, (await github.rest.git.getRef({ ...api, ref: `heads/${BASE}` })).data.object.sha);
+  await branchFrom(github, api, branch, head);
   const raised = (await github.rest.repos.createOrUpdateFileContents({ ...api, path: FILE, branch, sha: file.sha,
     message: title, content: Buffer.from(`${tag}\n`).toString('base64') })).data.commit.sha;
   const open = (await github.rest.pulls.list({ ...api, state: 'open', base: BASE, head: `${OWNER}:${branch}` })).data[0];
