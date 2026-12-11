@@ -93,6 +93,11 @@ def test_slave_seat_address_matches_the_bare_seat_before_the_first_at_sign_only(
     assert slave_seat_address(SLUG, f"master@second@{SLUG}") == SLAVE_FRONT
 
 
+@pytest.mark.feature("master-loop-deliver-accepts-slave")
+def test_slave_seat_address_is_empty_off_a_non_master_address() -> None:
+    assert slave_seat_address(SLUG, f"eng@{SLUG}") == ""
+
+
 @pytest.mark.feature("slave-lane-quota-route-parity")
 def test_quota_open_unreserves_a_master_reserved_account_for_the_slave_lane_too(tmp_path) -> None:
     from dataclasses import replace
