@@ -128,3 +128,9 @@ test('a raise is never merged on a red or pending gate, by another author or wit
     assert.deepEqual(f.named('merge'), [], JSON.stringify(options));
   }
 });
+
+test('a green raise that is not newer than the pin is never merged', async () => {
+  const f = fixture({ pinned: 'v2.17.1460\n', open: [raisePull(12, 'v2.17.1453')] });
+  await raise({ github: f.github, core: f.core, release: '2.17.1460' });
+  assert.deepEqual(f.named('merge'), []);
+});

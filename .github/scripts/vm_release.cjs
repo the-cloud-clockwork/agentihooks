@@ -52,11 +52,15 @@ async function gate(github, api, sha) {
   return false;
 }
 
-async function mergeGreen(github, core, api) {
+async function mergeGreen(github, core, api, current) {
   const pulls = await github.paginate(github.rest.pulls.list, { ...api, state: 'open', base: BASE, per_page: 100 });
   for (const pull of pulls) {
     const tag = raiseTag(pull);
     if (!tag || pull.user?.login !== AUTHOR) continue;
+    if (!newer(tag, current)) {
+      core.info(`${pull.html_url} raises ${tag}, not newer than the pinned ${current}; left open`);
+      continue;
+    }
     const files = await github.paginate(github.rest.pulls.listFiles, { ...api, pull_number: pull.number, per_page: 100 });
     if (files.length !== 1 || files[0].filename !== FILE) {
       core.info(`${pull.html_url} changes more than ${FILE}; left for a person`);
@@ -80,14 +84,14 @@ async function raise(github, core, api, release) {
   const current = Buffer.from(file.content, 'base64').toString().trim();
   if (!newer(tag, current)) {
     core.info(`${REPO} ${BASE} pins ${current}; ${tag} is not newer, nothing to raise`);
-    return;
+    return current;
   }
   const raises = (await github.paginate(github.rest.pulls.list, { ...api, state: 'open', base: BASE, per_page: 100 }))
     .map(pull => ({ pull, raised: raiseTag(pull) })).filter(({ raised }) => raised);
   const ahead = raises.find(({ raised }) => !newer(tag, raised));
   if (ahead) {
     core.info(`${ahead.pull.html_url} already raises ${ahead.raised}; nothing newer to raise`);
-    return;
+    return current;
   }
   const branch = `${PREFIX}${tag}`;
   const title = `Install agentihooks ${tag} on the automation VM`;
@@ -102,10 +106,10 @@ async function raise(github, core, api, release) {
     await deleteBranch(github, api, older.head.ref);
   }
   core.info(`Raise pull request ${pull.html_url} sets ${FILE} to ${tag}`);
+  return current;
 }
 
 module.exports = async ({ github, core, release }) => {
   const api = { owner: OWNER, repo: REPO };
-  await raise(github, core, api, release);
-  await mergeGreen(github, core, api);
+  await mergeGreen(github, core, api, await raise(github, core, api, release));
 };

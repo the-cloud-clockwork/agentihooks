@@ -23,6 +23,7 @@ def test_every_published_stable_release_starts_the_raise_with_its_tag() -> None:
     triggers = workflow.get("on", workflow.get(True))
     assert triggers["push"] == {"branches": ["dev"]}
     assert triggers["release"] == {"types": ["published"]}
+    assert triggers["schedule"] == [{"cron": "7,37 * * * *"}]
     assert triggers["workflow_dispatch"]["inputs"]["release"]["required"] is True
     job = workflow["jobs"]["raise"]
     assert job["if"] == (

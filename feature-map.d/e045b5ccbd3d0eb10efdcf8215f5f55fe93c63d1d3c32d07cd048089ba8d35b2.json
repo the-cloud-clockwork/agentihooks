@@ -2,7 +2,7 @@
   "id": "vm-release-raises-antoncore-version",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-vm-hive-follows-release",
-  "behaviour": "Every agentihooks dev push, published release or dispatch raises the automation VM pin to the newest stable release through an antoncore pull request into dev that writes the tag into the automation VM agentihooks version file and closes older raise pull requests, never rewriting an open raise for the same or a newer release; it squash merges a raise opened by the tcc CI App that changes only that file once Gate Required passed on its head, and never on a red or pending gate, another author or other files.",
+  "behaviour": "Every agentihooks dev push, published release, half hourly schedule or dispatch raises the automation VM pin to the newest stable release through an antoncore pull request into dev that writes the tag into the automation VM agentihooks version file and closes older raise pull requests, never rewriting an open raise for the same or a newer release; it squash merges a raise opened by the tcc CI App that changes only that file once Gate Required passed on its head, and never on a red or pending gate, another author, other files or a tag not newer than the pin.",
   "seam": "the VM release workflow and its raise script against the antoncore dev version file, its open raise pull requests and their Gate Required",
   "tests": [
     "tests/contracts/promotion/test_vm_release.py::test_a_release_raises_the_automation_vm_version_through_an_antoncore_dev_pull_request",
