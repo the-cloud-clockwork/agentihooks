@@ -98,28 +98,32 @@ def held_store_promote(store: Any, args: argparse.Namespace) -> None:
 
 def open_culture(store: Any, args: argparse.Namespace) -> None:
     # ruleid: feature-seat-knowledge-authority
-    instruction_cli.culture(store, args, open)
+    instruction_cli.culture(store, args, open, "")
+
+
+def dropped_name_culture(store: Any, args: argparse.Namespace) -> None:
+    if args.action != "show":
+        _master_or_operator(store, args, "refused")
+    # ruleid: feature-seat-knowledge-authority
+    instruction_cli.culture(store, args, open, "")
 
 
 def held_culture(store: Any, args: argparse.Namespace) -> None:
-    if args.action != "show":
-        _master_or_operator(store, args, "refused")
+    by = "" if args.action == "show" else _master_or_operator(store, args, "refused")
     # ok: feature-seat-knowledge-authority
-    instruction_cli.culture(store, args, open)
+    instruction_cli.culture(store, args, open, by)
 
 
 def show_only_culture(store: Any, args: argparse.Namespace) -> None:
-    if args.action == "show":
-        _master_or_operator(store, args, "refused")
+    by = _master_or_operator(store, args, "refused") if args.action == "show" else ""
     # ruleid: feature-seat-knowledge-authority
-    instruction_cli.culture(store, args, open)
+    instruction_cli.culture(store, args, open, by)
 
 
 def add_only_culture(store: Any, args: argparse.Namespace) -> None:
-    if args.action == "add":
-        _master_or_operator(store, args, "refused")
+    by = "" if args.action != "add" else _master_or_operator(store, args, "refused")
     # ruleid: feature-seat-knowledge-authority
-    instruction_cli.culture(store, args, open)
+    instruction_cli.culture(store, args, open, by)
 
 
 def open_store_culture(store: Any, args: argparse.Namespace) -> None:
@@ -130,12 +134,11 @@ def open_store_culture(store: Any, args: argparse.Namespace) -> None:
 
 
 def held_store_culture(store: Any, args: argparse.Namespace) -> None:
-    if args.action != "show":
-        _master_or_operator(store, args, "refused")
+    by = "" if args.action == "show" else _master_or_operator(store, args, "refused")
     # ok: feature-seat-knowledge-authority
-    store.culture.add(args.slug, args.text)
+    store.culture.add(args.slug, args.text, by=by)
     # ok: feature-seat-knowledge-authority
-    store.culture.set(args.slug, args.text)
+    store.culture.set(args.slug, args.text, by=by)
 
 
 def open_learn(store: Any, args: argparse.Namespace, agent: Any) -> None:

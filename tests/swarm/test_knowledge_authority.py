@@ -91,7 +91,7 @@ def test_a_worker_or_an_unknown_caller_may_not_change_the_culture(
     action: str,
 ) -> None:
     swarm = _swarm(env, capsys)
-    swarm.culture.set("sw", CULTURE)
+    swarm.culture.set("sw", CULTURE, by="operator")
     change = _file(tmp_path, "- shout\n") if action == "set" else "shout"
 
     assert run("sw", "--as", caller, "culture", action, change) == 1
@@ -100,7 +100,7 @@ def test_a_worker_or_an_unknown_caller_may_not_change_the_culture(
     assert swarm.culture.get("sw") == CULTURE
 
 
-@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.feature("culture-write-authority")
 @pytest.mark.parametrize("caller", STRANGERS, ids=[*IDS, "an empty caller", "no caller"])
 @pytest.mark.parametrize("write,change", [("set", "- shout\n"), ("add", "shout")])
 def test_the_store_refuses_a_culture_write_by_anyone_but_a_master_or_the_operator(
@@ -120,7 +120,7 @@ def test_the_store_refuses_a_culture_write_by_anyone_but_a_master_or_the_operato
     assert swarm.culture.get("sw") == CULTURE
 
 
-@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.feature("culture-write-authority")
 @pytest.mark.parametrize("caller", ["operator", MASTER, SLAVE], ids=["the operator", "the master", "the slave"])
 def test_the_store_lets_the_operator_the_master_and_the_slave_change_the_culture(
     env: tuple[Any, Any, Any],  # noqa: F811
@@ -145,7 +145,7 @@ def test_everyone_may_read_the_culture(
     caller: str,
 ) -> None:
     swarm = _swarm(env, capsys)
-    swarm.culture.set("sw", CULTURE)
+    swarm.culture.set("sw", CULTURE, by="operator")
 
     assert run("sw", "--as", caller, "culture", "show") == 0
 

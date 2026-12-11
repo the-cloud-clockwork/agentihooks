@@ -1,8 +1,9 @@
 """Live check of the seat knowledge authority feature: promoting a learned note to canon, retiring a note, demoting
 a note, setting or adding to the swarm culture and writing a canon note are refused for a worker and for a caller
-the swarm does not know before anything is written or printed, and run for the master and for its slave. It prints
-one line per command, reads the null device as the culture file and the local correction index, and writes
-nothing."""
+the swarm does not know before anything is written or printed, and run for the master and for its slave. The store's
+own culture write refuses a worker, an unknown caller and no caller before it asks Redis, and lets the operator, the
+master and the slave reach it. It prints one line per command and one for the store's write, reads the null device as
+the culture file and the local correction index, and writes nothing."""
 
 import argparse
 import contextlib
@@ -12,8 +13,9 @@ import sys
 from types import SimpleNamespace
 from typing import Any
 
+from scripts.inbox.seats import SwarmCulture
 from scripts.swarm import cli, learned_cli
-from scripts.swarm.store import MASTER, SLAVE, SwarmError
+from scripts.swarm.store import MASTER, ONLY_MASTER_CULTURE, SLAVE, RedisStore, SwarmError
 
 SLUG = "sw"
 LEAD = "master@a1b2c3-0001"
@@ -64,6 +66,11 @@ REFUSED = ("the refusal of a worker", "the refusal of an unknown caller")
 WRITES = ((LEAD, "the master's write"), (AIDE, "the slave's write"))
 HELD = "the {part} command holds its authority"
 LACKS = "FAIL: the {part} command lacks {what}"
+ACTIONS = ("set", "add")
+TURNED = ((WORKER, REFUSED[0]), (STRANGER, REFUSED[1]), ("", "the refusal of no caller"))
+ADMITTED = (("operator", "the operator's write"), *WRITES)
+STORE_HELD = "the store's culture write holds its authority"
+STORE_LACKS = "FAIL: the store's culture write lacks {what}"
 
 
 class _Store:
@@ -78,6 +85,9 @@ class _Store:
     def config(self, slug: str) -> None:
         return None
 
+    def slugs(self) -> list[str]:
+        return list(ROSTER)
+
     def agents(self, slug: str) -> list[Any]:
         return ROSTER[slug]
 
@@ -85,13 +95,46 @@ class _Store:
         self.writes += 1
         return ENTRY
 
-    def _set(self, *given: Any) -> list[Any]:
+    def _set(self, *given: Any, **fields: Any) -> list[Any]:
         self._wrote()
         return []
 
     def _demoted(self, *given: Any, **fields: Any) -> dict[str, Any]:
         self._wrote()
         return {"maturity": "insight", "demotions": [{"from": "canon", "to": "insight"}]}
+
+
+class _Reached(Exception):
+    """The culture asked its Redis for something: its write began."""
+
+
+class _Redis:
+    """A Redis that ends a write at its first use, so a culture that reaches it was let through."""
+
+    def __getattr__(self, name: str) -> Any:
+        raise _Reached(name)
+
+
+def _written(action: str, caller: str) -> str:
+    """How the store's own culture answers this caller's write: its refusal, or `reached` once it asks Redis."""
+    store: Any = _Store()
+    culture = SwarmCulture(_Redis(), lambda slug, by: RedisStore.culture_writer(store, slug, by))
+    try:
+        getattr(culture, action)(SLUG, "say it plainly", by=caller)
+    except SwarmError as exc:
+        return str(exc)
+    except _Reached:
+        return "reached"
+    return "silent"
+
+
+def _store_write() -> str:
+    """The store's culture write: a worker, an unknown caller and no caller are refused before Redis is asked, and
+    the operator, the master and the slave reach it, for set and for add."""
+    asked = [(action, caller, what, ONLY_MASTER_CULTURE) for action in ACTIONS for caller, what in TURNED]
+    asked += [(action, caller, what, "reached") for action in ACTIONS for caller, what in ADMITTED]
+    missing = [f"{what} on {action}" for action, caller, what, answer in asked if _written(action, caller) != answer]
+    return STORE_LACKS.format(what=" and ".join(missing)) if missing else STORE_HELD
 
 
 def _answer(handler: str, caller: str, fields: dict[str, Any]) -> tuple[str, int, bool]:
@@ -117,8 +160,9 @@ def _command(part: str, handler: str, message: str, unknown: str, fields: dict[s
 
 
 def lines() -> list[str]:
-    """One line per command, failing where the command lacks a refusal, the master's write or the slave's."""
-    return [_command(*command) for command in COMMANDS]
+    """One line per command, failing where the command lacks a refusal, the master's write or the slave's, then
+    one line for the store's own culture write."""
+    return [*(_command(*command) for command in COMMANDS), _store_write()]
 
 
 def main() -> int:

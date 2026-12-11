@@ -4,7 +4,7 @@
   "operator_words": "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands.",
   "ordered_at": "2026-12-10",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
-  "behaviour": "Canon, retirement, demotion and the swarm culture belong to the master, its slave and the operator. agentihooks swarm <slug> promote SEAT NUMBER canon, retire SEAT NUMBER, demote SEAT NUMBER MATURITY, culture set FILE and culture add TEXT refuse a worker and a caller the swarm does not know before anything is written or printed, each with its own refusal. The master's, the slave's and the operator's calls run, and a promotion, a retirement and a demotion record who made them. A slave also writes a canon note with its warrant as the master does, and counts as a master nowhere else: every other master only command still refuses it. culture show stays open to everyone and a promotion below canon stays open to every agent and keeps who made it. The Doctor's culture intervention writes through the store and is outside this entry.",
+  "behaviour": "Canon, retirement, demotion and the swarm culture belong to the master, its slave and the operator. agentihooks swarm <slug> promote SEAT NUMBER canon, retire SEAT NUMBER, demote SEAT NUMBER MATURITY, culture set FILE and culture add TEXT refuse a worker and a caller the swarm does not know before anything is written or printed, each with its own refusal. The master's, the slave's and the operator's calls run, and a promotion, a retirement and a demotion record who made them. A slave also writes a canon note with its warrant as the master does, and counts as a master nowhere else: every other master only command still refuses it. culture show stays open to everyone and a promotion below canon stays open to every agent and keeps who made it. The culture command hands the name its check returned on to the store's write. The store's own culture check and the Doctor's culture intervention are held by the culture write authority entry.",
   "seam": "scripts.swarm.cli.cmd_promote, scripts.swarm.cli.cmd_retire, scripts.swarm.cli.cmd_demote, scripts.swarm.cli.cmd_culture, scripts.swarm.cli.cmd_learned",
   "semgrep_rule": "feature-seat-knowledge-authority",
   "live_check": [
@@ -35,12 +35,6 @@
     "tests/swarm/test_knowledge_authority.py::test_a_worker_or_an_unknown_caller_may_not_demote_a_note",
     "tests/swarm/test_knowledge_authority.py::test_the_master_demotes_a_note_under_its_own_name",
     "tests/swarm/test_knowledge_authority.py::test_the_slave_demotes_a_note_under_its_own_name",
-    "tests/swarm/test_knowledge_authority.py::test_the_operator_demotes_a_note_under_its_own_name",
-    "tests/swarm/test_knowledge_authority.py::test_the_store_refuses_a_culture_write_by_anyone_but_a_master_or_the_operator",
-    "tests/swarm/test_knowledge_authority.py::test_the_store_lets_the_operator_the_master_and_the_slave_change_the_culture",
-    "tests/doctor/test_interventions.py::test_culture_refuses_anyone_but_the_crew_master_or_the_operator_before_it_reads_the_file",
-    "tests/doctor/test_interventions.py::test_culture_refuses_a_crew_name_while_the_doctor_swarm_seats_no_master",
-    "tests/doctor/test_interventions.py::test_culture_lets_the_operator_and_the_crew_master_through",
-    "tests/doctor/test_interventions.py::test_the_store_lets_the_crew_master_change_the_watched_culture_and_refuses_a_crew_worker"
+    "tests/swarm/test_knowledge_authority.py::test_the_operator_demotes_a_note_under_its_own_name"
   ]
 }

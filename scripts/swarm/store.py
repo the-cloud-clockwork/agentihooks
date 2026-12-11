@@ -104,6 +104,9 @@ class SwarmError(RuntimeError):
     pass
 
 
+ONLY_MASTER_CULTURE = "only the master or the operator changes the swarm culture"
+
+
 class Unreachable(SwarmError):
     pass
 
@@ -247,7 +250,7 @@ class RedisStore:
         self.redis = redis
         self.seats = SeatRegistry(redis)
         self.memory = SeatMemory(redis)
-        self.culture = SwarmCulture(redis)
+        self.culture = SwarmCulture(redis, self.culture_writer)
         self.names = NameRegistry(redis)
         self.execution_registry = ExecutionRegistry(self)
 
@@ -275,6 +278,16 @@ class RedisStore:
 
     def slugs(self):
         return sorted(self.redis.smembers(f"{PREFIX}:index"))
+
+    def culture_writer(self, slug: str, by: str) -> None:
+        """Refuse a culture write by anyone but the operator, a master or a slave of the swarm, or a master or a
+        slave of the Doctor crew that watches it."""
+        from scripts.doctor.priming import doctor_slug
+
+        crews = [crew for crew in (slug, doctor_slug(slug)) if crew in self.slugs()]
+        masters = {agent.name for crew in crews for agent in self.agents(crew) if agent.lane in (MASTER, SLAVE)}
+        if by != "operator" and by not in masters:
+            raise SwarmError(ONLY_MASTER_CULTURE)
 
     def refusal(self, config: SwarmConfig) -> str:
         """Why create would refuse CONFIG, empty when it takes it; callers ask before they mark a ledger."""

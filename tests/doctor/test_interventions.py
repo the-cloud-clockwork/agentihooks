@@ -59,8 +59,9 @@ def store():
     return found
 
 
-def context(store, run=None, **paths):
-    return interventions.Context(store, FakeLedger(), WATCHED, DOCTOR, run or FakeRun({"rev-parse": "dev\n"}), **paths)
+def context(store: Any, run: Any = None, **paths: Any) -> Any:
+    ran = run or FakeRun({"rev-parse": "dev\n"})
+    return interventions.Context(store, FakeLedger(), WATCHED, DOCTOR, ran, by="operator", **paths)
 
 
 def args(to="", text="", file=""):
@@ -407,7 +408,7 @@ def _called(store: Any, caller: dict[str, Any]) -> Any:
     return interventions.Context(store, FakeLedger(), WATCHED, DOCTOR, FakeRun(), **caller)
 
 
-@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.feature("culture-write-authority")
 @pytest.mark.parametrize(
     "caller",
     [{"by": ENGINEER}, {"by": HAND}, {"by": LEAD}, {"by": "nobody"}, {"by": ""}, {}],
@@ -428,7 +429,7 @@ def test_culture_refuses_anyone_but_the_crew_master_or_the_operator_before_it_re
     assert store.culture.get(WATCHED) == "Prove every fix.\n" and ctx.ledger.noted == []
 
 
-@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.feature("culture-write-authority")
 def test_culture_refuses_a_crew_name_while_the_doctor_swarm_seats_no_master(store: Any, tmp_path: Path) -> None:
     (tmp_path / "culture.md").write_text("Prove every fix.\n")
     ctx = _called(store, {"by": CHIEF})
@@ -439,7 +440,7 @@ def test_culture_refuses_a_crew_name_while_the_doctor_swarm_seats_no_master(stor
     assert str(refused.value) == CREW_ONLY and store.culture.get(WATCHED) == ""
 
 
-@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.feature("culture-write-authority")
 @pytest.mark.parametrize("caller", ["operator", CHIEF], ids=["the operator", "the crew master"])
 def test_culture_lets_the_operator_and_the_crew_master_through(store: Any, tmp_path: Path, caller: str) -> None:
     _crew(store)
@@ -451,7 +452,7 @@ def test_culture_lets_the_operator_and_the_crew_master_through(store: Any, tmp_p
     assert store.culture.get(WATCHED) == "Prove every fix.\n" and logged_on_both(ctx)
 
 
-@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.feature("culture-write-authority")
 def test_the_store_lets_the_crew_master_change_the_watched_culture_and_refuses_a_crew_worker(store: Any) -> None:
     _crew(store)
     chief: dict[str, Any] = {"by": CHIEF}

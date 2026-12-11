@@ -1,0 +1,24 @@
+rules:
+  - id: feature-culture-write-authority
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The swarm store checks who writes the swarm culture: every culture write under scripts and hooks names its
+      caller with by, and that caller is the name an authority check returned, never a text written at the call.
+      A write with no caller is refused by the store as an unknown caller, and a caller spelled out at the call
+      would pass the store's check with no check behind it. This rule holds only the shape of the call; the tests
+      and the live check hold who is refused, the refusal words and the order themselves.
+    pattern-either:
+      - patterns:
+          - pattern: $STORE.culture.set(...)
+          - pattern-not: $STORE.culture.set(..., by=$BY, ...)
+      - patterns:
+          - pattern: $STORE.culture.add(...)
+          - pattern-not: $STORE.culture.add(..., by=$BY, ...)
+      - pattern: $STORE.culture.set(..., by="...", ...)
+      - pattern: $STORE.culture.add(..., by="...", ...)
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'

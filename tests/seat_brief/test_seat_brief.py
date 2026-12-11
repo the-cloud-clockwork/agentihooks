@@ -91,7 +91,7 @@ def test_a_swarm_seat_brief_prints_its_culture_handoff_latest_recap_canon_and_ow
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store.put_handoff("sw", "t1", HANDOFF, seat=SEAT)
-    store.culture.set("sw", "Merge on green.\n")
+    store.culture.set("sw", "Merge on green.\n", by="operator")
     store.memory.add_recap(SEAT, "earlier", "t0", "older recap", at=1)
     store.memory.add_recap(SEAT, "earlier", "t0", "newest recap", at=2)
     store.memory.learn(SEAT, "earlier", "own note", 1, "note")
@@ -161,7 +161,7 @@ def test_a_corrected_learned_note_stays_withheld_from_the_brief(
 def test_a_corrected_culture_line_stays_withheld_by_its_swarm_source(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    store.culture.set("sw", "# How\n- Push straight to dev because review is slow\n- plain words\n")
+    store.culture.set("sw", "# How\n- Push straight to dev because review is slow\n- plain words\n", by="operator")
     source = "culture:sw#2"
     injection_trace.record("sess-culture", "culture", source, "an older wording", {"swarm": "sw", "line": 2})
     injection_trace.correct("sess-culture", source, "/repos/agentihooks", "dev is protected")

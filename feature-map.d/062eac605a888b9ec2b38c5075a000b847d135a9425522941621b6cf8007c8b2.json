@@ -1,0 +1,26 @@
+{
+  "id": "culture-write-authority",
+  "origin": "operator",
+  "operator_words": "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
+  "behaviour": "The swarm store checks who writes the swarm culture, so every path to it is covered. A culture built by the store refuses set and add for a caller that is not the operator, a master or a slave of the swarm, or a master or a slave of the Doctor crew that watches it; a write that names no caller is refused as an unknown caller. The refusal comes before the first write and says only the master or the operator changes the swarm culture. A culture built with no store has no swarm to ask and checks nothing, and no module under scripts or hooks writes through one. agentihooks doctor <slug> intervene culture resolves its caller first: the operator, or a master or a slave of the Doctor crew. Anyone else, the watched swarm's own master included, and any name while the Doctor swarm seats no master, is refused before the culture file is read and before the watched swarm's culture changes.",
+  "seam": "scripts.inbox.seats.SwarmCulture.set, scripts.inbox.seats.SwarmCulture.add, scripts.swarm.store.RedisStore.culture_writer, scripts.swarm.instruction_cli.culture, scripts.doctor.interventions.culture, scripts.doctor.cli.cmd_intervene",
+  "semgrep_rule": "feature-culture-write-authority",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.knowledge_authority"
+  ],
+  "tests": [
+    "tests/swarm/test_knowledge_authority.py::test_the_store_refuses_a_culture_write_by_anyone_but_a_master_or_the_operator",
+    "tests/swarm/test_knowledge_authority.py::test_the_store_lets_the_operator_the_master_and_the_slave_change_the_culture",
+    "tests/doctor/test_interventions.py::test_culture_refuses_anyone_but_the_crew_master_or_the_operator_before_it_reads_the_file",
+    "tests/doctor/test_interventions.py::test_culture_refuses_a_crew_name_while_the_doctor_swarm_seats_no_master",
+    "tests/doctor/test_interventions.py::test_culture_lets_the_operator_and_the_crew_master_through",
+    "tests/doctor/test_interventions.py::test_the_store_lets_the_crew_master_change_the_watched_culture_and_refuses_a_crew_worker",
+    "tests/test_knowledge_authority_check.py::test_a_store_check_that_lets_everyone_through_fails_the_store_write_by_name",
+    "tests/test_knowledge_authority_check.py::test_a_store_check_that_refuses_everyone_fails_the_store_write_by_name",
+    "tests/test_knowledge_authority_check.py::test_a_culture_that_writes_before_it_asks_fails_the_store_write_by_name"
+  ]
+}
