@@ -145,7 +145,7 @@ def _pending(record, own: str | None, age: int) -> bool:
     return age < PENDING_MS and (record is None or (record[0] != own and record[1].state == STARTING))
 
 
-def _local_worker(agent) -> bool:
+def _local_worker(agent: AgentRecord) -> bool:
     from scripts.swarm.commands import hive_id
 
     return (
