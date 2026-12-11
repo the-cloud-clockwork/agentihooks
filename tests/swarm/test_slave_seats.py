@@ -1,4 +1,5 @@
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -235,3 +236,222 @@ def test_slave_lane_gets_master_permission_and_quota_parity() -> None:
     )
     assert ledger_enhancement.apply(doc, op, ctx) is True
     assert doc["tasks"][0]["enhancement"] == "planned"
+
+
+def test_paired_excludes_an_occupant_missing_only_harness(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-master-1", "master", "master", seat=FRONT, model="opus", effort="high"))
+    assert _paired(swarm, SLUG, {FRONT: "sw-master-1"}) == {}
+
+
+def test_paired_excludes_an_occupant_missing_only_model(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-master-1", "master", "master", seat=FRONT, harness="claude", effort="high"))
+    assert _paired(swarm, SLUG, {FRONT: "sw-master-1"}) == {}
+
+
+def test_paired_excludes_an_occupant_missing_only_effort(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus"))
+    assert _paired(swarm, SLUG, {FRONT: "sw-master-1"}) == {}
+
+
+def test_paired_maps_a_numbered_master_address_to_its_bare_label(swarm: RedisStore) -> None:
+    second = f"master-2@{SLUG}"
+    swarm.put_agent(
+        SLUG,
+        AgentRecord("sw-master-9", "master", "master", seat=second, harness="claude", model="opus", effort="high"),
+    )
+    paired = _paired(swarm, SLUG, {second: "sw-master-9"})
+    assert set(paired) == {"master-2"}
+    assert paired["master-2"].name == "sw-master-9"
+
+
+def test_retire_orphans_skips_a_non_slave_lane_agent(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-master-1", "master", "master", seat=FRONT, state="working"))
+
+    class _Runtime:
+        def live_names(self) -> set[str]:
+            return set()
+
+        def retire(self, agent: AgentRecord, homes: list[Path]) -> bool:
+            raise AssertionError("retire must not be called for a non-slave agent")
+
+    actions = slave_seats._retire_orphans(SLUG, swarm, _Runtime(), {}, set())
+    assert actions == []
+    assert "sw-master-1" in {a.name for a in swarm.agents(SLUG)}
+
+
+def test_retire_orphans_skips_a_finished_slave(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="finished"))
+
+    class _Runtime:
+        def live_names(self) -> set[str]:
+            return set()
+
+        def retire(self, agent: AgentRecord, homes: list[Path]) -> bool:
+            raise AssertionError("retire must not be called for a finished slave")
+
+    actions = slave_seats._retire_orphans(SLUG, swarm, _Runtime(), {}, set())
+    assert actions == []
+    assert "sw-slave-1" in {a.name for a in swarm.agents(SLUG)}
+
+
+def test_retire_orphans_skips_a_slave_whose_seat_is_not_slave_shaped(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat="", state="working"))
+
+    class _Runtime:
+        def live_names(self) -> set[str]:
+            return set()
+
+        def retire(self, agent: AgentRecord, homes: list[Path]) -> bool:
+            raise AssertionError("retire must not be called off a non-slave-shaped seat")
+
+    actions = slave_seats._retire_orphans(SLUG, swarm, _Runtime(), {}, set())
+    assert actions == []
+    assert "sw-slave-1" in {a.name for a in swarm.agents(SLUG)}
+
+
+def test_retire_orphans_skips_a_slave_whose_master_seat_is_still_live(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
+
+    class _Runtime:
+        def live_names(self) -> set[str]:
+            return {"sw-slave-1"}
+
+        def retire(self, agent: AgentRecord, homes: list[Path]) -> bool:
+            raise AssertionError("retire must not be called while the master seat is live")
+
+    actions = slave_seats._retire_orphans(SLUG, swarm, _Runtime(), {FRONT: "sw-master-1"}, {"sw-slave-1"})
+    assert actions == []
+    assert "sw-slave-1" in {a.name for a in swarm.agents(SLUG)}
+
+
+def test_retire_orphans_reports_stuck_when_a_live_slave_will_not_retire(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
+
+    class _Runtime:
+        def live_names(self) -> set[str]:
+            return {"sw-slave-1"}
+
+        def retire(self, agent: AgentRecord, homes: list[Path]) -> bool:
+            return False
+
+    actions = slave_seats._retire_orphans(SLUG, swarm, _Runtime(), {}, {"sw-slave-1"})
+    assert actions == [slave_seats.STUCK.format(name="sw-slave-1")]
+    assert "sw-slave-1" in {a.name for a in swarm.agents(SLUG)}
+
+
+def test_retire_orphans_drops_a_dead_slave_without_calling_retire(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
+
+    class _Runtime:
+        def live_names(self) -> set[str]:
+            return set()
+
+        def retire(self, agent: AgentRecord, homes: list[Path]) -> bool:
+            raise AssertionError("retire must not be called for a slave no longer live")
+
+    actions = slave_seats._retire_orphans(SLUG, swarm, _Runtime(), {}, set())
+    assert actions == [slave_seats.RETIRED.format(name="sw-slave-1", seat=SLAVE_FRONT)]
+    assert "sw-slave-1" not in {a.name for a in swarm.agents(SLUG)}
+
+
+def test_run_skips_a_paired_master_whose_slave_seat_is_already_taken(swarm: RedisStore) -> None:
+    swarm.put_agent(
+        SLUG,
+        AgentRecord(
+            "sw-master-1",
+            "master",
+            "master",
+            seat=FRONT,
+            harness="claude",
+            model="opus",
+            effort="high",
+            state="working",
+        ),
+    )
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
+    config = swarm.config(SLUG)
+    runtime = SimpleNamespace(live_names=lambda: {"sw-master-1", "sw-slave-1"})
+    actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
+    assert actions == []
+
+
+def test_run_reports_a_placed_elsewhere_refusal(swarm: RedisStore) -> None:
+    swarm.put_agent(
+        SLUG,
+        AgentRecord(
+            "sw-master-1",
+            "master",
+            "master",
+            seat=FRONT,
+            harness="claude",
+            model="opus",
+            effort="high",
+            state="working",
+        ),
+    )
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+    runtime = SimpleNamespace(
+        live_names=lambda: {"sw-master-1"}, placement_refusal=lambda lane, task: "no room for the slave"
+    )
+    actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
+    assert actions == ["no room for the slave"]
+
+
+def test_run_reports_a_no_slot_refusal(swarm: RedisStore) -> None:
+    swarm.put_agent(
+        SLUG,
+        AgentRecord(
+            "sw-master-1",
+            "master",
+            "master",
+            seat=FRONT,
+            harness="claude",
+            model="opus",
+            effort="high",
+            state="working",
+        ),
+    )
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+    runtime = SimpleNamespace(live_names=lambda: {"sw-master-1"}, has_capacity=lambda config: False)
+    actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
+    assert actions == ["no session slot for the slave, waiting"]
+
+
+def test_run_places_a_paired_master_with_no_refusal(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    swarm.put_agent(
+        SLUG,
+        AgentRecord(
+            "sw-master-1",
+            "master",
+            "master",
+            seat=FRONT,
+            harness="claude",
+            model="opus",
+            effort="high",
+            state="working",
+        ),
+    )
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+    runtime = SimpleNamespace(live_names=lambda: {"sw-master-1"}, has_capacity=lambda config: True)
+    calls: list[tuple[str, str, str, int]] = []
+
+    def fake_place(
+        slug: str,
+        config: SwarmConfig,
+        store: RedisStore,
+        runtime: Any,
+        slave_bare: str,
+        master: AgentRecord,
+        now_ms: int,
+    ) -> str:
+        calls.append((slug, slave_bare, master.name, now_ms))
+        return "placed!"
+
+    monkeypatch.setattr(slave_seats, "_place", fake_place)
+    actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 777)
+    assert actions == ["placed!"]
+    assert calls == [(SLUG, "slave", "sw-master-1", 777)]
