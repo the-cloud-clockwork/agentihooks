@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import reaper, tick
@@ -17,12 +16,16 @@ SLAVE_FRONT = f"slave@{SLUG}"
 
 
 @pytest.fixture
-def server() -> fakeredis.FakeServer:
+def server():
+    import fakeredis
+
     return fakeredis.FakeServer()
 
 
 @pytest.fixture
-def swarm(server: fakeredis.FakeServer) -> RedisStore:
+def swarm(server) -> RedisStore:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     return store
