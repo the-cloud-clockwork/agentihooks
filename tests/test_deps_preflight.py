@@ -477,9 +477,32 @@ def test_launch_does_not_run_the_preflight():
     assert "deps_ensure" not in source
 
 
-def test_init_runs_the_preflight_once_after_installing_settings():
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_init_runs_the_forced_preflight_once_after_installing_settings() -> None:
     source = inspect.getsource(install.cmd_init_unified)
-    assert source.index("install_global(global_args)") < source.index("deps_preflight.ensure()")
+    assert source.count("deps_preflight.ensure(") == 1
+    assert source.index("install_global(global_args)") < source.index("deps_preflight.ensure(force=True)")
+
+
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_forced_ensure_installs_a_dependency_a_fresh_stamp_would_skip(env: dict[str, Any]) -> None:
+    env["write"]([_tool(env)])
+    deps_preflight.ensure(quiet=True)
+    env["marker"].unlink()
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert not env["marker"].exists()
+    assert deps_preflight.ensure(quiet=True, force=True) == 0
+    assert env["marker"].exists()
+
+
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_forced_ensure_records_a_fresh_stamp_for_later_runs(env: dict[str, Any]) -> None:
+    env["write"]([_tool(env)])
+    assert deps_preflight.ensure(quiet=True, force=True) == 0
+    after = env["calls"].read_text().count("x")
+    assert deps_preflight.stamp_fresh(env["manifest"]) is True
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert env["calls"].read_text().count("x") == after
 
 
 def test_session_start_kick_spawns_only_when_stale(tmp_path, monkeypatch):

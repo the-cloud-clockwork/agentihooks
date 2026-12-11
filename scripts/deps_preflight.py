@@ -250,7 +250,7 @@ def _report_failure(dep: Dep, action: str, exit_code: int, stderr_tail: str, *, 
         print(stderr_tail, file=sys.stderr)
 
 
-def ensure(*, quiet: bool = False) -> int:
+def ensure(*, quiet: bool = False, force: bool = False) -> int:
     from scripts.skill_links import repair
 
     repair()
