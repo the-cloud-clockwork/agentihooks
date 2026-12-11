@@ -1,9 +1,9 @@
 """Live check of the seat knowledge authority feature: promoting a learned note to canon, retiring a note, demoting
 a note, setting or adding to the swarm culture and writing a canon note are refused for a worker and for a caller
 the swarm does not know before anything is written or printed, and run for the master and for its slave. The store's
-own culture write refuses a worker, an unknown caller and no caller before it asks Redis, and lets the operator, the
-master and the slave reach it. It prints one line per command and one for the store's write, reads the null device as
-the culture file and the local correction index, and writes nothing."""
+own culture write refuses a worker, an unknown caller and no caller before the write begins, and lets the operator,
+the master and the slave reach it. It prints one line per command and one for the store's write, reads the null device
+as the culture file and the local correction index, and writes nothing."""
 
 import argparse
 import contextlib
@@ -101,32 +101,30 @@ class _Store:
 
 
 class _Reached(Exception):
-    """The culture asked its Redis for something: its write began."""
+    """Redis was asked for more than the swarm index: the culture's write began."""
 
 
 class _Redis:
-    """A Redis that ends a write at its first use, so a culture that reaches it was let through."""
+    """A Redis that holds the swarm index the store reads and ends every other command at its first use, so a
+    culture that reaches past the index was let through."""
+
+    def __init__(self, slugs: set[str]) -> None:
+        self.slugs = slugs
+
+    def smembers(self, key: str) -> set[str]:
+        return self.slugs
 
     def __getattr__(self, name: str) -> Any:
         raise _Reached
 
 
-class _Swarm(RedisStore):
-    """The swarm store itself, seated with the roster, over a Redis that ends a write at its first use."""
-
-    def slugs(self) -> list[str]:
-        return list(ROSTER)
-
-    def agents(self, slug: str) -> list[Any]:
-        return ROSTER[slug]
-
-
 def _written(action: str, caller: str) -> str:
     """How the culture the swarm store builds answers this caller's write: its refusal, or `reached` once it asks
-    Redis."""
-    culture = _Swarm(_Redis()).culture
+    Redis for more than the swarm index. The store is the real one, seated with the roster through its registry."""
+    store: Any = RedisStore(_Redis(set(ROSTER)))
+    store.execution_registry = SimpleNamespace(agents=ROSTER.__getitem__)
     try:
-        getattr(culture, action)(SLUG, "say it plainly", by=caller)
+        getattr(store.culture, action)(SLUG, "say it plainly", by=caller)
     except SwarmError as exc:
         return str(exc)
     except _Reached:
@@ -135,8 +133,8 @@ def _written(action: str, caller: str) -> str:
 
 
 def _store_write() -> str:
-    """The store's culture write: a worker, an unknown caller and no caller are refused before Redis is asked, and
-    the operator, the master and the slave reach it, for set and for add."""
+    """The store's culture write: a worker, an unknown caller and no caller are refused before the write begins,
+    and the operator, the master and the slave reach it, for set and for add."""
     asked = [(action, caller, what, ONLY_MASTER_CULTURE) for action in ACTIONS for caller, what in TURNED]
     asked += [(action, caller, what, "reached") for action in ACTIONS for caller, what in ADMITTED]
     missing = [f"{what} on {action}" for action, caller, what, answer in asked if _written(action, caller) != answer]
