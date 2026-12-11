@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1458 · 2026-12-11
+
+### 2026-12-11 · cf4552c91be0 · #15736 · @agenticore-app
+
+**Slave seat spawns: its spawn task carries a title naming its master**
+
+This change fixes the slave seat spawn path by having `slave_seats._place` include a `title` naming the slave of its master in the spawn task, so `prompt.build`'s generic lane-slave branch can render it instead of raising `KeyError('title')`. Previously every slave spawn failed on every controller pass, meaning no master ever got a slave to take over its crons despite the earlier placement fix; this closes that gap with no changes to Redis state, seats, or launch assignments.
+
 ## v2.17.1451 · 2026-12-11
 
 ### 2026-12-10 · 2240feef52d3 · #15692 · @nestorcolt
