@@ -3755,14 +3755,14 @@ jobs:
           cd "$RUNNER_TEMP/base"
           python -m scripts.ci_dependency_audit --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
 
-      - name: Mint the antoncore read token
+      - name: Mint the antoncore and bundle read token
         if: ${{ !cancelled() }}
         id: app-token
         uses: actions/create-github-app-token@v3.2.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          repositories: antoncore
+          repositories: antoncore,agentihooks-bundle
           permission-contents: read
 
       # antoncore dev owns the dashboard, its checker and the swarm NATS users, so the pull request head is only the data they grade.
@@ -3849,6 +3849,30 @@ jobs:
           fi
           cd "$RUNNER_TEMP/grader"
           python -m scripts.ci_batch_runner_ceiling --agentihooks "$GITHUB_WORKSPACE" --antoncore "$GITHUB_WORKSPACE/.antoncore"
+
+      # Bundle dev holds the shared rules and profiles every master launch compiles with.
+      - name: Check out the bundle the master persona compiles with
+        id: bundle-checkout
+        if: ${{ !cancelled() && steps.app-token.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPOSITORY: the-cloud-clockwork/agentihooks-bundle
+          REF: dev
+        run: |
+          set -euo pipefail
+          revision=$(gh api "repos/$REPOSITORY/commits/$REF" --jq .sha)
+          mkdir "$RUNNER_TEMP/bundle"
+          gh api "repos/$REPOSITORY/tarball/$revision" | tar -xz --strip-components=1 -C "$RUNNER_TEMP/bundle"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      # The head's own renderer compiles its master role in a child process, so the grader's copy never imports the head.
+      - name: Hold the compiled master persona to its room under the ceiling
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/grader/scripts/ci_persona_room.py" ]]; then
+            cd "$RUNNER_TEMP/grader"
+          fi
+          python -m scripts.ci_persona_room --agentihooks "$GITHUB_WORKSPACE" --bundle "$RUNNER_TEMP/bundle" --linked "brain=$GITHUB_WORKSPACE/.marker-kernel/agentibrain/profiles/brain" --home "$RUNNER_TEMP/persona-home"
 
       - name: Select artifact browser checks
         if: ${{ !cancelled() }}

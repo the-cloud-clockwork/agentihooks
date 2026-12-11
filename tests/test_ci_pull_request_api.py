@@ -261,6 +261,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_queue_order.py",
         "scripts/ci_requeue_reuse.py",
         "scripts/ci_marker_vectors.py",
+        "scripts/ci_persona_room.py",
         "scripts/ci_mutation/__main__.py",
         "scripts/ci_mutation/arrival.py",
         "scripts/ci_mutation/evidence.py",

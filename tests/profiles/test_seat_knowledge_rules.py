@@ -16,8 +16,8 @@ from tests.test_profile_render import world as world
 
 PACKAGE = Path(__file__).resolve().parents[2] / "profiles" / "package"
 MASTER = PACKAGE / "roles" / "master"
-GOLDEN = MASTER / "golden-rules.md"
-MASTER_SHARE = 30_300
+GOLDEN = MASTER / ".claude" / "rules" / "golden-rules.md"
+MASTER_SHARE = 36_400
 SECTIONS = (
     "## What OpenRig does",
     "## Where our swarm fails against that design",
@@ -67,7 +67,7 @@ def test_the_golden_rules_are_named_and_carry_the_operator_order_as_their_warran
 
 
 @pytest.mark.feature("master-golden-rules")
-def test_the_rendered_master_persona_leaves_the_golden_rules_to_their_file(world: dict[str, Any]) -> None:
+def test_the_rendered_master_persona_carries_the_golden_rules_once(world: dict[str, Any]) -> None:
     from scripts.profiles import render
 
     world["install"]._save_state({})
@@ -75,7 +75,8 @@ def test_the_rendered_master_persona_leaves_the_golden_rules_to_their_file(world
     assert out is not None
     persona = (out / "CLAUDE.md").read_text()
 
-    assert not [heading for heading in SECTIONS if heading in persona]
+    assert persona.count(GOLDEN.read_text().strip()) == 1
+    assert [persona.count(heading) for heading in SECTIONS] == [1, 1, 1, 1]
 
 
 @pytest.mark.feature("master-golden-rules")
