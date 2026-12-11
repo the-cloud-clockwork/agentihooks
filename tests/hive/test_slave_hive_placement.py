@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -68,6 +69,32 @@ def test_a_slave_pinned_to_its_masters_hive_is_selected_there(setup: Any) -> Non
     fenced = _distributed(setup)
     pinned = {"id": "slave", "seat": SLAVE_SEAT, "hive": "second"}
     assert fenced.runtime.hive_launch.select(setup.config, "slave", pinned).hive == "second"
+
+
+@pytest.mark.feature("slave-seat-hive-placement")
+def test_the_distributed_controller_spawns_the_pinned_slave_through_the_hive_runtime(setup: Any) -> None:
+    for hive in ("first", "second"):
+        write_hive(setup, id=hive, ui="yes", excluded=[])
+    fenced = _distributed(setup)
+    pinned = {"id": "slave", "seat": SLAVE_SEAT, "hive": "second"}
+    assert fenced.placement_refusal("slave", pinned) == ""
+    fenced.runtime.spawn = Mock(return_value="placed on the hive")
+    fenced.runtime.original_runtime = Mock()
+    assert fenced.spawn(setup.config, "slave", "name", pinned) == "placed on the hive"
+    fenced.runtime.spawn.assert_called_once_with(
+        setup.config, "slave", "name", {**pinned, "controller_epoch": setup.held.epoch}
+    )
+    fenced.runtime.original_runtime.spawn.assert_not_called()
+    setup.herdr.spawn.assert_not_called()
+
+
+@pytest.mark.feature("slave-seat-hive-placement")
+def test_a_slave_pinned_to_a_gone_hive_waits_for_its_masters_hive(setup: Any) -> None:
+    write_hive(setup, id="home", ui="yes", excluded=[])
+    fenced = _distributed(setup)
+    refused = fenced.placement_refusal("slave", {"id": "slave", "seat": SLAVE_SEAT, "hive": "gone"})
+    assert refused
+    assert not refused.startswith("the workstation hive spawns")
 
 
 @pytest.mark.feature("slave-seat-hive-placement")

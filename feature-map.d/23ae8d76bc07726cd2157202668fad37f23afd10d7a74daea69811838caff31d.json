@@ -11,6 +11,8 @@
     "tests/hive/test_slave_hive_placement.py::test_the_hive_lane_check_accepts_the_slave_like_the_master",
     "tests/hive/test_slave_hive_placement.py::test_the_distributed_controller_places_the_slave_on_a_hive_that_hosts_its_master",
     "tests/hive/test_slave_hive_placement.py::test_a_slave_pinned_to_its_masters_hive_is_selected_there",
+    "tests/hive/test_slave_hive_placement.py::test_the_distributed_controller_spawns_the_pinned_slave_through_the_hive_runtime",
+    "tests/hive/test_slave_hive_placement.py::test_a_slave_pinned_to_a_gone_hive_waits_for_its_masters_hive",
     "tests/hive/test_slave_hive_placement.py::test_the_master_hive_list_admits_the_slave_on_its_masters_listed_hive",
     "tests/hive/test_slave_hive_placement.py::test_the_distributed_controller_still_places_an_engineer_on_a_headless_hive",
     "tests/hive/test_slave_hive_placement.py::test_run_pins_the_slave_placement_to_its_masters_hive",
