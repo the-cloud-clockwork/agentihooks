@@ -133,23 +133,25 @@ def test_a_store_that_builds_its_culture_with_no_check_fails_the_store_write_by_
 
 @pytest.mark.feature("seat-knowledge-authority")
 @pytest.mark.parametrize(
-    "allowed,what",
+    "allowed,what,canon_what",
     [
-        (_everyone, f"{WORKER} and {STRANGER}"),
-        (_known_workers_only, STRANGER),
-        (_masters_only, AIDE),
-        (_nobody, f"{WRITE} and {AIDE}"),
-        (_other_words, f"{WORKER} and {STRANGER}"),
+        (_everyone, f"{WORKER} and {STRANGER}", f"{WORKER} and {STRANGER} and the refusal of the slave"),
+        (_known_workers_only, STRANGER, STRANGER),
+        (_masters_only, AIDE, ""),
+        (_nobody, f"{WRITE} and {AIDE}", WRITE),
+        (_other_words, f"{WORKER} and {STRANGER}", f"{WORKER} and {STRANGER} and the refusal of the slave"),
     ],
     ids=["everyone allowed", "unknown callers allowed", "the slave refused", "nobody allowed", "another refusal"],
 )
 def test_an_authority_check_that_misjudges_a_caller_fails_every_command_by_name(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], allowed: Check, what: str
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], allowed: Check, what: str, canon_what: str
 ) -> None:
     monkeypatch.setattr(cli, "_master_or_operator", allowed)
+    expected = _failing(what)
+    expected[0] = f"FAIL: the promote to canon command lacks {canon_what}" if canon_what else HELD[0]
 
     assert check.main() == 1
-    assert _lines(capsys) == _failing(what)
+    assert _lines(capsys) == expected
 
 
 @pytest.mark.feature("seat-knowledge-authority")
@@ -164,7 +166,7 @@ def test_a_changed_set_of_master_lanes_fails_every_command_by_name(
     monkeypatch.setattr(cli, "MASTER_LANES", lanes)
 
     assert check.main() == 1
-    assert _lines(capsys) == _failing(what, (0, 1, 2, 3, 4, 5))
+    assert _lines(capsys) == _failing(what, (1, 2, 3, 4, 5))
 
 
 @pytest.mark.feature("seat-knowledge-authority")
@@ -208,7 +210,10 @@ def test_a_command_that_writes_before_it_refuses_fails_by_name(
     monkeypatch.setattr(cli, handler, early)
 
     assert check.main() == 1
-    assert _lines(capsys) == _failing(f"{WORKER} and {STRANGER} and {WRITE} and {AIDE}", parts)
+    missing = f"{WORKER} and {STRANGER} and {WRITE} and {AIDE}"
+    if handler == "cmd_promote":
+        missing = f"{WORKER} and {STRANGER} and the refusal of the slave and {WRITE}"
+    assert _lines(capsys) == _failing(missing, parts)
 
 
 @pytest.mark.feature("seat-knowledge-authority")
@@ -240,7 +245,7 @@ def test_a_command_that_runs_silently_for_the_master_fails_by_name(
     monkeypatch.setattr(cli, "cmd_promote", promote)
 
     assert check.main() == 1
-    assert _lines(capsys) == _failing(f"{WRITE} and {AIDE}", (0,))
+    assert _lines(capsys) == _failing(WRITE, (0,))
 
 
 @pytest.mark.feature("seat-knowledge-authority")
@@ -255,7 +260,10 @@ def test_run_as_a_program_the_check_exits_with_its_status(
         runpy.run_path(str(check.__file__), run_name="__main__")
 
     assert stopped.value.code == int(open_to_all)
-    assert _lines(capsys) == (_failing(f"{WORKER} and {STRANGER}") if open_to_all else HELD)
+    expected = _failing(f"{WORKER} and {STRANGER}") if open_to_all else HELD
+    if open_to_all:
+        expected[0] = f"FAIL: the promote to canon command lacks {WORKER} and {STRANGER} and the refusal of the slave"
+    assert _lines(capsys) == expected
 
 
 @pytest.mark.feature("culture-write-authority")
