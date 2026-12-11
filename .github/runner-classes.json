@@ -121,7 +121,7 @@
   "test.yml/unit-selected": "standard",
   "tick-equivalence.yml/tick-equivalence": "standard",
   "tick-scale.yml/tick-scale": "batch",
-  "vm-release.yml/raise": "hosted",
+  "vm-release.yml/raise": "light",
   "worker-resources.yml/measure": "batch",
   "writer-lock.yml/inputs": "light",
   "writer-lock.yml/lab-sandbox": "hosted",
