@@ -55,7 +55,12 @@ def test_new_note_retires_judged_old_note_without_reusing_numbers(client: Any) -
     assert memory.learn("eng-1@probe", "first", "old because replaced", 10) == (1, ())
     assert memory.learn("eng-1@probe", "second", "new because current", 20) == (2, (1,))
     notes = memory.learned("eng-1@probe")
-    assert notes[0]["retired"] == {"by": "second", "reason": "superseded by learned note 2", "at": 20}
+    assert notes[0]["retired"] == {
+        "by": "second",
+        "reason": "superseded by learned note 2",
+        "at": 20,
+        "successor": 2,
+    }
     assert notes[1]["text"] == "new because current"
     assert memory.learn("eng-1@probe", "third", "unrelated because needed", 30) == (3, ())
 
@@ -67,6 +72,20 @@ def test_lower_note_preserves_canon_and_canon_can_replace_canon(client: Any) -> 
     assert memory.learn("master@probe", "master", "current because note", 20) == (2, ())
     assert "retired" not in memory.learned("master@probe")[0]
     assert memory.learn("master@probe", "master", "current because canon", 30, "canon") == (3, (1,))
+
+
+def test_a_plain_note_supersedes_canon_only_once_it_is_demoted(client: Any) -> None:
+    memory = SeatMemory(client)
+    memory.learn("master@probe", "master", "old because canon", 10, "canon")
+    assert memory.learn("master@probe", "master", "current because note", 20) == (2, ())
+    memory.demote("master@probe", 1, "note", "operator", "one incident, never an order", 25)
+    assert memory.learn("master@probe", "master", "newer because note", 30) == (3, (1,))
+    assert memory.learned("master@probe")[0]["retired"] == {
+        "by": "master",
+        "reason": "superseded by learned note 3",
+        "at": 30,
+        "successor": 3,
+    }
 
 
 @pytest.mark.feature("swarm-instruction-register-stores")
