@@ -180,4 +180,53 @@ def test_execution_path_without_node_uses_standard_search_paths(monkeypatch: pyt
     monkeypatch.setattr(dependency_environment.shutil, "which", lambda *args, **kwargs: None)
     result = dependency_environment.executable_path({}).split(os.pathsep)
     assert result[:2] == os.defpath.split(os.pathsep)
+    assert result.count("/bin") == 1
+    assert result.count("/usr/bin") == 1
     assert str(Path.home() / ".local/bin") in result
+
+
+@pytest.mark.feature("dependency-executable-resolution")
+def test_custom_search_path_resolves_its_own_node_target(node_tools: tuple[Path, Path], tmp_path: Path) -> None:
+    from scripts import dependency_environment
+
+    target = executable(tmp_path / "other-version" / "bin" / "node")
+    custom = tmp_path / "custom-bin"
+    custom.mkdir()
+    (custom / "node").symlink_to(target)
+    result = dependency_environment.executable_path({"PATH": str(custom)}).split(os.pathsep)
+    assert str(target.parent) in result
+
+
+@pytest.mark.feature("private-dependency-auth")
+def test_gh_in_user_bin_is_found_without_a_shell_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import dependency_environment
+
+    home = tmp_path / "home"
+    gh = executable(home / ".local/bin/gh")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(empty))
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    child = dependency_environment.install_environment()
+    assert child["GIT_CONFIG_COUNT"] == "1"
+    assert shlex.split(child["GIT_CONFIG_VALUE_0"].removeprefix("!")) == [str(gh), "auth", "git-credential"]
+
+
+@pytest.mark.feature("dependency-executable-resolution")
+def test_environment_resolves_from_one_snapshot_when_parent_path_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from collections.abc import Mapping
+
+    from scripts import dependency_environment
+
+    original = dependency_environment.executable_path
+    monkeypatch.setenv("PATH", "/original/bin")
+
+    def change_parent(environ: Mapping[str, str] | None = None) -> str:
+        monkeypatch.setenv("PATH", "/changed/bin")
+        return original(environ)
+
+    monkeypatch.setattr(dependency_environment, "executable_path", change_parent)
+    child = dependency_environment.environment()
+    assert child["PATH"].split(os.pathsep)[0] == "/original/bin"
+    assert os.environ["PATH"] == "/changed/bin"

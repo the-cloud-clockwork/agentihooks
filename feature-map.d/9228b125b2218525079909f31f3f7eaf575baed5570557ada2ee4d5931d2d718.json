@@ -8,7 +8,11 @@
     "tests/test_dependency_environment.py::test_daemon_and_interactive_probes_find_version_managed_node_tools",
     "tests/test_dependency_environment.py::test_explicit_executable_precedence_survives_node_discovery",
     "tests/test_dependency_environment.py::test_execution_path_preserves_source_and_deduplicates_node_directory",
-    "tests/test_dependency_environment.py::test_execution_path_without_node_uses_standard_search_paths"
+    "tests/test_dependency_environment.py::test_execution_path_without_node_uses_standard_search_paths",
+    "tests/test_dependency_environment.py::test_custom_search_path_resolves_its_own_node_target",
+    "tests/test_dependency_environment.py::test_environment_resolves_from_one_snapshot_when_parent_path_changes",
+    "tests/test_deps_preflight.py::test_dependency_check_keeps_child_output_out_of_the_installer",
+    "tests/hive/test_daemon.py::test_service_path_quotes_spaces_and_escapes_systemd_specifiers"
   ],
   "semgrep_rule": "feature-dependency-executable-resolution"
 }

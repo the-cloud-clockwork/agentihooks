@@ -1315,6 +1315,12 @@ def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.mark.feature("dependency-executable-resolution")
+def test_service_path_quotes_spaces_and_escapes_systemd_specifiers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/home/a b/%literal/bin:/usr/bin")
+    assert 'Environment="PATH=/home/a b/%%literal/bin:/usr/bin"\n' in daemon.unit("/bin/agentihooks")
+
+
 def test_cli_help_describes_run_and_install():
     from scripts.hive import cli
 
