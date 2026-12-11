@@ -27,11 +27,6 @@ _cargo/
 # Common test paths
 test/
 tests/
-!tests/
-tests/*
-!tests/ledger_load/
-tests/ledger_load/*
-!tests/ledger_load/gate.py
 testsuite/
 *_test.go
 

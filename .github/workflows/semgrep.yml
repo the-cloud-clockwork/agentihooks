@@ -81,6 +81,19 @@ jobs:
           done
           semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files "${args[@]}" tests
 
+      - name: Ledger load CPU budgets grade the executable gate
+        env:
+          RULE: .semgrep/features/ledger-load-process-cpu-budgets.yml
+        run: |
+          args=(--config "$RULE")
+          if [[ -e "$RUNNER_TEMP/grader/$RULE" ]]; then args+=(--config "$RUNNER_TEMP/grader/$RULE"); fi
+          semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files "${args[@]}" tests/ledger_load/gate.py
+
+      - name: Ledger load CPU source guard detects faults and accepts separate processes
+        run: |
+          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -m pytest -q --confcutdir=tests/ledger_load tests/ledger_load/source_guard_probe.py
+
       - name: New test waits keep a bound of ten seconds or more
         env:
           BASE: ${{ inputs.base }}

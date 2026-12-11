@@ -11,6 +11,7 @@
     "tests/ledger_load/test_gate.py::test_reader_cpu_uses_the_stricter_budget",
     "tests/ledger_load/test_gate.py::test_paired_cpu_verdict_requires_a_reader_window",
     "tests/ledger_load/test_gate.py::test_process_cpu_grading_preserves_request_failures",
-    "tests/ledger_load/test_gate.py::test_static_scan_includes_only_the_executable_load_gate"
+    "tests/ledger_load/test_gate.py::test_static_scan_preserves_test_tree_exclusions",
+    "tests/ledger_load/source_guard_probe.py::test_cpu_rule_scans_the_executable_gate"
   ]
 }
