@@ -5,7 +5,6 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.inbox import seats
@@ -18,6 +17,8 @@ WARRANT = "the operator typed: freeze everything"
 
 @pytest.fixture
 def memory() -> SeatMemory:
+    import fakeredis
+
     return SeatMemory(fakeredis.FakeRedis(decode_responses=True))
 
 
