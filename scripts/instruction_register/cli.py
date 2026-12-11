@@ -48,13 +48,15 @@ def build(given: Source) -> Register:
     redis: Any = import_module("redis")
     client = redis.Redis.from_url(url, decode_responses=True, socket_timeout=timeout, socket_connect_timeout=timeout)
     embedder = FailFastEmbedder(GatewayEmbedder())
+    config = settings()
     return Register(
         embedder,
         GatewayReranker(),
         ChatJudge(),
         RedisVectorStore(client),
         given,
-        relevance_floor=settings().relevance_floor,
+        relevance_floor=config.relevance_floor,
+        similarity_floor=config.similarity_floor,
     )
 
 

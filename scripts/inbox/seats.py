@@ -411,7 +411,19 @@ class SeatMemory:
     ) -> dict[str, Any]:
         """Bring retired learned note `number` (1 based) back to the seat while its retired record is still the one
         given, keeping who restored it, why and the record it undid."""
-        raise NotImplementedError
+
+        def restored(entry: dict[str, Any], _: list[dict[str, Any]]) -> dict[str, Any]:
+            if "retired" not in entry:
+                raise SeatError(f"learned note {number} is not retired")
+            if entry["retired"] != retired:
+                raise SeatError(f"learned note {number} was retired again since it was read")
+            if not reason.strip():
+                raise SeatError("a restoration needs a reason")
+            step = {"by": by, "reason": reason, "at": at, "retired": retired}
+            kept = {name: value for name, value in entry.items() if name != "retired"}
+            return {**kept, "restorations": [*entry.get("restorations", []), step]}
+
+        return self._rewrite(address, number, restored)
 
     def demote(self, address: str, number: int, maturity: str, by: str, reason: str, at: int) -> dict[str, Any]:
         """Lower learned note `number` (1 based) on the seat to a lower maturity, keeping who lowered it, why and the

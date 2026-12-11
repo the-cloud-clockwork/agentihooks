@@ -4,6 +4,12 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-learned-notes-wrong-supersede",
   "behaviour": "Instruction registration shows the reranker and the judge only the stored instructions whose own cosine to the new one meets the configured finite similarity floor, so a judge that marks every candidate retires no unrelated note, while search keeps every candidate, both builders apply the configured floor, the judge is told to replace only the same specific subject, and a one time command restores the seat notes that supersession retired under the floor.",
   "seam": "scripts.instruction_register.engine.Register.register, scripts.instruction_register.engine.Register.search, scripts.instruction_register.gateway.settings, scripts.instruction_register.gateway.ChatJudge.judge, scripts.inbox.seats.SeatMemory.restore, scripts.swarm.learned_restore.main",
+  "semgrep_rule": "feature-instruction-register-similarity-floor",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.similarity_floor"
+  ],
   "tests": [
     "tests/instruction_register/test_similarity_floor.py::test_a_judge_that_marks_every_candidate_retires_no_unrelated_note",
     "tests/instruction_register/test_similarity_floor.py::test_unrelated_notes_alone_reach_neither_the_reranker_nor_the_judge",

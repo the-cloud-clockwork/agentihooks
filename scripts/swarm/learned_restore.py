@@ -6,22 +6,27 @@ python -m scripts.swarm.learned_restore SLUG."""
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from time import time
 from typing import Any
 
 from scripts.gates import Who
 from scripts.inbox.seats import SeatError, SeatMemory
-from scripts.instruction_register import gateway
+from scripts.instruction_register import gateway, vectors
 from scripts.instruction_register.model import Instruction, Vector
+from scripts.instruction_register.ports import EmbeddingRefusal
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.instruction_register.swarm_sources import NoteSource
 from scripts.swarm import clearance, store
 from scripts.swarm.store import SwarmError
 
+SUPERSEDED = re.compile(r"superseded by learned note (\d+)")
+WORKERS = 8  # pragma: no mutate
 REASON = "unrelated to learned note {successor}: cosine {cosine:.4f} is under the similarity floor {floor}"
 ONLY = "only the operator or the master of the swarm restores learned notes"
 UNCONFIGURED = "instruction gateway is not configured"
@@ -37,12 +42,58 @@ class Unrelated:
     vector: Vector
 
 
+def superseded(memory: SeatMemory, slug: str) -> list[tuple[dict[str, Any], int, str]]:
+    """Every retired note of the swarm that the register retired for a later note of its seat, with that note's
+    number and text. The register writes the successor's occupant and time into the record, so a retirement typed
+    by hand with the same reason is left out."""
+    seats: dict[str, list[dict[str, Any]]] = {}
+    found: list[tuple[dict[str, Any], int, str]] = []
+    for note in memory.scoped(slug, "", all_seats=True, retired=True):
+        record = note["retired"]
+        named = SUPERSEDED.fullmatch(str(record.get("reason", "")))
+        if named is None:
+            continue
+        if note["seat"] not in seats:
+            seats[note["seat"]] = memory.learned(note["seat"])
+        notes, number = seats[note["seat"]], int(named.group(1))
+        if not 0 < number <= len(notes):
+            continue
+        successor = notes[number - 1]
+        if record.get("by") == successor.get("occupant") and record.get("at") == successor.get("at"):
+            found.append((note, number, successor["text"]))
+    return found
+
+
+def embedded(texts: Sequence[str], embed: Callable[[str], Vector]) -> dict[str, Vector]:
+    """The vector of every text the embedding accepts; a text it refuses is left out."""
+
+    def one(text: str) -> Vector | None:
+        try:
+            return embed(text)
+        except EmbeddingRefusal:
+            return None
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        return {text: vector for text, vector in zip(texts, pool.map(one, texts)) if vector is not None}
+
+
 def unrelated(
     memory: SeatMemory, slug: str, embed: Callable[[str], Vector], floor: float
 ) -> tuple[list[Unrelated], int, int]:
     """The superseded notes whose cosine to their successor is under the floor, how many superseded notes were
     read and how many could not be judged because the embedding refused a text."""
-    raise NotImplementedError
+    pairs = superseded(memory, slug)
+    held = embedded(sorted({text for note, _, successor in pairs for text in (note["text"], successor)}), embed)
+    found: list[Unrelated] = []
+    unjudged = 0
+    for note, number, successor in pairs:
+        if note["text"] not in held or successor not in held:
+            unjudged += 1
+            continue
+        cosine = vectors.cosine(held[note["text"]], held[successor])
+        if cosine < floor:
+            found.append(Unrelated(note, number, cosine, held[note["text"]]))
+    return found, len(pairs), unjudged
 
 
 def restore(memory: SeatMemory, item: Unrelated, by: str, floor: float, at: int) -> bool:

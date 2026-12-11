@@ -87,6 +87,8 @@ call:
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION` | `256` | Expected vector dimension |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL` | `instruction-register-rerank` | Chat model route for relevance scoring |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat model route |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_RELEVANCE_FLOOR` | `0.5` | Lowest reranker score a candidate needs to reach the judge |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_SIMILARITY_FLOOR` | `0.7` | Lowest cosine to the new instruction a stored one needs to reach the reranker and the judge |
 
 The URL accepts HTTPS, loopback HTTP for tests, or HTTP for cluster Service hosts
 ending in `.svc` or `.svc.cluster.local`. For example, the cluster gateway can use
@@ -133,6 +135,14 @@ identity. The provider's optional `response_models` tuple defaults to empty, so
 other callers retain strict name checking. The route supplies any dimension
 reduction; the adapter sends `model` and `input`. Reindex a namespace after changing
 the embedding model or dimension.
+
+A registration shows the reranker and the judge only the stored instructions
+whose own cosine to the new one meets the similarity floor, so an instruction
+under it is never retired, whatever the models answer. Search applies no floor.
+`python -m scripts.swarm.learned_restore SLUG` lists the seat notes that were
+retired as superseded while under the floor against their successor, and with
+`--apply` restores them; only the operator or the master of the swarm runs it.
+A restored note counts toward the seat's learned cap again.
 
 The reranker calls chat completions with the new instruction and indexed
 candidate texts, and asks for one score per candidate. Its scoring response is a

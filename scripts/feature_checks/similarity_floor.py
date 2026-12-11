@@ -6,6 +6,7 @@ outside process memory."""
 
 import sys
 from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Any
 
 from scripts.instruction_register import gateway, vectors
@@ -32,25 +33,25 @@ NOTES: list[dict[str, Any]] = [
 EMBEDDED = {"distant": DISTANT, "close": CLOSE, "same": SAME}
 
 
-class _Eager:
-    """A reranker that scores every candidate as fully relevant and a judge that marks every candidate."""
-
-    def rerank(self, text: str, candidates: Sequence[Candidate], k: int) -> tuple[Candidate, ...]:
-        return tuple(Candidate(candidate.instruction, 1.0) for candidate in candidates[:k])
-
-    def judge(self, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
-        return tuple(candidate.instruction.ref for candidate in candidates)
+def _rerank(text: str, candidates: Sequence[Candidate], k: int) -> tuple[Candidate, ...]:
+    """A reranker's answer that scores every candidate as fully relevant."""
+    return tuple(Candidate(candidate.instruction, 1.0) for candidate in candidates[:k])
 
 
-class _Notes:
-    """A seat memory standing in for its two reads: the retired notes of the swarm and the notes of the seat."""
+def _judge(text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
+    """A judge's answer that marks every candidate."""
+    return tuple(candidate.instruction.ref for candidate in candidates)
 
-    def scoped(self, slug: str, address: str, *, all_seats: bool, retired: bool) -> list[dict[str, Any]]:
-        listed = [{**note, "seat": "eng-1@sw", "number": number} for number, note in enumerate(NOTES, 1)]
-        return [note for note in listed if ("retired" in note) == retired]
 
-    def learned(self, address: str) -> list[dict[str, Any]]:
-        return NOTES
+def _scoped(slug: str, address: str, *, all_seats: bool, retired: bool) -> list[dict[str, Any]]:
+    """The seat memory's read of the swarm's notes: the retired ones, or the live ones."""
+    listed = [{**note, "seat": "eng-1@sw", "number": number} for number, note in enumerate(NOTES, 1)]
+    return [note for note in listed if ("retired" in note) == retired]
+
+
+def _learned(address: str) -> list[dict[str, Any]]:
+    """The seat memory's read of one seat's notes."""
+    return NOTES
 
 
 def _line(part: str, missing: list[str]) -> str:
@@ -63,7 +64,7 @@ def _engine() -> tuple[Register, MemorySource]:
     for entry in entries:
         store.put("seat", entry, SAME if entry.ref == "related" else DISTANT)
     source = MemorySource({"seat": entries})
-    eager = _Eager()
+    eager: Any = SimpleNamespace(rerank=_rerank, judge=_judge)
     return Register(MemoryEmbedder({NEW: SAME}), eager, eager, store, source, similarity_floor=FLOOR), source
 
 
@@ -99,7 +100,7 @@ def _judge_wording() -> str:
 
 def _restore_judgment() -> str:
     """learned_restore.unrelated: of two superseded notes only the one under the floor is found."""
-    memory: Any = _Notes()
+    memory: Any = SimpleNamespace(scoped=_scoped, learned=_learned)
     found, read, unjudged = learned_restore.unrelated(memory, "sw", EMBEDDED.__getitem__, FLOOR)
     checks = (
         ("both superseded notes read", read == 2 and unjudged == 0),
