@@ -28,11 +28,10 @@
     "tests/doctor/test_interventions.py::test_the_store_refuses_the_master_of_another_swarm_and_of_a_swarm_that_only_carries_the_doctor_name",
     "tests/doctor/test_interventions.py::test_intervene_hands_the_session_it_runs_in_to_the_intervention",
     "tests/test_knowledge_authority_check.py::test_a_store_that_builds_its_culture_with_no_check_fails_the_store_write_by_name",
-    "tests/test_knowledge_authority_check.py::test_the_fake_redis_ends_a_write_by_naming_what_was_asked",
     "tests/test_knowledge_authority_check.py::test_a_culture_write_that_neither_refuses_nor_asks_redis_is_called_silent",
     "tests/test_knowledge_authority_check.py::test_the_store_write_asks_each_caller_with_the_fixed_swarm_and_text",
     "tests/swarm/test_knowledge_authority.py::test_a_write_that_names_no_caller_asks_the_check_with_an_empty_name",
     "tests/swarm/test_knowledge_authority.py::test_the_culture_command_hands_no_name_on_when_it_only_shows",
-    "tests/swarm/test_knowledge_authority.py::test_the_culture_function_hands_an_empty_name_on_when_it_is_given_none"
+    "tests/swarm/test_knowledge_authority.py::test_the_culture_function_hands_an_empty_name_on_by_default"
   ]
 }

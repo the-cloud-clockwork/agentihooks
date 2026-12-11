@@ -267,14 +267,6 @@ def test_the_fake_store_counts_a_demotion_and_answers_its_recorded_step() -> Non
 
 
 @pytest.mark.feature("culture-write-authority")
-def test_the_fake_redis_ends_a_write_by_naming_what_was_asked() -> None:
-    with pytest.raises(check._Reached) as reached:
-        getattr(check._Redis(), "set")
-
-    assert reached.value.args == ("set",)
-
-
-@pytest.mark.feature("culture-write-authority")
 def test_a_culture_write_that_neither_refuses_nor_asks_redis_is_called_silent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

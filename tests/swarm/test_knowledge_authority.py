@@ -205,7 +205,7 @@ def test_the_culture_command_hands_no_name_on_when_it_only_shows(
 
 
 @pytest.mark.feature("culture-write-authority")
-def test_the_culture_function_hands_an_empty_name_on_when_it_is_given_none() -> None:
+def test_the_culture_function_hands_an_empty_name_on_by_default() -> None:
     handed: list[str] = []
 
     def keep(slug: str, text: str, *, by: str) -> tuple[()]:

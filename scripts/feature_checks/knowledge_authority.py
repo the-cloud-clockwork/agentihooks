@@ -108,7 +108,7 @@ class _Redis:
     """A Redis that ends a write at its first use, so a culture that reaches it was let through."""
 
     def __getattr__(self, name: str) -> Any:
-        raise _Reached(name)
+        raise _Reached
 
 
 class _Swarm(RedisStore):
