@@ -52,6 +52,8 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "Shared Thread patches keep an exact shrinking baseline",
         "Retain every shared Thread patch identity",
         "Outage rules for tests hold on every test file",
+        "Ledger load CPU budgets grade the executable gate",
+        "Ledger load CPU source guard detects faults and accepts separate processes",
         "New test waits keep a bound of ten seconds or more",
         "Rule exceptions only shrink",
         "Resolve the merge base of the head and the base",

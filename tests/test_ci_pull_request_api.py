@@ -365,6 +365,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/ledger_load/hierarchy_probe.py",
         "tests/ledger_load/memory.py",
         "tests/ledger_load/paired.py",
+        "tests/ledger_load/source_guard_probe.py",
         "tests/ledger_load/streams.py",
         "tests/mutation_self_plant/plant.py",
         "tests/refresh_durations.py",
