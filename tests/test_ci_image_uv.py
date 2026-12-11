@@ -27,6 +27,12 @@ def test_self_hosted_uv_callers_use_the_shared_action() -> None:
                     callers += 1
     tick = yaml.safe_load((ROOT / ".github/actions/tick-scale/action.yml").read_text())
     assert any(s.get("uses", "").endswith("/.github/actions/setup-uv") for s in tick["runs"]["steps"])
+    for path in sorted((ROOT / ".github/actions").glob("*/action.yml")):
+        action = yaml.safe_load(path.read_text())
+        for step in action.get("runs", {}).get("steps", []):
+            if step.get("uses", "").startswith("astral-sh/setup-uv"):
+                assert path == ACTION
+                assert step["if"] == "runner.environment != 'self-hosted'"
     assert not violations, violations
     assert callers >= 40
 
@@ -43,18 +49,19 @@ def test_shared_uv_downloads_only_on_hosted_runners() -> None:
 
 
 @pytest.mark.parametrize(
-    "reported,status", [("uv 0.12.23", 0), ("uv 0.12.22", 0), ("uv 0.12.230", 0), ("uv 0.12.23", 1)]
+    "reported,status", [(None, 0), ("uv 0.12.23", 0), ("uv 0.12.22", 0), ("uv 0.12.230", 0), ("uv 0.12.23", 1)]
 )
-def test_image_uv_checks_the_exact_version(tmp_path: Path, reported: str, status: int) -> None:
+def test_image_uv_checks_the_exact_version(tmp_path: Path, reported: str | None, status: int) -> None:
     action = yaml.safe_load(ACTION.read_text())
     image = action["runs"]["steps"][0]
     binary = tmp_path / "uv"
-    binary.write_text(f"#!/bin/sh\nprintf '%s\\n' '{reported}'\nexit {status}\n")
-    binary.chmod(0o755)
+    if reported is not None:
+        binary.write_text(f"#!/bin/sh\nprintf '%s\\n' '{reported}'\nexit {status}\n")
+        binary.chmod(0o755)
     output = tmp_path / "path"
     result = subprocess.run(
         ["/bin/bash", "-euo", "pipefail", "-c", image["run"]],
-        env={**os.environ, "PATH": f"{tmp_path}:/usr/bin:/bin", "UV_VERSION": "0.12.23", "GITHUB_PATH": str(output)},
+        env={**os.environ, "PATH": str(tmp_path), "UV_VERSION": "0.12.23", "GITHUB_PATH": str(output)},
         capture_output=True,
         text=True,
         check=False,

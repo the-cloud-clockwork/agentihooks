@@ -1,0 +1,32 @@
+name: Set up uv
+description: Check the pinned image uv on self hosted runners and install it on hosted runners.
+inputs:
+  version:
+    description: Exact uv release required by the job.
+    default: '0.12.23'
+  checksum:
+    description: Published archive checksum for hosted installation.
+    default: '9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'
+  enable-cache:
+    description: Dependency caching remains disabled.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Check the runner image uv
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        UV_VERSION: ${{ inputs.version }}
+      run: |
+        uv_path="$(command -v uv)"
+        actual="$("$uv_path" --version)"
+        [[ "$actual" == "uv $UV_VERSION" ]] || { echo "::error::Expected uv $UV_VERSION from the runner image, found $actual"; exit 1; }
+        printf '%s\n' "${uv_path%/*}" >> "$GITHUB_PATH"
+    - name: Install uv on the hosted runner
+      if: runner.environment != 'self-hosted'
+      uses: astral-sh/setup-uv@v10.2.0
+      with:
+        version: ${{ inputs.version }}
+        checksum: ${{ inputs.checksum }}
+        enable-cache: false

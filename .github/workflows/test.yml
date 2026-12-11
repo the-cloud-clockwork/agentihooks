@@ -235,7 +235,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -1147,7 +1147,7 @@ jobs:
       - &uv
         name: Set up uv
         if: steps.venv.outputs.cache-hit != 'true'
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -1488,7 +1488,7 @@ jobs:
 
       - name: Set up uv
         if: github.event_name == 'push' && env.UNIT_SOURCE == '' && steps.venv.outputs.cache-hit != 'true'
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -3704,7 +3704,7 @@ jobs:
       - *lint-pyyaml
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -4477,7 +4477,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -4814,13 +4814,13 @@ jobs:
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
           mkdir -p .workflow-revision
-          git archive "$GITHUB_SHA" .github/actions/retry-upload | tar -x -C .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload | tar -x -C .workflow-revision
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: ./.workflow-revision/.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -5176,13 +5176,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        if: needs.mutation-plan.outputs.forwarded != 'true'
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         if: needs.mutation-plan.outputs.forwarded != 'true'
         run: |
@@ -5195,6 +5188,13 @@ jobs:
         run: |
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - uses: ./.workflow-revision/.github/actions/setup-uv
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - name: Install dependencies
         if: needs.mutation-plan.outputs.forwarded != 'true'
@@ -5404,12 +5404,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         run: |
           git fetch --no-tags --negotiation-tip=HEAD origin "$GITHUB_SHA"
@@ -5419,7 +5413,13 @@ jobs:
       - name: Take the upload and download actions from the workflow revision
         run: |
           mkdir -p .workflow-revision
-          git archive "$GITHUB_SHA" .github/actions/retry-upload .github/actions/pattern-download | tar -x -C .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload .github/actions/pattern-download | tar -x -C .workflow-revision
+
+      - uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - *mutation-planning-install
 
@@ -5515,12 +5515,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
@@ -5531,6 +5525,12 @@ jobs:
         run: |
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - name: Install dependencies
         env:
@@ -5661,12 +5661,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         run: |
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
@@ -5676,7 +5670,13 @@ jobs:
       - name: Take the upload action from the workflow revision
         run: |
           mkdir -p .workflow-revision
-          git archive "$GITHUB_SHA" .github/actions/retry-upload | tar -x -C .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload | tar -x -C .workflow-revision
+
+      - uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - *mutation-planning-install
 
@@ -5821,13 +5821,6 @@ jobs:
           path: .mutation-stats-cache
           key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        if: needs.mutation-plan.outputs.forwarded != 'true'
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         if: needs.mutation-plan.outputs.forwarded != 'true'
         run: |
@@ -5840,6 +5833,13 @@ jobs:
         run: |
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - uses: ./.workflow-revision/.github/actions/setup-uv
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - name: Install dependencies
         if: needs.mutation-plan.outputs.forwarded != 'true'
