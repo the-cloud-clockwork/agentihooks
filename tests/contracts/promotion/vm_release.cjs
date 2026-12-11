@@ -108,7 +108,7 @@ test('an existing raise branch without a pull request is reset to the dev head',
 });
 
 test('a raise whose Gate Required passed on its head is squash merged at that head', async () => {
-  const f = fixture({ pinned: 'v2.17.1453\n', open: [raisePull(12, 'v2.17.1453')] });
+  const f = fixture({ open: [raisePull(12, 'v2.17.1453')] });
   await raise({ github: f.github, core: f.core, release: '2.17.1453' });
   assert.deepEqual(f.named('listWorkflowRunsForRepo')[0].head_sha, 'head12');
   assert.deepEqual(f.named('merge'), [{ ...API, pull_number: 12, sha: 'head12', merge_method: 'squash' }]);
@@ -123,7 +123,7 @@ test('a raise is never merged on a red or pending gate, by another author or wit
     { files: [FILE, '.github/workflows/ci-validate.yml'] },
   ];
   for (const options of cases) {
-    const f = fixture({ pinned: 'v2.17.1453\n', open: [raisePull(12, 'v2.17.1453')], ...options });
+    const f = fixture({ open: [raisePull(12, 'v2.17.1453')], ...options });
     await raise({ github: f.github, core: f.core, release: '2.17.1453' });
     assert.deepEqual(f.named('merge'), [], JSON.stringify(options));
   }
