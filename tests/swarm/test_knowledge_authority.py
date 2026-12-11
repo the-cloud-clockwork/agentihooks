@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm import cli, learned_cli, store
-from scripts.swarm.store import AgentRecord
+from scripts.swarm.store import AgentRecord, SwarmError
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
 
@@ -17,6 +17,7 @@ pytestmark = pytest.mark.unit
 MASTER, SLAVE, ENGINEER = "master@a1b2c3-0001", "slave@a1b2c3-0001", "engineer@a1b2c3-0001"
 REFUSED = [ENGINEER, "engineer@unknown-0001", "master@unknown-0001"]
 IDS = ["worker", "unknown worker name", "unknown master name"]
+STRANGERS: list[dict[str, Any]] = [*({"by": name} for name in REFUSED), {"by": ""}, {}]
 LAW = "caps stay at four because the operator said so"
 SECOND_LAW = "merges go through the queue because the operator said so"
 WORDS = 'the operator typed: "caps stay at four"'
@@ -97,6 +98,43 @@ def test_a_worker_or_an_unknown_caller_may_not_change_the_culture(
 
     assert capsys.readouterr().err == f"swarm: {cli.ONLY_MASTER_CULTURE}\n"
     assert swarm.culture.get("sw") == CULTURE
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.parametrize("caller", STRANGERS, ids=[*IDS, "an empty caller", "no caller"])
+@pytest.mark.parametrize("write,change", [("set", "- shout\n"), ("add", "shout")])
+def test_the_store_refuses_a_culture_write_by_anyone_but_a_master_or_the_operator(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    caller: dict[str, Any],
+    write: str,
+    change: str,
+) -> None:
+    swarm = _swarm(env, capsys)
+    swarm.redis.set(swarm.culture.key("sw"), CULTURE)
+
+    with pytest.raises(SwarmError) as refused:
+        getattr(swarm.culture, write)("sw", change, **caller)
+
+    assert str(refused.value) == "only the master or the operator changes the swarm culture"
+    assert swarm.culture.get("sw") == CULTURE
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.parametrize("caller", ["operator", MASTER, SLAVE], ids=["the operator", "the master", "the slave"])
+def test_the_store_lets_the_operator_the_master_and_the_slave_change_the_culture(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    caller: str,
+) -> None:
+    swarm = _swarm(env, capsys)
+    _slave(swarm)
+    named: dict[str, Any] = {"by": caller}
+
+    swarm.culture.set("sw", CULTURE, **named)
+    swarm.culture.add("sw", "keep it short", **named)
+
+    assert swarm.culture.get("sw") == f"{CULTURE}- keep it short\n"
 
 
 @pytest.mark.feature("seat-knowledge-authority")

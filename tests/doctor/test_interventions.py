@@ -5,6 +5,7 @@ import sys
 from argparse import Namespace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -15,6 +16,8 @@ from scripts.swarm_ledger import server_code
 
 WATCHED, DOCTOR = "watch", "watch-doctor"
 ENGINEER = f"{WATCHED}-eng-1"
+CHIEF, HAND, LEAD = f"{DOCTOR}-master", f"{DOCTOR}-eng-1", f"{WATCHED}-master"
+CREW_ONLY = "only the master of the Doctor crew or the operator changes the culture of the watched swarm"
 
 
 class FakeRun:
@@ -393,6 +396,82 @@ def test_culture_replaces_the_watched_swarm_culture(store, tmp_path):
     ctx = context(store)
     interventions.apply(ctx, "culture", args(file=str(tmp_path / "culture.md")))
     assert store.culture.get(WATCHED) == "Prove every fix.\n" and logged_on_both(ctx)
+
+
+def _crew(store: Any) -> None:
+    store.put_agent(DOCTOR, AgentRecord(CHIEF, "master", "", seat=f"master@{DOCTOR}"))
+    store.put_agent(DOCTOR, AgentRecord(HAND, "eng", "t1", seat=f"eng-1@{DOCTOR}"))
+
+
+def _called(store: Any, caller: dict[str, Any]) -> Any:
+    return interventions.Context(store, FakeLedger(), WATCHED, DOCTOR, FakeRun(), **caller)
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.parametrize(
+    "caller",
+    [{"by": ENGINEER}, {"by": HAND}, {"by": LEAD}, {"by": "nobody"}, {"by": ""}, {}],
+    ids=["a watched worker", "a crew worker", "the watched master", "an unknown name", "an empty caller", "no caller"],
+)
+def test_culture_refuses_anyone_but_the_crew_master_or_the_operator_before_it_reads_the_file(
+    store: Any, tmp_path: Path, caller: dict[str, Any]
+) -> None:
+    _crew(store)
+    store.put_agent(WATCHED, AgentRecord(LEAD, "master", "", seat=f"master@{WATCHED}"))
+    store.redis.set(store.culture.key(WATCHED), "Prove every fix.\n")
+    ctx = _called(store, caller)
+
+    with pytest.raises(SwarmError) as refused:
+        interventions.apply(ctx, "culture", args(file=str(tmp_path / "missing.md")))
+
+    assert str(refused.value) == CREW_ONLY
+    assert store.culture.get(WATCHED) == "Prove every fix.\n" and ctx.ledger.noted == []
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_culture_refuses_a_crew_name_while_the_doctor_swarm_seats_no_master(store: Any, tmp_path: Path) -> None:
+    (tmp_path / "culture.md").write_text("Prove every fix.\n")
+    ctx = _called(store, {"by": CHIEF})
+
+    with pytest.raises(SwarmError) as refused:
+        interventions.apply(ctx, "culture", args(file=str(tmp_path / "culture.md")))
+
+    assert str(refused.value) == CREW_ONLY and store.culture.get(WATCHED) == ""
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+@pytest.mark.parametrize("caller", ["operator", CHIEF], ids=["the operator", "the crew master"])
+def test_culture_lets_the_operator_and_the_crew_master_through(store: Any, tmp_path: Path, caller: str) -> None:
+    _crew(store)
+    (tmp_path / "culture.md").write_text("Prove every fix.\n")
+    ctx = _called(store, {"by": caller})
+
+    interventions.apply(ctx, "culture", args(file=str(tmp_path / "culture.md")))
+
+    assert store.culture.get(WATCHED) == "Prove every fix.\n" and logged_on_both(ctx)
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_the_store_lets_the_crew_master_change_the_watched_culture_and_refuses_a_crew_worker(store: Any) -> None:
+    _crew(store)
+    chief: dict[str, Any] = {"by": CHIEF}
+    hand: dict[str, Any] = {"by": HAND}
+
+    store.culture.set(WATCHED, "Prove every fix.\n", **chief)
+    with pytest.raises(SwarmError) as refused:
+        store.culture.set(WATCHED, "Shout.\n", **hand)
+
+    assert str(refused.value) == "only the master or the operator changes the swarm culture"
+    assert store.culture.get(WATCHED) == "Prove every fix.\n"
+
+
+def test_culture_names_a_file_it_cannot_read(store: Any, tmp_path: Path) -> None:
+    missing = tmp_path / "missing.md"
+
+    with pytest.raises(SwarmError) as refused:
+        interventions.apply(context(store), "culture", args(file=str(missing)))
+
+    assert str(refused.value) == f"cannot read the culture file {missing}: No such file or directory"
 
 
 def test_handoff_at_stop_asks_a_live_agent_of_the_watched_swarm(store):

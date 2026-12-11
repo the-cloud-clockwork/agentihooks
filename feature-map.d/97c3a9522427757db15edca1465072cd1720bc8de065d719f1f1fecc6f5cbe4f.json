@@ -35,6 +35,12 @@
     "tests/swarm/test_knowledge_authority.py::test_a_worker_or_an_unknown_caller_may_not_demote_a_note",
     "tests/swarm/test_knowledge_authority.py::test_the_master_demotes_a_note_under_its_own_name",
     "tests/swarm/test_knowledge_authority.py::test_the_slave_demotes_a_note_under_its_own_name",
-    "tests/swarm/test_knowledge_authority.py::test_the_operator_demotes_a_note_under_its_own_name"
+    "tests/swarm/test_knowledge_authority.py::test_the_operator_demotes_a_note_under_its_own_name",
+    "tests/swarm/test_knowledge_authority.py::test_the_store_refuses_a_culture_write_by_anyone_but_a_master_or_the_operator",
+    "tests/swarm/test_knowledge_authority.py::test_the_store_lets_the_operator_the_master_and_the_slave_change_the_culture",
+    "tests/doctor/test_interventions.py::test_culture_refuses_anyone_but_the_crew_master_or_the_operator_before_it_reads_the_file",
+    "tests/doctor/test_interventions.py::test_culture_refuses_a_crew_name_while_the_doctor_swarm_seats_no_master",
+    "tests/doctor/test_interventions.py::test_culture_lets_the_operator_and_the_crew_master_through",
+    "tests/doctor/test_interventions.py::test_the_store_lets_the_crew_master_change_the_watched_culture_and_refuses_a_crew_worker"
   ]
 }
