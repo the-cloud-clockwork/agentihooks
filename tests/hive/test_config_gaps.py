@@ -211,3 +211,90 @@ def test_rendered_binding_records_the_source_skill_requirements(world: dict[str,
     package = world["install"].PACKAGE_FEATURES_DIR / "skills"
     expected = {path.name for path in package.iterdir() if (path / "SKILL.md").is_file()}
     assert binding.inspect(out, "rb-role", target)["skills"] == sorted(expected | {"role-skill", "bundle-skill"})
+
+
+@pytest.mark.feature("hive-compiled-inventory")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("layout", ["claude rule", "package rule"])
+def test_legacy_recorded_rule_sources_require_original_and_native_skills(
+    tmp_path: Path, target: str, layout: str
+) -> None:
+    from scripts.profiles import binding, sources
+
+    bundle = tmp_path / "bundle"
+    profile = bundle / "profiles" / "engineer"
+    rules = profile / ".claude" / "rules" if layout == "claude rule" else profile / "rules"
+    rules.mkdir(parents=True)
+    source = rules / "compiled.md"
+    source.write_text("Compiled rule")
+    original = rules.parent / "skills" / "original"
+    original.mkdir(parents=True)
+    (original / "SKILL.md").write_text("Original skill")
+    expected = ["original"]
+    if target == "codex" and layout == "claude rule":
+        native = profile / ".codex" / "skills" / "native"
+        native.mkdir(parents=True)
+        (native / "SKILL.md").write_text("Native skill")
+        expected.insert(0, "native")
+    git(bundle, "init")
+    git(bundle, "add", ".")
+    git(bundle, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Original")
+    scoped = tmp_path / "state" / "profiles" / "engineer" / target
+    (scoped / "skills").mkdir(parents=True)
+    (scoped / binding.PERSONAS[target]).write_text("Compiled engineer")
+    (scoped.parent / f"{target}.sources.json").write_text(json.dumps([sources.row("rule", source)]))
+    binding.write(scoped, "engineer", target)
+    record = scoped / binding.FILE
+    data = json.loads(record.read_text())
+    data.pop("skills", None)
+    record.write_text(json.dumps(data))
+    assert config_roles.grade(scoped, f"{target} engineer") == (
+        [f"role {target} engineer skills missing {name}" for name in expected],
+        False,
+    )
+
+
+@pytest.mark.feature("hive-compiled-inventory")
+@pytest.mark.parametrize("recorded", [False, True])
+@pytest.mark.parametrize("mount", ["directory", "dangling symlink"])
+def test_package_manifest_validates_incomplete_mounted_skills_without_false_staleness(
+    tmp_path: Path, recorded: bool, mount: str
+) -> None:
+    from scripts.profiles import binding, sources
+
+    profile = tmp_path / "package" / "engineer"
+    profile.mkdir(parents=True)
+    source = profile / "CLAUDE.md"
+    source.write_text("Engineer")
+    scoped = tmp_path / "state" / "profiles" / "engineer" / "claude"
+    (scoped / "skills").mkdir(parents=True)
+    mounted = scoped / "skills" / "original"
+    if mount == "directory":
+        mounted.mkdir()
+    else:
+        mounted.symlink_to(tmp_path / "missing", target_is_directory=True)
+    (scoped / binding.PERSONAS["claude"]).write_text("Compiled engineer")
+    (scoped.parent / "claude.sources.json").write_text(json.dumps([sources.row("doctrine", source)]))
+    binding.write(scoped, "engineer", "claude", ("original",) if recorded else None)
+    notes: list[str] = []
+    assert config_roles.grade(scoped, "claude engineer", notes=notes) == (
+        ["role claude engineer skills missing original"],
+        not recorded,
+    )
+    assert notes == ([] if recorded else ["legacy package skill inventory unavailable"])
+
+
+@pytest.mark.feature("hive-compiled-inventory")
+def test_role_inventory_preserves_each_source_notice(
+    compiled: tuple[Path, Path, dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, state, installed, _ = compiled
+
+    def grade(role: Path, label: str, current: tuple[Path, ...], notes: list[str]) -> tuple[list[str], bool]:
+        notes.extend(["first", "second"])
+        return [], True
+
+    monkeypatch.setattr(config_roles, "grade", grade)
+    assert config_inventory.collect(home, state, installed)["role_installs"] == [
+        "claude engineer stale (first; second)"
+    ]

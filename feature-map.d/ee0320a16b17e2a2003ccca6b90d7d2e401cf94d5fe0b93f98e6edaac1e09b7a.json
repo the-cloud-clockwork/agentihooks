@@ -29,7 +29,10 @@
     "tests/hive/test_config_gaps.py::test_recorded_rule_roots_exclude_nested_manifests_and_readme_files",
     "tests/hive/test_config_gaps.py::test_recorded_git_reads_are_bounded_and_scoped_to_skill_sources",
     "tests/hive/test_config_gaps.py::test_missing_recorded_source_metadata_fails_closed",
-    "tests/hive/test_config_gaps.py::test_rendered_binding_records_the_source_skill_requirements"
+    "tests/hive/test_config_gaps.py::test_rendered_binding_records_the_source_skill_requirements",
+    "tests/hive/test_config_gaps.py::test_legacy_recorded_rule_sources_require_original_and_native_skills",
+    "tests/hive/test_config_gaps.py::test_package_manifest_validates_incomplete_mounted_skills_without_false_staleness",
+    "tests/hive/test_config_gaps.py::test_role_inventory_preserves_each_source_notice"
   ],
   "semgrep_rule": "feature-hive-compiled-inventory"
 }
