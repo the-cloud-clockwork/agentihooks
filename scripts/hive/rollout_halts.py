@@ -4,7 +4,7 @@ import json
 import subprocess
 import time
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from scripts.hive import registry
 from scripts.hive.rollout import expired
@@ -40,7 +40,7 @@ def halted(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> list[d
     configured = environ.get(ENV)
     if not configured:
         return []
-    client = cast(Any, store.redis)
+    client = store.redis
     found: list[dict[str, str]] = []
     for pair in configured.split(","):
         namespace, _, name = pair.strip().partition("/")

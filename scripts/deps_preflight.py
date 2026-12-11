@@ -12,6 +12,8 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
+import socket
 import subprocess
 import sys
 import time
@@ -128,6 +130,7 @@ def stamp_fresh(*paths: Path) -> bool:
         return False
     return (
         stamp.get("failed") == []
+        and (not os.environ.get("AGENTIHOOKS_HIVE_ID") or stamp.get("hostname") == socket.gethostname())
         and stamp.get("manifest_sha") == _sha(*paths)
         and time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
     )
@@ -272,7 +275,11 @@ def ensure(*, quiet: bool = False) -> int:
             print(f"[agentihooks] deps: {dep.id} is missing and needs the operator: {dep.hint}", file=sys.stderr)
         if missing_system:
             return EXIT_MISSING_SYSTEM
-        _stamp().write_text(json.dumps({"manifest_sha": _sha(*paths), "ok_at": time.time(), "failed": failed}))
+        _stamp().write_text(
+            json.dumps(
+                {"manifest_sha": _sha(*paths), "ok_at": time.time(), "failed": failed, "hostname": socket.gethostname()}
+            )
+        )
         return 0
 
 
