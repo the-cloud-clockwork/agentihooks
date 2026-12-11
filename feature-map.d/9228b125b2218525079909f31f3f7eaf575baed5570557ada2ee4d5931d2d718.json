@@ -6,6 +6,9 @@
   "seam": "dependency probes and generated hive service PATH",
   "tests": [
     "tests/test_dependency_environment.py::test_daemon_and_interactive_probes_find_version_managed_node_tools",
-    "tests/test_dependency_environment.py::test_explicit_executable_precedence_survives_node_discovery"
-  ]
+    "tests/test_dependency_environment.py::test_explicit_executable_precedence_survives_node_discovery",
+    "tests/test_dependency_environment.py::test_execution_path_preserves_source_and_deduplicates_node_directory",
+    "tests/test_dependency_environment.py::test_execution_path_without_node_uses_standard_search_paths"
+  ],
+  "semgrep_rule": "feature-dependency-executable-resolution"
 }

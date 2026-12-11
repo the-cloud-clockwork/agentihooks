@@ -1300,11 +1300,12 @@ def test_missing_claude_binary_is_not_an_interactive_login(monkeypatch):
     assert daemon.claude_signed_in() is False
 
 
-def test_service_contract():
+def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/managed/bin:/usr/bin")
     assert daemon.unit("/bin/agentihooks") == (
         "[Unit]\nDescription=agentihooks hive heartbeat\n\n"
         "[Service]\nType=simple\n"
-        "Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin\n"
+        'Environment="PATH=/managed/bin:/usr/bin"\n'
         "EnvironmentFile=-%h/.agentihooks/.env\n"
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"

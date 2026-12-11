@@ -73,7 +73,9 @@ def test_daemon_and_interactive_probes_find_version_managed_node_tools(
     _, managed = node_tools
     unit = daemon.unit("/bin/agentihooks")
     service_path = next(
-        line.removeprefix("Environment=PATH=") for line in unit.splitlines() if line.startswith("Environment=PATH=")
+        shlex.split(line.removeprefix("Environment="))[0].removeprefix("PATH=")
+        for line in unit.splitlines()
+        if line.startswith("Environment=")
     )
     service_path = service_path.replace("%h", str(Path.home()))
     for name in ("playwright-mcp", "mmdc"):
@@ -91,3 +93,91 @@ def test_explicit_executable_precedence_survives_node_discovery(
     preferred = executable(tmp_path / "preferred" / "mmdc", "exit 17")
     monkeypatch.setenv("PATH", f"{preferred.parent}:{os.environ['PATH']}")
     assert not deps_preflight.satisfied(deps_preflight.Dep("mmdc", "npm", ("mmdc", "--help")))
+
+
+@pytest.mark.feature("private-dependency-auth")
+def test_gh_helper_is_scoped_to_github_and_preserves_existing_git_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import dependency_environment
+
+    gh = executable(tmp_path / "with spaces" / "gh")
+    monkeypatch.setenv("PATH", f"{gh.parent}:/usr/bin:/bin")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "example.keep")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "original")
+    child = dependency_environment.install_environment()
+    assert (
+        subprocess.run(
+            ["git", "config", "--get", "example.keep"], env=child, capture_output=True, text=True
+        ).stdout.strip()
+        == "original"
+    )
+    github = subprocess.run(
+        ["git", "config", "--get-urlmatch", "credential.helper", "https://github.com/example/private"],
+        env=child,
+        capture_output=True,
+        text=True,
+    )
+    assert shlex.split(github.stdout.strip().removeprefix("!")) == [str(gh), "auth", "git-credential"]
+    other = subprocess.run(
+        ["git", "config", "--get-urlmatch", "credential.helper", "https://example.invalid/repo"],
+        env=child,
+        capture_output=True,
+        text=True,
+    )
+    assert str(gh) not in other.stdout
+
+
+@pytest.mark.feature("private-dependency-auth")
+def test_missing_gh_preserves_git_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import dependency_environment
+
+    monkeypatch.setattr(dependency_environment.shutil, "which", lambda *args, **kwargs: None)
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    monkeypatch.delenv("GIT_TERMINAL_PROMPT", raising=False)
+    child = dependency_environment.install_environment()
+    assert "GIT_CONFIG_COUNT" not in child
+    assert child["GIT_TERMINAL_PROMPT"] == "0"
+
+
+@pytest.mark.feature("private-dependency-auth")
+def test_gh_helper_starts_at_zero_and_preserves_prompt_preference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import dependency_environment
+
+    gh = executable(tmp_path / "bin" / "gh")
+    monkeypatch.setenv("PATH", str(gh.parent))
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "1")
+    child = dependency_environment.install_environment()
+    assert child["GIT_CONFIG_COUNT"] == "1"
+    assert child["GIT_CONFIG_KEY_0"] == "credential.https://github.com.helper"
+    assert child["GIT_TERMINAL_PROMPT"] == "1"
+
+
+@pytest.mark.feature("dependency-executable-resolution")
+def test_execution_path_preserves_source_and_deduplicates_node_directory(
+    node_tools: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import dependency_environment
+
+    local, managed = node_tools
+    source = {"PATH": f"{managed}:{local}:{managed}"}
+    result = dependency_environment.executable_path(source).split(os.pathsep)
+    assert result[:2] == [str(managed), str(local)]
+    assert result.count(str(managed)) == 1
+    assert source == {"PATH": f"{managed}:{local}:{managed}"}
+    assert str(Path.home() / ".cargo/bin") in result
+    assert "/usr/local/bin" in result
+
+
+@pytest.mark.feature("dependency-executable-resolution")
+def test_execution_path_without_node_uses_standard_search_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import dependency_environment
+
+    monkeypatch.setattr(dependency_environment.shutil, "which", lambda *args, **kwargs: None)
+    result = dependency_environment.executable_path({}).split(os.pathsep)
+    assert result[:2] == os.defpath.split(os.pathsep)
+    assert str(Path.home() / ".local/bin") in result
