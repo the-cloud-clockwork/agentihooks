@@ -57,7 +57,7 @@ class _Store:
 
     def __init__(self) -> None:
         self.writes = 0
-        self.memory = SimpleNamespace(promote=self._wrote, retire=self._wrote, learn=self._learned)
+        self.memory = SimpleNamespace(promote=self._wrote, retire=self._wrote, learn=self._wrote)
         self.culture = SimpleNamespace(set=self._set, add=self._wrote)
         self.names = SimpleNamespace(resolve=str)
 
@@ -74,10 +74,6 @@ class _Store:
     def _set(self, *given: Any) -> list[Any]:
         self._wrote()
         return []
-
-    def _learned(self, *given: Any, **fields: Any) -> tuple[int, tuple[int, ...]]:
-        self._wrote()
-        return 1, ()
 
 
 def _answer(handler: str, caller: str, fields: dict[str, Any]) -> tuple[str, int, bool]:
