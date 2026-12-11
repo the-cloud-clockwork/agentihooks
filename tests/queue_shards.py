@@ -16,7 +16,7 @@ STEP_SECONDS = step_seconds("unit")
 STARTUP_SECONDS = 30
 TARGET_SECONDS = 195
 # Five merge groups share the 36 runner queue pool, so each shard's fixed setup costs queue wait for every group.
-MAX_SHARDS = 24
+MAX_SHARDS = 28
 
 
 def matrix(
