@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1459 · 2026-12-11
+
+### 2026-12-11 · 942daa967d13 · #15740 · @nestorcolt
+
+**Route slave seats through their master's hive backend**
+
+This change adds "slave" to the hive controller's Placement lanes so a slave pinned to its master correctly routes through the HiveLaunch backend instead of falling back to local placement. Previously, backend_for returned local for slave seats, which would break master seat cron delivery since every master requires a live slave. The fix scopes the lane union to the hive controller factory only, leaving Kubernetes placement, master seat filtering, default placement, and hive exclusion policy untouched, matching confirmed CI results before and after the fix.
+
 ## v2.17.1458 · 2026-12-11
 
 ### 2026-12-11 · cf4552c91be0 · #15736 · @agenticore-app
