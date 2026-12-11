@@ -154,7 +154,7 @@ def test_failed_probe_keeps_redacted_diagnostics_outside_parity_lists(monkeypatc
     monkeypatch.setattr(config_probes, "_run", run)
     monkeypatch.setattr(config_probes, "PROBES", {"herdr": config_probes.herdr})
     monkeypatch.setattr(config_probes, "RUNNING", {})
-    found = config_probes.sections({"API_TOKEN": sentinel})
+    found: Any = config_probes.sections({"API_TOKEN": sentinel})
     assert found["herdr"] == ["server=silent", "version=1.0"]
     assert "exit 7" in found["probe_errors"]["herdr"]
     assert "terminal server refused" in found["probe_errors"]["herdr"]
@@ -172,7 +172,7 @@ def test_unhealthy_snapshot_refreshes_early_and_returns_to_healthy_cache(
 
     from scripts.hive import registry
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis: Any = fakeredis.FakeRedis(decode_responses=True)
     answers = iter([{"herdr": ["server=silent"]}, {"herdr": ["server=answers"]}])
     calls: list[int] = []
 
