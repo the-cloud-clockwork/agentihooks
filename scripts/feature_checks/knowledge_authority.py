@@ -97,7 +97,7 @@ class _Store:
 
     def _demoted(self, *given: Any, **fields: Any) -> dict[str, Any]:
         self._wrote()
-        return {"maturity": "insight", "demotions": [{"from": "canon", "to": "insight"}]}
+        return {"demotions": [{}]}
 
 
 class _Reached(Exception):

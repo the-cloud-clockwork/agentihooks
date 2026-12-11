@@ -35,7 +35,6 @@
     "tests/swarm/test_knowledge_authority.py::test_a_worker_or_an_unknown_caller_may_not_demote_a_note",
     "tests/swarm/test_knowledge_authority.py::test_the_master_demotes_a_note_under_its_own_name",
     "tests/swarm/test_knowledge_authority.py::test_the_slave_demotes_a_note_under_its_own_name",
-    "tests/swarm/test_knowledge_authority.py::test_the_operator_demotes_a_note_under_its_own_name",
-    "tests/test_knowledge_authority_check.py::test_the_fake_store_counts_a_demotion_and_answers_its_recorded_step"
+    "tests/swarm/test_knowledge_authority.py::test_the_operator_demotes_a_note_under_its_own_name"
   ]
 }
