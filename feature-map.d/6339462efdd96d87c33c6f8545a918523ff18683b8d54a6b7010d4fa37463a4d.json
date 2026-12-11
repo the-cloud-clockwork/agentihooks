@@ -6,5 +6,9 @@
   "seam": "tests.queue_shards.matrix",
   "tests": [
     "tests/test_queue_shards.py::test_queue_sizing_adds_a_shard_when_twenty_four_exceed_the_safe_budget"
+  ],
+  "semgrep_rule": "feature-queue-shard-ceiling-budget",
+  "rules": [
+    "feature-queue-shard-ceiling-budget"
   ]
 }
