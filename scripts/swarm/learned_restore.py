@@ -33,6 +33,7 @@ SUPERSEDED = re.compile(r"superseded by learned note (\d+)")
 WORKERS = 8  # pragma: no mutate
 REASON = "unrelated to learned note {successor}: cosine {cosine:.4f} is under the similarity floor {floor}"
 LEFT = "wrongly superseded, not restored, seat at cap"
+KEPT = "{error}; its vector stays stored: {kept}"
 ONLY = "only the operator or the master of the swarm restores learned notes"
 UNCONFIGURED = "instruction gateway is not configured"
 
@@ -81,23 +82,30 @@ def superseded(memory: SeatMemory, slug: str) -> list[tuple[dict[str, Any], int,
 
 
 def embedded(texts: Sequence[str], embed: Callable[[str], Vector]) -> dict[str, Vector]:
-    """The vector of every text the embedding accepts; a text it refuses is left out."""
+    """The vector of every text the embedding accepts. A text it refuses is left out, and so is a text its request
+    fails on; each distinct failure is named once on standard error with the number of texts it cost."""
 
-    def one(text: str) -> Vector | None:
+    def one(text: str) -> Vector | str | None:
         try:
             return embed(text)
         except EmbeddingRefusal:
             return None
+        except ValueError as error:
+            return str(error)
 
     with ThreadPoolExecutor(WORKERS) as pool:
-        return {text: vector for text, vector in zip(texts, pool.map(one, texts)) if vector is not None}
+        answers = dict(zip(texts, pool.map(one, texts)))
+    failures = Counter(answer for answer in answers.values() if isinstance(answer, str))
+    for failure, count in failures.items():
+        print(f"not embedded\t{count}\t{failure}", file=sys.stderr)
+    return {text: answer for text, answer in answers.items() if isinstance(answer, tuple)}
 
 
 def unrelated(
     memory: SeatMemory, slug: str, embed: Callable[[str], Vector], floor: float
 ) -> tuple[list[Unrelated], int, int]:
     """The superseded notes whose cosine to their successor is under the floor, how many superseded notes were
-    read and how many could not be judged because the embedding refused a text."""
+    read and how many could not be judged because the embedding refused a text or its request failed."""
     pairs = superseded(memory, slug)
     held = embedded(sorted({text for note, _, successor in pairs for text in (note["text"], successor)}), embed)
     found: list[Unrelated] = []
@@ -137,15 +145,19 @@ def leave(memory: SeatMemory, item: Unrelated) -> None:
 
 def restore(memory: SeatMemory, item: Unrelated, by: str, floor: float, at: int) -> None:
     """Store the note's vector and bring the note back to its seat; the vector goes again when the seat's write
-    fails for any reason, so a note is either restored whole or left as it was."""
+    fails for any reason, so a note is restored whole or stays retired. When Redis refuses to take the vector back
+    too, the refusal says so: the vector stays until the next run stores it again or the register drops it."""
     seat, number = item.note["seat"], item.note["number"]
     reason = REASON.format(successor=item.successor, cosine=item.cosine, floor=floor)
     store, namespace = RedisVectorStore(memory.redis), NoteSource(memory, seat).namespace
     store.put(namespace, Instruction(str(number), item.note["text"]), item.vector)
     try:
         memory.restore(seat, number, by, reason, at, item.note["retired"])
-    except Exception:
-        store.delete(namespace, str(number))
+    except Exception as error:
+        try:
+            store.delete(namespace, str(number))
+        except RedisError as kept:
+            raise RedisError(KEPT.format(error=error, kept=kept)) from error
         raise
 
 
@@ -196,7 +208,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "left": left_out,
         "refused": len(applied[0]) + len(applied[1]) - restored - left_out,
         "seats": {
-            seat: {"restore": restoring_by_seat[seat], "left": left_by_seat[seat]}
+            seat: {"to_restore": restoring_by_seat[seat], "to_leave": left_by_seat[seat]}
             for seat in sorted(restoring_by_seat | left_by_seat)
         },
     }
