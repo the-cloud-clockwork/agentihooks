@@ -1,0 +1,51 @@
+name: VM release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Stable release tag to raise the automation VM to, such as v2.17.1453"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-release
+  cancel-in-progress: false
+
+jobs:
+  raise:
+    if: github.event_name == 'workflow_dispatch' || (!github.event.release.prerelease && !github.event.release.draft)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Mint the antoncore App token
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: antoncore
+          permission-metadata: read
+          permission-actions: read
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Raise the automation VM release through an antoncore dev pull request
+        uses: actions/github-script@v7
+        env:
+          RELEASE: ${{ inputs.release || github.event.release.tag_name }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const raise = require('./.github/scripts/vm_release.cjs');
+            await raise({ github, core, release: process.env.RELEASE });

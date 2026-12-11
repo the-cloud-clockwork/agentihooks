@@ -9,6 +9,6 @@ rules:
         - '*.test.js'
     patterns:
       - pattern-either:
-          - pattern: $GITHUB.rest.pulls.create({..., base: $BASE, ...})
-          - pattern: $GITHUB.rest.pulls.update({..., base: $BASE, ...})
+          - pattern: '$GITHUB.rest.pulls.create({..., base: $BASE, ...})'
+          - pattern: '$GITHUB.rest.pulls.update({..., base: $BASE, ...})'
       - pattern-not: '$GITHUB.rest.pulls.create({..., base: "dev", ...})'
