@@ -260,7 +260,7 @@ def _allowed_command(command: str, slug: str, expert: bool) -> bool:
 
 def learned_step(args: list[str]) -> bool:
     """Whether the words after `learned` are a note alone, with a maturity below canon, or as canon with its warrant."""
-    flags = dict(zip(args[1::2], args[2::2], strict=False))
+    flags = dict(zip(args[1::2], args[2::2]))
     if len(args) != 1 + 2 * len(flags) or not set(flags) <= {"--maturity", "--warrant"}:
         return False
     return ("--warrant" in flags) == (flags.get("--maturity") == "canon")
