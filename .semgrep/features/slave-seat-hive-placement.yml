@@ -1,0 +1,20 @@
+rules:
+  - id: feature-slave-seat-hive-placement
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The controller's hive lane check names the master lane alone: a slave seat runs the master profile beside its
+      master, so the check accepts the master and slave lanes together (MASTER and SLAVE from scripts.swarm.store),
+      or the distributed controller refuses every slave with "the workstation hive spawns slave work".
+    patterns:
+      - pattern-inside: |
+          def $F(...):
+              ...
+      - metavariable-regex:
+          metavariable: $F
+          regex: .*_hive_lane$
+      - pattern: $LANE == "master"
+    paths:
+      include:
+        - /scripts/swarm/controller.py
+        - slave-seat-hive-placement.test.py
