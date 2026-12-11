@@ -8,7 +8,7 @@ Each swarm keeps one culture text that every occupant of every seat reads.
 import json
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -320,14 +320,19 @@ class SeatMemory:
 
         return {address: reindex_notes(self, address, embedder) for address in sorted(self._learned_seats(slug))}
 
-    def scoped(self, slug: str, address: str, *, all_seats: bool = False) -> list[dict[str, Any]]:
+    def scoped(
+        self, slug: str, address: str, *, all_seats: bool = False, retired: bool = False
+    ) -> list[dict[str, Any]]:
+        """The seat's own notes with the shared canon and insights, or every seat's: the live notes, or the retired
+        ones instead."""
         selected: list[dict[str, Any]] = []
         learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
         keys = [self.key(seat, "learned") for seat in self._learned_seats(slug)]
         seats = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
         for seat in sorted(seats):
             for number, note in enumerate(self.learned(seat), 1):
-                if "retired" not in note and (all_seats or seat == address or note["maturity"] in (CANON, "insight")):
+                shared = all_seats or seat == address or note["maturity"] in (CANON, "insight")
+                if ("retired" in note) == retired and shared:
                     selected.append({**note, "seat": seat, "number": number})
         return selected
 
@@ -377,20 +382,74 @@ class SeatMemory:
         self.redis.lset(key, number - 1, json.dumps(entry))
         return entry
 
-    def retire(self, address, number, by, reason, at):
-        """Retire learned note `number` (1 based) so no later occupant reads it; its number stays taken."""
+    def retire(
+        self, address: str, number: int, by: str, reason: str, at: int, successor: int | None = None
+    ) -> dict[str, Any]:
+        """Retire learned note `number` (1 based) so no later occupant reads it; its number stays taken. A successor
+        is the live note of the same seat that replaces it."""
+
+        def retired(entry: dict[str, Any], notes: list[dict[str, Any]]) -> dict[str, Any]:
+            if "retired" in entry:
+                raise SeatError(f"learned note {number} is already retired")
+            if not reason.strip():
+                raise SeatError("a retirement needs a reason")
+            record: dict[str, Any] = {"by": by, "reason": reason, "at": at}
+            if successor is not None:
+                if successor == number:
+                    raise SeatError(f"learned note {number} cannot be its own successor")
+                if not 0 < successor <= len(notes):
+                    raise SeatError(f"seat {address} has no learned note {successor} to succeed note {number}")
+                if "retired" in notes[successor - 1]:
+                    raise SeatError(f"learned note {successor} is retired and cannot succeed note {number}")
+                record["successor"] = successor
+            return {**entry, "retired": record}
+
+        return self._rewrite(address, number, retired)
+
+    def demote(self, address: str, number: int, maturity: str, by: str, reason: str, at: int) -> dict[str, Any]:
+        """Lower learned note `number` (1 based) on the seat to a lower maturity, keeping who lowered it, why and the
+        warrant it lost."""
+        _known(maturity)
+
+        def lowered(entry: dict[str, Any], _: list[dict[str, Any]]) -> dict[str, Any]:
+            held = entry["maturity"]
+            if "retired" in entry:
+                raise SeatError(f"learned note {number} is retired; a retired note is not demoted")
+            if MATURITIES.index(maturity) >= MATURITIES.index(held):
+                raise SeatError(f"learned note {number} is {held}; demote only lowers it")
+            if not reason.strip():
+                raise SeatError("a demotion needs a reason")
+            step = {"from": held, "to": maturity, "by": by, "reason": reason, "at": at}
+            if "warrant" in entry:
+                step["warrant"] = entry["warrant"]
+            kept = {name: value for name, value in entry.items() if name != "warrant"}
+            return {**kept, "maturity": maturity, "demotions": [*entry.get("demotions", []), step]}
+
+        return self._rewrite(address, number, lowered)
+
+    def _rewrite(
+        self, address: str, number: int, change: Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Replace learned note `number` (1 based) with what `change` makes of it and of the seat's notes, again
+        when another writer changed the seat's list in between."""
+        from redis.exceptions import WatchError
+
         key = self.key(address, "learned")
-        raw = self.redis.lindex(key, number - 1) if number > 0 else None
-        if raw is None:
-            raise SeatError(f"seat {address} has no learned note {number}")
-        entry = _entry(raw)
-        if "retired" in entry:
-            raise SeatError(f"learned note {number} is already retired")
-        if not reason.strip():
-            raise SeatError("a retirement needs a reason")
-        entry = {**entry, "retired": {"by": by, "reason": reason, "at": at}}
-        self.redis.lset(key, number - 1, json.dumps(entry))
-        return entry
+        for _ in range(LEARNED_WRITE_ATTEMPTS):
+            with self.redis.pipeline() as pipe:
+                try:
+                    pipe.watch(key)
+                    notes = [_entry(raw) for raw in pipe.lrange(key, 0, -1)]
+                    if not 0 < number <= len(notes):
+                        raise SeatError(f"seat {address} has no learned note {number}")
+                    entry = change(notes[number - 1], notes)
+                    pipe.multi()
+                    pipe.lset(key, number - 1, json.dumps(entry))
+                    pipe.execute()
+                    return entry
+                except WatchError:
+                    continue
+        raise SeatError(f"seat {address} kept changing; learned note {number} could not be written")
 
 
 class SwarmCulture:
