@@ -16,7 +16,7 @@
     "tests/swarm/test_slave_inbox_routing.py::test_inbox_reroute_sends_non_operator_items_to_the_live_slave",
     "tests/swarm/test_slave_inbox_routing.py::test_inbox_reroute_keeps_items_with_the_master_when_no_slave_is_live",
     "tests/swarm/test_slave_inbox_routing.py::test_send_reroutes_a_masters_item_to_its_live_slave",
-    "tests/swarm/test_slave_seats.py::test_place_drops_the_record_and_reports_the_error_when_spawn_fails",
+    "tests/swarm/test_slave_seats.py::test_failed_slave_spawn_keeps_new_items_with_master",
     "tests/swarm/test_slave_seats.py::test_slave_reroute_keeps_terminal_occupants_with_master",
     "tests/swarm/test_slave_seats.py::test_slave_reroute_requires_the_occupants_agent_record"
   ]
