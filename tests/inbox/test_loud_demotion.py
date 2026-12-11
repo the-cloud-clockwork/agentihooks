@@ -5,7 +5,6 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.inbox import seats
@@ -18,6 +17,8 @@ WARRANT = "the operator typed: freeze everything"
 
 @pytest.fixture
 def memory() -> SeatMemory:
+    import fakeredis
+
     return SeatMemory(fakeredis.FakeRedis(decode_responses=True))
 
 
@@ -152,6 +153,16 @@ def test_a_retirement_names_its_live_successor_only_when_given(memory: SeatMemor
     assert named["retired"] == {"by": "operator", "reason": "replaced", "at": 5, "successor": 3}
     assert plain["retired"] == {"by": "master@rig-2", "reason": "stale", "at": 6}
     assert [note.get("retired") for note in memory.learned(SEAT)] == [named["retired"], plain["retired"], None]
+
+
+@pytest.mark.feature("loud-demotion")
+def test_the_first_note_of_a_seat_can_succeed_a_later_one(memory: SeatMemory) -> None:
+    for text in ("first", "second"):
+        memory.learn(SEAT, "master@rig-1", text, at=1)
+
+    named = memory.retire(SEAT, 2, "operator", "replaced", at=5, successor=1)
+
+    assert named["retired"] == {"by": "operator", "reason": "replaced", "at": 5, "successor": 1}
 
 
 @pytest.mark.parametrize(

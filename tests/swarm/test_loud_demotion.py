@@ -341,7 +341,8 @@ def test_a_demoted_note_leaves_other_seats_and_stays_on_its_own(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _seated(env)
-    run("sw", "--as", ENGINEER, "learned", "shared law because it held", "--maturity", "canon", "--warrant", WORDS)
+    run("sw", "--as", ENGINEER, "learned", "shared law because it held")
+    run("sw", "--as", MASTER, "promote", "eng-1", "1", "canon", "--reason", "always held", "--warrant", WORDS)
     capsys.readouterr()
 
     assert run("sw", "--as", CI, "learned") == 0

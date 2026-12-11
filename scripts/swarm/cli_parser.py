@@ -17,6 +17,7 @@ def build_parser() -> argparse.ArgumentParser:
         MATURITIES,
         __doc__,
         cmd_blockers,
+        cmd_demote,
         cmd_panic,
         cmd_reindex,
         cmd_swarm_tick,
@@ -203,6 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     promote.add_argument("--reason", required=True)
     promote.add_argument("--warrant", default="", help=warrant.HELP)
     demote = sub.add_parser("demote")
+    demote.set_defaults(handler=cmd_demote)
     demote.add_argument("seat")
     demote.add_argument("number", type=int)
     demote.add_argument("maturity", choices=MATURITIES)

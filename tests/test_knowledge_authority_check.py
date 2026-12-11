@@ -256,3 +256,11 @@ def test_run_as_a_program_the_check_exits_with_its_status(
 
     assert stopped.value.code == int(open_to_all)
     assert _lines(capsys) == (_failing(f"{WORKER} and {STRANGER}") if open_to_all else HELD)
+
+
+@pytest.mark.feature("seat-knowledge-authority")
+def test_the_fake_store_counts_a_demotion_and_answers_its_recorded_step() -> None:
+    store = check._Store()
+
+    assert store.memory.demote() == {"maturity": "insight", "demotions": [{"from": "canon", "to": "insight"}]}
+    assert store.writes == 1

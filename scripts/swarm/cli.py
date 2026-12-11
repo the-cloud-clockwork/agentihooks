@@ -2649,7 +2649,7 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
     learned_cli.learn(store, _seat(agent), agent.name, args, now_ms(), args.warrant)
 
 
-def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool, retired: bool = False) -> None:
+def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool, retired: bool) -> None:
     from scripts.swarm import learned_cli
 
     store.config(slug)
