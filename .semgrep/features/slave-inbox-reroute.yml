@@ -7,10 +7,14 @@ rules:
       a hand rolled startswith: a bare startswith("master") also matches "masters-channel" or any other seat label
       sharing the prefix, so an unrelated sender could dodge the operator, master and slave exclusions and have its
       item rerouted to the wrong slave. A seat occupant alone also cannot authorize rerouting: its current swarm
-      agent record must exist and must be neither finished nor ended.
+      agent record must exist and must be neither finished nor ended. The master sender exclusion must permit
+      scheduler cron deliveries.
     pattern-either:
       - pattern: $SENDER.startswith("master")
       - pattern: $SENDER.startswith("slave")
+      - pattern: |
+          if _is_bare($SENDER, MASTER) or _is_bare($SENDER, SLAVE):
+              return $ADDRESS
       - patterns:
           - pattern-inside: |
               $OCCUPANT = SeatRegistry(...).occupant(...).occupant
