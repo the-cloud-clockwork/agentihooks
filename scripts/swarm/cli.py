@@ -141,7 +141,7 @@ from scripts.swarm.health import findings as health
 from scripts.swarm.ledger_client import FreezeWords, LedgerClient, LedgerGone, LedgerRefused
 from scripts.swarm.pull_head import PULL_SECONDS as PULL_SECONDS
 from scripts.swarm.pull_head import PullHead, pull_branch
-from scripts.swarm.runtime import REPO_VARIABLE, HerdrRuntime, deferring
+from scripts.swarm.runtime import MASTER_LANES, REPO_VARIABLE, HerdrRuntime, deferring
 from scripts.swarm.status import (
     agent_hive,
     auto_snapshot,
@@ -296,6 +296,7 @@ HELD_NOTE = (
     "Panic held the push, so block saved the unpushed commits as a patch in the task work folder, {count} in all."
 )
 ONLY_MASTER_RETIRE = "only the master or the operator retires a learned note"
+ONLY_MASTER_CULTURE = "only the master or the operator changes the swarm culture"
 PARKED_NEXT = "stop now; the task waits on its branch"
 CONTROLLER_TICKS = "the controller tick spawns and reaps agents"
 READ_ONLY_PARKED_NEXT = "stop now; the task waits on its dependencies and the next engineer continues it"
@@ -1815,7 +1816,9 @@ def _caller(args):
     return args.name or Who.from_env().name
 
 
-def _master_or_operator(store, args, message):
+def _master_or_operator(
+    store: RedisStore, args: argparse.Namespace, message: str, lanes: frozenset[str] = frozenset({MASTER})
+) -> str:
     store.config(args.slug)
     name = _caller(args)
     if name in ("", "operator"):
@@ -1824,7 +1827,7 @@ def _master_or_operator(store, args, message):
             return "operator"
         name = session.name
     agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if agent is None or agent.lane != MASTER:
+    if agent is None or agent.lane not in lanes:
         raise SwarmError(message)
     return name
 
@@ -2635,7 +2638,7 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
         _list_learned(store, args.slug, seat, all_seats=args.all)
         return
     agent = _me(store, args)
-    if args.maturity == CANON and agent.lane != MASTER:
+    if args.maturity == CANON and agent.lane not in MASTER_LANES:
         raise SwarmError(ONLY_MASTER_CANON)
     if not re.fullmatch(r".*\w.*\bbecause\b.*\w.*", args.text, re.IGNORECASE | re.DOTALL):
         raise SwarmError("a learned note needs a because clause with a reason")
@@ -2654,20 +2657,14 @@ def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
 def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
+    canon = args.maturity == CANON
+    name = _master_or_operator(store, args, ONLY_MASTER_CANON, MASTER_LANES) if canon else _caller(args) or "operator"
     store.config(args.slug)
-    name = _caller(args)
-    agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if args.maturity == CANON and agent is not None and agent.lane != MASTER:
-        raise SwarmError(ONLY_MASTER_CANON)
-    learned_cli.promote(store, _swarm_seat(args.slug, args.seat), name or "operator", args, now_ms())
+    learned_cli.promote(store, _swarm_seat(args.slug, args.seat), name, args, now_ms())
 
 
-def cmd_retire(store, args):
-    store.config(args.slug)
-    name = _caller(args) or "operator"
-    agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if agent is not None and agent.lane != MASTER:
-        raise SwarmError(ONLY_MASTER_RETIRE)
+def cmd_retire(store: RedisStore, args: argparse.Namespace) -> None:
+    name = _master_or_operator(store, args, ONLY_MASTER_RETIRE, MASTER_LANES)
     seat = _swarm_seat(args.slug, args.seat)
     try:
         store.memory.retire(seat, args.number, name, args.reason, now_ms())
@@ -2686,6 +2683,8 @@ def _swarm_seat(slug, seat):
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import instruction_cli
 
+    if args.action != "show":
+        _master_or_operator(store, args, ONLY_MASTER_CULTURE, MASTER_LANES)
     instruction_cli.culture(store, args, _read)
 
 
