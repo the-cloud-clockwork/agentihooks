@@ -1,8 +1,13 @@
+from types import SimpleNamespace
+
 import pytest
 
 from scripts.inbox.store import InboxStore
+from scripts.swarm.master_loop import deliver, item_id, ref
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_v2.slave_seats import reroute_item
+from scripts.tick.adapters.fakes import FakeInbox
+from scripts.tick.deadline import Deadline
 
 pytestmark = pytest.mark.unit
 
@@ -53,3 +58,12 @@ def test_send_reroutes_a_masters_item_to_its_live_slave(swarm) -> None:
     inbox = InboxStore(swarm.redis, session_id="s1")
     item = inbox.send("eng@abcdef-0001", FRONT, "status check")
     assert item.address == SLAVE_FRONT
+
+
+@pytest.mark.feature("master-loop-deliver-accepts-slave")
+def test_deliver_accepts_the_rerouted_slave_address() -> None:
+    answered = SimpleNamespace(id=item_id(SLUG, None), ref=ref(SLUG, None), address=SLAVE_FRONT)
+    inbox = FakeInbox(answers={"send": answered})
+    ok, action = deliver(inbox, Deadline.after(5), SLUG, None, "duties")
+    assert ok is True
+    assert action == f"sent the master loop duties to {SLAVE_FRONT}"
