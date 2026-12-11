@@ -81,7 +81,6 @@ def test_the_master_hive_list_admits_the_slave_on_its_masters_listed_hive(setup:
 
 
 @pytest.mark.feature("slave-seat-hive-placement")
-
 def test_the_distributed_controller_still_places_an_engineer_on_a_headless_hive(setup: Any) -> None:
     fenced = _distributed(setup)
     setup.herdr._profile_decision.return_value = ProfileDecision("engineer", "task", "engineer")
