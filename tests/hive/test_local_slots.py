@@ -103,6 +103,60 @@ def test_a_hive_with_limit_two_two_masters_and_one_worker_admits_one_more_worker
     assert "fixture/engineer@bbbbbb-0004" in setup.store.redis.hgetall(local_slots.key("workstation"))
 
 
+@pytest.mark.feature("hive-worker-count-excludes-slave-seat")
+def test_a_hive_with_limit_two_one_ci_agent_and_one_slave_admits_one_more_eng_agent(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import launch
+    from scripts.swarm import commands
+    from tests.hive.test_controller_launch import write_hive
+
+    monkeypatch.setattr(commands, "hive_id", lambda: "workstation")
+    rows = [session("ci@bbbbbb-0001"), session("slave@bbbbbb-0002"), session("slave-bbbbbb-0003")]
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: rows)
+    setup.store.put_agent(setup.config.slug, AgentRecord("slave@bbbbbb-0002", "slave", "slave", hive="workstation"))
+    write_hive(setup, id="workstation", ui="yes", max_agents=2)
+    root = next(hive for hive in launch.loaded_hives(setup.store) if hive["id"] == "workstation")
+    assert (root["agents"], root["room"]) == (1, 1)
+    assert local_slots.claim(setup.store, "workstation", setup.config.slug, "task", "engineer@bbbbbb-0004", 2) == 1
+    assert "fixture/engineer@bbbbbb-0004" in setup.store.redis.hgetall(local_slots.key("workstation"))
+
+
+@pytest.mark.feature("hive-worker-count-excludes-slave-seat")
+def test_a_remote_hive_reporting_a_slave_session_counts_only_its_ci_agent(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from scripts.hive import launch, registry
+    from tests.hive.test_controller_launch import write_hive
+
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: [])
+    write_hive(setup, max_agents=2)
+    started = [
+        setup.store.start_execution(
+            setup.config.slug,
+            AgentRecord(
+                setup.store.next_name(setup.config.slug, lane),
+                lane,
+                lane,
+                seat=f"{lane}@{setup.config.slug}",
+                state=state,
+                harness="claude",
+                account="account",
+                hive="remote",
+                runtime_target={"host_id": "remote"},
+            ),
+        )
+        for lane, state in (("ci", "starting"), ("slave", "working"))
+    ]
+    seen = [agent.execution_id for agent in started]
+    report = {"claude:account": 2, "_executions": {"claude:account": seen}}
+    setup.store.redis.set(f"{registry.key('remote')}:sessions", json.dumps(report))
+    remote = next(hive for hive in launch.loaded_hives(setup.store) if hive["id"] == "remote")
+    assert (remote["agents"], remote["room"]) == (1, 1)
+
+
 def test_whole_machine_occupancy_includes_pending_claims_without_excluding_any_task(setup, monkeypatch):
     from scripts.swarm import lease
 
