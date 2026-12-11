@@ -2,6 +2,16 @@
   "fragments": true,
   "features": [
     {
+      "id": "swarm-canon-promotion-authority",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-no-canon",
+      "behaviour": "Canon promotion refuses slave callers without changing the note, while master and operator callers remain accepted.",
+      "seam": "agentihooks swarm promote canon caller check",
+      "tests": [
+        "tests/swarm/test_knowledge_authority.py::test_only_the_master_or_operator_promotes_to_canon"
+      ]
+    },
+    {
       "id": "count-floor-synthetic-collection-isolation",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-count-floor-test-overhead",
