@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import inspect
 import json
@@ -12,11 +13,10 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
-import install
 import pytest
 
 from hooks.lifecycle import deps_kick
-from scripts import deps_preflight, tool_deps
+from scripts import deps_preflight, install, tool_deps
 
 
 @pytest.fixture
@@ -477,9 +477,56 @@ def test_launch_does_not_run_the_preflight():
     assert "deps_ensure" not in source
 
 
-def test_init_runs_the_preflight_once_after_installing_settings():
-    source = inspect.getsource(install.cmd_init_unified)
-    assert source.index("install_global(global_args)") < source.index("deps_preflight.ensure()")
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_init_runs_the_forced_preflight_once_after_installing_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Mock()
+    monkeypatch.delenv("AGENTIHOOKS_PROFILE", raising=False)
+    monkeypatch.setattr(
+        install, "_load_state", lambda: {"targets": {"global": {"path": "/home/test/.claude", "profile": "anton"}}}
+    )
+    monkeypatch.setattr(install, "_get_bundle_path", lambda: None)
+    monkeypatch.setattr(install, "install_global", calls.install_global)
+    monkeypatch.setattr(deps_preflight, "ensure", calls.ensure)
+    args = argparse.Namespace(
+        profile=None, init_settings_profile=None, bundle=None, repo=None, query=False, list_profiles=False
+    )
+    install.cmd_init_unified(args)
+    order = [name for name, _, _ in calls.mock_calls if name in {"install_global", "ensure"}]
+    assert order == ["install_global", "ensure"]
+    calls.ensure.assert_called_once_with(force=True)
+
+
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_forced_ensure_installs_a_dependency_a_fresh_stamp_would_skip(env: dict[str, Any]) -> None:
+    env["write"]([_tool(env)])
+    deps_preflight.ensure(quiet=True)
+    env["marker"].unlink()
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert not env["marker"].exists()
+    assert deps_preflight.ensure(quiet=True, force=True) == 0
+    assert env["marker"].exists()
+
+
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_forced_ensure_records_a_fresh_stamp_for_later_runs(env: dict[str, Any]) -> None:
+    env["write"]([_tool(env)])
+    assert deps_preflight.ensure(quiet=True, force=True) == 0
+    after = env["calls"].read_text().count("x")
+    assert deps_preflight.stamp_fresh(env["manifest"]) is True
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert env["calls"].read_text().count("x") == after
+
+
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_forced_ensure_without_a_manifest_installs_nothing(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_declared = Mock()
+    monkeypatch.setattr(deps_preflight, "manifest_paths", lambda: [])
+    monkeypatch.setattr(deps_preflight, "install_declared", install_declared)
+    assert deps_preflight.ensure(quiet=True, force=True) == 0
+    install_declared.assert_not_called()
+    assert not deps_preflight._stamp().exists()
 
 
 def test_session_start_kick_spawns_only_when_stale(tmp_path, monkeypatch):
