@@ -4,9 +4,10 @@ only with --apply, restores each note once with its vector, and answers only the
 import json
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import DEFAULT, Mock
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from scripts.gates import Who
 from scripts.instruction_register.model import Instruction
@@ -113,8 +114,8 @@ def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[list[str], dic
     return rows, summary
 
 
-def _summary(restored: int) -> dict[str, Any]:
-    counts = {"superseded": 3, "unrelated": 1, "unjudged": 1, "restored": restored, "left": 0}
+def _summary(restored: int, refused: int = 0) -> dict[str, Any]:
+    counts = {"superseded": 3, "unrelated": 1, "unjudged": 1, "restored": restored, "left": 0, "refused": refused}
     return {"floor": 0.7, **counts, "seats": {SEAT: {"restore": 1, "left": 0}}}
 
 
@@ -177,8 +178,8 @@ def _capped(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
         swarm.memory.redis.rpush(swarm.memory.key(CAPPED_SEAT, "learned"), json.dumps(note))
 
 
-def _capped_summary(restored: int, left: int) -> dict[str, Any]:
-    counts = {"superseded": 8, "unrelated": 6, "unjudged": 1, "restored": restored, "left": left}
+def _capped_summary(restored: int, left: int, refused: int = 0) -> dict[str, Any]:
+    counts = {"superseded": 8, "unrelated": 6, "unjudged": 1, "restored": restored, "left": left, "refused": refused}
     seats = {SEAT: {"restore": 1, "left": 0}, CAPPED_SEAT: {"restore": 3, "left": 2}}
     return {"floor": 0.7, **counts, "seats": seats}
 
@@ -199,8 +200,25 @@ def test_a_seat_at_its_cap_takes_canon_then_insight_then_the_newest_and_the_rest
     assert [after[1]["retired"], after[3]["retired"]] == [LEFT_OUT, LEFT_OUT]
     assert swarm.memory.room(CAPPED_SEAT) == 0
     rows, summary = _run(capsys, "sw", "--apply")
-    assert (rows, summary["superseded"], summary["left"]) == ([], 2, 0)
+    assert (rows, summary["superseded"], summary["restored"], summary["left"]) == (CAPPED_ROWS[4:], 4, 0, 2)
     assert swarm.memory.learned(CAPPED_SEAT) == after
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
+def test_a_left_out_note_is_restored_by_a_later_run_once_its_seat_has_room(
+    swarm: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capped(swarm, monkeypatch)
+    _run(capsys, "sw", "--apply")
+    swarm.memory.retire(CAPPED_SEAT, 5, "master@a1b2c3-0001", "stale", at=99)
+
+    rows, summary = _run(capsys, "sw", "--apply")
+
+    assert rows == [CAPPED_ROWS[4].replace("left", "restore"), CAPPED_ROWS[5]]
+    assert (summary["restored"], summary["left"], summary["refused"]) == (1, 1, 0)
+    after = swarm.memory.learned(CAPPED_SEAT)
+    assert ("retired" in after[3], after[1]["retired"]) == (False, LEFT_OUT)
+    assert after[3]["restorations"][0]["retired"] == LEFT_OUT
 
 
 @pytest.mark.feature("instruction-register-similarity-floor")
@@ -219,7 +237,7 @@ def test_a_left_out_note_changed_since_it_was_read_is_not_counted(
     monkeypatch.setattr(learned_restore, "split", racing)
 
     refused = [f"{CAPPED_SEAT}\t4\tlearned note 4 changed since it was read"]
-    assert _run_with_refusals(capsys, "sw", "--apply") == (CAPPED_ROWS, _capped_summary(4, 1), refused)
+    assert _run_with_refusals(capsys, "sw", "--apply") == (CAPPED_ROWS, _capped_summary(4, 1, 1), refused)
     assert swarm.memory.learned(CAPPED_SEAT)[3] == changed
 
 
@@ -254,7 +272,7 @@ def test_a_note_changed_since_it_was_read_is_not_counted_as_restored(
     assert refusals == [f"{SEAT}\t1\tlearned note 1 was retired again since it was read"]
 
     assert rows == [f"{SEAT}\t1\t3\t0.6000\trestore"]
-    assert summary == _summary(0)
+    assert summary == _summary(0, 1)
     assert swarm.memory.learned(SEAT)[0]["retired"] == {**SUPERSEDED, "at": 31}
     assert RedisVectorStore(swarm.memory.redis).references(f"swarm:sw:seat:{SEAT}") == ()
 
@@ -306,14 +324,30 @@ def test_a_failing_gateway_stops_the_command_before_any_write(
 
 
 @pytest.mark.feature("instruction-register-similarity-floor")
-def test_a_failing_vector_store_leaves_the_note_retired_for_the_next_run(
-    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+def test_a_vector_store_that_fails_for_one_note_names_it_and_the_run_goes_on(
+    swarm: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _capped(swarm, monkeypatch)
     before = swarm.memory.learned(SEAT)
-    failing = SimpleNamespace(put=Mock(side_effect=RuntimeError("redis down")))
+    real = RedisVectorStore(swarm.memory.redis)
+    failing = Mock(wraps=real)
+    failing.put.side_effect = [RedisConnectionError("redis down"), DEFAULT, DEFAULT, DEFAULT]
     monkeypatch.setattr(learned_restore, "RedisVectorStore", lambda client: failing)
 
-    with pytest.raises(RuntimeError, match="^redis down$"):
+    rows, summary, refusals = _run_with_refusals(capsys, "sw", "--apply")
+
+    assert refusals == [f"{SEAT}\t1\tredis down"]
+    assert (rows, summary) == (CAPPED_ROWS, _capped_summary(3, 2, 1))
+    assert swarm.memory.learned(SEAT) == before
+    assert real.references(f"swarm:sw:seat:{CAPPED_SEAT}") == ("1", "3", "5")
+
+
+@pytest.mark.feature("instruction-register-similarity-floor")
+def test_a_seat_write_that_fails_takes_the_vector_back(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(swarm.memory, "restore", Mock(side_effect=RuntimeError("seat write failed")))
+
+    with pytest.raises(RuntimeError, match="^seat write failed$"):
         learned_restore.main(["sw", "--apply"])
 
-    assert swarm.memory.learned(SEAT) == before
+    assert RedisVectorStore(swarm.memory.redis).references(f"swarm:sw:seat:{SEAT}") == ()
+    assert "retired" in swarm.memory.learned(SEAT)[0]

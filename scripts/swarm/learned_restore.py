@@ -17,6 +17,8 @@ from functools import partial
 from time import time
 from typing import Any
 
+from redis.exceptions import RedisError
+
 from scripts.gates import Who
 from scripts.inbox.seats import CANON, SeatError, SeatMemory
 from scripts.instruction_register import gateway, vectors
@@ -45,25 +47,36 @@ class Unrelated:
     vector: Vector
 
 
+def successor(record: dict[str, Any]) -> int | None:
+    """The number of the note the register retired this one for: named in the reason of a supersession, kept in
+    the record of a note this command left out at the cap."""
+    reason = str(record.get("reason", ""))
+    if reason == LEFT:
+        kept = record.get("successor")
+        return kept if isinstance(kept, int) else None
+    named = SUPERSEDED.fullmatch(reason)
+    return int(named.group(1)) if named else None
+
+
 def superseded(memory: SeatMemory, slug: str) -> list[tuple[dict[str, Any], int, str]]:
     """Every retired note of the swarm that the register retired for a later note of its seat, with that note's
-    number and text. The register writes the successor's occupant and time into the record, so a retirement typed
-    by hand with the same reason is left out."""
+    number and text, the notes an earlier run left out at the cap among them. The register writes the successor's
+    occupant and time into the record, so a retirement typed by hand with the same reason is left out."""
     seats: dict[str, list[dict[str, Any]]] = {}
     found: list[tuple[dict[str, Any], int, str]] = []
     for note in memory.scoped(slug, "", all_seats=True, retired=True):
         record = note["retired"]
-        named = SUPERSEDED.fullmatch(str(record.get("reason", "")))
-        if named is None:
+        number = successor(record)
+        if number is None:
             continue
         if note["seat"] not in seats:
             seats[note["seat"]] = memory.learned(note["seat"])
-        notes, number = seats[note["seat"]], int(named.group(1))
+        notes = seats[note["seat"]]
         if not 0 < number <= len(notes):
             continue
-        successor = notes[number - 1]
-        if record.get("by") == successor.get("occupant") and record.get("at") == successor.get("at"):
-            found.append((note, number, successor["text"]))
+        later = notes[number - 1]
+        if record.get("by") == later.get("occupant") and record.get("at") == later.get("at"):
+            found.append((note, number, later["text"]))
     return found
 
 
@@ -123,25 +136,25 @@ def leave(memory: SeatMemory, item: Unrelated) -> None:
 
 
 def restore(memory: SeatMemory, item: Unrelated, by: str, floor: float, at: int) -> None:
-    """Store the note's vector and bring the note back to its seat; the vector goes again when the note changed
-    since it was read, so a note is either restored whole or left as it was."""
+    """Store the note's vector and bring the note back to its seat; the vector goes again when the seat's write
+    fails for any reason, so a note is either restored whole or left as it was."""
     seat, number = item.note["seat"], item.note["number"]
     reason = REASON.format(successor=item.successor, cosine=item.cosine, floor=floor)
     store, namespace = RedisVectorStore(memory.redis), NoteSource(memory, seat).namespace
     store.put(namespace, Instruction(str(number), item.note["text"]), item.vector)
     try:
         memory.restore(seat, number, by, reason, at, item.note["retired"])
-    except SeatError:
+    except Exception:
         store.delete(namespace, str(number))
         raise
 
 
 def written(change: Callable[[], None], item: Unrelated) -> bool:
-    """Make the change and answer whether it was written; a note that changed since it was read is named with
-    the refusal on standard error and counts as not written."""
+    """Make the change and answer whether it was written; a note that changed since it was read, or that Redis
+    refused, is named with the refusal on standard error and counts as not written, and the run goes on."""
     try:
         change()
-    except SeatError as error:
+    except (SeatError, RedisError) as error:
         print(f"{item.note['seat']}\t{item.note['number']}\t{error}", file=sys.stderr)
         return False
     return True
@@ -170,15 +183,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"{item.note['seat']}\t{item.note['number']}\t{item.successor}\t{item.cosine:.4f}\t{verdict}")
     at = int(time() * 1000)
     applied: tuple[list[Unrelated], list[Unrelated]] = (restoring, left) if args.apply else ([], [])
-    kept, out = Counter(item.note["seat"] for item in restoring), Counter(item.note["seat"] for item in left)
+    restored = sum(written(partial(restore, memory, item, by, floor, at), item) for item in applied[0])
+    left_out = sum(written(partial(leave, memory, item), item) for item in applied[1])
+    restoring_by_seat = Counter(item.note["seat"] for item in restoring)
+    left_by_seat = Counter(item.note["seat"] for item in left)
     summary = {
         "floor": floor,
         "superseded": read,
         "unrelated": len(found),
         "unjudged": unjudged,
-        "restored": sum(written(partial(restore, memory, item, by, floor, at), item) for item in applied[0]),
-        "left": sum(written(partial(leave, memory, item), item) for item in applied[1]),
-        "seats": {seat: {"restore": kept[seat], "left": out[seat]} for seat in sorted(kept | out)},
+        "restored": restored,
+        "left": left_out,
+        "refused": len(applied[0]) + len(applied[1]) - restored - left_out,
+        "seats": {
+            seat: {"restore": restoring_by_seat[seat], "left": left_by_seat[seat]}
+            for seat in sorted(restoring_by_seat | left_by_seat)
+        },
     }
     print(json.dumps(summary))
     return 0

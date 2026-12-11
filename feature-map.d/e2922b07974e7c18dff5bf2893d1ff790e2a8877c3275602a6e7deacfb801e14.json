@@ -41,6 +41,9 @@
     "tests/swarm/test_learned_restore.py::test_a_seat_at_its_cap_takes_canon_then_insight_then_the_newest_and_the_rest_stay_retired",
     "tests/swarm/test_learned_restore.py::test_a_left_out_note_changed_since_it_was_read_is_not_counted",
     "tests/instruction_register/test_similarity_floor.py::test_a_pending_checkpoint_lists_only_the_guarded_mark_and_its_retry_retires_no_unrelated_note",
-    "tests/swarm/test_learned_restore.py::test_a_failing_vector_store_leaves_the_note_retired_for_the_next_run"
+    "tests/swarm/test_learned_restore.py::test_a_vector_store_that_fails_for_one_note_names_it_and_the_run_goes_on",
+    "tests/swarm/test_learned_restore.py::test_a_seat_write_that_fails_takes_the_vector_back",
+    "tests/swarm/test_learned_restore.py::test_a_left_out_note_is_restored_by_a_later_run_once_its_seat_has_room",
+    "tests/instruction_register/test_gateway.py::test_the_judge_request_tells_the_judge_to_replace_only_the_same_specific_subject"
   ]
 }

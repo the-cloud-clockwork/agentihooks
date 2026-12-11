@@ -87,6 +87,7 @@ call:
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION` | `256` | Expected vector dimension |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL` | `instruction-register-rerank` | Chat model route for relevance scoring |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat model route |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_RELEVANCE_FLOOR` | `0.5` | Lowest reranker score a candidate needs to reach the judge |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_SIMILARITY_FLOOR` | `0.7` | Lowest cosine to the new instruction a stored one needs to reach the reranker and the judge |
 
 The URL accepts HTTPS, loopback HTTP for tests, or HTTP for cluster Service hosts
@@ -143,7 +144,8 @@ retired as superseded while under the floor against their successor, and with
 `--apply` restores them; only the operator or the master of the swarm runs it.
 It restores canon first, then insight, then the newest notes, for as many notes
 below canon as the seat's learned cap has room; a note that finds no room stays
-retired with the reason `wrongly superseded, not restored, seat at cap`.
+retired with the reason `wrongly superseded, not restored, seat at cap`, and a
+later run restores it once the seat has room.
 
 The reranker calls chat completions with the new instruction and indexed
 candidate texts, and asks for one score per candidate. Its scoring response is a
