@@ -364,7 +364,7 @@ def test_redirect_to_master_moves_an_open_item_and_leaves_a_closed_one_untouched
     inbox = InboxStore(swarm.redis)
     open_item = inbox.send("operator", SLAVE_FRONT, "check this")
     closed_item = inbox.send("operator", SLAVE_FRONT, "already settled")
-    inbox.close(closed_item.id, "operator", "done")
+    inbox.close(closed_item.id, "operator", "done", "already settled")
 
     slave_seats._redirect_to_master(swarm, SLUG, SLAVE_FRONT, "master")
 
