@@ -34,7 +34,7 @@ def _diagnostic(name: str, message: str, environ: Mapping[str, str]) -> None:
     if errors is None:
         return
     for key, value in environ.items():
-        if value and re.search(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|KEY", key, re.IGNORECASE):
+        if value and re.search(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|KEY", key.upper()):
             message = message.replace(value, "[redacted]")
     message = redact(message)
     message = re.sub(r"(?:[A-Za-z]:\\|/)[^\s]+", "[path]", message)

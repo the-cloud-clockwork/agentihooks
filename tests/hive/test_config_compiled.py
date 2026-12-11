@@ -286,29 +286,29 @@ def test_legacy_recorded_manifest_checks_package_and_native_skills(tmp_path: Pat
     profile.mkdir(parents=True)
     (profile / "CLAUDE.md").write_text("Engineer")
     rows = [sources.row("doctrine", profile / "CLAUDE.md")]
-    for root in (profile / ".claude", profile / ".codex"):
-        skill = root / "skills" / root.name.removeprefix(".")
-        skill.mkdir(parents=True)
-        (skill / "SKILL.md").write_text("Skill")
-    package_rule = tmp_path / "package" / "rules" / "fleet.md"
-    package_rule.parent.mkdir()
-    package_rule.write_text("Fleet rule")
-    package_skill = package_rule.parent.parent / "skills" / "fleet"
-    package_skill.mkdir(parents=True)
-    (package_skill / "SKILL.md").write_text("Fleet")
-    rows.append(sources.row("rule", package_rule))
-    scoped = tmp_path / "homes" / "engineer" / target
+    original = profile / ".claude" / "skills" / "original"
+    original.mkdir(parents=True)
+    (original / "SKILL.md").write_text("Original skill")
+    scoped = tmp_path / "state" / "profiles" / "engineer" / target
     (scoped / "skills").mkdir(parents=True)
+    (scoped / "skills" / "original").symlink_to(original, target_is_directory=True)
     (scoped / binding.PERSONAS[target]).write_text("Compiled engineer")
     (scoped.parent / f"{target}.sources.json").write_text(json.dumps(rows))
     binding.write(scoped, "engineer", target)
-    data = json.loads((scoped / binding.FILE).read_text())
-    data.pop("skills", None)
-    (scoped / binding.FILE).write_text(json.dumps(data))
+    later = original.parent / "later"
+    later.mkdir()
+    (later / "SKILL.md").write_text("Later skill")
+    notes: list[str] = []
+    errors, stale = config_roles.grade(scoped, f"{target} engineer", notes=notes)
+    assert errors == []
+    assert stale
+    assert notes == ["legacy package skill inventory unavailable"]
+    report = config_inventory.collect(tmp_path / "global", tmp_path / "state", {})
+    assert report["role_installs"] == [f"{target} engineer stale (legacy package skill inventory unavailable)"]
+    (original / "SKILL.md").unlink()
     errors, stale = config_roles.grade(scoped, f"{target} engineer")
-    expected = {"claude", "fleet"} | ({"codex"} if target == "codex" else set())
-    assert errors == [f"role {target} engineer skills missing {name}" for name in sorted(expected)]
-    assert not stale
+    assert errors == [f"role {target} engineer skills missing original"]
+    assert stale
 
 
 @pytest.mark.feature("hive-compiled-inventory")

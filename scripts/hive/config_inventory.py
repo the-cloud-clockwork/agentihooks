@@ -145,14 +145,15 @@ def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str
             continue
         represented.update(name.removeprefix("package:") for name in chain)
         manifest = home.parent / f"{home.name}.sources.json"
-        persona = home / binding.PERSONAS.get(home.name, "")
-        if manifest.exists() or (home / binding.FILE).exists() or persona.is_file():
+        persona = binding.PERSONAS.get(home.name)
+        notes: list[str] = []
+        if manifest.exists() or (home / binding.FILE).exists() or (persona is not None and (home / persona).is_file()):
             roots = tuple(
                 root
                 for root in (sources.bundle, sources.shared, sources.user, *sources.linked.values())
                 if root is not None
             )
-            missing, stale = config_roles.grade(home, label, roots)
+            missing, stale = config_roles.grade(home, label, roots, notes)
             status = "incomplete" if missing else "stale" if stale else "complete"
         else:
             missing = [f"role {label} profile missing {name}" for name in _missing_profiles(sources, ",".join(chain))]
@@ -163,7 +164,7 @@ def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str
                 )
             status = "incomplete" if missing else "complete"
         errors.extend(missing)
-        found.append(f"{label} {status}")
+        found.append(f"{label} {status}" + (f" ({'; '.join(notes)})" if notes else ""))
     return found, errors, represented
 
 
@@ -249,7 +250,7 @@ def errors(snapshot: Mapping[str, Any], sections: tuple[str, ...]) -> list[str]:
         for entry in snapshot.get("artifact_errors", [])
         if any(f" {section} " in entry for section in sections)
         or (
-            (" profile " in entry or " source " in entry or " compiled " in entry)
+            (" profile " in entry or " source " in entry)
             and bool({"profiles", "rules", "skills", "mcp", "conditions"}.intersection(sections))
         )
     ]
