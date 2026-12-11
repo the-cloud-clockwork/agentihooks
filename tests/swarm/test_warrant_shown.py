@@ -4,6 +4,7 @@ hooks.context.context_recycle lets past the hard gate."""
 
 import argparse
 import ast
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +92,19 @@ def _age_readers(source: str) -> dict[str, bool]:
     return readers | ({"module": False} if loose else {}) | ({"import": False} if renamed else {})
 
 
+def _readers_under(*roots: str, read: Callable[[str], dict[str, bool]] = _age_readers) -> dict[str, bool]:
+    """Each reader of a note's age in the Python sources under the roots, by path and function name. A source
+    that never names the note age module holds no reader, so only the sources that name it are handed on."""
+    return {
+        f"{path.relative_to(ROOT).as_posix()}::{name}": takes
+        for root in roots
+        for path in sorted((ROOT / root).rglob("*.py"))
+        for source in [path.read_text()]
+        if "note_age" in source
+        for name, takes in read(source).items()
+    }
+
+
 @pytest.mark.feature("warrant-shown")
 def test_shown_prints_the_warrant_after_the_text() -> None:
     law = {"maturity": "canon", "text": "caps stay at four", "warrant": WORDS}
@@ -121,12 +135,7 @@ def test_a_note_that_is_not_canon_shows_no_warrant(fields: dict[str, str]) -> No
 
 @pytest.mark.feature("warrant-shown")
 def test_every_reader_of_a_note_age_under_scripts_and_hooks_takes_the_warrant_too() -> None:
-    readers = {
-        f"{path.relative_to(ROOT).as_posix()}::{name}": takes
-        for root in ("scripts", "hooks")
-        for path in sorted((ROOT / root).rglob("*.py"))
-        for name, takes in _age_readers(path.read_text()).items()
-    }
+    readers = _readers_under("scripts", "hooks")
 
     assert {name for name, takes in readers.items() if not takes} == {LABEL_CHECK}
     assert {name for name, takes in readers.items() if takes} >= {
@@ -134,6 +143,32 @@ def test_every_reader_of_a_note_age_under_scripts_and_hooks_takes_the_warrant_to
         "scripts/swarm/prompt.py::learned_lines",
         "scripts/swarm/learned_cli.py::row",
     }
+
+
+@pytest.mark.feature("warrant-shown")
+def test_the_scan_hands_on_only_the_sources_that_name_the_note_age_module() -> None:
+    handed: list[str] = []
+
+    def counted(source: str) -> dict[str, bool]:
+        handed.append(source)
+        return _age_readers(source)
+
+    assert _readers_under("scripts", "hooks", read=counted) == _readers_under("scripts", "hooks")
+    assert handed and all("note_age" in source for source in handed)
+
+
+@pytest.mark.feature("warrant-shown")
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def line(note, now):\n    return ages.label(note, now)\n",
+        "from scripts.inbox import warrant as ages\n",
+        "import scripts.inbox.warrant\n",
+    ],
+    ids=["a call through another name", "another module renamed", "another dotted module"],
+)
+def test_a_source_that_never_names_the_note_age_module_holds_no_reader(source: str) -> None:
+    assert _age_readers(source) == {}
 
 
 @pytest.mark.feature("warrant-shown")

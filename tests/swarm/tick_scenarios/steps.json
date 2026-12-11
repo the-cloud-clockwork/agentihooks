@@ -74,6 +74,9 @@
   "seat alarm": [
    "running"
   ],
+  "slave-seats": [
+   "running"
+  ],
   "status publish": [
    "running"
   ],
