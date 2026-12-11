@@ -74,6 +74,7 @@ def test_lower_note_preserves_canon_and_canon_can_replace_canon(client: Any) -> 
     assert memory.learn("master@probe", "master", "current because canon", 30, "canon") == (3, (1,))
 
 
+@pytest.mark.feature("loud-demotion")
 def test_a_plain_note_supersedes_canon_only_once_it_is_demoted(client: Any) -> None:
     memory = SeatMemory(client)
     memory.learn("master@probe", "master", "old because canon", 10, "canon")

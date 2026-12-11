@@ -46,6 +46,7 @@ def _race(memory: SeatMemory, monkeypatch: pytest.MonkeyPatch, write: Callable[[
     monkeypatch.setattr(memory.redis, "pipeline", pipeline)
 
 
+@pytest.mark.feature("loud-demotion")
 def test_demote_lowers_canon_and_records_who_why_and_the_warrant_it_lost(memory: SeatMemory) -> None:
     _canon(memory)
 
@@ -63,6 +64,7 @@ def test_demote_lowers_canon_and_records_who_why_and_the_warrant_it_lost(memory:
     }
 
 
+@pytest.mark.feature("loud-demotion")
 def test_each_demotion_is_kept_in_order_and_promotions_stay_as_they_were(memory: SeatMemory) -> None:
     memory.learn(SEAT, "master@rig-1", "held twice", at=1)
     memory.promote(SEAT, 1, "insight", "rig-eng-3", "held on three tasks", at=2)
@@ -94,6 +96,7 @@ def test_each_demotion_is_kept_in_order_and_promotions_stay_as_they_were(memory:
         (1, "law", "unknown", "maturity is one of data, note, insight, canon, not law"),
     ],
 )
+@pytest.mark.feature("loud-demotion")
 def test_demote_refuses_anything_but_a_lowering_with_a_reason(
     memory: SeatMemory, number: int, maturity: str, reason: str, refusal: str
 ) -> None:
@@ -107,6 +110,7 @@ def test_demote_refuses_anything_but_a_lowering_with_a_reason(
     assert memory.learned(SEAT) == before
 
 
+@pytest.mark.feature("loud-demotion")
 def test_a_retired_note_is_not_demoted(memory: SeatMemory) -> None:
     _canon(memory)
     memory.retire(SEAT, 1, "operator", "stale", at=2)
@@ -119,6 +123,7 @@ def test_a_retired_note_is_not_demoted(memory: SeatMemory) -> None:
     assert memory.learned(SEAT) == before
 
 
+@pytest.mark.feature("loud-demotion")
 def test_a_note_demoted_below_insight_leaves_the_other_seats_and_falls_under_the_cap(
     memory: SeatMemory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -136,6 +141,7 @@ def test_a_note_demoted_below_insight_leaves_the_other_seats_and_falls_under_the
     assert memory.learned(SEAT)[0]["retired"] == {"by": "cap", "reason": "AGENTIHOOKS_SEAT_LEARNED_CAP=0", "at": 8}
 
 
+@pytest.mark.feature("loud-demotion")
 def test_a_retirement_names_its_live_successor_only_when_given(memory: SeatMemory) -> None:
     for text in ("first", "second", "third"):
         memory.learn(SEAT, "master@rig-1", text, at=1)
@@ -157,6 +163,7 @@ def test_a_retirement_names_its_live_successor_only_when_given(memory: SeatMemor
         (2, "learned note 2 is retired and cannot succeed note 1"),
     ],
 )
+@pytest.mark.feature("loud-demotion")
 def test_a_retirement_refuses_a_successor_that_is_itself_missing_or_retired(
     memory: SeatMemory, successor: int, refusal: str
 ) -> None:
@@ -171,6 +178,7 @@ def test_a_retirement_refuses_a_successor_that_is_itself_missing_or_retired(
     assert "retired" not in memory.learned(SEAT)[0]
 
 
+@pytest.mark.feature("loud-demotion")
 def test_the_retired_notes_are_listed_in_the_scope_of_the_live_ones(memory: SeatMemory) -> None:
     memory.learn(SEAT, "master@rig-1", "master note", at=1)
     memory.learn(SEAT, "master@rig-1", "master insight", at=2, maturity="insight")
@@ -196,6 +204,7 @@ def test_the_retired_notes_are_listed_in_the_scope_of_the_live_ones(memory: Seat
     assert [(note["seat"], note["number"]) for note in memory.scoped("rig", SEAT, all_seats=True)] == [("eng-1@rig", 2)]
 
 
+@pytest.mark.feature("loud-demotion")
 def test_a_demotion_keeps_the_change_another_writer_made_in_between(
     memory: SeatMemory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -210,6 +219,7 @@ def test_a_demotion_keeps_the_change_another_writer_made_in_between(
     assert (entry["text"], entry["maturity"]) == ("rewritten by another writer", "note")
 
 
+@pytest.mark.feature("loud-demotion")
 def test_a_retirement_is_refused_once_another_writer_retired_the_note_in_between(
     memory: SeatMemory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -228,6 +238,7 @@ def test_a_retirement_is_refused_once_another_writer_retired_the_note_in_between
 @pytest.mark.parametrize(
     ("times", "written"), [(seats.LEARNED_WRITE_ATTEMPTS - 1, True), (seats.LEARNED_WRITE_ATTEMPTS, False)]
 )
+@pytest.mark.feature("loud-demotion")
 def test_a_write_gives_up_naming_the_note_when_the_seat_never_stops_changing(
     memory: SeatMemory, monkeypatch: pytest.MonkeyPatch, times: int, written: bool
 ) -> None:

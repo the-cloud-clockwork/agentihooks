@@ -1,0 +1,21 @@
+rules:
+  - id: feature-loud-demotion
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-10, a retirement is loud: a learned note marked superseded names the note that replaces
+      it. A retired record whose reason says superseded carries that note's number as its successor field.
+      This rule holds only that no module under scripts or hooks builds such a record without the field; the
+      tests and the live check hold the demotion step, the successor refusals and the retired listing
+      themselves.
+    patterns:
+      - pattern: '{..., "reason": $REASON, ...}'
+      - metavariable-regex:
+          metavariable: $REASON
+          regex: '(?s).*superseded by.*'
+      - pattern-not: '{..., "successor": $SUCCESSOR, ...}'
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'

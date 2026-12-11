@@ -3,13 +3,16 @@ import json
 from typing import Any
 
 from scripts.inbox import note_age, warrant
-from scripts.inbox.seats import DEFAULT_MATURITY, SeatError
+from scripts.inbox.seats import DEFAULT_MATURITY, SeatError, is_seat, seat_address
 from scripts.instruction_register.model import Outcome
 from scripts.swarm.instruction_cli import diagnostics
 from scripts.swarm.store import RedisStore, SwarmError
 
 ONE_LINE = "a learned note is one line: write it with no tab and no line break"
 UNLISTED = "learned notes left out of the listing, each holds a tab or a line break: {notes}; retire each one"
+UNLISTED_RETIRED = "retired notes left out of the listing, each holds a tab or a line break: {notes}"
+ONLY_MASTER_DEMOTE = "only the master or the operator demotes a learned note"
+RETIRED_LISTS = "learned --retired lists the retired notes: it takes no note and no --prune"
 
 
 def prune(store: RedisStore, args: argparse.Namespace, at: int) -> None:
@@ -62,20 +65,60 @@ def promote(store: RedisStore, seat: str, by: str, args: argparse.Namespace, at:
     print(json.dumps(result | ({"warrant": held} if held else {})))
 
 
+def address(slug: str, seat: str) -> str:
+    """The address of the named seat of the swarm, refused when the name is a seat of another swarm."""
+    found = seat if is_seat(seat) else seat_address(slug, seat)
+    if not found.endswith(f"@{slug}"):
+        raise SwarmError(f"{seat} is not a seat of swarm {slug}")
+    return found
+
+
+def demote(store: RedisStore, seat: str, by: str, args: argparse.Namespace, at: int) -> None:
+    """Lower the learned note the arguments name on the seat and print its seat, its number and the step recorded:
+    from, to, who, why, when and the warrant the note lost."""
+    try:
+        entry = store.memory.demote(seat, args.number, args.maturity, by, args.reason, at)
+    except SeatError as exc:
+        raise SwarmError(str(exc)) from exc
+    print(json.dumps({"seat": seat, "number": args.number} | entry["demotions"][-1]))
+
+
+def retire(store: RedisStore, seat: str, by: str, args: argparse.Namespace, at: int) -> None:
+    """Retire the learned note the arguments name on the seat and print its seat, its number and the successor it
+    names, when it names one."""
+    try:
+        store.memory.retire(seat, args.number, by, args.reason, at, successor=args.successor)
+    except SeatError as exc:
+        raise SwarmError(str(exc)) from exc
+    result = {"seat": seat, "number": args.number, "retired": True}
+    print(json.dumps(result | ({} if args.successor is None else {"successor": args.successor})))
+
+
 def row(note: dict[str, Any], now: int) -> str:
     """One listing line of a note: its seat, number, maturity, age, text and warrant, tab separated."""
     fields = (note["seat"], note["number"], note["maturity"], note_age.age(note, now), note["text"], warrant.held(note))
     return "\t".join(str(field) for field in fields)
 
 
-def listing(notes: list[dict[str, Any]], now: int) -> None:
-    """Print the listing line of each note that fills one line of six columns, then refuse the rest by seat and number."""
+def retired_row(note: dict[str, Any]) -> str:
+    """One listing line of a retired note: its seat, number, maturity, who retired it, why, its successor and its
+    text, tab separated, the reason with its whitespace collapsed and the successor empty when it names none."""
+    record = note["retired"]
+    why, successor = warrant.clean(record["reason"]), record.get("successor", "")
+    fields = (note["seat"], note["number"], note["maturity"], record["by"], why, successor, note["text"])
+    return "\t".join(str(field) for field in fields)
+
+
+def listing(notes: list[dict[str, Any]], now: int, retired: bool = False) -> None:
+    """Print the listing line of each note that fills one line of its columns, six for a live note and seven for a
+    retired one, then refuse the rest by seat and number."""
+    tabs, refusal = (6, UNLISTED_RETIRED) if retired else (5, UNLISTED)
     unlisted: list[str] = []
     for note in notes:
-        line = row(note, now)
-        if _unbroken(line, 5):
+        line = retired_row(note) if retired else row(note, now)
+        if _unbroken(line, tabs):
             print(line)
         else:
             unlisted.append(f"{note['seat']} {note['number']}")
     if unlisted:
-        raise SwarmError(UNLISTED.format(notes=", ".join(unlisted)))
+        raise SwarmError(refusal.format(notes=", ".join(unlisted)))

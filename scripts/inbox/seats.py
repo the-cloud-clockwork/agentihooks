@@ -42,11 +42,11 @@ class Occupancy:
     generation: int
 
 
-def seat_address(slug, seat):
+def seat_address(slug: str, seat: str) -> str:
     return f"{seat}@{slug}"
 
 
-def is_seat(address):
+def is_seat(address: str) -> bool:
     return "@" in address and naming.parse(address) is None
 
 

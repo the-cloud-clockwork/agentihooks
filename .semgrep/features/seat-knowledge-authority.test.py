@@ -26,6 +26,39 @@ def held_retire(store: Any, args: argparse.Namespace) -> None:
     store.memory.retire(args.seat, args.number, name, args.reason, 0)
 
 
+def open_command_retire(store: Any, args: argparse.Namespace) -> None:
+    # ruleid: feature-seat-knowledge-authority
+    learned_cli.retire(store, args.seat, args.name, args, 0)
+
+
+def held_command_retire(store: Any, args: argparse.Namespace) -> None:
+    name = _master_or_operator(store, args, "refused")
+    # ok: feature-seat-knowledge-authority
+    learned_cli.retire(store, args.seat, name, args, 0)
+
+
+def open_demote(store: Any, args: argparse.Namespace) -> None:
+    # ruleid: feature-seat-knowledge-authority
+    learned_cli.demote(store, args.seat, args.name, args, 0)
+
+
+def held_demote(store: Any, args: argparse.Namespace) -> None:
+    name = _master_or_operator(store, args, "refused")
+    # ok: feature-seat-knowledge-authority
+    learned_cli.demote(store, args.seat, name, args, 0)
+
+
+def open_store_demote(store: Any, args: argparse.Namespace) -> None:
+    # ruleid: feature-seat-knowledge-authority
+    store.memory.demote(args.seat, args.number, args.maturity, args.name, args.reason, 0)
+
+
+def held_store_demote(store: Any, args: argparse.Namespace) -> None:
+    name = _master_or_operator(store, args, "refused")
+    # ok: feature-seat-knowledge-authority
+    store.memory.demote(args.seat, args.number, args.maturity, name, args.reason, 0)
+
+
 def open_promote(store: Any, args: argparse.Namespace) -> None:
     # ruleid: feature-seat-knowledge-authority
     learned_cli.promote(store, args.seat, args.name, args, 0)

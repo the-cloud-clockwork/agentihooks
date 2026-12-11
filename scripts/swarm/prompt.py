@@ -210,6 +210,11 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         f"- Raise a learned note that has held up: {me} learned --all lists every seat's notes with their numbers, and "
         f'{me} promote <seat> <number> insight|canon --reason "<why>" raises one. Only you and the operator make '
         'a note canon, and only with --warrant "<the operator\'s quoted words or the evidence that earned it>".',
+        f"- Lower or retire a note that no longer holds, and say why: {me} demote <seat> <number> data|note|insight "
+        f'--reason "<why>" lowers one and records the warrant it lost; {me} retire <seat> <number> --reason "<why>" '
+        f"--successor <number> retires one and names the live note that replaces it; {me} learned --retired --all "
+        "lists every retirement with who, why and successor. Check a note marked to check, older than 14 days, "
+        "against live evidence before you act on it.",
         f"- Keep the swarm culture current: {me} culture add TEXT registers one new line and retires superseded guidance. "
         f"{me} culture show prints it; {me} culture set FILE replaces and reindexes the whole text. "
         f"Use {me} reindex for existing notes and culture. Every new occupant of every seat reads it.",

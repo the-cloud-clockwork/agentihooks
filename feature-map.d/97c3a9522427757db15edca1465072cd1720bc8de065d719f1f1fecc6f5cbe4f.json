@@ -4,8 +4,8 @@
   "operator_words": "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands.",
   "ordered_at": "2026-12-10",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
-  "behaviour": "Canon, retirement and the swarm culture belong to the master, its slave and the operator. agentihooks swarm <slug> promote SEAT NUMBER canon, retire SEAT NUMBER, culture set FILE and culture add TEXT refuse a worker and a caller the swarm does not know before anything is written or printed, each with its own refusal. The master's, the slave's and the operator's calls run, and a promotion and a retirement record who made them. A slave also writes a canon note with its warrant as the master does, and counts as a master nowhere else: every other master only command still refuses it. culture show stays open to everyone and a promotion below canon stays open to every agent and keeps who made it. The Doctor's culture intervention writes through the store and is outside this entry.",
-  "seam": "scripts.swarm.cli.cmd_promote, scripts.swarm.cli.cmd_retire, scripts.swarm.cli.cmd_culture, scripts.swarm.cli.cmd_learned",
+  "behaviour": "Canon, retirement, demotion and the swarm culture belong to the master, its slave and the operator. agentihooks swarm <slug> promote SEAT NUMBER canon, retire SEAT NUMBER, demote SEAT NUMBER MATURITY, culture set FILE and culture add TEXT refuse a worker and a caller the swarm does not know before anything is written or printed, each with its own refusal. The master's, the slave's and the operator's calls run, and a promotion, a retirement and a demotion record who made them. A slave also writes a canon note with its warrant as the master does, and counts as a master nowhere else: every other master only command still refuses it. culture show stays open to everyone and a promotion below canon stays open to every agent and keeps who made it. The Doctor's culture intervention writes through the store and is outside this entry.",
+  "seam": "scripts.swarm.cli.cmd_promote, scripts.swarm.cli.cmd_retire, scripts.swarm.cli.cmd_demote, scripts.swarm.cli.cmd_culture, scripts.swarm.cli.cmd_learned",
   "semgrep_rule": "feature-seat-knowledge-authority",
   "live_check": [
     "python",
@@ -29,8 +29,12 @@
     "tests/test_knowledge_authority_check.py::test_a_command_that_prints_before_it_refuses_fails_by_name",
     "tests/test_knowledge_authority_check.py::test_a_command_that_runs_silently_for_the_master_fails_by_name",
     "tests/test_knowledge_authority_check.py::test_run_as_a_program_the_check_exits_with_its_status",
-    "tests/swarm/test_knowledge_authority.py::test_only_the_four_knowledge_commands_name_the_lanes_that_count_as_a_master",
     "tests/test_knowledge_authority_check.py::test_a_changed_set_of_master_lanes_fails_every_command_by_name",
-    "tests/test_knowledge_authority_check.py::test_every_culture_action_that_writes_is_graded"
+    "tests/test_knowledge_authority_check.py::test_every_culture_action_that_writes_is_graded",
+    "tests/swarm/test_knowledge_authority.py::test_only_the_five_knowledge_commands_name_the_lanes_that_count_as_a_master",
+    "tests/swarm/test_knowledge_authority.py::test_a_worker_or_an_unknown_caller_may_not_demote_a_note",
+    "tests/swarm/test_knowledge_authority.py::test_the_master_demotes_a_note_under_its_own_name",
+    "tests/swarm/test_knowledge_authority.py::test_the_slave_demotes_a_note_under_its_own_name",
+    "tests/swarm/test_knowledge_authority.py::test_the_operator_demotes_a_note_under_its_own_name"
   ]
 }
