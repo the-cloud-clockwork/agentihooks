@@ -6,10 +6,16 @@ rules:
       A master or slave lane check in the inbox reroute goes through scripts.swarm_v2.slave_seats._is_bare, never
       a hand rolled startswith: a bare startswith("master") also matches "masters-channel" or any other seat label
       sharing the prefix, so an unrelated sender could dodge the operator, master and slave exclusions and have its
-      item rerouted to the wrong slave.
+      item rerouted to the wrong slave. A seat occupant alone also cannot authorize rerouting: its current swarm
+      agent record must exist and must be neither finished nor ended.
     pattern-either:
       - pattern: $SENDER.startswith("master")
       - pattern: $SENDER.startswith("slave")
+      - patterns:
+          - pattern-inside: |
+              $OCCUPANT = SeatRegistry(...).occupant(...).occupant
+              ...
+          - pattern: return seat_address(...) if $OCCUPANT else $ADDRESS
     paths:
       include:
         - /scripts/swarm_v2/slave_seats.py
