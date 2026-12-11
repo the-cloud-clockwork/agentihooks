@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from scripts.hive import config, config_inventory, config_probes
+from scripts.hive import config, config_inventory, config_probes, config_roles
 
 pytestmark = pytest.mark.unit
 FEATURE = "hive-compiled-inventory"
@@ -197,3 +197,100 @@ def test_unhealthy_snapshot_refreshes_early_and_returns_to_healthy_cache(
     assert redis.ttl(key) > config.REFRESH_SECONDS + 120
     config.publish(redis, "probe", [])
     assert len(calls) == 2
+
+
+@pytest.mark.feature("hive-compiled-inventory")
+@pytest.mark.parametrize("damage", ["empty manifest", "loose rules", "unavailable revision"])
+def test_compiled_roles_fail_closed_on_invalid_recorded_evidence(
+    compiled: tuple[Path, Path, dict[str, Any], Path], damage: str
+) -> None:
+    from scripts.profiles import binding
+
+    _, _, _, scoped = compiled
+    if damage == "empty manifest":
+        (scoped.parent / "claude.sources.json").write_text("[]")
+        binding.write(scoped, "engineer", "claude")
+    elif damage == "loose rules":
+        (scoped / "rules").mkdir()
+    else:
+        evidence = json.loads((scoped / binding.FILE).read_text())
+        evidence.pop("skills")
+        evidence["revisions"] = {repo: "unavailable" for repo in evidence["revisions"]}
+        (scoped / binding.FILE).write_text(json.dumps(evidence))
+    errors, stale = config_roles.grade(scoped, "claude engineer")
+    assert errors
+    assert not stale
+
+
+@pytest.mark.feature("hive-compiled-inventory")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+def test_legacy_recorded_manifest_checks_package_and_native_skills(tmp_path: Path, target: str) -> None:
+    from scripts.profiles import binding, sources
+
+    profile = tmp_path / "package" / "roles" / "engineer"
+    profile.mkdir(parents=True)
+    (profile / "CLAUDE.md").write_text("Engineer")
+    rows = [sources.row("doctrine", profile / "CLAUDE.md")]
+    for root in (profile / ".claude", profile / ".codex"):
+        skill = root / "skills" / root.name.removeprefix(".")
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("Skill")
+    package_rule = tmp_path / "package" / "rules" / "fleet.md"
+    package_rule.parent.mkdir()
+    package_rule.write_text("Fleet rule")
+    package_skill = package_rule.parent.parent / "skills" / "fleet"
+    package_skill.mkdir(parents=True)
+    (package_skill / "SKILL.md").write_text("Fleet")
+    rows.append(sources.row("rule", package_rule))
+    scoped = tmp_path / "homes" / "engineer" / target
+    (scoped / "skills").mkdir(parents=True)
+    (scoped / binding.PERSONAS[target]).write_text("Compiled engineer")
+    (scoped.parent / f"{target}.sources.json").write_text(json.dumps(rows))
+    binding.write(scoped, "engineer", target)
+    data = json.loads((scoped / binding.FILE).read_text())
+    data.pop("skills")
+    (scoped / binding.FILE).write_text(json.dumps(data))
+    errors, stale = config_roles.grade(scoped, f"{target} engineer")
+    expected = {"claude", "fleet"} | ({"codex"} if target == "codex" else set())
+    assert errors == [f"role {target} engineer skills missing {name}" for name in sorted(expected)]
+    assert not stale
+
+
+@pytest.mark.feature("hive-compiled-inventory")
+def test_failed_exception_diagnostics_are_bounded_and_hide_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(environ: object) -> list[str]:
+        raise RuntimeError("/home/example/socket refused " + "x" * 500)
+
+    monkeypatch.setattr(config_probes, "PROBES", {"gws": broken})
+    monkeypatch.setattr(config_probes, "RUNNING", {})
+    found: Any = config_probes.sections({})
+    message = found["probe_errors"]["gws"]
+    assert found["gws"] == ["unknown"]
+    assert message.startswith("RuntimeError: [path] refused ")
+    assert len(message) == 300
+    assert "/home/example" not in message
+    assert config.failures(found, ("mcp",)) == []
+
+
+@pytest.mark.feature("hive-compiled-inventory")
+@pytest.mark.parametrize(
+    "state", ["unknown", "server=silent", "lookup=unreachable", "lookup=refused", "login=signed out"]
+)
+def test_each_unhealthy_probe_state_uses_the_short_cache(state: str) -> None:
+    assert config.unhealthy({"herdr": [state]})
+    assert not config.unhealthy({"herdr": ["server=answers", "version=1.0"]})
+
+
+@pytest.mark.feature("hive-compiled-inventory")
+def test_a_long_cached_failure_is_refreshed_immediately(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
+    from scripts.hive import registry
+
+    redis: Any = fakeredis.FakeRedis(decode_responses=True)
+    key = f"{registry.key('probe')}:config"
+    redis.set(key, json.dumps({"herdr": ["unknown"]}), ex=config.TTL_SECONDS)
+    monkeypatch.setattr(config, "snapshot", lambda *args: {"herdr": ["server=answers"]})
+    config.publish(redis, "probe", [])
+    assert config.read(redis, "probe") == {"herdr": ["server=answers"]}
+    assert redis.ttl(key) > 120

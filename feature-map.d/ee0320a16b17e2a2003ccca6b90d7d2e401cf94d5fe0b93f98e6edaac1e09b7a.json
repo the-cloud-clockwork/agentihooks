@@ -11,7 +11,12 @@
     "tests/hive/test_config_compiled.py::test_missing_original_skill_and_global_rule_still_fail",
     "tests/hive/test_config_compiled.py::test_required_installed_foreign_mcp_names_keep_their_ownership",
     "tests/hive/test_config_compiled.py::test_failed_probe_keeps_redacted_diagnostics_outside_parity_lists",
-    "tests/hive/test_config_compiled.py::test_unhealthy_snapshot_refreshes_early_and_returns_to_healthy_cache"
+    "tests/hive/test_config_compiled.py::test_unhealthy_snapshot_refreshes_early_and_returns_to_healthy_cache",
+    "tests/hive/test_config_compiled.py::test_compiled_roles_fail_closed_on_invalid_recorded_evidence",
+    "tests/hive/test_config_compiled.py::test_legacy_recorded_manifest_checks_package_and_native_skills",
+    "tests/hive/test_config_compiled.py::test_failed_exception_diagnostics_are_bounded_and_hide_paths",
+    "tests/hive/test_config_compiled.py::test_each_unhealthy_probe_state_uses_the_short_cache",
+    "tests/hive/test_config_compiled.py::test_a_long_cached_failure_is_refreshed_immediately"
   ],
   "semgrep_rule": "feature-hive-compiled-inventory"
 }
