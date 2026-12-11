@@ -3,7 +3,6 @@ import socket
 from pathlib import Path
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts import deps_preflight, skill_links
@@ -67,6 +66,8 @@ def test_desktop_legacy_stamp_remains_fresh_without_hive_identity(
 def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
     preflight: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import fakeredis
+
     manifest, stamp = preflight
     state = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler-proof")
     root, units = tmp_path / "home", tmp_path / "units"
