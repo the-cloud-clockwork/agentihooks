@@ -522,7 +522,7 @@ def test_reader_cpu_uses_the_stricter_budget(
 
 @pytest.mark.feature("ledger-load-process-cpu-budgets")
 def test_paired_cpu_verdict_requires_a_reader_window() -> None:
-    problems = ledger_load.verdict([0.1] * 100, 100, 0.09, [], read_cores=None, servers=2)
+    problems = getattr(ledger_load, "verdict")([0.1] * 100, 100, 0.09, [], read_cores=None, servers=2)
     assert problems == [f"no {ledger_load.CPU_WINDOW_S}s window of read server CPU was sampled"]
 
 
