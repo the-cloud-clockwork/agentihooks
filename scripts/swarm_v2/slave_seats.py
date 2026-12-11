@@ -54,17 +54,15 @@ def _is_bare(bare: str, lane: str) -> bool:
     return bare == lane or bare.startswith(f"{lane}-")
 
 
-def reroute_item(redis: Any, sender: str, address: str) -> str:
-    """The slave seat an inbox item for a master seat reaches instead of its master, while that slave has a live
-    occupant and sender is neither the operator, a master seat or agent, nor the master's own slave; address
-    otherwise, which keeps every item with no live paired slave reaching the master exactly as it does today."""
+def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool = False) -> str:
+    """The live slave receives master seat items except operator, slave and ordinary master messages."""
     bare, at, slug = address.partition("@")
     if not at or not _is_bare(bare, MASTER):
         return address
     if sender == "operator":
         return address
     sender_bare = sender.partition("@")[0]
-    if _is_bare(sender_bare, MASTER) or _is_bare(sender_bare, SLAVE):
+    if (_is_bare(sender_bare, MASTER) and not scheduler_cron) or _is_bare(sender_bare, SLAVE):
         return address
     slave_bare = slave_of(bare)
     occupant = SeatRegistry(redis).occupant(seat_address(slug, slave_bare)).occupant  # pyright: ignore[reportUnknownMemberType]

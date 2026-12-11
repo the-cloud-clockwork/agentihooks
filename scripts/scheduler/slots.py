@@ -73,11 +73,20 @@ class InboxSlot:
     def record(self) -> dict:
         return {"kind": "inbox", **asdict(self)}
 
-    def deliver(self, event: dict, delivery_id: str, state: "StateStore") -> None:
-        from scripts.inbox.store import DuplicateItem
+    def deliver(self, event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
+        from scripts.inbox.store import DuplicateItem, InboxStore
 
         try:
-            _inbox(state).send(event["owner"], self.address, event["payload"], item_id=delivery_id)
+            inbox = _inbox(state)
+            if event.get("kind") == "cron":
+                inbox = InboxStore(
+                    inbox.redis,
+                    persist=inbox.persist,
+                    session_id=inbox.session_id,
+                    world=inbox.world,
+                    scheduler_cron=True,
+                )
+            inbox.send(event["owner"], self.address, event["payload"], item_id=delivery_id)
         except DuplicateItem:
             pass
 
