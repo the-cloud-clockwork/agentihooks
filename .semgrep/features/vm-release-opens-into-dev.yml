@@ -1,0 +1,14 @@
+rules:
+  - id: vm-release-opens-into-dev
+    languages: [javascript]
+    severity: ERROR
+    message: The automation VM raise opens and keeps its antoncore pull request on dev; only antoncore promotion moves main.
+    paths:
+      include:
+        - /.github/scripts/vm_release.cjs
+        - '*.test.js'
+    patterns:
+      - pattern-either:
+          - pattern: $GITHUB.rest.pulls.create({..., base: $BASE, ...})
+          - pattern: $GITHUB.rest.pulls.update({..., base: $BASE, ...})
+      - pattern-not: '$GITHUB.rest.pulls.create({..., base: "dev", ...})'

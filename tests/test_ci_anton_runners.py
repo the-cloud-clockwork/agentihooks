@@ -164,6 +164,7 @@ CLASSED = {
     ("ci-templates.yml", "actionlint"),
     ("pages.yml", "build"),
     ("promote.yml", "promote"),
+    ("vm-release.yml", "raise"),
     ("test.yml", "promotion-ready"),
     ("publish-pypi.yml", "verify"),
     ("release.yml", "release"),
