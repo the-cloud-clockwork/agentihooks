@@ -459,7 +459,7 @@ def test_the_cpu_budget_still_holds_every_server_process_of_the_head(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     problems, _ = measure_side(monkeypatch, tmp_path / "head", capsys, has_api_service=True)
-    budget = f"server CPU held 2.08 cores over {ledger_load.CPU_WINDOW_S}s, budget {ledger_load.CPU_CORES}"
+    budget = f"read server CPU held 2.00 cores over {ledger_load.CPU_WINDOW_S}s, budget {ledger_load.READ_CPU_CORES}"
     assert budget in problems
 
 
@@ -496,6 +496,7 @@ def test_each_server_has_its_own_unrounded_cpu_budget(
         assert len(problems) == 1
         assert problem in problems[0]
     assert measure["busiest_cores"] == round(writer, 3)
+    assert measure["budget"]["read_cores"] == 1.0
     if has_api_service:
         assert measure["read_busiest_cores"] == round(reader, 3)
     else:
