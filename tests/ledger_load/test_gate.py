@@ -527,6 +527,24 @@ def test_paired_cpu_verdict_requires_a_reader_window() -> None:
     assert problems == [f"no {ledger_load.CPU_WINDOW_S}s window of read server CPU was sampled"]
 
 
+@pytest.mark.feature("ledger-load-process-cpu-budgets")
+def test_process_cpu_grading_preserves_request_failures(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sample = ledger_load.sample_cpu
+
+    def failed_load(pids: list[int], deadline: float, results: dict[str, list[Any]]) -> None:
+        sample(pids, deadline, results)
+        results["errors"].append("load request failed")
+
+    monkeypatch.setitem(SIDE_CPU_COUNTERS, True, {1: [0.0, 1.0, 2.0], 2: [0.0, 2.0, 4.0]})
+    monkeypatch.setattr(ledger_load, "sample_cpu", failed_load)
+    monkeypatch.setattr(ledger_load, "resource_verdict", lambda samples: [])
+    problems, measure = measure_side(monkeypatch, tmp_path / "head", capsys, has_api_service=True)
+    assert problems == ["1 requests failed, first: load request failed"]
+    assert measure["errors"] == 1
+
+
 def test_a_base_without_the_api_service_times_its_sweeps_and_expiry_by_the_ledger_server(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

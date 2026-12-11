@@ -9,6 +9,7 @@
     "tests/ledger_load/test_gate.py::test_each_server_has_its_own_unrounded_cpu_budget",
     "tests/ledger_load/test_gate.py::test_a_legacy_base_supplies_the_fixed_reader_cpu_budget",
     "tests/ledger_load/test_gate.py::test_reader_cpu_uses_the_stricter_budget",
-    "tests/ledger_load/test_gate.py::test_paired_cpu_verdict_requires_a_reader_window"
+    "tests/ledger_load/test_gate.py::test_paired_cpu_verdict_requires_a_reader_window",
+    "tests/ledger_load/test_gate.py::test_process_cpu_grading_preserves_request_failures"
   ]
 }
