@@ -31,7 +31,8 @@ def test_every_published_stable_release_starts_the_raise_with_its_tag() -> None:
     assert mint["with"]["repositories"] == "antoncore"
     assert mint["with"]["permission-contents"] == "write"
     assert mint["with"]["permission-pull-requests"] == "write"
-    assert mint["with"]["permission-actions"] == "read"
+    assert "permission-actions" not in mint["with"]
+    assert job["timeout-minutes"] == 5
     script = job["steps"][-1]
     assert script["env"]["RELEASE"] == "${{ inputs.release || github.event.release.tag_name }}"
     assert script["with"]["github-token"] == "${{ steps.app-token.outputs.token }}"
