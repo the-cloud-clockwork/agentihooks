@@ -28,6 +28,8 @@ def test_load_cpu_mutation(monkeypatch: pytest.MonkeyPatch) -> None:
         config = work / "pyproject.toml"
         project = tomlkit.parse(config.read_text())
         project["tool"]["mutmut"]["source_paths"].append(target)
+        project["tool"]["mutmut"]["also_copy"].append(".semgrepignore")
+        (work / ".semgrepignore").write_text((work_root / ".semgrepignore").read_text())
         config.write_text(tomlkit.dumps(project))
 
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
