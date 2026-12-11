@@ -9,6 +9,7 @@
   "semgrep_rule": "feature-master-loop-deliver-accepts-slave",
   "live_check": ["python", "-m", "scripts.swarm.master_loop"],
   "tests": [
-    "tests/swarm/test_slave_inbox_routing.py::test_deliver_accepts_the_rerouted_slave_address"
+    "tests/swarm/test_slave_inbox_routing.py::test_deliver_accepts_the_rerouted_slave_address",
+    "tests/swarm/test_slave_seats.py::test_slave_seat_address_matches_the_bare_seat_before_the_first_at_sign_only"
   ]
 }

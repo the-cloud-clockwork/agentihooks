@@ -10,7 +10,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_enhancement
 from scripts.swarm_ledger.ledger_tasks import _block_author
 from scripts.swarm_v2 import masters
-from scripts.swarm_v2.slave_seats import launch_front, slave_of
+from scripts.swarm_v2.slave_seats import launch_front, slave_of, slave_seat_address
 
 pytestmark = pytest.mark.unit
 
@@ -86,6 +86,11 @@ def test_launch_front_follows_the_paired_masters_front_door_status() -> None:
 @pytest.mark.feature("slave-lane-quota-route-parity")
 def test_launch_front_matches_the_seat_before_the_first_at_sign_only() -> None:
     assert launch_front(SLUG, "slave", f"slave@second@{SLUG}") is True
+
+
+@pytest.mark.feature("master-loop-deliver-accepts-slave")
+def test_slave_seat_address_matches_the_bare_seat_before_the_first_at_sign_only() -> None:
+    assert slave_seat_address(SLUG, f"master@second@{SLUG}") == SLAVE_FRONT
 
 
 @pytest.mark.feature("slave-lane-quota-route-parity")
