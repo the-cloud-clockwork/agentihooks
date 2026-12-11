@@ -5,12 +5,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ci-image-uv")]
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = ROOT / ".github/actions/setup-uv/action.yml"
 
 
+@pytest.mark.feature("ci-image-uv")
 def test_self_hosted_uv_callers_use_the_shared_action() -> None:
     violations = []
     callers = 0
@@ -37,6 +38,7 @@ def test_self_hosted_uv_callers_use_the_shared_action() -> None:
     assert callers >= 40
 
 
+@pytest.mark.feature("ci-image-uv")
 def test_shared_uv_downloads_only_on_hosted_runners() -> None:
     action = yaml.safe_load(ACTION.read_text())
     image, hosted = action["runs"]["steps"]
@@ -51,6 +53,7 @@ def test_shared_uv_downloads_only_on_hosted_runners() -> None:
 @pytest.mark.parametrize(
     "reported,status", [(None, 0), ("uv 0.12.23", 0), ("uv 0.12.22", 0), ("uv 0.12.230", 0), ("uv 0.12.23", 1)]
 )
+@pytest.mark.feature("ci-image-uv")
 def test_image_uv_checks_the_exact_version(tmp_path: Path, reported: str | None, status: int) -> None:
     action = yaml.safe_load(ACTION.read_text())
     image = action["runs"]["steps"][0]
