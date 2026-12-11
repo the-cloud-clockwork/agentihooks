@@ -49,7 +49,7 @@ def test_a_slave_prompt_comes_from_the_slave_builder(autonomy: str) -> None:
         f"You are {SLAVE_NAME}, a slave in swarm sw, working in the repo /repo: slave of master sw-master-1.\n"
         "Your master seat is master@sw, held by sw-master-1.\n"
     )
-    assert built == prompt.SEATS[SLAVE]("sw", "/repo", SLAVE_NAME, SLAVE_TASK, autonomy)
+    assert built == prompt.build_slave("sw", "/repo", SLAVE_NAME, SLAVE_TASK, autonomy)
 
 
 def test_a_worker_prompt_names_its_role_and_its_one_task() -> None:

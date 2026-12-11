@@ -8,7 +8,7 @@ from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import MATURITIES
 from scripts.swarm import expert_launch, naming, plan_review
 from scripts.swarm.health.verdicts import VERDICTS
-from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER
+from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER, SLAVE
 from scripts.swarm_ledger import ledger_close, ledger_kinds, plan_read
 from scripts.swarm_v2 import masters
 
@@ -363,7 +363,52 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
     return "\n".join(lines) + "\n"
 
 
-SEATS = {MASTER: build_master, DISPATCH: build_dispatcher, expert_launch.LANE: build_expert}
+def build_slave(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
+    """The opening of a slave: its master, the master seat crons that reach it, its own report cron and the authority
+    that stays with its master. It claims no task, so it carries no task steps; the swarm's autonomy changes nothing."""
+    from scripts.swarm import seat_crons
+    from scripts.swarm_v2 import front_door, slave_seats
+
+    me, led = f"agentihooks swarm {slug}", f"agentihooks api --slug {slug} --as {name}"
+    master = f"{slave_seats.master_of_slave(task['id'])}@{slug}"
+    held = f", held by {task['master']}" if task.get("master") else ""
+    crons = ", ".join(cron.prompt.split(" (seat cron)", 1)[0].split(":", 1)[0] for cron in seat_crons.CRONS)
+    front = front_door.seat(slug)
+    taken = (
+        f"The master seat crons that reach you this way: {crons}."
+        if master == front
+        else f"The master seat crons go to the front door seat {front}, not to your master, so none reach you."
+    )
+    lines = [
+        f"You are {name}, a slave in swarm {slug}, working in the repo {repo}: {task['title']}.",
+        f"Your master seat is {master}{held}.",
+        "You are cloned from your master with its profile, model and account, and you take the seat crons and "
+        f"secondary work that reach its seat so it can stay with the operator. Run once: {led} join. {INBOX_LINE}",
+        *priming_lines(task),
+        "",
+        f"While you are live, the inbox items for {master} from workers, the tick and the seat crons reach you instead "
+        "of your master; items from the operator and from masters still reach your master. Act on each one as its "
+        f"text says. {taken}",
+        f"Your own seat cron, the Slave report, fires every 30 minutes: send {master} one report of what you handled "
+        f'since the last report with agentihooks msg send {master} --fyi "<what you handled since the last report>".',
+        "You claim no ledger task and open no pull request of your own. Propose work you find as a follow up: "
+        f'{led} followup add "<text>".',
+        "",
+        "Authority stays with your master: health finding verdicts, canon notes, operator questions, page chat and "
+        "the front door. Send what needs any of them to your master: agentihooks msg send "
+        f'{master} "<plain words>".',
+        NO_ASKS.format(slug=slug),
+        "Messages for you arrive in this session as inbox messages: answer one with agentihooks msg reply <id> "
+        '"<text>" or close it with agentihooks msg close <id> done "<where the work went>".',
+        f'Record a lesson the next occupant of your seat should know with {me} learned "<lesson because reason>".',
+        "If your context nears its limit a hook tells you to write a handoff document: use the handoff skill for the "
+        f"Handoff v2 body, run {me} handoff <doc> and stop. A successor continues your seat from it.",
+        "Write messages in plain words: no ids, paths, hashes or dashes.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+SEATS = {MASTER: build_master, DISPATCH: build_dispatcher, expert_launch.LANE: build_expert, SLAVE: build_slave}
 
 
 def build(
