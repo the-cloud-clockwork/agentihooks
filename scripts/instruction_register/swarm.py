@@ -25,7 +25,7 @@ def build(client: Any, source: Source, embedder: Embedder | None = None) -> Regi
         ChatJudge(),
         RedisVectorStore(client),
         source,
-        relevance_floor=config.relevance_floor,
+        floors=config.floors,
     )
 
 
