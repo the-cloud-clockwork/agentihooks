@@ -883,6 +883,26 @@ def test_recorded_queue_workloads_add_capacity_for_runner_variation(
     assert {entry["total"] for entry in planned} == {expected_shards}
 
 
+@pytest.mark.usefixtures("_production_queue_limits")
+@pytest.mark.feature("queue-shard-ceiling-budget")
+def test_queue_sizing_adds_a_shard_when_twenty_four_exceed_the_safe_budget(tmp_path: Path) -> None:
+    from tests.queue_shards import STEP_SECONDS, matrix
+
+    path = tmp_path / "tests/test_recorded.py"
+    path.parent.mkdir()
+    path.write_text("")
+    measured = {f"tests/test_recorded.py::test_{index}": 26000 / 4000 for index in range(4000)}
+
+    with pytest.raises(SystemExit, match="600s safe budget"):
+        matrix(tmp_path, {"3.12": measured}, {"3.12": 24}, cpu_request=1.85)
+
+    planned = matrix(tmp_path, {"3.12": measured}, cpu_request=1.85)
+
+    assert len(planned) == 25
+    assert {entry["total"] for entry in planned} == {25}
+    assert 0 < planned[0]["predicted_seconds"] < STEP_SECONDS * 5 / 6
+
+
 @pytest.mark.feature("queue-shards-balance-wall-seconds")
 @pytest.mark.parametrize(
     ("queue_shards", "shards"),

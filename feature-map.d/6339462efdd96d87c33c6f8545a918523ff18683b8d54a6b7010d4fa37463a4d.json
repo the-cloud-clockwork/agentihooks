@@ -1,0 +1,10 @@
+{
+  "id": "queue-shard-ceiling-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-split-shard-cap",
+  "behaviour": "Automatic merge queue sizing adds a twenty fifth shard when twenty four exceed the unchanged six hundred second safe budget, while explicit over budget plans remain rejected.",
+  "seam": "tests.queue_shards.matrix",
+  "tests": [
+    "tests/test_queue_shards.py::test_queue_sizing_adds_a_shard_when_twenty_four_exceed_the_safe_budget"
+  ]
+}
