@@ -406,6 +406,41 @@ class SeatMemory:
 
         return self._rewrite(address, number, retired)
 
+    def restore(
+        self, address: str, number: int, by: str, reason: str, at: int, retired: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Bring retired learned note `number` (1 based) back to the seat while its retired record is still the one
+        given, keeping who restored it, why and the record it undid."""
+
+        def restored(entry: dict[str, Any], _: list[dict[str, Any]]) -> dict[str, Any]:
+            if "retired" not in entry:
+                raise SeatError(f"learned note {number} is not retired")
+            if entry["retired"] != retired:
+                raise SeatError(f"learned note {number} was retired again since it was read")
+            if not reason.strip():
+                raise SeatError("a restoration needs a reason")
+            step = {"by": by, "reason": reason, "at": at, "retired": retired}
+            kept = {name: value for name, value in entry.items() if name != "retired"}
+            return {**kept, "restorations": [*entry.get("restorations", []), step]}
+
+        return self._rewrite(address, number, restored)
+
+    def rerecord(self, address: str, number: int, retired: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+        """Replace the retired record of learned note `number` (1 based) while it is still the one given; the note
+        stays retired."""
+
+        def recorded(entry: dict[str, Any], _: list[dict[str, Any]]) -> dict[str, Any]:
+            if entry.get("retired") != retired:
+                raise SeatError(f"learned note {number} changed since it was read")
+            return {**entry, "retired": record}
+
+        return self._rewrite(address, number, recorded)
+
+    def room(self, address: str) -> int:
+        """How many more live notes below canon the seat takes before the learned cap retires its oldest."""
+        active = sum("retired" not in note and note["maturity"] != CANON for note in self.learned(address))
+        return max(0, _learned_cap() - active)
+
     def demote(self, address: str, number: int, maturity: str, by: str, reason: str, at: int) -> dict[str, Any]:
         """Lower learned note `number` (1 based) on the seat to a lower maturity, keeping who lowered it, why and the
         warrant it lost."""
