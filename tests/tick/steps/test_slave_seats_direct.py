@@ -229,6 +229,27 @@ def test_run_sends_the_slave_lane_and_task_dict_to_placed_elsewhere(swarm: Redis
     assert calls == [("slave", {"id": "slave", "seat": SLAVE_FRONT})]
 
 
+def test_run_continues_past_a_placement_refusal_to_reach_the_next_master(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, _master_agent("sw-master-1", FRONT))
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    swarm.put_agent(SLUG, _master_agent("sw-master-2", f"master-2@{SLUG}"))
+    swarm.seats.occupy(f"master-2@{SLUG}", "sw-master-2", at=1)
+    config = swarm.config(SLUG)
+    seen: list[Any] = []
+
+    def refusal(lane: str, task: dict[str, str]) -> str:
+        return "no room for the first slave" if task["seat"] == SLAVE_FRONT else ""
+
+    runtime = SimpleNamespace(
+        live_names=lambda: {"sw-master-1", "sw-master-2"},
+        placement_refusal=refusal,
+        has_capacity=lambda cfg: seen.append(cfg) or False,
+    )
+    actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
+    assert seen == [config]
+    assert actions == ["no room for the first slave", "no session slot for the slave, waiting"]
+
+
 def test_run_sends_the_real_config_to_no_slot_for_every_paired_master(swarm: RedisStore) -> None:
     swarm.put_agent(SLUG, _master_agent("sw-master-1", FRONT))
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
