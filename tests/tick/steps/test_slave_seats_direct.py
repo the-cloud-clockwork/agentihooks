@@ -412,6 +412,42 @@ def test_place_builds_the_seat_with_the_slave_lane_and_its_bare_label(
     assert calls == [("slave", "slave-9")]
 
 
+def test_place_passes_the_real_config_and_runtime_through_to_place_seat(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    master_agent = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", account="acc-1", effort="high"
+    )
+    swarm.put_agent(SLUG, master_agent)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+    calls: list[tuple[Any, ...]] = []
+    real_place_seat = seat_spawn.place_seat
+
+    def recording_place_seat(
+        slug: str,
+        cfg: SwarmConfig,
+        store: RedisStore,
+        runtime: Any,
+        seat: seat_spawn.Seat,
+        now_ms: int,
+        prepare: Any,
+    ) -> tuple[AgentRecord, tick.Placed]:
+        calls.append((slug, cfg, store, runtime, seat, now_ms))
+        return real_place_seat(slug, cfg, store, runtime, seat, now_ms, prepare)
+
+    monkeypatch.setattr(seat_spawn, "place_seat", recording_place_seat)
+    monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
+
+    def fake_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> tick.Placed:
+        return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
+
+    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
+    slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+
+    assert calls == [(SLUG, config, swarm, runtime, seat_spawn.Seat("slave", "slave"), 777)]
+
+
 def test_place_reports_the_occupied_seat_when_spawn_fails(swarm: RedisStore) -> None:
     master_agent = AgentRecord(
         "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", account="acc-1", effort="high"
