@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_deps_preflight.py::test_init_runs_the_forced_preflight_once_after_installing_settings",
     "tests/test_deps_preflight.py::test_forced_ensure_installs_a_dependency_a_fresh_stamp_would_skip",
-    "tests/test_deps_preflight.py::test_forced_ensure_records_a_fresh_stamp_for_later_runs"
+    "tests/test_deps_preflight.py::test_forced_ensure_records_a_fresh_stamp_for_later_runs",
+    "tests/test_deps_preflight.py::test_forced_ensure_without_a_manifest_installs_nothing"
   ]
 }
