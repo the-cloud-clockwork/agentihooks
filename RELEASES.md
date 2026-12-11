@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1461 · 2026-12-11
+
+### 2026-12-11 · 5cdbe6332a23 · #15745 · @agenticore-app
+
+**Raise the queue shard ceiling to keep the duration plan within budget**
+
+The merge queue's automatic shard sizing was capped at 24, which replayed workload data showed exceeded the 600 second safe budget at 606.6 seconds, causing legitimate merge groups to be refused. This change raises the ceiling to 28, the smallest value replay confirms meets the required ten percent margin (524.455 seconds), restoring queue admission without touching explicit shard counts, CPU requests, timeouts, or the strict budget refusal logic. A regression test proving the 24-shard failure was added before the fix, and stale CPU budget assertions referencing the old ceiling were updated.
+
 ## v2.17.1460 · 2026-12-11
 
 ### 2026-12-11 · 797055122c08 · #15742 · @agenticore-app
