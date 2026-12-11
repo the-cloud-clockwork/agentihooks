@@ -104,6 +104,10 @@ class SwarmError(RuntimeError):
     pass
 
 
+OPERATOR = "operator"
+ONLY_MASTER_CULTURE = "only the master or the operator changes the swarm culture"
+
+
 class Unreachable(SwarmError):
     pass
 
@@ -241,13 +245,13 @@ class AgentRecord:
 
 
 class RedisStore:
-    def __init__(self, redis):
+    def __init__(self, redis: Any) -> None:
         if redis is None:
             raise SwarmError("no Redis client; the swarm refuses to run without it")
         self.redis = redis
         self.seats = SeatRegistry(redis)
         self.memory = SeatMemory(redis)
-        self.culture = SwarmCulture(redis)
+        self.culture = SwarmCulture(redis, self.culture_writer)
         self.names = NameRegistry(redis)
         self.execution_registry = ExecutionRegistry(self)
 
@@ -275,6 +279,23 @@ class RedisStore:
 
     def slugs(self):
         return sorted(self.redis.smembers(f"{PREFIX}:index"))
+
+    def masters(self, *crews: str) -> set[str]:
+        """The names of the masters and slaves at work in the given swarms; a swarm the store does not hold has none."""
+        known = self.slugs()
+        seated = (agent for crew in crews if crew in known for agent in self.agents(crew))
+        return {agent.name for agent in seated if agent.lane in (MASTER, SLAVE) and agent.state != "finished"}
+
+    def culture_writer(self, slug: str, by: str) -> None:
+        """Refuse a culture write whose named caller is not the operator, a master or a slave of the swarm, or a
+        master or a slave of the Doctor crew that watches it. The name is the one the calling path checked."""
+        from scripts.doctor.priming import TEMPLATE, doctor_slug
+
+        if by == OPERATOR or by in self.masters(slug):
+            return
+        doctor = doctor_slug(slug)
+        if by not in self.masters(doctor) or self.config(doctor).template != TEMPLATE:
+            raise SwarmError(ONLY_MASTER_CULTURE)
 
     def refusal(self, config: SwarmConfig) -> str:
         """Why create would refuse CONFIG, empty when it takes it; callers ask before they mark a ledger."""

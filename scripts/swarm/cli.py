@@ -166,6 +166,7 @@ from scripts.swarm.store import (
     EVENTS_ENGINE,
     FULL,
     MASTER,
+    ONLY_MASTER_CULTURE,
     AgentRecord,
     RedisStore,
     SwarmConfig,
@@ -296,7 +297,6 @@ HELD_NOTE = (
     "Panic held the push, so block saved the unpushed commits as a patch in the task work folder, {count} in all."
 )
 ONLY_MASTER_RETIRE = "only the master or the operator retires a learned note"
-ONLY_MASTER_CULTURE = "only the master or the operator changes the swarm culture"
 PARKED_NEXT = "stop now; the task waits on its branch"
 CONTROLLER_TICKS = "the controller tick spawns and reaps agents"
 READ_ONLY_PARKED_NEXT = "stop now; the task waits on its dependencies and the next engineer continues it"
@@ -2682,9 +2682,10 @@ def cmd_demote(store: RedisStore, args: argparse.Namespace) -> None:
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import instruction_cli
 
+    by = ""
     if args.action != "show":
-        _master_or_operator(store, args, ONLY_MASTER_CULTURE, MASTER_LANES)
-    instruction_cli.culture(store, args, _read)
+        by = _master_or_operator(store, args, ONLY_MASTER_CULTURE, MASTER_LANES)
+    instruction_cli.culture(store, args, _read, by)
 
 
 def cmd_reindex(store: RedisStore, args: argparse.Namespace) -> None:

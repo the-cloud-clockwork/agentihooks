@@ -51,7 +51,7 @@ def test_close_retires_each_agent_with_its_task_scratch_homes(closing, scratch):
 
 def test_close_writes_the_summary_snapshots_retires_everyone_and_marks_the_ledger_closed(closing, capsys):
     store, ledger, rt, tmp_path = closing
-    store.culture.set("sw", "be kind")
+    store.culture.set("sw", "be kind", by="operator")
     store.memory.learn("eng-1@sw", "engineer@a1b2c3-0001", "a lesson", 1, "note")
     assert {row["state"] for row in ledger.rows.values()} == {"claimed"}
     assert run("sw", "close", "--now", "--note", "It went well.") == 0

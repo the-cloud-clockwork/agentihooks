@@ -61,7 +61,7 @@ def test_default_budget_keeps_culture_canon_and_newest_own_notes_from_1100(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     seed_notes(store, 1100)
-    store.culture.set("sw", "Culture takes priority.")
+    store.culture.set("sw", "Culture takes priority.", by="operator")
     store.put_handoff("sw", "task", "The current handoff.", seat=SEAT)
     store.memory.add_recap(SEAT, "earlier", "task", "The newest recap.", at=1)
     store.memory.learn("ci-1@sw", "earlier", "The shared canon.", 1, "canon")
@@ -172,7 +172,7 @@ def test_oversized_culture_is_clipped_at_a_utf8_boundary_and_leaves_notes_their_
     store: RedisStore, capsys: pytest.CaptureFixture[str], budget: int
 ) -> None:
     seed_notes(store, 2)
-    store.culture.set("sw", "漢" * 1100)
+    store.culture.set("sw", "漢" * 1100, by="operator")
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)}) == 0
     out = capsys.readouterr().out
     assert len(out.encode("utf-8")) <= budget
@@ -218,7 +218,7 @@ def test_all_complete_notes_that_exactly_fit_are_shown(store: RedisStore, capsys
 def test_ascii_culture_fills_the_room_its_clip_line_leaves(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    store.culture.set("sw", "x" * 1000)
+    store.culture.set("sw", "x" * 1000, by="operator")
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "400"}) == 0
     out = capsys.readouterr().out
     kept = out.split("\nCulture:\n", 1)[1].split("\nCulture clipped: ", 1)[0]

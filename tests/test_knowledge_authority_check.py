@@ -11,15 +11,19 @@ from typing import Any
 import pytest
 
 from scripts.feature_checks import knowledge_authority as check
+from scripts.inbox.seats import SwarmCulture
 from scripts.swarm import cli
-from scripts.swarm.store import MASTER, SLAVE, SwarmError
+from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmError
 
 pytestmark = pytest.mark.unit
 
 PARTS = ("promote to canon", "retire", "culture set", "culture add", "learned canon", "demote")
-HELD = [f"the {part} command holds its authority" for part in PARTS]
+STORE = "the store's culture write holds its authority"
+HELD = [*(f"the {part} command holds its authority" for part in PARTS), STORE]
 WORKER, STRANGER = "the refusal of a worker", "the refusal of an unknown caller"
 WRITE, AIDE = "the master's write", "the slave's write"
+TURNED = (WORKER, STRANGER, "the refusal of no caller")
+LET = ("the operator's write", WRITE, AIDE)
 Lanes = frozenset[str]
 Check = Callable[[Any, argparse.Namespace, str, Lanes], str]
 
@@ -29,7 +33,13 @@ def _lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
 
 
 def _failing(what: str, parts: tuple[int, ...] = (0, 1, 2, 3, 5)) -> list[str]:
-    return [f"FAIL: the {part} command lacks {what}" if at in parts else HELD[at] for at, part in enumerate(PARTS)]
+    commands = (f"FAIL: the {part} command lacks {what}" if at in parts else HELD[at] for at, part in enumerate(PARTS))
+    return [*commands, STORE]
+
+
+def _store_failing(whats: tuple[str, ...], actions: tuple[str, ...] = ("set", "add")) -> list[str]:
+    lacks = " and ".join(f"{what} on {action}" for action in actions for what in whats)
+    return [*HELD[:-1], f"FAIL: the store's culture write lacks {lacks}"]
 
 
 def _everyone(store: Any, args: argparse.Namespace, message: str, lanes: Lanes) -> str:
@@ -64,6 +74,61 @@ def _other_words(store: Any, args: argparse.Namespace, message: str, lanes: Lane
 def test_the_shipped_build_holds_every_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert check.main() == 0
     assert _lines(capsys) == HELD
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_a_store_check_that_lets_everyone_through_fails_the_store_write_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def everyone(self: Any, slug: str, by: str) -> None:
+        return None
+
+    monkeypatch.setattr(RedisStore, "culture_writer", everyone)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _store_failing(TURNED)
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_a_store_check_that_refuses_everyone_fails_the_store_write_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def nobody(self: Any, slug: str, by: str) -> None:
+        raise SwarmError(cli.ONLY_MASTER_CULTURE)
+
+    monkeypatch.setattr(RedisStore, "culture_writer", nobody)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _store_failing(LET)
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_a_culture_that_writes_before_it_asks_fails_the_store_write_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def early(self: Any, slug: str, text: str, *, by: str = "") -> None:
+        self.redis.set(self.key(slug), text)
+
+    monkeypatch.setattr(SwarmCulture, "set", early)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _store_failing(TURNED, ("set",))
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_a_store_that_builds_its_culture_with_no_check_fails_the_store_write_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    built = RedisStore.__init__
+
+    def unchecked(self: Any, redis: Any) -> None:
+        built(self, redis)
+        self.culture = SwarmCulture(redis)
+
+    monkeypatch.setattr(RedisStore, "__init__", unchecked)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _store_failing(TURNED)
 
 
 @pytest.mark.feature("seat-knowledge-authority")
@@ -191,3 +256,41 @@ def test_run_as_a_program_the_check_exits_with_its_status(
 
     assert stopped.value.code == int(open_to_all)
     assert _lines(capsys) == (_failing(f"{WORKER} and {STRANGER}") if open_to_all else HELD)
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_a_culture_write_that_neither_refuses_nor_asks_redis_is_called_silent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def nothing(self: Any, slug: str, text: str, *, by: str = "") -> None:
+        return None
+
+    monkeypatch.setattr(SwarmCulture, "set", nothing)
+
+    assert check._written("set", check.LEAD) == "silent"
+
+
+def _asking(action: str, asked: list[tuple[str, str, str, str]]) -> Callable[..., Any]:
+    real = getattr(SwarmCulture, action)
+
+    def spied(self: Any, slug: str, text: str, *given: Any, by: str = "", **more: Any) -> Any:
+        asked.append((action, slug, text, by))
+        return real(self, slug, text, *given, by=by, **more)
+
+    return spied
+
+
+@pytest.mark.feature("culture-write-authority")
+def test_the_store_write_asks_each_caller_with_the_fixed_swarm_and_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, str, str, str]] = []
+    for action in ("set", "add"):
+        monkeypatch.setattr(SwarmCulture, action, _asking(action, asked))
+    turned, let = (check.WORKER, check.STRANGER, ""), ("operator", check.LEAD, check.AIDE)
+
+    assert check._store_write() == STORE
+    assert asked == [
+        (action, check.SLUG, "say it plainly", caller)
+        for callers in (turned, let)
+        for action in ("set", "add")
+        for caller in callers
+    ]
