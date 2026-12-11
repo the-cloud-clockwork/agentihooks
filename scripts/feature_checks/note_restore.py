@@ -71,7 +71,7 @@ def _cap() -> str:
     restoring, left = learned_restore.split(memory, _found()[0])
     checks = (
         ("the canon and the insight note restored", [item.note["number"] for item in restoring] == [1, 3]),
-        ("the plain note left retired", 2 in [item.note["number"] for item in left]),
+        ("the plain note left retired", [item.note["number"] for item in left] == [2]),
     )
     return _line("restore at the cap", [what for what, held in checks if not held])
 
