@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions, broadcast, profile_chain
 from scripts import claude_quota_balancer as balancer
-from scripts import codex_router, github_app_cli, master_claude_login, session_bands, updater
+from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
 from scripts.hive import bundle_refresh, dispatch, master_login_recovery, quota_refresh, registry
 from scripts.routing import claude_api, codex_api
@@ -462,7 +462,7 @@ def unit(binary: str) -> str:
     return (
         "[Unit]\nDescription=agentihooks hive heartbeat\n\n"
         "[Service]\nType=simple\n"
-        "Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin\n"
+        f"Environment={json.dumps('PATH=' + dependency_environment.executable_path().replace('%', '%%'))}\n"
         "EnvironmentFile=-%h/.agentihooks/.env\n"
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"

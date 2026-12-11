@@ -89,6 +89,11 @@ def _launch_assignment(master: AgentRecord, front: bool) -> dict[str, Any]:
     }
 
 
+def _beside(master: AgentRecord) -> dict[str, str]:
+    """The hive pin that places a slave on the hive its master runs on, empty when the master names no hive."""
+    return {"hive": master.hive} if master.hive else {}
+
+
 def _paired(store: RedisStore, slug: str, live_masters: dict[str, str]) -> dict[str, AgentRecord]:
     """Each live master seat's bare label to its occupant's record, for an occupant that has already launched."""
     records = {agent.name: agent for agent in store.agents(slug)}  # pyright: ignore[reportUnknownMemberType]
@@ -121,7 +126,7 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
         if address in taken:
             continue
         if refused := seat_spawn.placed_elsewhere(  # pyright: ignore[reportUnknownMemberType]
-            runtime, SLAVE, {"id": slave_bare, "seat": address}
+            runtime, SLAVE, {"id": slave_bare, "seat": address, **_beside(master_agent)}
         ):
             actions.append(refused)
             continue
@@ -145,6 +150,7 @@ def _place(
             "handoff": store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
             "master": master.name,
             "launch_assignment": _launch_assignment(master, front),
+            **_beside(master),
         }
         return tick.primed(store, slug, record.seat, task)  # pyright: ignore[reportUnknownArgumentType]
 

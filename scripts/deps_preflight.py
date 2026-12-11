@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hooks.context.profile_chain import layer_root
-from scripts import mcp_daemon, tool_deps
+from scripts import dependency_environment, mcp_daemon, tool_deps
 
 try:
     import fcntl
@@ -138,7 +138,12 @@ def stamp_fresh(*paths: Path) -> bool:
 
 def _run(argv: tuple[str, ...], timeout: float) -> bool:
     try:
-        return subprocess.run(argv, capture_output=True, timeout=timeout, check=False).returncode == 0
+        return (
+            subprocess.run(
+                argv, capture_output=True, timeout=timeout, check=False, env=dependency_environment.environment()
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -149,7 +154,9 @@ def _tail(text: str, lines: int = 10) -> str:
 
 def _run_install(argv: tuple[str, ...], timeout: float) -> tuple[int, str]:
     try:
-        result = subprocess.run(argv, capture_output=True, timeout=timeout, check=False)
+        result = subprocess.run(
+            argv, capture_output=True, timeout=timeout, check=False, env=dependency_environment.install_environment()
+        )
         return result.returncode, _tail(result.stderr.decode(errors="replace"))
     except subprocess.TimeoutExpired as exc:
         stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")

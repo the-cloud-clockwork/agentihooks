@@ -293,16 +293,33 @@ def test_tail_keeps_the_last_n_lines_joined_by_a_single_newline():
     assert deps_preflight._tail(text, lines=3) == "line12\nline13\nline14"
 
 
-def test_run_install_calls_subprocess_with_capture_timeout_and_no_check(monkeypatch):
+def test_run_install_calls_subprocess_with_capture_timeout_and_no_check(monkeypatch: pytest.MonkeyPatch) -> None:
     captured = {}
 
-    def fake_run(argv, **kwargs):
+    def fake_run(argv: tuple[str, ...], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         captured.update(kwargs)
         return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     deps_preflight._run_install(("true",), 42)
+    child = captured.pop("env")
+    assert child["PATH"]
     assert captured == {"capture_output": True, "timeout": 42, "check": False}
+
+
+@pytest.mark.feature("dependency-executable-resolution")
+def test_dependency_check_keeps_child_output_out_of_the_installer(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    dep = deps_preflight.Dep(
+        "quiet-check",
+        "system",
+        (sys.executable, "-c", "import sys; print('probe stdout'); print('probe stderr', file=sys.stderr)"),
+    )
+    assert deps_preflight.satisfied(dep)
+    captured = capfd.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
 
 
 def test_run_install_decodes_invalid_stderr_bytes_with_replace(monkeypatch):
