@@ -5,6 +5,8 @@ import argparse
 import json
 import os
 import subprocess
+import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -244,6 +246,81 @@ def test_the_gate_refuses_a_home_that_exists(tmp_path: Path) -> None:
         room.main(["--agentihooks", str(ROOT), "--bundle", str(tmp_path / "bundle"), "--home", str(home)])
 
     assert list(home.iterdir()) == []
+
+
+def test_the_renderer_is_run_once_in_the_checkout_and_its_output_read_as_utf8(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        calls.append((command, options))
+        return subprocess.CompletedProcess(command, 0, "persona", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert room.compiled(tmp_path / "head", tmp_path / "scratch", {"PATH": "bin"}) == "persona"
+
+    renderer = [sys.executable, "-m", "scripts.profiles.render", "persona", "master"]
+    options = {"cwd": tmp_path / "head", "env": {"PATH": "bin"}, "capture_output": True, "encoding": "utf-8"}
+    assert calls == [([*renderer, "--scratch", str(tmp_path / "scratch")], options)]
+
+
+def test_the_gate_compiles_the_given_checkout_with_a_scratch_folder_under_its_new_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[tuple[Path, Path, dict[str, str]]] = []
+
+    def compiled(agentihooks: Path, scratch: Path, environ: Mapping[str, str]) -> str:
+        seen.append((agentihooks, scratch, dict(environ)))
+        return MARKS
+
+    monkeypatch.setattr(room, "compiled", compiled)
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", "engineer")
+    monkeypatch.chdir(tmp_path)
+    here = Path.cwd()
+    home = here / "new/home"
+
+    assert room.main(["--agentihooks", "head", "--bundle", "bundle", "--home", "new/home"]) == 0
+
+    assert capsys.readouterr().out == (
+        f"the master persona compiles to {len(MARKS)} characters and keeps {150_000 - len(MARKS)} of room under "
+        "150000\n"
+    )
+    assert seen == [(here / "head", home / "scratch", room.environment(home, here / "bundle", os.environ))]
+    assert json.loads((home / "state.json").read_text()) == {"linked_profiles": []}
+
+
+@pytest.mark.parametrize("missing", ["--agentihooks", "--bundle", "--home"])
+def test_the_gate_needs_its_checkout_its_bundle_and_its_home(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str
+) -> None:
+    given = {"--agentihooks": str(ROOT), "--bundle": str(tmp_path / "bundle"), "--home": str(tmp_path / "home")}
+    arguments = [part for option, value in given.items() if option != missing for part in (option, value)]
+
+    with pytest.raises(SystemExit) as refused:
+        room.main(arguments)
+
+    assert refused.value.code == 2
+    assert f"the following arguments are required: {missing}\n" in capsys.readouterr().err
+    assert not (tmp_path / "home").exists()
+
+
+def test_the_gate_explains_itself_and_each_of_its_options(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
+
+    with pytest.raises(SystemExit) as shown:
+        room.main(["--help"])
+
+    assert shown.value.code == 0
+    printed = " ".join(capsys.readouterr().out.split())
+    assert "Hold the compiled master persona to its room under the ceiling. options:" in printed
+    assert "--agentihooks AGENTIHOOKS The checkout whose master role is compiled --bundle" in printed
+    assert "--bundle BUNDLE The bundle the persona compiles with --linked" in printed
+    assert "--linked LINKED A linked profile, NAME=PATH --home" in printed
+    assert printed.endswith("--home HOME A new folder for the compiler's home")
 
 
 @pytest.mark.feature("master-golden-rules")

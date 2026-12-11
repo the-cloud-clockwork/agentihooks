@@ -898,7 +898,8 @@ def main(argv: list[str] | None = None) -> int:
     validate.set_defaults(run=_validate)
     args = parser.parse_args(argv)
     if "run" in vars(args):
-        return cast(Callable[[argparse.Namespace], int], args.run)(args)
+        run: Callable[[argparse.Namespace], int] = args.run
+        return run(args)
     if args.command == "binding":
         try:
             print(json.dumps(cast(Callable[[Path | None], dict[str, Any]], binding.record)(args.home)))

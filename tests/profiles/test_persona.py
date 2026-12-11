@@ -118,3 +118,21 @@ def test_the_persona_command_needs_a_scratch_folder(world: dict[str, Any], capsy
 
     assert stopped.value.code == 2
     assert "--scratch" in capsys.readouterr().err
+
+
+def test_the_persona_command_and_its_options_are_explained(
+    world: dict[str, Any], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.profiles import render
+
+    monkeypatch.setenv("COLUMNS", "200")
+    shown: list[str] = []
+    for arguments in (["--help"], ["persona", "--help"]):
+        with pytest.raises(SystemExit) as stopped:
+            render.main(arguments)
+        assert stopped.value.code == 0
+        shown.append(" ".join(capsys.readouterr().out.split()))
+
+    assert " persona Print the Claude persona a profile compiles to, rendering no home options: " in shown[0]
+    assert " --overlay OVERLAY Wear this overlay; repeat for up to three --scratch" in shown[1]
+    assert shown[1].endswith(" --scratch SCRATCH Folder that takes the persona's source record")

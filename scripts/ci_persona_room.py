@@ -50,9 +50,7 @@ def environment(home: Path, bundle: Path, environ: Mapping[str, str]) -> dict[st
 def compiled(agentihooks: Path, scratch: Path, environ: Mapping[str, str]) -> str:
     """The persona the checkout's own renderer prints for the master role; a ValueError carries its refusal."""
     command = [sys.executable, "-m", RENDERER, "persona", ROLE, "--scratch", str(scratch)]
-    done = subprocess.run(
-        command, cwd=agentihooks, env=dict(environ), capture_output=True, text=True, encoding="utf-8", check=False
-    )
+    done = subprocess.run(command, cwd=agentihooks, env=dict(environ), capture_output=True, encoding="utf-8")
     if done.returncode:
         said = (done.stderr.strip() or done.stdout.strip()).splitlines()
         raise ValueError(said[-1] if said else f"the renderer exited {done.returncode}")
