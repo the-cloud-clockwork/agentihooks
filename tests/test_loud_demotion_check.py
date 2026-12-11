@@ -1,7 +1,9 @@
 """The live check of the loud demotion feature over the shipped build and over builds that drop one part of it."""
 
 import argparse
+import json
 import runpy
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -9,6 +11,7 @@ import pytest
 from scripts.feature_checks import loud_demotion as check
 from scripts.inbox import seats
 from scripts.instruction_register import swarm_sources
+from scripts.instruction_register.model import Instruction
 from scripts.swarm import learned_cli
 
 pytestmark = pytest.mark.unit
@@ -254,3 +257,333 @@ def test_run_as_a_program_the_check_exits_with_its_status(
 
     assert stopped.value.code == int(broken)
     assert _lines(capsys) == (_failing({0: "the dropped warrant"}) if broken else HELD)
+
+
+def _note(text: str, maturity: str = "note", **more: Any) -> dict[str, Any]:
+    return {"occupant": "o", "text": text, "at": 0, "maturity": maturity, **more}
+
+
+def _was_retired() -> dict[str, Any]:
+    return {"by": "x", "reason": "r", "at": 0}
+
+
+SEEDED = [
+    [
+        _note("a", seats.CANON, warrant=check.WORDS),
+        _note("b"),
+        _note("c", "insight", retired=_was_retired()),
+        _note("d", seats.CANON),
+    ],
+    [*(_note(text) for text in "abcde"), _note("f", retired=_was_retired()), _note("g")],
+    [
+        {"occupant": "eng", "text": "old lesson", "at": 10, "maturity": "note"},
+        {"occupant": "later", "text": "new lesson", "at": 20, "maturity": "note"},
+    ],
+]
+DEMOTIONS = [
+    (check.SEAT, 1, "insight", "master", "stale", 5),
+    (check.SEAT, 2, "note", "master", "stale", 5),
+    (check.SEAT, 3, "data", "master", "stale", 5),
+    (check.SEAT, 4, "insight", "master", "", 5),
+]
+RETIREMENTS = [
+    (check.SEAT, 1, "master", "stale", 9, 2),
+    (check.SEAT, 3, "master", "stale", 9, None),
+    (check.SEAT, 4, "master", "stale", 9, 4),
+    (check.SEAT, 5, "master", "stale", 9, 99),
+    (check.SEAT, 7, "master", "stale", 9, 6),
+]
+
+
+@pytest.mark.feature("loud-demotion")
+def test_each_part_seeds_exactly_the_notes_it_grades(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = check._seeded
+    seeded: list[Any] = []
+
+    def recording(notes: list[dict[str, Any]]) -> tuple[seats.SeatMemory, str]:
+        seeded.append(json.loads(json.dumps(notes)))
+        return real(notes)
+
+    monkeypatch.setattr(check, "_seeded", recording)
+
+    assert check.lines() == HELD
+    assert seeded == SEEDED
+
+
+@pytest.mark.feature("loud-demotion")
+def test_the_seat_memory_parts_hand_on_the_fixed_who_why_and_when(monkeypatch: pytest.MonkeyPatch) -> None:
+    demote, retire = seats.SeatMemory.demote, seats.SeatMemory.retire
+    demotions: list[tuple[Any, ...]] = []
+    retirements: list[tuple[Any, ...]] = []
+
+    def demoting(
+        self: seats.SeatMemory, address: str, number: int, maturity: str, by: str, reason: str, at: int
+    ) -> dict[str, Any]:
+        demotions.append((address, number, maturity, by, reason, at))
+        return demote(self, address, number, maturity, by, reason, at)
+
+    def retiring(
+        self: seats.SeatMemory,
+        address: str,
+        number: int,
+        by: str,
+        reason: str,
+        at: int,
+        successor: int | None = None,
+    ) -> dict[str, Any]:
+        retirements.append((address, number, by, reason, at, successor))
+        return retire(self, address, number, by, reason, at, successor=successor)
+
+    monkeypatch.setattr(seats.SeatMemory, "demote", demoting)
+    monkeypatch.setattr(seats.SeatMemory, "retire", retiring)
+
+    assert check.lines() == HELD
+    assert demotions == DEMOTIONS
+    assert retirements == RETIREMENTS
+
+
+@pytest.mark.feature("loud-demotion")
+def test_each_refusal_is_read_from_the_row_of_the_note_it_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = check._blocked
+    read: list[tuple[Any, ...]] = []
+
+    def recording(memory: seats.SeatMemory, key: str, number: int, index: int, maturity: str, reason: str) -> bool:
+        read.append((key, number, index, maturity, reason))
+        return real(memory, key, number, index, maturity, reason)
+
+    monkeypatch.setattr(check, "_blocked", recording)
+    key = seats.SeatMemory(check._Redis()).key(check.SEAT, "learned")
+
+    assert check.lines() == HELD
+    assert read == [(key, 2, 1, "note", "stale"), (key, 3, 2, "data", "stale"), (key, 4, 3, "insight", "")]
+
+
+@pytest.mark.feature("loud-demotion")
+def test_the_commands_the_listing_and_the_supersession_get_the_fixed_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    retire, listing, remove = learned_cli.retire, learned_cli.listing, swarm_sources.NoteSource.remove
+    calls: list[tuple[Any, ...]] = []
+
+    def retiring(store: Any, seat: str, by: str, args: argparse.Namespace, at: int) -> None:
+        calls.append(("retire", seat, by, args, at))
+        retire(store, seat, by, args, at)
+
+    def listed(notes: list[dict[str, Any]], now: int, retired: bool = False) -> None:
+        calls.append(("listing", notes, now, retired))
+        listing(notes, now, retired=retired)
+
+    def removing(self: swarm_sources.NoteSource, namespace: str, instruction: Instruction) -> bool:
+        calls.append(("remove", namespace, instruction))
+        return remove(self, namespace, instruction)
+
+    monkeypatch.setattr(learned_cli, "retire", retiring)
+    monkeypatch.setattr(learned_cli, "listing", listed)
+    monkeypatch.setattr(swarm_sources.NoteSource, "remove", removing)
+
+    assert check.lines() == HELD
+    assert calls == [
+        ("retire", check.SEAT, check.OCCUPANT, check.RETIRE_ARGS, 3),
+        ("retire", check.SEAT, check.OCCUPANT, check.RETIRE_ARGS_BARE, 3),
+        ("listing", check.NOTES_RETIRED, 0, True),
+        ("remove", f"swarm:sw:seat:{check.SEAT}", Instruction("1", "old lesson")),
+    ]
+
+
+def _accepting(number: int) -> Callable[..., dict[str, Any]]:
+    real = seats.SeatMemory.demote
+
+    def demote(
+        self: seats.SeatMemory, address: str, asked: int, maturity: str, by: str, reason: str, at: int
+    ) -> dict[str, Any]:
+        return {} if asked == number else real(self, address, asked, maturity, by, reason, at)
+
+    return demote
+
+
+def _another_target() -> Callable[..., dict[str, Any]]:
+    real = seats.SeatMemory.demote
+
+    def demote(
+        self: seats.SeatMemory, address: str, number: int, maturity: str, by: str, reason: str, at: int
+    ) -> dict[str, Any]:
+        entry = real(self, address, number, maturity, by, reason, at)
+        entry["demotions"][-1]["to"] = seats.CANON
+        return entry
+
+    return demote
+
+
+def _refusing_the_first() -> Callable[..., dict[str, Any]]:
+    real = seats.SeatMemory.demote
+
+    def demote(
+        self: seats.SeatMemory, address: str, number: int, maturity: str, by: str, reason: str, at: int
+    ) -> dict[str, Any]:
+        if number == 1:
+            raise seats.SeatError("refused")
+        return real(self, address, number, maturity, by, reason, at)
+
+    return demote
+
+
+@pytest.mark.feature("loud-demotion")
+@pytest.mark.parametrize(
+    "fault,what",
+    [
+        (lambda: _accepting(2), "the refusal of an equal target"),
+        (lambda: _accepting(4), "the refusal of a blank reason"),
+        (_another_target, "the recorded step"),
+        (_refusing_the_first, "the recorded step and the lost warrant on the step and the dropped warrant"),
+    ],
+    ids=["equal target accepted", "blank reason accepted", "step to another target", "first demotion refused"],
+)
+def test_a_demote_fault_fails_alone_by_its_name(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fault: Callable[[], Callable[..., dict[str, Any]]],
+    what: str,
+) -> None:
+    monkeypatch.setattr(seats.SeatMemory, "demote", fault())
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing({0: what})
+
+
+def _retiring(change: Callable[[dict[str, Any], int | None], dict[str, Any]], accepted: int | None) -> Any:
+    real = seats.SeatMemory.retire
+
+    def retire(
+        self: seats.SeatMemory,
+        address: str,
+        number: int,
+        by: str,
+        reason: str,
+        at: int,
+        successor: int | None = None,
+    ) -> dict[str, Any]:
+        if accepted is not None and successor == accepted:
+            return {}
+        return change(real(self, address, number, by, reason, at, successor=successor), successor)
+
+    return retire
+
+
+def _marked_when_bare(entry: dict[str, Any], successor: int | None) -> dict[str, Any]:
+    if successor is None:
+        entry["retired"]["extra"] = True
+    return entry
+
+
+def _kept(entry: dict[str, Any], successor: int | None) -> dict[str, Any]:
+    return entry
+
+
+@pytest.mark.feature("loud-demotion")
+@pytest.mark.parametrize(
+    "change,accepted,what",
+    [
+        (_marked_when_bare, None, "the record with no successor"),
+        (_kept, 99, "the refusal of a missing successor"),
+        (_kept, 6, "the refusal of a retired successor"),
+    ],
+    ids=["bare record changed", "missing successor accepted", "retired successor accepted"],
+)
+def test_a_retire_fault_fails_alone_by_its_name(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    change: Callable[[dict[str, Any], int | None], dict[str, Any]],
+    accepted: int | None,
+    what: str,
+) -> None:
+    monkeypatch.setattr(seats.SeatMemory, "retire", _retiring(change, accepted))
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing({1: what})
+
+
+@pytest.mark.feature("loud-demotion")
+def test_a_demote_command_that_writes_twice_fails_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = learned_cli.demote
+
+    def demote(store: Any, seat: str, by: str, args: argparse.Namespace, at: int) -> None:
+        store.memory.demote(seat, args.number, args.maturity, by, args.reason, at)
+        real(store, seat, by, args, at)
+
+    monkeypatch.setattr(learned_cli, "demote", demote)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing({2: "the one write it hands on"})
+
+
+@pytest.mark.feature("loud-demotion")
+@pytest.mark.parametrize(
+    "always,what",
+    [(False, "the printed successor"), (True, "the omitted successor")],
+    ids=["successor never printed", "successor always printed"],
+)
+def test_a_retire_command_that_prints_the_successor_wrongly_fails_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], always: bool, what: str
+) -> None:
+    def retire(store: Any, seat: str, by: str, args: argparse.Namespace, at: int) -> None:
+        store.memory.retire(seat, args.number, by, args.reason, at, successor=args.successor)
+        shown = {"successor": args.successor} if always else {}
+        print(json.dumps({"seat": seat, "number": args.number, "retired": True} | shown))
+
+    monkeypatch.setattr(learned_cli, "retire", retire)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing({3: what})
+
+
+def _another_reason(rows: list[str]) -> list[str]:
+    note = json.loads(rows[0])
+    note["retired"]["reason"] = "another reason"
+    return [json.dumps(note), *rows[1:]]
+
+
+def _no_rows(rows: list[str]) -> list[str]:
+    return []
+
+
+@pytest.mark.feature("loud-demotion")
+@pytest.mark.parametrize("left", [_another_reason, _no_rows], ids=["another reason", "no rows left"])
+def test_a_supersession_record_without_its_reason_fails_alone_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], left: Callable[[list[str]], list[str]]
+) -> None:
+    real = swarm_sources.NoteSource.remove
+
+    def remove(self: swarm_sources.NoteSource, namespace: str, instruction: Instruction) -> bool:
+        removed = real(self, namespace, instruction)
+        redis: Any = self.memory.redis
+        key = self.memory.key(self.address, "learned")
+        redis.lists[key] = left(redis.lists[key])
+        return removed
+
+    monkeypatch.setattr(swarm_sources.NoteSource, "remove", remove)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing({5: "the successor beside the reason"})
+
+
+@pytest.mark.feature("loud-demotion")
+def test_the_fake_redis_reads_a_list_the_way_redis_does() -> None:
+    redis = check._Redis()
+    redis.lists["held"] = ["a", "b", "c"]
+
+    assert redis.lrange("missing", 0, -1) == []
+    assert redis.lrange("held", 0, 1) == ["a", "b"]
+    assert redis.lrange("held", 1, -1) == ["b", "c"]
+    assert redis.lindex("held", -3) == "a"
+    assert redis.lindex("held", 3) is None
+    assert check._Pipe(redis).lrange("held", 1, -1) == ["b", "c"]
+
+
+@pytest.mark.feature("loud-demotion")
+def test_the_fake_memory_answers_a_demotion_with_what_the_seat_memory_answers() -> None:
+    memory, _ = check._seeded([_note("a", seats.CANON, warrant=check.WORDS)])
+    real = memory.demote(check.SEAT, 1, "insight", check.OCCUPANT, "stale", 7)
+
+    assert check._Memory().demote() == {"maturity": real["maturity"], "demotions": real["demotions"]}

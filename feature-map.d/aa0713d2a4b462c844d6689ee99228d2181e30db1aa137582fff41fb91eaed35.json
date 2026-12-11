@@ -53,6 +53,18 @@
     "tests/test_loud_demotion_check.py::test_a_retire_command_that_writes_with_another_time_fails_by_name",
     "tests/test_loud_demotion_check.py::test_a_retired_listing_that_drops_the_successor_column_fails_by_name",
     "tests/test_loud_demotion_check.py::test_a_supersession_record_with_no_successor_fails_by_name",
-    "tests/test_loud_demotion_check.py::test_run_as_a_program_the_check_exits_with_its_status"
+    "tests/test_loud_demotion_check.py::test_run_as_a_program_the_check_exits_with_its_status",
+    "tests/test_loud_demotion_check.py::test_each_part_seeds_exactly_the_notes_it_grades",
+    "tests/test_loud_demotion_check.py::test_the_seat_memory_parts_hand_on_the_fixed_who_why_and_when",
+    "tests/test_loud_demotion_check.py::test_each_refusal_is_read_from_the_row_of_the_note_it_names",
+    "tests/test_loud_demotion_check.py::test_the_commands_the_listing_and_the_supersession_get_the_fixed_arguments",
+    "tests/test_loud_demotion_check.py::test_a_demote_fault_fails_alone_by_its_name",
+    "tests/test_loud_demotion_check.py::test_a_retire_fault_fails_alone_by_its_name",
+    "tests/test_loud_demotion_check.py::test_a_demote_command_that_writes_twice_fails_by_name",
+    "tests/test_loud_demotion_check.py::test_a_retire_command_that_prints_the_successor_wrongly_fails_by_name",
+    "tests/test_loud_demotion_check.py::test_a_supersession_record_without_its_reason_fails_alone_by_name",
+    "tests/test_loud_demotion_check.py::test_the_fake_redis_reads_a_list_the_way_redis_does",
+    "tests/test_loud_demotion_check.py::test_the_fake_memory_answers_a_demotion_with_what_the_seat_memory_answers",
+    "tests/inbox/test_loud_demotion.py::test_the_first_note_of_a_seat_can_succeed_a_later_one"
   ]
 }

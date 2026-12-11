@@ -155,6 +155,16 @@ def test_a_retirement_names_its_live_successor_only_when_given(memory: SeatMemor
     assert [note.get("retired") for note in memory.learned(SEAT)] == [named["retired"], plain["retired"], None]
 
 
+@pytest.mark.feature("loud-demotion")
+def test_the_first_note_of_a_seat_can_succeed_a_later_one(memory: SeatMemory) -> None:
+    for text in ("first", "second"):
+        memory.learn(SEAT, "master@rig-1", text, at=1)
+
+    named = memory.retire(SEAT, 2, "operator", "replaced", at=5, successor=1)
+
+    assert named["retired"] == {"by": "operator", "reason": "replaced", "at": 5, "successor": 1}
+
+
 @pytest.mark.parametrize(
     ("successor", "refusal"),
     [
