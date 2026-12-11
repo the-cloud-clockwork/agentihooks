@@ -118,7 +118,7 @@ def hive_controller(runtime: RoutedRuntime, store: RedisStore, slug: str, held: 
         [*runtime.router.runtimes.values(), hive],
         default=HIVE,
         disabled=runtime.router.disabled,
-        placement=Placement(HIVE, lanes=HIVE_LANES, local_profiles=frozenset()),
+        placement=Placement(HIVE, lanes=HIVE_LANES | {"slave"}, local_profiles=frozenset()),
     )
     placed = RoutedRuntime(runtime.herdr_runtime, router)
     placed.hive_launch = hive
