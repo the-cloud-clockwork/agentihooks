@@ -256,10 +256,10 @@ def ensure(*, quiet: bool = False, force: bool = False) -> int:
     repair()
     refresh_codex_wrapper("deps")
     paths = manifest_paths()
-    if not paths or stamp_fresh(*paths):
+    if not paths or (not force and stamp_fresh(*paths)):
         return 0
     with _lock():
-        if stamp_fresh(*paths):
+        if not force and stamp_fresh(*paths):
             return 0
         install_declared(quiet=quiet)
         missing_system = []
