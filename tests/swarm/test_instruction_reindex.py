@@ -62,7 +62,7 @@ def test_reindex_command_indexes_current_culture_and_only_active_notes(
     store.memory.learn("eng-1@probe", "engineer", "current because needed", 10)
     store.memory.learn("eng-1@probe", "engineer", "retired because outdated", 11)
     store.memory.retire("eng-1@probe", 2, "master", "because outdated", 20)
-    store.culture.set("probe", "# Culture\n\n- current guidance\n")
+    store.culture.set("probe", "# Culture\n\n- current guidance\n", by="operator")
     args: Any = build_parser().parse_args(["probe", "--as", "master@probe", "reindex"])
     args.handler(store, args)
     assert json.loads(capsys.readouterr().out) == {"swarm": "probe", "indexed": 2, "failed": []}
@@ -105,7 +105,7 @@ def test_culture_set_and_show_preserve_file_text(
 def test_culture_set_refuses_quarantined_text_before_replacing_it(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store.culture.set("probe", "- retained\n")
+    store.culture.set("probe", "- retained\n", by="operator")
     path = tmp_path / "culture.md"
     path.write_text("- withheld\n")
     monkeypatch.setattr(cli.quarantine, "patch_refusal", lambda text: "withheld instruction")
@@ -180,7 +180,7 @@ def test_reindex_refuses_an_engineer_before_touching_vectors(store: Any, capsys:
 def test_reindex_helper_reports_gateway_failure_and_retains_source(
     store: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    store.culture.set("probe", "- retained guidance\n")
+    store.culture.set("probe", "- retained guidance\n", by="operator")
 
     def refuse(client: Any, source: Source, embedder: Embedder | None = None) -> Register:
         raise ValueError("instruction gateway is not configured")
@@ -246,7 +246,7 @@ def test_reindex_reports_safe_gateway_configuration(
     store.memory.learn("eng-1@probe", "engineer", "retired because outdated", 11)
     store.memory.retire("eng-1@probe", 2, "master", "because outdated", 20)
     text = "# Culture\n\n- retained guidance\n"
-    store.culture.set("probe", text)
+    store.culture.set("probe", text, by="operator")
     before = store.memory.learned("eng-1@probe")
     args: Any = build_parser().parse_args(["probe", "--as", "master@probe", "reindex"])
     args.handler(store, args)
