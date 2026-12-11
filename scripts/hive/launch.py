@@ -76,14 +76,14 @@ def loaded_hives(
     agents than the live worker records any swarm places on it. ``reservations`` reads a hive's pending admission
     count."""
     agents = [agent for slug in store.slugs() for agent in store.agents(slug)]
-    masters = {agent.execution_id for agent in agents if agent.lane in (placement.MASTER, SLAVE)}
+    seated = {agent.execution_id for agent in agents if agent.lane in (placement.MASTER, SLAVE)}
     hives, now = registry.hives(store.redis), lease.now_ms(store)
     for hive in hives:
         counts = json.loads(store.redis.get(f"{registry.key(hive['id'])}:sessions") or "{}")
         executions = counts.get("_executions", {})
         seen = {execution for ids in executions.values() for execution in ids}
         reported = {
-            key: max(0, count - max(counts.get(f"interactive:{key}", 0), len(set(executions.get(key, [])) & masters)))
+            key: max(0, count - max(counts.get(f"interactive:{key}", 0), len(set(executions.get(key, [])) & seated)))
             for key, count in counts.items()
             if key != "_executions" and not key.startswith("interactive:")
         }
@@ -102,9 +102,7 @@ def loaded_hives(
                     slot = spellings.get(account_key(slot), slot)
                     pending[slot] = pending.get(slot, 0) + 1
         unclaimed = {
-            slot: max(
-                0, reported.get(slot, 0) - sum(execution not in masters for execution in executions.get(slot, []))
-            )
+            slot: max(0, reported.get(slot, 0) - sum(execution not in seated for execution in executions.get(slot, [])))
             for slot in pending
         }
         hive["agents"] = sum(reported.values()) + sum(
