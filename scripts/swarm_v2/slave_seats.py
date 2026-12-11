@@ -147,6 +147,7 @@ def _place(
     def prepare(record: AgentRecord) -> dict[str, Any]:
         task: dict[str, Any] = {
             "id": slave_bare,
+            "title": f"slave of master {master.name}",
             "handoff": store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
             "master": master.name,
             "launch_assignment": _launch_assignment(master, front),
