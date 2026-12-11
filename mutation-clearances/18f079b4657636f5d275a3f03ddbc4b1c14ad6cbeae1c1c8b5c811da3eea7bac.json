@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/learned_restore.py:scripts.swarm.learned_restore.x_superseded:95d5be667142f1d499084b95870b1122647c30860afa91ceb12ede86aba1e50c": {
+    "reader": "standards_reader",
+    "reason": "With all_seats=True the or chain in SeatMemory.scoped is True before address is read, so the selected list does not depend on address for any value, including None."
+  }
+}
