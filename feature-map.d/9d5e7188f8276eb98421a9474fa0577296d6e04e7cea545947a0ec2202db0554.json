@@ -1,0 +1,11 @@
+{
+  "id": "hive-rollout-clear-off-cluster",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-rollout-keep-reason",
+  "behaviour": "The manual rollout clear command uses kubectl outside Kubernetes and the existing in cluster transport inside it, preserving lease ownership, resource versions, missing lease handling and API failures.",
+  "seam": "scripts.hive.rollout.main clear and Kubernetes transport",
+  "tests": [
+    "tests/hive/test_rollout_kubectl_clear.py::test_clear_uses_the_available_cluster_transport",
+    "tests/hive/test_rollout_kubectl_clear.py::test_off_cluster_clear_preserves_api_failures"
+  ]
+}
