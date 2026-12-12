@@ -20,12 +20,11 @@ pytestmark = pytest.mark.unit
 GROUP = "placement"
 PLACING_STEPS = frozenset(
     {
-        "quota notice",
         "codex hook order",
-        "rank pass",
         "master down",
         "tick master",
         "master scale",
+        "slave-seats",
         "seat alarm",
         "dispatch seat",
         "expert seats",
@@ -189,7 +188,6 @@ def test_the_kept_placing_steps_of_the_placement_site_reach_the_placement_worker
         "master scale",
         "seat alarm",
         "dispatch seat",
-        "rank pass",
     )
     registered = {step.name: step for wave in registry.waves() for step in wave}
     started: list[str] = []
@@ -206,15 +204,14 @@ def test_the_kept_placing_steps_of_the_placement_site_reach_the_placement_worker
     with pool.running(workers=2, critical_s=20.0, slow_s=20.0):
         rows = engine.run_graph((registered[name] for name in site), Context(View(), Deadline.after(20.0)))
 
-    assert set(started[:6]) == {
+    assert set(started[:5]) == {
         "codex hook order",
         "master down",
         "tick master",
         "master scale",
         "seat alarm",
-        "rank pass",
     }
-    assert started[6:] == ["quota notice", "dispatch seat"]
+    assert started[5:] == ["quota notice", "dispatch seat"]
     assert {record.name: record.outcome for record in rows} == dict.fromkeys(site, engine.OK)
 
 
@@ -368,7 +365,7 @@ def test_a_write_step_is_kept_only_when_it_declares_kept() -> None:
 
 
 @pytest.mark.feature("placement-lock-steps-on-one-placement-worker")
-def test_the_nine_steps_that_place_agents_declare_the_placement_lock() -> None:
+def test_the_eight_steps_that_place_agents_declare_the_placement_lock() -> None:
     steps = {step.name: step for wave in registry.waves() for step in wave}
 
     assert {name for name, step in steps.items() if getattr(step, "placing", False)} == PLACING_STEPS

@@ -29,11 +29,14 @@ print(json.dumps(sorted(set(sys.modules) - loaded)))
 
 
 def _preparse_plugins() -> list[str]:
-    """Return every tests plugin the workflows, actions, pytest config and CI lab pass with -p, first named first."""
     configs = [*sorted((ROOT / ".github").rglob("*.y*ml")), ROOT / "pyproject.toml"]
-    named = re.findall(r"-p\s*[\"']?(tests\.\w+)", "\n".join(path.read_text() for path in configs))
+    named = re.findall(
+        r"-p\s*[\"']?((?:tests|hooks|scripts)(?:\.\w+)+)", "\n".join(path.read_text() for path in configs)
+    )
     lab = [plugin for flag, plugin in zip(PYTEST_INVOCATION, PYTEST_INVOCATION[1:]) if flag == "-p"]
-    return list(dict.fromkeys(plugin for plugin in [*named, *lab] if plugin.startswith("tests.")))
+    return list(
+        dict.fromkeys(plugin for plugin in [*named, *lab] if plugin.startswith(("tests.", "hooks.", "scripts.")))
+    )
 
 
 def _graded_imports(module: str) -> list[str]:
@@ -57,3 +60,15 @@ def test_no_preparse_plugin_imports_a_hooks_or_scripts_module_when_it_loads() ->
 def test_the_import_check_reports_each_graded_module_an_import_adds() -> None:
     assert _graded_imports("json") == []
     assert {"scripts", "scripts.gh_config"} <= set(_graded_imports("scripts.gh_config"))
+
+
+@pytest.mark.feature("preparse-plugins-import-no-graded-module")
+def test_discovery_includes_every_repository_plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github/probe.yml").write_text(
+        "run: python -m pytest -p tests.clean -p scripts.ci_leg_evidence -p hooks.nested.plugin -p tests.clean"
+    )
+    (tmp_path / "pyproject.toml").write_text("")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "PYTEST_INVOCATION", [])
+    assert _preparse_plugins() == ["tests.clean", "scripts.ci_leg_evidence", "hooks.nested.plugin"]

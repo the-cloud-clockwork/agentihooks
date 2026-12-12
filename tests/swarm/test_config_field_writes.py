@@ -3,11 +3,10 @@
 from collections.abc import Callable
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import cli
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import RedisStore, SwarmConfig, _written
 from tests.swarm.test_cli import env, run
 from tests.swarm.test_delivery import FakeHerdr
 
@@ -16,6 +15,8 @@ _fixture = env
 
 @pytest.fixture
 def store() -> RedisStore:
+    import fakeredis
+
     found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     found.create(SwarmConfig("sw", "/repo", 2, 1, "running"))
     return found
@@ -64,12 +65,19 @@ def test_an_update_writes_only_the_fields_it_changes(store: RedisStore, monkeypa
 
 
 @pytest.mark.feature("swarm-settings-survive-concurrent-writes")
+@pytest.mark.parametrize("field", ["lanes", "effort_min", "effort_max"])
+def test_a_lane_or_effort_change_also_writes_both_effort_edges(field: str) -> None:
+    config = SwarmConfig("sw", "/repo", 2, 1, "running")
+    assert set(_written(config, {field: getattr(config, field)})) == {"lanes", "effort_min", "effort_max"}
+
+
+@pytest.mark.feature("swarm-settings-survive-concurrent-writes")
 def test_smoke_a_swarm_tab_write_during_swarm_set_survives_a_tick(
     env: tuple[RedisStore, Any, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store, ledger, rt = env
     run("sw", "create", "--repo", "/repo")
-    interleaved(store, monkeypatch, lambda: store.redis.hset(store.key("sw", "config"), "autonomy", "assist"))
-    assert run("sw", "set", "max-eng-agents=5") == 0
+    interleaved(store, monkeypatch, lambda: store.redis.hset(store.key("sw", "config"), "focus_weight", "70"))
+    assert run("sw", "set", "autonomy=assist") == 0
     cli.run_tick(store, "sw", ledger, rt, FakeHerdr({}))
-    assert store.config("sw").autonomy == "assist"
+    assert (store.config("sw").autonomy, store.config("sw").focus_weight) == ("assist", 70)

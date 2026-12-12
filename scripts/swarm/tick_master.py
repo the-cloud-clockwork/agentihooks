@@ -132,8 +132,10 @@ def _masters(store, slug):
     return [a for a in store.agents(slug) if masters.is_lead(slug, a) and a.state != "finished"]
 
 
-def _starting(store, slug):
-    return bool(_masters(store, slug))
+def _starting(store: RedisStore, slug: str) -> bool:
+    from scripts.swarm import master_tick_launch
+
+    return bool(_masters(store, slug)) or master_tick_launch.pending(store, slug)
 
 
 def _hookless(store, slug, state, now_ms):

@@ -1,0 +1,10 @@
+{
+  "id": "push-stop-functional-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pushstop-mutation-timing",
+  "behaviour": "Push stop executor functional coverage refuses dirty work and pushes clean committed work with its pull request despite an inherited short condition timeout, using a separate test budget while explicit overrun tests retain their deadlines.",
+  "seam": "The real Stop hook subprocess with a local origin, ledger server and Redis server",
+  "tests": [
+    "tests/gates/test_push_stop_executor.py::test_dirty_work_is_refused_and_a_clean_pushed_worktree_with_its_pull_request_stops_freely"
+  ]
+}

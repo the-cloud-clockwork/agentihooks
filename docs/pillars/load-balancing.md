@@ -123,7 +123,10 @@ Quota panel on the ledger page show each account's live sessions against its
 computed cap. A lock held until Claude starts keeps two simultaneous launches
 from both taking the last free place.
 
-`agenti --route <slug>` skips all of this and uses `AH_CC_TOKEN_<slug>`.
+`agenti --route <slug>` skips all of this and uses `AH_CC_TOKEN_<slug>`, whatever
+quota it has left. Only a swarm or hive worker (`AGENTIHOOKS_SWARM` or
+`AGENTIHOOKS_SLOT_HIVE` set) is still refused on a master login account at or
+under 70% of its week left.
 `agenti --route claude-ai` skips it too and runs on a stored claude ai login
 instead of a token; see
 [Live sessions on a claude ai login](../reference/account-login.md#live-sessions-on-a-claude-ai-login).
@@ -345,8 +348,17 @@ used**, not the percentage left and not a session cap:
 | 2 | 60% | 40% |
 | 3 or more | 50% | 50% |
 
+The reservation covers every declared master login account: each harness's
+first slot (`master-account-claude`, `master-account-codex`) and the Claude
+login slots two to five (`master-account-claude-2` to `master-account-claude-5`).
+Each account counts its own live masters (interactive sessions marked for it,
+swarm master agents on it and the masters the hive reports name) and closes on
+its own ceiling.
+
 At or above the ceiling, new workers and worker quota handoffs cannot select
-that account. A running worker's quota policy uses the same ceiling. Masters
+that account, on every worker route: workstation Claude and Codex routing, the
+hive launch, hub admission and the controller's fleet accounts. A running
+worker's quota policy uses the same ceiling and hands the worker off. Masters
 are exempt from the worker reservation; their normal account eligibility and
 quota limits still apply. Other accounts keep their normal routing rules, and
 workers can use their tokens or the configured API capacity.

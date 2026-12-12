@@ -67,6 +67,7 @@ class NoteSource:
                         "by": incoming["occupant"],
                         "reason": f"superseded by learned note {self.number}",
                         "at": incoming["at"],
+                        "successor": self.number,
                     }
                     pipe.multi()
                     pipe.lset(key, number - 1, json.dumps({**note, "retired": retired}))

@@ -6,6 +6,8 @@ from scripts.swarm.store import _fields
 
 class RedisStore:
     def create(self, config: Any) -> None:
+        if not self.redis.hsetnx(self.key(config.slug, "config"), "slug", config.slug):
+            raise ValueError(config.slug)
         # ok: feature-swarm-config-field-writes
         self.redis.hset(self.key(config.slug, "config"), mapping=_fields(config))
 

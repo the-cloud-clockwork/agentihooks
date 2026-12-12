@@ -164,12 +164,20 @@ def test_the_spawn_rename_uses_the_name_the_swarm_looks_agents_up_by(herdr):
         ("native", {}, "/bin/herdr", None, ("native", True)),
         ("", {"AGENTIHOOKS_TERMINAL_HOST": "native"}, "/bin/herdr", None, ("native", True)),
         ("", {}, "/bin/herdr", None, ("herdr", False)),
-        ("", {}, "/bin/herdr", {"herdr": {"enabled": False}}, ("herdr", False)),
+        ("", {}, "/bin/herdr", {"herdr": {"enabled": False}}, ("native", False)),
         ("", {}, None, {"herdr": {"enabled": True}}, ("native", False)),
         ("", {}, None, None, ("native", False)),
     ],
 )
-def test_host_selection(monkeypatch, tmp_path, flag, env, binary, state, expected):
+def test_host_selection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    flag: str,
+    env: dict[str, str],
+    binary: str | None,
+    state: dict[str, dict[str, bool]] | None,
+    expected: tuple[str, bool],
+) -> None:
     monkeypatch.setattr(herdr_host, "binary", lambda: binary)
     if state is not None:
         (tmp_path / "state.json").write_text(json.dumps(state))

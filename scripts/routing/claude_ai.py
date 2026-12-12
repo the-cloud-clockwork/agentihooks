@@ -20,6 +20,7 @@ EMPTY = "no claude ai login is stored: run agentihooks claude login --master"
 NONE = "no usable claude ai login: {reasons}"
 SPENT = "{account} has {left:.0f}% left"
 RESERVED = "{account} is the primary login reserve at {left:.0f}% of the week left"
+SLOT = "--slot"
 
 
 def _candidates(bao: openbao_kv.OpenBao | None) -> list[tuple[int, str, Mapping[str, str]]]:
@@ -48,23 +49,48 @@ def _home(environ: Mapping[str, str], number: int) -> Path:
     return target
 
 
-def prepare(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, int]:
+def _slot(args: list[str]) -> tuple[str | None, list[str]]:
+    chosen: str | None = None
+    kept = list[str]()
+    flags = iter(args)
+    for flag in flags:
+        if flag == SLOT:
+            chosen = next(flags, "")
+        elif flag.startswith(f"{SLOT}="):
+            chosen = flag.removeprefix(f"{SLOT}=")
+        else:
+            kept.append(flag)
+    return chosen, kept
+
+
+def _number(chosen: str) -> int:
+    if not chosen.isdecimal() or int(chosen) not in login.numbers():
+        raise login.LoginRefused(login.SLOT_RANGE.format(number=chosen, cap=login.MAX_SLOTS))
+    return int(chosen)
+
+
+def _spent(environ: Mapping[str, str], found: str, now: float) -> str:
+    week_left = master_logins.week_left(found, now)
+    if reservation.primary_reserved(found, week_left, environ):
+        return RESERVED.format(account=found, left=week_left)
+    left = master_logins.left(found, now)
+    return SPENT.format(account=found, left=left) if quota_state.draining(left) else ""
+
+
+def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> tuple[dict[str, str], str, int]:
     refused = login.refusal(claude_home(environ), cwd)
     if refused:
         raise login.LoginRefused(refused)
     candidates = _candidates(openbao_kv.from_env(environ))
+    if slot is not None:
+        candidates = [found for found in candidates if found[0] == slot]
+        if not candidates:
+            raise login.LoginRefused(login.EMPTY.format(number=slot))
     if not candidates:
         raise login.LoginRefused(EMPTY)
     now, reasons = time.time(), list[str]()
-    for number, found, copy in candidates:
-        week_left = master_logins.week_left(found, now)
-        if reservation.primary_reserved(found, week_left, environ):
-            reasons.append(RESERVED.format(account=found, left=week_left))
-            continue
-        left = master_logins.left(found, now)
-        if quota_state.draining(left):
-            reasons.append(SPENT.format(account=found, left=left))
-            continue
+    spent = {number: "" if slot is not None else _spent(environ, found, now) for number, found, _ in candidates}
+    for number, found, copy in sorted(candidates, key=lambda candidate: bool(spent[candidate[0]])):
         _restored(number, copy)
         child = {**login.child(environ, _home(environ, number), found), STORE: str(login.home(number))}
         try:
@@ -72,6 +98,8 @@ def prepare(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str,
         except native_login.LoginError as exc:
             reasons.append(f"{found}: {exc}")
             continue
+        if spent[number]:
+            print(f"[agenti] {spent[number]}; routing on it anyway", file=sys.stderr)
         return child, found, number
     raise login.LoginRefused(NONE.format(reasons="; ".join(reasons)))
 
@@ -84,8 +112,12 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
         if native_login.rejected(child, found):
             raise native_login.LoginError(native_login.EXPIRED)
     except native_login.LoginError as exc:
-        login.release(target, environ)
-        raise login.LoginRefused(str(exc)) from exc
+        moved = login.move(environ, cwd, target) if str(exc) == native_login.EXPIRED else None
+        if moved is None:
+            login.release(target, environ)
+            raise login.LoginRefused(str(exc)) from exc
+        target, found = moved
+        child = login.child(environ, target, found)
     number = next(number for number in login.numbers() if login.home(number) == target)
     return child, found, number
 
@@ -96,13 +128,18 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     from scripts.install import _claude_command, _write_route_report
 
     forced = front_door_route.FORCED in args
-    args = [arg for arg in args if arg != front_door_route.FORCED]
+    chosen, args = _slot([arg for arg in args if arg != front_door_route.FORCED])
     try:
         title = next((args[index + 1] for index, flag in enumerate(args[:-1]) if flag == "--name"), "")
         front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [])
-        child, found, number = (_front if front else prepare)(environ, Path.cwd())
+        if front:
+            child, found, number = _front(environ, Path.cwd())
+        elif chosen is None:
+            child, found, number = prepare(environ, Path.cwd())
+        else:
+            child, found, number = prepare(environ, Path.cwd(), _number(chosen))
     except login.LoginRefused as exc:
-        if forced or (front and str(exc) == native_login.EXPIRED):
+        if forced or (front and (str(exc) == native_login.EXPIRED or login.drained_or_held(exc))):
             print(f"[agenti] claude ai login refused: {exc}", file=sys.stderr)
             return login.launch_token(binary, args, environ, report, forced=forced)
         raise RoutingError(str(exc)) from exc

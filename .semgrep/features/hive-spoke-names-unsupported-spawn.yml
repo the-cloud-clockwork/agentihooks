@@ -1,0 +1,19 @@
+rules:
+  - id: feature-hive-spoke-names-unsupported-spawn
+    languages: [python]
+    severity: ERROR
+    message: A spawn outcome the runtime marks unsupported gives its claim back with its detail, as an unavailable one does, so the hub holds the task; name Status.UNSUPPORTED in the condition that raises SpawnUnavailable with the outcome detail.
+    patterns:
+      - pattern-inside: |
+          def _spawn(...):
+            ...
+      - pattern: |
+          if $COND:
+              raise SpawnUnavailable($MSG, $OUTCOME.detail)
+      - pattern-not: |
+          if <... Status.UNSUPPORTED ...>:
+              raise SpawnUnavailable($MSG, $OUTCOME.detail)
+    paths:
+      include:
+        - /scripts/hive/spoke.py
+        - '*.test.py'

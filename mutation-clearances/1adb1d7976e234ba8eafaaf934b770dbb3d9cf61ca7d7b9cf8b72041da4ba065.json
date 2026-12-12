@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/store.py:scripts.swarm.store.x__ranged:abc0efe40687c865bc6bf545318cec874438c439f63060b3e852ebe1e1c6ea08": {
+    "reader": "standards_reader",
+    "reason": "refusal has already passed on both edges when this line runs, so each edge is a name in EFFORTS, and level returns that same name because the codex levels share the claude levels' positions; dropping effort_min=low keeps the stored value, which already equals level of it, so no output changes."
+  }
+}

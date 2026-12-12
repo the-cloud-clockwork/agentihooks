@@ -23,10 +23,11 @@ from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import holder_pod, lease, local_slots, redis_grace, replica, tick_stop, timing
 from scripts.swarm.controller_probes import HOST_SWARMS_ENV, ticked
 from scripts.swarm.ledger_client import LedgerClient, LedgerGone, LedgerUnreachable
-from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError, Unreachable, connect, store_errors
+from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmConfig, SwarmError, Unreachable, connect, store_errors
 from scripts.swarm_ledger import ledger_link
 from scripts.swarm_v2.runtime.base import HIVE_LANES
 from scripts.swarm_v2.runtime.base import LOCAL as WORKSTATION_BACKEND
+from scripts.tick import cpu_worker
 from scripts.tick.adapters.processes import PassProcesses
 from scripts.tick.ports.tools import PASS_TOOLS
 
@@ -100,8 +101,24 @@ class FencedRuntime:
         return "" if getattr(router, "placement", None) is not None else NO_KUBERNETES
 
     def placement_refusal(self, lane: str, task: dict) -> str:
-        refused = self._refusal(lane, task)
+        refused = self._master_home(lane, self._refusal(lane, task))
         return "" if _to_workstation(lane, refused, self._pass_memo()) else refused
+
+    def _master_home(self, lane: str, refused: str) -> str:
+        """The refusal, or the master hive list wait when this master would start on this machine."""
+        here = (self.deployment == LOCAL and not refused) or _to_workstation(lane, refused, self._pass_memo())
+        listed = self.store.config(self.slug).master_hives if lane == "master" and here else []
+        if not listed:
+            return refused
+        from scripts.hive import placement, placement_waits
+        from scripts.hive.launch import loaded_hives
+        from scripts.swarm.commands import hive_id
+
+        now = lease.now_ms(self.store)
+        found = placement.master_home_refusal(loaded_hives(self.store), listed, hive_id(), now)
+        if found:
+            placement_waits.observe(self.store, self.slug, lane, "master", found, now)
+        return found or refused
 
     def _pass_memo(self) -> dict | None:
         launch = getattr(self.runtime, "hive_launch", None)
@@ -247,11 +264,11 @@ class FencedRuntime:
 
     def _spawn(self, config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> "Placed":
         with timing.step(f"{__name__}.FencedRuntime._refusal", report=False):
-            refused = self._refusal(lane, task, name)
+            refused = self._master_home(lane, self._refusal(lane, task, name))
         workstation = _to_workstation(lane, refused, self._pass_memo())
-        from scripts.hive.placement import LOCAL_FULL
+        from scripts.hive.placement import LOCAL_FULL, MASTER_HIVE_WAIT
 
-        if LOCAL_FULL in refused:
+        if LOCAL_FULL in refused or refused.startswith(MASTER_HIVE_WAIT):
             from scripts.swarm.tick import SpawnError
 
             raise SpawnError(refused, "unavailable")
@@ -314,7 +331,7 @@ def _pass_processes() -> PassProcesses | None:
 def _hive_lane(lane: str, task: dict, kubernetes_proof: bool) -> bool:
     if kubernetes_proof and lane in ("eng", "review"):
         return False
-    return lane in HIVE_LANES or lane == "master" or bool(task.get("hive"))
+    return lane in HIVE_LANES or lane in (MASTER, SLAVE) or bool(task.get("hive"))
 
 
 def _master_seats(store: RedisStore, slug: str) -> frozenset[str]:
@@ -824,6 +841,7 @@ def main(argv: list[str]) -> int:
     STOPPING.clear()
     previous = {number: signal.signal(number, _stopped) for number in STOP_SIGNALS}
     try:
+        cpu_worker.WORKER.start()
         _keep_credential(os.environ, store)
         lock = replica.configured(os.environ, store, commands.hive_id)
         if lock is not None:
@@ -836,6 +854,7 @@ def main(argv: list[str]) -> int:
         return 1
     finally:
         STOPPING.set()
+        cpu_worker.WORKER.close()
         if service is not None:
             service.stop()
         if lock is not None:

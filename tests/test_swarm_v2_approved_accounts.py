@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 
 from hooks.context import account_sessions
@@ -218,25 +216,6 @@ def test_the_fleet_rows_are_one_claude_row_per_approved_key_with_its_fleet_held_
         capacity.Account("claude", "akey", "OPEN", 1, None, None, 2),
         capacity.Account("claude", "bkey", "OPEN", 0, None, None, 2),
     ]
-
-
-@pytest.mark.feature("worker-routes-past-master-reservation")
-@pytest.mark.parametrize("slot", [1, 2, 3, 4, 5])
-def test_fleet_workers_share_every_declared_master_login_without_a_ceiling(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, slot: int
-) -> None:
-    from scripts.swarm import store as swarm_store
-    from tests.routing.test_master_login_ceiling import _worker_environment
-
-    environ = _worker_environment(monkeypatch, tmp_path, "claude", slot, 1)
-    store, route = _route({"shared"})
-    monkeypatch.setattr(swarm_store, "redis_client", lambda environ: store.redis)
-    _observe(store, "shared", week_used=78.0)
-    rows = approved.FleetAccounts(route, 6)(environ, NOW_MS / 1000, refresh=False)
-    assert len(rows) == 1
-    assert (rows[0].name, rows[0].state, rows[0].reserved) == ("shared", "OPEN", "")
-    assert rows[0].cap is not None and rows[0].cap > 0
-    assert route.choose(6, lane="eng") == "shared"
 
 
 def test_an_observed_key_offers_its_quota_band_past_the_launch_cap_with_its_windows():
@@ -641,6 +620,99 @@ def test_harness_routes_pass_the_clock_the_planned_account_and_the_quota_predece
     assert routes.choose(2, "bkey", None, "claude") == "bkey"
     assert routes.choose(2, None, ("claude", "akey"), "claude") == claude.choose(2, None, ("claude", "akey"))
     assert routes.choose(2, None, ("claude", "akey"), "claude") != "akey"
+
+
+@pytest.mark.feature("fleet-master-login-reservation")
+@pytest.mark.parametrize("masters", [0, 1, 3])
+@pytest.mark.parametrize("at_ceiling", [False, True])
+def test_fleet_worker_rows_match_the_quota_hooks_reserved_ceiling(
+    monkeypatch: pytest.MonkeyPatch, masters: int, at_ceiling: bool
+) -> None:
+    from scripts.routing import reservation
+    from scripts.routing.master_account import MasterAccount
+
+    store, route = _route({"reserved-key", "other-key"})
+    used = 30.0 if at_ceiling else 29.0
+    _observe(store, "reserved-key", week_used=used)
+    _observe(store, "other-key", week_used=used)
+    monkeypatch.setattr(
+        reservation.master_account, "load_logins", lambda env: (MasterAccount("claude", "reserved-key"),)
+    )
+    monkeypatch.setattr(reservation, "interactive_sessions", lambda *args: masters)
+    rows = approved.FleetAccounts(route, 2)({}, NOW_MS / 1000, refresh=False)
+    own = next(row for row in rows if row.name == "reserved-key")
+    other = next(row for row in rows if row.name == "other-key")
+    assert own.week_left == (70.0 if at_ceiling else 71.0)
+    assert (own.cap == 0) is at_ceiling
+    assert own.reserved == (reservation.WORKER_REASON if at_ceiling else "")
+    assert (other.cap or 0) > 0
+    assert (capacity.unreserved(rows)[1].cap or 0) > 0
+
+
+@pytest.mark.feature("fleet-master-login-reservation")
+@pytest.mark.parametrize("lane", ["dispatch", "eng", "ci", "plan"])
+def test_fleet_worker_choice_falls_through_reserved_claude_to_codex_or_names_its_refusal(
+    monkeypatch: pytest.MonkeyPatch, lane: str
+) -> None:
+    from scripts.routing import reservation
+    from scripts.swarm.runtime import SpawnError
+
+    store, route = _route({"reserved-key"})
+    _observe(store, "reserved-key", week_used=70)
+    codex = approved.AccountRoute(lambda: {"codex-key"}, route.quota, lambda: {}, "codex")
+    by_harness = {"claude": route, "codex": codex}
+    routes = approved.HarnessRoutes(by_harness)
+    monkeypatch.setattr(
+        reservation.master_account,
+        "load_logins",
+        lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
+    )
+    runtime = HerdrRuntime()
+    runtime.quota_accounts = approved.FleetAccounts(routes, 2)
+    assert runtime._rotation("", {})[0] == "codex"
+    assert runtime._quota_choice("claude", "rotation", False, lane)[0] == "codex"
+    assert runtime._quota_account("codex", None, None, lane).name == "codex-key"
+    by_harness.pop("codex")
+    runtime._quota_accounts = runtime.quota_accounts({}, NOW_MS / 1000, refresh=False)
+    with pytest.raises(SpawnError, match="reserved-key"):
+        runtime._quota_choice("claude", "rotation", False, lane)
+
+
+@pytest.mark.feature("fleet-master-login-reservation")
+def test_fleet_launch_picker_cannot_restore_a_reserved_account_as_a_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.routing import reservation
+
+    store, route = _route({"reserved-key"})
+    _observe(store, "reserved-key", week_used=70)
+    monkeypatch.setattr(
+        reservation.master_account,
+        "load_logins",
+        lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
+    )
+    assert route.choose(2, planned="reserved-key") is None
+    route.keys = lambda: {"reserved-key", "other-key"}
+    _observe(store, "other-key")
+    assert route.choose(2, planned="reserved-key") == "other-key"
+
+
+@pytest.mark.feature("fleet-master-login-reservation")
+def test_fleet_launch_picker_keeps_the_reserved_account_for_the_master_lane(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.routing import reservation
+
+    store, route = _route({"reserved-key"})
+    _observe(store, "reserved-key", week_used=70)
+    monkeypatch.setattr(
+        reservation.master_account,
+        "load_logins",
+        lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
+    )
+    routes = approved.HarnessRoutes({"claude": route})
+    assert routes.choose(2, None, None, "claude", "master") == "reserved-key"
+    assert routes.choose(2, None, None, "claude", "dispatch") is None
 
 
 def _codex_hive_reading(store: RedisStore, slot: str, expired: bool) -> None:

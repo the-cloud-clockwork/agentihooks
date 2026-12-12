@@ -1,0 +1,27 @@
+rules:
+  - id: feature-hive-release-restamp-only
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Only scripts.hive.rollout's pause_for_restamp and resumed_from_restamp pause a worker hive Deployment or clear its pause, and only
+      release_stamped writes the agentihooks.io/release stamp, so every restamp that pauses a worker unpauses it with the stamp
+      (hive release aware admission, issue 15763). A pause written anywhere else can leave a hive paused and serving
+      no new release.
+    patterns:
+      - pattern-either:
+          - pattern: $DEPLOYMENT["spec"]["paused"] = $VALUE
+          - pattern: $ANNOTATIONS[RELEASE_ANNOTATION] = $VALUE
+          - pattern: $ANNOTATIONS["agentihooks.io/release"] = $VALUE
+      - pattern-not-inside: |
+          def pause_for_restamp(...):
+              ...
+      - pattern-not-inside: |
+          def resumed_from_restamp(...):
+              ...
+      - pattern-not-inside: |
+          def release_stamped(...):
+              ...
+    paths:
+      include:
+        - /scripts/
+        - '*.test.py'

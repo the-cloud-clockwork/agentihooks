@@ -1,0 +1,29 @@
+rules:
+  - id: feature-hub-refusal-hold-compares-range-and-release
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A spawn refusal hold lifts when the swarm effort range or the asking hive's release changes: _capacity, the
+      snapshot the hold stores and compares, returns effort_range.of on the swarm config and the version of the hive
+      record it fetched.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def _capacity(...):
+                ...
+          - pattern-not: |
+              def _capacity(...):
+                ...
+                return <... effort_range.of(...) ...>
+      - patterns:
+          - pattern: |
+              def _capacity(...):
+                ...
+          - pattern-not: |
+              def _capacity(...):
+                ...
+                return <... $RECORD.get("version") ...>
+    paths:
+      include:
+        - /scripts/hub/admission.py
+        - '*.test.py'

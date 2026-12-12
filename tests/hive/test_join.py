@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from dotenv import dotenv_values
 
+from scripts import openbao_kv
 from scripts.hive import auth, cli
 
 
@@ -228,6 +229,28 @@ def test_connection_settings_survive_a_later_refresh(invitation, monkeypatch):
     assert saved["AGENTIHOOKS_BUS_URL"] == "nats://bus.example.test:4222"
     assert saved["AGENTIHOOKS_SWARM_URL"] == "https://ledger.example.test"
     assert saved["AGENTIHOOKS_DEPLOYMENT"] == "distributed"
+
+
+@pytest.mark.feature("hive-invite-openbao-access")
+def test_a_joined_member_holds_the_openbao_address_and_token_of_its_invite(
+    invitation: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    invite, home = invitation
+    with invite.open("a") as stream:
+        stream.write(f"{openbao_kv.URL_ENV}=https://bao.example.test\n{openbao_kv.TOKEN_ENV}=scoped-hive-token\n")
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_URL")
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", raising=False)
+    monkeypatch.setattr(
+        cli, "_post", lambda *args: {"id": "fixture-member", "redis_url": "redis://fresh.example.test/0"}
+    )
+    assert cli.main(["join", str(invite)]) == 0
+    joined = dotenv_values(home / auth.ENV_FILE)
+    assert joined[openbao_kv.URL_ENV] == "https://bao.example.test"
+    assert joined[openbao_kv.TOKEN_ENV] == "scoped-hive-token"
+    assert cli.main(["refresh"]) == 0
+    refreshed = dotenv_values(home / auth.ENV_FILE)
+    assert refreshed[openbao_kv.URL_ENV] == "https://bao.example.test"
+    assert refreshed[openbao_kv.TOKEN_ENV] == "scoped-hive-token"
 
 
 def test_an_invite_that_names_a_deployment_mode_keeps_it(invitation, monkeypatch):

@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:f07588b5a2217249f7802446717090d030365fc299136931b932752ebf61a001": {
+    "reader": "standards-reader",
+    "reason": "XX around placeholder report prose preserves its meaning, site keys and nonempty reason validation."
+  }
+}

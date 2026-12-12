@@ -1,0 +1,11 @@
+{
+  "id": "quota-pace-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-pace-budget",
+  "behaviour": "Estimate weekly quota burn per session hour inside one reset window and bound paced seats by available quota, reset horizon and the existing account cap, preserving missing data and API fallbacks.",
+  "seam": "scripts.swarm.quota_pace.estimate and paced_cap",
+  "tests": [
+    "tests/swarm/test_quota_pace.py::test_estimate_uses_one_reset_window_and_session_hours",
+    "tests/swarm/test_quota_pace.py::test_paced_cap_spreads_available_week_quota_until_reset"
+  ]
+}

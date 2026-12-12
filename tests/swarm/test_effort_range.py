@@ -24,10 +24,10 @@ def _answer(choice):
 @pytest.mark.parametrize(
     "harness,choice,launch",
     [
-        ("claude", "higher", ["--model", "opus", "--effort", "xhigh"]),
-        ("claude", "lower", ["--model", "opus", "--effort", "high"]),
-        ("codex", "higher", ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="xhigh"']),
-        ("codex", "lower", ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"']),
+        ("claude", "higher", ["--model", "opus", "--effort", "high"]),
+        ("claude", "lower", ["--model", "opus", "--effort", "medium"]),
+        ("codex", "higher", ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"']),
+        ("codex", "lower", ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="medium"']),
     ],
 )
 def test_a_classifier_answer_launches_inside_the_default_range(tmp_path, monkeypatch, harness, choice, launch):
@@ -43,14 +43,17 @@ def test_a_range_narrowed_to_high_clamps_an_xhigh_pick_to_its_edge(tmp_path, mon
     assert _launched(tmp_path, monkeypatch, "eng", task) == ["--model", "opus", "--effort", "high"]
 
 
-@pytest.mark.parametrize("lane,edge", [("eng", "xhigh"), ("ci", "xhigh"), ("plan", "xhigh"), ("master", "xhigh")])
+@pytest.mark.parametrize("lane,edge", [("eng", "high"), ("ci", "high"), ("plan", "high"), ("master", "xhigh")])
 def test_a_lane_or_environment_effort_outside_the_range_launches_at_its_edge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lane: str, edge: str
 ) -> None:
     lanes = {lane: {"agent": "claude", "model": "auto", "effort": "max"}}
-    task = {"id": "master", "peer": ""} if lane == "master" else TASK
+    task = {"id": "master", "peer": "", "seat": "master@sw"} if lane == "master" else TASK
     launch_env = {"AGENTIHOOKS_CLAUDE_EFFORT": "max"}
-    assert _launched(tmp_path, monkeypatch, lane, task, lanes, env=launch_env)[-2:] == ["--effort", edge]
+    assert _launched(tmp_path, monkeypatch, lane, task, lanes, env=launch_env)[-2:] == [
+        "--effort",
+        edge,
+    ]
 
 
 @pytest.mark.parametrize(
@@ -58,15 +61,15 @@ def test_a_lane_or_environment_effort_outside_the_range_launches_at_its_edge(
     [
         ("master", ("low", "medium"), ("xhigh", "xhigh")),
         ("master", ("medium", "xhigh"), ("xhigh", "xhigh")),
-        ("master", ("xhigh", "max"), ("xhigh", "max")),
+        ("master", ("xhigh", "max"), ("xhigh", "xhigh")),
         ("eng", ("low", "medium"), ("low", "medium")),
     ],
 )
-def test_a_master_launch_range_is_the_swarm_range_lifted_to_xhigh(
+def test_the_front_door_master_range_is_xhigh_whatever_the_swarm_range(
     lane: str, configured: tuple[str, str], launched: tuple[str, str]
 ) -> None:
     config = SwarmConfig("sw", "/repo", 0, 0, effort_min=configured[0], effort_max=configured[1])
-    assert effort_range.bounds(config, lane) == launched
+    assert effort_range.bounds(config, lane, True) == launched
 
 
 def test_spawn_hands_init_agent_the_swarm_effort_range(tmp_path):
@@ -134,11 +137,11 @@ def test_spawn_and_resume_take_the_swarm_range_not_the_default(tmp_path):
 @pytest.mark.parametrize(
     "agent,args,environ,expected",
     [
-        ("claude", ["--effort", "max"], {"AGENTIHOOKS_SWARM_LANE": "eng"}, "xhigh"),
+        ("claude", ["--effort", "max"], {"AGENTIHOOKS_SWARM_LANE": "eng"}, "high"),
         ("claude", ["--effort=low"], {"AGENTIHOOKS_SWARM_LANE": "eng"}, "medium"),
-        ("claude", [], {"AGENTIHOOKS_SWARM_LANE": "eng", "AGENTIHOOKS_CLAUDE_EFFORT": "max"}, "xhigh"),
+        ("claude", [], {"AGENTIHOOKS_SWARM_LANE": "eng", "AGENTIHOOKS_CLAUDE_EFFORT": "max"}, "high"),
         ("claude", [], {"AGENTIHOOKS_SWARM_LANE": "eng"}, "medium"),
-        ("codex", ["-c", 'model_reasoning_effort="xhigh"'], {"AGENTIHOOKS_SWARM_LANE": "ci"}, "xhigh"),
+        ("codex", ["-c", 'model_reasoning_effort="xhigh"'], {"AGENTIHOOKS_SWARM_LANE": "ci"}, "high"),
         (
             "codex",
             ["-c", 'model_reasoning_effort="xhigh"'],
@@ -173,18 +176,18 @@ def test_set_refuses_a_lane_effort_outside_the_range_and_names_it(env, capsys): 
     run("sw", "create", "--repo", "/repo")
     capsys.readouterr()
     assert run("sw", "set", "eng-effort=max") == 1
-    assert "medium to xhigh" in capsys.readouterr().err
+    assert "medium to high" in capsys.readouterr().err
     assert run("sw", "set", "ci-effort=max") == 1
     assert run("sw", "set", "eng-effort=low") == 1
     assert run("sw", "set", "eng-effort=high") == 0
     assert store.config("sw").lanes["eng"]["effort"] == "high"
 
 
-def test_the_range_defaults_to_medium_and_xhigh_and_widens_to_let_both_through(env, capsys):  # noqa: F811
+def test_the_range_defaults_to_medium_and_high_and_widens_to_let_both_through(env, capsys):  # noqa: F811
     store, _, _ = env
     run("sw", "create", "--repo", "/repo")
     config = store.config("sw")
-    assert (config.effort_min, config.effort_max) == ("medium", "xhigh")
+    assert (config.effort_min, config.effort_max) == ("medium", "high")
     assert run("sw", "set", "effort-min=low", "effort-max=max") == 0
     assert run("sw", "set", "eng-effort=max", "ci-effort=low") == 0
     config = store.config("sw")
@@ -201,7 +204,7 @@ def test_set_refuses_an_unordered_or_unknown_range(env, pairs):  # noqa: F811
     run("sw", "create", "--repo", "/repo")
     assert run("sw", "set", *pairs) == 1
     config = store.config("sw")
-    assert (config.effort_min, config.effort_max) == ("medium", "xhigh")
+    assert (config.effort_min, config.effort_max) == ("medium", "high")
 
 
 @pytest.mark.parametrize(
@@ -226,20 +229,20 @@ def test_a_codex_effort_clamps_inside_its_own_levels(effort, clamped):
 
 @pytest.mark.parametrize(
     "effort,clamped",
-    [("low", "medium"), ("medium", "medium"), ("high", "high"), ("xhigh", "xhigh"), ("max", "xhigh")],
+    [("low", "medium"), ("medium", "medium"), ("high", "high"), ("xhigh", "high"), ("max", "high")],
 )
 def test_every_claude_level_clamps_into_the_default_range(effort, clamped):
     assert effort_range.clamp("claude", effort, effort_range.DEFAULT) == clamped
 
 
-def test_a_preserved_effort_is_compared_by_its_name_on_the_launching_harness():
+def test_a_preserved_effort_above_the_range_is_lowered_on_the_launching_harness():
     from scripts.swarm import runtime
 
     chosen = {"model": "m", "effort": "max"}
     launched = runtime._model_args("codex", chosen, {}, ("medium", "xhigh"), preserve=True)
     assert launched == ["-m", "m", "-c", 'model_reasoning_effort="xhigh"']
-    with pytest.raises(runtime.SpawnError, match="saved effort is outside the current swarm range"):
-        runtime._model_args("claude", chosen, {}, ("medium", "xhigh"), preserve=True)
+    launched = runtime._model_args("claude", chosen, {}, ("medium", "xhigh"), preserve=True)
+    assert launched == ["--model", "m", "--effort", "xhigh"]
 
 
 def test_a_codex_name_sets_the_range_on_the_shared_scale(env):  # noqa: F811
@@ -284,9 +287,9 @@ def test_a_swarm_stored_before_the_range_reads_the_default_and_keeps_its_lanes_e
         },
     )
     config = saved.config("old")
-    assert (config.effort_min, config.effort_max) == ("medium", "xhigh")
+    assert (config.effort_min, config.effort_max) == ("medium", "high")
     assert saved.update("old", max_eng=3).max_eng == 3
-    with pytest.raises(SwarmError, match="lane eng effort max is outside the swarm effort range medium to xhigh"):
+    with pytest.raises(SwarmError, match="lane eng effort max is outside the swarm effort range medium to high"):
         saved.update("old", lanes={"eng": {"effort": "max"}})
 
 
@@ -305,7 +308,7 @@ def test_store_update_checks_and_normalises_the_range(saved):
 
 
 def test_store_create_refuses_an_out_of_range_lane_and_stores_nothing(saved):
-    with pytest.raises(SwarmError, match="lane ci effort low is outside the swarm effort range medium to xhigh"):
+    with pytest.raises(SwarmError, match="lane ci effort low is outside the swarm effort range medium to high"):
         saved.create(SwarmConfig("sw", "/r", 1, 0, lanes={"ci": {"effort": "low"}}))
     assert saved.slugs() == [] and not saved.redis.exists(f"{KEY_ROOT}:swarm:sw:config")
 
@@ -319,7 +322,7 @@ def test_create_refuses_a_template_lane_effort_outside_the_range(env, tmp_path, 
     lanes = {"eng": {"effort": "max"}}
     (tmp_path / "swarm-templates" / "hot.json").write_text(json.dumps({"name": "hot", "lanes": lanes}))
     assert run("sw", "create", "--repo", "/repo", "--template", "hot") == 1
-    assert "outside the swarm effort range medium to xhigh" in capsys.readouterr().err
+    assert "outside the swarm effort range medium to high" in capsys.readouterr().err
     assert store.slugs() == []
 
 
@@ -331,7 +334,7 @@ def test_set_reports_the_range_takes_bare_pairs_and_a_one_level_range(env, capsy
     capsys.readouterr()
     assert run("sw", "effort-min=high", "max-eng-agents=3") == 0
     out = json.loads(capsys.readouterr().out.splitlines()[-1])
-    assert (out["effort_min"], out["effort_max"], out["max_eng"]) == ("high", "xhigh", 3)
+    assert (out["effort_min"], out["effort_max"], out["max_eng"]) == ("high", "high", 3)
     assert run("sw", "effort-max=max") == 0
     assert store.config("sw").effort_max == "max"
 
@@ -362,13 +365,13 @@ def test_a_lane_without_an_effort_passes_the_range():
         (
             "claude",
             ["--effort", "max", "--model", "opus", "--resume", "c0"],
-            ["--model", "opus", "--resume", "c0", "--effort", "xhigh"],
+            ["--model", "opus", "--resume", "c0", "--effort", "high"],
         ),
         ("claude", ["--name", "x", "--effort=low"], ["--name", "x", "--effort", "medium"]),
         (
             "codex",
             ["-c", 'model_reasoning_effort="xhigh"', "-c", "other=1", "-m", "g"],
-            ["-c", "other=1", "-m", "g", "-c", 'model_reasoning_effort="xhigh"'],
+            ["-c", "other=1", "-m", "g", "-c", 'model_reasoning_effort="high"'],
         ),
         (
             "codex",

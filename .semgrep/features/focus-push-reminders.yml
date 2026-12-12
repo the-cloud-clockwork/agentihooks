@@ -1,0 +1,26 @@
+rules:
+  - id: feature-swarm-focus-id-push
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The focus reminder sends its fixed heading over the ids, and only to masters and agents holding no claimed task.
+    patterns:
+      - pattern: |
+          def push(...):
+            ...
+      - pattern-not: |
+          def push(...):
+            ...
+            $TEXT = "\n".join([HEADING, ...])
+            ...
+            for $AGENT in $AGENTS:
+              if not recipient($AGENT):
+                continue
+              ...
+              $INBOX.send($AGENT.name, $TEXT, ...)
+              ...
+            ...
+    paths:
+      include:
+        - /scripts/swarm/focus_push.py
+        - '*.test.py'

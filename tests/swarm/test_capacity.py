@@ -2674,6 +2674,7 @@ def test_the_hive_worker_reader_passes_its_clock_and_default_refresh_to_the_read
 
     for name in ("accounts", "_claude", "_codex"):
         monkeypatch.setattr(capacity, name, record(name.lstrip("_")))
+    monkeypatch.setattr(capacity, "reserved_accounts", lambda rows, given: rows)
     monkeypatch.delenv("AGENTIHOOKS_RUNTIME_BACKEND", raising=False)
 
     assert capacity.worker_accounts(environ, 100) == []

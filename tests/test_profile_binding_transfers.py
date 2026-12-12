@@ -119,15 +119,11 @@ def test_an_explicit_task_profile_prevails_over_the_saved_seat_profile(launching
     assert (result.profile, result.profile_decision["source"]) == ("qa", "task")
 
 
-def test_handoff_refuses_to_clamp_saved_effort(launching):
+def test_handoff_lowers_a_saved_effort_above_the_range(launching):
     engine, config, task, saved, calls = launching
     config.effort_min = config.effort_max = "high"
-    with pytest.raises(
-        SpawnError, match="^unsupported transfer: saved effort is outside the current swarm range$"
-    ) as error:
-        engine.spawn(config, "eng", "worker", task)
-    assert error.value.status == "unsupported"
-    assert not calls
+    engine.spawn(config, "eng", "worker", task)
+    assert calls[-1][-4:] == ["-m", "saved-model", "-c", 'model_reasoning_effort="high"']
 
 
 def test_a_master_recycle_starts_inside_the_swarm_effort_range(launching: Any) -> None:
@@ -162,7 +158,7 @@ def test_a_master_envelope_saved_at_max_starts_at_xhigh_for_every_reason(launchi
 
 
 @pytest.mark.parametrize("reason", REASONS)
-def test_a_same_harness_lane_handoff_keeps_its_exact_saved_effort_for_every_reason(launching, reason):
+def test_a_same_harness_lane_handoff_keeps_its_saved_effort_until_the_range_narrows(launching, reason):
     engine, config, task, saved, calls = launching
     saved.update(harness="claude", effort="max")
     task["handoff_envelope"]["reason"] = reason
@@ -171,8 +167,8 @@ def test_a_same_harness_lane_handoff_keeps_its_exact_saved_effort_for_every_reas
     engine.spawn(config, "eng", "worker", task)
     assert _launched_effort(calls) == "max"
     config.effort_max = "high"
-    with pytest.raises(SpawnError, match="^unsupported transfer: saved effort is outside the current swarm range$"):
-        engine.spawn(config, "eng", "worker", task)
+    engine.spawn(config, "eng", "worker", task)
+    assert _launched_effort(calls) == "high"
 
 
 def test_a_master_relaunch_after_an_outage_starts_inside_the_swarm_effort_range(launching: Any) -> None:
@@ -215,12 +211,15 @@ def test_a_lane_resume_keeps_its_exact_recorded_effort(tmp_path):
     ("recorded", "lane", "expected"),
     [
         (True, "master", False),
+        (True, "slave", False),
         (True, "eng", True),
         (True, "ci", True),
         (False, "eng", False),
         (False, "master", False),
+        (False, "slave", False),
     ],
 )
+@pytest.mark.feature("slave-lane-quota-route-parity")
 def test_only_a_lane_keeps_its_recorded_effort(recorded, lane, expected):
     assert runtime.preserves_effort(recorded, lane) is expected
 

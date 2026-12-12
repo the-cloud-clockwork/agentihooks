@@ -304,25 +304,16 @@ def continuation(args: list[str], target: str, environ: dict[str, str] | None = 
     if not model or not effort:
         raise ValueError("unsupported quota transfer: original model and effort binding unavailable")
     from scripts.swarm import effort_range
-    from scripts.swarm.store import MASTER
 
     environ = environ or {}
     named = cast(Callable[[str, str], str], effort_range.named)(target, effort)
-    flags = model_flags(target, model, named)
-    _, bounded, _ = _native_options(
-        target,
-        cast(Callable[[str, list[str], dict[str, str]], list[str]], effort_range.launch_args)(target, flags, environ),
+    flags = cast(Callable[[str, list[str], dict[str, str]], list[str]], effort_range.launch_args)(
+        target, model_flags(target, model, named), environ
     )
-    if (
-        cast(Callable[[str], int | None], effort_range.rank)(bounded)
-        != cast(Callable[[str], int | None], effort_range.rank)(named)
-        and environ.get("AGENTIHOOKS_SWARM_LANE") != MASTER
-    ):
-        raise ValueError("unsupported quota transfer: saved effort is outside the current swarm range")
     return [*flags, *remaining]
 
 
-def write(home: Path, profile: str, target: str) -> None:
+def write(home: Path, profile: str, target: str, skills: tuple[str, ...] | None = None) -> None:
     manifest = home.parent / f"{target}.sources.json"
     rows = json.loads(manifest.read_text())
     revisions: dict[str, str | None] = {}
@@ -341,6 +332,8 @@ def write(home: Path, profile: str, target: str) -> None:
         "revisions": revisions,
         "source_blobs": [row.get("locator", {}) for row in rows],
     }
+    if skills is not None:
+        data["skills"] = sorted(skills)
     (home / FILE).write_text(json.dumps(data) + "\n")
 
 

@@ -371,14 +371,20 @@ def stop_services(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, pl
     return [f"stopped and disabled {', '.join(stopped)} on {target}"]
 
 
-def revoke(redis: "Redis", hive: str, signer: "nats_grant.Signer | None" = None, dry_run: bool = False) -> list[str]:
+def revoke(
+    redis: "Redis",
+    hive: str,
+    signer: "nats_grant.Signer | None" = None,
+    dry_run: bool = False,
+    bao: openbao_kv.OpenBao | None = None,
+) -> list[str]:
     if auth.member(redis, hive) is None:
         return [f"{hive} holds no member credential"]
     if dry_run:
         bus = [f"would revoke the NATS credential of {hive}"] if signer is not None else []
         return [*bus, f"would revoke member {hive} and its Redis user"]
     bus = [nats_grant.revoke(redis, signer, hive)] if signer is not None else []
-    auth.revoke(redis, hive)
+    auth.revoke(redis, hive, bao)
     return [*bus, f"revoked member {hive} and its Redis user"]
 
 
@@ -490,7 +496,7 @@ def _until(
 STEPS = (
     ("drain", lambda store, bao, plan, host: drain(store, plan, host)),
     ("host", stop_services),
-    ("member", lambda store, bao, plan, host: revoke(store.redis, plan.hive, plan.signer, plan.dry_run)),
+    ("member", lambda store, bao, plan, host: revoke(store.redis, plan.hive, plan.signer, plan.dry_run, bao)),
     ("signer", unlist),
     ("herdr", lambda store, bao, plan, host: machine.forget(plan.label, host.known_hosts, host.run, plan.dry_run)),
     ("registry", lambda store, bao, plan, host: unregister(store.redis, plan, host.home)),

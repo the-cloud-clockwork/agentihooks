@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/report.py:scripts.tick.steps.report.x__health_findings:e95fa6dc0034e6f11f724bf53378859d80664307c2d8afed7e2817efafe3f7a2": {
+    "reader": "standards-reader",
+    "reason": "The health path never calls settle_exit, the sole reader of SpawnStoreCalls.inbox. Ordinary proxy methods capture only coordination and deadline, so substituting this unused inbox argument changes no health output or effect."
+  }
+}

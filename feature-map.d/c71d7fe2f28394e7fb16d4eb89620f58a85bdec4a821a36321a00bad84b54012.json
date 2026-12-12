@@ -1,0 +1,19 @@
+{
+  "id": "handoff-observe-occupants",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3005",
+  "behaviour": "Handoff observation reads each distinct eligible seat once in a fresh nontransactional Redis batch per pass and skips superseded pairs while preserving exact current occupant and generation matching, including reused names, future generations, missing seats, unlaunched successors and retained live bindings.",
+  "seam": "scripts.handoff.transfers.observe and scripts.inbox.seats.SeatRegistry",
+  "tests": [
+    "tests/handoff/test_observe_occupancy.py::test_observe_requires_the_current_occupant_and_exact_generation",
+    "tests/handoff/test_observe_occupancy.py::test_observe_keeps_a_transfer_for_a_missing_seat_unchanged",
+    "tests/handoff/test_observe_occupancy.py::test_observe_keeps_an_unlaunched_successor_pending",
+    "tests/handoff/test_observe_occupancy.py::test_observe_preserves_a_live_binding_after_the_occupant_changes",
+    "tests/handoff/test_observe_occupancy.py::test_observe_batches_the_historical_workload_once_per_distinct_seat",
+    "tests/handoff/test_observe_occupancy.py::test_observe_refreshes_the_seat_snapshot_on_each_pass",
+    "tests/handoff/test_observe_occupancy.py::test_observe_does_not_read_seats_without_eligible_transfers",
+    "tests/inbox/test_occupants.py::test_occupants_batches_distinct_addresses_and_preserves_decoding",
+    "tests/inbox/test_occupants.py::test_occupants_does_not_open_a_pipeline_for_an_empty_input"
+  ],
+  "semgrep_rule": "feature-handoff-observe-occupants"
+}

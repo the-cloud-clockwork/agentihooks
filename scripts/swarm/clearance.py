@@ -2,9 +2,8 @@
 
 import os
 
-from scripts.swarm.store import DISPATCH, FULL, MASTER, SwarmError
+from scripts.swarm.store import DISPATCH, FULL, MASTER, OPERATOR, SwarmError
 
-OPERATOR = "operator"
 COMMANDS = frozenset({"start", "pause", "stop", "close", "reopen", "set", "lift"})
 
 

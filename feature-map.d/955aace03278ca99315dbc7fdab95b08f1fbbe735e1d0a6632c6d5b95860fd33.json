@@ -8,7 +8,8 @@
     "tests/swarm/test_config_field_writes.py::test_a_cap_set_during_a_tick_state_write_keeps_the_cap",
     "tests/swarm/test_config_field_writes.py::test_two_updates_on_disjoint_fields_keep_both_values",
     "tests/swarm/test_config_field_writes.py::test_an_update_writes_only_the_fields_it_changes",
-    "tests/swarm/test_config_field_writes.py::test_smoke_a_swarm_tab_write_during_swarm_set_survives_a_tick"
+    "tests/swarm/test_config_field_writes.py::test_smoke_a_swarm_tab_write_during_swarm_set_survives_a_tick",
+    "tests/swarm/test_config_field_writes.py::test_a_lane_or_effort_change_also_writes_both_effort_edges"
   ],
   "semgrep_rule": "feature-swarm-config-field-writes"
 }

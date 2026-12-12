@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from hooks.observability.trace_flush import start_time
 from scripts import tool_deps
@@ -15,12 +16,13 @@ from scripts.inbox.seats import of_swarm, seat_address
 from scripts.inbox.store import InboxStore
 from scripts.swarm import apply_wait, control_notifications, stack
 from scripts.swarm.ledger_client import LEDGER_DIR
-from scripts.swarm.store import MASTER, SwarmError
+from scripts.swarm.store import MASTER, OPERATOR, SwarmError
 from scripts.swarm_ledger import server_code
 
 PROC = Path("/proc")
 
 NEVER = "The Doctor never changes the watched swarm's tasks or kills an agent mid work."
+ONLY_CREW_CULTURE = "only the master of the Doctor crew or the operator changes the culture of the watched swarm"
 HANDOFF_ASK = (
     "The Doctor applied a fix that reaches you only in a fresh session. At your next stop, once the step you are on "
     "lands, write your handoff document and a recap, run agentihooks swarm {slug} handoff <doc> --recap <recap> and "
@@ -43,6 +45,7 @@ class Context:
     pidfile: Path = field(default_factory=_pidfile)
     source: Path = tool_deps.SOURCE
     python: str = sys.executable
+    by: str = ""
 
 
 def _call(ctx: Context, argv: list[str]) -> str:
@@ -165,12 +168,15 @@ def refresh_rules(ctx: Context, args: object) -> str:
     return "The Doctor refreshed the installed rules for every running session."
 
 
-def culture(ctx, args):
+def culture(ctx: Context, args: Any) -> str:
+    store: Any = ctx.store
+    if ctx.by != OPERATOR and ctx.by not in store.masters(ctx.doctor):
+        raise SwarmError(ONLY_CREW_CULTURE)
     try:
         text = Path(args.file).expanduser().read_text(encoding="utf-8")
     except OSError as exc:
         raise SwarmError(f"cannot read the culture file {args.file}: {exc.strerror}") from exc
-    ctx.store.culture.set(ctx.watched, text)
+    store.culture.set(ctx.watched, text, by=ctx.by)
     return "The Doctor updated the culture of the watched swarm."
 
 

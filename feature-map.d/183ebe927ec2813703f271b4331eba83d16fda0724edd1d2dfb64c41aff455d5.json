@@ -1,0 +1,18 @@
+{
+  "id": "master-login-reservation-latch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "Capacity closes master slot accounts solely from current weekly quota left, preserves the refusal reason and unreserved capacity, and reopens after a reset without persistent closure memory.",
+  "seam": "capacity.reserved_accounts",
+  "tests": [
+    "tests/swarm/test_reserved_latch.py::test_capacity_uses_week_left_without_persistent_closure",
+    "tests/swarm/test_reserved_latch.py::test_a_reset_reading_reopens_capacity_without_a_latch",
+    "tests/swarm/test_reserved_latch.py::test_redeclaring_slots_releases_the_old_account",
+    "tests/swarm/test_reserved_latch.py::test_slot_capacity_never_closes_another_harness_or_an_api_row",
+    "tests/swarm/test_reserved_latch.py::test_missing_week_reset_does_not_change_the_slot_gate"
+  ],
+  "rules": [
+    "worker-routing-without-slot-gate"
+  ],
+  "semgrep_rule": "feature-worker-master-slot-gate"
+}

@@ -11,6 +11,7 @@ from scripts.swarm import capacity, quota_handoff, quota_notice, runtime
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
+from scripts.tick import quota_compute
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 LAUNCH = {"profile": "engineer", "harness": "claude", "model": "opus", "effort": "high", "account": "old"}
@@ -508,11 +509,16 @@ def test_a_master_quota_transfer_to_codex_starts_its_saved_effort_inside_the_ran
     assert 'model_reasoning_effort="xhigh"' in seen[0][seen[0].index("--") + 1 :]
 
 
-def test_a_lane_quota_transfer_to_codex_outside_the_range_is_refused(tmp_path, monkeypatch):
+def test_a_lane_quota_transfer_to_codex_above_the_range_is_lowered(tmp_path, monkeypatch):
     rt = runtime.HerdrRuntime(home=tmp_path, choose=lambda *_: ("claude", "priority"))
     rt._quota_accounts = [account("old", state="DRAIN"), account("best", "codex", five=10, week=20)]
+    seen = []
     monkeypatch.setattr(runtime.plugins, "claude_only", lambda _: False)
-    monkeypatch.setattr(rt, "_launch", lambda *args, **kw: pytest.fail("launched outside the range"))
+    monkeypatch.setattr(
+        rt,
+        "_launch",
+        lambda cfg, lane, task, name, argv, **kw: seen.append(argv) or runtime.Placed("pane", "codex", "best"),
+    )
     config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3", effort_max="high")
     task = {
         "id": "e",
@@ -520,10 +526,8 @@ def test_a_lane_quota_transfer_to_codex_outside_the_range_is_refused(tmp_path, m
         "handoff": "Saved Handoff v2",
         "handoff_envelope": {"reason": "quota", "launch": {**LAUNCH, "effort": "max"}},
     }
-    with pytest.raises(
-        runtime.SpawnError, match="^unsupported transfer: saved effort is outside the current swarm range$"
-    ):
-        rt.spawn(config, "eng", "engineer@a1b2c3-0002", task)
+    rt.spawn(config, "eng", "engineer@a1b2c3-0002", task)
+    assert 'model_reasoning_effort="high"' in seen[0][seen[0].index("--") + 1 :]
 
 
 @pytest.mark.parametrize("same_lane,pinned", [(False, False), (False, True), (True, True)])
@@ -907,7 +911,7 @@ def _spoke(
         return list(rows[-1])
 
     monkeypatch.setattr(capacity, "accounts", read)
-    monkeypatch.setattr(capacity, "calculate", lambda *_args, **_kwargs: {"allocation": {}, "placements": {}})
+    monkeypatch.setattr(quota_compute, "compute", lambda *_args, **_kwargs: {"allocation": {}, "placements": {}})
     monkeypatch.setattr(runtime.plugins, "claude_only", lambda _: False)
     monkeypatch.setattr(
         rt,

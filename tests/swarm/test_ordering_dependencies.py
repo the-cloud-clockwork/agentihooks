@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import pytest
 
@@ -121,14 +122,14 @@ OTHER_FINDINGS = (
 )
 
 
-def test_status_raises_a_finding_per_ordering_only_dependency(store, monkeypatch):
-    seen = []
+def test_status_raises_a_finding_per_ordering_only_dependency(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[Any] = []
 
-    def ledger_findings(ledger, *rest):
+    def ledger_findings(ledger: Any, *rest: Any) -> list[Any]:
         seen.append(("health", ledger["tasks"]))
         return []
 
-    def none(first, slug, *rest):
+    def none(first: Any, slug: str, *rest: Any) -> list[Any]:
         assert first in (store, store.redis)
         seen.append(slug)
         return []
@@ -141,4 +142,4 @@ def test_status_raises_a_finding_per_ordering_only_dependency(store, monkeypatch
     assert [(row["id"], row["kind"]) for row in found] == [
         ("ordering-only-dependency/b-after-a", "ordering only dependency")
     ]
-    assert seen == [("health", []), *[SLUG] * len(OTHER_FINDINGS)]
+    assert seen == [*[SLUG] * len(OTHER_FINDINGS), ("health", [])]

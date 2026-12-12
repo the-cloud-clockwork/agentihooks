@@ -1,0 +1,48 @@
+rules:
+  - id: hive-thread-mock-alive-leaks
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Shared Thread replacements affect every module and can retain fake workers in probe registries.
+      Replace the module under test's local threading namespace instead. Existing reviewed sites are exact
+      entries in the shrinking shared Thread baseline.
+    paths:
+      include:
+        - /tests/
+        - hive-thread-mock-alive-leaks.py
+    pattern-either:
+      - pattern: $MP.setattr($MOD.threading, "Thread", $FACTORY)
+      - pattern: $MP.setattr(threading, "Thread", $FACTORY)
+      - pattern: $MP.setattr($MOD.threading.Thread, $METHOD, $FACTORY)
+      - pattern: $MP.setattr(threading.Thread, $METHOD, $FACTORY)
+      - pattern: setattr($MOD.threading, "Thread", $FACTORY)
+      - pattern: setattr(threading, "Thread", $FACTORY)
+      - pattern: setattr($MOD.threading.Thread, $METHOD, $FACTORY)
+      - pattern: setattr(threading.Thread, $METHOD, $FACTORY)
+      - patterns:
+          - pattern: $MP.setattr($TARGET, $FACTORY)
+          - metavariable-regex:
+              metavariable: $TARGET
+              regex: ^["'](?:[A-Za-z_]\w*\.)*threading\.Thread(?:\.[A-Za-z_]\w*)?["']$
+      - patterns:
+          - pattern: unittest.mock.patch($TARGET, ...)
+          - metavariable-regex:
+              metavariable: $TARGET
+              regex: ^["'](?:[A-Za-z_]\w*\.)*threading\.Thread(?:\.[A-Za-z_]\w*)?["']$
+      - pattern: unittest.mock.patch.object(threading, "Thread", ...)
+      - pattern: unittest.mock.patch.object($MOD.threading, "Thread", ...)
+      - pattern: unittest.mock.patch.object(threading.Thread, $METHOD, ...)
+      - pattern: unittest.mock.patch.object($MOD.threading.Thread, $METHOD, ...)
+      - patterns:
+          - pattern: unittest.mock.patch(..., target=$TARGET, ...)
+          - metavariable-regex:
+              metavariable: $TARGET
+              regex: ^["'](?:[A-Za-z_]\w*\.)*threading\.Thread(?:\.[A-Za-z_]\w*)?["']$
+      - pattern: unittest.mock.patch.object(threading, ..., attribute="Thread", ...)
+      - pattern: unittest.mock.patch.object(..., target=threading, attribute="Thread", ...)
+      - pattern: unittest.mock.patch.object($MOD.threading, ..., attribute="Thread", ...)
+      - pattern: unittest.mock.patch.object(..., target=$MOD.threading, attribute="Thread", ...)
+      - pattern: unittest.mock.patch.object(threading.Thread, ..., attribute=$METHOD, ...)
+      - pattern: unittest.mock.patch.object(..., target=threading.Thread, attribute=$METHOD, ...)
+      - pattern: unittest.mock.patch.object($MOD.threading.Thread, ..., attribute=$METHOD, ...)
+      - pattern: unittest.mock.patch.object(..., target=$MOD.threading.Thread, attribute=$METHOD, ...)

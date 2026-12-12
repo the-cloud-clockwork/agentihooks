@@ -1,0 +1,15 @@
+rules:
+  - id: feature-rank-worker-payload-bounded
+    languages: [python]
+    severity: ERROR
+    message: Rank CPU jobs must use rank_payload so completed ledger history cannot exceed the worker payload limit.
+    patterns:
+      - pattern-inside: |
+          def rank_writes(...):
+            ...
+      - pattern: $WORKER.run($JOB, $INPUT, $DEADLINE)
+      - pattern-not: $WORKER.run($JOB, $DISPATCHER.rank_payload(...), $DEADLINE)
+    paths:
+      include:
+        - /scripts/tick/steps/tasks.py
+        - '*.test.py'

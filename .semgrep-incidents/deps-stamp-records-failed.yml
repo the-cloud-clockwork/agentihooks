@@ -1,0 +1,18 @@
+rules:
+  - id: deps-stamp-records-failed
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The deps stamp is written without its failed list, so a run whose installable dependency failed marks the
+      manifest fresh and every later deps ensure skips the retry for six hours. Write the failed dependency ids
+      beside manifest_sha and ok_at.
+    paths:
+      include:
+        - /scripts/deps_preflight.py
+        - deps-stamp-records-failed.py
+    patterns:
+      - pattern-either:
+          - pattern: '{..., "ok_at": $AT, ...}'
+          - pattern: dict(..., ok_at=$AT, ...)
+      - pattern-not: '{..., "failed": $FAILED, ...}'
+      - pattern-not: dict(..., failed=$FAILED, ...)

@@ -1,0 +1,13 @@
+{
+  "id": "tick-tests-no-live-github",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-tests-no-live-github",
+  "behaviour": "Unit test subprocesses inherit no GitHub credential while queue currency and cancellation retain authentication. Tick control tests use fake GitHub reads independent of red promotion or timed out live runners. Held Actions checks waits use the fake cached run adapter during full tick closing passes. The credential matcher accepts an env scrub continued onto the Python line for inline and module pytest invocations, while refusing retained credentials and later unsanitized test commands. A full line shell comment cannot scrub the credential for the next executable Python command.",
+  "seam": "Tests workflow Run tests shell and tick GitHub read test fixture",
+  "tests": [
+    "tests/test_ci_queue_reuse_currency.py::test_unit_test_steps_have_no_github_credentials",
+    "tests/swarm/test_command_runner.py::test_tick_executes_queued_control_then_publishes_its_result",
+    "tests/swarm/test_command_runner.py::test_tick_actions_wait_uses_fake_cached_run_read"
+  ],
+  "semgrep_rule": "pytest-inherits-github-token"
+}

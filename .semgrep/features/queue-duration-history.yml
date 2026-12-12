@@ -1,0 +1,10 @@
+rules:
+  - id: feature-queue-duration-history
+    languages: [generic]
+    severity: ERROR
+    message: Queue sizing must restore recent passed duration history before planning the collected tests.
+    pattern-regex: '(?m)^[ \t]*python -m tests\.dev_durations(?![^\n]*--history)[^\n]*--collection collected\.json[^\n]*$'
+    paths:
+      include:
+        - /.github/workflows/test.yml
+        - '*.test.yaml'

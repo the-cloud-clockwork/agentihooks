@@ -12,6 +12,7 @@ import yaml
 
 from scripts import ci_marker_vectors
 from tests.test_ci_hosted_lanes import _evaluate
+from tests.test_ci_semgrep import PARALLEL, _mode, _run_text
 
 pytestmark = pytest.mark.unit
 
@@ -388,10 +389,11 @@ def test_a_chart_check_refuses_a_grader_copy_that_ignores_the_root_instead_of_gr
         (
             "scan",
             [
-                "Own rules hold on their fixtures and the code",
                 "Outage rules for tests hold on every test file",
+                "Ledger load CPU budgets grade the executable gate",
+                "Shared Thread patches keep an exact shrinking baseline",
                 "New test waits keep a bound of ten seconds or more",
-                "Fail on findings new against the base",
+                PARALLEL,
             ],
         ),
         ("charts", sorted(CHART_STEPS.values())),
@@ -403,7 +405,7 @@ def test_each_semgrep_job_checks_out_the_caller_base_as_the_grader(job: str, gra
     assert checkout["env"] == {"BASE": "${{ inputs.base }}"}
     assert checkout["run"] == 'git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"'
     reads = sorted(
-        name for name, step in steps.items() if name != GRADER_CHECKOUT and "$RUNNER_TEMP/grader" in step.get("run", "")
+        name for name, step in steps.items() if name != GRADER_CHECKOUT and "$RUNNER_TEMP/grader" in _run_text(step)
     )
     assert reads == sorted(graded)
     names = list(steps)
@@ -413,14 +415,15 @@ def test_each_semgrep_job_checks_out_the_caller_base_as_the_grader(job: str, gra
 @pytest.mark.feature("lint-gates-grade-from-grader")
 def test_the_semgrep_scan_grades_the_code_with_the_grader_rules_and_the_head_rules() -> None:
     steps = _steps("semgrep.yml", "scan")
-    own = steps["Own rules hold on their fixtures and the code"]["run"].splitlines()[-1]
+    own = _mode("own").splitlines()[-1].strip()
     assert (
         own
         == 'semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .'
     )
-    findings = steps["Fail on findings new against the base"]
+    findings = steps[PARALLEL]
     assert ".semgrep-incidents" in findings["env"]["CONFIGS"].split()
-    assert 'args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")' in findings["run"].splitlines()
+    baseline = [line.strip() for line in _mode("baseline").splitlines()]
+    assert 'args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")' in baseline
 
 
 @pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")

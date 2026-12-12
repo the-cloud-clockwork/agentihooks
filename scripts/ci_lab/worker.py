@@ -26,7 +26,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from scripts import ci_cpu_quota
-from scripts.ci_lab import contract, worktrees
+from scripts.ci_lab import contract, requirements, worktrees
 from scripts.ci_lab.outcomes import COMPLETED
 from scripts.ci_lab.units import Unit
 from scripts.scheduler.process_interval import Interval
@@ -51,6 +51,10 @@ CAPABILITIES = frozenset({"net", "browser"})
 LEASE_WAIT_MS = 5_000
 BACKOFF_SECONDS = 1.0
 BACKOFF_CAP_SECONDS = 10.0
+ZERO_BUDGET = (
+    "ci-lab worker: memory budget is zero, so no unit is leased; give the container a memory limit that "
+    "memory.max or memory/memory.limit_in_bytes reads as a number"
+)
 HEARTBEAT_SECONDS = 10.0
 UNIT_TIMEOUT_SECONDS = 1_800.0
 TIMEOUT_SECONDS = 60.0
@@ -78,6 +82,7 @@ class Lease:
     base: str = ""
     grader: str = ""
     graded_commit: str = ""
+    memory_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -124,6 +129,7 @@ def _lease(grant: Mapping[str, Any]) -> Lease:
         grant["base"],
         grant["grader"],
         grant.get("graded_commit", ""),
+        max(grant.get("memory_bytes", 0), requirements.memory_for(unit.kind)),
     )
 
 
@@ -149,9 +155,24 @@ class Client:
                 raise
             return None
 
-    def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[Lease]:
-        """Long poll for the pending units that fit the free slots and the capabilities."""
-        body = {"worker": worker, "free_slots": free_slots, "capabilities": sorted(capabilities), "wait_ms": wait_ms}
+    def lease(
+        self,
+        worker: str,
+        free_slots: int,
+        capabilities: frozenset[str],
+        wait_ms: int,
+        free_memory_bytes: int | None = None,
+        memory_bytes: int | None = None,
+    ) -> list[Lease]:
+        capacity = requirements.budget() if memory_bytes is None else memory_bytes
+        body = {
+            "worker": worker,
+            "free_slots": free_slots,
+            "capabilities": sorted(capabilities),
+            "wait_ms": wait_ms,
+            "free_memory_bytes": capacity if free_memory_bytes is None else free_memory_bytes,
+            "memory_bytes": capacity,
+        }
         return [_lease(grant) for grant in self._send("/lease", body)["leases"]]
 
     def heartbeat(self, job: str, token: str) -> int | None:
@@ -204,6 +225,8 @@ class Worker:
     running: dict[Future[None], Lease] = field(default_factory=dict[Future[None], Lease])
     pool: ThreadPoolExecutor = field(init=False)
     backoff_s: float = field(default=BACKOFF_SECONDS, init=False)
+    memory_bytes: int = field(default_factory=requirements.budget)
+    told_zero_budget: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
         """Give every slot a thread to run a unit on."""
@@ -225,11 +248,27 @@ class Worker:
         server error, starts nothing and waits out its backoff; a restart answer stops the worker without raising or
         backing off, since the lab wants another image; any other error answer raises."""
         free = self.free()
-        if free <= 0:
-            wait(list(self.running), return_when=FIRST_COMPLETED)
+        memory = self.memory_bytes - sum(
+            max(lease.memory_bytes, requirements.memory_for(lease.unit.kind)) for lease in self.running.values()
+        )
+        if self.memory_bytes <= 0 and not self.told_zero_budget:
+            self.told_zero_budget = True
+            print(ZERO_BUDGET, file=sys.stderr)
+        if free <= 0 or memory <= 0:
+            if self.running:
+                wait(list(self.running), return_when=FIRST_COMPLETED)
+            else:
+                self.stopping.wait(BACKOFF_SECONDS)
             return []
         try:
-            leases = self.client.lease(self.name, free, self.capabilities, self.wait_ms)
+            leases = self.client.lease(
+                self.name,
+                free,
+                self.capabilities,
+                self.wait_ms,
+                free_memory_bytes=memory,
+                memory_bytes=self.memory_bytes,
+            )
         except (OSError, http.client.HTTPException) as error:
             if isinstance(error, urllib.error.HTTPError) and error.code == RESTART:
                 print("ci-lab worker: the lab wants another image, restarting", file=sys.stderr)

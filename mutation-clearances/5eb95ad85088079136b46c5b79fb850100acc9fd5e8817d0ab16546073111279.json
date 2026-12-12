@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:450ad4d5c654f4be795e1ada969209fde937bdce82e99cd937713896db294a19": {
+    "reader": "standards-reader",
+    "reason": "Commit verification stdout is unused; disabling capture preserves verification, failure behavior, baseline comparison and count summary."
+  }
+}

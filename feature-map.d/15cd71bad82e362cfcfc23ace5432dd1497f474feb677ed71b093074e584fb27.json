@@ -1,0 +1,29 @@
+{
+  "id": "quota-pace-samples",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-pace-samples",
+  "behaviour": "The tick step quota pace sample runs in group observe on the slow lane every 600 seconds and, from the swarm's stored quota decision, appends one sample per Claude and Codex subscription account (reading time, week left, weekly reset, live sessions) to that account's Redis list; api accounts and rows without an upcoming weekly reset write no sample, a reading already sampled writes nothing, a passed weekly reset clears the list the list keeps at most the newest 288 samples, and each account's reset clear, deduplication, append and trim run as one atomic Redis script so swarms sharing an account never duplicate, reorder or lose samples.",
+  "seam": "scripts.tick.steps.observe._quota_pace_sample registered as tick step quota pace sample, reading and writing Redis only through the coordination port, with scripts.swarm.quota_samples naming the list key and holding the atomic per account script",
+  "tests": [
+    "tests/tick/steps/test_quota_pace_sample.py::test_quota_pace_sample",
+    "tests/tick/steps/test_quota_pace_sample.py::test_one_pass_writes_one_sample_per_subscription_account",
+    "tests/tick/steps/test_quota_pace_sample.py::test_repeated_reading_writes_nothing",
+    "tests/tick/steps/test_quota_pace_sample.py::test_passed_reset_clears_the_account_samples",
+    "tests/tick/steps/test_quota_pace_sample.py::test_passed_reset_without_a_new_reading_clears",
+    "tests/tick/steps/test_quota_pace_sample.py::test_list_never_exceeds_its_bound",
+    "tests/tick/steps/test_quota_pace_sample.py::test_no_stored_decision_writes_nothing",
+    "tests/tick/steps/test_quota_pace_sample.py::test_decision_without_accounts_writes_nothing",
+    "tests/tick/steps/test_quota_pace_sample.py::test_api_account_with_a_week_reading_is_skipped",
+    "tests/tick/steps/test_quota_pace_sample.py::test_repeat_of_the_newest_of_many_samples_writes_nothing",
+    "tests/tick/steps/test_quota_pace_sample.py::test_only_named_subscription_rows_are_sampled",
+    "tests/tick/steps/test_quota_pace_sample.py::test_row_without_week_left_gives_no_sample",
+    "tests/tick/steps/test_quota_pace_sample.py::test_stored_form_sorts_its_keys",
+    "tests/tick/steps/test_quota_pace_sample.py::test_reset_at_the_current_second_counts_as_passed",
+    "tests/tick/steps/test_quota_pace_sample.py::test_older_reading_inside_the_window_changes_nothing",
+    "tests/tick/steps/test_quota_pace_sample.py::test_subscription_row_without_a_reading_only_clears",
+    "tests/tick/steps/test_quota_pace_sample.py::test_each_account_is_one_atomic_store_write",
+    "tests/tick/steps/test_quota_pace_sample.py::test_two_swarms_sharing_an_account_keep_unique_ordered_samples",
+    "tests/tick/steps/test_quota_pace_sample.py::test_stale_swarm_after_a_reset_keeps_the_fresh_history",
+    "tests/tick/steps/test_quota_pace_sample.py::test_rebuilt_row_after_a_reset_writes_no_reading"
+  ]
+}

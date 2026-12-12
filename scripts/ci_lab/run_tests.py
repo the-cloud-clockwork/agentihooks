@@ -116,7 +116,9 @@ def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab)
     durations = ("--store-durations", "--durations-path", str(folder / "durations.json"))
     argv = [str(venv / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *durations]
     box = Sandbox(lab.root, tree, lab.ports, _environment(tree, venv, folder, lab.whitelist))
-    outcome = box.run([*argv, *_nodes(batch)], lab.timeout, lab.net)
+    selection = folder / "selection.txt"
+    selection.write_text("\n".join(_nodes(batch)))
+    outcome = box.run([*argv, f"@{selection}"], lab.timeout, lab.net)
     return Attempt(code=outcome.code, folder=folder, log=outcome.log)
 
 

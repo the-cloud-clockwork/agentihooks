@@ -108,7 +108,8 @@ def inventory(
         if base == "unit rerun" and key != base and name.replace("unit rerun", "unit", 1) not in expected:
             raise ValueError(f"Unplanned recovery shard: {name}")
         if base == "shard-check" and name != ("shard-check" if "shard-check" in graded else "shard-check (3.12)"):
-            raise ValueError(f"Unexpected shard checker: {name}")
+            if (name, job["status"], job.get("conclusion")) != ("shard-check", "completed", "skipped"):
+                raise ValueError(f"Unexpected shard checker: {name}")
     return groups
 
 
@@ -181,11 +182,11 @@ def verify(
     graded = lab_results(lab)
     expected: set[str] = set() if "unit" in graded else {f"unit (3.12, {shard})" for shard in shards}
     groups = inventory(jobs, expected, graded)
+    recovered, originals_finished = originals(groups, expected, lost)
     finished = [checked(groups.get(name), "skipped" if name in graded else "success") for name in REQUIRED]
     if "unit" in graded:
         placeholders = [checked(groups.get(name), "skipped") for name in ("unit", "unit-lost", "unit rerun")]
         return all(finished) and all(placeholders)
-    recovered, originals_finished = originals(groups, expected, lost)
     recovery_finished = recovery(groups, recovered) if originals_finished else False
     return all(finished) and originals_finished and recovery_finished
 
