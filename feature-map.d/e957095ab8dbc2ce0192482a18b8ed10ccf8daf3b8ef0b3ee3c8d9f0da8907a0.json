@@ -14,6 +14,9 @@
     "tests/tick/steps/test_slave_respawn.py::test_a_refused_alert_is_retried_at_the_next_failed_launch_until_the_ledger_takes_it",
     "tests/tick/steps/test_slave_respawn.py::test_a_refused_close_keeps_the_record_until_the_ledger_closes_the_alert",
     "tests/tick/steps/test_slave_respawn.py::test_a_gone_master_seat_closes_the_alert_and_clears_the_record",
-    "tests/tick/steps/test_slave_respawn.py::test_without_a_ledger_the_master_is_still_told_once_per_episode"
+    "tests/tick/steps/test_slave_respawn.py::test_without_a_ledger_the_master_is_still_told_once_per_episode",
+    "tests/tick/steps/test_slave_respawn.py::test_a_refused_item_close_keeps_the_record_until_the_master_item_closes",
+    "tests/tick/steps/test_slave_respawn.py::test_one_pass_reports_every_retired_orphan_and_every_settled_seat",
+    "tests/tick/steps/test_slave_respawn.py::test_a_dead_slave_awaiting_resume_keeps_its_alert_open"
   ]
 }

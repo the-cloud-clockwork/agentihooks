@@ -318,3 +318,63 @@ def test_without_a_ledger_the_master_is_still_told_once_per_episode(swarm: Redis
     [message] = InboxStore(swarm.redis).inbox(FRONT)
     assert message.id == _record(swarm)["item"] and len(message.id) == 12
     assert _record(swarm)[slave_seats.RAISED] is True
+
+
+def _seed(swarm: RedisStore, seat: str) -> None:
+    record = {"failures": 3, "since_ms": START_MS, "next_ms": START_MS, "error": "x", slave_seats.RAISED: True}
+    swarm.redis.hset(swarm.key(SLUG, slave_seats.RESPAWN), seat, json.dumps(record))
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_a_refused_item_close_keeps_the_record_until_the_master_item_closes(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox.store import InboxError
+
+    def refuse(*args: Any) -> None:
+        raise InboxError("inbox down")
+
+    runtime, ledger = Runtime(["fail", "fail", "fail", "ok"]), Ledger()
+    now, _ = _fail_until_alerted(swarm, runtime, ledger)
+    _pass(swarm, runtime, ledger, now)
+    settle = InboxStore.settle
+    monkeypatch.setattr(InboxStore, "settle", refuse)
+    actions = _pass(swarm, runtime, ledger, now + MINUTE_MS)
+    assert actions == [slave_seats.NO_SETTLE.format(master=FRONT, seat=SLAVE_FRONT, error="inbox down")]
+    assert (_record(swarm)[slave_seats.RAISED], _record(swarm)[slave_seats.TOLD]) == (False, True)
+    monkeypatch.setattr(InboxStore, "settle", settle)
+    actions = _pass(swarm, runtime, ledger, now + 2 * MINUTE_MS)
+    assert actions == [slave_seats.RECOVERED.format(seat=SLAVE_FRONT, outcome=slave_seats.LIVE_AGAIN)]
+    assert ledger.closed == [(SLUG, SLAVE_FRONT, slave_seats.LIVE_AGAIN)]
+    assert _record(swarm) == {}
+    [message] = InboxStore(swarm.redis).inbox(FRONT)
+    assert message.state != "pending"
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_one_pass_reports_every_retired_orphan_and_every_settled_seat(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-2", "slave", "slave", seat=f"slave-2@{SLUG}", state="working"))
+    _seed(swarm, f"slave-2@{SLUG}")
+    _seed(swarm, f"slave-3@{SLUG}")
+    runtime, ledger = Runtime(["ok"]), Ledger()
+    actions = _pass(swarm, runtime, ledger, START_MS)
+    assert actions[:3] == [
+        slave_seats.RETIRED.format(name="sw-slave-2", seat=f"slave-2@{SLUG}"),
+        slave_seats.RECOVERED.format(seat=f"slave-2@{SLUG}", outcome=slave_seats.MASTER_GONE),
+        slave_seats.RECOVERED.format(seat=f"slave-3@{SLUG}", outcome=slave_seats.MASTER_GONE),
+    ]
+    assert ledger.closed == [
+        (SLUG, f"slave-2@{SLUG}", slave_seats.MASTER_GONE),
+        (SLUG, f"slave-3@{SLUG}", slave_seats.MASTER_GONE),
+    ]
+    assert slave_seats.respawn_records(swarm, SLUG) == {}
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_a_dead_slave_awaiting_resume_keeps_its_alert_open(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
+    _seed(swarm, SLAVE_FRONT)
+    runtime, ledger = Runtime([]), Ledger()
+    assert _pass(swarm, runtime, ledger, START_MS) == []
+    assert ledger.closed == [] and runtime.spawned == []
+    assert _record(swarm)[slave_seats.RAISED] is True
