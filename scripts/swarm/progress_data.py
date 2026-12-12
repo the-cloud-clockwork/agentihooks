@@ -13,9 +13,7 @@ def read(slug: str) -> dict[str, list[dict[str, Any]]]:
 
 def main(argv: list[str]) -> int:
     """Print the swarm's progress email collections as JSON, read with this interpreter."""
-    parser = argparse.ArgumentParser(
-        prog="agentihooks progress-data", description="Print a swarm's progress email ledger collections as JSON."
-    )
+    parser = argparse.ArgumentParser(prog="agentihooks progress-data")
     parser.add_argument("slug")
     print(json.dumps(read(parser.parse_args(argv).slug)))
     return 0
