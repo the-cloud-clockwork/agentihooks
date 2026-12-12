@@ -139,7 +139,9 @@ def _alert(slug: str, store: RedisStore, ledger: Any, seat: str, master: AgentRe
     record["item"] = _item_id(seat, record["since_ms"])
     errors: dict[str, str] = {}
     if not record.get(RAISED):
-        errors[RAISED] = _raise(slug, ledger, seat, _bounded_alert(master.name, **facts))
+        errors[RAISED] = _raise(
+            slug, ledger, seat, _bounded_alert(master.name, seat, record["failures"], record["error"])
+        )
     if not record.get(TOLD):
         errors[TOLD] = _tell(store, slug, seat, SLAVE_DOWN_ITEM.format(**facts), record["item"])
     record.update({flag: not error for flag, error in errors.items()})

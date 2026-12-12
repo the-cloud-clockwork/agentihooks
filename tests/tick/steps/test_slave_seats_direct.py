@@ -494,9 +494,10 @@ def test_place_reports_the_occupied_seat_when_spawn_fails(swarm: RedisStore) -> 
         raise RuntimeError("no room on the host")
 
     runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
-    result = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+    message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
-    assert result == f"slave spawn failed in seat {SLAVE_FRONT}: no room on the host"
+    assert message == f"slave spawn failed in seat {SLAVE_FRONT}: no room on the host"
+    assert failed
 
 
 def test_place_uses_the_known_occupant_record_for_the_seat_it_placed(
@@ -550,8 +551,8 @@ def _spawn_through_the_prompt_builder(
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
     runtime = SimpleNamespace(spawn=building_spawn, retire=lambda agent: None)
-    result = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
-    return result, tasks, texts
+    message, _ = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+    return message, tasks, texts
 
 
 @pytest.mark.feature("slave-seat-spawn-prompt")
