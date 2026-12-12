@@ -377,12 +377,25 @@ def restamp(
     only when the worker is kept."""
     path = apps_path(namespace, "deployments", name)
     import json as _json
-    def _diag(reason, **facts):
-        print("RESTAMP-DIAG " + _json.dumps({"t": time.time(), "reason": reason, "image": image, **facts}, default=str), flush=True)
+
+    def _diag(reason: str, **facts: object) -> None:
+        print(
+            "RESTAMP-DIAG " + _json.dumps({"t": time.time(), "reason": reason, "image": image, **facts}, default=str),
+            flush=True,
+        )
+
     try:
         deployment = api.request("GET", path)
         if deployment is None or deployment["spec"].get("paused") or not serving(deployment):
-            _diag("not serving", deployment=deployment and {"paused": deployment["spec"].get("paused"), "generation": deployment["metadata"]["generation"], "status": deployment.get("status")})
+            _diag(
+                "not serving",
+                deployment=deployment
+                and {
+                    "paused": deployment["spec"].get("paused"),
+                    "generation": deployment["metadata"]["generation"],
+                    "status": deployment.get("status"),
+                },
+            )
             return False
         if not stale_stamp(deployment, release):
             _diag("stamp not stale")
@@ -390,11 +403,28 @@ def restamp(
         replica_set = current_replica_set(api, namespace, deployment)
         if replica_set is None:
             listed = api.request("GET", apps_path(namespace, "replicasets") + selected(deployment)) or {}
-            _diag("no single current replica set", revision=revision_of(deployment), sets=[(i["metadata"]["name"], revision_of(i)) for i in listed.get("items") or []])
+            _diag(
+                "no single current replica set",
+                revision=revision_of(deployment),
+                sets=[(i["metadata"]["name"], revision_of(i)) for i in listed.get("items") or []],
+            )
             return False
         if not runs_release(api, namespace, deployment, replica_set, image):
             listed = api.request("GET", core_path(namespace, "pods") + selected(deployment)) or {}
-            _diag("pods not on release", rs=replica_set["metadata"]["uid"], pods=[{"name": i["metadata"]["name"], "deleting": i["metadata"].get("deletionTimestamp"), "owners": [r.get("uid") for r in i["metadata"].get("ownerReferences") or []], "conditions": (i.get("status") or {}).get("conditions"), "image": image_id(i, "worker-hive")} for i in listed.get("items") or []])
+            _diag(
+                "pods not on release",
+                rs=replica_set["metadata"]["uid"],
+                pods=[
+                    {
+                        "name": i["metadata"]["name"],
+                        "deleting": i["metadata"].get("deletionTimestamp"),
+                        "owners": [r.get("uid") for r in i["metadata"].get("ownerReferences") or []],
+                        "conditions": (i.get("status") or {}).get("conditions"),
+                        "image": image_id(i, "worker-hive"),
+                    }
+                    for i in listed.get("items") or []
+                ],
+            )
             return False
     except (RuntimeError, Conflict, OSError, KeyError) as error:
         _diag("pre check raised", error=repr(error))
