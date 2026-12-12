@@ -13,7 +13,8 @@
     "tests/hive/test_rollout_wait_order.py::test_owner_writes_retry_conflicts_without_losing_new_waiters",
     "tests/hive/test_rollout_wait_order.py::test_a_waiter_leaving_its_window_or_halting_drops_its_entry",
     "tests/hive/test_rollout_wait_order.py::test_waiters_with_the_same_start_have_a_stable_owner_order",
-    "tests/hive/test_rollout_wait_order.py::test_owner_write_conflicts_are_bounded"
+    "tests/hive/test_rollout_wait_order.py::test_owner_write_conflicts_are_bounded",
+    "tests/hive/test_rollout_wait_order.py::test_conflict_retry_preserves_arguments_and_stops_at_the_write_limit"
   ],
   "semgrep_rule": "feature-hive-rollout-wait-order"
 }

@@ -270,3 +270,25 @@ def test_owner_write_conflicts_are_bounded(monkeypatch: pytest.MonkeyPatch, acti
             getattr(module, action)(cluster, "default", "shared", "holder")
     assert conflicts == 3
     assert cluster.lease["spec"]["holderIdentity"] == "holder"
+
+
+@pytest.mark.feature("hive-rollout-wait-order")
+@pytest.mark.parametrize("conflicts", [0, 1, 2, 3])
+def test_conflict_retry_preserves_arguments_and_stops_at_the_write_limit(conflicts: int) -> None:
+    module = rollout()
+    calls: list[tuple[str, str]] = []
+
+    def operation(value: str, *, owner: str) -> None:
+        calls.append((value, owner))
+        if len(calls) <= conflicts:
+            raise module.Conflict()
+
+    retry = module.retry_conflicts(operation)
+    assert retry.__name__ == operation.__name__
+    assert retry.__wrapped__ is operation
+    if conflicts == 3:
+        with pytest.raises(module.Conflict):
+            retry("lease", owner="waiting")
+    else:
+        retry("lease", owner="waiting")
+    assert calls == [("lease", "waiting")] * min(conflicts + 1, 3)
