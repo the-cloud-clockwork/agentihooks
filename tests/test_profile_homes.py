@@ -179,3 +179,10 @@ def test_retire_spares_a_home_in_use_or_inside_the_launch_grace(
     assert not homes.retire(root, "smith")
 
     assert (root / "smith").resolve() == home.resolve()
+
+
+@pytest.mark.feature("profile-home-retire-unshipped")
+def test_retire_reports_nothing_retired_when_no_home_exists(root: Path) -> None:
+    root.mkdir(parents=True)
+
+    assert not homes.retire(root, "smith")

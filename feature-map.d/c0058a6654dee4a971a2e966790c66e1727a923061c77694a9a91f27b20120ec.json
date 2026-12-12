@@ -2,7 +2,7 @@
   "id": "profile-home-retire-unshipped",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-root-smith-onboard-skill",
-  "behaviour": "A profile counts as shipped only when a built in profile, package role, linked profile or a folder the linked bundle tracks in git supplies it. A profile no source ships that the bundle git history once held is retired: agentihooks init removes its compiled homes and named link instead of rendering them again, keeps its codex rollouts, and spares a home a live process uses or one inside the launch grace. Bundles outside git never retire a profile.",
+  "behaviour": "A profile counts as shipped only when a built in profile, package role, linked profile or a folder the linked bundle tracks in git supplies it. A profile no source ships that the bundle git history once held is retired: agentihooks init removes its compiled homes and named link instead of rendering them again, keeps its codex rollouts, and keeps a home a live process uses or one inside the launch grace without rendering it again, and reports nothing retired when no compiled home exists. Bundles outside git never retire a profile.",
   "seam": "scripts.profiles.shipped.tracked and retired, scripts.profiles.homes.retire, scripts.profiles.render.rerender from scripts.install.cmd_init_unified",
   "tests": [
     "tests/test_profile_shipped.py::test_tracked_lists_only_the_profile_folders_git_tracks",
@@ -13,6 +13,8 @@
     "tests/test_profile_homes.py::test_retire_removes_every_home_and_the_name_and_keeps_codex_rollouts",
     "tests/test_profile_homes.py::test_retire_removes_a_legacy_folder",
     "tests/test_profile_homes.py::test_retire_spares_a_home_in_use_or_inside_the_launch_grace",
-    "tests/test_profile_shipped.py::test_init_retires_a_home_whose_profile_the_bundle_stopped_shipping"
+    "tests/test_profile_shipped.py::test_init_retires_a_home_whose_profile_the_bundle_stopped_shipping",
+    "tests/test_profile_homes.py::test_retire_reports_nothing_retired_when_no_home_exists",
+    "tests/test_profile_shipped.py::test_init_keeps_a_retired_home_in_use_without_rendering_it_again"
   ]
 }

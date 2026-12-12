@@ -835,8 +835,11 @@ def rerender(target: str, skip: Sequence[str] = ()) -> list[str]:
         if key in skip:
             continue
         name, overlays = split_key(key)
-        if any(map(gone, (name, *overlays))) and homes.retire(rendered_root(), key):
-            print(f"{_i._GREEN}[OK]{_i._RESET} Retired the {key} profile home: its profile is no longer shipped")
+        if any(map(gone, (name, *overlays))):
+            if homes.retire(rendered_root(), key):
+                print(f"{_i._GREEN}[OK]{_i._RESET} Retired the {key} profile home: its profile is no longer shipped")
+            else:
+                print(f"{_i._DIM}[--] Profile home {key} kept as it was: in use or not compiled{_i._RESET}")
             continue
         try:
             render(target, name, force=True, overlays=overlays)

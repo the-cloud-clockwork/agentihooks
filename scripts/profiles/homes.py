@@ -136,6 +136,8 @@ def retire(root: Path, name: str) -> bool:
     found = [p for p in homes.iterdir() if p.is_dir() and not p.is_symlink()] if homes.is_dir() else []
     if named.is_dir() and not named.is_symlink():
         found.append(named)
+    if not found and not homes.is_dir() and not named.is_symlink():
+        return False
     live = live_homes()
     for home in found:
         if time.time() - home.stat().st_mtime < GRACE_SECONDS:
