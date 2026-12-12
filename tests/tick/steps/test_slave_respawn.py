@@ -10,7 +10,7 @@ import pytest
 from scripts.inbox.store import InboxStore
 from scripts.swarm import prompt
 from scripts.swarm.runtime import HerdrRuntime
-from scripts.swarm.store import SLAVE, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_v2 import slave_seats
 from scripts.tick import registry
@@ -186,7 +186,7 @@ def test_a_live_slave_closes_the_alert_and_the_master_item_and_clears_the_record
     assert len(_slaves(swarm)) == 1 and len(ledger.raised) == 1 and ledger.closed == []
     actions = _pass(swarm, runtime, ledger, now + MINUTE_MS)
     assert ledger.closed and ledger.closed[0][:2] == (SLUG, SLAVE_FRONT)
-    assert slave_seats.RECOVERED.format(seat=SLAVE_FRONT) in actions
+    assert slave_seats.RECOVERED.format(seat=SLAVE_FRONT, outcome=slave_seats.LIVE_AGAIN) in actions
     assert _record(swarm) == {}
     [message] = InboxStore(swarm.redis).inbox(FRONT)
     assert message.state != "pending"
@@ -205,9 +205,12 @@ def test_a_full_session_slot_pool_never_refuses_a_slave_relaunch(swarm: RedisSto
 @pytest.mark.feature("slave-placed-first")
 def test_slave_seats_runs_ahead_of_every_placing_step_that_needs_drained_resume() -> None:
     ordered = registry.ordered(registry.steps())
+    names = [step.name for step in ordered]
     placing = [step.name for step in ordered if getattr(step, "placing", False) and "drained resume" in step.needs]
     assert placing[0] == "slave-seats"
-    assert {"master down", "tick master", "master scale", "dispatch seat", "expert seats"} <= set(placing[1:])
+    later = {"master down", "tick master", "master scale", "dispatch seat", "expert seats", "settle"}
+    assert later <= set(placing[1:]) | {"settle"}
+    assert all(names.index(name) > names.index("slave-seats") for name in later)
 
 
 @pytest.mark.feature("slave-placed-first")
@@ -228,3 +231,87 @@ def test_the_record_place_prepares_builds_a_real_slave_prompt_and_launch_argumen
     prompt_file = Path(argv[argv.index("--prompt-file") + 1])
     assert prompt_file.read_text(encoding="utf-8") == text
     assert argv[argv.index("--profile") + 1] == "slave"
+
+
+class FlakyLedger(Ledger):
+    """A ledger whose first raises and first closes refuse with a ledger error."""
+
+    def __init__(self, raise_refusals: int = 0, close_refusals: int = 0) -> None:
+        super().__init__()
+        self.raise_refusals, self.close_refusals = raise_refusals, close_refusals
+
+    def raise_alert(self, slug: str, source: str, text: str, item: str | None = None) -> None:
+        if self.raise_refusals:
+            self.raise_refusals -= 1
+            raise SwarmError("ledger unreachable")
+        super().raise_alert(slug, source, text, item)
+
+    def close_item_alerts(self, slug: str, item: str, outcome: str) -> None:
+        if self.close_refusals:
+            self.close_refusals -= 1
+            raise OSError("ledger reset")
+        super().close_item_alerts(slug, item, outcome)
+
+
+def _fail_until_alerted(
+    swarm: RedisStore, runtime: Runtime, ledger: Ledger, failures: int = 3
+) -> tuple[int, list[str]]:
+    now, actions = START_MS, []
+    for _ in range(failures):
+        actions = _pass(swarm, runtime, ledger, now)
+        now = _record(swarm)["next_ms"]
+    return now, actions
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_a_refused_alert_is_retried_at_the_next_failed_launch_until_the_ledger_takes_it(swarm: RedisStore) -> None:
+    runtime, ledger = Runtime(["fail"] * 5), FlakyLedger(raise_refusals=1)
+    now, actions = _fail_until_alerted(swarm, runtime, ledger)
+    assert ledger.raised == []
+    assert slave_seats.NO_ALERT.format(seat=SLAVE_FRONT, error="ledger unreachable") in actions
+    assert len(InboxStore(swarm.redis).inbox(FRONT)) == 1
+    _pass(swarm, runtime, ledger, now)
+    assert [(source, item) for _, source, _, item in ledger.raised] == [(slave_seats.ALERT_SOURCE, SLAVE_FRONT)]
+    _pass(swarm, runtime, ledger, _record(swarm)["next_ms"])
+    assert len(ledger.raised) == 1
+    assert len(InboxStore(swarm.redis).inbox(FRONT)) == 1
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_a_refused_close_keeps_the_record_until_the_ledger_closes_the_alert(swarm: RedisStore) -> None:
+    runtime, ledger = Runtime(["fail", "fail", "fail", "ok"]), FlakyLedger(close_refusals=1)
+    now, _ = _fail_until_alerted(swarm, runtime, ledger)
+    _pass(swarm, runtime, ledger, now)
+    actions = _pass(swarm, runtime, ledger, now + MINUTE_MS)
+    assert slave_seats.NO_CLOSE.format(seat=SLAVE_FRONT, error="ledger reset") in actions
+    assert _record(swarm)[slave_seats.RAISED] is True and _record(swarm)[slave_seats.TOLD] is False
+    [message] = InboxStore(swarm.redis).inbox(FRONT)
+    assert message.state != "pending"
+    actions = _pass(swarm, runtime, ledger, now + 2 * MINUTE_MS)
+    assert actions == [slave_seats.RECOVERED.format(seat=SLAVE_FRONT, outcome=slave_seats.LIVE_AGAIN)]
+    assert ledger.closed == [(SLUG, SLAVE_FRONT, slave_seats.LIVE_AGAIN)]
+    assert _record(swarm) == {}
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_a_gone_master_seat_closes_the_alert_and_clears_the_record(swarm: RedisStore) -> None:
+    runtime, ledger = Runtime(["fail"] * 3), Ledger()
+    _fail_until_alerted(swarm, runtime, ledger)
+    swarm.drop_agent(SLUG, "sw-master-1")
+    actions = _pass(swarm, runtime, ledger, START_MS + 60 * MINUTE_MS)
+    assert actions == [slave_seats.RECOVERED.format(seat=SLAVE_FRONT, outcome=slave_seats.MASTER_GONE)]
+    assert ledger.closed == [(SLUG, SLAVE_FRONT, slave_seats.MASTER_GONE)]
+    assert _record(swarm) == {}
+    assert len(runtime.spawned) == 3
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_without_a_ledger_the_master_is_still_told_once_per_episode(swarm: RedisStore) -> None:
+    runtime = Runtime(["fail"] * 4)
+    now = START_MS
+    for _ in range(4):
+        slave_seats.run(SLUG, swarm.config(SLUG), swarm, runtime, {}, now)
+        now = _record(swarm)["next_ms"]
+    [message] = InboxStore(swarm.redis).inbox(FRONT)
+    assert message.id == _record(swarm)["item"] and len(message.id) == 12
+    assert _record(swarm)[slave_seats.RAISED] is True
