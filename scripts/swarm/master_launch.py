@@ -94,8 +94,10 @@ def _ended(store: RedisStore, slug: str, row: dict[str, Any]) -> AgentRecord:
     """A retired master from its history row, as its recorded execution when the row names one, so its generation
     and runtime identity match the registry a resume writes to."""
     agent = AgentRecord(**{k: v for k, v in row.items() if k in RECORD_FIELDS})
-    executions = store.executions(slug, agent.seat) if agent.execution_id else []
-    return next((e for e in executions if e.execution_id == agent.execution_id), agent)
+    if not agent.execution_id:
+        return agent
+    execution = store.execution_or_none(slug, agent.execution_id)
+    return execution if execution is not None and execution.seat == agent.seat else agent
 
 
 def describe(previous):

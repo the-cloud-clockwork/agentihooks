@@ -228,11 +228,15 @@ class ExecutionRegistry:
             self.update(slug, agent)
 
     def get(self, slug: str, execution_id: str) -> AgentRecord:
+        found = self.find(slug, execution_id)
+        if found is None:
+            self.conflict(slug, "unknown execution identity; display labels cannot identify attempts")
+        return found
+
+    def find(self, slug: str, execution_id: str) -> AgentRecord | None:
         port = fencing.records(self.store, slug)
         row = port.record(slug, "executions", execution_id) or port.record(slug, "archive", execution_id)
-        if row is None:
-            self.conflict(slug, "unknown execution identity; display labels cannot identify attempts")
-        return _record(cast(dict[str, Any], row.value))
+        return _record(cast(dict[str, Any], row.value)) if row is not None else None
 
     def validate(self, slug: str, agent: AgentRecord) -> None:
         if agent.runtime_backend not in ("local", "kubernetes"):

@@ -585,6 +585,9 @@ class RedisStore:
     def execution(self, slug: str, execution_id: str) -> AgentRecord:
         return self.execution_registry.get(slug, execution_id)
 
+    def execution_or_none(self, slug: str, execution_id: str) -> AgentRecord | None:
+        return self.execution_registry.find(slug, execution_id)
+
     def executions(self, slug: str, seat: str) -> list[AgentRecord]:
         return [agent for agent in self.execution_registry.records(slug) if agent.seat == seat]
 
