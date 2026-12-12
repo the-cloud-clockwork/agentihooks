@@ -12,9 +12,9 @@ from scripts.swarm.store import AgentRecord
 
 
 class SeatFailed(Exception):
-    def __init__(self, record, error):
+    def __init__(self, record: AgentRecord, error: Any, spawned: bool = False) -> None:
         super().__init__(str(error))
-        self.record, self.error = record, error
+        self.record, self.error, self.spawned = record, error, spawned
 
 
 def no_slot(config, runtime, what: str) -> str:
@@ -70,6 +70,7 @@ def place_seat(
     lane, name = seat.lane, store.next_name(slug, seat.lane, now_ms)
     record = AgentRecord(name, lane, seat.name, started_at=now_ms, state="starting", seat=seat_address(slug, seat.name))
     store.put_agent(slug, record)
+    placed = None
     try:
         store.seats.occupy(record.seat, name, now_ms)
         placed = runtime.spawn(config, lane, name, prepare(record))
@@ -80,6 +81,6 @@ def place_seat(
         spawn_counts.completed(store, slug, admitted, runtime)
     except Exception as exc:
         tick._release_hive_launch(slug, store, record)
-        raise SeatFailed(record, exc) from exc
+        raise SeatFailed(record, exc, spawned=placed is not None) from exc
     tick._spend_local(store, admitted, now_ms)
     return record, placed
