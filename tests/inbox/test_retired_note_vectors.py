@@ -216,3 +216,25 @@ def test_a_vector_store_failure_surfaces_and_leaves_the_note_live(client: Any, m
         SeatMemory(client).retire(SEAT, 1, "master", "stale", 5)
     assert "retired" not in SeatMemory(client).learned(SEAT)[0]
     assert indexed(client, SEAT) == ({1}, {1})
+
+
+@pytest.mark.feature("retired-note-vectors-dropped")
+def test_a_vector_store_failure_during_cap_retirement_surfaces_and_writes_nothing(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "1")
+    seed(client, SEAT, [note("one"), note("two")])
+
+    def refused(self: RedisVectorStore, namespace: str, ref: str) -> None:
+        raise RuntimeError("vector store refused the delete")
+
+    monkeypatch.setattr(RedisVectorStore, "delete", refused)
+    memory = SeatMemory(client)
+    with pytest.raises(RuntimeError, match="vector store refused the delete"):
+        memory.learn(SEAT, "new", "newest because current", 9)
+    with pytest.raises(RuntimeError, match="vector store refused the delete"):
+        memory.prune("probe", 10)
+    assert [entry["text"] for entry in memory.learned(SEAT)] == ["one", "two"]
+    assert all("retired" not in entry for entry in memory.learned(SEAT))
+    assert indexed(client, SEAT) == ({1, 2}, {1, 2})
+    assert not client.exists(f"{memory.learned_index('probe')}:prune")
