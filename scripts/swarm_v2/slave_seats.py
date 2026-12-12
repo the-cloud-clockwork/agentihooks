@@ -126,6 +126,9 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
         slave_bare = slave_of(master_bare)
         address = seat_address(slug, slave_bare)
         if address in taken:
+            from scripts.swarm import seat_crons
+
+            seat_crons.on_slave_placed(slug, address, seat_address(slug, master_bare))
             continue
         if refused := seat_spawn.placed_elsewhere(  # pyright: ignore[reportUnknownMemberType]
             runtime, SLAVE, {"id": slave_bare, "seat": address, **_beside(master_agent)}
