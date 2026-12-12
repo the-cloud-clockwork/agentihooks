@@ -349,6 +349,13 @@ def _match(check: str, expected: object, actual: object) -> None:
         )
 
 
+def _unbound_working(agent: AgentRecord, order: LaunchOrder) -> bool:
+    """The master start watch marks a live master working on its own hook beat before its acknowledgement binds it."""
+    return (
+        agent.lane == placement.MASTER and agent.state == "working" and agent.runtime_target == {"host_id": order.hive}
+    )
+
+
 def release(store: RedisStore, slug: str, agent: AgentRecord) -> None:
     from scripts.swarm import local_slots
 
@@ -945,7 +952,7 @@ class HiveLaunch:
             current = self.store.execution_occupants(self.slug).get(agent.seat)
             _match("seat occupant", order.execution_id, current.execution_id if current else None)
             _match("generation", order.generation, agent.generation)
-            if agent.state == "launching":
+            if agent.state == "launching" or _unbound_working(agent, order):
                 agent = self.record(agent, order, ack)
             _match("runtime target", agent.runtime_target, ack.target)
             _match("pane", agent.pane_id, ack.execution.get("pane_id", agent.pane_id))
