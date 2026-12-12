@@ -592,14 +592,14 @@ def test_items_outside_the_swarm_are_left_alone(inbox, monkeypatch):
     assert events(inbox, item.id) == [] and ledger.alerts == []
 
 
-def test_a_herdr_failure_records_no_wake(inbox):
+def test_a_herdr_failure_records_why_no_wake(inbox):
     class Broken(FakeHerdr):
         def prompt(self, agent, text):
             raise TimeoutError("herdr hung")
 
     item = inbox.send(MASTER_NAME, "sw-eng-1", "review my diff")
     run(inbox, Broken({"p1": "idle"}), FakeLedger(), sent_at(item))
-    assert events(inbox, item.id) == []
+    assert events(inbox, item.id) == [wake.WAKE_FAILED]
 
 
 def test_the_window_comes_from_the_environment():

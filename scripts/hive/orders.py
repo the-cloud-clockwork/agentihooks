@@ -159,6 +159,11 @@ class Orders:
     def command_receipt(self, hive: str, order_id: str) -> str:
         return f"{registry.key(hive)}:command:{order_id}"
 
+    def command_ack(self, hive: str, order_id: str) -> Ack | None:
+        """The hive's answer to a command order, None until it answers."""
+        raw = self.redis.hget(self.command_receipt(hive, order_id), "ack")
+        return Ack(**json.loads(raw)) if raw else None
+
     def command(self, hive: str, order: CommandOrder) -> Ack | None:
         from redis.exceptions import WatchError
 
