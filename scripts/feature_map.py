@@ -8,7 +8,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -195,9 +195,10 @@ def _protection_nodes(entry: Any, name: str, field: str) -> list[str]:
     if field not in entry:
         return []
     listed: Any = entry[field]
-    if not isinstance(listed, list) or not listed or not all(isinstance(n, str) and n.strip() for n in listed):
+    nodes: list[object] = cast("list[object]", listed) if isinstance(listed, list) else []
+    if not nodes or not all(isinstance(n, str) and n.strip() for n in nodes):
         raise ValueError(f"{name}: {field} must be a nonempty list of test node ids")
-    return listed
+    return [str(n) for n in nodes]
 
 
 def _behaviour_test(node_id: str, name: str, tests: dict[str, str | None]) -> None:
