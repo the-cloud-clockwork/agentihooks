@@ -152,7 +152,7 @@ def control_argv(body: Any) -> list[str]:
 
 
 def effort_refusal(slug: str, body: dict[str, Any]) -> str | None:
-    """Why a set control's effort range does not fit the swarm's lanes, or None."""
+    """Why a set control's effort range is broken, or None; lane efforts outside it are lowered by the store."""
     if body.get("action") != "set" or not {"effort_min", "effort_max"} & set(body):
         return None
     from redis import RedisError
@@ -163,7 +163,7 @@ def effort_refusal(slug: str, body: dict[str, Any]) -> str | None:
     except (swarm.store.SwarmError, RedisError):
         return None
     bounds = (body.get("effort_min", config.effort_min), body.get("effort_max", config.effort_max))
-    return swarm.effort_range.refusal(bounds, config.lanes)
+    return swarm.effort_range.refusal(bounds, {})
 
 
 def scaling_pairs(body: dict[str, Any]) -> list[str]:

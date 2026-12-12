@@ -1,5 +1,6 @@
-"""The focus id push step of the tick: once per focus push period every live agent gets one information only inbox
-item holding only the open focused, urgent and operator ordered task ids."""
+"""The focus id push step of the tick: once per focus push period every live master and every live agent holding no
+claimed task gets one information only inbox item, a fixed heading over the open focused, urgent and operator ordered
+task ids."""
 
 import json
 from dataclasses import asdict

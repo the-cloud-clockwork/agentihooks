@@ -1,0 +1,6 @@
+{
+  "scripts/hive/launch.py:scripts.hive.launch.xǁHiveLaunchǁ_select:cb401cc270d271c13c1b9dde99e7dd8c5dad1b4f303780ac98245736c759801c": {
+    "reader": "standards_reader",
+    "reason": "lease.now_ms ignores its store argument and returns document.now_ms(), so passing None instead of self.store yields the same time and no output can differ; the mutant is equivalent."
+  }
+}

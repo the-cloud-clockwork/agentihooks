@@ -272,6 +272,19 @@ def member_claims(user: str, swarms: tuple[str, ...] | None = None, member: str 
     }
 
 
+def granted_swarms(claims: Mapping[str, Mapping[str, list[str]]]) -> frozenset[str] | None:
+    """The swarms a member grant is scoped to, read back from its claims; None for a grant that names no scope."""
+    sub = claims.get("sub", {})
+    if "deny" not in sub:
+        return None
+    prefix = f"{subjects.PREFIX}."
+    return frozenset(
+        allowed.removeprefix(prefix).removesuffix(".>")
+        for allowed in sub.get("allow", [])
+        if allowed.startswith(prefix) and allowed.endswith(".>")
+    )
+
+
 def controller_claims() -> dict:
     return {
         **user_claims(),

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 from hooks.context import profile_chain, quarantine
 from scripts.claude_config import claude_home, claude_json
-from scripts.profiles import binding, browser, bundle_copy, connectors, homes, plugins, sources
+from scripts.profiles import binding, browser, bundle_copy, connectors, homes, plugins, shipped, sources
 from scripts.swarm import brain_binding
 from scripts.targets._common import _atomic_write, _install_module, agents_skills_home, build_persona
 from scripts.targets.claude_target import settings_document
@@ -37,6 +37,7 @@ COPILOT_STATE = ("config.json", "settings.json", "agentihooks-hook.sh", "hooks",
 STAMP = ".agentihooks-render.json"
 PLUGINS = ".agentihooks-plugins.json"
 KEY_SEPARATOR = "+"
+CEILING = 150_000
 CHANNELS, BRAIN = "AGENTIHOOKS_BASE_CHANNELS", "brain"
 HEADER = "<!-- agentihooks rendered profile -->"
 FOOTER = "<!-- end agentihooks rendered profile -->"
@@ -109,6 +110,9 @@ def _chain(name: str, overlays: Sequence[str] = ()) -> list[tuple[str, Path]]:
     always = [name, *(o for o in declared(name) if managed or o != brain_binding.OVERLAY)]
     worn = profile_chain.worn(_resolve_chain(always), list(overlays), _resolve)
     dirs = [d for d in _resolve_chain([*always, *worn]) if managed or d[0] != brain_binding.OVERLAY]
+    gone = _retired()
+    if retired := [n for n, _ in dirs if gone(n)]:
+        raise ValueError(f"Profile '{retired[0]}' is no longer shipped by its bundle")
     profile_chain.require_capabilities(dirs, profile_chain.hive_capabilities(os.environ))
     return dirs
 
@@ -389,9 +393,20 @@ def _persona(root: Path, target: str, bundle: Path | None, dirs: list[tuple[str,
     text = quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
-    if len(text) > 150_000:
-        raise ValueError(f"Profile {root.parent.name} compiled to {len(text)} characters; Claude Code limit is 150000")
+    if len(text) > CEILING:
+        raise ValueError(
+            f"Profile {root.parent.name} compiled to {len(text)} characters; Claude Code limit is {CEILING}"
+        )
     return text
+
+
+def persona(name: str, scratch: Path, overlays: Sequence[str] = ()) -> str:
+    """The Claude persona the profile compiles to with the linked bundle and its overlays. Only the persona's source
+    record is written, under the scratch folder; no profile home is rendered."""
+    bundle, dirs = _bundle(), _chain(name, overlays)
+    root = scratch / home_key(name, overlays) / "persona"
+    root.mkdir(parents=True, exist_ok=True)
+    return _persona(root, "claude", bundle, dirs, [chained for chained, _ in dirs])
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -507,7 +522,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
     (out / "plans").mkdir()
     if all(mounts[server]["mounted"] for server in required):
         _i.save_json(out / STAMP, current)
-    binding.write(out, name, "claude")
+    binding.write(out, name, "claude", tuple(_features("skills", lambda p: (p / "SKILL.md").is_file(), bundle, dirs)))
     homes.promote(rendered_root(), key, root)
     if not master:
         _drop_login_links(key)
@@ -674,7 +689,12 @@ def render_codex(
         doc["skills"] = {"config": [{"path": str(p / "SKILL.md"), "enabled": False} for p in hidden_skills]}
     _atomic_write(out / "config.toml", tomlkit.dumps(doc))
     _i.save_json(out / STAMP, current)
-    binding.write(out, name, "codex")
+    binding.write(
+        out,
+        name,
+        "codex",
+        tuple({**below, **_features("skills", lambda p: (p / "SKILL.md").is_file(), bundle, dirs), **above}),
+    )
     legacy = operator / f"{name}.config.toml"
     if _codex_stamp(legacy):
         legacy.unlink()
@@ -800,13 +820,30 @@ def rendered_profiles(target: str) -> list[str]:
     return sorted(config.parent.parent.name for config in rendered_root().glob(f"*/{target}/mcp-config.json"))
 
 
+def _retired() -> Callable[[str], bool]:
+    _i = cast("ModuleType", _install_module())
+    try:
+        roots = (_bundle(), _shared(), _user())
+    except ValueError:
+        return lambda name: False
+    linked = {entry["name"]: Path(entry["path"]) for entry in _i._get_linked_profiles() if entry.get("path")}
+    return shipped.retired(roots, linked)
+
+
 def rerender(target: str, skip: Sequence[str] = ()) -> list[str]:
     _i = cast("ModuleType", _install_module())
     done: list[str] = []
+    gone = _retired()
     for key in rendered_profiles(target):
         if key in skip:
             continue
         name, overlays = split_key(key)
+        if any(map(gone, (name, *overlays))):
+            if homes.retire(rendered_root(), key):
+                print(f"{_i._GREEN}[OK]{_i._RESET} Retired the {key} profile home: its profile is no longer shipped")
+            else:
+                print(f"{_i._DIM}[--] Profile home {key} kept as it was: in use or not compiled{_i._RESET}")
+            continue
         try:
             render(target, name, force=True, overlays=overlays)
         except ValueError as exc:
@@ -844,6 +881,19 @@ def _render_scratch(args: argparse.Namespace) -> int:
     return subprocess.run([*argv, *(["--force"] if args.force else [])], env=env, cwd=cwd).returncode
 
 
+def _print_persona(args: argparse.Namespace) -> int:
+    try:
+        sys.stdout.write(persona(args.name, args.scratch, args.overlay))
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _validate(args: argparse.Namespace) -> int:
+    return binding.main(args.canary)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks profile")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -865,9 +915,16 @@ def main(argv: list[str] | None = None) -> int:
     validate.add_argument("--canary", required=True)
     show = commands.add_parser("binding", help="Print a profile home's binding record, never an environment value")
     show.add_argument("--home", type=Path, help="Profile home to read (default: this session's)")
+    text = commands.add_parser("persona", help="Print the Claude persona a profile compiles to, rendering no home")
+    text.add_argument("name")
+    text.add_argument("--overlay", action="append", default=[], help="Wear this overlay; repeat for up to three")
+    text.add_argument("--scratch", type=Path, required=True, help="Folder that takes the persona's source record")
+    text.set_defaults(run=_print_persona)
+    validate.set_defaults(run=_validate)
     args = parser.parse_args(argv)
-    if args.command == "validate":
-        return binding.main(args.canary)
+    if "run" in vars(args):
+        run: Callable[[argparse.Namespace], int] = args.run
+        return run(args)
     if args.command == "binding":
         try:
             print(json.dumps(cast(Callable[[Path | None], dict[str, Any]], binding.record)(args.home)))

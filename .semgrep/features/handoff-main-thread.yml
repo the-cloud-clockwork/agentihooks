@@ -1,0 +1,28 @@
+rules:
+  - id: feature-handoff-main-thread
+    languages: [python]
+    severity: ERROR
+    message: Child hooks must preserve parent handoff markers and forward the payload child identity.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def directive(...):
+                ...
+                $MARKER = _marker(...)
+                ...
+          - pattern-not: |
+              def directive(...):
+                if agent_id:
+                  return None
+                ...
+      - pattern: _recycle_directive($SESSION)
+      - patterns:
+          - pattern-inside: |
+              def _recycle_directive(...):
+                ...
+          - pattern: directive($SESSION)
+    paths:
+      include:
+        - /hooks/context/context_recycle.py
+        - /hooks/hook_manager.py
+        - '*.test.py'

@@ -403,15 +403,16 @@ def test_supported_quota_transfer_preserves_resolved_run_options(monkeypatch):
         binding.continuation([], "codex")
 
 
-def test_only_a_master_quota_transfer_continues_with_an_effort_outside_the_swarm_range(monkeypatch):
+def test_a_quota_transfer_above_its_seat_range_is_lowered_for_masters_and_workers(monkeypatch):
     env = {"AGENTIHOOKS_RUN_MODEL": "opus", "AGENTIHOOKS_RUN_EFFORT": "max"}
     monkeypatch.setattr(binding, "process", lambda: (123, "claude", env, "original"))
     swarm = {"AGENTIHOOKS_SWARM_EFFORT_RANGE": "medium:high"}
-    master = binding.continuation([], "claude", {**swarm, "AGENTIHOOKS_SWARM_LANE": "master"})
-    assert master == ["--model", "opus", "--effort", "max"]
-    with pytest.raises(ValueError) as error:
-        binding.continuation([], "claude", {**swarm, "AGENTIHOOKS_SWARM_LANE": "eng"})
-    assert str(error.value) == "unsupported quota transfer: saved effort is outside the current swarm range"
+    front = {"AGENTIHOOKS_SWARM_EFFORT_RANGE": "xhigh:xhigh", "AGENTIHOOKS_SWARM_LANE": "master"}
+    assert binding.continuation([], "claude", front) == ["--model", "opus", "--effort", "xhigh"]
+    second = {"AGENTIHOOKS_SWARM_EFFORT_RANGE": "high:high", "AGENTIHOOKS_SWARM_LANE": "master"}
+    assert binding.continuation([], "claude", second) == ["--model", "opus", "--effort", "high"]
+    worker = binding.continuation([], "claude", {**swarm, "AGENTIHOOKS_SWARM_LANE": "eng"})
+    assert worker == ["--model", "opus", "--effort", "high"]
 
 
 def test_a_quota_transfer_compares_a_recorded_effort_from_the_other_scale_by_rank(monkeypatch):
@@ -533,18 +534,19 @@ def test_continuation_without_required_profile_refuses_before_spawn(tmp_path, mo
     )
 
 
-@pytest.mark.parametrize("harness", ["claude", "codex"])
-def test_resume_refuses_to_change_recorded_effort_when_policy_changed(tmp_path, harness):
+@pytest.mark.parametrize(
+    "harness,tail",
+    [
+        ("claude", ["--model", "opus", "--effort", "high"]),
+        ("codex", ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"']),
+    ],
+)
+def test_resume_lowers_a_recorded_effort_above_a_changed_range_policy(tmp_path, harness, tail):
     from dataclasses import replace
 
-    from scripts.swarm.tick import SpawnError
-    from tests.swarm.test_runtime import _resuming
+    from tests.swarm.test_runtime import _passed, _resuming
 
     runtime, config, agent, seen = _resuming(tmp_path, "c0ffee", harness)
     config.effort_min = config.effort_max = "high"
-    with pytest.raises(
-        SpawnError, match="^unsupported transfer: saved effort is outside the current swarm range$"
-    ) as error:
-        runtime.resume(config, replace(agent, effort="medium"), "continue")
-    assert error.value.status == "unsupported"
-    assert not seen["runs"]
+    runtime.resume(config, replace(agent, effort="medium"), "continue")
+    assert _passed(seen["runs"][0]) == ["--route", "a1", *tail]

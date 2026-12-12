@@ -24,21 +24,22 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | conversations | close | slow | 2 | 120 | none | none | none |
 | handoff transfers | close | tick | 2 | 60 | none | none | none |
 | session models | close | slow | 2 | 120 | none | none | none |
-| settle | close | tick | 2 | 60 | launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | none |
+| settle | close | tick | 2 | 60 | dispatch seat, launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | none |
 | heartbeat | closing | closing | 2 | 60 | none | none | none |
 | last tick | closing | closing | 2 | 60 | none | none | none |
 | status publish | closing | closing | 2 | 60 | health findings | none | tick-status-publish-last-findings |
 | step starvation | closing | closing | 2 | 60 | none | inbox | tick-step-starvation |
-| dispatch seat | dispatch seat | tick | 2 | 60 | drained resume, sleeping | none | none |
+| dispatch seat | dispatch seat | tick | 2 | 60 | drained resume, quota notice, sleeping | none | none |
 | expert seats | dispatch seat | tick | 2 | 60 | drained resume, reap | coordination, inbox, runtime | expert-seat-step |
 | drained resume | drained resume | tick | 2 | 60 | automated cleanup, ledger state, master move fail over, master start watch, master wake, recover master, sleeping, stopped branch | none | none |
 | sleeping | drained resume | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | master down | master seats | tick | 2 | 60 | drained resume | none | none |
 | master scale | master seats | tick | 2 | 60 | drained resume | none | kept-placing-steps-first-on-the-placement-worker |
 | seat alarm | master seats | tick | 2 | 60 | ledger state | none | kept-placing-steps-first-on-the-placement-worker |
-| tick master | master seats | tick | 2 | 60 | drained resume | none | master-launch-lock |
+| slave-seats | master seats | tick | 2 | 60 | drained resume | none | slave-seat-tick-step |
+| tick master | master seats | tick | 2 | 60 | drained resume | none | tick-master-launch-detached |
 | master alarm | master watch | slow | 2 | 60 | none | none | none |
-| night watch | master watch | slow | 22 | 120 | ledger state, sleeping | none | none |
+| night watch | master watch | slow | 22 | 120 | ledger state, sleeping | coordination, ledger, processes, runtime, source_control | night-watch-worker-freshness |
 | master stall | masters | slow | 2 | 60 | drained resume | none | none |
 | master wake | masters | tick | 2 | 60 | ledger state, stopped branch | none | none |
 | prompt stall | masters | slow | 2 | 60 | drained resume | none | none |
@@ -52,16 +53,17 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | master move fail over | observe | tick | 2 | 60 | stopped branch | none | none |
 | master start watch | observe | tick | 2 | 60 | stopped branch | none | none |
 | pane evidence | observe | slow | 2 | 120 | none | none | none |
+| quota pace sample | observe | slow | 2 | 600 | none | coordination | quota-pace-samples |
 | recover master | observe | tick | 2 | 60 | stopped branch | none | none |
 | track outages | observe | tick | 6 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | verify | observe | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | pass budget | pass setup | tick | 2 | 60 | none | none | none |
 | spawn hold clear | pass setup | tick | 2 | 60 | none | none | none |
 | bottleneck remedy | placement | tick | 2 | 60 | ledger state | none | none |
-| rank pass | placement | tick | 7 | 60 | drained resume | none | kept-placing-steps-first-on-the-placement-worker |
+| rank pass | placement | tick | 7 | 60 | drained resume | none | rank-compute-on-a-bounded-cpu-worker |
 | codex hook order | placement acks | tick | 2 | 60 | sleeping | none | kept-placing-steps-first-on-the-placement-worker |
 | lost runner | placement notices | slow | 2 | 60 | drained resume | none | none |
-| quota notice | placement notices | tick | 2 | 60 | drained resume | none | none |
+| quota notice | placement notices | tick | 2 | 60 | codex hook order, drained resume, master down, master scale, seat alarm, tick master | none | quota-compute-on-a-bounded-cpu-worker |
 | time left | placement notices | slow | 2 | 60 | drained resume | none | none |
 | autoscaler alert | reopen passes | slow | 2 | 60 | drained resume | none | swarm-autoscaler-scale-up-alert |
 | dev red reopen | reopen passes | tick | 2 | 60 | drained resume | none | none |
@@ -82,7 +84,8 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | doc report | wrapper events | slow | 2 | 600 | none | none | none |
 | done recheck | wrapper events | slow | 2 | 60 | tick view | none | none |
 | findings pass | wrapper events | slow | 2 | 60 | health findings | none | none |
-| health findings | wrapper events | slow | 8 | 60 | tick view | none | none |
+| health findings | wrapper events | slow | 8 | 60 | tick view | coordination, host | tick-health-findings-worker |
+| hive rollout halt | wrapper events | slow | 2 | 600 | none | host, inbox | hive-rollout-halt-alert |
 | ledger event pass | wrapper events | slow | 2 | 60 | tick view | none | none |
 | master loop | wrapper events | tick | 2 | 120 | live agents, tick view | coordination, inbox | master-loop-seat-inbox |
 | merge pass | wrapper events | tick | 2 | 60 | tick view | none | none |

@@ -1493,6 +1493,33 @@ def test_safe_queue_rerun_selector_passes_without_job_admission_skip(pool):
     )
 
 
+@pytest.mark.parametrize("reruns", [False, True])
+def test_the_docker_routed_batch_selector_passes_runner_trust(reruns):
+    policy = {"actors": ACTORS, "queue_actor": "github-merge-queue[bot]"}
+    runner = ci_runner_trust.selector(policy, "anton-oss-batch", trusted_reruns=reruns, docker=True)
+    expected = selector("anton-oss-batch").replace(
+        "&& 'anton-oss-batch' ||",
+        "&& (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch') ||",
+    )
+    if reruns:
+        expected = expected.replace(
+            "github.triggering_actor == 'github-merge-queue[bot]'",
+            "(github.triggering_actor == 'github-merge-queue[bot]' || "
+            'contains(fromJSON(\'["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]\'), github.triggering_actor))',
+        )
+    assert runner == expected
+    assert ci_runner_trust.check({"test.yml": {"jobs": {"test": {"runs-on": runner}}}}, policy) == []
+
+
+def test_no_pool_but_batch_takes_a_docker_route():
+    policy = {"actors": ACTORS, "queue_actor": "github-merge-queue[bot]"}
+    for pool in ("anton-oss", "anton-oss-light"):
+        runner = selector(pool).replace(
+            f"&& '{pool}' ||", f"&& (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || '{pool}') ||"
+        )
+        assert ci_runner_trust.check({"test.yml": {"jobs": {"test": {"runs-on": runner}}}}, policy)
+
+
 def test_the_default_selector_names_the_plain_pool():
     policy = {"actors": ACTORS, "queue_actor": "github-merge-queue[bot]"}
     assert ci_runner_trust.selector(policy, "anton-oss") == selector()

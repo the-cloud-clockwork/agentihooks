@@ -28,7 +28,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
 from scripts.tick.ports.contracts import Coordination
 from scripts.tick.ports.tools import Tools
-from scripts.tick.step import Domain
+from scripts.tick.step import Domain, Lane
 from scripts.tick.steps import CallStep, Left, budgets, hold, pass_domains, tasks
 
 __all__ = [
@@ -129,6 +129,9 @@ def _master_down_step(tick: Any, get: Get) -> Any:
 
 
 def _tick_master(tick: Any, get: Get) -> Any:
+    from scripts.swarm import master_tick_launch
+
+    launch = tick._master if get("config").state == "stopping" else master_tick_launch.start
     return tick.skip_refused(
         SEAT.tick_master.run,
         get("slug"),
@@ -136,7 +139,7 @@ def _tick_master(tick: Any, get: Get) -> Any:
         get("ledger"),
         get("runtime"),
         get("now_ms"),
-        lambda: tick._master(get("slug"), get("config"), get("store"), get("runtime"), get("now_ms")),
+        lambda: launch(get("slug"), get("config"), get("store"), get("runtime"), get("now_ms")),
         get("doc"),
     )
 
@@ -169,16 +172,22 @@ def _dispatch_seat(tick: Any, get: Get) -> Any:
 
 
 def _night_watch_step(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(
-        tick._night_watch,
-        get("slug"),
-        get("store"),
-        get("ledger"),
-        get("runtime"),
-        get("doc"),
-        get("now_ms"),
-        get("sleeping"),
-    )
+    from scripts.swarm.health import night_watch
+
+    token = night_watch.PARENT_DEADLINE.set(get("deadline"))
+    try:
+        return tick.skip_refused(
+            tick._night_watch,
+            get("slug"),
+            get("store"),
+            get("ledger"),
+            get("runtime"),
+            get("doc"),
+            get("now_ms"),
+            get("sleeping"),
+        )
+    finally:
+        night_watch.PARENT_DEADLINE.reset(token)
 
 
 def _master_alarm(tick: Any, get: Get) -> Any:
@@ -223,10 +232,13 @@ def _night_watch(slug: Any, store: Any, ledger: Any, runtime: Any, doc: Any, now
     from scripts.swarm.health import night_watch
 
     def respawn() -> Any:
-        if tick.master_start.read(store, slug).get("alerted"):
-            store.redis.delete(store.key(slug, "master-start"))
         with tick.PLACING:
-            return tick._master(slug, store.config(slug), store, runtime, now_ms, forced=True)
+            if not night_watch.authorized():
+                return [night_watch.STALE]
+            finished = night_watch.tick_master.finish_dead_starting(store, slug, runtime, now_ms)
+            if tick.master_start.read(store, slug).get("alerted"):
+                store.redis.delete(store.key(slug, "master-start"))
+            return finished + tick._master(slug, store.config(slug), store, runtime, now_ms, forced=True)
 
     return night_watch.run(night_watch.Watch(store, slug, ledger, runtime, doc, now_ms, sleeping, respawn))
 
@@ -306,7 +318,7 @@ STEPS = (
         pass_domains("config", "doc"),
         kept=True,
         placing=True,
-        feature="master-launch-lock",
+        feature="tick-master-launch-detached",
     ),
     CallStep(
         "master scale",
@@ -332,7 +344,7 @@ STEPS = (
         "dispatch seat",
         DISPATCH,
         _held(_dispatch_seat),
-        RESUMED | {"sleeping"},
+        RESUMED | {"sleeping", "quota notice"},
         pass_domains("config", "doc", "sleeping"),
         placing=True,
     ),
@@ -342,7 +354,10 @@ STEPS = (
         _held(_night_watch_step),
         LISTED | {"sleeping"},
         pass_domains("doc", "sleeping"),
+        writes=frozenset({Domain("night watch marks"), Domain("master records"), Domain("ledger alerts")}),
         lane=SLOW,
+        effects=frozenset({"coordination", "ledger", "runtime", "processes", "source_control"}),
+        feature="night-watch-worker-freshness",
     ),
     CallStep("master alarm", WATCH, _held(_master_alarm), lane=SLOW),
 )
@@ -441,6 +456,13 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
 
         task = master_launch._filled(tick.master_move.pinned(store, slug, task, transfer), config)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType, reportUnknownVariableType]
         task = {**task, "forced": True} if forced else task  # pyright: ignore[reportUnknownVariableType]
+        from scripts.swarm import master_tick_launch
+
+        if master_tick_launch.pending(store, slug):
+            store.put_agent(
+                slug,
+                replace(record, profile_decision={"validation": {"deadline_ms": master_tick_launch.LIFETIME_MS}}),
+            )
         tick.master_start.begin(store, slug, record.name, task, now_ms)
         tick.affinity.handed_off(store, slug)
         launched.update(task)  # pyright: ignore[reportUnknownMemberType]
@@ -554,3 +576,28 @@ def _master_tools(slug: str, store: RedisStore, runtime: Any) -> Tools:
 
 
 tick: Any = import_module("scripts.swarm.tick")
+
+
+def _slave_seats(tick: Any, get: Get) -> Any:
+    from scripts.swarm_v2 import slave_seats
+
+    return tick.skip_refused(
+        slave_seats.run, get("slug"), get("config"), get("store"), get("runtime"), get("doc"), get("now_ms")
+    )
+
+
+registry.register(
+    CallStep(
+        "slave-seats",
+        SEATS,
+        _slave_seats,
+        needs=RESUMED,
+        reads=pass_domains("config", "doc"),
+        writes=frozenset(),
+        lane=Lane("tick"),
+        effects=frozenset(),
+        feature="slave-seat-tick-step",
+        kept=True,
+        placing=True,
+    )
+)

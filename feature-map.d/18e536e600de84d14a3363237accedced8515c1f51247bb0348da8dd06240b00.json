@@ -1,0 +1,17 @@
+{
+  "id": "hub-reconciler-detached-loop",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-reconciler-off-main-lane",
+  "behaviour": "The hub serves the Reconciler reactor on its own detached loop thread that a pass never joins, so a main lane pass returns within seconds while a reconciler poll is held and inbox wake, claim lives, hive loss and lifecycle each handle their events every pass; the detached loop's outcomes reach the next pass result and stopping the hub ends the loop; a detached reactor on standby is reported once per pass, and a hub without detached reactors starts no detached loop; stop keeps the lease of a detached poll still running after its bounded join, and a single pass hub serves its detached reactors inside the pass.",
+  "seam": "scripts.hub.registry.configured and Registry detached group, scripts.hub.runner.HubRunner.run_once and HubRunner.stop, scripts.hub.runner.main --once",
+  "tests": [
+    "tests/hub/test_runner.py::test_the_configured_hub_serves_the_reconciler_off_the_main_lane",
+    "tests/hub/test_runner.py::test_a_held_detached_poll_never_holds_a_main_lane_pass",
+    "tests/hub/test_runner.py::test_stop_ends_the_detached_loop_and_its_outcomes_reach_a_pass",
+    "tests/hub/test_runner.py::test_a_detached_reactor_on_standby_reports_standby_once_per_pass",
+    "tests/hub/test_runner.py::test_a_hub_without_detached_reactors_starts_no_detached_loop",
+    "tests/hub/test_runner.py::test_stop_keeps_the_lease_of_a_detached_poll_still_running",
+    "tests/hub/test_runner.py::test_a_single_pass_hub_serves_its_detached_reactors_inside_the_pass"
+  ],
+  "semgrep_rule": "feature-hub-reconciler-detached-loop"
+}

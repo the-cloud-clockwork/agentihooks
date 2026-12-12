@@ -1,0 +1,6 @@
+{
+  "scripts/tick/cpu_measure.py:scripts.tick.cpu_measure.x_main:eb2eb4374192ac68dbee36b43caa567b2e2066432cc1bac1fe37f7620e3fe22a": {
+    "reader": "standards-reader",
+    "reason": "JSONEncoder tests allow_nan by truthiness. None and False both reject every nonfinite float and encode finite values identically."
+  }
+}

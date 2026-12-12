@@ -1,0 +1,25 @@
+rules:
+  - id: worker-effort-above-high
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Workers run at medium by default or high at most and only the front door master runs at xhigh: a default
+      range edge, model pick band step, Sonnet effort, troubleshooting crew stage default or second master effort
+      above high breaks the operator's effort rule.
+    paths:
+      include:
+        - /scripts/swarm/effort_range.py
+        - /scripts/swarm/model_pick.py
+        - /scripts/swarm/troubleshooting_crew.py
+        - worker-effort-above-high.py
+    pattern-either:
+      - pattern: DEFAULT = ($LOW, "xhigh")
+      - pattern: DEFAULT = ($LOW, "max")
+      - pattern: OTHER_MASTER = "xhigh"
+      - pattern: OTHER_MASTER = "max"
+      - pattern: SONNET_EFFORT = "xhigh"
+      - pattern: SONNET_EFFORT = "max"
+      - pattern: STEPS = (..., ($MODEL, "xhigh"), ...)
+      - pattern: STEPS = (..., ($MODEL, "max"), ...)
+      - pattern: Stage($COUNT, $MODEL, "xhigh")
+      - pattern: Stage($COUNT, $MODEL, "max")

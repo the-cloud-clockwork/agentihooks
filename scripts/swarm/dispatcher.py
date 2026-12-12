@@ -21,7 +21,7 @@ import math
 from collections import Counter
 from collections.abc import Callable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
@@ -67,6 +67,7 @@ URGENT_RANK = "it is ranked urgent"
 OUTRANKED = "it was outranked by {ahead} in focus with longer chains, more unblocked work or an operator rank"
 ENTER = (ENTERED, "put task {} at the head of")
 LEAVE = (LEFT, "moved task {} out of the head of")
+ENTERS, LEAVES, PROPOSES = "enter", "leave", "propose"
 UNREADY = "it is no longer a claimable task in focus"
 IDLE = "it unblocks no open work"
 PROPOSED = "The dispatcher proposed high rank for this task to the master because it unblocks {work}."
@@ -195,46 +196,226 @@ def _band(task: dict[str, Any], fixed: set[str], guard: set[str], back: set[str]
 
 @dataclass(frozen=True)
 class Ranking:
-    """A rank pass decided at ``at_ms`` from one read: the saved heads it read, its steps and the heads they land."""
+    """A rank pass decided at ``at_ms`` from one read: the saved heads it read, its steps, the heads they land and
+    the authorizing inputs it was decided under, empty when the applier need not check them."""
 
     at_ms: int
     head: str | bytes | None
     steps: list[Callable[[], Action | None]]
     landed: dict[str, list[str]] | None
+    inputs: str = ""
 
 
-def rank_decision(slug: str, config: Any, store: Any, ledger: Any, doc: dict[str, Any], now_ms: int) -> Ranking:
-    """Decide the rank pass from ``doc`` and the saved heads, taking no step and writing nothing."""
+@dataclass(frozen=True)
+class Gathered:
+    """The plain inputs of one rank pass, read in the tick's process: release tags and published dependency pairs
+    are None when the computation reads them itself."""
+
+    slug: str
+    config: SwarmConfig
+    doc: dict[str, Any]
+    now_ms: int
+    head: str | bytes | None
+    named: str | None
+    capacity: dict[str, Any]
+    tags: list[str] | None = None
+    published: frozenset[tuple[str, str]] | None = None
+
+
+def rank_gather(
+    slug: str, config: Any, store: Any, doc: dict[str, Any], now_ms: int, resolved: bool = False
+) -> Gathered:
+    """Read the saved heads, the bottleneck and the capacity decision of a rank pass, and when ``resolved`` the
+    release tags and published dependency pairs too, so the computation reads nothing itself."""
     head = store.redis.get(store.key(slug, HEAD))
-    known, named = {t["id"]: t for t in doc["tasks"]}, timing.timed(bottleneck.read, store, slug).get("bottleneck")
+    named = timing.timed(bottleneck.read, store, slug).get("bottleneck")
+    decision = timing.timed(capacity.read, store, slug)
+    if not resolved:
+        return Gathered(slug, config, doc, now_ms, head, named, decision)
+    return Gathered(slug, config, doc, now_ms, head, named, decision, _tags(config, doc), _published(doc, slug))
+
+
+def _rank_record(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    projected = {key: row[key] for key in fields if key in row}
+    for key, field in (("contract", "after_at"), ("ordered", "at"), ("review", "state")):
+        if isinstance(projected.get(key), dict):
+            projected[key] = {field: projected[key][field]} if field in projected[key] else {}
+    return projected
+
+
+def rank_payload(found: Gathered) -> Gathered:
+    task_fields = (
+        "id",
+        "state",
+        "done",
+        "out_of_scope",
+        "merged_into",
+        "depends_on",
+        "parked_on",
+        "phase",
+        "slice",
+        "kind",
+        "lane",
+        "enhances",
+        "enhancement",
+        "pr_url",
+        "awaiting",
+        "contract",
+        "rank",
+        "profile",
+        "follow_up",
+        "ordered",
+        "applied_at",
+        "after_release",
+    )
+    doc = {key: found.doc[key] for key in ("watched_focus", "frozen_ids") if key in found.doc}
+    for key, fields in (
+        ("tasks", task_fields),
+        ("plans", ("id", "depends_on")),
+        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "planning", "review", "ordered", "title")),
+        ("slices", ("id", "phase", "depends_on")),
+        ("freezes", ("target", "verb", "by", "quote")),
+    ):
+        if key in found.doc:
+            doc[key] = [
+                row if key == "tasks" and row.get("state") != "done" else _rank_record(row, fields)
+                for row in found.doc[key]
+            ]
+    stamps = found.doc.get("_meta", {}).get("stamps", {})
+    doc["_meta"] = {
+        "stamps": {
+            key: _rank_record(stamp, ("by",))
+            for key, stamp in stamps.items()
+            if key.startswith("tasks/") and key.endswith("/rank")
+        }
+    }
+    return replace(found, doc=doc)
+
+
+def _tags(config: SwarmConfig, doc: dict[str, Any]) -> list[str]:
+    floored = any(task.get(release_wait.FIELD) for task in doc["tasks"])
+    return timing.timed(release_wait.tags, config) if floored else []
+
+
+def _published(doc: dict[str, Any], slug: str) -> frozenset[tuple[str, str]]:
+    from scripts.swarm_ledger import ports
+
+    known = {task["id"]: task for task in doc["tasks"]}
+    branches = ports.swarm().dependency_branches
+    return frozenset(
+        (dependency, task["id"])
+        for task in doc["tasks"]
+        if task.get("state") == "open"
+        for dependency in task.get("depends_on") or []
+        if known.get(dependency, {}).get("state") in ("claimed", "pr")
+        and branches.published(known[dependency], task, slug)
+    )
+
+
+def _released(tags: list[str], task: dict[str, Any]) -> bool:
+    floor = task.get(release_wait.FIELD)
+    return not floor or release_wait.newer(tags, floor)
+
+
+class _Answered:
+    """The swarm port with dependency branch reads answered from the published pairs a parent gathered."""
+
+    def __init__(self, published: frozenset[tuple[str, str]], real: Callable[[], Any]) -> None:
+        self.dependency_branches = self
+        self._published = published
+        self._real = real
+
+    def published(self, dependency: dict[str, Any], task: dict[str, Any], slug: str) -> bool:
+        return (dependency["id"], task["id"]) in self._published
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._real(), name)
+
+
+def rank_plan(found: Gathered) -> dict[str, Any]:
+    """Compute the rank pass of ``found`` as plain data: the heads it lands, None when it only proposes, and its steps
+    as (kind, lane, task id, why, work) rows; a worker job, it reads no store, ledger or mail of its own."""
+    from scripts.swarm_ledger import ports
+
+    if found.published is None:
+        return _plan(found)
+    bound = ports.BOUND.get("swarm")
+    real = ports.swarm()
+    ports.BOUND["swarm"] = _Answered(found.published, lambda: real)
+    try:
+        return _plan(found)
+    finally:
+        if bound is None:
+            ports.BOUND.pop("swarm")
+        else:
+            ports.BOUND["swarm"] = bound
+
+
+def _plan(found: Gathered) -> dict[str, Any]:
+    config, doc = found.config, found.doc
+    known = {t["id"]: t for t in doc["tasks"]}
     graph, fix = timing.timed(hierarchy.project, doc)[0], freeze.fix_phase(config)
-    released, applied = release_wait.checker(config), apply_wait.checker(config, known)
+    released = release_wait.checker(config) if found.tags is None else partial(_released, found.tags)
+    applied = apply_wait.checker(config, known)
     deferred = _deferred(doc)
-    claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, (released, applied), slug)
+    claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, (released, applied), found.slug)
     scores, fixed = timing.timed(leverage, doc), _fixed(doc)
     if config.autonomy not in APPLIES:
-        lined_order = timing.timed(ordered, doc, named, scores, lane_caps(config, doc), config.focus_weight)
+        lined_order = timing.timed(ordered, doc, found.named, scores, lane_caps(config, doc), config.focus_weight)
         lined = [t for t in lined_order if t in claimable and scores[t]]
         top = [t for t in lined if t not in fixed or known[t].get("rank") in WINDOW][:TOP]
         raises = [
-            (known[t], _work(scores[t])) for t in top if known[t].get("rank") not in WINDOW[1:] and t not in fixed
+            (PROPOSES, "", t, "", _work(scores[t]))
+            for t in top
+            if known[t].get("rank") not in WINDOW[1:] and t not in fixed
         ]
-        mail = Mail(InboxStore(store.redis), store, slug)
-        return Ranking(
-            now_ms, head, [partial(timing.timed, _propose, slug, ledger, mail, *row) for row in raises], None
-        )
-    before, banded = timing.timed(_saved_heads, head), _banded(doc)
+        return {"landed": None, "steps": raises}
+    before, banded = timing.timed(_saved_heads, found.head), _banded(doc)
     lined_queue = timing.timed(queue, doc, fix, lane_caps(config, doc), config.focus_weight)
     leading = [t for t in lined_queue if t in claimable and (scores[t] or t in banded)]
-    heads = timing.timed(_heads, store, slug, config, leading, known, before)
+    heads = timing.timed(_heads, found.capacity, config, leading, known, before)
     landed = {
         lane: [t for t in before.get(lane, []) if t in head_ids or known.get(t, {}).get("state") == "open"]
         for lane, head_ids in heads.items()
     }
     led = set(leading)
     standing = {task_id: task_id in led for task_id in claimable}
-    steps = timing.timed(_head_steps, slug, ledger, doc, before, heads, standing, landed)
-    return Ranking(now_ms, head, steps, landed)
+    return {"landed": landed, "steps": timing.timed(_head_steps, doc, before, heads, standing)}
+
+
+def rank_build(store: Any, ledger: Any, found: Gathered, plan: dict[str, Any]) -> Ranking:
+    """Turn the plain rank ``plan`` computed from ``found`` into its steps over the parent's ledger and mail."""
+    slug, known = found.slug, {t["id"]: t for t in found.doc["tasks"]}
+    inputs = authority(found.config, found.capacity)
+    landed: dict[str, list[str]] | None = plan["landed"]
+    if landed is None:
+        mail = Mail(InboxStore(store.redis), store, slug)
+        steps = [
+            partial(timing.timed, _propose, slug, ledger, mail, known[t], work) for _, _, t, _, work in plan["steps"]
+        ]
+        return Ranking(found.now_ms, found.head, steps, None, inputs)
+    kinds = {ENTERS: ENTER, LEAVES: LEAVE}
+    steps = [
+        partial(_head, slug, ledger, lane, known[t], kinds[kind], why, landed)
+        for kind, lane, t, why, _ in plan["steps"]
+    ]
+    return Ranking(found.now_ms, found.head, steps, landed, inputs)
+
+
+def authority(config: SwarmConfig, decision: dict[str, Any]) -> str:
+    """The stored inputs that authorize a rank pass's landing: whether its autonomy applies heads, its focus weight,
+    its fix phase, its stored lane caps and its lane seats; the task rows, and the plan cap an open plan task raises,
+    are the pass's ledger snapshot and are read afresh by the next pass."""
+    return json.dumps(
+        {
+            "applies": config.autonomy in APPLIES,
+            "focus_weight": config.focus_weight,
+            "fix": freeze.fix_phase(config),
+            "caps": lane_caps(config),
+            "seats": capacity.caps(decision, config),
+        },
+        sort_keys=True,
+    )
 
 
 def apply_ranking(slug: str, store: Any, ranking: Ranking) -> list[str]:
@@ -273,8 +454,10 @@ def _claimable(
     }
 
 
-def _heads(store, slug, config, lined, known, before):
-    seats = capacity.caps(timing.timed(capacity.read, store, slug), config)
+def _heads(
+    decision: dict[str, Any], config: SwarmConfig, lined: list[str], known: dict[str, Any], before: dict[str, list[str]]
+) -> dict[str, list[str]]:
+    seats = capacity.caps(decision, config)
     return {
         lane: [t for t in lined if known[t].get("lane") == lane][:cap] if cap else before.get(lane, [])
         for lane, cap in seats.items()
@@ -286,22 +469,18 @@ def _saved_heads(saved: str | bytes | None) -> dict[str, list[str]]:
     return json.loads(saved) if saved else {}
 
 
-def _head_steps(slug, ledger, doc, before, heads, standing, landed):
+def _head_steps(
+    doc: dict[str, Any], before: dict[str, list[str]], heads: dict[str, list[str]], standing: dict[str, bool]
+) -> list[tuple[str, str, str, str, str]]:
     known, depth, scores, fixed = {t["id"]: t for t in doc["tasks"]}, chains(doc), leverage(doc), _fixed(doc)
-    steps = []
+    steps: list[tuple[str, str, str, str, str]] = []
     for lane, head in heads.items():
         earlier = before.get(lane, [])
         why = partial(_left_why, standing, len(head))
         steps += [
-            partial(_head, slug, ledger, lane, known[t], LEAVE, why(t), landed)
-            for t in earlier
-            if t not in head and known.get(t, {}).get("state") == "open"
+            (LEAVES, lane, t, why(t), "") for t in earlier if t not in head and known.get(t, {}).get("state") == "open"
         ]
-        steps += [
-            partial(_head, slug, ledger, lane, known[t], ENTER, _entered_why(known[t], fixed, depth, scores), landed)
-            for t in head
-            if t not in earlier
-        ]
+        steps += [(ENTERS, lane, t, _entered_why(known[t], fixed, depth, scores), "") for t in head if t not in earlier]
     return steps
 
 

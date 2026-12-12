@@ -30,8 +30,9 @@ if args[0] == 'build':
         wait('scan-started')
         wait('profile-started')
         (state / 'rebuild').touch()
-    lock = json.loads((Path(args[-1]) / 'docker/swarm-node/versions.lock').read_text())
-    tool = lock['tools']['herdr']
+    lock_path = Path(args[-1]) / 'docker/swarm-node/versions.lock'
+    lock = json.loads(lock_path.read_text())
+    tool = json.loads((lock_path.parent / lock['tools']['herdr']['policy']).read_text())['artifact']
     if 'sha256' not in tool:
         print('invalid artifact lock: herdr')
         sys.exit(1)
@@ -106,7 +107,9 @@ if os.environ['FAILURE'] == 'profile-evidence':
 """
 
 
-def run_proof(tmp_path, failure, proof="all", driver="[]", extra=None):
+def run_proof(
+    tmp_path: Path, failure: str, proof: str = "all", driver: str = "[]", extra: dict[str, str] | None = None
+) -> tuple[subprocess.CompletedProcess[str], list[list[str]], Path, Path]:
     state = tmp_path / "state"
     state.mkdir()
     if proof != "all":
@@ -130,8 +133,9 @@ def run_proof(tmp_path, failure, proof="all", driver="[]", extra=None):
     )
     files = {
         "docker/swarm-node/versions.lock": json.dumps(
-            {"tools": {"herdr": {"sha256": "1" * 64}}, "architectures": ["amd64"]}
+            {"tools": {"herdr": {"policy": "../../scripts/packaging/herdr.json"}}, "architectures": ["amd64"]}
         ),
+        "scripts/packaging/herdr.json": json.dumps({"artifact": {"sha256": "1" * 64}}),
         "docker/swarm-node/scan.sh": scan,
         "docker/swarm-node/Dockerfile": "FROM scratch\n",
         "docker/swarm-node/fixtures/profiles/profile.json": "{}",

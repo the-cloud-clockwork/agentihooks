@@ -1,0 +1,36 @@
+rules:
+- id: slave-counted-as-worker
+  languages:
+  - python
+  severity: ERROR
+  message: Exclude both master and slave seats from hive worker counts and recognize both slave name forms so the
+    worker cap and hive stop check preserve slave seats.
+  paths:
+    include:
+    - /scripts/hive/launch.py
+    - /scripts/hub/admission.py
+    - /scripts/swarm/local_slots.py
+    - slave-counted-as-worker.test.py
+  pattern-either:
+  - patterns:
+    - pattern-inside: "def $F(...):\n    ...\n"
+    - metavariable-regex:
+        metavariable: $F
+        regex: ^(loaded_hives|_full|_local_worker)$
+    - pattern-either:
+      - pattern: $AGENT.lane == MASTER
+      - pattern: $AGENT.lane != MASTER
+      - pattern: $AGENT.lane == $PLACEMENT.MASTER
+      - pattern: $AGENT.lane != $PLACEMENT.MASTER
+      - pattern: $AGENT.lane in (MASTER,)
+      - pattern: $AGENT.lane not in (MASTER,)
+      - pattern: $AGENT.lane in ($PLACEMENT.MASTER,)
+      - pattern: $AGENT.lane not in ($PLACEMENT.MASTER,)
+  - patterns:
+    - pattern-inside: "def is_master(...):\n    ...\n"
+    - pattern: $NAME.startswith(...)
+    - pattern-not: $NAME.startswith((..., "slave@", ...))
+  - patterns:
+    - pattern-inside: "def is_master(...):\n    ...\n"
+    - pattern: $NAME.startswith(...)
+    - pattern-not: $NAME.startswith((..., "slave-", ...))

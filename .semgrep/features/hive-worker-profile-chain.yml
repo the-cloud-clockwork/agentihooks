@@ -1,0 +1,19 @@
+rules:
+  - id: feature-hive-worker-profile-chain
+    languages: [generic]
+    severity: ERROR
+    message: Worker global installs must pass the hive environment profile explicitly on every init path.
+    paths:
+      include:
+        - /deploy/worker/start.sh
+        - hive-worker-profile-chain.test.sh
+    pattern-regex: '(?m)^(?![ \t]*(?:echo|printf)\b)[^\n#]*\bagentihooks[ \t]+init\b(?![^\n]*--profile(?:[ \t=]|$))[^\n]*'
+  - id: feature-global-profile-chain-complete
+    languages: [python]
+    severity: ERROR
+    message: Global installation must use complete profile resolution before writing settings or persisted intent.
+    patterns:
+      - pattern-inside: |
+          def _install_global_inner(...):
+              ...
+      - pattern: _resolve_profile_chain(...)

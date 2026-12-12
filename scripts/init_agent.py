@@ -995,11 +995,13 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _select_host(requested: str, environ: dict[str, str]) -> tuple[str, bool]:
-    """(host, explicit): the flag, then $AGENTIHOOKS_TERMINAL_HOST, then herdr when installed."""
-    choice = requested or environ.get("AGENTIHOOKS_TERMINAL_HOST", "")
-    if choice:
-        return choice, True
-    return ("herdr" if herdr_host.binary() else "native"), False
+    from scripts import herdr_setup
+
+    host = requested or environ.get("AGENTIHOOKS_TERMINAL_HOST", "")
+    if host:
+        return host, True
+    enabled = herdr_setup.choice(environ) is not False
+    return ("herdr" if enabled and herdr_host.binary() else "native"), False
 
 
 def _start_herdr(

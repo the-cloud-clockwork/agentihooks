@@ -1,0 +1,32 @@
+rules:
+  - id: requeue-reuse-skips-tree-or-inputs
+    languages: [python]
+    severity: ERROR
+    message: A requeued merge group may restore unit legs only from an earlier group whose tested tree and inputs both equal its own; compare both, or changed inputs skip the full suite.
+    paths:
+      include:
+        - /scripts/ci_requeue_reuse.py
+        - requeue-reuse-skips-tree-or-inputs.py
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def $FUNC(...):
+                  ...
+          - metavariable-regex:
+              metavariable: $FUNC
+              regex: ^same_inputs
+          - pattern-not: |
+              def $FUNC(...):
+                  ...
+                  return <... $A["tree"] == $B["tree"] ...>
+      - patterns:
+          - pattern: |
+              def $FUNC(...):
+                  ...
+          - metavariable-regex:
+              metavariable: $FUNC
+              regex: ^same_inputs
+          - pattern-not: |
+              def $FUNC(...):
+                  ...
+                  return <... $A["inputs"] == $B["inputs"] ...>

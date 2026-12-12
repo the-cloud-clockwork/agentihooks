@@ -925,3 +925,27 @@ def test_an_item_for_an_engineer_seat_or_the_front_door_keeps_its_address(swarm,
     _masters(swarm, 1)
     assert inbox.send("ledger", "eng-1@sw", "rebase").address == "eng-1@sw"
     assert inbox.send("ledger", FRONT, "status").address == FRONT
+
+
+def test_a_masters_pool_claim_reroutes_to_its_live_slave_instead_of_the_master(swarm, inbox):
+    _masters(swarm, 2)
+    swarm.seats.occupy(f"slave-2@{SLUG}", "sw-slave-2", at=1)
+    items = [inbox.send("ledger", FRONT, f"item {n}") for n in range(2)]
+    assert [inbox.get(i.id).address for i in items] == [FRONT, f"slave-2@{SLUG}"]
+
+
+def test_a_claims_slave_lookup_uses_the_bare_seat_before_the_first_at_sign(swarm, inbox):
+    odd = "master@extra@sw"
+    swarm.put_agent(SLUG, AgentRecord("sw-master-9", "master", "master", seat=odd, state="working"))
+    swarm.seats.occupy(odd, "sw-master-9", at=1)
+    swarm.seats.occupy(f"slave@{SLUG}", "sw-slave-1", at=1)
+    item = inbox.send("ledger", FRONT, "status")
+    assert inbox.get(item.id).address == f"slave@{SLUG}"
+
+
+def test_a_live_masters_bare_seat_with_no_slave_pairing_keeps_its_own_address(swarm, inbox):
+    swarm.put_agent(SLUG, AgentRecord("sw-master-9", "master", "master", seat="bogus@sw", state="working"))
+    swarm.seats.occupy("bogus@sw", "sw-master-9", at=1)
+    swarm.seats.occupy("XXXX", "sw-ghost", at=1)
+    item = inbox.send("ledger", FRONT, "status")
+    assert inbox.get(item.id).address == "bogus@sw"

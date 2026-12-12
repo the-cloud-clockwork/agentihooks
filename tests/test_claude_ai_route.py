@@ -140,17 +140,18 @@ def test_the_primary_login_at_its_reserve_is_skipped_for_the_next_in_order(rende
     assert [account for account, _, _ in checked] == ["thecloudclockworkatgmail_com"]
 
 
-def test_a_reserved_primary_login_refusal_names_its_account_and_week(
-    rendered: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_reserved_primary_login_alone_still_routes_and_names_its_week(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     _slot(1, PREFERRED)
     monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
     monkeypatch.setattr(master_logins, "week_left", lambda *_: 2.0)
-    with pytest.raises(login.LoginRefused) as refused:
-        claude_ai.prepare(_environ(rendered), rendered.parent)
-    assert (
-        str(refused.value)
-        == "no usable claude ai login: nestor_coltatgmail_com is the primary login reserve at 2% of the week left"
+    assert claude_ai.prepare(_environ(rendered), rendered.parent)[1:] == ("nestor_coltatgmail_com", 1)
+    assert capsys.readouterr().err == (
+        "[agenti] nestor_coltatgmail_com is the primary login reserve at 2% of the week left; routing on it anyway\n"
     )
 
 
@@ -289,8 +290,8 @@ def test_no_usable_login_refuses_with_every_reason_and_never_routes_a_token(rend
     with pytest.raises(RoutingError) as refused:
         claude_ai.launch_claude("/opt/claude", [], _environ(rendered, AH_CC_TOKEN_workeratexample_com="x"), "")
     assert str(refused.value) == (
-        "no usable claude ai login: nestor_coltatgmail_com has 3% left; "
-        f"thecloudclockworkatgmail_com: {native_login.EXPIRED}"
+        f"no usable claude ai login: thecloudclockworkatgmail_com: {native_login.EXPIRED}; "
+        f"nestor_coltatgmail_com: {native_login.EXPIRED}"
     )
     assert executed == []
 
@@ -300,6 +301,94 @@ def test_no_stored_login_refuses_naming_the_login_command(rendered, executed):
 
     with pytest.raises(RoutingError, match="^no claude ai login is stored: run agentihooks claude login --master$"):
         claude_ai.launch_claude("/opt/claude", [], _environ(rendered), "")
+    assert executed == []
+
+
+def test_a_chosen_slot_wins_over_the_login_order(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts import install
+
+    _slot(1, PREFERRED)
+    _slot(2, SECOND)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
+    claude_ai.launch_claude("/opt/claude", ["--slot", "2", "-r"], _environ(rendered), "")
+    assert [account for account, _, _ in checked] == ["thecloudclockworkatgmail_com"]
+    assert executed[0][2][claude_ai.STORE] == str(login.home(2))
+    assert executed[0][1] == install._claude_command("/opt/claude", [*login.SETTINGS, "-r"])
+    assert capsys.readouterr().out == "[agenti] account=thecloudclockworkatgmail_com route=claude-ai slot=2\n"
+
+
+def test_a_chosen_slot_routes_without_reading_its_quota(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _slot(1, PREFERRED)
+    _slot(2, SECOND)
+
+    def unread(*_: object) -> float:
+        raise AssertionError("a chosen slot never reads quota")
+
+    monkeypatch.setattr(master_logins, "left", unread)
+    monkeypatch.setattr(master_logins, "week_left", unread)
+    assert claude_ai.prepare(_environ(rendered), rendered.parent, 1)[1:] == ("nestor_coltatgmail_com", 1)
+    assert [account for account, _, _ in checked] == ["nestor_coltatgmail_com"]
+    assert capsys.readouterr().err == ""
+
+
+def test_every_spent_login_still_routes_on_the_first_in_order(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _slot(1, SECOND)
+    _slot(2, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 3.0)
+    assert claude_ai.prepare(_environ(rendered), rendered.parent)[1:] == ("nestor_coltatgmail_com", 2)
+    assert capsys.readouterr().err == "[agenti] nestor_coltatgmail_com has 3% left; routing on it anyway\n"
+
+
+def test_an_empty_chosen_slot_refuses_naming_the_slot(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, executed: list[tuple[str, list[str], dict[str, str]]]
+) -> None:
+    from scripts.claude_quota_balancer import RoutingError
+
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
+    with pytest.raises(RoutingError, match="^master login slot 3 holds no login$"):
+        claude_ai.launch_claude("/opt/claude", ["--slot=3"], _environ(rendered), "")
+    assert executed == []
+
+
+@pytest.mark.parametrize("chosen", ["0", "9", "two", ""])
+def test_a_chosen_slot_outside_the_slot_range_refuses(
+    rendered: Path, executed: list[tuple[str, list[str], dict[str, str]]], chosen: str
+) -> None:
+    from scripts.claude_quota_balancer import RoutingError
+
+    _slot(1, PREFERRED)
+    with pytest.raises(RoutingError) as refused:
+        claude_ai.launch_claude("/opt/claude", ["--slot", chosen], _environ(rendered), "")
+    assert str(refused.value) == f"master login slot {chosen} is outside 1 to {login.MAX_SLOTS}"
+    assert executed == []
+
+
+def test_a_trailing_slot_flag_without_a_value_refuses(
+    rendered: Path, executed: list[tuple[str, list[str], dict[str, str]]]
+) -> None:
+    from scripts.claude_quota_balancer import RoutingError
+
+    _slot(1, PREFERRED)
+    with pytest.raises(RoutingError) as refused:
+        claude_ai.launch_claude("/opt/claude", ["-r", "--slot"], _environ(rendered), "")
+    assert str(refused.value) == f"master login slot  is outside 1 to {login.MAX_SLOTS}"
     assert executed == []
 
 
@@ -526,6 +615,17 @@ def test_an_expired_front_door_login_falls_back_to_a_quota_token_route(rendered,
     assert capsys.readouterr() == ("", f"[agenti] claude ai login refused: {native_login.EXPIRED}\n")
 
 
+def test_a_front_door_launch_ignores_a_chosen_slot_and_never_passes_it_on(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, executed: list[tuple[str, list[str], dict[str, str]]]
+) -> None:
+    from scripts import install
+
+    environ = _front_door(rendered)
+    monkeypatch.setattr(claude_ai, "_front", lambda environ, cwd: (dict(environ), "nestor_coltatgmail_com", 1))
+    claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig", "--slot", "9"], environ, "")
+    assert executed[0][1] == install._claude_command("/opt/claude", [*login.SETTINGS, "--name", "master 1 · rig"])
+
+
 def test_a_refused_login_outside_the_front_door_still_fails_the_route(rendered, monkeypatch):
     from scripts.claude_quota_balancer import RoutingError
 
@@ -548,6 +648,18 @@ FLOOR_HELD = (
 
 def _at_the_master_floor(monkeypatch: pytest.MonkeyPatch) -> None:
     _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
+    monkeypatch.setattr(master_logins, "week_left", lambda *_: 2.0)
+
+
+DRAINED_HELD = (
+    "every stored master claude ai login is held by a live master (thecloudclockworkatgmail_com drained): "
+    "add one with agentihooks claude login --master"
+)
+
+
+def _drained(monkeypatch: pytest.MonkeyPatch) -> None:
+    _slot(1, SECOND)
     monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
     monkeypatch.setattr(master_logins, "week_left", lambda *_: 2.0)
 
@@ -637,6 +749,58 @@ def test_an_unforced_front_door_launch_at_the_master_floor_still_fails_the_route
     with pytest.raises(RoutingError) as raised:
         claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig"], _front_door(rendered), "")
     assert str(raised.value) == FLOOR_HELD
+
+
+@pytest.mark.feature("front-door-drained-token-fallback")
+def test_an_unforced_front_door_launch_with_every_login_drained_takes_the_token_fallback(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from hooks.context import account_sessions
+    from scripts import claude_quota_balancer as router
+
+    _drained(monkeypatch)
+    monkeypatch.setattr(account_sessions, "sessions_by_account", dict)
+
+    def master(environ: dict[str, str], **options: object) -> router.RouteDecision:
+        return router.RouteDecision(router.Credential("AH_CC_TOKEN_workeratexample_com", "routed"), None, "cache")
+
+    monkeypatch.setattr(router, "select_master_credential", master)
+    report = tmp_path / "route"
+    environ = {**_front_door(rendered), "AH_CC_TOKEN_workeratexample_com": "routed"}
+    claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig"], environ, str(report))
+    assert report.read_text().splitlines() == [
+        "status=routed",
+        "account=workeratexample_com",
+        "placement=fallback",
+        "remote_control=off",
+    ]
+    binary, argv, env = executed[0]
+    assert (binary, FORCED in argv, env["CLAUDE_CODE_OAUTH_TOKEN"]) == ("/opt/claude", False, "routed")
+    out, err = capsys.readouterr()
+    assert out == "[agenti] account=workeratexample_com route=token-fallback remote-control=off\n"
+    assert f"[agenti] claude ai login refused: {DRAINED_HELD}" in err.splitlines()
+
+
+@pytest.mark.feature("front-door-drained-token-fallback")
+def test_a_drained_login_refusal_outside_the_front_door_still_fails_the_route(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.claude_quota_balancer import RoutingError
+
+    def drained(environ: dict[str, str], cwd: Path) -> None:
+        raise login.LoginRefused(DRAINED_HELD)
+
+    monkeypatch.setattr(claude_ai, "prepare", drained)
+    monkeypatch.setattr(
+        login, "launch_token", lambda *args, **kwargs: pytest.fail("token fallback outside the front door")
+    )
+    with pytest.raises(RoutingError) as raised:
+        claude_ai.launch_claude("/opt/claude", ["--name", "master 2 · rig"], _front_door(rendered), "")
+    assert str(raised.value) == DRAINED_HELD
 
 
 @pytest.mark.feature("master-login-pick-agrees-with-handoff-week-line")

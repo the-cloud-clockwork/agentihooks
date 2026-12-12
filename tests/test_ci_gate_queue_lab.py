@@ -131,7 +131,7 @@ def test_a_listed_gate_that_ran_in_actions_is_refused(gate: str) -> None:
 
 @pytest.mark.feature("queue-lab-authority")
 def test_unlisted_queue_gates_keep_their_actions_rule() -> None:
-    with pytest.raises(ValueError, match="shard checker"):
+    with pytest.raises(ValueError, match="Unexpected queue result: shard-check"):
         ci_gate_queue.verify(listing("test-count", "shard-check"), SHARDS, lab=verdict({"test-count": "success"}))
     unit = verdict({"unit": "success"})
     jobs = listing("unit")

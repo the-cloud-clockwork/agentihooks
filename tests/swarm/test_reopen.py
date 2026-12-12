@@ -23,7 +23,7 @@ def closed(
     monkeypatch.setattr(cli.snapshot, "newest", lambda slug: root / slug / "snapshot.json")
     with patch.object(model_catalog, "catalog", return_value={"claude": [{"model": "opus"}], "codex": []}):
         store.update("sw", lanes={"eng": {"model": "opus"}}, autonomy="full", max_eng=2)
-    store.culture.set("sw", "Keep the record")
+    store.culture.set("sw", "Keep the record", by="operator")
     store.memory.learn("master@sw", "master@a1b2c3-0001", "Carry the summary", 1)
     run("sw", "close", "--now")
     ledger.calls.clear()

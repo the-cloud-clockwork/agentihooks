@@ -52,6 +52,7 @@ LANE_USERS = {
     "changelog-seed.yml",
     "tick-scale.yml",
     "lab-check.yml:post",
+    "vm-release.yml",
     *DIRECT,
 }
 CALLED = {

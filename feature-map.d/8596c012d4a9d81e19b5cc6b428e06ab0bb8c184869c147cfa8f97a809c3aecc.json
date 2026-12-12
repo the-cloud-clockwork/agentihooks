@@ -1,0 +1,21 @@
+{
+  "id": "swarm-image-lock-policy",
+  "origin": "operator",
+  "operator_words": "one herdr config for the whole ecosystem",
+  "ordered_at": "2026-12-06",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-herdr-one-config",
+  "semgrep_rule": "feature-swarm-image-shell-packages",
+  "live_check": [
+    "bash",
+    "scripts/packaging/swarm-image-clients.sh",
+    "agentihooks-swarm:release"
+  ],
+  "behaviour": "The swarm image and the terminal worker image read the worker lock with every policy it names beside it, so the locked openssh client and git install, and a lock that cannot load fails the image build instead of installing nothing.",
+  "seam": "Dockerfile final stage shell packages; deploy/helm/agentihooks-swarm/ci/terminal-worker.Dockerfile packages stage; scripts.swarm_v2.worker_image load_lock",
+  "tests": [
+    "tests/test_swarm_image_lock_policy.py::test_the_worker_lock_names_the_shared_herdr_policy",
+    "tests/test_swarm_image_lock_policy.py::test_the_swarm_image_final_stage_resolves_every_lock_policy",
+    "tests/test_swarm_image_lock_policy.py::test_the_terminal_worker_package_stage_copies_every_lock_policy_beside_the_lock",
+    "tests/test_swarm_image_lock_policy.py::test_a_shell_package_list_that_cannot_load_fails_the_build"
+  ]
+}

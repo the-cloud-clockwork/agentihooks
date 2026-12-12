@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import os
+import socket
 import ssl
 import subprocess
 import threading
@@ -411,8 +412,11 @@ def _keep_alive_backend(close_after: int | None = None) -> tuple[ThreadingHTTPSe
 
 
 @contextlib.contextmanager
-def _serving(monkeypatch: pytest.MonkeyPatch, backend: ThreadingHTTPServer) -> Iterator[int]:
+def _serving(
+    monkeypatch: pytest.MonkeyPatch, backend: ThreadingHTTPServer, upstream_timeout: float = 30
+) -> Iterator[int]:
     module = _proxy_module()
+    monkeypatch.setattr(module, "UPSTREAM_TIMEOUT", upstream_timeout)
     proxy = ThreadingHTTPServer(("127.0.0.1", 0), module.SonarProxy)
     monkeypatch.setenv("SONAR_HOST_URL", f"http://127.0.0.1:{backend.server_port}")
     monkeypatch.setenv("CF_ACCESS_CLIENT_ID", "client-id-fixture")
@@ -527,3 +531,60 @@ def test_a_pooled_connection_that_times_out_is_not_resent(monkeypatch: pytest.Mo
         module.exchange("GET", "/api/system/status", None, {})
     assert stale.closed
     assert module.IDLE == []
+
+
+class _NarrowWindow(ThreadingHTTPServer):
+    def server_bind(self) -> None:
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 * 1024)
+        super().server_bind()
+
+
+def _slow_reader(received: bytearray) -> ThreadingHTTPServer:
+    class SlowReader(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            left = int(self.headers["Content-Length"])
+            while left:
+                chunk = self.rfile.read(min(left, 64 * 1024))
+                received.extend(chunk)
+                left -= len(chunk)
+                time.sleep(0.012)
+            self.send_response(200)
+            self.send_header("Content-Length", "8")
+            self.end_headers()
+            self.wfile.write(b"accepted")
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    return _NarrowWindow(("127.0.0.1", 0), SlowReader)
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("sonar-proxy-body-upload-timeout")
+def test_a_large_body_read_slower_than_the_upstream_timeout_reaches_the_upstream_whole(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    received = bytearray()
+    report = os.urandom(16 * 1024 * 1024)
+    started = time.monotonic()
+    with _serving(monkeypatch, _slow_reader(received), upstream_timeout=0.5) as port:
+        request = Request(f"http://127.0.0.1:{port}/api/ce/submit", data=report, method="POST")
+        with urlopen(request, timeout=60) as response:
+            assert (response.status, response.read()) == (200, b"accepted")
+    assert time.monotonic() - started > 1
+    assert bytes(received) == report
+    assert "sent 504" not in capsys.readouterr().err
+
+
+@pytest.mark.feature("sonar-proxy-body-upload-timeout")
+@pytest.mark.parametrize("body", [None, b"", b"report"], ids=["get", "empty-post", "small-post"])
+def test_a_small_or_absent_body_keeps_the_upstream_timeout(body: bytes | None) -> None:
+    module = _proxy_module()
+    assert module.send_timeout(body) == module.UPSTREAM_TIMEOUT == 30
+
+
+@pytest.mark.feature("sonar-proxy-body-upload-timeout")
+def test_the_send_timeout_grows_with_the_body() -> None:
+    module = _proxy_module()
+    assert module.send_timeout(bytes(module.UPLOAD_FLOOR * 40)) == 40
+    assert module.send_timeout(bytes(56_400_000)) == pytest.approx(430.3, abs=0.05)

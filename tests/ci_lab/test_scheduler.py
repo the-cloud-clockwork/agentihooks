@@ -1184,7 +1184,16 @@ def test_listen_serves_leases_capacity_grades_and_metrics_from_one_load(
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api, control, exposition = (f"http://127.0.0.1:{server.server_address[1]}" for server in servers)
     try:
-        body = json.dumps({"worker": "w", "free_slots": 1, "capabilities": [], "wait_ms": 0}).encode()
+        body = json.dumps(
+            {
+                "worker": "w",
+                "free_slots": 1,
+                "free_memory_bytes": 100 * 1024**3,
+                "memory_bytes": 100 * 1024**3,
+                "capabilities": [],
+                "wait_ms": 0,
+            }
+        ).encode()
         leased = json.loads(_read(f"{api}/lease", body))["leases"]
         assert [grant["job"] for grant in leased] == [scheduler.job_id(HEAD_A, item)]
         leased_first.set()

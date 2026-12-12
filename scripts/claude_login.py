@@ -1,6 +1,7 @@
 import argparse
 import fcntl
 import functools
+import json
 import os
 import pty
 import re
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context.account_sessions import TOKEN_PREFIX
-from scripts import aicode_tokens, openbao_kv, openbao_step, term_colors
+from scripts import aicode_tokens, master_login_provenance, openbao_kv, openbao_step, term_colors
 from scripts.openbao_step import Console, StoreRefused
 
 PROG = "agentihooks claude login"
@@ -161,12 +162,20 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("slug", nargs="?")
     parser.add_argument("--master", action="store_true")
     parser.add_argument("--slot", type=int)
+    parser.add_argument("--provenance", type=int, metavar="SLOT")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--remove", type=int, metavar="SLOT")
     store = parser.add_mutually_exclusive_group()
     store.add_argument("--openbao", action="store_true", default=None)
     store.add_argument("--no-openbao", dest="openbao", action="store_false")
     return parser
+
+
+def _validate(options: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    if options.master and options.slug:
+        parser.error(MASTER_SLUG)
+    if options.slot is not None and not options.master:
+        parser.error(SLOT_NEEDS_MASTER)
 
 
 def _raw_slug(given: str | None, console: Console, parser: argparse.ArgumentParser) -> str | None:
@@ -216,19 +225,21 @@ def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: i
     if slot is not None and not 1 <= slot <= login.MAX_SLOTS:
         _fail(login.SLOT_RANGE.format(number=slot, cap=login.MAX_SLOTS))
         return 2
-    try:
-        os.environ[login.SLOT_ENV] = str(login.empty() if slot is None else slot)
-        epoch = login.claim(PROG, os.getpid(), alone=True)
-    except login.LoginRefused as exc:
-        _fail(str(exc))
-        return 1
-    target = login.build((deps.render or _rendered)(login.LANE))
-    print(term_colors.blue(STEP_MASTER.format(home=target)))
     argv = [shutil.which("claude") or "claude", *login.SETTINGS, *login.LOGIN]
     try:
-        code = deps.run(argv, env=login.child(environ, target)).returncode
-    except OSError as exc:
-        _fail(CANNOT_RUN.format(binary=argv[0], reason=exc.strerror or exc))
+        os.environ[login.SLOT_ENV] = str(login.empty() if slot is None else slot)
+        with login.holding(PROG, os.getpid(), alone=True) as epoch:
+            target = login.build((deps.render or _rendered)(login.LANE))
+            print(term_colors.blue(STEP_MASTER.format(home=target)))
+            try:
+                code = deps.run(argv, env=login.child(environ, target)).returncode
+            except OSError as exc:
+                _fail(CANNOT_RUN.format(binary=argv[0], reason=exc.strerror or exc))
+                return 1
+            if not code:
+                master_login_provenance.completed(target.parent, epoch)
+    except login.LoginRefused as exc:
+        _fail(str(exc))
         return 1
     if code:
         _fail(MASTER_FAILED.format(code=code))
@@ -236,6 +247,7 @@ def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: i
     try:
         bao = cast("Callable[..., Any]", openbao_step.target)(openbao, environ, deps.console, deps.opener)
     except StoreRefused as exc:
+        master_login_provenance.publication(target.parent, "store_refused", epoch)
         _fail(str(exc))
         return 1
     if bao is not None:
@@ -245,6 +257,8 @@ def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: i
         except openbao_kv.OpenBaoError as exc:
             _fail(str(exc))
             return 1
+    else:
+        master_login_provenance.publication(target.parent, "disabled", epoch)
     if slot is not None:
         login.use(slot)
     return 0
@@ -263,6 +277,16 @@ def listing() -> int:
         held = ", ".join(sorted(login.holders(login.root(number)))) or "free"
         five, week, _ = master_logins.usage(account, time.time())
         print(LISTED.format(number=number, account=account or "unknown", state=held, five=five, week=week))
+    return 0
+
+
+def provenance(number: int) -> int:
+    from scripts import master_claude_login as login
+
+    if not 1 <= number <= login.MAX_SLOTS:
+        _fail(login.SLOT_RANGE.format(number=number, cap=login.MAX_SLOTS))
+        return 2
+    print(json.dumps({"slot": number, **master_login_provenance.read(login.root(number))}, sort_keys=True))
     return 0
 
 
@@ -292,10 +316,9 @@ def main(
     console = console or Console()
     parser = _parser()
     options = parser.parse_args(args)
-    if options.master and options.slug:
-        parser.error(MASTER_SLUG)
-    if options.slot is not None and not options.master:
-        parser.error(SLOT_NEEDS_MASTER)
+    if options.provenance is not None:
+        return provenance(options.provenance)
+    _validate(options, parser)
     if options.list:
         return listing()
     if options.remove is not None:

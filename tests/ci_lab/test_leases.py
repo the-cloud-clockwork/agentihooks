@@ -124,7 +124,7 @@ def test_a_grant_carries_the_base_and_grader_revision_of_its_job(jobs: queue.Que
 
     [grant] = lab.lease("w1", 1, frozenset(), 0)
 
-    assert grant == leases.Grant("h1:test:a", grant.token, "h1", unit("a"), 1, 1500, "b1", "g1")
+    assert grant == leases.Grant("h1:test:a", grant.token, "h1", unit("a"), 1, 1500, "b1", "g1", memory_bytes=1024**3)
 
 
 @pytest.mark.feature("lab-scheduler-metrics")

@@ -49,12 +49,15 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "Install Semgrep",
         "Install PyYAML",
         "Check out the protected grader",
-        "Own rules hold on their fixtures and the code",
+        "Shared Thread patches keep an exact shrinking baseline",
+        "Retain every shared Thread patch identity",
         "Outage rules for tests hold on every test file",
+        "Ledger load CPU budgets grade the executable gate",
+        "Ledger load CPU source guard detects faults and accepts separate processes",
         "New test waits keep a bound of ten seconds or more",
         "Rule exceptions only shrink",
         "Resolve the merge base of the head and the base",
-        "Fail on findings new against the base",
+        "Scan own rules and new findings in parallel",
     ]
     assert steps[2]["env"] == {"SEMGREP_VERSION": "1.177.0"}
     assert steps[3] == {
@@ -62,6 +65,38 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "run": "python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2",
     }
     assert _jobs()["scan"]["timeout-minutes"] == 5
+
+
+PARALLEL = "Scan own rules and new findings in parallel"
+WORKER = _ROOT / ".github/scripts/semgrep-parallel.sh"
+
+
+def _mode(name: str) -> str:
+    found = re.search(rf"^{name}\(\) \{{\n(.*?)^\}}$", WORKER.read_text(), re.DOTALL | re.MULTILINE)
+    assert found is not None, name
+    return found.group(1)
+
+
+def _run_text(step: dict[str, Any]) -> str:
+    run = str(step.get("run", ""))
+    return f"{run}\n{WORKER.read_text()}" if WORKER.relative_to(_ROOT).as_posix() in run else run
+
+
+@pytest.mark.feature("semgrep-strict-workers-concurrent")
+def test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_step() -> None:
+    scan = _jobs()["scan"]
+    coordinator = scan["steps"][-1]
+    assert coordinator["name"] == PARALLEL
+    assert coordinator["run"] == "exec bash .github/scripts/semgrep-parallel.sh parallel"
+    assert coordinator["timeout-minutes"] == 4 < scan["timeout-minutes"]
+    assert {name: coordinator["env"][name] for name in ("RULES", "TIMEOUT", "WORKER_SECONDS", "WORKER_GRACE")} == {
+        "RULES": ".semgrep",
+        "TIMEOUT": "30",
+        "WORKER_SECONDS": "180",
+        "WORKER_GRACE": "5",
+    }
+    parallel = _mode("parallel")
+    assert parallel.index("start own") < parallel.index("start baseline") < parallel.index("wait -n")
 
 
 def test_scan_grades_new_findings_against_the_caller_base():
@@ -75,7 +110,7 @@ def test_scan_grades_new_findings_against_the_caller_base():
     assert 'git merge-base "$BASE" HEAD' in baseline["run"]
     scan = _jobs()["scan"]["steps"][-1]
     assert scan["env"]["BASE"] == "${{ steps.baseline.outputs.sha }}"
-    assert '--baseline-commit "$BASE"' in scan["run"]
+    assert '--baseline-commit "$BASE"' in _mode("baseline")
 
 
 def test_scan_runs_the_registry_packs_and_the_outage_rules():
@@ -294,7 +329,7 @@ def test_every_semgrep_scan_passes_an_explicit_timeout() -> None:
         (shlex.split(line, comments=True), step.get("env", {}))
         for job in _jobs().values()
         for step in job["steps"]
-        for line in step.get("run", "").splitlines()
+        for line in _run_text(step).splitlines()
         if line.split()[:2] == ["semgrep", "scan"]
     ]
     assert "tests" in [words[-1] for words, _ in scans]
@@ -430,11 +465,11 @@ def test_every_semgrep_test_mode_command_runs_strict() -> None:
         for workflow in sorted((_ROOT / ".github/workflows").glob("*.yml"))
         for job_name, job in yaml.safe_load(workflow.read_text())["jobs"].items()
         for step in job.get("steps", [])
-        for arguments in SEMGREP_CALL.findall(step.get("run", "").replace("\\\n", " "))
+        for arguments in SEMGREP_CALL.findall(_run_text(step).replace("\\\n", " "))
         if "--test" in arguments.split() or arguments.split()[:1] == ["test"]
     ]
     assert {
-        ("semgrep.yml", "scan", "Own rules hold on their fixtures and the code"),
+        ("semgrep.yml", "scan", PARALLEL),
         ("semgrep.yml", "feature-tests", "Operator feature regressions and passing fixtures"),
         ("semgrep.yml", "feature-tests", "Outage rules fire on their planted faults and pass their clean cases"),
     } <= {call[:3] for call in calls}
@@ -669,26 +704,74 @@ def test_the_exceptions_step_refuses_a_head_that_grows_an_allowlist(tmp_path: Pa
 
 def test_scan_excludes_only_the_mutable_action_tag_rule():
     assert _jobs()["scan"]["steps"][-1]["env"]["EXCLUDE_RULES"].split() == [
-        "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag"
+        "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag",
+        "hive-thread-mock-alive-leaks",
     ]
 
 
+FINDINGS_STUB = r"""#!/usr/bin/env bash
+echo "$*" >> "$STUBS/calls"
+for arg in "$@"; do
+  case "$arg" in --json-output=*) report="${arg#--json-output=}" ;; esac
+done
+if [[ "$(wc -l < "$STUBS/calls")" == 1 ]]; then
+  printf '%s' "$FIRST_REPORT" > "$report"
+  exit "$FIRST_EXIT"
+fi
+printf '%s' '{"results": [], "errors": []}' > "$report"
+"""
+TIMEOUTS_ONLY = json.dumps({"results": [], "errors": [{"type": "Timeout", "rule_id": "slow", "path": "a.py"}]})
+
+
+def _findings(tmp_path: Path, report: str, first_exit: int) -> tuple[int, int]:
+    step = next(step for step in _jobs()["scan"]["steps"] if step.get("name") == PARALLEL)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "semgrep").write_text(FINDINGS_STUB)
+    (bin_dir / "semgrep").chmod(0o755)
+    env = {
+        **os.environ,
+        **step["env"],
+        "BASE": "base",
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "STUBS": str(tmp_path),
+        "FIRST_REPORT": report,
+        "FIRST_EXIT": str(first_exit),
+    }
+    done = subprocess.run(["bash", str(WORKER), "baseline"], env=env, capture_output=True, text=True)
+    return done.returncode, len((tmp_path / "calls").read_text().splitlines())
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+@pytest.mark.parametrize(
+    ("report", "first_exit", "code", "scans"),
+    [
+        (TIMEOUTS_ONLY, 1, 0, 2),
+        (TIMEOUTS_ONLY, 0, 0, 1),
+        ("not json", 1, 1, 1),
+        (json.dumps({"results": [], "errors": []}), 1, 1, 1),
+        (json.dumps({"results": [], "errors": [{"type": "Timeout"}, {"type": "SemgrepError"}]}), 1, 1, 1),
+        (json.dumps({"results": [{"check_id": "found"}], "errors": [{"type": "Timeout"}]}), 1, 1, 1),
+    ],
+)
+def test_findings_against_the_base_scan_once_more_only_when_the_report_holds_nothing_but_timeouts(
+    tmp_path: Path, report: str, first_exit: int, code: int, scans: int
+) -> None:
+    assert _findings(tmp_path, report, first_exit) == (code, scans)
+
+
 def test_scan_reads_the_domain_rules_folder_that_holds_rule_files() -> None:
-    step = next(
-        step for step in _jobs()["scan"]["steps"] if step.get("name") == "Own rules hold on their fixtures and the code"
-    )
+    step = next(step for step in _jobs()["scan"]["steps"] if step.get("name") == PARALLEL)
     rules_dir = _ROOT / step["env"]["RULES"]
     assert rules_dir == _ROOT / ".semgrep"
     assert any(_ROOT.glob(".semgrep/*.yml"))
-    assert "semgrep --metrics off --test --strict --config rules rules" in step["run"]
-    assert '--config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .' in step["run"]
+    assert "semgrep --metrics off --test --strict --config rules rules" in _mode("own")
+    assert '--config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .' in _mode("own")
 
 
 def test_own_rules_scan_gives_each_rule_thirty_seconds_on_a_file() -> None:
-    step = next(
-        step for step in _jobs()["scan"]["steps"] if step.get("name") == "Own rules hold on their fixtures and the code"
-    )
-    assert "semgrep scan --error --strict --timeout 30 --metrics off" in step["run"]
+    assert "semgrep scan --error --strict --timeout 30 --metrics off" in _mode("own")
 
 
 def test_scan_runs_on_the_lint_runner_expression_and_charts_on_the_select_expression() -> None:
@@ -817,10 +900,17 @@ def test_feature_tests_install_semgrep_with_the_scan_check_and_pin() -> None:
     assert (feature["run"], feature["env"]) == (scan["run"], scan["env"])
 
 
-def test_no_semgrep_job_or_step_can_pass_on_a_skip_or_an_error():
+def test_no_semgrep_job_or_step_can_pass_on_a_skip_or_an_error() -> None:
     jobs = _jobs()
     assert not {"if", "continue-on-error"} & (set(jobs["scan"]) | set(jobs["charts"]))
-    assert all("if" not in step and "continue-on-error" not in step for job in jobs.values() for step in job["steps"])
+    for job in jobs.values():
+        for step in job["steps"]:
+            assert "continue-on-error" not in step
+            if "if" in step:
+                assert step["name"] == "Retain every shared Thread patch identity"
+                assert step["uses"] == "./.github/actions/retry-upload"
+                assert step["if"] == "always()"
+                assert step["with"]["if-no-files-found"] == "error"
 
 
 def test_wrapper_holds_only_read_permission():
@@ -839,7 +929,7 @@ def test_every_semgrep_job_inherits_the_posix_backend_without_override() -> None
     assert [
         where
         for where, block in blocks
-        if "EIO_BACKEND" in (block.get("env") or {}) or "EIO_BACKEND" in str(block.get("run", ""))
+        if "EIO_BACKEND" in (block.get("env") or {}) or "EIO_BACKEND" in _run_text(block)
     ] == []
 
 
@@ -857,11 +947,11 @@ def test_exactly_one_step_per_ratchet_grades_against_the_base():
         (job, step)
         for job, body in _jobs().items()
         for step in body.get("steps", [])
-        if 'check --base "$base"' in step.get("run", "") or "--baseline-commit" in step.get("run", "")
+        if 'check --base "$base"' in step.get("run", "") or "--baseline-commit" in _run_text(step)
     ]
     assert [(job, step["name"]) for job, step in ratchets] == [
         ("scan", "New test waits keep a bound of ten seconds or more"),
-        ("scan", "Fail on findings new against the base"),
+        ("scan", PARALLEL),
         ("charts", "Guard rules hold on their fixtures and at their computed floors"),
     ]
     assert all(not {"if", "continue-on-error"} & set(step) for _, step in ratchets)

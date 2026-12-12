@@ -4,6 +4,7 @@
 !docker/swarm/requirements.lock
 !docker/swarm-node/versions.lock
 !docker/swarm-node/requirements.lock
+!docker/swarm-node/herdr.json
 !hooks/
 !hooks/**
 !scripts/

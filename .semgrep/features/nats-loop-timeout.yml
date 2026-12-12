@@ -1,0 +1,13 @@
+rules:
+  - id: feature-nats-loop-timeout
+    languages: [python]
+    severity: ERROR
+    message: NATS future waits must have a finite timeout so failed bus calls cannot hold tick threads forever.
+    pattern-either:
+      - pattern: $FUTURE.result()
+      - pattern: $FUTURE.result(None)
+      - pattern: $FUTURE.result(timeout=None)
+    paths:
+      include:
+        - /scripts/events/nats.py
+        - '*.test.py'

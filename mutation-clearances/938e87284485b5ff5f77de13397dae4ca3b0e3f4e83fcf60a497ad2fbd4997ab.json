@@ -1,0 +1,6 @@
+{
+  "scripts/master_login_provenance.py:scripts.master_login_provenance.x__load:62c96bdd141b5438477cd7ffd22956bcf623bf08f8c57d8528abd69e2a484eb2": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns the unchanged value regardless of its type argument; no runtime output changes."
+  }
+}

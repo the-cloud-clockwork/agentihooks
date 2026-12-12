@@ -1,0 +1,6 @@
+{
+  "scripts/profiles/binding.py:scripts.profiles.binding.x_continuation:451d1b536db8aa2b71d7ec2a0c698b131a01329376daf0630996f641c48b629d": {
+    "reader": "standards_reader",
+    "reason": "cast is typing.cast, which returns its second argument unchanged at runtime and never reads the first; replacing the Callable type with None leaves effort_range.launch_args called with the same arguments, so no runtime output changes."
+  }
+}

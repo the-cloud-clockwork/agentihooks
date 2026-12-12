@@ -1,0 +1,18 @@
+rules:
+  - id: feature-home-master-quota
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The Master Quota a front door master shows names its account only when the master landed on its claude ai
+      login: (agent.account or CLAUDE_AI_LOGIN) if landed(agent) == CLAUDE_AI_LOGIN else API. Returning the account on any other route
+      shows a pool token or API key account as if it were the master's Claude login.
+    patterns:
+      - pattern-inside: |
+          def quota(...):
+              ...
+      - pattern: $AGENT.account
+      - pattern-not-inside: "($AGENT.account or CLAUDE_AI_LOGIN) if landed($AGENT) == CLAUDE_AI_LOGIN else API"
+    paths:
+      include:
+        - /scripts/swarm_v2/front_door.py
+        - home-master-quota.test.py

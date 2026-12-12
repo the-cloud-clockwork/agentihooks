@@ -1,6 +1,8 @@
 import io
 import json
 import urllib.error
+import urllib.request
+from collections.abc import Callable
 
 import pytest
 
@@ -143,3 +145,57 @@ def test_a_refused_write_that_is_not_a_conflict_is_not_retried():
     with pytest.raises(openbao_kv.OpenBaoError):
         openbao_kv.merge(_bao(fake), openbao_kv.CODEX_CREDS, {"A": "1"})
     assert len(fake.writes) == 1
+
+
+def _token_api(reply: bytes) -> tuple[list[urllib.request.Request], Callable[..., io.BytesIO]]:
+    """An opener answering every token call with reply, keeping the requests it saw."""
+    seen: list[urllib.request.Request] = []
+
+    def opener(request: urllib.request.Request, timeout: float | None = None) -> io.BytesIO:
+        assert timeout == 20
+        seen.append(request)
+        return io.BytesIO(reply)
+
+    return seen, opener
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_token_is_created_through_its_role_on_the_auth_mount() -> None:
+    seen, opener = _token_api(b'{"auth": {"client_token": "member-token", "accessor": "member-accessor"}}')
+
+    created = openbao_kv.create_token(_bao(opener), "agentihooks-hive-member", {"policies": ["agentihooks-hive"]})
+
+    assert created == ("member-token", "member-accessor")
+    [request] = seen
+    assert request.full_url == f"{BAO_URL}/v1/auth/token/create/agentihooks-hive-member"
+    assert request.get_method() == "POST"
+    assert request.get_header("X-vault-token") == BAO_TOKEN
+    assert isinstance(request.data, bytes)
+    assert json.loads(request.data) == {"policies": ["agentihooks-hive"]}
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+@pytest.mark.parametrize(
+    "reply", [b"{}", b'{"auth": null}', b'{"auth": {"client_token": "t"}}', b'{"auth": {"accessor": "a"}}']
+)
+def test_a_token_create_reply_without_a_token_and_its_accessor_is_refused(reply: bytes) -> None:
+    _, opener = _token_api(reply)
+
+    with pytest.raises(openbao_kv.OpenBaoError, match="no client token and accessor") as refused:
+        openbao_kv.create_token(_bao(opener), "agentihooks-hive-member", {})
+
+    assert refused.value.status == 0
+    assert str(refused.value).startswith("OpenBao request failed: ")
+
+
+@pytest.mark.feature("hive-member-openbao-token")
+def test_a_token_is_revoked_by_its_accessor_on_the_auth_mount() -> None:
+    seen, opener = _token_api(b"")
+
+    openbao_kv.revoke_accessor(_bao(opener), "member-accessor")
+
+    [request] = seen
+    assert request.full_url == f"{BAO_URL}/v1/auth/token/revoke-accessor"
+    assert request.get_method() == "POST"
+    assert isinstance(request.data, bytes)
+    assert json.loads(request.data) == {"accessor": "member-accessor"}

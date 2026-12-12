@@ -1,0 +1,22 @@
+rules:
+  - id: feature-tick-cpu-measurement
+    languages: [python]
+    severity: ERROR
+    message: Preserve unknown thread CPU and reject windows with fewer than sixty complete passes.
+    pattern-either:
+      - pattern: $ROW.get("own_cpu_s", 0)
+      - pattern: $ROW.get("own_cpu_s") or 0
+      - patterns:
+          - pattern: |
+              def _window(...):
+                ...
+          - pattern-not: |
+              def _window(...):
+                ...
+                if complete < 60:
+                  errors.append("too_few_passes")
+                ...
+    paths:
+      include:
+        - /scripts/tick/cpu_measure.py
+        - '*.test.py'
