@@ -363,7 +363,8 @@ workers:
     coolOffSeconds: 1800
     # The time the release hook watches a newly serving hive before it stamps the lease healthy: every pod of the
     # worker's current ReplicaSet must stay Running and Ready, with no pod replaced and no container restarted. A
-    # failure keeps the lease held, halting every later hive. 0 skips the watch.
+    # failure keeps the lease held, halting every later hive. 0 skips the watch; at most 1200, so the release Job's
+    # 5500 second deadline holds its retries.
     startProbeSeconds: 120
     # Pod stamp; each new value rolls the hives one at a time. Empty takes the release chart's version when the worker tag is release.
     release: ""

@@ -7,6 +7,9 @@
 {{- $drain := int $workers.rollout.drainSeconds }}
 {{- $progress := int (include "swarm.workerProgressDeadlineSeconds" .) }}
 {{- $startProbe := int (required "workers.rollout.startProbeSeconds is required" $workers.rollout.startProbeSeconds) }}
+{{- if or (lt $startProbe 0) (gt $startProbe 1200) }}
+{{- fail "workers.rollout.startProbeSeconds must be between 0 and 1200" }}
+{{- end }}
 {{- $budget := add $drain $progress $startProbe 300 }}
 {{- $window := $workers.rollout.syncWindow | default dict }}
 {{- $windowSeconds := 0 }}

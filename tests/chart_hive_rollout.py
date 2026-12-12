@@ -134,6 +134,24 @@ def test_a_drain_that_consumes_the_rollout_budget_is_refused() -> None:
         raise AssertionError("an hour long drain must not render")
 
 
+def test_a_start_probe_outside_its_range_is_refused() -> None:
+    for seconds in ("1201", "-1"):
+        try:
+            render(f"workers.rollout.startProbeSeconds={seconds}")
+        except subprocess.CalledProcessError as error:
+            assert "workers.rollout.startProbeSeconds must be between 0 and 1200" in error.stderr
+        else:
+            raise AssertionError(f"a {seconds} second start probe must not render")
+    release = next(
+        item
+        for item in render("workers.rollout.startProbeSeconds=1200")
+        if item["kind"] == "Job" and item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PostSync"
+    )
+    command = release["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert command[command.index("--start-probe-seconds") + 1] == "1200"
+    assert release["spec"]["activeDeadlineSeconds"] > 4 * 1200
+
+
 def test_the_release_stamp_annotates_only_leased_hive_pods():
     image = "ghcr.io/the-cloud-clockwork/agentihooks-hive-worker:2.17.471"
     unstamped = next(item for item in render() if item["kind"] == "Deployment")
@@ -375,6 +393,7 @@ if __name__ == "__main__":
     test_every_roll_acquires_before_sync_and_releases_after_serving()
     test_hives_in_one_release_have_distinct_sync_waves()
     test_a_drain_that_consumes_the_rollout_budget_is_refused()
+    test_a_start_probe_outside_its_range_is_refused()
     test_disabled_rollouts_do_not_require_a_new_worker_image()
     test_storage_preparation_is_not_suppressed_by_native_rollout_hooks()
     test_the_release_stamp_annotates_only_leased_hive_pods()
