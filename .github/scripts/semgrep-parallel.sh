@@ -18,7 +18,14 @@ own() {
 }
 
 baseline() {
-  local config rule code=0 args=() report="$RUNNER_TEMP/semgrep.json"
+  local config rule helper listed changed code=0 args=() helpers=() report="$RUNNER_TEMP/semgrep.json"
+  listed="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../../scripts/ci_test_helpers.py" .)"
+  [[ -z "$listed" ]] || mapfile -t helpers <<< "$listed"
+  echo "CI helpers listed under tests: ${#helpers[@]}: ${helpers[*]}"
+  changed=""
+  if ((${#helpers[@]})); then changed="$(git diff --name-only "$BASE" -- "${helpers[@]}")"; fi
+  helpers=()
+  [[ -z "$changed" ]] || mapfile -t helpers <<< "$changed"
   for config in $CONFIGS; do args+=(--config "$config"); done
   args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")
   for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "$rule"); done
@@ -34,6 +41,17 @@ baseline() {
   if [[ "$code" == 0 ]] && ! jq -e '(.results | type) == "array" and (.errors | type) == "array"' "$report" > /dev/null 2>&1; then
     echo "Semgrep passed but wrote no valid report to $report" >&2
     code=1
+  fi
+  if [[ "$code" == 0 ]] && ((${#helpers[@]})); then
+    echo "Scanning the changed CI helpers past .semgrepignore: ${helpers[*]}"
+    report="$RUNNER_TEMP/semgrep-helpers.json"
+    semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --x-ignore-semgrepignore-files --baseline-commit "$BASE" --json-output="$report" "${helpers[@]}" || code=$?
+    for helper in "${helpers[@]}"; do
+      if [[ "$code" == 0 ]] && ! jq -e --arg path "$helper" 'any(.paths.scanned[]?; . == $path)' "$report" > /dev/null; then
+        echo "Semgrep did not scan the CI helper $helper" >&2
+        code=1
+      fi
+    done
   fi
   return "$code"
 }
