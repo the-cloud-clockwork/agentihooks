@@ -188,6 +188,33 @@ def test_diff_discovers_only_changed_source_python_files(tmp_path):
     assert discover_changes(tmp_path, base, "HEAD") == {"hooks/new.py": {1, 2}, "scripts/space name.py": {1, 2}}
 
 
+@pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
+def test_diff_discovers_a_changed_ci_helper_but_not_test_files_or_unrun_helpers(tmp_path: Path) -> None:
+    import subprocess
+
+    from scripts.ci_mutation.scope import discover_changes
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=tmp_path).decode().strip()
+
+    git("init")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "test")
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text("run: python -m tests.shards --root .\n")
+    (tmp_path / "tests").mkdir()
+    for name in ("shards.py", "unrun.py", "test_shards.py"):
+        (tmp_path / "tests" / name).write_text("VALUE = 1\n")
+    git("add", "--all")
+    git("commit", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    for name in ("shards.py", "unrun.py", "test_shards.py"):
+        (tmp_path / "tests" / name).write_text("VALUE = 1\n\n\ndef f():\n    return 2\n")
+    git("add", "--all")
+    git("commit", "-m", "head")
+    assert discover_changes(tmp_path, base, "HEAD") == {"tests/shards.py": {2, 3, 4, 5}}
+
+
 def _repo(tmp_path):
     import subprocess
 

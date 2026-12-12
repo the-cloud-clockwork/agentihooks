@@ -23,6 +23,7 @@ from scripts.ci_mutation import scope
 from scripts.ci_mutation.browser import needs_browser
 from scripts.ci_mutation.scope import discover_changes, graded_green, module_facts, own_bases, select_tests, test_file
 from scripts.ci_mutation.selection import file_seconds, mutation_counts, partition, stats_shards
+from scripts.ci_test_helpers import helpers
 from scripts.ci_test_plan import find_record
 from scripts.collection_imports import SDK_GROUP, loads_heavy, loads_sdk_when_run
 from scripts.dep_manifest import (
@@ -117,7 +118,16 @@ def every_test(root: Path) -> list[str]:
 
 def touches_code(root: Path, base: str, head: str) -> bool:
     names = _git(
-        root, "diff", "--name-only", "-z", f"{base}...{head}", "--", "hooks/", "scripts/", ".github/coverage/"
+        root,
+        "diff",
+        "--name-only",
+        "-z",
+        f"{base}...{head}",
+        "--",
+        "hooks/",
+        "scripts/",
+        ".github/coverage/",
+        *helpers(root),
     ).split("\0")
     return any(name.endswith(".py") for name in names)
 
