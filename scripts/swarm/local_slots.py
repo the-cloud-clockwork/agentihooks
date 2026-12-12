@@ -155,9 +155,10 @@ def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = Fa
                 for budget, expired in budgets:
                     if expired:
                         pipe.hdel(budget.key, *expired)
-                    pipe.pexpire(budget.key, PENDING_MS)
                 for (bucket, name), (_, at) in receipts.items():
                     pipe.hset(bucket, name, at)
+                for budget, _ in budgets:
+                    pipe.pexpire(budget.key, PENDING_MS)
                 pipe.execute()
                 request.receipts.update(receipts)
                 return len(names)

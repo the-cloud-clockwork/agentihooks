@@ -9,6 +9,7 @@ from scripts import launch_admission as guard
 from scripts.hive import account_slots
 from scripts.swarm import capacity, local_slots
 from scripts.swarm.store import AgentRecord
+from tests.hive.test_controller_launch import setup as setup
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
