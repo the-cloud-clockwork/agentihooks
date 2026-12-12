@@ -1,0 +1,16 @@
+{
+  "id": "slave-respawn-backoff",
+  "origin": "regression",
+  "operator_words": "protect the slave against regression and give slaves retries so a slave is never down, the same as the master. When a slave is down, the master's first priority is to bring its slave back.",
+  "ordered_at": "2026-12-12",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-respawn-backoff",
+  "behaviour": "A failed slave launch records consecutive failures and the next attempt time per slave seat; the slave seats step skips a seat inside its window and relaunches it once the window ends, with windows of one, two, four and eight minutes, then fifteen; a live slave clears the record.",
+  "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats._place, scripts.swarm_v2.slave_seats.backoff_ms",
+  "semgrep_rule": "feature-slave-respawn-backoff",
+  "tests": [
+    "tests/tick/steps/test_slave_respawn.py::test_a_failed_launch_records_one_failure_and_the_next_attempt_a_minute_out",
+    "tests/tick/steps/test_slave_respawn.py::test_a_pass_inside_the_window_skips_the_seat_without_spawning",
+    "tests/tick/steps/test_slave_respawn.py::test_the_window_grows_one_two_four_eight_then_stays_at_fifteen_minutes",
+    "tests/tick/steps/test_slave_respawn.py::test_a_slave_that_fails_twice_is_placed_on_the_third_attempt_and_its_record_cleared"
+  ]
+}

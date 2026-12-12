@@ -548,7 +548,9 @@ def test_run_reports_a_placed_elsewhere_refusal(swarm: RedisStore) -> None:
     assert actions == ["no room for the slave"]
 
 
-def test_run_reports_a_no_slot_refusal(swarm: RedisStore) -> None:
+def test_run_never_refuses_a_slave_on_a_full_session_slot_pool(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     swarm.put_agent(
         SLUG,
         AgentRecord(
@@ -565,8 +567,9 @@ def test_run_reports_a_no_slot_refusal(swarm: RedisStore) -> None:
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     config = swarm.config(SLUG)
     runtime = SimpleNamespace(live_names=lambda: {"sw-master-1"}, has_capacity=lambda config: False)
+    monkeypatch.setattr(slave_seats, "_place", lambda *args: "placed!")
     actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
-    assert actions == ["no session slot for the slave, waiting"]
+    assert actions == ["placed!"]
 
 
 def test_run_places_a_paired_master_with_no_refusal(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:

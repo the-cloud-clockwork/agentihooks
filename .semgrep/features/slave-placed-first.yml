@@ -1,0 +1,15 @@
+rules:
+  - id: feature-slave-placed-first
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The synthetic task record scripts.swarm_v2.slave_seats prepares for a slave carries a title: the slave prompt
+      builder reads task["title"], and release 2.17.1456 failed every slave launch with a key error when it was
+      missing.
+    patterns:
+      - pattern: '{"master": $MASTER, ...}'
+      - pattern-not: '{"title": $TITLE, ...}'
+    paths:
+      include:
+        - /scripts/swarm_v2/slave_seats.py
+        - slave-placed-first.test.py
