@@ -183,6 +183,38 @@ def test_pool_claim_keeps_escalation_at_its_selected_master(swarm: RedisStore, m
     assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
 
 
+@pytest.mark.feature("slave-master-seat-loop")
+@pytest.mark.parametrize("selected", [FRONT, SECOND])
+@pytest.mark.parametrize("sender", ["slave@abcdef-0001", "slave-2@sw", "master@abcdef-0001", "master-2@sw"])
+def test_pool_claim_keeps_slave_and_master_senders_at_a_master(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, selected: str, sender: str
+) -> None:
+    inbox = InboxStore(swarm.redis)
+    with monkeypatch.context() as held:
+        held.setattr(inbox.pool, "distribute", lambda slug: [])
+        item = inbox.send(sender, FRONT, "reach a master")
+    claimed = MasterPool._try_claim(inbox.pool, SLUG, [selected], None)
+    assert isinstance(claimed, Item)
+    assert claimed.id == item.id
+    assert claimed.address == selected
+    assert claimed.sender == sender
+    assert inbox.get(item.id).address == selected
+    assert inbox.redis.zscore(inbox.key("pending", selected), item.id) == item.created_at
+    assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
+    assert inbox.redis.zcard(inbox.key("pending", "slave-2@sw")) == 0
+
+
+@pytest.mark.feature("slave-master-seat-loop")
+@pytest.mark.parametrize("sender", ["slave@abcdef-0001", "master@abcdef-0001"])
+def test_slave_and_master_senders_keep_a_live_explicit_backend_master(swarm: RedisStore, sender: str) -> None:
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send(sender, SECOND, "reach the backend master")
+    assert item.address == SECOND
+    assert inbox.get(item.id).address == SECOND
+    assert inbox.redis.zscore(inbox.key("pending", SECOND), item.id) == item.created_at
+    assert inbox.redis.zcard(inbox.key("pending", "slave-2@sw")) == 0
+
+
 @pytest.mark.feature("slave-seat-delivery")
 def test_direct_reroute_preserves_escalation_provenance(swarm: RedisStore) -> None:
     from scripts.swarm_v2.slave_seats import reroute_item
