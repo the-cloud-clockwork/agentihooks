@@ -57,7 +57,9 @@ class Kubernetes:
     def __init__(self, *, local: bool = False) -> None:
         from scripts.swarm_v2.kubernetes.client import KubeHttp
 
-        self.send = kubectl_send if local else KubeHttp.in_cluster(os.environ).send
+        self.send: Callable[[str, str, Json | None], tuple[int, Json]] = (
+            kubectl_send if local else KubeHttp.in_cluster(os.environ).send
+        )
 
     def request(self, method: str, path: str, body: Json | None = None) -> Json | None:
         status, result = self.send(method, path, body)
