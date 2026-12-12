@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1465 · 2026-12-12
+
+### 2026-12-11 · 84a62b4800cb · #15750 · @agenticore-app
+
+**Give the slave seat its own opening prompt**
+
+Previously, a newly spawned slave seat had no dedicated entry in the prompt builder's SEATS table, so it fell through to the generic engineer branch and opened with dev-cycle, worktree, red-test and pull-request steps that don't apply to it. This change adds a slave-specific seat builder that reads the slave's spawn record (id, title, master) and produces an opening prompt naming its master, listing the master seat crons it inherits, its report cron, and the authority that remains with its master, without a fallback master seat. All other prompts (master, dispatcher, expert, worker, carried hive) are unaffected.
+
+### 2026-12-11 · d322ff5addc0 · #15754 · @agenticore-app
+
+**Count the slave seat outside the hive worker cap**
+
+This change fixes a real bug where a slave agent was wrongly counted against a hive's eng/ci worker cap, causing the hub to refuse legitimate workstation tasks even when capacity should have been free. Slave seats are now excluded from worker counting at all four relevant sites—hive spawn placement, the admission check, local slots counting, and the `hive list` display—matching how masters are already treated. This restores the intended rule that every master may run alongside a slave without consuming the operator's allotted eng/ci capacity, while leaving master exclusion, placement checks, and other unrelated logic untouched.
+
 ## v2.17.1464 · 2026-12-12
 
 ### 2026-12-11 · 43400ae85c9e · #15748 · @agenticore-app
