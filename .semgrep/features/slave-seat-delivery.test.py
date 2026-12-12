@@ -1,6 +1,5 @@
 from typing import Any
 
-from scripts.inbox.pool import _keeps_master_sender
 from scripts.swarm_v2 import slave_seats
 
 
@@ -35,22 +34,9 @@ def unguarded_pool(pipe: Any, key: str, address: str) -> str:
     return delivered
 
 
-def escalation_only_pool(pipe: Any, key: str, address: str, item: Any) -> str:
-    delivered = "master@sw"
-    # ruleid: feature-slave-seat-delivery
-    if address and pipe.hget(key, "occupant") and not item.ref.startswith("inbox-escalation:"):
-        delivered = address
-    return delivered
-
-
 def guarded_pool(pipe: Any, key: str, address: str, item: Any) -> str:
     delivered = "master@sw"
     # ok: feature-slave-seat-delivery
-    if (
-        address
-        and pipe.hget(key, "occupant")
-        and not item.ref.startswith("inbox-escalation:")
-        and not _keeps_master_sender(item.sender, scheduler_cron=item.scheduler_cron)
-    ):
+    if address and pipe.hget(key, "occupant") and not item.ref.startswith("inbox-escalation:"):
         delivered = address
     return delivered

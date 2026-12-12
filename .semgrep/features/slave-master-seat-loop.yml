@@ -1,0 +1,16 @@
+rules:
+  - id: feature-slave-master-seat-loop
+    languages: [python]
+    severity: ERROR
+    message: Pool claims must preserve slave and ordinary master senders through the sender policy helper.
+    patterns:
+      - pattern: |
+          if $ADDRESS and $PIPE.hget($KEY, "occupant") and ...:
+              delivered = $ADDRESS
+      - pattern-not: |
+          if $ADDRESS and $PIPE.hget($KEY, "occupant") and ... and not _keeps_master_sender($ITEM.sender, scheduler_cron=$ITEM.scheduler_cron) and ...:
+              delivered = $ADDRESS
+    paths:
+      include:
+        - /scripts/inbox/pool.py
+        - slave-master-seat-loop.test.py

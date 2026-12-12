@@ -6,7 +6,7 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-to-master-seat-loop",
   "behaviour": "Pool claims preserve slave and ordinary master sender exemptions and deliver their messages to the selected master. Explicit live backend master addresses remain direct. Worker mail and scheduled master work continue to reach paired slaves; unread escalations remain on masters. Scheduler provenance survives queued claims by a fresh inbox store; legacy items default to ordinary messages.",
   "seam": "scripts.inbox.pool.MasterPool._try_claim, scripts.inbox.store.InboxStore.send",
-  "semgrep_rule": "feature-slave-seat-delivery",
+  "semgrep_rule": "feature-slave-master-seat-loop",
   "tests": [
     "tests/inbox/test_slave_seat_delivery.py::test_pool_claim_keeps_slave_and_master_senders_at_a_master",
     "tests/inbox/test_slave_seat_delivery.py::test_slave_and_master_senders_keep_a_live_explicit_backend_master",
