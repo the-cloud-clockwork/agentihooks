@@ -479,6 +479,27 @@ def test_front_door_to_its_own_slave_passes(world: cases.World, operation: str) 
     assert world.refusals() == 0
 
 
+@pytest.mark.feature("numbered-master-owns-its-slave")
+@pytest.mark.parametrize("retirement", ["asked", "finished"])
+def test_front_door_messages_a_slave_once_its_paired_master_is_no_longer_live(
+    world: cases.World, retirement: str
+) -> None:
+    name, address = paired_slave(world)
+    third_live_master(world)
+    if retirement == "asked":
+        asked_to_retire(world, "")
+    else:
+        world.down(SECOND_NAME)
+    assert master_fence.Seats(SLUG, world.store, {}).live == [LEAD, f"master-3@{SLUG}"]
+
+    sent = send(world, LEAD_NAME, address)
+
+    item = inbox(world).get(sent["id"])
+    assert (item.sender, item.address, item.text) == (LEAD_NAME, address, "One more thing")
+    assert item.id in {mail.id for mail in inbox(world).open_mail(name)}
+    assert world.refusals() == 0
+
+
 @pytest.mark.feature("pooled-claimant-reply")
 def test_a_backend_master_replies_to_a_claimant_item_it_took_from_the_master_pool(
     world: cases.World, monkeypatch: pytest.MonkeyPatch

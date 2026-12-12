@@ -128,7 +128,8 @@ def check_send(inbox: "InboxStore", sender: str, address: str) -> None:
         if len(seats.live) < 2 or _doctor_master_send(inbox, seats, sender, address):
             return
         if is_slave_bare(task):
-            owner = seat_address(slug, master_of_slave(task))
+            paired = seat_address(slug, master_of_slave(task))
+            owner = paired if paired in seats.live else seats.lead
         else:
             seats.doc = _ledger_state(slug)
             owner, _ = seats.owner(f"{TASKS}{task}", {})

@@ -2,13 +2,14 @@
   "id": "numbered-master-owns-its-slave",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3018",
-  "behaviour": "A master sends and replies to its paired slave while another numbered master is refused naming the paired owner and the front door keeps access to its own slave.",
+  "behaviour": "A master sends and replies to its paired slave while another numbered master is refused naming the paired owner, and the front door keeps access to its own slave and inherits a slave whose paired master is no longer live.",
   "seam": "Message send and reply through the inbox CLI owner fence, observed in the slave inbox",
   "semgrep_rule": "feature-numbered-master-owns-its-slave",
   "tests": [
     "tests/test_swarm_v2_task_owner.py::test_numbered_master_send_to_its_own_slave_lands_in_the_slave_inbox",
     "tests/test_swarm_v2_task_owner.py::test_numbered_master_reply_to_its_own_slave_lands_in_the_slave_inbox",
     "tests/test_swarm_v2_task_owner.py::test_another_numbered_master_to_a_slave_is_refused_naming_the_paired_master",
-    "tests/test_swarm_v2_task_owner.py::test_front_door_to_its_own_slave_passes"
+    "tests/test_swarm_v2_task_owner.py::test_front_door_to_its_own_slave_passes",
+    "tests/test_swarm_v2_task_owner.py::test_front_door_messages_a_slave_once_its_paired_master_is_no_longer_live"
   ]
 }
