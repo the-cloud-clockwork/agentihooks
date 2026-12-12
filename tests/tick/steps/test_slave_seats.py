@@ -24,7 +24,7 @@ def test_slave_seats() -> None:
     ) == (
         "master seats",
         "tick",
-        "slave-seat-tick-step",
+        "slave-seat-launch-detached",
         frozenset(),
         True,
         True,

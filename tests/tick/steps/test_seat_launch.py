@@ -1,0 +1,379 @@
+"""Slave seat and master fill launches reserve their seat, start a detached child and report on the next pass."""
+
+import json
+from contextlib import nullcontext
+from importlib import import_module
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from scripts.swarm import lease, seat_crons, seat_launch
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_v2 import master_fill, slave_seats
+from scripts.swarm_v2.masters import MasterSeats
+from scripts.tick import registry
+from tests.swarm.test_tick import FakeRuntime
+
+SEAT_LAUNCH_SPAWN = True
+SLUG = "sw"
+FRONT = f"master@{SLUG}"
+SLAVE_SEAT = f"slave@{SLUG}"
+SECOND = f"master-2@{SLUG}"
+SLAVE_FEATURE = "slave-seat-launch-detached"
+MASTER_FEATURE = "master-fill-launch-detached"
+
+
+@pytest.fixture
+def store() -> RedisStore:
+    import fakeredis
+
+    swarm = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    swarm.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
+    return swarm
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> list[tuple[list[str], dict[str, Any]]]:
+    started: list[tuple[list[str], dict[str, Any]]] = []
+
+    def spawn(argv: list[str], **kwargs: Any) -> SimpleNamespace:
+        started.append((argv, kwargs))
+        return SimpleNamespace(pid=4321)
+
+    monkeypatch.setattr(seat_launch, "SWARM_HOME", tmp_path / "nested" / "swarm-home")
+    monkeypatch.setattr(seat_launch.master_fallback, "launch_env", lambda environ: {"PATH": "/safe/bin"})
+    monkeypatch.setattr(
+        seat_launch,
+        "subprocess",
+        SimpleNamespace(Popen=spawn, DEVNULL=seat_launch.subprocess.DEVNULL, STDOUT=seat_launch.subprocess.STDOUT),
+    )
+    return started
+
+
+def _held_runtime(**fields: Any) -> SimpleNamespace:
+    return SimpleNamespace(held=lease.Lease("host", 7, 999999), **fields)
+
+
+def _start(store: RedisStore, lane: str = SLAVE, seat: str = "slave", payload: Any = None) -> list[str]:
+    return seat_launch.start(
+        SLUG, store.config(SLUG), store, _held_runtime(), lane, seat, payload or {"master": "m1"}, 1
+    )
+
+
+def _token(store: RedisStore, seat: str = SLAVE_SEAT) -> str:
+    return json.loads(store.redis.get(seat_launch.key(store, SLUG, seat)))["token"]
+
+
+def _hold_master(store: RedisStore, name: str = "sw-master-1") -> AgentRecord:
+    master = AgentRecord(
+        name, MASTER, MASTER, seat=FRONT, harness="claude", model="opus", effort="high", state="working"
+    )
+    store.put_agent(SLUG, master)
+    store.seats.occupy(FRONT, name, at=1)
+    return master
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_a_seat_is_reserved_before_its_child_starts_and_a_second_pass_does_not_duplicate_it(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]]
+) -> None:
+    assert _start(store) == [f"started detached slave launch 4321 in seat {SLAVE_SEAT}"]
+    ((argv, options),) = calls
+    assert argv[1:4] == ["-P", "-m", seat_launch.MODULE]
+    assert argv[4:] == [SLUG, SLAVE_SEAT, _token(store)]
+    assert options["start_new_session"] is True
+    assert options["stdin"] == seat_launch.subprocess.DEVNULL
+    assert options["stderr"] == seat_launch.subprocess.STDOUT
+    assert options["env"] == {"PATH": "/safe/bin"}
+    assert options["stdout"].name.endswith(f"/{SLUG}/seat-launch.log")
+    assert options["stdout"].closed
+    assert 0 < store.redis.pttl(seat_launch.key(store, SLUG, SLAVE_SEAT)) <= seat_launch.LIFETIME_MS
+    assert _start(store) == []
+    assert len(calls) == 1
+    assert seat_launch.reserved(store, SLUG) == {SLAVE_SEAT}
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_a_reserved_seat_counts_as_taken_for_slaves_and_masters(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]]
+) -> None:
+    _start(store)
+    _start(store, MASTER, "master-2", {"owns": [], "masters": 2})
+    assert SLAVE_SEAT in slave_seats.taken_slave_seats(store, SLUG, set())
+    assert SECOND in master_fill.taken_seats(store, SLUG, set())
+    store.redis.delete(seat_launch.key(store, SLUG, SLAVE_SEAT))
+    assert seat_launch.reserved(store, SLUG) == {SECOND}
+    assert SLAVE_SEAT not in slave_seats.taken_slave_seats(store, SLUG, set())
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_a_failed_process_start_releases_its_reservation(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    monkeypatch.setattr(seat_launch, "SWARM_HOME", tmp_path)
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise OSError("no process")
+
+    monkeypatch.setattr(seat_launch.subprocess, "Popen", fail)
+    with pytest.raises(OSError, match="no process"):
+        _start(store)
+    assert seat_launch.reserved(store, SLUG) == set()
+    assert store.redis.get(seat_launch.key(store, SLUG, SLAVE_SEAT)) is None
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_a_late_child_cannot_release_another_reservation(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]]
+) -> None:
+    _start(store)
+    reservation = store.redis.get(seat_launch.key(store, SLUG, SLAVE_SEAT))
+    seat_launch.release(store, SLUG, SLAVE_SEAT, json.dumps({"token": "other", "lane": SLAVE}), ["late"])
+    assert store.redis.get(seat_launch.key(store, SLUG, SLAVE_SEAT)) == reservation
+    assert seat_launch.run(store, SLUG, SLAVE_SEAT, "other token") == []
+    assert seat_launch.reserved(store, SLUG) == {SLAVE_SEAT}
+    assert seat_launch.results(store, SLUG, SLAVE) == []
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_a_child_with_an_old_controller_epoch_refuses_and_the_next_pass_reports_it(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _start(store)
+    _start(store, MASTER, "master-2", {"owns": [], "masters": 2})
+    monkeypatch.setattr(lease, "current", lambda *args: lease.Lease("other", 8, 999999))
+    place = Mock()
+    monkeypatch.setattr(seat_launch, "place", place)
+    refused = [f"slave launch refused in seat {SLAVE_SEAT}: the controller lease changed before dispatch"]
+    assert seat_launch.run(store, SLUG, SLAVE_SEAT, _token(store)) == refused
+    place.assert_not_called()
+    assert seat_launch.reserved(store, SLUG) == {SECOND}
+    assert seat_launch.results(store, SLUG, SLAVE) == refused
+    assert seat_launch.results(store, SLUG, SLAVE) == []
+    assert seat_launch.results(store, SLUG, MASTER) == []
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_a_child_that_raises_releases_its_reservation_and_the_next_pass_reports_it(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _start(store)
+
+    def failure(*args: Any) -> None:
+        raise RuntimeError("lease read failed")
+
+    monkeypatch.setattr(lease, "current", failure)
+    with pytest.raises(RuntimeError, match="lease read failed"):
+        seat_launch.run(store, SLUG, SLAVE_SEAT, _token(store))
+    assert seat_launch.reserved(store, SLUG) == set()
+    assert seat_launch.results(store, SLUG, SLAVE) == [f"slave launch failed in seat {SLAVE_SEAT}: lease read failed"]
+    result = store.key(SLUG, "seat-launch-results", SLAVE)
+    assert store.redis.exists(result) == 0
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+@pytest.mark.parametrize("state", ["stopping", "stopped"])
+def test_a_stopping_swarm_starts_no_child(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]], state: str
+) -> None:
+    config = SimpleNamespace(state=state)
+    assert seat_launch.start(SLUG, config, store, _held_runtime(), SLAVE, "slave", {"master": "m1"}, 1) == []
+    assert calls == []
+    assert seat_launch.reserved(store, SLUG) == set()
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_the_child_places_its_seat_under_the_controller_lease_and_the_next_pass_reads_it(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import controller
+
+    routed = import_module("scripts.swarm_v2.runtime.routed")
+    held = lease.Lease("host", 7, 999999)
+    payload = {"master": "sw-master-1"}
+    seat_launch.start(SLUG, store.config(SLUG), store, _held_runtime(), SLAVE, "slave", payload, 1)
+    herdr, deferred, routed_runtime, fenced, deployment = object(), object(), object(), object(), object()
+    held_pass = Mock(return_value=nullcontext())
+    deferring = Mock(return_value=deferred)
+    routing = Mock(return_value=routed_runtime)
+    fencing = Mock(return_value=fenced)
+    deployment_for = Mock(return_value=deployment)
+    place = Mock(return_value="spawned slave sw-slave-1 in seat slave@sw")
+    monkeypatch.setattr(lease, "current", Mock(return_value=held))
+    monkeypatch.setattr(lease, "held_pass", held_pass)
+    monkeypatch.setattr(lease, "now_ms", Mock(return_value=55))
+    monkeypatch.setattr(seat_launch, "HerdrRuntime", lambda: herdr)
+    monkeypatch.setattr(seat_launch, "deferring", deferring)
+    monkeypatch.setattr(routed, "routed", routing)
+    monkeypatch.setattr(controller, "FencedRuntime", fencing)
+    monkeypatch.setattr(controller, "deployment_for", deployment_for)
+    monkeypatch.setattr(seat_launch, "place", place)
+    config = store.config(SLUG)
+    assert seat_launch.run(store, SLUG, SLAVE_SEAT, _token(store)) == ["spawned slave sw-slave-1 in seat slave@sw"]
+    held_pass.assert_called_once_with(store, SLUG, held)
+    deferring.assert_called_once_with(herdr)
+    routing.assert_called_once_with(herdr=deferred)
+    deployment_for.assert_called_once_with(config, seat_launch.os.environ)
+    fencing.assert_called_once_with(store, SLUG, held, routed_runtime, deployment)
+    place.assert_called_once_with(SLUG, config, store, fenced, SLAVE, "slave", payload, 55)
+    assert seat_launch.reserved(store, SLUG) == set()
+    assert seat_launch.results(store, SLUG, SLAVE) == ["spawned slave sw-slave-1 in seat slave@sw"]
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_place_sends_each_lane_to_its_own_child_body(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    slave, master = Mock(return_value="slave placed"), Mock(return_value="master placed")
+    monkeypatch.setattr(slave_seats, "launch", slave)
+    monkeypatch.setattr(master_fill, "launch", master)
+    config, runtime = store.config(SLUG), object()
+    assert seat_launch.place(SLUG, config, store, runtime, SLAVE, "slave", {"master": "m1"}, 3) == "slave placed"
+    assert seat_launch.place(SLUG, config, store, runtime, MASTER, "master-2", {"owns": []}, 4) == "master placed"
+    slave.assert_called_once_with(SLUG, config, store, runtime, "slave", {"master": "m1"}, 3)
+    master.assert_called_once_with(SLUG, config, store, runtime, "master-2", {"owns": []}, 4)
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_slave_seats_run_starts_a_detached_launch_and_the_next_pass_returns_its_result(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    master = _hold_master(store)
+    monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
+
+    def never(*args: Any) -> None:
+        raise AssertionError("the pass must not spawn")
+
+    runtime = _held_runtime(live_names=lambda: {master.name}, has_capacity=lambda config: True, spawn=never)
+    config = store.config(SLUG)
+    assert slave_seats.run(SLUG, config, store, runtime, {}, 5) == [
+        f"started detached slave launch 4321 in seat {SLAVE_SEAT}"
+    ]
+    claim = json.loads(store.redis.get(seat_launch.key(store, SLUG, SLAVE_SEAT)))
+    assert (claim["lane"], claim["name"], claim["payload"]) == (SLAVE, "slave", {"master": master.name})
+    assert slave_seats.run(SLUG, config, store, runtime, {}, 6) == []
+    assert len(calls) == 1
+    reservation = store.redis.get(seat_launch.key(store, SLUG, SLAVE_SEAT))
+    store.put_agent(SLUG, AgentRecord("sw-slave-1", SLAVE, "slave", seat=SLAVE_SEAT, state="starting"))
+    seat_launch.release(store, SLUG, SLAVE_SEAT, reservation, ["spawned slave sw-slave-1 in seat slave@sw"])
+    assert slave_seats.run(SLUG, config, store, runtime, {}, 7) == ["spawned slave sw-slave-1 in seat slave@sw"]
+    assert len(calls) == 1
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_the_slave_child_places_through_the_place_body_while_its_master_holds_the_seat(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    master = _hold_master(store)
+    placed: list[tuple[Any, ...]] = []
+
+    def fake_place(*args: Any) -> str:
+        placed.append(args)
+        return "placed!"
+
+    monkeypatch.setattr(slave_seats, "_place", fake_place)
+    config, runtime = store.config(SLUG), object()
+    assert slave_seats.launch(SLUG, config, store, runtime, "slave", {"master": master.name}, 9) == "placed!"
+    ((slug, cfg, swarm, used, bare, record, now),) = placed
+    assert (slug, cfg, swarm, used, bare, record.name, now) == (SLUG, config, store, runtime, "slave", master.name, 9)
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+@pytest.mark.parametrize("named", ["sw-master-9", "sw-master-1"])
+def test_the_slave_child_refuses_when_its_master_no_longer_holds_the_seat(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, named: str
+) -> None:
+    if named == "sw-master-1":
+        store.put_agent(SLUG, AgentRecord(named, MASTER, MASTER, seat=FRONT, state="working"))
+    else:
+        _hold_master(store)
+    monkeypatch.setattr(slave_seats, "_place", Mock(side_effect=AssertionError("must not place")))
+    assert slave_seats.launch(SLUG, store.config(SLUG), store, object(), "slave", {"master": named}, 9) == (
+        f"slave launch refused in seat {SLAVE_SEAT}: master {named} no longer holds its seat"
+    )
+
+
+@pytest.mark.feature(MASTER_FEATURE)
+def test_master_fill_run_starts_a_detached_launch_per_empty_seat_with_its_owned_items(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]]
+) -> None:
+    seats = MasterSeats(store.redis)
+    seats.set_count(SLUG, 3)
+    seats.own_hive(SLUG, "anton-1", SECOND)
+    doc = {"phases": [{"id": "p1"}, {"id": "p2"}]}
+    owners = seats.owners(SLUG, doc)
+
+    def never(*args: Any) -> None:
+        raise AssertionError("the pass must not spawn")
+
+    runtime = _held_runtime(live_names=set, has_capacity=lambda config: True, spawn=never)
+    config = store.config(SLUG)
+    assert master_fill.run(SLUG, config, store, runtime, doc, 5) == [
+        f"started detached master launch 4321 in seat {SECOND}",
+        f"started detached master launch 4321 in seat master-3@{SLUG}",
+    ]
+    claim = json.loads(store.redis.get(seat_launch.key(store, SLUG, SECOND)))
+    owned = sorted(item for item, owner in owners.items() if owner == SECOND)
+    assert "hives/anton-1" in owned
+    assert (claim["lane"], claim["name"], claim["payload"]) == (MASTER, "master-2", {"owns": owned, "masters": 3})
+    assert master_fill.run(SLUG, config, store, runtime, doc, 6) == []
+    reservation = store.redis.get(seat_launch.key(store, SLUG, SECOND))
+    seat_launch.release(store, SLUG, SECOND, reservation, ["spawned master sw-master-2 in seat master-2@sw"])
+    store.put_agent(SLUG, AgentRecord("sw-master-2", MASTER, "master-2", seat=SECOND, state="starting", started_at=6))
+    assert master_fill.run(SLUG, config, store, runtime, doc, 7) == ["spawned master sw-master-2 in seat master-2@sw"]
+    assert len(calls) == 2
+
+
+@pytest.mark.feature(MASTER_FEATURE)
+def test_the_master_child_places_its_seat_from_the_payload(store: RedisStore) -> None:
+    runtime = FakeRuntime()
+    payload = {"owns": ["hives/anton-1", "p1"], "masters": 2}
+    store.put_handoff(SLUG, "master-2", "seat handoff")
+    action = master_fill.launch(SLUG, store.config(SLUG), store, runtime, "master-2", payload, 5)
+    ((name, task),) = runtime.masters
+    assert action == f"spawned master {name} in seat {SECOND}"
+    assert (task["id"], task["owns"], task["masters"]) == ("master-2", ["hives/anton-1", "p1"], 2)
+    assert store.handoff(SLUG, "master-2") == ""
+
+
+@pytest.mark.feature(MASTER_FEATURE)
+def test_a_failed_master_child_keeps_the_seat_alarm_and_drops_its_record(store: RedisStore) -> None:
+    from scripts.swarm_v2 import master_seat_alarm
+
+    action = master_fill.launch(SLUG, store.config(SLUG), store, FakeRuntime(fail=True), "master-2", {"owns": []}, 5)
+    assert action == f"master spawn failed in seat {SECOND}: herdr down"
+    assert [a for a in store.agents(SLUG) if a.seat == SECOND] == []
+    assert store.redis.hget(store.key(SLUG, master_seat_alarm.KEY), "master-2")
+
+
+@pytest.mark.feature(MASTER_FEATURE)
+def test_a_starting_master_whose_launch_is_in_flight_is_not_retired_as_stuck(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]]
+) -> None:
+    store.put_agent(SLUG, AgentRecord("sw-master-2", MASTER, "master-2", seat=SECOND, state="starting", started_at=1))
+    _start(store, MASTER, "master-2", {"owns": [], "masters": 2})
+    runtime = SimpleNamespace(live_names=set)
+    late = 1 + 60 * 60 * 1000
+    assert master_fill.retire_stuck(SLUG, store, runtime, late) == []
+    assert [a.name for a in store.agents(SLUG)] == ["sw-master-2"]
+    store.redis.delete(seat_launch.key(store, SLUG, SECOND))
+    assert master_fill.retire_stuck(SLUG, store, runtime, late) == [
+        f"retired stuck master sw-master-2 in seat {SECOND}"
+    ]
+
+
+@pytest.mark.feature(SLAVE_FEATURE)
+def test_the_process_entry_uses_its_swarm_seat_and_token(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(seat_launch, "connect", lambda: store)
+    monkeypatch.setattr(seat_launch, "run", lambda *args: ran.append(args))
+    assert seat_launch.main([SLUG, SLAVE_SEAT, "token"]) == 0
+    assert ran == [(store, SLUG, SLAVE_SEAT, "token")]
+
+
+@pytest.mark.feature(MASTER_FEATURE)
+@pytest.mark.parametrize(("name", "feature"), [("slave-seats", SLAVE_FEATURE), ("master scale", MASTER_FEATURE)])
+def test_both_seat_steps_stay_kept_and_placing_with_their_own_feature(name: str, feature: str) -> None:
+    import_module("scripts.tick.steps.masters")
+    found = {step.name: step for step in registry.steps()}[name]
+    assert (found.feature, found.kept, found.placing) == (feature, True, True)  # pyright: ignore[reportAttributeAccessIssue]
