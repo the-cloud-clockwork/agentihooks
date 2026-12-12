@@ -20,7 +20,7 @@ import yaml
 
 from scripts.ci_cpu_quota import worker_count as quota_workers
 from scripts.ci_mutation import scope
-from scripts.ci_mutation.browser import needs_browser
+from scripts.ci_mutation.browser import needs_browser, needs_docker
 from scripts.ci_mutation.scope import discover_changes, graded_green, module_facts, own_bases, select_tests, test_file
 from scripts.ci_mutation.selection import file_seconds, mutation_counts, partition, stats_shards
 from scripts.ci_test_plan import find_record
@@ -716,7 +716,9 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     known = {node(test).partition("[")[0] for test in manifest.get("tests", {})} if manifest else set()
     direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)
     validate_tests(root, tests)
-    browser = str(needs_browser(root, sorted({test_file(test) for test in tests}))).lower()
+    files = sorted({test_file(test) for test in tests})
+    browser = str(needs_browser(root, files)).lower()
+    docker = str(needs_docker(root, files)).lower()
     (root / ".mutation-selection.json").write_text(json.dumps(selection) + "\n")
     (root / ".mutation-direct.json").write_text(json.dumps(direct) + "\n")
     count = shard_count(seconds, mutants, args.target, args.limit)
@@ -733,6 +735,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
             stream.write(f"bases={','.join(bases)}\n")
             stream.write(f"changed={len(changes)}\n")
             stream.write(f"browser={browser}\n")
+            stream.write(f"docker={docker}\n")
 
 
 if __name__ == "__main__":

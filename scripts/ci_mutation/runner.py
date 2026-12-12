@@ -111,6 +111,8 @@ def read_paths(call: ast.Call, bindings: dict[str, ast.AST]) -> list[str]:
     operation = call.func.attr
     if operation in {"run", "Popen", "call", "check_call", "check_output"}:
         return path_parts(call.args[0], bindings) if call.args else []
+    if operation in {"copyfile", "copy", "copy2", "copytree"}:
+        return path_parts(call.args[0], bindings) if call.args else []
     if operation not in {"read_text", "read_bytes", "open", "glob", "rglob", "iterdir", "is_file", "is_dir", "exists"}:
         return []
     paths = path_parts(call.func.value, bindings)

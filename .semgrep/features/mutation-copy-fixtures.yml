@@ -1,0 +1,19 @@
+rules:
+  - id: feature-mutation-copy-fixtures
+    languages: [python]
+    severity: ERROR
+    message: Mutation fixture discovery must retain shutil copy sources so compose TLS templates reach the baseline.
+    patterns:
+      - pattern: |
+          def read_paths(...):
+            ...
+      - pattern-not: |
+          def read_paths(...):
+            ...
+            if $OP in {"copyfile", "copy", "copy2", "copytree"}:
+                return path_parts($CALL.args[0], $BINDINGS) if $CALL.args else []
+            ...
+    paths:
+      include:
+        - /scripts/ci_mutation/runner.py
+        - '*.test.py'

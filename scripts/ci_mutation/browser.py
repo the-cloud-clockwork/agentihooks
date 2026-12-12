@@ -1,6 +1,7 @@
 import argparse
 import ast
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from scripts.ci_mutation.scope import discover_changes, select_tests
@@ -30,7 +31,8 @@ def imported_paths(root: Path, path: Path, nodes: list[ast.AST]) -> list[Path]:
     return paths
 
 
-def needs_browser(root: Path, tests: list[str]) -> bool:
+def reaches(root: Path, tests: list[str], matches: Callable[[ast.AST], bool]) -> bool:
+    """Tell whether a node in the tests, their parent fixtures or the local test modules they import matches."""
     pending = [root / test for test in tests]
     for test in tests:
         parent = (root / test).parent
@@ -44,16 +46,41 @@ def needs_browser(root: Path, tests: list[str]) -> bool:
             continue
         seen.add(path)
         nodes = list(ast.walk(ast.parse(path.read_text())))
-        for node in nodes:
-            if isinstance(node, ast.Import) and any(alias.name.split(".")[0] == "playwright" for alias in node.names):
-                return True
-            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "playwright":
-                return True
-            if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
-                if isinstance(node.args[0].value, str) and node.args[0].value.split(".")[0] == "playwright":
-                    return True
+        if any(matches(node) for node in nodes):
+            return True
         pending.extend(imported_paths(root, path, nodes))
     return False
+
+
+def playwright_node(node: ast.AST) -> bool:
+    """Tell whether a node imports playwright or loads it by name."""
+    if isinstance(node, ast.Import) and any(alias.name.split(".")[0] == "playwright" for alias in node.names):
+        return True
+    if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "playwright":
+        return True
+    if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
+        if isinstance(node.args[0].value, str) and node.args[0].value.split(".")[0] == "playwright":
+            return True
+    return False
+
+
+def docker_node(node: ast.AST) -> bool:
+    """Tell whether a node is a command list or tuple that runs the docker CLI."""
+    return (
+        isinstance(node, ast.List | ast.Tuple)
+        and bool(node.elts)
+        and isinstance(node.elts[0], ast.Constant)
+        and node.elts[0].value == "docker"
+    )
+
+
+def needs_browser(root: Path, tests: list[str]) -> bool:
+    return reaches(root, tests, playwright_node)
+
+
+def needs_docker(root: Path, tests: list[str]) -> bool:
+    """Tell whether the tests reach a docker command, so they need a runner with a Docker daemon."""
+    return reaches(root, tests, docker_node)
 
 
 def main() -> int:

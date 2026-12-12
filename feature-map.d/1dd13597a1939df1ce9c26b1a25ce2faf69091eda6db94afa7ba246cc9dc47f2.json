@@ -1,0 +1,12 @@
+{
+  "id": "mutation-copy-fixtures",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-runner-docker",
+  "behaviour": "Mutation workspaces retain repository fixture sources read by shutil copyfile, copy, copy2 and copytree in selected tests, include their top directories in mutmut also_copy and exclude copy destinations and unrelated inputs.",
+  "seam": "scripts.ci_mutation.runner.read_paths through fixture_literals, fixture_files and prepare_workspace",
+  "semgrep_rule": "feature-mutation-copy-fixtures",
+  "tests": [
+    "tests/test_ci_mutation_copy_fixtures.py::test_workspace_keeps_the_source_of_selected_shutil_copies",
+    "tests/test_ci_mutation_copy_fixtures.py::test_copy_fixture_discovery_reads_only_the_source_and_accepts_no_source"
+  ]
+}
