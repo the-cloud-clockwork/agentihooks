@@ -58,7 +58,12 @@ def _held_runtime(**fields: Any) -> SimpleNamespace:
 
 def _start(store: RedisStore, lane: str = SLAVE, seat: str = "slave", payload: Any = None) -> list[str]:
     return seat_launch.start(
-        SLUG, store.config(SLUG), store, _held_runtime(), lane, seat, payload or {"master": "m1"}, 1
+        SLUG,
+        store.config(SLUG),
+        store,
+        _held_runtime(),
+        seat_launch.SeatClaim(lane, seat, payload or {"master": "m1"}),
+        1,
     )
 
 
@@ -179,7 +184,12 @@ def test_a_stopping_swarm_starts_no_child(
     store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]], state: str
 ) -> None:
     config = SimpleNamespace(state=state)
-    assert seat_launch.start(SLUG, config, store, _held_runtime(), SLAVE, "slave", {"master": "m1"}, 1) == []
+    assert (
+        seat_launch.start(
+            SLUG, config, store, _held_runtime(), seat_launch.SeatClaim(SLAVE, "slave", {"master": "m1"}), 1
+        )
+        == []
+    )
     assert calls == []
     assert seat_launch.reserved(store, SLUG) == set()
 
@@ -193,7 +203,9 @@ def test_the_child_places_its_seat_under_the_controller_lease_and_the_next_pass_
     routed = import_module("scripts.swarm_v2.runtime.routed")
     held = lease.Lease("host", 7, 999999)
     payload = {"master": "sw-master-1"}
-    seat_launch.start(SLUG, store.config(SLUG), store, _held_runtime(), SLAVE, "slave", payload, 1)
+    seat_launch.start(
+        SLUG, store.config(SLUG), store, _held_runtime(), seat_launch.SeatClaim(SLAVE, "slave", payload), 1
+    )
     herdr, deferred, routed_runtime, fenced, deployment = object(), object(), object(), object(), object()
     held_pass = Mock(return_value=nullcontext())
     deferring = Mock(return_value=deferred)
@@ -217,7 +229,7 @@ def test_the_child_places_its_seat_under_the_controller_lease_and_the_next_pass_
     routing.assert_called_once_with(herdr=deferred)
     deployment_for.assert_called_once_with(config, seat_launch.os.environ)
     fencing.assert_called_once_with(store, SLUG, held, routed_runtime, deployment)
-    place.assert_called_once_with(SLUG, config, store, fenced, SLAVE, "slave", payload, 55)
+    place.assert_called_once_with(SLUG, config, store, fenced, seat_launch.SeatClaim(SLAVE, "slave", payload), 55)
     assert seat_launch.reserved(store, SLUG) == set()
     assert seat_launch.results(store, SLUG, SLAVE) == ["spawned slave sw-slave-1 in seat slave@sw"]
 
@@ -228,8 +240,14 @@ def test_place_sends_each_lane_to_its_own_child_body(store: RedisStore, monkeypa
     monkeypatch.setattr(slave_seats, "launch", slave)
     monkeypatch.setattr(master_fill, "launch", master)
     config, runtime = store.config(SLUG), object()
-    assert seat_launch.place(SLUG, config, store, runtime, SLAVE, "slave", {"master": "m1"}, 3) == "slave placed"
-    assert seat_launch.place(SLUG, config, store, runtime, MASTER, "master-2", {"owns": []}, 4) == "master placed"
+    assert (
+        seat_launch.place(SLUG, config, store, runtime, seat_launch.SeatClaim(SLAVE, "slave", {"master": "m1"}), 3)
+        == "slave placed"
+    )
+    assert (
+        seat_launch.place(SLUG, config, store, runtime, seat_launch.SeatClaim(MASTER, "master-2", {"owns": []}), 4)
+        == "master placed"
+    )
     slave.assert_called_once_with(SLUG, config, store, runtime, "slave", {"master": "m1"}, 3)
     master.assert_called_once_with(SLUG, config, store, runtime, "master-2", {"owns": []}, 4)
 

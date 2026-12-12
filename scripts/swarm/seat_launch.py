@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from scripts.master_login_chain import BUDGET
@@ -19,6 +20,13 @@ ENDED = ("stopping", "stopped")
 STARTED = "started detached {lane} launch {pid} in seat {seat}"
 REFUSED = "{lane} launch refused in seat {seat}: the controller lease changed before dispatch"
 FAILED = "{lane} launch failed in seat {seat}: {error}"
+
+
+@dataclass(frozen=True)
+class SeatClaim:
+    lane: str
+    name: str
+    payload: dict[str, Any]
 
 
 def key(store: Any, slug: str, seat: str) -> str:
@@ -73,18 +81,24 @@ def release(store: Any, slug: str, seat: str, reservation: str, actions: list[st
             return
 
 
-def start(
-    slug: str, config: Any, store: Any, runtime: Any, lane: str, seat_name: str, payload: dict[str, Any], now_ms: int
-) -> list[str]:
+def start(slug: str, config: Any, store: Any, runtime: Any, claim: SeatClaim, now_ms: int) -> list[str]:
     from scripts.inbox.seats import seat_address
 
     if config.state in ENDED:
         return []
-    seat = seat_address(slug, seat_name)
+    seat = seat_address(slug, claim.name)
     held = getattr(runtime, "held", None)
     token = uuid.uuid4().hex
-    claim = {"token": token, "epoch": held.epoch if held else None, "lane": lane, "name": seat_name, "at": now_ms}
-    reservation = json.dumps({**claim, "payload": payload})
+    reservation = json.dumps(
+        {
+            "token": token,
+            "epoch": held.epoch if held else None,
+            "lane": claim.lane,
+            "name": claim.name,
+            "payload": claim.payload,
+            "at": now_ms,
+        }
+    )
     if not store.redis.set(key(store, slug, seat), reservation, nx=True, px=LIFETIME_MS):
         return []
     store.redis.sadd(index(store, slug), seat)
@@ -103,19 +117,17 @@ def start(
     except OSError:
         release(store, slug, seat, reservation)
         raise
-    return [STARTED.format(lane=lane, pid=child.pid, seat=seat)]
+    return [STARTED.format(lane=claim.lane, pid=child.pid, seat=seat)]
 
 
-def place(
-    slug: str, config: Any, store: Any, runtime: Any, lane: str, seat_name: str, payload: dict[str, Any], now_ms: int
-) -> str:
-    if lane == SLAVE:
+def place(slug: str, config: Any, store: Any, runtime: Any, claim: SeatClaim, now_ms: int) -> str:
+    if claim.lane == SLAVE:
         from scripts.swarm_v2 import slave_seats
 
-        return slave_seats.launch(slug, config, store, runtime, seat_name, payload, now_ms)
+        return slave_seats.launch(slug, config, store, runtime, claim.name, claim.payload, now_ms)
     from scripts.swarm_v2 import master_fill
 
-    return master_fill.launch(slug, config, store, runtime, seat_name, payload, now_ms)
+    return master_fill.launch(slug, config, store, runtime, claim.name, claim.payload, now_ms)
 
 
 def run(store: Any, slug: str, seat: str, token: str) -> list[str]:
@@ -143,7 +155,9 @@ def run(store: Any, slug: str, seat: str, token: str) -> list[str]:
             )
             with lease.held_pass(store, slug, held):
                 now_ms = lease.now_ms(store)
-                actions = [place(slug, config, store, runtime, lane, claim["name"], claim["payload"], now_ms)]
+                actions = [
+                    place(slug, config, store, runtime, SeatClaim(lane, claim["name"], claim["payload"]), now_ms)
+                ]
         return actions
     except Exception as exc:
         actions = [FAILED.format(lane=lane, seat=seat, error=exc)]
