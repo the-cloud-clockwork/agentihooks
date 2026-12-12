@@ -1,0 +1,22 @@
+rules:
+  - id: feature-master-warrant
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 12 December 2026, a master's learned note carries its warrant: every seat memory learn call sits in a
+      function that first asks master_warrant.held_note for the refusal and raises it. This rule holds only that the
+      check stays beside the write; the tests hold the refusal texts, the gate log rows and the ledger write gate.
+    patterns:
+      - pattern: $STORE.memory.learn(...)
+      - pattern-not-inside: |
+          def $FUNCTION(...):
+              ...
+              refused = master_warrant.held_note(...)
+              if refused:
+                  raise $ERROR(refused)
+              ...
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'

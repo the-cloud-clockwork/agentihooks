@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from scripts.gates import log
 from scripts.gates.base import Who
 from scripts.swarm import cli, status
@@ -35,6 +37,16 @@ def test_status_report_carries_the_recent_gate_rows():
 
 def test_status_report_without_a_gate_log_is_empty():
     assert status.status_report(saved(), "sw", {"tasks": []})["gates"] == []
+
+
+@pytest.mark.feature("master-warrant")
+def test_status_report_counts_the_master_warrant_refusals_per_master(monkeypatch):
+    master = Who(name="master@1-1", swarm="sw")
+    monkeypatch.setattr(status, "now_ms", lambda: 10_000)
+    log.append("sw", log.Row.of("master-warrant", "deny", master, "learned", "no warrant", now_ms=9_000))
+    log.append("sw", log.Row.of("master-warrant", "deny", master, "ledger", "no warrant", now_ms=9_500))
+    log.append("sw", log.Row.of("talk", "deny", WHO, "Bash", "over budget", now_ms=9_600))
+    assert status.status_report(saved(), "sw", {"tasks": []})["warrant_refusals"] == {"master@1-1": 2}
 
 
 def test_status_text_prints_one_line_per_recent_gate_row(monkeypatch, capsys):
