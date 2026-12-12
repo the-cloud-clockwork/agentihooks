@@ -215,7 +215,7 @@ EXPECTED = (
     ),
     ("semgrep/scan/own-rules-hold", "semgrep/scan", "Own rules hold", ("semgrep",), (), WHOLE_TREE, WHOLE_TREE),
     (
-        "semgrep/scan/rule-exceptions-only-shrink",
+        "semgrep/gates/rule-exceptions-only-shrink",
         "semgrep/scan",
         "Rule exceptions only shrink",
         ("python",),
@@ -537,7 +537,7 @@ def test_the_real_semgrep_scan_and_rule_exception_gates_carry_the_env_they_read(
     workflow = (ROOT / static_gates.WORKFLOW).read_text()
     gates = {gate.name: gate for gate in static_gates.discover(workflow, registry, ci_wiring.load(ROOT))}
     assert ("RULES", ".semgrep") in gates["semgrep/scan/own-rules-hold-on-their-fixtures-and-the-code"].env
-    assert ("BASE", "${{ inputs.base }}") in gates["semgrep/scan/rule-exceptions-only-shrink"].env
+    assert ("BASE", "${{ inputs.base }}") in gates["semgrep/gates/rule-exceptions-only-shrink"].env
     assert "!cancelled()" in gates["lint/lint-check"].condition
 
 
@@ -577,7 +577,7 @@ def test_the_real_workflow_s_only_gates_that_rewrite_their_tree_are_its_two_base
     workflow = (ROOT / static_gates.WORKFLOW).read_text()
     gates = static_gates.discover(workflow, registry, ci_wiring.load(ROOT))
     assert [gate.name for gate in gates if gate.rewrites_tree] == [
-        "semgrep/scan/new-test-waits-keep-a-bound-of-ten-seconds-or-more",
+        "semgrep/gates/new-test-waits-keep-a-bound-of-ten-seconds-or-more",
         "semgrep/scan/fail-on-findings-new-against-the-base",
     ]
 

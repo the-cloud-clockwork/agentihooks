@@ -52,14 +52,14 @@ stays checked out in `$GITHUB_WORKSPACE`.
 | Job | Revision | Source |
 | --- | --- | --- |
 | Tests `lint` | The commit of `$RUNNER_TEMP/base`, which `Check out the base revision` adds at `git merge-base "$BASE" HEAD` | A pull request into `dev` checks out `github.sha`, the merge commit GitHub built at the push, so its merge base with `origin/dev` is that commit's first parent: the `dev` head the merge would land on. A new push builds a new merge commit on current `dev`, so the grader follows `dev` even when the event's base sha is stale. A manual dispatch uses the merge base of its `base` input and the dispatched commit |
-| Semgrep `scan` and `charts` | `git merge-base "$BASE" HEAD`, with `BASE: ${{ inputs.base }}` | The caller's `base` input and the checked out commit. The Tests workflow passes `origin/dev` for a pull request into `dev`, so the grader is the same first parent as in `lint`, not the `dev` tip when the job runs. Otherwise it passes the pull request base sha, the merge group base sha, the push `before` sha or its own `base` input, in that order. The Proofs workflow's `semgrep` proof passes its `base` input |
+| Semgrep `scan`, `gates` and `charts` | `git merge-base "$BASE" HEAD`, with `BASE: ${{ inputs.base }}` | The caller's `base` input and the checked out commit. The Tests workflow passes `origin/dev` for a pull request into `dev`, so the grader is the same first parent as in `lint`, not the `dev` tip when the job runs. Otherwise it passes the pull request base sha, the merge group base sha, the push `before` sha or its own `base` input, in that order. The Proofs workflow's `semgrep` proof passes its `base` input |
 {% endraw %}
 
 The grader checkout step in both workflows:
 
 ```bash
 git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"   # lint job
-git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"                 # Semgrep scan and charts jobs
+git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"                 # Semgrep scan, gates and charts jobs
 ```
 
 Each of these jobs checks out with `fetch-depth: 0`, so `origin/dev` and its
@@ -84,8 +84,8 @@ manual dispatches. `lint` and `semgrep` are also skipped when the
 | Tests `lint` | `Format check` | `ruff format --check` with the grader's `pyproject.toml` | The code |
 | Tests `lint` | `Check every pull request job is a need of Gate Required` | `python -m scripts.ci_wiring`, run from `$RUNNER_TEMP/grader` | The workflows under `--root "$GITHUB_WORKSPACE"` |
 | Semgrep `scan` | `Own rules hold on their fixtures and the code` | The rules in the grader's `.semgrep` | The code, scanned with the head's `.semgrep` as well. The head rules' own fixture tests run first |
-| Semgrep `scan` | `Outage rules for tests hold on every test file` | The grader's copy of each rule the step names in `RULES`, when the grader holds it | Every test file under `tests`, scanned with the head's copy of each rule as well. `.semgrepignore` skips `tests/`, so the step passes `--x-ignore-semgrepignore-files`, and any finding fails it |
-| Semgrep `scan` | `New test waits keep a bound of ten seconds or more` | The grader's copy of the test wait bound rule `RULE` names, when the grader holds it | The test files under `tests` that changed since the merge base of the head and the base, scanned past `.semgrepignore` with the head's copy of the rule as well and compared with `--baseline-commit` against that merge base. A wait the merge base already holds passes; a new one fails it |
+| Semgrep `gates` | `Outage rules for tests hold on every test file` | The grader's copy of each rule the step names in `RULES`, when the grader holds it | Every test file under `tests`, scanned with the head's copy of each rule as well. `.semgrepignore` skips `tests/`, so the step passes `--x-ignore-semgrepignore-files`, and any finding fails it |
+| Semgrep `gates` | `New test waits keep a bound of ten seconds or more` | The grader's copy of the test wait bound rule `RULE` names, when the grader holds it | The test files under `tests` that changed since the merge base of the head and the base, scanned past `.semgrepignore` with the head's copy of the rule as well and compared with `--baseline-commit` against that merge base. A wait the merge base already holds passes; a new one fails it |
 | Semgrep `scan` | `Fail on findings new against the base` | The rules in the grader's `.semgrep-incidents` | The code, compared against the merge base with the head's `.semgrep-incidents` and the `p/ci`, `p/secrets` and `p/python` registry rules |
 | Semgrep `charts` | `Guard rules hold on their fixtures and at their computed floors` | `scripts/ci_semgrep_floors.py`, read from the fetched base with `git show`. This step keeps a fallback: when the base has no copy of the script, the head's copy runs | The guard rules and their fixtures |
 | Semgrep `charts` | `A chart version bump leaves every pod template unchanged` | `tests/ci_charts/chart_pod_templates.py` | The charts under `deploy` in `--root "$GITHUB_WORKSPACE"` |

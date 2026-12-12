@@ -7,7 +7,7 @@
     "needs": ["network"],
     "reason": "fetches the base branch from origin before it grades"
   },
-  "semgrep/scan/ledger-load-cpu-source-guard-detects-faults-and-accepts-separate-processes": {
+  "semgrep/gates/ledger-load-cpu-source-guard-detects-faults-and-accepts-separate-processes": {
     "needs": ["network"],
     "reason": "installs pytest from the package index before it runs the scanner probe"
   }
