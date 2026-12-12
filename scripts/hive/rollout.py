@@ -392,15 +392,13 @@ def release(
     except Exception as failure:
 
         @retry_conflicts
-        def mark_failed() -> None:
+        def mark_failed(marker: str) -> None:
             failed_lease = owned_lease(api, path, owner)
-            failed_lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = (
-                START_PROBE_FAILED_MARK if isinstance(failure, ProbeFailed) else "1"
-            )
+            failed_lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = marker
             api.request("PUT", path, failed_lease)
 
         try:
-            mark_failed()
+            mark_failed(START_PROBE_FAILED_MARK if isinstance(failure, ProbeFailed) else "1")
         except Exception:
             pass
         raise failure

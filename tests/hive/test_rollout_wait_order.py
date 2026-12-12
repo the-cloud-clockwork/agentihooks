@@ -391,5 +391,7 @@ def test_release_preserves_the_first_probe_failure_when_its_marker_conflicts(
     assert cluster.lease["spec"]["holderIdentity"] == "holder"
     annotations = cluster.lease["metadata"]["annotations"]
     assert module.HEALTHY_ANNOTATION not in annotations
-    assert annotations.get(module.RELEASE_FAILED_ANNOTATION) == (module.START_PROBE_FAILED_MARK if conflicts == 1 else None)
+    assert annotations.get(module.RELEASE_FAILED_ANNOTATION) == (
+        module.START_PROBE_FAILED_MARK if conflicts == 1 else None
+    )
     assert waiters(cluster) == waiting
