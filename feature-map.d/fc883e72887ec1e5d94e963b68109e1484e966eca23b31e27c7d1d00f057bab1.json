@@ -17,6 +17,9 @@
     "tests/context/test_master_checkpoints.py::test_capture_and_classification_are_required_even_when_optional_prompt_budget_is_spent",
     "tests/context/test_master_checkpoints.py::test_transcript_fallback_reads_only_this_turn_and_keeps_all_final_text_blocks",
     "tests/context/test_master_checkpoints.py::test_direct_answer_precedes_transcript_and_empty_turn_does_not_reuse_prior_answer",
-    "tests/context/test_master_checkpoints.py::test_secret_scan_excludes_prompt_and_answer_before_persistence"
+    "tests/context/test_master_checkpoints.py::test_secret_scan_excludes_prompt_and_answer_before_persistence",
+    "tests/context/test_master_checkpoints.py::test_transcript_fallback_captures_each_supported_harness_final",
+    "tests/context/test_master_checkpoints.py::test_nonfinal_transcript_messages_do_not_become_checkpoint_answers",
+    "tests/context/test_master_checkpoints.py::test_missing_transcript_does_not_prevent_completing_a_checkpoint"
   ]
 }

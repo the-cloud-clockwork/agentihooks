@@ -257,3 +257,73 @@ def test_secret_scan_excludes_prompt_and_answer_before_persistence(home: Path, m
     assert "sensitive" not in records(home)[0].read_text()
     stop("safe answer")
     assert "safe answer" in records(home)[0].read_text()
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "assistant.message", "data": {"content": "copilot final answer"}},
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "assistant",
+                "phase": "final_answer",
+                "content": [{"type": "output_text", "text": "codex final answer"}],
+            },
+        },
+        {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": "completion final answer"}},
+    ],
+)
+def test_transcript_fallback_captures_each_supported_harness_final(home: Path, event: dict[str, Any]) -> None:
+    import json
+
+    transcript = home / "events.jsonl"
+    transcript.touch()
+    prompt("operator prompt", transcript_path=str(transcript))
+    transcript.write_text(json.dumps(event) + "\n")
+    stop(None)
+    assert "final answer" in records(home)[0].read_text()
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+@pytest.mark.parametrize(
+    "event",
+    [
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "assistant",
+                "phase": "commentary",
+                "content": [{"type": "output_text", "text": "not final"}],
+            },
+        },
+        {
+            "type": "assistant",
+            "message": {"content": [{"type": "text", "text": "not final"}, {"type": "tool_use", "name": "tool"}]},
+        },
+        {"type": "assistant.message", "data": {"content": "not final", "toolRequests": [{"name": "tool"}]}},
+    ],
+)
+def test_nonfinal_transcript_messages_do_not_become_checkpoint_answers(home: Path, event: dict[str, Any]) -> None:
+    import json
+
+    transcript = home / "events.jsonl"
+    transcript.touch()
+    prompt("operator prompt", transcript_path=str(transcript))
+    transcript.write_text(json.dumps(event) + "\n")
+    stop(None)
+    assert "not final" not in records(home)[0].read_text()
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_missing_transcript_does_not_prevent_completing_a_checkpoint(home: Path) -> None:
+    prompt("operator prompt", transcript_path=str(home / "missing.jsonl"))
+    stop(None)
+    path = records(home)[0]
+    assert "## Master" in path.read_text()
+    before = path.read_bytes()
+    stop("stale replay")
+    assert path.read_bytes() == before

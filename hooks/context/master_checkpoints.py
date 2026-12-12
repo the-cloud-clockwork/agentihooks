@@ -34,6 +34,9 @@ def prompt(payload: Mapping[str, Any], typed: bool) -> None:
 
 def final_text(entry: dict[str, Any]) -> str | None:
     kind = entry.get("type")
+    if kind == "assistant.message":
+        data = entry.get("data", {})
+        return "" if data.get("toolRequests") else data.get("content")
     message = entry.get("message", {}) if kind == "assistant" else entry.get("payload", {})
     if kind == "event_msg" and message.get("type") == "task_complete":
         return message.get("last_agent_message")
