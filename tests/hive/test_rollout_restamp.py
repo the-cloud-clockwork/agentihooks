@@ -1,4 +1,5 @@
 import copy
+import importlib
 import re
 import sys
 from typing import Any
@@ -6,7 +7,7 @@ from urllib.parse import unquote
 
 import pytest
 
-from scripts.hive import rollout
+rollout = importlib.import_module("scripts.hive.rollout")
 
 HASH = "pod-template-hash"
 RELEASE = "agentihooks.io/release"
@@ -125,34 +126,44 @@ class Hive:
             assert method == "GET"
             assert unquote(query) == f"labelSelector={SELECTOR}"
         if method == "PUT":
-            if self.refuse and self.refuse in route:
-                raise RuntimeError("Kubernetes refused rollout request: 500")
-            if self.conflicts:
-                self.conflicts -= 1
-                raise rollout.Conflict()
-            self.writes.append((route, copy.deepcopy(body)))
-        if route == "/apis/apps/v1/namespaces/hive/deployments/worker":
-            if method == "PUT":
-                if body["spec"] != self.deployment["spec"]:
-                    self.deployment["metadata"]["generation"] += 1
-                self.deployment["spec"] = copy.deepcopy(body["spec"])
-                self.reconcile()
-            return copy.deepcopy(self.deployment)
-        if route.startswith("/apis/apps/v1/namespaces/hive/deployments/") and method == "GET":
+            self.admit(route, body)
+        if route.startswith("/apis/apps/v1/namespaces/hive/deployments/"):
+            return self.deployment_route(method, route, body)
+        if route.startswith("/apis/apps/v1/namespaces/hive/replicasets"):
+            return self.replica_set_route(method, route, body)
+        if route == "/api/v1/namespaces/hive/pods":
+            return {"items": copy.deepcopy(list(self.pods.values()))}
+        assert route == "/api/v1/namespaces/hive/pods/hook"
+        return copy.deepcopy(self.hook)
+
+    def admit(self, route: str, body: Any) -> None:
+        if self.refuse and self.refuse in route:
+            raise RuntimeError("Kubernetes refused rollout request: 500")
+        if self.conflicts:
+            self.conflicts -= 1
+            raise rollout.Conflict()
+        self.writes.append((route, copy.deepcopy(body)))
+
+    def deployment_route(self, method: str, route: str, body: Any) -> Any:
+        if route != "/apis/apps/v1/namespaces/hive/deployments/worker":
+            assert method == "GET"
             return None
+        if method == "PUT":
+            if body["spec"] != self.deployment["spec"]:
+                self.deployment["metadata"]["generation"] += 1
+            self.deployment["spec"] = copy.deepcopy(body["spec"])
+            self.reconcile()
+        return copy.deepcopy(self.deployment)
+
+    def replica_set_route(self, method: str, route: str, body: Any) -> Any:
         if route == "/apis/apps/v1/namespaces/hive/replicasets":
             return {"items": copy.deepcopy(list(self.replica_sets.values()))}
         written = re.fullmatch(r"/apis/apps/v1/namespaces/hive/replicasets/([^/]+)", route)
-        if written:
-            if method == "PUT":
-                self.replica_sets[written[1]] = copy.deepcopy(body)
-                self.reconcile()
-            return copy.deepcopy(self.replica_sets[written[1]])
-        if route == "/api/v1/namespaces/hive/pods":
-            return {"items": copy.deepcopy(list(self.pods.values()))}
-        if route == "/api/v1/namespaces/hive/pods/hook":
-            return copy.deepcopy(self.hook)
-        raise AssertionError(f"unexpected route {method} {path}")
+        assert written is not None
+        if method == "PUT":
+            self.replica_sets[written[1]] = copy.deepcopy(body)
+            self.reconcile()
+        return copy.deepcopy(self.replica_sets[written[1]])
 
 
 @pytest.mark.feature("hive-release-restamp-keeps-current-worker")
