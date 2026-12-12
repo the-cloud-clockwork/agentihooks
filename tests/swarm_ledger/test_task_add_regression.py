@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.swarm_ledger import ledger, ledger_tasks, new_ledger
+from scripts.swarm_ledger import ledger, ledger_kinds, ledger_tasks, new_ledger
 from scripts.swarm_ledger import ledger_core as core
 from tests.swarm_ledger import legacy_page
 
@@ -73,3 +73,24 @@ def test_task_add_help_names_the_regression_contract(capsys: pytest.CaptureFixtu
         "--regression contract: done needs a feature map entry naming a Semgrep rule, a smoke test and a regression test"
         in shown
     )
+
+
+@pytest.mark.parametrize(
+    ("contract", "title", "expected"),
+    [
+        ({}, "Regressions from the priorities doc", {"contract": {"regression": "yes"}}),
+        ({"push": "yes"}, "One regression", {"contract": {"push": "yes", "regression": "yes"}}),
+        ({"regression": "no"}, "Regressions", {"contract": {"regression": "no"}}),
+        ({}, "Build", {}),
+        ({}, None, {}),
+        ({"push": "yes"}, "Polish", {"contract": {"push": "yes"}}),
+    ],
+)
+def test_phase_contract_flags_only_unset_tasks_in_a_regressions_phase(
+    contract: dict[str, str], title: str | None, expected: dict[str, dict[str, str]]
+) -> None:
+    assert ledger_kinds.phase_contract(contract, {"title": title}) == expected
+
+
+def test_phase_contract_reads_no_flag_from_a_phase_without_a_title() -> None:
+    assert ledger_kinds.phase_contract({}, {}) == {}
