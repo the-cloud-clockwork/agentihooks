@@ -2108,7 +2108,7 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
     from scripts import deps_preflight
 
-    deps_preflight.ensure()
+    deps_preflight.ensure(force=True)
 
     # --- Update bashrc block (agentienv + agenti alias + PATH) ---
     # Always write — the block is self-guarding (agentienv checks for the
