@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1476 · 2026-12-12
+
+### 2026-12-12 · d043852af79b · #15370 · @agenticore-app
+
+**Close regression tasks only with a Semgrep rule, a smoke test and a regression test mapped**
+
+Regression tasks tagged in a phase whose title mentions regressions now only close on `swarm done` once a Semgrep rule, a smoke test, and a regression test are all mapped in the feature map and present in the tree; otherwise the refusal names what's missing. This closes the gap where such tasks could slip through closed without those protections, enforcing the operator's 6 December order in code. Unflagged tasks are unaffected and still close on mapped tests alone. Because the ledger server's task add path changed, it needs a self-restart after merge; no other infra changes.
+
 ## v2.17.1475 · 2026-12-12
 
 ### 2026-12-12 · 8f9b6a94089e · #15360 · @agenticore-app
