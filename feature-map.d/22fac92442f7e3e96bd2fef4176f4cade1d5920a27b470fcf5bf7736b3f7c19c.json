@@ -2,7 +2,7 @@
   "id": "hive-rollout-acquire-window-room",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-acquire-window-guard",
-  "behaviour": "With a sync window and no overrun, scripts.hive.rollout.acquire takes the shared hive rollout lease only while the latest opening of the window's cron schedule, in its own time zone, still has at least the rollout budget left; once that room is gone it stops waiting, writes nothing and raises WindowClosed naming the window, so the SyncFail abandon runs and no lease is stranded through a blocked sync as on 12 December. A halted lease still raises Halted first, and with no window acquire behaves as before.",
+  "behaviour": "With a sync window and no overrun, scripts.hive.rollout.acquire takes the shared hive rollout lease only while the latest opening of the window's cron schedule, in its own time zone, still has at least the rollout budget left; once that room is gone it stops waiting, writes nothing and raises WindowClosed naming the window, so the SyncFail abandon runs and no lease is stranded through a blocked sync as on 12 December. A retried acquire that already holds the lease frees it as abandon does and raises WindowClosed once the window has no room. A halted lease still raises Halted first, and with no window acquire behaves as before.",
   "seam": "scripts.hive.rollout.acquire hive=Hive(window=SyncWindow), scripts.hive.rollout.window_room, scripts.hive.rollout.has_room, scripts.hive.rollout.readable_window, scripts.hive.rollout main --sync-window-schedule --sync-window-seconds --sync-window-time-zone --rollout-seconds",
   "tests": [
     "tests/hive/test_rollout_sync_window.py::test_a_ten_minute_window_takes_no_lease_while_the_last_hive_cools_off",
@@ -12,6 +12,7 @@
     "tests/hive/test_rollout_sync_window.py::test_a_closed_window_takes_nothing",
     "tests/hive/test_rollout_sync_window.py::test_no_window_waits_out_the_cool_off_and_takes_the_lease_as_today",
     "tests/hive/test_rollout_sync_window.py::test_a_halted_lease_still_halts_when_the_window_has_no_room",
+    "tests/hive/test_rollout_sync_window.py::test_a_retried_acquire_holding_the_lease_frees_it_once_the_window_has_no_room",
     "tests/hive/test_rollout_sync_window.py::test_the_window_room_counts_from_the_schedule_in_its_own_time_zone",
     "tests/hive/test_rollout_sync_window.py::test_the_acquire_hook_flags_build_its_sync_window",
     "tests/hive/test_rollout_sync_window.py::test_a_window_schedule_without_its_length_or_rollout_is_refused_before_kubernetes"

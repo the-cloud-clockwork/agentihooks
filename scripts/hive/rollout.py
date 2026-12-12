@@ -174,15 +174,22 @@ def acquire(
     being handed to owner: the previous hive was never proven healthy, so the rollout stops here. A
     Halted lease also raises a Warning Event in the hive's namespace, when given, for the swarm master to see.
     With a hive sync window the lease is taken only while the window has room for the rollout; once it has none,
-    WindowClosed is raised with no lease written, so a sync the window then blocks never strands the lease."""
+    WindowClosed is raised with no lease written, so a sync the window then blocks never strands the lease. A retried
+    acquire that already holds the lease frees it as abandon does and raises WindowClosed once the window has no room."""
     window = hive.window
     path = lease_path(namespace, name)
     deadline = time.monotonic() + timeout
     while True:
         lease = api.request("GET", path)
-        if lease is not None and lease["spec"].get("holderIdentity") == owner:
-            return
         now = time.time()
+        if lease is not None and lease["spec"].get("holderIdentity") == owner:
+            if window is None or has_room(window, now):
+                return
+            abandon(api, namespace, name, owner)
+            raise WindowClosed(
+                f"the hive sync window {window.schedule} {window.time_zone} of {window.seconds}s has no room left "
+                f"for a {window.budget}s rollout; the held lease was freed"
+            )
         if lease is None or not lease["spec"].get("holderIdentity"):
             healthy = healthy_at(lease)
             if (healthy is None or now - healthy >= cool_off_seconds) and has_room(window, now):

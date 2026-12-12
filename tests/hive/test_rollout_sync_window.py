@@ -136,6 +136,32 @@ def test_a_halted_lease_still_halts_when_the_window_has_no_room(monkeypatch: pyt
 
 
 @pytest.mark.feature("hive-rollout-acquire-window-room")
+def test_a_retried_acquire_holding_the_lease_frees_it_once_the_window_has_no_room(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = wall_clock(monkeypatch, module, lambda now: pytest.fail("a held lease kept waiting"))
+    clock[0] = OPENED + 300
+    module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
+    module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
+    assert len(writes(cluster)) == 1
+    assert cluster.lease["spec"]["holderIdentity"] == "hive-one"
+    clock[0] = OPENED + 301
+    with pytest.raises(module.WindowClosed) as closed:
+        module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    assert len(writes(cluster)) == 2
+    assert str(closed.value) == (
+        "the hive sync window 0 */3 * * * UTC of 2400s has no room left for a 2100s rollout; the held lease was freed"
+    )
+    module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window(0)))
+    module.acquire(cluster, "default", "shared", "hive-one")
+    assert cluster.lease["spec"]["holderIdentity"] == "hive-one"
+    assert len(writes(cluster)) == 3
+
+
+@pytest.mark.feature("hive-rollout-acquire-window-room")
 def test_the_window_room_counts_from_the_schedule_in_its_own_time_zone() -> None:
     module = rollout()
     eastern = module.SyncWindow("0 6 * * *", 2400, "America/New_York", 1800)
@@ -223,6 +249,7 @@ def test_the_pull_request_chart_job_renders_the_window_refusal_and_flags() -> No
     worker = (CHART / "templates" / "worker-hive.yaml").read_text()
     assert 'progressDeadlineSeconds: {{ include "swarm.workerProgressDeadlineSeconds" $root }}' in worker
     assert "is shorter than the %d second rollout" in template
+    assert "{{- if lt $windowSeconds (add $budget (int $coolOff)) }}" in template
     assert "{{- if or (not $duration) (not (regexMatch" in template
     assert "- --sync-window-schedule" in template
     assert "- --rollout-seconds" in template

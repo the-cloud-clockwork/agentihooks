@@ -306,10 +306,18 @@ def test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused() -> 
     except subprocess.CalledProcessError as error:
         assert (
             "workers.rollout.syncWindow.duration 10m is shorter than the 2100 second rollout "
-            "(drainSeconds plus the 600 second progress deadline plus 300); set syncWindow.overrun or a longer window"
+            "(drainSeconds plus the 600 second progress deadline plus 300) plus the 1800 second cool off; "
+            "set syncWindow.overrun or a longer window"
         ) in error.stderr
     else:
         raise AssertionError("a ten minute window without overrun must not render")
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h4m59s")
+    except subprocess.CalledProcessError as error:
+        assert "duration 1h4m59s is shorter than the 2100 second rollout" in error.stderr
+        assert "plus the 1800 second cool off" in error.stderr
+    else:
+        raise AssertionError("a window with room for the rollout but not its cool off must not render")
     try:
         render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=ten")
     except subprocess.CalledProcessError as error:

@@ -2,7 +2,7 @@
   "id": "hive-rollout-window-budget-refusal",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-acquire-window-guard",
-  "behaviour": "The swarm chart refuses to render workers.rollout.syncWindow without overrun when its duration is shorter than the rollout budget (workers.rollout.drainSeconds plus the 600 second worker progress deadline plus 300), naming both numbers; a fitting window renders the window and budget flags on the PreSync acquire Job only, and overrun or no window renders none.",
+  "behaviour": "The swarm chart refuses to render workers.rollout.syncWindow without overrun when its duration is shorter than the rollout budget (workers.rollout.drainSeconds plus the 600 second worker progress deadline plus 300) plus workers.rollout.coolOffSeconds, naming the numbers; a fitting window renders the window and budget flags on the PreSync acquire Job only, and overrun or no window renders none.",
   "seam": "deploy/helm/agentihooks-swarm/templates/hive-rollout.yaml workers.rollout.syncWindow, helm template of the swarm chart rendered by tests/chart_hive_rollout.py in the pull request chart job and the kind smoke",
   "tests": [
     "tests/hive/test_rollout_sync_window.py::test_the_pull_request_chart_job_renders_the_window_refusal_and_flags"

@@ -5916,9 +5916,13 @@ progress deadline plus 300 seconds, and passes the window and budget to the acqu
 `--sync-window-seconds`, `--sync-window-time-zone` and `--rollout-seconds`. The acquire takes the Lease only while the
 latest opening of the schedule, in its time zone, still has at least the budget left. Once it has less, the Job stops
 waiting, writes nothing and fails with `the hive sync window <schedule> <time zone> of <seconds>s has no room left for
-a <budget>s rollout; no lease was taken`, so the SyncFail hook runs and the next window starts the roll again. A
-window without overrun shorter than the budget fails the render with
-`workers.rollout.syncWindow.duration <duration> is shorter than the <budget> second rollout`. With `overrun: true` a
+a <budget>s rollout; no lease was taken`, so the SyncFail hook runs. A retried acquire Job that already holds the
+Lease checks the same room: once it has none it frees the Lease as the SyncFail hook does and fails with `...; the held
+lease was freed`. The failed sync is not retried by the chart; the hive Application's own sync retry policy decides
+when it runs again. The acquire waits out the cool off inside the same window before it checks room, so a window
+without overrun shorter than the budget plus `coolOffSeconds` fails the render with
+`workers.rollout.syncWindow.duration <duration> is shorter than the <budget> second rollout (...) plus the <cool off>
+second cool off`. With `overrun: true` a
 started sync runs to its PostSync after the window closes, so the chart passes no window and the acquire behaves as
 with no window. Set a schedule that holds a comma, such as `0 6 1,15 * *`, in a values file or with
 `--set-string`, because `--set` splits on commas.

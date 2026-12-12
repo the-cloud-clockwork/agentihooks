@@ -15,8 +15,8 @@
 {{- fail "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" }}
 {{- end }}
 {{- $windowSeconds = add (mul (int (trimSuffix "h" (regexFind "[0-9]+h" $duration))) 3600) (mul (int (trimSuffix "m" (regexFind "[0-9]+m" $duration))) 60) (int (trimSuffix "s" (regexFind "[0-9]+s" $duration))) }}
-{{- if lt $windowSeconds $budget }}
-{{- fail (printf "workers.rollout.syncWindow.duration %s is shorter than the %d second rollout (drainSeconds plus the %d second progress deadline plus 300); set syncWindow.overrun or a longer window" $duration $budget $progress) }}
+{{- if lt $windowSeconds (add $budget (int $coolOff)) }}
+{{- fail (printf "workers.rollout.syncWindow.duration %s is shorter than the %d second rollout (drainSeconds plus the %d second progress deadline plus 300) plus the %d second cool off; set syncWindow.overrun or a longer window" $duration $budget $progress (int $coolOff)) }}
 {{- end }}
 {{- end }}
 {{- $hookImage := $workers.image }}
