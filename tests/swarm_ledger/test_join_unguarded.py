@@ -4,11 +4,11 @@ import pytest
 
 from scripts.swarm_ledger.api import client as api_client
 from scripts.swarm_ledger.api import schemas
-from tests.swarm_ledger.test_api_v1 import SLUG, live, request
+from tests.swarm_ledger.test_api_v1 import SLUG, authority_live, live, request
 
 MASTER = "master@a1b2c3-0001"
 
-__all__ = ["live"]
+__all__ = ["authority_live", "live"]
 
 
 def _members(live: dict) -> dict:
