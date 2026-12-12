@@ -1,0 +1,6 @@
+{
+  "hooks/context/conditions.py:hooks.context.conditions.x__remote_default:629fdf31b9f30f53f339953963be805f7705781da1226a241e33e2e02d534506": {
+    "reader": "standards_reader",
+    "reason": "Drops --quiet from git rev-parse --verify. _git_out keeps only stdout: an existing ref prints the same object id, a missing ref prints nothing to stdout either way (without --quiet the fatal line goes to stderr). The returned ref is identical on every input."
+  }
+}

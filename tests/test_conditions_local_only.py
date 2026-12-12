@@ -292,7 +292,9 @@ class TestCommand:
         for extra in (["--step", "pre"], ["--tool", "Bash"], ["--tool", "Bash", "--command", "ls"]):
             args = parser.parse_args(["--local-only", *extra])
             assert conditions_cli.run_local_only(args, []) == 2
-            assert "--local-only lists every step and tool" in capsys.readouterr().err
+            assert capsys.readouterr().err == (
+                "--local-only lists every step and tool; drop --step, --tool and --command\n"
+            )
         assert conditions_cli.run_local_only(parser.parse_args(["--local-only"]), []) == 0
 
     @pytest.mark.feature("conditions-local-only-detected")
@@ -366,6 +368,31 @@ class TestGitReasonEdges:
         assert conditions.local_only(found) == [
             {"path": str(linked), "source": "profile:beta", "reason": "linked profile"}
         ]
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_dash_named_condition_behind_origin_is_listed(self, pushed_bundle: Path) -> None:
+        path = _write(pushed_bundle / ".claude" / "conditions", "--pre-bash-behind.sh")
+        _commit(pushed_bundle, "dash")
+        _git(pushed_bundle, "push", "-q", "origin", "dev")
+        _clone_push(pushed_bundle.parent / "remote.git", pushed_bundle.parent / "other", path.name, "x\n")
+        _git(pushed_bundle, "fetch", "-q", "origin")
+        assert conditions._git_reason(path) == "not pushed to the default branch"
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_checkout_without_origin_has_an_empty_default(self, home: Path) -> None:
+        repo = home / "lone"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "dev")
+        assert conditions._remote_default(repo) == ""
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_profile_write_inside_the_root_bundle_is_allowed_with_a_hive(
+        self, pushed_bundle: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        conditions.arm_gate(SID)
+        monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "hive-001")
+        result = _create(scope="profile")
+        assert result["layer"] == "profile:alpha"
 
 
 class TestCommandOptions:

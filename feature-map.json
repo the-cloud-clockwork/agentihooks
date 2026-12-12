@@ -1924,7 +1924,10 @@
         "tests/test_conditions_local_only.py::TestGitReasonEdges::test_an_unknown_layer_is_named_by_its_source",
         "tests/test_conditions_local_only.py::TestGitReasonEdges::test_no_root_bundle_means_no_root_repo",
         "tests/test_conditions_local_only.py::TestGitReasonEdges::test_built_in_entries_are_skipped_and_later_entries_still_listed",
-        "tests/test_conditions_local_only.py::TestCommandOptions::test_the_options_keep_their_choices_defaults_and_help"
+        "tests/test_conditions_local_only.py::TestCommandOptions::test_the_options_keep_their_choices_defaults_and_help",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_dash_named_condition_behind_origin_is_listed",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_checkout_without_origin_has_an_empty_default",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_profile_write_inside_the_root_bundle_is_allowed_with_a_hive"
       ]
     },
     {
