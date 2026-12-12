@@ -93,6 +93,11 @@ def warrant_refusals(slug: str) -> dict[str, int]:
     return master_warrant.refusals(slug, now_ms())
 
 
+def warrant_text(slug: str) -> str:
+    """One status text line per master naming its warrant refusals over the last day."""
+    return "".join(f"warrant refusals  {master}  {count}\n" for master, count in warrant_refusals(slug).items())
+
+
 def task_counts(tasks):
     tasks = [t for t in tasks if not t.get("out_of_scope")]
     return {s: sum(1 for t in tasks if t.get("state") == s) for s in ("open", "claimed", "blocked", "pr", "done")}

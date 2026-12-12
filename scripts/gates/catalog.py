@@ -6,7 +6,7 @@ from scripts.gates.enforcement import ENFORCEMENTS
 from scripts.gates.entry import GATES
 
 
-def defaults():
+def defaults() -> dict[str, str]:
     from scripts.swarm.run_window import GATE as WINDOW
     from scripts.swarm.trace_plan import GATE as TRACE_PLAN
 

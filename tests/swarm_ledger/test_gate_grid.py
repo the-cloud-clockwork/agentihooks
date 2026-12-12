@@ -29,6 +29,7 @@ ORDER = [
     "feature",
     "review",
     "talk",
+    "master-warrant",
 ]
 
 

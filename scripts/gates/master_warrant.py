@@ -114,6 +114,11 @@ def _log(kind: str, who: Who, tool: str, reason: str, home: Path | None) -> None
     log.append(who.swarm, log.Row.of(NAME, kind, who, tool, reason), home)  # pyright: ignore[reportUnknownMemberType]
 
 
+def master_of(agent: Any, slug: str) -> Who | None:
+    """The master seat an agent record writes a note as, None for an agent in any other lane."""
+    return Who(name=agent.name, swarm=slug) if agent.lane in MASTER_LANES else None
+
+
 def held_note(store: Any, who: Who | None, text: str) -> str:
     """The refusal for a learned note written from a master seat, empty for any other seat or a warranted note."""
     if who is None:
@@ -171,8 +176,10 @@ class Gate:
         from scripts.swarm.naming import lane_of, resolve_name  # pyright: ignore[reportUnknownVariableType]
         from scripts.swarm.store import SwarmError
 
+        if not talk_write(op):
+            return self.inner.apply(doc, op, ctx, apply)
         by = str(resolve_name(str(op.get("by"))))
-        if lane_of(by) not in MASTER_LANES or not talk_write(op) or replies(doc, op):
+        if lane_of(by) not in MASTER_LANES or replies(doc, op):
             return self.inner.apply(doc, op, ctx, apply)
         who = Who(name=by, swarm=self.slug)
         try:
