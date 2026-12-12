@@ -7,6 +7,7 @@ the operator question tool or the masters channel: those stay keyed on the maste
 
 from typing import Any
 
+from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm import effort_range, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
@@ -150,10 +151,12 @@ def _place(
     front = launch_front(slug, MASTER, master.seat or seat_address(slug, master_of_slave(slave_bare)))
 
     def prepare(record: AgentRecord) -> dict[str, Any]:
+        transfer: dict[str, Any] | None = transfers.attach(store, slug, record, seat=record.seat)
         task: dict[str, Any] = {
             "id": slave_bare,
             "title": f"slave of master {master.name}",
-            "handoff": store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
+            "handoff": transfer["handoff"] if transfer else store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
+            "transfer": transfer,
             "master": master.name,
             "launch_assignment": _launch_assignment(master, front),
             **_beside(master),
@@ -165,6 +168,7 @@ def _place(
             slug, config, store, runtime, seat_spawn.Seat(SLAVE, slave_bare), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
+        transfers.detach(store, slug, failed.record)
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
