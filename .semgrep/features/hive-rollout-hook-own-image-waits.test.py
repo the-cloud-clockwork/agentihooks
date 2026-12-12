@@ -16,4 +16,3 @@ def own_image(api, namespace, attempts=30):
         if image:
             return image
     return ""
-
