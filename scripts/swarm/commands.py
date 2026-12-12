@@ -134,10 +134,32 @@ def published_findings(store: RedisStore, slug: str) -> list[dict[str, Any]] | N
     return json.loads(raw or "{}").get("status", {}).get("findings")  # pyright: ignore[reportUnknownArgumentType]
 
 
+LIVE_FIELDS = (
+    "scaling",
+    "caps_pinned",
+    "max_eng",
+    "max_ci",
+    "max_plan",
+    "masters_step",
+    "effort_min",
+    "effort_max",
+    "focus_weight",
+    "claude_model",
+    "codex_model",
+)
+
+
 def live_config(status: dict[str, Any], config: SwarmConfig) -> dict[str, Any]:
-    """The swarm config the page shows: the stored config as it is now over the one the last tick published, so a
-    cap, effort or state set since that tick reads back at once."""
-    return {**status.get("config", {}), **config.__dict__}
+    """The swarm config the page shows: the one the last tick published, with the control state and every Swarm tab
+    control it carries read from the stored config as it is now, so a cap, effort or state set since that tick reads
+    back at once."""
+    stored = config.__dict__
+    published = status.get("config", stored)
+    live = {key: stored[key] for key in LIVE_FIELDS if key in published} | {
+        "state": config.state,
+        "autonomy": config.autonomy,
+    }
+    return {**published, **live}
 
 
 def view(store: RedisStore, slug: str) -> dict:
