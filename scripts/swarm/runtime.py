@@ -5,6 +5,7 @@ import functools
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -1287,17 +1288,32 @@ class HerdrRuntime:
         found = self._get(herdr_target(name)) or {}
         return Placed(pane_id=found.get("pane_id", ""), harness=found.get("agent", ""))
 
-    def live_names(self):
+    def live_names(self, *, others: bool = True) -> set[str]:
+        from scripts.hive.reports import Reports
+        from scripts.swarm.commands import hive_id
         from scripts.terminate_agent import sessions
 
         ordinary = {s.name for s in sessions() if s.name}
         managed = self._managed_agents()
+        here = socket.gethostname()
+        records = {name: self._managed_record(agent) for name, agent in managed.items()}
+        foreign = {
+            name for name, record in records.items() if record is not None and record.host_id and record.host_id != here
+        }
         names = (ordinary - managed.keys()) | {
             name
-            for name, agent in managed.items()
-            if live_binding.server_alive(self._managed_record(agent)) is not False
+            for name, record in records.items()
+            if name not in foreign and live_binding.server_alive(record) is not False
         }
-        return names | self.hive.names() if self.hive is not None else names
+        if self.hive is not None:
+            return names | self.hive.names()
+        if not foreign or not others:
+            return names
+        own = hive_id()
+        elsewhere = {
+            name for hive, report in Reports(connect().redis).live().items() if hive != own for name in report["names"]
+        }
+        return names | (foreign & elsewhere)
 
     def _managed_agents(self):
         from scripts.swarm.store import Unreachable
