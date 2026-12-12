@@ -1,0 +1,19 @@
+{
+  "id": "feature-map-churn-rule",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-feature-map-churn-rule",
+  "behaviour": "The feature map gate rejects serialization changes to semantically unchanged inline and fragment entries.",
+  "seam": "scripts.feature_map.validate base comparison and command line",
+  "tests": [
+    "tests/test_feature_map_churn.py::test_adding_an_entry_keeps_existing_serialization",
+    "tests/test_feature_map_churn.py::test_a_semantic_edit_allows_new_serialization",
+    "tests/test_feature_map_churn.py::test_a_missing_base_still_accepts_the_head",
+    "tests/test_feature_map_churn.py::test_moving_a_verbatim_entry_to_a_fragment_passes",
+    "tests/test_feature_map_churn.py::test_an_addition_cannot_rewrite_an_unchanged_entry",
+    "tests/test_feature_map_churn.py::test_a_semantic_edit_cannot_hide_unrelated_churn",
+    "tests/test_feature_map_churn.py::test_cli_refuses_unchanged_entry_churn",
+    "tests/test_feature_map_churn.py::test_fragment_boundary_whitespace_cannot_change",
+    "tests/test_feature_map_churn.py::test_leading_root_whitespace_preserves_entry_comparison"
+  ],
+  "semgrep_rule": "feature-map-churn-rule"
+}
