@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/checkpoints.py:scripts.swarm.checkpoints.x_begin:4084b822733ba432fbdfbfa0a46425d994dde19c366e9a3c8ef534b09ada176a": {
+    "reader": "standards-reader",
+    "reason": "root.mkdir already creates the direct parent of .pending before this mkdir; parents=False changes no output for valid inputs."
+  }
+}

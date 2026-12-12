@@ -53,6 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
     notes.set_defaults(show=notes_page)
     commands.add_parser("handoff", help="Print the seat's whole handoff").set_defaults(show=handoff_text)
     commands.add_parser("recap", help="Print the seat's whole latest recap").set_defaults(show=recap_text)
+    checkpoints = commands.add_parser("checkpoints", help="Print newest master interaction records")
+    checkpoints.add_argument("--limit", type=int, default=3)
+    checkpoints.set_defaults(read=checkpoint_text)
     return parser
 
 
@@ -206,8 +209,28 @@ def paged(notes: tuple[str, ...], max_bytes: int) -> list[tuple[str, ...]]:
     return [tuple(page) for page in pages]
 
 
+def checkpoint_text(args: argparse.Namespace, environ: Mapping[str, str]) -> str:
+    from scripts.swarm import checkpoints
+
+    if args.limit < 1:
+        raise ValueError("checkpoint limit must be positive")
+    seat = sources.address(environ)
+    if not seat.startswith("master@"):
+        return NONE
+    return checkpoints.latest(seat.removeprefix("master@"), args.limit) or NONE
+
+
 def brief_text(brief: sources.Brief, max_bytes: int, *_: object) -> str:
-    return render(brief, max_bytes)
+    if not brief.seat.startswith("master@"):
+        return render(brief, max_bytes)
+    from scripts.swarm import checkpoints
+
+    records = checkpoints.latest(brief.seat.removeprefix("master@"))
+    if not records:
+        return render(brief, max_bytes)
+    part = Part("Checkpoints", records, "agentihooks seat checkpoints")
+    prefix = f"Checkpoints:\n{fit(part, max_bytes // 3)}\n"
+    return prefix + render(brief, max_bytes - len(prefix.encode("utf-8")))
 
 
 def notes_page(brief: sources.Brief, max_bytes: int, page: int) -> str:
