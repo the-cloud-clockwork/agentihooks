@@ -31,6 +31,8 @@ def bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "bundle"
     _write(root / "profiles" / "anton" / "CLAUDE.md")
     _write(root / "profiles" / "smith" / "CLAUDE.md")
+    _write(root / "profiles" / "README.md")
+    _write(root / "docs" / "guide" / "notes.md")
     _git(root, "init", "-q")
     _git(root, "add", "-A")
     _git(root, "commit", "-qm", "one")
@@ -175,3 +177,33 @@ def test_a_shipped_profile_does_not_render_a_retired_parent_from_its_leftover_fo
         render.render_claude("rb-role")
 
     assert render.profile_dir("rb-role") is None
+
+
+@pytest.mark.feature("profile-home-retire-unshipped")
+def test_a_linked_profile_keeps_a_name_the_bundle_stopped_shipping(
+    world: dict[str, Any],  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from scripts.profiles import render
+
+    install = world["install"]
+    _git(world["bundle"], "rm", "-rq", "profiles/rb-other")
+    _commit(world["bundle"], "drop rb-other")
+    assert render._retired()("rb-other") is True
+    state = install._load_state()
+    state["linked_profiles"] = [{"name": "rb-other", "path": str(tmp_path / "linked")}]
+    install._save_state(state)
+
+    assert render._retired()("rb-other") is False
+
+
+@pytest.mark.feature("profile-home-retire-unshipped")
+def test_a_missing_linked_bundle_retires_nothing(world: dict[str, Any], tmp_path: Path) -> None:  # noqa: F811
+    from scripts.profiles import render
+
+    install = world["install"]
+    _git(world["bundle"], "rm", "-rq", "profiles/rb-other")
+    _commit(world["bundle"], "drop rb-other")
+    install._save_state({"bundle": {"path": str(tmp_path / "missing")}})
+
+    assert render._retired()("rb-other") is False
