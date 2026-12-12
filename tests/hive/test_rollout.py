@@ -631,6 +631,7 @@ def test_hook_entrypoint_routes_to_the_exclusive_protocol(monkeypatch, tmp_path,
         sys, "argv", ["rollout", action, "--owner", "first", "--hive-namespace", "hive", "--deployment", "own"]
     )
     if action == "release":
+        clocked(monkeypatch, module)
         module.acquire(cluster, "default", "agentihooks-hive-rollout", "first", timeout=0)
     if action == "ready":
         marker = tmp_path / "ready"
@@ -646,6 +647,7 @@ def test_hook_entrypoint_routes_to_the_exclusive_protocol(monkeypatch, tmp_path,
     else:
         module.main()
         assert cluster.lease["spec"]["holderIdentity"] == ("first" if action == "acquire" else "")
+        assert len(pod_reads(cluster)) == (25 if action == "release" else 0)
 
 
 def test_kubernetes_creation_uses_the_exact_lease_envelope_and_collection(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -28,7 +28,7 @@ trap cleanup EXIT
 values=(
   --set workers.replicas=1 --set workers.maxAgents=1
   --set workers.memoryPerAgentMi.request=128 --set workers.memoryPerAgentMi.limit=512
-  --set workers.rollout.enabled=true --set "workers.rollout.drainSeconds=$drain"
+  --set workers.rollout.enabled=true --set "workers.rollout.drainSeconds=$drain" --set workers.rollout.startProbeSeconds=10
   --set "workers.image.repository=${image%:*}" --set "workers.image.tag=${image##*:}"
   --set workers.image.pullPolicy=Never
   --set workers.credentialSecret.name=kind-hive-drain-join --set workers.credentialSecret.key=credential
