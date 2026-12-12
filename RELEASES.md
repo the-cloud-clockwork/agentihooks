@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1468 · 2026-12-12
+
+### 2026-12-12 · f6b4c550cc27 · #15769 · @nestorcolt
+
+**Protect slave parity fixes with Semgrep incident rules**
+
+This change adds Semgrep rule files and matching fixtures to lock in three previously unprotected slave parity fixes: the slave prompt registry, slave worker slot exclusions and stop recognition, and the forced dependency recheck after init. Previously these fixes existed in dev with no rule guarding against regression, so the incident fixture check failed; now 370/370 outage rule tests pass across 359 rule files. This closes the gap so future changes can't silently reintroduce these bugs, with no runtime behavior, public interfaces, or resource usage affected—only CI protection is added.
+
 ## v2.17.1467 · 2026-12-12
 
 ### 2026-12-12 · 2ea4d9f4f359 · #15757 · @agenticore-app
