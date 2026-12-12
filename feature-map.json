@@ -1917,7 +1917,14 @@
         "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_an_unpushed_commit_restoring_the_pushed_content_is_listed",
         "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_profiles_count_only_inside_the_root_bundle_repo",
         "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_repo_files_outside_git_or_without_origin_are_named",
-        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_the_command_refuses_a_step_filter_with_local_only"
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_the_command_refuses_a_step_filter_with_local_only",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_origin_head_names_a_default_branch_outside_the_fallbacks",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_checkout_behind_origin_on_the_condition_is_listed",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_file_name_that_looks_like_an_option_is_read_as_a_path",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_an_unknown_layer_is_named_by_its_source",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_no_root_bundle_means_no_root_repo",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_built_in_entries_are_skipped_and_later_entries_still_listed",
+        "tests/test_conditions_local_only.py::TestCommandOptions::test_the_options_keep_their_choices_defaults_and_help"
       ]
     },
     {

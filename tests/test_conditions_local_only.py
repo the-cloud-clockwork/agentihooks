@@ -299,3 +299,89 @@ class TestCommand:
     def test_an_empty_report_returns_zero(self, capsys: pytest.CaptureFixture[str]) -> None:
         assert conditions_cli.report([]) == 0
         assert capsys.readouterr().out.startswith("No local only conditions")
+
+
+def _clone_push(remote: Path, work: Path, name: str, body: str) -> None:
+    _git(remote.parent, "clone", "-q", "-b", "dev", str(remote), str(work))
+    (work / ".claude" / "conditions" / name).write_text(body)
+    _commit(work, "remote change")
+    _git(work, "push", "-q", "origin", "dev")
+
+
+class TestGitReasonEdges:
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_origin_head_names_a_default_branch_outside_the_fallbacks(self, home: Path) -> None:
+        remote = home / "trunk.git"
+        _git(home, "init", "-q", "--bare", str(remote))
+        root = home / "trunk"
+        root.mkdir()
+        _git(root, "init", "-q", "-b", "trunk")
+        _git(root, "remote", "add", "origin", str(remote))
+        path = _write(root / ".claude" / "conditions", "pre-bash-trunk.sh")
+        _commit(root, "seed")
+        _git(root, "push", "-q", "origin", "trunk")
+        _git(root, "remote", "set-head", "origin", "trunk")
+        assert conditions._remote_default(root) == "origin/trunk"
+        assert conditions._git_reason(path) == ""
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_checkout_behind_origin_on_the_condition_is_listed(self, pushed_bundle: Path) -> None:
+        _clone_push(pushed_bundle.parent / "remote.git", pushed_bundle.parent / "other", "pre-bash-pushed.sh", "x\n")
+        _git(pushed_bundle, "fetch", "-q", "origin")
+        path = pushed_bundle / ".claude" / "conditions" / "pre-bash-pushed.sh"
+        assert conditions._git_reason(path) == "not pushed to the default branch"
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_a_file_name_that_looks_like_an_option_is_read_as_a_path(self, pushed_bundle: Path) -> None:
+        path = _write(pushed_bundle / ".claude" / "conditions", "--pre-bash-dash.sh")
+        _commit(pushed_bundle, "dash")
+        _git(pushed_bundle, "push", "-q", "origin", "dev")
+        assert conditions._git_reason(path) == ""
+        path.write_text(CONDITION + "true\n")
+        assert conditions._git_reason(path) == "uncommitted changes"
+        _commit(pushed_bundle, "change")
+        path.write_text(CONDITION)
+        _commit(pushed_bundle, "restore")
+        assert conditions._git_reason(path) == "not pushed to the default branch"
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_an_unknown_layer_is_named_by_its_source(self, home: Path) -> None:
+        assert conditions._layer_reason("elsewhere", home / "pre-bash-x.sh") == "elsewhere"
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_no_root_bundle_means_no_root_repo(self, home: Path) -> None:
+        _state(None)
+        assert conditions._root_bundle_repo() == ""
+
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_built_in_entries_are_skipped_and_later_entries_still_listed(self, pushed_bundle: Path) -> None:
+        built_in = profile_chain.BUILT_IN_PROFILES / "default" / ".claude" / "conditions" / "pre-bash-b.sh"
+        linked = pushed_bundle.parent / "linked" / "beta" / ".claude" / "conditions" / "pre-bash-l.sh"
+        found = {
+            "conditions": [
+                {"path": str(built_in), "source": "profile:default"},
+                {"path": str(linked), "source": "profile:beta"},
+            ]
+        }
+        assert conditions.local_only(found) == [
+            {"path": str(linked), "source": "profile:beta", "reason": "linked profile"}
+        ]
+
+
+class TestCommandOptions:
+    @pytest.mark.feature("conditions-local-only-detected")
+    def test_the_options_keep_their_choices_defaults_and_help(self) -> None:
+        parser = argparse.ArgumentParser()
+        conditions_cli.add_arguments(parser)
+        table = {a.dest: (a.choices, a.default, a.help) for a in parser._actions if a.dest != "help"}
+        assert table == {
+            "action": (["list"], "list", "Conditions action"),
+            "step": (["pre", "post", "stop", "start"], None, "Only this step"),
+            "tool": (None, "", "Show which conditions fire for this tool name"),
+            "bash_command": (None, "", "Bash command to match with --tool Bash"),
+            "local_only": (
+                None,
+                False,
+                "List active conditions a hive never loads (outside a committed and pushed git path); exit 1 if any",
+            ),
+        }
