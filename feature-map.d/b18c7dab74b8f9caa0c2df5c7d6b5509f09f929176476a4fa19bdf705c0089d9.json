@@ -32,6 +32,21 @@
     "tests/swarm/test_culture_dispatch.py::test_culture_show_still_prints_the_stored_culture",
     "tests/swarm/test_culture_dispatch.py::test_culture_show_on_an_empty_culture_points_at_culture_set",
     "tests/test_docs_operator_rules.py::test_the_committed_page_is_exactly_what_the_generator_writes",
-    "tests/test_docs_operator_rules.py::test_a_hand_edited_rule_block_no_longer_round_trips"
+    "tests/test_docs_operator_rules.py::test_a_hand_edited_rule_block_no_longer_round_trips",
+    "tests/instruction_register/test_operator_rules.py::test_a_rule_without_places_loads_with_no_places",
+    "tests/instruction_register/test_operator_rules.py::test_the_page_reads_back_every_rule_without_its_words",
+    "tests/instruction_register/test_operator_rules.py::test_rules_after_a_repeated_rules_heading_stay_on_the_page",
+    "tests/instruction_register/test_operator_rules.py::test_a_last_rule_without_a_trailing_newline_still_reads_back",
+    "tests/instruction_register/test_operator_rules.py::test_a_rule_block_without_its_date_line_is_refused_by_rule_id",
+    "tests/instruction_register/test_operator_rules.py::test_rule_words_compare_with_whitespace_collapsed_and_case_folded",
+    "tests/instruction_register/test_operator_rules.py::test_help_names_the_module_and_its_optional_action",
+    "tests/instruction_register/test_operator_rules.py::test_an_unknown_action_is_refused",
+    "tests/instruction_register/test_operator_rules.py::test_render_defaults_to_the_current_folder_and_check_is_the_default_action",
+    "tests/instruction_register/test_operator_rules.py::test_check_names_the_drifted_page_and_the_register_on_stderr",
+    "tests/instruction_register/test_operator_rules.py::test_without_a_linked_bundle_the_command_asks_for_one",
+    "tests/instruction_register/test_operator_rules.py::test_a_malformed_register_is_reported_on_stderr",
+    "tests/instruction_register/test_operator_rules.py::test_the_linked_bundle_comes_from_the_install_state_and_environment",
+    "tests/swarm/test_culture_check_smoke.py::test_culture_check_without_a_bundle_says_how_to_name_one",
+    "tests/swarm/test_culture_check_smoke.py::test_culture_check_ignores_master_notes_that_are_not_live_canon"
   ]
 }

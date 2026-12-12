@@ -1,4 +1,6 @@
 import json
+import os
+import re
 from pathlib import Path
 
 import pytest
@@ -164,3 +166,131 @@ def test_a_rule_with_empty_words_is_out_of_scope(bundle: Path) -> None:
     data["rules"].append(rule("operator-0006", " ", "profiles/master/operator-rule-sources.md"))
     (bundle / "operator-rules.json").write_text(json.dumps(data))
     assert "operator-0006" not in [scoped.id for scoped, _ in operator_rules.recorded(bundle)]
+
+
+META_LINE = "Date: unknown. Source: `s.md`. Places: `p.md`."
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_a_rule_without_places_loads_with_no_places(tmp_path: Path) -> None:
+    data = {"rules": [{"id": "operator-0001", "words": "w", "source": {"path": "s.md"}}]}
+    (tmp_path / "operator-rules.json").write_text(json.dumps(data))
+    assert operator_rules.load(tmp_path) == (operator_rules.Rule("operator-0001", "w", None, "s.md", ()),)
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_the_page_reads_back_every_rule_without_its_words() -> None:
+    rules = (
+        operator_rules.Rule("operator-0001", "first", "2026-11-30", "a.md", ("a.md", "b.md")),
+        operator_rules.Rule("operator-0002", "second", None, "c.md", ()),
+    )
+    assert operator_rules.parse(operator_rules.page(rules)) == (
+        operator_rules.Rule("operator-0001", "", "2026-11-30", "a.md", ("a.md", "b.md")),
+        operator_rules.Rule("operator-0002", "", None, "c.md", ()),
+    )
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_rules_after_a_repeated_rules_heading_stay_on_the_page() -> None:
+    heading = operator_rules.RULES_HEADING
+    text = f"{heading}\n### operator-0001\n\n{META_LINE}\n{heading}\n### operator-0002\n\n{META_LINE}\n"
+    assert [rule.id for rule in operator_rules.parse(text)] == ["operator-0001", "operator-0002"]
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_a_last_rule_without_a_trailing_newline_still_reads_back() -> None:
+    text = f"{operator_rules.RULES_HEADING}\n### operator-0001\n\n{META_LINE}"
+    assert operator_rules.parse(text) == (operator_rules.Rule("operator-0001", "", None, "s.md", ("p.md",)),)
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_a_rule_block_without_its_date_line_is_refused_by_rule_id() -> None:
+    text = f"{operator_rules.RULES_HEADING}\n### operator-0009\n\nno date here\n"
+    expected = f"^{re.escape(f'{operator_rules.PAGE}: rule operator-0009 has no date, source and places line')}$"
+    with pytest.raises(operator_rules.RegisterError, match=expected):
+        operator_rules.parse(text)
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_rule_words_compare_with_whitespace_collapsed_and_case_folded() -> None:
+    assert operator_rules._flat("  Keep\n  Probe   PANES\tclosed ") == "keep probe panes closed"
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_help_names_the_module_and_its_optional_action(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        operator_rules.main(["--help"])
+    assert stopped.value.code == 0
+    out = capsys.readouterr().out
+    assert out.startswith("usage: python -m scripts.instruction_register.operator_rules")
+    assert "[-h]" in out
+    assert "[{check,render}]" in out
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_an_unknown_action_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        operator_rules.main(["publish"])
+    assert stopped.value.code == 2
+    assert "invalid choice: 'publish'" in capsys.readouterr().err
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_render_defaults_to_the_current_folder_and_check_is_the_default_action(
+    bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "repo"
+    (root / "docs/reference").mkdir(parents=True)
+    monkeypatch.chdir(root)
+    assert operator_rules.main(["render", "--bundle", str(bundle)]) == 0
+    assert capsys.readouterr() == (f"{operator_rules.PAGE}\n", "")
+    assert (root / operator_rules.PAGE).read_text() == operator_rules.page(operator_rules.load(bundle))
+    assert operator_rules.main(["--bundle", str(bundle)]) == 0
+    (root / operator_rules.PAGE).write_text("hand written\n")
+    assert operator_rules.main(["--bundle", str(bundle)]) == 1
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_check_names_the_drifted_page_and_the_register_on_stderr(
+    bundle: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "repo"
+    assert operator_rules.main(["check", "--bundle", str(bundle), "--root", str(root)]) == 1
+    page = root / operator_rules.PAGE
+    register = bundle / operator_rules.REGISTER
+    assert capsys.readouterr() == ("", f"operator rules: {page} differs from {register}; run the render action\n")
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_without_a_linked_bundle_the_command_asks_for_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(operator_rules, "linked_bundle", lambda: None)
+    assert operator_rules.main(["check"]) == 1
+    assert capsys.readouterr() == ("", "operator rules: no linked bundle; pass --bundle\n")
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_a_malformed_register_is_reported_on_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "operator-rules.json").write_text("not json")
+    assert operator_rules.main(["check", "--bundle", str(tmp_path), "--root", str(tmp_path)]) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err.startswith(f"operator rules: {tmp_path / 'operator-rules.json'} is malformed: ")
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_the_linked_bundle_comes_from_the_install_state_and_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import profile_chain
+
+    state = {"bundle": "/linked/bundle"}
+    seen: list[tuple[object, object]] = []
+
+    def bundle_path(given: object, environ: object = None) -> Path:
+        seen.append((given, environ))
+        return Path("/linked/bundle")
+
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    monkeypatch.setattr(profile_chain, "bundle_path", bundle_path)
+    assert operator_rules.linked_bundle() == Path("/linked/bundle")
+    assert seen == [(state, os.environ)]

@@ -117,3 +117,30 @@ def test_smoke_culture_check_without_a_register_is_a_swarm_error(
         cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check"]))
     with pytest.raises(SwarmError, match="operator-rules.json"):
         cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check", "--bundle", str(tmp_path)]))
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_culture_check_without_a_bundle_says_how_to_name_one(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(instruction_cli, "linked_bundle", lambda: None)
+    expected = "^culture check needs the linked bundle; install with a bundle or pass --bundle PATH$"
+    with pytest.raises(SwarmError, match=expected):
+        instruction_cli.culture_check(store, "probe", "")
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
+def test_culture_check_ignores_master_notes_that_are_not_live_canon(
+    store: Any, client: Any, bundle: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    insight = {"occupant": "master", "text": "Never create a new GitHub App", "at": 1, "maturity": "insight"}
+    retired = {
+        "occupant": "master",
+        "text": "Close every probe pane you open.",
+        "at": 2,
+        "maturity": "canon",
+        "retired": {"by": "master"},
+    }
+    client.set(store.culture.key("probe"), "# Culture\n")
+    client.rpush(store.memory.key("master@probe", "learned"), json.dumps(insight), json.dumps(retired))
+    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check", "--bundle", str(bundle)]))
+    report = json.loads(capsys.readouterr().out)
+    assert (report["present"], [rule["id"] for rule in report["missing"]]) == ([], ["operator-a", "operator-b"])
