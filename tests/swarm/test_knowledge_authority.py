@@ -284,8 +284,36 @@ def test_the_master_promotes_to_canon_retires_and_changes_the_culture_under_its_
     assert swarm.culture.get("sw") == f"{CULTURE}- keep it short\n"
 
 
+@pytest.mark.feature("swarm-canon-promotion-authority")
+@pytest.mark.parametrize(
+    "caller", [SLAVE, MASTER, "operator"], ids=["slave refused", "master accepted", "operator accepted"]
+)
+def test_only_the_master_or_operator_promotes_to_canon(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    caller: str,
+) -> None:
+    swarm = _swarm(env, capsys)
+    _slave(swarm)
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME", raising=False)
+    before = swarm.memory.learned("eng-1@sw")
+
+    result = run("sw", "--as", caller, *CANON)
+
+    if caller == SLAVE:
+        assert result == 1
+        assert capsys.readouterr().err == f"swarm: {cli.ONLY_MASTER_CANON}\n"
+        assert swarm.memory.learned("eng-1@sw") == before
+    else:
+        assert result == 0
+        (note,) = swarm.memory.learned("eng-1@sw")
+        assert note["maturity"] == "canon"
+        assert note["promotions"][0]["by"] == caller
+
+
 @pytest.mark.feature("seat-knowledge-authority")
-def test_the_slave_promotes_to_canon_retires_and_changes_the_culture_under_its_own_name(
+def test_the_slave_retires_and_changes_the_culture_under_its_own_name(
     env: tuple[Any, Any, Any],  # noqa: F811
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -293,14 +321,14 @@ def test_the_slave_promotes_to_canon_retires_and_changes_the_culture_under_its_o
     swarm = _swarm(env, capsys)
     _slave(swarm)
 
-    assert run("sw", "--as", SLAVE, *CANON) == 0
+    assert run("sw", "--as", MASTER, *CANON) == 0
     assert run("sw", "--as", SLAVE, *RETIRE) == 0
     assert run("sw", "--as", SLAVE, "culture", "set", _file(tmp_path, CULTURE)) == 0
     assert run("sw", "--as", SLAVE, "culture", "add", "keep it short") == 0
     assert run("sw", "--as", SLAVE, "learned", SECOND_LAW, "--maturity", "canon", "--warrant", WORDS) == 0
 
     (note,) = swarm.memory.learned("eng-1@sw")
-    assert (note["promotions"][0]["by"], note["retired"]["by"]) == (SLAVE, SLAVE)
+    assert (note["promotions"][0]["by"], note["retired"]["by"]) == (MASTER, SLAVE)
     assert swarm.culture.get("sw") == f"{CULTURE}- keep it short\n"
     (law,) = swarm.memory.learned(f"slave@{SLUG}")
     assert (law["text"], law["maturity"], law["warrant"], law["occupant"]) == (SECOND_LAW, "canon", WORDS, SLAVE)
@@ -321,7 +349,7 @@ def test_the_slave_is_a_master_for_canon_retirement_and_culture_only(
 
 
 @pytest.mark.feature("seat-knowledge-authority")
-def test_only_the_five_knowledge_commands_name_the_lanes_that_count_as_a_master() -> None:
+def test_only_the_four_knowledge_commands_name_the_lanes_that_count_as_a_master() -> None:
     functions = [node for node in ast.parse(Path(cli.__file__).read_text()).body if isinstance(node, ast.FunctionDef)]
     naming = {
         function.name.removeprefix("x_").partition("__mutmut_")[0]
@@ -329,7 +357,7 @@ def test_only_the_five_knowledge_commands_name_the_lanes_that_count_as_a_master(
         if any(isinstance(node, ast.Name) and node.id == "MASTER_LANES" for node in ast.walk(function))
     }
 
-    assert naming == {"cmd_culture", "cmd_demote", "cmd_learned", "cmd_promote", "cmd_retire"}
+    assert naming == {"cmd_culture", "cmd_demote", "cmd_learned", "cmd_retire"}
 
 
 @pytest.mark.feature("seat-knowledge-authority")
@@ -408,7 +436,11 @@ def test_the_operator_promotes_to_canon_retires_and_changes_the_culture_as_the_o
 
 
 @pytest.mark.feature("seat-knowledge-authority")
-@pytest.mark.parametrize("caller,by", [(("--as", ENGINEER), ENGINEER), ((), "operator")], ids=["worker", "operator"])
+@pytest.mark.parametrize(
+    "caller,by",
+    [(("--as", ENGINEER), ENGINEER), (("--as", SLAVE), SLAVE), ((), "operator")],
+    ids=["worker", "slave", "operator"],
+)
 def test_a_promotion_below_canon_stays_open_and_keeps_who_made_it(
     env: tuple[Any, Any, Any],  # noqa: F811
     capsys: pytest.CaptureFixture[str],

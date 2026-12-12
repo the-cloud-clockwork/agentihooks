@@ -155,17 +155,19 @@ def _answer(handler: str, caller: str, fields: dict[str, Any]) -> tuple[str, int
 
 
 def _command(part: str, handler: str, message: str, unknown: str, fields: dict[str, Any]) -> str:
-    """One command: a worker gets its refusal and an unknown caller the answer it gives one, each before any write,
-    and the master and the slave each write once."""
+    """Check caller refusals before writes and the permitted master and slave writes."""
     refusals = ((WORKER, message, REFUSED[0]), (STRANGER, unknown, REFUSED[1]))
+    writes = WRITES
+    if handler == "promote":
+        refusals += ((AIDE, message, "the refusal of the slave"),)
+        writes = WRITES[:1]
     missing = [what for caller, said, what in refusals if _answer(handler, caller, fields) != (said, 0, False)]
-    missing += [what for caller, what in WRITES if _answer(handler, caller, fields) != ("", 1, True)]
+    missing += [what for caller, what in writes if _answer(handler, caller, fields) != ("", 1, True)]
     return LACKS.format(part=part, what=" and ".join(missing)) if missing else HELD.format(part=part)
 
 
 def lines() -> list[str]:
-    """One line per command, failing where the command lacks a refusal, the master's write or the slave's, then
-    one line for the store's own culture write."""
+    """Report each command authority check and the store culture write check."""
     return [*(_command(*command) for command in COMMANDS), _store_write()]
 
 
