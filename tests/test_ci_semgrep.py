@@ -971,6 +971,7 @@ def test_feature_tests_and_charts_have_runner_classes():
     assert {key for key in classes if key.startswith("semgrep.yml/")} == {
         "semgrep.yml/charts",
         "semgrep.yml/feature-tests",
+        "semgrep.yml/gates",
         "semgrep.yml/scan",
     }
 
@@ -983,8 +984,8 @@ def test_exactly_one_step_per_ratchet_grades_against_the_base():
         if 'check --base "$base"' in step.get("run", "") or "--baseline-commit" in _run_text(step)
     ]
     assert [(job, step["name"]) for job, step in ratchets] == [
-        ("scan", "New test waits keep a bound of ten seconds or more"),
         ("scan", PARALLEL),
+        ("gates", "New test waits keep a bound of ten seconds or more"),
         ("charts", "Guard rules hold on their fixtures and at their computed floors"),
     ]
     assert all(not {"if", "continue-on-error"} & set(step) for _, step in ratchets)
