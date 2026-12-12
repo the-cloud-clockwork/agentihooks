@@ -1288,7 +1288,7 @@ class HerdrRuntime:
         found = self._get(herdr_target(name)) or {}
         return Placed(pane_id=found.get("pane_id", ""), harness=found.get("agent", ""))
 
-    def live_names(self) -> set[str]:
+    def live_names(self, *, others: bool = True) -> set[str]:
         from scripts.hive.reports import Reports
         from scripts.swarm.commands import hive_id
         from scripts.terminate_agent import sessions
@@ -1307,7 +1307,7 @@ class HerdrRuntime:
         }
         if self.hive is not None:
             return names | self.hive.names()
-        if not foreign:
+        if not foreign or not others:
             return names
         own = hive_id()
         elsewhere = {

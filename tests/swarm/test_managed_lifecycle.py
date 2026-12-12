@@ -684,7 +684,7 @@ def test_a_managed_server_on_another_host_stays_live_only_while_another_hive_lis
 def test_smoke_a_codex_agent_whose_hive_pod_restarted_vanishes_from_its_hive_report(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.hive import daemon, reports
+    from scripts.hive import daemon, hive_state, reports
 
     launched = 1_000_000
     rig.store.put_agent(SLUG, replace(rig.agent, hive="hive-a", launched_at=launched))
@@ -692,6 +692,8 @@ def test_smoke_a_codex_agent_whose_hive_pod_restarted_vanishes_from_its_hive_rep
     monkeypatch.setattr("socket.gethostname", lambda: "new-pod")
     monkeypatch.setattr("scripts.swarm_v2.runtime.process.started_ms", lambda: launched + 60_000)
     monkeypatch.setenv("SWARM_HIVE_ID", "hive-a")
+    hive_state.indexed(rig.store.redis, "hive-b", True)
+    rig.store.redis.set(reports.key("hive-b"), json.dumps({"names": [rig.agent.name]}))
 
     report = daemon.execution_report(rig.store.redis, "hive-a", rig.runner)
     assert rig.agent.name not in report["names"]
