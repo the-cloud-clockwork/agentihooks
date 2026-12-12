@@ -196,7 +196,7 @@ def request(self, method, path, body=None):
     except Exception as error:
         log("request", repr(error), method=method, path=path)
         raise
-    log("request", "ok", method=method, path=path)
+    log("request", "ok", method=method, path=path, version=(answer or {}).get("metadata", {}).get("resourceVersion"))
     return answer
 rollout.Kubernetes.request = request
 
@@ -224,9 +224,19 @@ for name in ("serving", "stale_stamp", "current_replica_set", "runs_release", "l
 sys.argv = ["rollout", *sys.argv[1:]]
 rollout.main()
 '
-for i in $(seq 1 12); do
+for i in $(seq 1 10); do
+  gone="$(kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$hive-" || true)"
+  apply_hive "roll$i" >/dev/null
+  for _ in {1..120}; do
+    left=""
+    for pod in $gone; do
+      if kubectl get pod "$pod" >/dev/null 2>&1; then left="$pod"; fi
+    done
+    [[ -z $left ]] && break
+    sleep 0.2
+  done
   kubectl delete job "$release-rollout-acquire" --wait=true >/dev/null
-  rollout_objects acquire | DIAG="$diag_py" ROUND="loop$i" python3 -c '
+  rollout_objects acquire | DIAG="$diag_py" ROUND="keep$i" python3 -c '
 import os, sys, yaml
 docs = [doc for doc in yaml.safe_load_all(sys.stdin) if doc]
 for doc in docs:
@@ -236,8 +246,8 @@ for doc in docs:
 yaml.safe_dump_all(docs, sys.stdout)
 ' | kubectl apply -f - >/dev/null
   kubectl wait --for=condition=complete "job/$release-rollout-acquire" --timeout 3m >/dev/null || true
-  printf 'restamp loop %s\n' "$i"
-  kubectl logs "job/$release-rollout-acquire" 2>&1 | grep -v '"check": "request", "value": "ok"' | sed "s/^/loop $i /"  || true
+  printf 'roll then restamp %s (old pod %s gone)\n' "$i" "$gone"
+  kubectl logs "job/$release-rollout-acquire" 2>&1 | grep -v '"method": "GET"' | sed "s/^/round $i /" || true
 done
 hive_pods() { kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$hive-" || true; }
 before="$(hive_pods)"
