@@ -571,7 +571,7 @@ def test_run_never_refuses_a_slave_on_a_full_session_slot_pool(
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     config = swarm.config(SLUG)
     runtime = SimpleNamespace(live_names=lambda: {"sw-master-1"}, has_capacity=lambda config: False)
-    monkeypatch.setattr(slave_seats, "_place", lambda *args: "placed!")
+    monkeypatch.setattr(slave_seats, "_place", lambda *args: ("placed!", False))
     actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
     assert actions == ["placed!"]
 
