@@ -1,0 +1,6 @@
+{
+  "scripts/hive/daemon.py:scripts.hive.daemon.x_execution_report:9d4ca0d79d026b5d363546c756205233add233e3adc6890a42b6f416a87425d2": {
+    "reader": "standards_reader",
+    "reason": "Mutates live_names(others=False) to others=None in execution_report. HerdrRuntime.live_names reads others only in `if not foreign or not others`, where not None and not False are both True, and execution_report always receives a HerdrRuntime, so no output changes for any input."
+  }
+}
