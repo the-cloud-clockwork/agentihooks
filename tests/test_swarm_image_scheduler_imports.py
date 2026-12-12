@@ -2,6 +2,7 @@
 
 import ast
 import importlib.metadata
+import re
 import sys
 from pathlib import Path
 
@@ -9,6 +10,11 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 LOCAL = {"scripts", "hooks", "__future__"}
+
+
+def _normal(name: str) -> str:
+    """Return a distribution name in its PEP 503 normal form."""
+    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 def _scheduler_third_party_imports() -> set[str]:
@@ -29,13 +35,11 @@ def _scheduler_third_party_imports() -> set[str]:
 @pytest.mark.feature("swarm-image-scheduler-imports")
 def test_the_swarm_image_lock_pins_every_third_party_module_the_scheduler_imports() -> None:
     lock = (ROOT / "docker/swarm/requirements.lock").read_text()
-    pinned = {line.split("==")[0].lower() for line in lock.splitlines() if "==" in line and not line.startswith(" ")}
+    pinned = {_normal(line.split("==")[0]) for line in lock.splitlines() if "==" in line and not line.startswith(" ")}
     third_party = _scheduler_third_party_imports()
     distributions = importlib.metadata.packages_distributions()
     missing = sorted(
-        module
-        for module in third_party
-        if not {name.lower().replace("_", "-") for name in distributions.get(module, [module])} & pinned
+        module for module in third_party if not {_normal(name) for name in distributions.get(module, [module])} & pinned
     )
     assert "croniter" in third_party
     assert missing == []
