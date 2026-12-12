@@ -7,6 +7,6 @@
   "tests": [
     "tests/hive/test_master_ack_after_start_watch.py::test_a_master_the_start_watch_marked_working_before_its_ack_completes",
     "tests/hive/test_master_ack_after_start_watch.py::test_a_worker_marked_working_before_its_ack_is_still_refused",
-    "tests/hive/test_master_ack_after_start_watch.py::test_a_working_master_bound_to_another_host_is_still_refused"
+    "tests/hive/test_master_ack_after_start_watch.py::test_a_working_master_acknowledged_for_another_host_is_still_refused"
   ]
 }
