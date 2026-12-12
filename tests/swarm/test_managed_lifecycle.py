@@ -663,6 +663,24 @@ def test_a_managed_server_on_another_host_is_not_live_on_this_host(
 
 
 @pytest.mark.feature("hive-names-own-codex-agents")
+def test_a_managed_server_on_another_host_stays_live_only_while_another_hive_lists_it(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import hive_state, reports
+
+    monkeypatch.setattr("socket.gethostname", lambda: "root-pod")
+    monkeypatch.setenv("SWARM_HIVE_ID", "root")
+    rig.bindings.put(SLUG, replace(rig.record, state=CONNECTED, host_id="hive-b-pod"))
+    for hive, names in (("root", [rig.agent.name]), ("hive-b", [])):
+        hive_state.indexed(rig.store.redis, hive, True)
+        rig.store.redis.set(reports.key(hive), json.dumps({"names": names}))
+    assert rig.agent.name not in rig.runner.live_names()
+
+    rig.store.redis.set(reports.key("hive-b"), json.dumps({"names": [rig.agent.name]}))
+    assert rig.agent.name in rig.runner.live_names()
+
+
+@pytest.mark.feature("hive-names-own-codex-agents")
 def test_smoke_a_codex_agent_whose_hive_pod_restarted_vanishes_from_its_hive_report(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:

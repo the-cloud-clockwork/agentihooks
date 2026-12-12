@@ -2,10 +2,11 @@
   "id": "hive-names-own-codex-agents",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/rg-wake-fix",
-  "behaviour": "A hive lists a managed Codex app server agent in its live names only when the agent's transport record names no host or this host and its server is not proven dead. A Codex agent whose hive pod restarted therefore drops out of its hive report, Reports.vanished fires, and the tick retires it instead of leaving it claimed with every inbox item undelivered.",
+  "behaviour": "A hive lists a managed Codex app server agent in its live names only when the agent's transport record names no host or this host and its server is not proven dead. A Codex agent whose hive pod restarted therefore drops out of its hive report, Reports.vanished fires, and the tick retires it instead of leaving it claimed with every inbox item undelivered. A runtime with no hive reports attached still counts an agent bound on another host as live while a hive other than its own lists it.",
   "seam": "scripts.swarm.runtime.HerdrRuntime.live_names through scripts.hive.daemon.execution_report and scripts.hive.reports.Reports.vanished",
   "tests": [
     "tests/swarm/test_managed_lifecycle.py::test_a_managed_server_on_another_host_is_not_live_on_this_host",
+    "tests/swarm/test_managed_lifecycle.py::test_a_managed_server_on_another_host_stays_live_only_while_another_hive_lists_it",
     "tests/swarm/test_managed_lifecycle.py::test_smoke_a_codex_agent_whose_hive_pod_restarted_vanishes_from_its_hive_report"
   ],
   "semgrep_rule": "feature-hive-names-own-codex-agents"
