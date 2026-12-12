@@ -552,7 +552,9 @@ def autoscaled(
         now_ms=inputs.now_ms,
         review=autoscale.Review(config.review_share, _harnesses(config, autoscale.REVIEW)),
     )
-    caps = decision["ceilings"] = plan_cap_floor.ceilings(decision["ceilings"], demand)
+    caps = decision["ceilings"] = plan_cap_floor.held(
+        config, plan_cap_floor.ceilings(decision["ceilings"], demand), demand
+    )
     reviewers = caps.get(autoscale.REVIEW, config.max_review)
     scaled = replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=reviewers)
     return scaled, {**decision, "host": host}

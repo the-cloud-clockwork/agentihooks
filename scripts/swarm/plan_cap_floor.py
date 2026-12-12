@@ -20,6 +20,20 @@ def ceilings(caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
     return {**caps, donor: max(0, caps[donor] - 1), "plan": 1}
 
 
+def held(config: SwarmConfig, caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
+    """The autoscale ceilings, each at or under the stored cap once the operator pinned the caps; a stored zero plan
+    cap still yields the one plan seat ``ceilings`` grants while plan work is ready."""
+    if not config.caps_pinned:
+        return caps
+    stored = {
+        "eng": config.max_eng,
+        "ci": config.max_ci,
+        "plan": manual(config, demand).max_plan,
+        autoscale.REVIEW: config.max_review,
+    }
+    return {lane: min(value, stored[lane]) if lane in stored else value for lane, value in caps.items()}
+
+
 def manual(config: SwarmConfig, demand: dict[str, int]) -> SwarmConfig:
     """A stored zero plan cap counts as one while plan work is ready, and none while a lane holds a reservation."""
     if config.max_plan or not demand.get("plan") or autoscale.reserved_of(demand):
