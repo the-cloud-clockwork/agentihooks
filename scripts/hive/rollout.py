@@ -409,7 +409,7 @@ def unpause_restamped(api: Kubernetes, namespace: str, deployments: str) -> None
             annotations: Json = (deployment or {}).get("metadata", {}).get("annotations") or {}
             if RESTAMP_PAUSED_ANNOTATION in annotations:
                 update(api, path, resumed_from_restamp(annotations[RESTAMP_PAUSED_ANNOTATION]))
-        except (RuntimeError, Conflict, OSError) as failure:
+        except (RuntimeError, Conflict, OSError, KeyError) as failure:
             failures.append(failure)
     if failures:
         raise failures[0]

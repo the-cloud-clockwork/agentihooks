@@ -422,7 +422,8 @@ def test_a_pause_lost_after_it_was_applied_is_undone_before_the_sync(fault: Exce
 
 
 @pytest.mark.feature("hive-release-restamp-keeps-current-worker")
-def test_syncfail_unpauses_every_marked_worker_before_raising_the_first_failure() -> None:
+@pytest.mark.parametrize("malformed", [False, True])
+def test_syncfail_unpauses_every_marked_worker_before_raising_the_first_failure(malformed: bool) -> None:
     hive = Hive()
     hive.deployment["spec"]["paused"] = True
     hive.deployment["metadata"]["annotations"][rollout.RESTAMP_PAUSED_ANNOTATION] = "2.17.1459"
@@ -430,11 +431,13 @@ def test_syncfail_unpauses_every_marked_worker_before_raising_the_first_failure(
 
     def broken(method: str, path: str, body: Any = None) -> Any:
         if path.endswith("/deployments/first"):
+            if malformed:
+                return {"metadata": {"annotations": {rollout.RESTAMP_PAUSED_ANNOTATION: "2.17.1459"}}}
             raise OSError("connection reset")
         return original(method, path, body)
 
     hive.request = broken
-    with pytest.raises(OSError, match="^connection reset$"):
+    with pytest.raises(KeyError if malformed else OSError):
         rollout.unpause_restamped(hive, "hive", "first,worker")
     assert hive.deployment["spec"]["paused"] is False
     assert hive.created == []
