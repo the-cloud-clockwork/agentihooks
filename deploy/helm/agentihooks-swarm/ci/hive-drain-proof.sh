@@ -112,34 +112,6 @@ kubectl logs -f "$old" >"$logs/old.log" 2>&1 &
 follow=$!
 printf 'the scripted agent %s works %s on hive %s\n' "$agent" "$task" "$old"
 
-probe_py='
-import time
-started = time.monotonic()
-from scripts.hive import rollout
-api = rollout.Kubernetes()
-first = rollout.own_image(api, "default")
-read_at = time.monotonic() - started
-reads = 1
-while not rollout.own_image(api, "default") and reads < 200:
-    time.sleep(0.05)
-    reads += 1
-state = "set" if first else "empty"
-print(f"PROBE first_read={state} first_read_after_s={read_at:.3f} known_after_s={time.monotonic() - started:.3f} reads={reads}", flush=True)
-'
-for i in $(seq 1 20); do
-  rollout_objects acquire | PROBE="$probe_py" NAME="$release-rollout-probe-$i" python3 -c '
-import os, sys, yaml
-docs = [doc for doc in yaml.safe_load_all(sys.stdin) if doc]
-for doc in docs:
-    doc["metadata"]["name"] = os.environ["NAME"]
-    doc["metadata"].pop("annotations", None)
-    doc["spec"]["template"]["spec"]["containers"][0]["command"] = ["python3", "-c", os.environ["PROBE"]]
-yaml.safe_dump_all(docs, sys.stdout)
-' | kubectl apply -f - >/dev/null
-  kubectl wait --for=condition=complete "job/$release-rollout-probe-$i" --timeout 2m >/dev/null || true
-  printf 'probe %s: %s\n' "$i" "$(kubectl logs "job/$release-rollout-probe-$i" 2>&1 | tail -n 1)"
-  kubectl delete job "$release-rollout-probe-$i" --wait=false >/dev/null
-done
 run_job acquire
 if [[ "$(holder)" != "$owner" ]]; then
   printf 'the chart rollout acquire job left the lease held by %s, not %s\n' "$(holder)" "$owner" >&2
@@ -210,6 +182,18 @@ print(
 )
 EOF
 
+for i in $(seq 1 12); do
+  kubectl delete job "$release-rollout-acquire" --wait=true >/dev/null
+  rollout_objects acquire | ROUND="loop$i" python3 -c '
+import os, sys, yaml
+docs = [doc for doc in yaml.safe_load_all(sys.stdin) if doc]
+for doc in docs:
+    doc["spec"]["template"]["spec"]["containers"][0]["command"] += ["--release", os.environ["ROUND"]]
+yaml.safe_dump_all(docs, sys.stdout)
+' | kubectl apply -f - >/dev/null
+  kubectl wait --for=condition=complete "job/$release-rollout-acquire" --timeout 3m >/dev/null || true
+  printf 'restamp loop %s: %s\n' "$i" "$(kubectl logs "job/$release-rollout-acquire" 2>&1 | tr '\n' ' ' | cut -c1-1500)"
+done
 hive_pods() { kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$hive-" || true; }
 before="$(hive_pods)"
 kubectl delete job "$release-rollout-acquire" --wait=true
