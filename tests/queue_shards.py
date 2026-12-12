@@ -145,7 +145,7 @@ def _combine(argv: list[str]) -> None:
         args.from_output.write_text(f"queue_312={json.dumps(plan)[1:-1]}\n")
     peak = max(leg["predicted_seconds"] for leg in plan)
     _require_budget(peak)
-    print(f"{len(plan)} queue jobs fit one wave of {MAX_SHARDS} runners; predicted slowest test step {peak:.1f}s")
+    print(f"{len(plan)} queue jobs fit one wave of {MAX_SHARDS} runners; predicted slowest step {peak:.1f}s")
 
 
 def _capped(plan: list[dict], root: Path, inputs: Path) -> list[dict]:
