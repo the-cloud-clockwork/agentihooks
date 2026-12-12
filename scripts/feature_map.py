@@ -312,7 +312,7 @@ def _serialization_churn(map_path: Path, base: Path) -> None:
     if not base.is_file():
         return
     previous = _serialized_entries(base)
-    changed = []
+    changed = list[str]()
     for name, (entry, raw, fragment) in _serialized_entries(map_path).items():
         if name not in previous:
             continue
