@@ -56,10 +56,13 @@ def test_progress_data_command_prints_the_collections_as_json(
 
 
 @pytest.mark.feature("progress-data-command")
-def test_progress_data_command_runs_through_the_agentihooks_command_line() -> None:
+def test_progress_data_command_runs_through_the_agentihooks_command_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     progress_data = importlib.import_module("scripts.swarm.progress_data")
     cli_delegates = importlib.import_module("scripts.cli_delegates")
 
     assert cli_delegates.delegated_cli(["progress-data", "example-swarm"]) is progress_data.main
     with pytest.raises(SystemExit):
         progress_data.main([])
+    assert capsys.readouterr().err.startswith("usage: agentihooks progress-data [-h] slug\n")

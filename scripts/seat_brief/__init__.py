@@ -39,7 +39,8 @@ class Shown:
 def build_parser() -> argparse.ArgumentParser:
     """The agentihooks seat command line; every command reads only."""
     parser = argparse.ArgumentParser(prog="agentihooks seat", description="Read the seat this session holds.")
-    parser.set_defaults(page=1, read=seat_text)
+    parser.set_defaults(page=1)
+    parser.set_defaults(read=seat_text)
     commands = parser.add_subparsers(required=True)
     show = commands.add_parser(
         "show", help="Print the seat address this session holds, an empty line when it holds none"
