@@ -166,3 +166,62 @@ def test_a_full_scan_skips_every_malformed_or_mismatched_pair_without_stopping_t
     environ = {rollout_halts.ENV: "x/,ns/unreadable,ns/free,other-ns/other,good-ns/sub/good-name"}
     found = rollout_halts.halted(store, SLUG, environ)
     assert found == [{"namespace": "good-ns", "name": "sub/good-name", "holder": "goodhive/sub/replica"}]
+
+
+def _state_json(holder: str, renewed: float, annotations: dict[str, str] | None = None) -> str:
+    lease = json.loads(_lease_json(holder, renewed))
+    lease["metadata"] = {"annotations": annotations or {}}
+    return json.dumps(lease)
+
+
+@pytest.mark.feature("hive-rollout-list-state")
+def test_lease_lines_read_no_lease_and_call_no_live_command_with_the_env_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _kubectl(monkeypatch, _state_json("", renewed=0.0))
+    assert rollout_halts.lease_lines({}, 10_000.0) == []
+    assert calls == []
+
+
+@pytest.mark.feature("hive-rollout-list-state")
+@pytest.mark.parametrize(
+    ("stdout", "line"),
+    [
+        (_state_json("", 0.0), "rollout default/agentihooks-hive-rollout\tfree\tholder=none"),
+        (
+            _state_json("", 0.0, {"agentihooks.io/healthy-at": "9700.5"}),
+            "rollout default/agentihooks-hive-rollout\tcooling-off\tholder=none\thealthy 299 s ago\tcool off 1501 s left",
+        ),
+        (
+            _state_json("", 0.0, {"agentihooks.io/healthy-at": "8200.0"}),
+            "rollout default/agentihooks-hive-rollout\tfree\tholder=none\thealthy 1800 s ago",
+        ),
+        (
+            _state_json("hive-3/hive-3", 9_000.0),
+            "rollout default/agentihooks-hive-rollout\trolling\tholder=hive-3/hive-3",
+        ),
+        (_state_json("hive-3/hive-3", 0.0), "rollout default/agentihooks-hive-rollout\thalted\tholder=hive-3/hive-3"),
+        (
+            _state_json("hive-3/hive-3", 9_000.0, {"agentihooks.io/release-failed": "1"}),
+            "rollout default/agentihooks-hive-rollout\trelease-failed\tholder=hive-3/hive-3",
+        ),
+        ("not json", "rollout default/agentihooks-hive-rollout\tunreadable"),
+    ],
+)
+def test_each_lease_reads_as_its_rollout_state(monkeypatch: pytest.MonkeyPatch, stdout: str, line: str) -> None:
+    _kubectl(monkeypatch, stdout)
+    assert rollout_halts.lease_lines({rollout_halts.ENV: LEASE}, 10_000.0) == [line]
+
+
+@pytest.mark.feature("hive-rollout-list-state")
+@pytest.mark.parametrize(
+    "failure",
+    [FileNotFoundError("kubectl"), rollout_halts.subprocess.TimeoutExpired("kubectl", rollout_halts.TIMEOUT_S)],
+)
+def test_a_kubectl_that_cannot_run_reads_as_unreadable(monkeypatch: pytest.MonkeyPatch, failure: Exception) -> None:
+    def fail(argv: list[str], **kwargs: Any) -> Mock:
+        raise failure
+
+    monkeypatch.setattr(rollout_halts.subprocess, "run", fail)
+    assert rollout_halts.lease_lines({rollout_halts.ENV: f"{LEASE}, rolls/second ,bare"}, 10_000.0) == [
+        "rollout default/agentihooks-hive-rollout\tunreadable",
+        "rollout rolls/second\tunreadable",
+    ]

@@ -1,0 +1,22 @@
+rules:
+  - id: feature-hive-rollout-healthy-only-from-release
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Only scripts.hive.rollout.release stamps the hive rollout lease's healthy-at annotation, after it has read every
+      worker serving and held the start probe window. A healthy-at written anywhere else lets the next hive roll after
+      the cool off with no start probe, the way release 2.17.1437 reached a second hive.
+    pattern-either:
+      - patterns:
+          - pattern: $ANNOTATIONS[HEALTHY_ANNOTATION] = $VALUE
+          - pattern-not-inside: |
+              def release(...):
+                  ...
+      - patterns:
+          - pattern: $ANNOTATIONS["agentihooks.io/healthy-at"] = $VALUE
+      - patterns:
+          - pattern: $ANNOTATIONS.update({HEALTHY_ANNOTATION: $VALUE, ...})
+    paths:
+      include:
+        - /scripts/
+        - '*.test.py'
