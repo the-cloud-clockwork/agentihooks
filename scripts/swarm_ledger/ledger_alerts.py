@@ -10,7 +10,7 @@ SETTLING = ("alert_claim", "alert_close")
 OPS = (*SETTLING, "alert_raise")
 SIZE, SYNC, PROMOTION, RELEASE = "size", "sync", "promotion", "release"
 SEAT, SPAWN, MERGE = "seat", "spawn", "merge"
-INBOX, SETUP, AUTOSCALER = "inbox", "setup", "autoscaler"
+INBOX, SETUP, AUTOSCALER, SLAVE = "inbox", "setup", "autoscaler", "slave"
 WRITER = "writer"
 TARGETS = {
     WRITER: "master",
@@ -24,9 +24,10 @@ TARGETS = {
     INBOX: "master",
     SETUP: "master",
     AUTOSCALER: "master",
+    SLAVE: "master",
 }
-RAISED = (PROMOTION, RELEASE, SEAT, SPAWN, MERGE, INBOX, SETUP, AUTOSCALER)
-ITEMIZED = (INBOX, SETUP)
+RAISED = (PROMOTION, RELEASE, SEAT, SPAWN, MERGE, INBOX, SETUP, AUTOSCALER, SLAVE)
+ITEMIZED = (INBOX, SETUP, SLAVE)
 OPEN, CLAIMED, DONE = "open", "claimed", "done"
 OPERATOR = "operator"
 SENDER = "ledger"

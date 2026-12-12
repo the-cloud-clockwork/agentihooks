@@ -1,0 +1,35 @@
+rules:
+  - id: feature-slave-respawn-alert
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The slave down alert in scripts.swarm_v2.slave_seats marks its raised and told flags from each call's own
+      result: _alert sets a flag only when its raise or send returned no error, so a refused one is retried after the
+      next failed launch, and _settle keeps a flag only when its close failed, so the record stays until both closes
+      succeed.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def _alert(...):
+                  ...
+          - pattern-not: |
+              def _alert(...):
+                  ...
+                  $RECORD.update({$FLAG: not $ERROR for $FLAG, $ERROR in $ERRORS.items()})
+                  ...
+      - patterns:
+          - pattern: |
+              def _settle(...):
+                  ...
+          - pattern-not: |
+              def _settle(...):
+                  ...
+                  for $SEAT in $SEATS:
+                      ...
+                      $RECORD.update({$FLAG: bool($ERROR) for $FLAG, $ERROR in $ERRORS.items()})
+                      ...
+                  ...
+    paths:
+      include:
+        - /scripts/swarm_v2/slave_seats.py
+        - slave-respawn-alert.test.py

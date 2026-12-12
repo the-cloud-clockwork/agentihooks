@@ -362,7 +362,37 @@ STEPS = (
     CallStep("master alarm", WATCH, _held(_master_alarm), lane=SLOW),
 )
 
-for _step in STEPS:
+
+def _slave_seats(tick: Any, get: Get) -> Any:
+    from scripts.swarm_v2 import slave_seats
+
+    return tick.skip_refused(
+        slave_seats.run,
+        get("slug"),
+        get("config"),
+        get("store"),
+        get("runtime"),
+        get("doc"),
+        get("now_ms"),
+        get("ledger"),
+    )
+
+
+SLAVE_SEATS = CallStep(
+    "slave-seats",
+    SEATS,
+    _slave_seats,
+    needs=RESUMED,
+    reads=pass_domains("config", "doc") | {Domain("slave-respawn")},
+    writes=frozenset({Domain("slave-respawn")}),
+    lane=Lane("tick"),
+    effects=frozenset({"coordination", "inbox", "ledger"}),
+    feature="slave-seat-tick-step",
+    kept=True,
+    placing=True,
+)
+
+for _step in (SLAVE_SEATS, *STEPS):
     registry.register(_step)
 
 
@@ -576,28 +606,3 @@ def _master_tools(slug: str, store: RedisStore, runtime: Any) -> Tools:
 
 
 tick: Any = import_module("scripts.swarm.tick")
-
-
-def _slave_seats(tick: Any, get: Get) -> Any:
-    from scripts.swarm_v2 import slave_seats
-
-    return tick.skip_refused(
-        slave_seats.run, get("slug"), get("config"), get("store"), get("runtime"), get("doc"), get("now_ms")
-    )
-
-
-registry.register(
-    CallStep(
-        "slave-seats",
-        SEATS,
-        _slave_seats,
-        needs=RESUMED,
-        reads=pass_domains("config", "doc"),
-        writes=frozenset(),
-        lane=Lane("tick"),
-        effects=frozenset(),
-        feature="slave-seat-tick-step",
-        kept=True,
-        placing=True,
-    )
-)

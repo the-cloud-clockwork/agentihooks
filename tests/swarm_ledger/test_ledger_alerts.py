@@ -739,7 +739,7 @@ def test_a_raised_autoscaler_alert_opens_one_alert_for_the_master() -> None:
 
 RAISE_REFUSED = (
     "alert_raise takes by, a source among ('promotion', 'release', 'seat', 'spawn', 'merge', 'inbox', 'setup', "
-    "'autoscaler'), a text of up to 2000 characters and, for inbox and setup, an item"
+    "'autoscaler', 'slave'), a text of up to 2000 characters and, for inbox and setup and slave, an item"
 )
 
 

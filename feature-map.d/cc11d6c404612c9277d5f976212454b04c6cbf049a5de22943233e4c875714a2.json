@@ -1,0 +1,16 @@
+{
+  "id": "slave-placed-first",
+  "origin": "regression",
+  "operator_words": "When a slave is down, the master's first priority is to bring its slave back.",
+  "ordered_at": "2026-12-12",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-respawn-backoff",
+  "behaviour": "The slave seats step runs ahead of every placing tick step that needs drained resume, a full session slot pool never refuses a slave relaunch, and the slave record the step prepares builds a real slave prompt and real launch arguments.",
+  "seam": "scripts.tick.registry.ordered, scripts.swarm_v2.slave_seats.run, scripts.swarm.prompt.build_slave, scripts.swarm.runtime.HerdrRuntime._argv",
+  "semgrep_rule": "feature-slave-placed-first",
+  "tests": [
+    "tests/tick/steps/test_slave_respawn.py::test_a_full_session_slot_pool_never_refuses_a_slave_relaunch",
+    "tests/tick/steps/test_slave_respawn.py::test_slave_seats_runs_ahead_of_every_placing_step_that_needs_drained_resume",
+    "tests/tick/steps/test_slave_respawn.py::test_the_record_place_prepares_builds_a_real_slave_prompt_and_launch_arguments",
+    "tests/swarm/test_slave_seats.py::test_run_never_refuses_a_slave_on_a_full_session_slot_pool"
+  ]
+}
