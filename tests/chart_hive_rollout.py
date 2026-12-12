@@ -245,7 +245,7 @@ def test_the_acquire_hook_names_its_release_and_pod_so_it_can_keep_a_current_wor
     granted = {(resource, tuple(rule["verbs"])) for rule in role["rules"] for resource in rule["resources"]}
     assert granted == {
         ("deployments", ("get", "update")),
-        ("replicasets", ("list", "update")),
+        ("replicasets", ("get", "list", "update")),
         ("pods", ("get", "list")),
         ("events", ("create",)),
     }

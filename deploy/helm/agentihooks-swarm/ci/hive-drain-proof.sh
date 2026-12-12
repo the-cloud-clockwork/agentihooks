@@ -200,9 +200,10 @@ fi
 kept_log="$(kubectl logs "job/$release-rollout-acquire")"
 if [[ $kept_log != *"hive worker $hive already runs release third; kept without a restart"* ]]; then
   printf '%s\n' "$kept_log" | tail -n 50
-  kubectl get deployment "$hive" -o 'custom-columns=NAME:.metadata.name,GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration,PAUSED:.spec.paused,DESIRED:.spec.replicas,UPDATED:.status.updatedReplicas,READY:.status.readyReplicas,AVAILABLE:.status.availableReplicas,REVISION:.metadata.annotations.deployment\.kubernetes\.io/revision,RELEASE:.spec.template.metadata.annotations.agentihooks\.io/release'
-  kubectl get replicasets -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.ownerReferences[*].name,REVISION:.metadata.annotations.deployment\.kubernetes\.io/revision,RELEASE:.spec.template.metadata.annotations.agentihooks\.io/release,DESIRED:.spec.replicas,READY:.status.readyReplicas'
-  kubectl get pods -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.ownerReferences[*].name,DELETING:.metadata.deletionTimestamp,CONTAINERS:.status.containerStatuses[*].name,READY:.status.containerStatuses[*].ready,IMAGE:.status.containerStatuses[*].imageID'
+  kubectl get deployment "$hive" -o 'custom-columns=NAME:.metadata.name,GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration,PAUSED:.spec.paused,DESIRED:.spec.replicas,UPDATED:.status.updatedReplicas,READY:.status.readyReplicas,AVAILABLE:.status.availableReplicas,REVISION:.metadata.annotations.deployment\.kubernetes\.io/revision,RELEASE:.spec.template.metadata.annotations.agentihooks\.io/release' || true
+  kubectl get replicasets -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.ownerReferences[*].name,REVISION:.metadata.annotations.deployment\.kubernetes\.io/revision,RELEASE:.spec.template.metadata.annotations.agentihooks\.io/release,DESIRED:.spec.replicas,READY:.status.readyReplicas' || true
+  kubectl get pods -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.ownerReferences[*].name,DELETING:.metadata.deletionTimestamp,CONTAINERS:.status.containerStatuses[*].name,READY:.status.containerStatuses[*].ready,IMAGE:.status.containerStatuses[*].imageID' || true
+  kubectl auth can-i get replicasets --as="system:serviceaccount:default:$release-rollout" || true
   printf 'the acquire job did not keep hive %s on its own release image\n' "$before" >&2
   exit 1
 fi
