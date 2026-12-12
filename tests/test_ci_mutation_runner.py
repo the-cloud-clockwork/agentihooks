@@ -370,7 +370,7 @@ def test_workspace_adds_the_tests_folder_to_the_mutmut_sources_only_for_a_helper
 
     root = tmp_path / "repo"
     (root / "tests").mkdir(parents=True)
-    (root / "pyproject.toml").write_text("")
+    (root / "pyproject.toml").write_text('[tool.pytest.ini_options]\nasyncio_mode="auto"\n')
     (root / "tests" / "test_shards.py").write_text("")
     work = tmp_path / "work"
     work.mkdir()
