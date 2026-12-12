@@ -2460,22 +2460,32 @@ def test_a_note_of_an_older_manifest_commit_leaves_a_newer_commit_key_unchanged(
     assert _batch_keys(older, b"p\n")[(FIRST_TEST, OTHER_TEST)] != _batch_keys(older, b"q\n")[(FIRST_TEST, OTHER_TEST)]
 
 
-@pytest.mark.feature("lab-outside-notes-per-commit")
-def test_a_manifest_read_removes_the_notes_of_commits_with_no_stored_manifest(tmp_path: Path) -> None:
-    objects = LocalObjects(tmp_path / "objects")
-    folder, other = manifest_folder(SLUG), manifest_folder("other/repo")
+class ListedObjects(LocalObjects):
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.listed: list[str] = []
+
+    def keys(self, prefix: str) -> list[str]:
+        self.listed.append(prefix)
+        return super().keys(prefix)
+
+
+@pytest.mark.feature("lab-manifest-read-unlisted-folder")
+def test_a_manifest_read_looks_up_its_commits_and_never_lists_the_manifest_folder(tmp_path: Path) -> None:
+    objects = ListedObjects(tmp_path / "objects")
+    folder = manifest_folder(SLUG)
     objects.write_once(f"{folder}kept.json", packed_file(STORED_MANIFEST, "kept"))
     note = json.dumps({"tests": [FIRST_TEST], "outside": ["docs/p.md"]}).encode()
-    kept, gone, flat = f"{folder}outside/kept/n.json", f"{folder}outside/gone/n.json", f"{folder}outside/n.json"
-    for path in (kept, gone, flat, f"{other}outside/gone/n.json"):
-        objects.write_once(path, note)
-    found = scheduler.StoredManifests(objects, unfetched)(REPO, ["kept"])
+    for commit in ("kept", "other"):
+        objects.write_once(f"{folder}outside/{commit}/n.json", note)
+    for index in range(50):
+        objects.write_once(f"{folder}old{index}.json", packed_file(STORED_MANIFEST, f"old{index}"))
+    found = scheduler.StoredManifests(objects, unfetched)(REPO, ["missing", "kept"])
     first = {**STORED_MANIFEST["tests"][FIRST_TEST], "outside": ["docs/p.md"]}
     assert found == {**STORED_MANIFEST, "commit": "kept", "tests": {FIRST_TEST: first}}
-    assert objects.keys(folder) == [f"{folder}kept.json", kept]
-    assert objects.keys(other) == [f"{other}outside/gone/n.json"]
+    assert objects.listed == [f"{folder}outside/kept/"]
     assert scheduler.StoredManifests(objects, unfetched)(REPO, ["missing"]) is None
-    assert objects.keys(folder) == [f"{folder}kept.json", kept]
+    assert objects.listed == [f"{folder}outside/kept/"]
 
 
 @pytest.mark.feature("lab-outside-notes-per-commit")
@@ -2607,6 +2617,7 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
 
     def s3(name: str, **options: Any) -> str:
         calls["s3"] = (name, options)
+        calls.setdefault("s3 configs", []).append(options["config"])
         return "s3 client"
 
     class Events:
@@ -2727,7 +2738,16 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     assert found.queue.client is client and leases.queue is found.queue
     assert leases.pods is found.ports.pods
     assert isinstance(leases.manifests, partial)
-    assert (leases.manifests.func, leases.manifests.args) == (scheduler.stored_manifest, (found.objects,))
+    assert leases.manifests.func is scheduler.stored_manifest
+    (lease_objects,) = leases.manifests.args
+    assert (lease_objects.client, lease_objects.bucket, lease_objects.prefix) == ("s3 client", "bucket", "")
+    pass_config, lease_config = calls["s3 configs"][-2:]
+    assert (pass_config.read_timeout, pass_config.connect_timeout) == (60, 60)
+    assert (lease_config.connect_timeout, lease_config.read_timeout, lease_config.retries) == (
+        5,
+        5,
+        {"total_max_attempts": 1},
+    )
     assert routes == lease_api.ControlRoutes(client, "tok", scheduler._now_ms)
     assert (leases.ttl_ms, leases.poll_ms) == (scheduler.LEASE_TTL_MS, scheduler.LEASE_POLL_MS)
     assert leases.clock() == 1_000_250 and clock() == 1_000_250
