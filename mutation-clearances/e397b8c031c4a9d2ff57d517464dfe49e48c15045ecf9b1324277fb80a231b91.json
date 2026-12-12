@@ -1,0 +1,6 @@
+{
+  "scripts/launch_admission.py:scripts.launch_admission.x__lane_cap:acf7f1c8883084236b59ad34f8ebe2f4df62e0b0055b43a5ce0d34135b3f0224": {
+    "reader": "Standards code reviewer of slave 0113, independent ruling 2026-12-12 14:27, relayed in 31d7c1437ae1",
+    "reason": "SwarmConfig always defines caps_pinned and both callers obtain it from store.config. The absent-field default is unreachable in production, and False and None are both falsy and choose the same effective-cap branch even for a legacy stub."
+  }
+}

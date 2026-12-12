@@ -737,7 +737,7 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
 
     module = rollout()
     api, calls = object(), []
-    monkeypatch.setattr(module, "Kubernetes", lambda: api)
+    monkeypatch.setattr(module, "Kubernetes", lambda **kwargs: api)
     monkeypatch.setattr(module, action, lambda *args, **kwargs: calls.append((args, kwargs)))
     monkeypatch.setattr(module, "unpause_restamped", lambda *args: None)
     monkeypatch.setattr(sys, "argv", ["rollout", action])

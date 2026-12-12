@@ -1,0 +1,6 @@
+{
+  "scripts/hive/account_slots.py:scripts.hive.account_slots.x\u01c1Slots\u01c1take:d9d08035dbffa52614853fa49bed5df3758c095cb971845aa47abbecea58e496": {
+    "reader": "standards-reader",
+    "reason": "Only the typing.cast type argument changes; the runtime value is identical."
+  }
+}

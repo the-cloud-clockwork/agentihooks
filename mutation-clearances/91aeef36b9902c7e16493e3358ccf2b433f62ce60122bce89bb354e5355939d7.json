@@ -1,0 +1,6 @@
+{
+  "scripts/launch_admission.py:scripts.launch_admission.x_predecessor:e1de4ed77c4b64f93119937a4d00983ae5deb0d32181659be786ce9dc966a7e9": {
+    "reader": "standards-reader",
+    "reason": "Missing session becomes None instead of empty string; both fail the same truth test and return no predecessor."
+  }
+}
