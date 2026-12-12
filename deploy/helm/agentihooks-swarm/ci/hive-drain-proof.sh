@@ -182,6 +182,38 @@ print(
 )
 EOF
 
+hive_pods() { kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$hive-" || true; }
+before="$(hive_pods)"
+kubectl delete job "$release-rollout-acquire" --wait=true
+rollout_objects acquire | python3 -c '
+import sys, yaml
+docs = [doc for doc in yaml.safe_load_all(sys.stdin) if doc]
+for doc in docs:
+    doc["spec"]["template"]["spec"]["containers"][0]["command"] += ["--release", "third"]
+yaml.safe_dump_all(docs, sys.stdout)
+' | kubectl apply -f -
+if ! kubectl wait --for=condition=complete "job/$release-rollout-acquire" --timeout 3m; then
+  kubectl logs "job/$release-rollout-acquire" --tail 50 || true
+  printf 'the restamping acquire job did not complete\n' >&2
+  exit 1
+fi
+if ! kubectl logs "job/$release-rollout-acquire" | grep -q "hive worker $hive already runs release third; kept without a restart"; then
+  kubectl logs "job/$release-rollout-acquire" --tail 50 || true
+  printf 'the acquire job did not keep hive %s on its own release image\n' "$before" >&2
+  exit 1
+fi
+apply_hive third
+after="$(hive_pods)"
+if [[ -z $before || $after != "$before" ]]; then
+  printf 'a stamp only sync recreated hive %s as %s\n' "$before" "$after" >&2
+  exit 1
+fi
+if [[ "$(kubectl get deployment "$hive" -o jsonpath='{.spec.paused}')" == "true" ]]; then
+  printf 'the restamp left deployment %s paused\n' "$hive" >&2
+  exit 1
+fi
+printf 'hive %s kept its pod through a stamp only sync onto the release it already runs\n' "$before"
+
 run_job release
 if [[ -n "$(holder)" ]]; then
   printf 'the chart rollout release job left the lease held by %s after the replacement hive served\n' "$(holder)" >&2

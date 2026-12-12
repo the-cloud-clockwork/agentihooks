@@ -74,7 +74,13 @@ rules:
   - apiGroups: [apps]
     resources: [deployments]
     resourceNames: {{ $deployments | toJson }}
-    verbs: [get]
+    verbs: [get, update]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [list, update]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
   - apiGroups: [""]
     resources: [events]
     verbs: [create]
@@ -138,7 +144,18 @@ spec:
             {{- if eq $action "acquire" }}
             - --cool-off-seconds
             - {{ $coolOff | quote }}
+            {{- if regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" (toString $.Chart.AppVersion) }}
+            - --release
+            - {{ toString $.Chart.AppVersion | quote }}
             {{- end }}
+            {{- end }}
+          {{- if eq $action "acquire" }}
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          {{- end }}
           resources:
             requests:
               cpu: 50m
