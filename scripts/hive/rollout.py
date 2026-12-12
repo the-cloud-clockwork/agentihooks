@@ -514,7 +514,7 @@ def main() -> None:
     parser.add_argument("--deployment", default="")
     parser.add_argument("--cool-off-seconds", type=int, default=DEFAULT_COOL_OFF_SECONDS)
     parser.add_argument("--release")
-    parser.add_argument("--sync-window-schedule", default="")
+    parser.add_argument("--sync-window-schedule")
     parser.add_argument("--sync-window-seconds", type=int, default=0)
     parser.add_argument("--sync-window-time-zone", default="UTC")
     parser.add_argument("--rollout-seconds", type=int, default=0)

@@ -196,7 +196,7 @@ def test_the_acquire_hook_flags_build_its_sync_window(
     ],
 )
 def test_a_window_schedule_without_its_length_or_rollout_is_refused_before_kubernetes(
-    monkeypatch: pytest.MonkeyPatch, flags: list[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flags: list[str]
 ) -> None:
     module = rollout()
     monkeypatch.setattr(module, "Kubernetes", lambda: pytest.fail("an incomplete window contacted Kubernetes"))
@@ -204,6 +204,10 @@ def test_a_window_schedule_without_its_length_or_rollout_is_refused_before_kuber
     with pytest.raises(SystemExit) as refused:
         module.main()
     assert refused.value.code == 2
+    assert (
+        "--sync-window-schedule needs a five field cron schedule, a known --sync-window-time-zone and a positive "
+        "--sync-window-seconds and --rollout-seconds"
+    ) in capsys.readouterr().err
 
 
 @pytest.mark.feature("hive-rollout-window-budget-refusal")
