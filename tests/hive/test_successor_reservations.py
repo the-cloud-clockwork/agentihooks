@@ -374,3 +374,21 @@ def test_account_ceiling_handles_an_empty_harness_and_names_a_full_one(monkeypat
     monkeypatch.setattr(account_sessions, "local_processes", lambda: {"codex": {7: "a"}})
     with pytest.raises(RuntimeError, match="^session ceiling cap: 1 of 1 agents$"):
         guard.check_account("codex", "a", env)
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_observed_predecessor_credit_cannot_bypass_an_existing_account_master() -> None:
+    report = {
+        "slots": [{"harness": "claude", "account": "a", "cap": 1}],
+        "sessions": {"claude:a": 0, "_executions": {"claude:a": ["live-old"]}},
+    }
+    bus = open_bus(BusConfig())
+    try:
+        slots = account_slots.Slots(cast(Bus, bus), "host", lambda: report)
+        assert slots.take("resident-master", "claude", "a", master=True) == "a"
+        assert slots.take("next-master", "claude", "a", master=True, previous="live-old") is None
+        entry = bus.state("account-slots").get(account_slots.key("claude", "a"))
+        assert entry is not None
+        assert set(json.loads(entry.value)["holders"]) == {"resident-master"}
+    finally:
+        bus.close()

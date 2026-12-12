@@ -70,9 +70,10 @@ def test_account_identity_credits_only_the_original_execution_on_its_host(
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
-def test_a_new_execution_never_inherits_a_predecessor_reservation() -> None:
+@pytest.mark.parametrize("machine", ["host", ""])
+def test_a_new_execution_never_inherits_a_predecessor_reservation(machine: str) -> None:
     env = {guard.SESSION: "absent"}
-    guard._account_identity(env, guard.Scope("host", "mine", "eng", "next"), [])
+    guard._account_identity(env, guard.Scope(machine, "mine", "eng", "next"), [])
     assert env[account_slots.PREVIOUS_ENV] == ""
     assert UUID(env[account_slots.EXECUTION_ENV]).hex == env[account_slots.EXECUTION_ENV]
     assert guard.predecessor({}, cast(Any, [SimpleNamespace(session_id="XXXX")])) is None
