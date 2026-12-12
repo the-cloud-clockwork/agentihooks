@@ -121,6 +121,14 @@ def _untell(store: RedisStore, slug: str, seat: str, item: str, outcome: str) ->
     return ""
 
 
+def _bounded_alert(master: str, seat: str, failures: int, error: str) -> str:
+    """The slave down alert text for the ledger, its error cut to leave the rest of the template inside the
+    ledger's alert text budget."""
+    head = SLAVE_DOWN.format(master=master, seat=seat, failures=failures, error="")
+    budget = max(ledger_alerts.MAX_OUTCOME - len(head), 0)
+    return SLAVE_DOWN.format(master=master, seat=seat, failures=failures, error=error[:budget])
+
+
 def _alert(slug: str, store: RedisStore, ledger: Any, seat: str, master: AgentRecord) -> list[str]:
     """From the third consecutive failure, raise the slave down alert and tell the paired master, each once per
     episode and retried after each later failed launch until it succeeds."""
@@ -131,7 +139,7 @@ def _alert(slug: str, store: RedisStore, ledger: Any, seat: str, master: AgentRe
     record["item"] = _item_id(seat, record["since_ms"])
     errors: dict[str, str] = {}
     if not record.get(RAISED):
-        errors[RAISED] = _raise(slug, ledger, seat, SLAVE_DOWN.format(master=master.name, **facts))
+        errors[RAISED] = _raise(slug, ledger, seat, _bounded_alert(master.name, **facts))
     if not record.get(TOLD):
         errors[TOLD] = _tell(store, slug, seat, SLAVE_DOWN_ITEM.format(**facts), record["item"])
     record.update({flag: not error for flag, error in errors.items()})
@@ -293,14 +301,16 @@ def run(
         if (record := records.get(address)) and now_ms < record["next_ms"]:
             actions.append(WAITING.format(seat=address, at=record["next_ms"], failures=record["failures"]))
             continue
-        actions.append(_place(slug, config, store, runtime, slave_bare, master_agent, now_ms))
-        actions += _alert(slug, store, ledger, address, master_agent)
+        message, failed = _place(slug, config, store, runtime, slave_bare, master_agent, now_ms)
+        actions.append(message)
+        if failed:
+            actions += _alert(slug, store, ledger, address, master_agent)
     return actions
 
 
 def _place(
     slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, slave_bare: str, master: AgentRecord, now_ms: int
-) -> str:
+) -> tuple[str, bool]:
     from scripts.swarm import tick
 
     front = launch_front(slug, MASTER, master.seat or seat_address(slug, master_of_slave(slave_bare)))
@@ -323,14 +333,14 @@ def _place(
     except seat_spawn.SeatFailed as failed:
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         _record_failure(store, slug, failed.record.seat, failed.error, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        return FAILED.format(seat=failed.record.seat, error=failed.error), True  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
     store.put_agent(slug, record)  # pyright: ignore[reportUnknownMemberType]
     store.clear_handoff(slug, slave_bare)  # pyright: ignore[reportUnknownMemberType]
     from scripts.swarm import seat_crons
 
     seat_crons.on_slave_placed(slug, record.seat, seat_address(slug, master_of_slave(slave_bare)))
-    return SPAWNED.format(name=record.name, seat=record.seat)
+    return SPAWNED.format(name=record.name, seat=record.seat), False
 
 
 def _retire_orphans(

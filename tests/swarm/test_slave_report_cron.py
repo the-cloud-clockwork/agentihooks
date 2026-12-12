@@ -59,9 +59,10 @@ def test_controller_placement_creates_one_slave_report_cron(scheduled_swarm: tup
     store, on = scheduled_swarm
     master = _master(store, "master")
 
-    result = slave_seats._place(SLUG, store.config(SLUG), store, _runtime(store), "slave", master, 777)
+    message, failed = slave_seats._place(SLUG, store.config(SLUG), store, _runtime(store), "slave", master, 777)
 
-    assert result.startswith("spawned slave ")
+    assert message.startswith("spawned slave ")
+    assert not failed
     reports = seat_crons.aimed(on, f"slave@{SLUG}")
     assert len(reports) == 1
     assert reports[0]["expression"] == "9,39 * * * *"

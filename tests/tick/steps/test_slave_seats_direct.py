@@ -205,9 +205,9 @@ def _never_asked(config: SwarmConfig) -> bool:
 def _placing(placed: list[tuple[SwarmConfig, str]]) -> Any:
     def place(
         slug: str, cfg: SwarmConfig, store: RedisStore, runtime: Any, slave_bare: str, master: AgentRecord, now_ms: int
-    ) -> str:
+    ) -> tuple[str, bool]:
         placed.append((cfg, slave_bare))
-        return f"placed {slave_bare}"
+        return f"placed {slave_bare}", False
 
     return place
 
@@ -326,9 +326,9 @@ def test_run_passes_the_real_config_store_and_runtime_through_to_place(
 
     def fake_place(
         slug: str, cfg: SwarmConfig, store: RedisStore, runtime: Any, slave_bare: str, master: AgentRecord, now_ms: int
-    ) -> str:
+    ) -> tuple[str, bool]:
         calls.append((slug, cfg, store, runtime, slave_bare, master, now_ms))
-        return "placed!"
+        return "placed!", False
 
     monkeypatch.setattr(slave_seats, "_place", fake_place)
     runtime = SimpleNamespace(live_names=lambda: {"sw-master-1"}, has_capacity=lambda cfg: True)

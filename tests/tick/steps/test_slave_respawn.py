@@ -468,3 +468,55 @@ def test_alert_does_not_reraise_once_the_ledger_already_took_it(swarm: RedisStor
     [message] = InboxStore(swarm.redis).inbox(FRONT)
     assert SLAVE_FRONT in message.text
     assert slave_seats.ALERTED.format(seat=SLAVE_FRONT, master=FRONT) in actions
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_a_long_launch_error_is_bounded_to_the_ledgers_alert_limit(swarm: RedisStore) -> None:
+    from scripts.swarm_ledger import ledger_alerts
+
+    class LongFailure(Runtime):
+        def spawn(self, config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> Placed:
+            self.spawned.append(name)
+            raise RuntimeError("x" * 3000)
+
+    runtime, ledger = LongFailure([]), Ledger()
+    now, _ = _fail_until_alerted(swarm, runtime, ledger)
+    [(slug, source, text, item)] = ledger.raised
+    assert len(text) == ledger_alerts.MAX_OUTCOME
+    assert "sw-master-1" in text and SLAVE_FRONT in text
+    ledger_alerts.check_raise(
+        {"op": "alert_raise", "id": "a", "by": "swarm", "source": source, "text": text, "item": item}
+    )
+    assert _record(swarm)["error"] == "x" * 3000
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_a_successful_retry_sends_no_stale_down_notice_after_a_refused_tell(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox.store import InboxError, InboxStore
+
+    refused: list[str] = []
+    original_send = InboxStore.send
+
+    def flaky_send(self: InboxStore, *args: Any, **kwargs: Any) -> Any:
+        if not refused:
+            refused.append("once")
+            raise InboxError("inbox down")
+        return original_send(self, *args, **kwargs)
+
+    monkeypatch.setattr(InboxStore, "send", flaky_send)
+    runtime, ledger = Runtime(["fail", "fail", "fail", "ok"]), Ledger()
+    now, _ = _fail_until_alerted(swarm, runtime, ledger)
+    assert (_record(swarm)[slave_seats.RAISED], _record(swarm)[slave_seats.TOLD]) == (True, False)
+    assert InboxStore(swarm.redis).inbox(FRONT) == []
+
+    actions = _pass(swarm, runtime, ledger, now)
+
+    [slave] = _slaves(swarm)
+    assert actions == [slave_seats.SPAWNED.format(name=slave.name, seat=SLAVE_FRONT)]
+    assert InboxStore(swarm.redis).inbox(FRONT) == []
+    assert len(ledger.raised) == 1
+    actions = _pass(swarm, runtime, ledger, now + MINUTE_MS)
+    assert actions == [slave_seats.RECOVERED.format(seat=SLAVE_FRONT, outcome=slave_seats.LIVE_AGAIN)]
+    assert _record(swarm) == {}
