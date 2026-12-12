@@ -5,6 +5,7 @@ import functools
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -1288,8 +1289,6 @@ class HerdrRuntime:
         return Placed(pane_id=found.get("pane_id", ""), harness=found.get("agent", ""))
 
     def live_names(self) -> set[str]:
-        import socket
-
         from scripts.terminate_agent import sessions
 
         ordinary = {s.name for s in sessions() if s.name}

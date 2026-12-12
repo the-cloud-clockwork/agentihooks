@@ -6,7 +6,7 @@
   "seam": "scripts.swarm.runtime.HerdrRuntime.live_names through scripts.hive.daemon.execution_report and scripts.hive.reports.Reports.vanished",
   "tests": [
     "tests/swarm/test_managed_lifecycle.py::test_a_managed_server_on_another_host_is_not_live_on_this_host",
-    "tests/swarm/test_managed_lifecycle.py::test_a_codex_agent_whose_hive_pod_restarted_vanishes_from_its_hive_report"
+    "tests/swarm/test_managed_lifecycle.py::test_smoke_a_codex_agent_whose_hive_pod_restarted_vanishes_from_its_hive_report"
   ],
   "semgrep_rule": "feature-hive-names-own-codex-agents"
 }

@@ -663,7 +663,7 @@ def test_a_managed_server_on_another_host_is_not_live_on_this_host(
 
 
 @pytest.mark.feature("hive-names-own-codex-agents")
-def test_a_codex_agent_whose_hive_pod_restarted_vanishes_from_its_hive_report(
+def test_smoke_a_codex_agent_whose_hive_pod_restarted_vanishes_from_its_hive_report(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.hive import daemon, reports
