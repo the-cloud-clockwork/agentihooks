@@ -57,6 +57,10 @@ def test_every_roll_acquires_before_sync_and_releases_after_serving() -> None:
     release = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PostSync")
     assert "--cool-off-seconds" not in release["spec"]["template"]["spec"]["containers"][0]["command"]
     assert "--cool-off-seconds" not in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
+    release_command = release["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert release_command[release_command.index("--start-probe-seconds") + 1] == "120"
+    assert "--start-probe-seconds" not in acquire_command
+    assert "--start-probe-seconds" not in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
     for job in jobs:
         assert job["spec"]["ttlSecondsAfterFinished"] == 3600
         assert job["spec"]["activeDeadlineSeconds"] > ROLLOUT.ACQUIRE_SECONDS > ROLLOUT.LEASE_SECONDS
@@ -128,6 +132,24 @@ def test_a_drain_that_consumes_the_rollout_budget_is_refused() -> None:
         assert "workers.rollout.drainSeconds must be between 0 and 1500" in error.stderr
     else:
         raise AssertionError("an hour long drain must not render")
+
+
+def test_a_start_probe_outside_its_range_is_refused() -> None:
+    for seconds in ("1201", "-1"):
+        try:
+            render(f"workers.rollout.startProbeSeconds={seconds}")
+        except subprocess.CalledProcessError as error:
+            assert "workers.rollout.startProbeSeconds must be between 0 and 1200" in error.stderr
+        else:
+            raise AssertionError(f"a {seconds} second start probe must not render")
+    release = next(
+        item
+        for item in render("workers.rollout.startProbeSeconds=1200")
+        if item["kind"] == "Job" and item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PostSync"
+    )
+    command = release["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert command[command.index("--start-probe-seconds") + 1] == "1200"
+    assert release["spec"]["activeDeadlineSeconds"] > 4 * 1200
 
 
 def test_the_release_stamp_annotates_only_leased_hive_pods():
@@ -305,16 +327,17 @@ def test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused() -> 
         render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=10m")
     except subprocess.CalledProcessError as error:
         assert (
-            "workers.rollout.syncWindow.duration 10m is shorter than the 2100 second rollout "
-            "(drainSeconds plus the 600 second progress deadline plus 300) plus the 1800 second cool off; "
+            "workers.rollout.syncWindow.duration 10m is shorter than the 2220 second rollout "
+            "(drainSeconds plus the 600 second progress deadline plus the 120 second start probe plus 300) "
+            "plus the 1800 second cool off; "
             "set syncWindow.overrun or a longer window"
         ) in error.stderr
     else:
         raise AssertionError("a ten minute window without overrun must not render")
     try:
-        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h4m59s")
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h6m59s")
     except subprocess.CalledProcessError as error:
-        assert "duration 1h4m59s is shorter than the 2100 second rollout" in error.stderr
+        assert "duration 1h6m59s is shorter than the 2220 second rollout" in error.stderr
         assert "plus the 1800 second cool off" in error.stderr
     else:
         raise AssertionError("a window with room for the rollout but not its cool off must not render")
@@ -340,22 +363,22 @@ def test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none
             if item["kind"] == "Job"
         }
 
-    window = ("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h5m")
+    window = ("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h7m")
     fitting = hooks(*window, "workers.rollout.syncWindow.timeZone=Europe/Madrid")
     acquire = fitting["acquire"]
     assert acquire[acquire.index("--sync-window-schedule") :] == [
         "--sync-window-schedule",
         "0 */3 * * *",
         "--sync-window-seconds",
-        "3900",
+        "4020",
         "--sync-window-time-zone",
         "Europe/Madrid",
         "--rollout-seconds",
-        "2100",
+        "2220",
     ]
     assert all("--sync-window-schedule" not in fitting[action] for action in ("release", "abandon"))
     shorter = hooks(*window, "workers.rollout.drainSeconds=600")["acquire"]
-    assert shorter[shorter.index("--rollout-seconds") + 1] == "1500"
+    assert shorter[shorter.index("--rollout-seconds") + 1] == "1620"
     assert shorter[shorter.index("--sync-window-time-zone") + 1] == "UTC"
     overrun = hooks(
         "workers.rollout.syncWindow.schedule=0 */3 * * *",
@@ -370,6 +393,7 @@ if __name__ == "__main__":
     test_every_roll_acquires_before_sync_and_releases_after_serving()
     test_hives_in_one_release_have_distinct_sync_waves()
     test_a_drain_that_consumes_the_rollout_budget_is_refused()
+    test_a_start_probe_outside_its_range_is_refused()
     test_disabled_rollouts_do_not_require_a_new_worker_image()
     test_storage_preparation_is_not_suppressed_by_native_rollout_hooks()
     test_the_release_stamp_annotates_only_leased_hive_pods()
