@@ -1,0 +1,27 @@
+{
+  "id": "slave-master-seat-loop",
+  "origin": "operator",
+  "operator_words": "Items the slave sends to the master seat reach the master, not the slave itself",
+  "ordered_at": "2026-12-12",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-to-master-seat-loop",
+  "behaviour": "Pool claims preserve slave and ordinary master sender exemptions and deliver their messages to the selected master. Explicit live backend master addresses remain direct. Worker mail and scheduled master work continue to reach paired slaves; unread escalations remain on masters. Scheduler provenance survives queued claims by a fresh inbox store; legacy items default to ordinary messages.",
+  "seam": "scripts.inbox.pool.MasterPool._try_claim, scripts.inbox.store.InboxStore.send",
+  "semgrep_rule": "feature-slave-master-seat-loop",
+  "tests": [
+    "tests/inbox/test_slave_seat_delivery.py::test_pool_claim_keeps_slave_and_master_senders_at_a_master",
+    "tests/inbox/test_slave_seat_delivery.py::test_slave_and_master_senders_keep_a_live_explicit_backend_master",
+    "tests/inbox/test_slave_seat_delivery.py::test_master_cron_pool_fallback_reaches_the_selected_masters_slave",
+    "tests/inbox/test_slave_seat_delivery.py::test_ordinary_pool_sender_still_reaches_a_slave",
+    "tests/inbox/test_slave_seat_delivery.py::test_legacy_pool_item_defaults_to_an_ordinary_master_message",
+    "tests/inbox/test_slave_seat_delivery.py::test_scheduler_provenance_keeps_the_legacy_wire_shape_when_false"
+  ],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.install",
+    "msg",
+    "inbox",
+    "--of",
+    "master@rig-grade-swarm"
+  ]
+}
