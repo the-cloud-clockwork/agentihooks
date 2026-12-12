@@ -57,6 +57,14 @@
     "tests/hive/test_successor_accounting.py::test_successor_admission_preserves_non_worker_lane_exemptions",
     "tests/hive/test_successor_accounting.py::test_slave_records_do_not_consume_worker_lane_or_total_reservations",
     "tests/hive/test_successor_accounting.py::test_init_agent_import_does_not_require_ledger_serialization_dependencies",
-    "tests/hive/test_successor_accounting.py::test_admission_resolves_the_same_hive_identity_as_first_launch"
+    "tests/hive/test_successor_accounting.py::test_admission_resolves_the_same_hive_identity_as_first_launch",
+    "tests/hive/test_successor_scope.py::test_successor_scope_preserves_override_precedence_and_worker_defaults",
+    "tests/hive/test_successor_scope.py::test_quick_environment_carries_only_the_selected_seat_scope",
+    "tests/hive/test_successor_scope.py::test_account_identity_credits_only_the_original_execution_on_its_host",
+    "tests/hive/test_successor_scope.py::test_a_new_execution_never_inherits_a_predecessor_reservation",
+    "tests/hive/test_successor_scope.py::test_quick_predecessor_requires_the_exact_folder_seat_name_and_session",
+    "tests/hive/test_successor_scope.py::test_lane_and_total_budgets_keep_their_own_swarm_members_and_keys",
+    "tests/hive/test_successor_scope.py::test_dry_run_discovers_only_its_own_process_and_never_reserves_a_slot",
+    "tests/hive/test_successor_scope.py::test_a_last_moment_host_refusal_names_the_local_cap_without_exporting_admission"
   ]
 }
