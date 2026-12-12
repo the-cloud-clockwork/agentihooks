@@ -1,0 +1,28 @@
+rules:
+  - id: feature-hive-rollout-wait-order
+    languages: [python]
+    severity: ERROR
+    message: Rollout acquisition must check the earliest live waiter before assigning the lease holder.
+    patterns:
+      - pattern-either:
+          - pattern: $LEASE["spec"]["holderIdentity"] = $VALUE
+          - pattern: $LEASE["spec"].update(holderIdentity=$VALUE, ...)
+      - pattern-not-inside: |
+          def release(...):
+              ...
+      - pattern-not-inside: |
+          def abandon(...):
+              ...
+      - pattern-not-inside: |
+          def clear(...):
+              ...
+      - pattern-not-inside: |
+          if wait_turn(...):
+              ...
+      - pattern-not-inside: |
+          if wait_turn(...) and ...:
+              ...
+    paths:
+      include:
+        - /scripts/hive/
+        - '*.test.py'
