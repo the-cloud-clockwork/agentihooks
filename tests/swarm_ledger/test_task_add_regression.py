@@ -63,3 +63,13 @@ def test_task_add_regression_option_sets_the_flag_and_task_set_refuses_it() -> N
     refused = parser.parse_args(["--slug", SLUG, "--as", "liaison", "task", "set", "t1", "title=y", "--regression"])
     with pytest.raises(SystemExit, match="--regression: use contract.regression=yes"):
         ledger.refuse_set_add_flags(refused)
+
+
+def test_task_add_help_names_the_regression_contract(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        ledger.build_parser().parse_args(["task", "add", "--help"])
+    shown = " ".join(capsys.readouterr().out.split())
+    assert (
+        "--regression contract: done needs a feature map entry naming a Semgrep rule, a smoke test and a regression test"
+        in shown
+    )

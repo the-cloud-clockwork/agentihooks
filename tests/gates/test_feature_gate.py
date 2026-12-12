@@ -237,6 +237,9 @@ def test_a_regression_task_is_refused_until_its_entry_maps_all_three_protections
     assert feature.refusal(REGRESSION, "guarded", maps(without("smoke", "regression"))) == lacking(
         "smoke", "regression"
     )
+    assert feature.refusal(
+        REGRESSION, "guarded", maps(without("semgrep_rule", "regression"), without("smoke"))
+    ) == lacking("smoke")
     assert feature.refusal(REGRESSION, "guarded", maps({"features": [GUARDED]})) == ""
     assert feature.refusal(REGRESSION, "guarded", maps(without("semgrep_rule"), {"features": [GUARDED]})) == ""
 

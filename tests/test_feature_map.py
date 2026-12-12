@@ -1146,6 +1146,7 @@ def test_smoke_and_regression_lists_name_marked_tests_present_in_the_tree(mapped
     assert feature_map.validate(root, path) == 1
     for field, value, message in (
         ("smoke", [], "login: smoke must be a nonempty list of test node ids"),
+        ("smoke", ["  "], "login: smoke must be a nonempty list of test node ids"),
         ("regression", "tests/test_guard.py::test_regression", "login: regression must be a nonempty list"),
         ("smoke", ["tests/test_guard.py::test_gone"], "login: missing behaviour test"),
         ("regression", ["tests/test_guard.py::test_unmarked"], "login: behaviour test requires matching"),
