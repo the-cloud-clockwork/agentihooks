@@ -4,8 +4,8 @@
   "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run. The slaves are rhe ones that will handle crons and all the shits that are over saturating the master everything that is not primary coding lr main tasks work goes to its slave, and the slave pings masters with reports every 30 mins only or asks the master stuff only when necessary. An slave has the same permissions that a master exactly the same profile model and effort. It is a clone bht with different name that work in in secondary type of work and lives to obey the master but it is as autonomous as possible.",
   "ordered_at": "2026-12-10",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-progress-stall",
-  "behaviour": "Every slave seat gets a 30 minute seat cron, ensured when the slave is placed and cancelled when it retires, telling it to send its master one --fyi report of what it handled since the last report.",
-  "seam": "scripts.swarm.seat_crons.SLAVE_REPORT, scripts.swarm.seat_crons.ensure_slave, scripts.swarm.seat_crons.on_slave_placed, scripts.swarm.seat_crons.on_slave_retired",
+  "behaviour": "Every slave seat gets a 30 minute seat cron, ensured when placed and on each pass for an existing paired seat, cancelled when it retires, telling it to send its master one --fyi report of what it handled since the last report.",
+  "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm.seat_crons.SLAVE_REPORT, scripts.swarm.seat_crons.ensure_slave, scripts.swarm.seat_crons.on_slave_placed, scripts.swarm.seat_crons.on_slave_retired",
   "semgrep_rule": "feature-slave-report-cron",
   "live_check": ["python", "-m", "scripts.swarm.seat_crons"],
   "tests": [
@@ -16,6 +16,9 @@
     "tests/swarm/test_seat_crons.py::test_on_slave_retired_warns_with_the_slug_and_the_right_word_when_the_scheduler_errs",
     "tests/swarm/test_seat_crons.py::test_ensure_slave_takes_its_lock_by_the_seat_crons_lock_name",
     "tests/swarm/test_seat_crons.py::test_cancel_slave_takes_its_lock_by_the_seat_crons_lock_name",
-    "tests/swarm/test_seat_crons.py::test_ensure_slave_keeps_one_schedule_across_a_repeated_call"
+    "tests/swarm/test_seat_crons.py::test_ensure_slave_keeps_one_schedule_across_a_repeated_call",
+    "tests/swarm/test_slave_report_cron.py::test_controller_placement_creates_one_slave_report_cron",
+    "tests/swarm/test_slave_report_cron.py::test_controller_recovers_an_existing_slave_report_once",
+    "tests/swarm/test_slave_report_cron.py::test_controller_retirement_removes_slave_report_cron"
   ]
 }
