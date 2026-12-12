@@ -1,0 +1,18 @@
+rules:
+  - id: feature-numbered-master-owns-its-slave
+    languages: [python]
+    severity: ERROR
+    message: Resolve a slave receiver through its paired master before looking up ordinary ledger task ownership.
+    patterns:
+      - pattern: |
+          def check_send(...):
+              ...
+      - pattern-not: |
+          def check_send(...):
+              ...
+              master_of_slave(...)
+              ...
+    paths:
+      include:
+        - /scripts/swarm_v2/master_fence.py
+        - numbered-master-owns-its-slave.test.py
