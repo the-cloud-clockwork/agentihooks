@@ -2,7 +2,7 @@ rules:
   - id: feature-numbered-master-owns-its-slave
     languages: [python]
     severity: ERROR
-    message: Resolve a slave receiver through its paired master before looking up ordinary ledger task ownership.
+    message: Use the slave pairing result to select its live owner or the front door before checking message ownership.
     patterns:
       - pattern: |
           def check_send(...):
@@ -10,7 +10,9 @@ rules:
       - pattern-not: |
           def check_send(...):
               ...
-              master_of_slave(...)
+              $PAIRED = seat_address(..., master_of_slave(...))
+              ...
+              owner = $PAIRED if $PAIRED in $SEATS.live else $SEATS.lead
               ...
     paths:
       include:
