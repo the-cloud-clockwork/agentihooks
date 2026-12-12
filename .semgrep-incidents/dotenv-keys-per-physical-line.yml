@@ -1,0 +1,22 @@
+rules:
+  - id: dotenv-keys-per-physical-line
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The env key name reader matched its key pattern on every physical line of an env file, so a line inside a
+      quoted multi line value, a private key base64 line ending in an equals sign, was reported as a key name and
+      published in the hive config snapshot and an agent transcript. Match key statements over the whole text so a
+      quoted value is consumed with its continuation lines.
+    paths:
+      include:
+        - /hooks/
+        - /scripts/
+        - dotenv-keys-per-physical-line.py
+    patterns:
+      - pattern-inside: |
+          for $LINE in $BLOB.splitlines():
+              ...
+      - pattern: $PATTERN.match($LINE)
+      - metavariable-regex:
+          metavariable: $PATTERN
+          regex: (?i).*KEY.*

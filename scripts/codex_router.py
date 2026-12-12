@@ -43,7 +43,7 @@ from scripts.routing import codex_api, envs, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, Slot
 
 if TYPE_CHECKING:
-    from scripts.routing.reservation import Reservation
+    from scripts.routing.reservation import SlotGate
 
 TOKEN_ENV = envs.CODEX_TOKEN_ENV
 PROBE_ARGS = ["exec", "--json", "--skip-git-repo-check", "Reply with the single word ok."]
@@ -522,7 +522,7 @@ class CodexAccountSource:
     run: Callable | None = None
     sessions: Mapping[str, int] = field(default_factory=dict)
     refresh: bool = True
-    held: "Reservation | None" = None
+    gate: "SlotGate | None" = None
 
     def _run(self) -> tuple[Callable, ...]:
         return () if self.run is None else (self.run,)
@@ -556,7 +556,8 @@ class CodexAccountSource:
         ]
 
     def _cap(self, name: str, quota: "CodexQuota | None", now: float) -> int | None:
-        if self.held is not None and quota is not None and self.held.closes(name, quota.seven_day.used):
+        week_left = session_bands.left(quota.seven_day.used, quota.seven_day.resets_at, now) if quota else None
+        if self.gate is not None and self.gate.closes(name, week_left):
             return 0
         return account_cap(quota, now)
 
@@ -583,7 +584,15 @@ def select(
     environ: Mapping[str, str] | None = None,
 ) -> tuple[CodexAccount, str, session_bands.Seat | None]:
     """Split launches between the api and the account pool by weight, then take the free seat with the fewest sessions."""
+    from scripts.routing import reservation
+
+    active_env = environ or {}
+    gate = None if reservation.is_master_session(active_env) else reservation.slot_gate("codex", active_env)
     if route:
+        reading = quotas.get(route)
+        week_left = session_bands.left(reading.seven_day.used, reading.seven_day.resets_at, now) if reading else None
+        if gate is not None and gate.closes(route, week_left):
+            raise RoutingError(gate.reason)
         for account in pool:
             if account.name == route:
                 if not account.signed_in:
@@ -598,11 +607,8 @@ def select(
     by_name = {account.name: account for account in pool}
     api, weight = place.api_side(codex_api.CodexApiSource(sessions), "codex", environ or {}, now)
     pool_live = sum(sessions.get(account.name, 0) for account in pool)
-    from scripts.routing import reservation
-
-    held = reservation.for_worker("codex", environ or {})
     seat = place.place(
-        api, CodexAccountSource(sessions=sessions, held=held).offer(pool, quotas, now), weight, pool_live
+        api, CodexAccountSource(sessions=sessions, gate=gate).offer(pool, quotas, now), weight, pool_live
     )
     if seat is None:
         refused = [text for account in token_accounts(environ or {}) if (text := refusal(account, environ or {}))]

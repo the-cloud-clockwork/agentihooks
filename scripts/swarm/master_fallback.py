@@ -14,10 +14,12 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from redis.exceptions import RedisError
 
+from scripts.hive import registry
+from scripts.hive.reports import key
 from scripts.swarm import master_critical
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
@@ -128,6 +130,69 @@ def critical(store: Any, ledger: Any, environ: Mapping[str, str], live: set[str]
     return lines
 
 
+def halted(store: Any, environ: Mapping[str, str], now_ms: int, error: str) -> list[str]:
+    """Stamp the watch beat of every watched swarm with a hive report error, so status names it as a master watch
+    finding, and return one line per swarm."""
+    lines: list[str] = []
+    watched = swarms(environ)
+    for slug in watched:
+        master_critical.beat(store, slug, now_ms, error)
+        lines.append(json.dumps({"swarm": slug, "error": error}))
+    master_critical.unwatch(store, watched)
+    return lines
+
+
+class HiveReportError(ValueError):
+    """A stored hive report the master fallback cannot read as an object listing its names as strings."""
+
+
+def report_names(hive: str, raw: bytes | str) -> list[str]:
+    """The names one stored hive report lists, raising HiveReportError for invalid JSON, a report that is not an
+    object, or names that are not a list of strings."""
+    try:
+        report: object = json.loads(raw)
+    except ValueError as failure:
+        raise HiveReportError(f"hive {hive} report is not JSON: {type(failure).__name__}: {failure}") from failure
+    if not is_object(report):
+        raise HiveReportError(f"hive {hive} report is not an object listing names: {report!r}")
+    listed = report.get("names")
+    if not is_strings(listed):
+        raise HiveReportError(f"hive {hive} reported names that are not a list of strings: {listed!r}")
+    return listed
+
+
+def is_object(value: object) -> TypeGuard[dict[str, object]]:
+    """Whether a decoded JSON value is an object."""
+    return isinstance(value, dict)
+
+
+def is_strings(value: object) -> TypeGuard[list[str]]:
+    """Whether a decoded JSON value is a list of strings."""
+    return is_list(value) and all(isinstance(item, str) for item in value)
+
+
+def is_list(value: object) -> TypeGuard[list[object]]:
+    """Whether a decoded JSON value is a list."""
+    return isinstance(value, list)
+
+
+class CheckedReports:
+    """Live hive reports whose names read every stored report in the hive index and refuse a malformed one, naming
+    the hive."""
+
+    def __init__(self, redis: Any) -> None:
+        self.redis = redis
+
+    def names(self) -> set[str]:
+        found: set[str] = set()
+        hives: list[str] = registry.hive_state.index(self.redis)  # pyright: ignore[reportUnknownMemberType]
+        for hive in hives:
+            raw = self.redis.get(key(hive))
+            if raw:
+                found.update(report_names(hive, raw))
+        return found
+
+
 def check(
     store: Any,
     environ: Mapping[str, str],
@@ -164,8 +229,8 @@ def run(environ: Mapping[str, str]) -> None:
 
 def pass_once(environ: Mapping[str, str], state: Path = STATE) -> None:
     """One fallback pass: run the critical no master watch first, then start a master where the window ran out and
-    save the outage starts."""
-    from scripts.hive.reports import Reports
+    save the outage starts. A malformed hive report halts the pass with a watch error on every watched swarm, so no
+    master is started from local names alone."""
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.store import connect  # pyright: ignore[reportUnknownVariableType]
@@ -174,9 +239,15 @@ def pass_once(environ: Mapping[str, str], state: Path = STATE) -> None:
     try:
         runtime: Any = HerdrRuntime()
         store: Any = connect()
-        runtime.hive = Reports(store.redis)
+        runtime.hive = CheckedReports(store.redis)
         now_ms = int(time.time() * 1000)
-        for line in critical(store, LedgerClient(), environ, runtime.live_names(), now_ms):
+        try:
+            live = runtime.live_names()
+        except HiveReportError as failure:
+            for line in halted(store, environ, now_ms, f"hive reports unreadable: {failure}"):
+                print(line, flush=True)
+            return
+        for line in critical(store, LedgerClient(), environ, live, now_ms):
             print(line, flush=True)
         for line in check(store, environ, runtime.live_names, now_ms, down_since, start):
             print(line, flush=True)

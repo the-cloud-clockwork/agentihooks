@@ -123,7 +123,10 @@ Quota panel on the ledger page show each account's live sessions against its
 computed cap. A lock held until Claude starts keeps two simultaneous launches
 from both taking the last free place.
 
-`agenti --route <slug>` skips all of this and uses `AH_CC_TOKEN_<slug>`.
+`agenti --route <slug>` skips all of this and uses `AH_CC_TOKEN_<slug>`, whatever
+quota it has left. Only a swarm or hive worker (`AGENTIHOOKS_SWARM` or
+`AGENTIHOOKS_SLOT_HIVE` set) is still refused on a master login account at or
+under 70% of its week left.
 `agenti --route claude-ai` skips it too and runs on a stored claude ai login
 instead of a token; see
 [Live sessions on a claude ai login](../reference/account-login.md#live-sessions-on-a-claude-ai-login).

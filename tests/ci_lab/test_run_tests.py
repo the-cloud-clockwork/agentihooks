@@ -182,6 +182,33 @@ def test_a_green_batch_stores_durations_coverage_and_files_opened_outside_its_ma
     assert not lab.flakes.exists()
 
 
+@pytest.mark.feature("lab-test-argument-file")
+def test_a_batch_runs_only_its_selected_tests_when_a_node_exceeds_the_kernel_argument_limit(tmp_path: Path) -> None:
+    parameter = "x" * 354522
+    selected = (
+        f"tests/test_long.py::test_selected[{parameter}]",
+        "tests/test_long.py::test_selected[space and 'quote']",
+    )
+    tree = _tree(
+        tmp_path / "tree",
+        {
+            "tests/test_long.py": (
+                "import pytest\n"
+                "@pytest.mark.parametrize('value', [1, 2], ids=['x' * 354522, \"space and 'quote'\"])\n"
+                "def test_selected(value):\n    assert value in (1, 2)\n"
+                "def test_unselected():\n    raise AssertionError('unselected test ran')\n"
+            ),
+        },
+    )
+    lab = _lab(tmp_path, _manifest(dict.fromkeys(selected, [])), {})
+
+    verdict = run_tests.run(selected, tree, VENV, 1, lab)
+
+    assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", False, 1)
+    assert set(verdict.durations) == set(selected)
+    assert not lab.flakes.exists()
+
+
 def test_a_batch_whose_first_collection_fails_is_flaky_with_a_row_per_batch_test(tmp_path: Path) -> None:
     test = "tests/test_broken.py::test_collected"
     tree = _tree(tmp_path / "tree", {"tests/test_broken.py": BROKEN})

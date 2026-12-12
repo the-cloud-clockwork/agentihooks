@@ -211,6 +211,81 @@ def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, spli
     ]
 
 
+def _lab_refresh_steps() -> list[dict[str, Any]]:
+    condition = "${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.lab-verdict.result == 'success' && needs.lab-verdict.outputs.authoritative != '{}' && needs.lab-verdict.outputs.authoritative != '' }}"
+    return [
+        {
+            "uses": "actions/checkout@v4",
+            "if": condition,
+            "with": {
+                "ref": "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
+                "path": "grader",
+                "persist-credentials": False,
+            },
+        },
+        {"uses": "actions/setup-python@v5", "if": condition, "with": {"python-version": "3.12"}},
+        {
+            "name": "Install the current lab verdict dependencies",
+            "if": condition,
+            "run": "python -m pip install --quiet PyYAML==6.0.3 jsonschema==4.25.1",
+        },
+        {
+            "name": "Mint a current lab checks read token",
+            "id": "current-lab-token",
+            "if": condition,
+            "uses": "actions/create-github-app-token@v3.2.0",
+            "with": {
+                "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+                "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+                "repositories": "${{ github.event.repository.name }}",
+                "permission-checks": "read",
+            },
+        },
+        {
+            "name": "Read current authoritative lab verdicts",
+            "id": "current-lab-verdict",
+            "if": condition,
+            "working-directory": "${{ github.workspace }}/grader",
+            "env": {
+                "GH_TOKEN": "${{ steps.current-lab-token.outputs.token }}",
+                "NEEDS": "${{ toJSON(needs) }}",
+                "HEAD": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
+                "LAB_APP": "${{ vars.AGENTIHOOKS_LAB_APP }}",
+            },
+            "run": (
+                "python - <<'PY'\n"
+                "import json\n"
+                "import os\n"
+                "from pathlib import Path\n"
+                "from scripts.ci_lab_verdict import fetcher, lab_outputs\n"
+                "needs = json.loads(os.environ['NEEDS'])\n"
+                "outputs = needs['lab-verdict']['outputs']\n"
+                "app = os.environ['LAB_APP']\n"
+                "if not app:\n"
+                "    raise ValueError('no lab App is named')\n"
+                "current = lab_outputs(Path('.'), outputs['authoritative'], "
+                "fetcher(os.environ['GITHUB_REPOSITORY'], os.environ['HEAD']), app, 0)\n"
+                "outputs.update({key: value for key, value in current.items() if key.startswith('lab_')})\n"
+                "with Path(os.environ['GITHUB_OUTPUT']).open('a') as stream:\n"
+                "    stream.write('needs=' + json.dumps(needs, separators=(',', ':')) + '\\n')\n"
+                "PY\n"
+            ),
+        },
+    ]
+
+
+def _without_lab_refresh(steps: object) -> object:
+    prefix = _lab_refresh_steps()
+    if not isinstance(steps, list) or len(steps) != len(prefix) + 1 or steps[:-1] != prefix:
+        return steps
+    aggregate = steps[-1]
+    if not isinstance(aggregate, dict) or not isinstance(aggregate.get("env"), dict):
+        return steps
+    if aggregate["env"].get("NEEDS") != "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}":
+        return steps
+    return [{**aggregate, "env": {**aggregate["env"], "NEEDS": "${{ toJSON(needs) }}"}}]
+
+
 def _aggregator_problems(
     base: tuple[str, str, dict], head: tuple[str, str, dict], policy: object = None, retired: frozenset = frozenset()
 ) -> list[str]:
@@ -221,7 +296,7 @@ def _aggregator_problems(
         return [f"The head moves {GATE} from {base_file}/{base_id} to {head_file}/{head_id}."]
     needs = ci_wiring.needs_of(head_job)
     split = ci_gate_queue.SPLIT & needs
-    head_steps = head_job.get("steps")
+    head_steps = _without_lab_refresh(head_job.get("steps"))
     if "sonar-prepare" in needs:
         head_steps = ci_reuse.sonar_preparation(head_steps, reverse=True)
     problems = [

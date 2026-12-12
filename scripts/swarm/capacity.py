@@ -1,7 +1,7 @@
 import json
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions
@@ -10,12 +10,11 @@ from scripts import codex_router, quota_state, session_bands
 from scripts.routing import claude_api, codex_api, master_account, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, account_key
 from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt
-from scripts.swarm.keyspace import ROOT
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import AUTO_SCALING, AgentRecord, RedisStore, SwarmConfig
 
 if TYPE_CHECKING:
-    from scripts.routing.reservation import Reservation
+    from scripts.routing.reservation import SlotGate
 
 LANES = ("eng", "ci", "plan", "review")
 SCALED_LANES = ("eng", "ci", "plan")
@@ -250,14 +249,10 @@ def accounts(environ: dict, now: float, refresh: bool = True, redis: Any = None)
 
 
 def reserved_accounts(rows: list[Account], environ: Mapping[str, str]) -> list[Account]:
-    """Close each harness's reserved master account for workers at the ceiling the quota hook enforces."""
     from scripts.routing import reservation
 
-    store = reservation._store(environ)
     for harness in LABELS:
-        held = reservation.current(harness, environ)
-        for each in (held, *reservation.other_logins(harness, environ)):
-            rows = latch(reserve(rows, each), each, store)
+        rows = reserve(rows, reservation.slot_gate(harness, environ))
     return rows
 
 
@@ -280,7 +275,7 @@ def worker_accounts(environ: dict[str, str], now: float, refresh: bool = True) -
     return reserved_accounts(_claude(environ, now, refresh, worker=True) + _codex(environ, now, refresh), environ)
 
 
-def reserve(rows: list[Account], held: "Reservation | None") -> list[Account]:
+def reserve(rows: list[Account], held: "SlotGate | None") -> list[Account]:
     if held is None:
         return rows
     return [
@@ -289,38 +284,6 @@ def reserve(rows: list[Account], held: "Reservation | None") -> list[Account]:
         else row
         for row in rows
     ]
-
-
-def latch(rows: list[Account], held: "Reservation | None", store: RedisStore | None) -> list[Account]:
-    """Keep the reserved account closed for workers until its week resets."""
-    from redis.exceptions import RedisError
-
-    if held is None or store is None:
-        return rows
-    key = f"{ROOT}:reserved-closed:{held.harness}:{held.slug}"
-    index = next(
-        (
-            i
-            for i, row in enumerate(rows)
-            if row.harness == held.harness and account_key(row.name) == account_key(held.slug) and row.kind != API
-        ),
-        None,
-    )
-    if index is None:
-        return rows
-    row = rows[index]
-    try:
-        if row.reserved:
-            if row.week_resets_at:
-                store.redis.set(key, row.reserved, exat=row.week_resets_at)
-            return rows
-        reason = store.redis.get(key)
-    except (RedisError, OSError):
-        return rows
-    if not reason:
-        return rows
-    closed = replace(row, state=quota_state.CLOSED, cap=0, reserved=reason, unreserved_cap=row.cap)
-    return [*rows[:index], closed, *rows[index + 1 :]]
 
 
 def unreserved(rows: list[Account]) -> list[Account]:
@@ -381,7 +344,7 @@ def warning(window: str) -> str:
     return f"is at its {window} quota warning"
 
 
-def _harnesses(config, lane: str) -> tuple[str, ...]:
+def _harnesses(config: SwarmConfig, lane: str) -> tuple[str, ...]:
     requested = config.lanes.get(lane, {}).get("agent")
     if requested in {"claude", "codex"}:
         return (requested,)
@@ -438,12 +401,12 @@ class LaneCounts:
 def _allocate(
     config: SwarmConfig | None,
     lanes: LaneCounts,
-    open_seats: list,
-    requirements: dict | None,
-    accounts: dict | None = None,
+    open_seats: list[session_bands.Seat],
+    requirements: dict[str, Any] | None,
+    accounts: dict[str, Any] | None = None,
     *,
     shared: dict[str, int],
-) -> tuple:
+) -> tuple[dict[str, dict[str, int]], dict[str, list[dict[str, Any]]]]:
     effective, limits = lanes.effective, lanes.limits
     allocation = {lane: {"claude": 0, "codex": 0} for lane in LANES}
     placements = {lane: [] for lane in LANES}
@@ -492,11 +455,11 @@ def _scaled(counts: dict[str, int]) -> dict[str, int]:
     return {lane: counts.get(lane, 0) for lane in SCALED_LANES}
 
 
-def _busy(agents: list) -> dict:
+def _busy(agents: list[Any]) -> dict[str, int]:
     return {lane: sum(a.lane == lane and a.state != "finished" for a in agents) for lane in LANES}
 
 
-def _open(observations: list[Account], warned: dict) -> list[Account]:
+def _open(observations: list[Account], warned: dict[tuple[str, str], str]) -> list[Account]:
     return [row for row in observations if (row.harness, row.name) not in warned]
 
 
@@ -667,7 +630,7 @@ def fixture_inputs(readings: dict) -> ScaleInputs:
     )
 
 
-def record(row: Account) -> dict:
+def record(row: Account) -> dict[str, Any]:
     """The stored row; pool rows keep their pre-api fields so decisions without an api stay byte identical."""
     dropped = set() if row.kind == API else {"kind", "weight"}
     dropped |= {"unreserved_cap"}
@@ -689,7 +652,9 @@ def _without_work(lanes: list[str]) -> str:
     return f"{', '.join(lanes[:-1])} and {lanes[-1]} have no more ready tasks; "
 
 
-def _worker_seats(config: SwarmConfig, observations: list[Account], agents: list, warned: dict) -> list:
+def _worker_seats(
+    config: SwarmConfig, observations: list[Account], agents: list[Any], warned: dict[tuple[str, str], str]
+) -> list[session_bands.Seat]:
     seats = offered(observations, warned)
     master = master_pin.lane(config)
     if master is None or master.get("agent") == "codex":
@@ -703,6 +668,99 @@ def _worker_seats(config: SwarmConfig, observations: list[Account], agents: list
         return seats
     reserved = pick(seats, lambda seat: seat.harness == "claude" and seat.kind == SUBSCRIPTION)
     return [replace(seat, cap=seat.cap - 1) if seat == reserved else seat for seat in seats]
+
+
+def numeric_inputs(
+    config: SwarmConfig,
+    observations: list[Account],
+    agents: list[Any],
+    demand: dict[str, Any] | None,
+    requirements: dict[str, Any] | None,
+    accounts: dict[str, Any] | None,
+    warned: dict[tuple[str, str], str],
+) -> dict[str, Any]:
+    return {
+        "configured": _configured(config),
+        "busy": _busy(agents),
+        "shared": _shared(agents),
+        "observations": [record(row) for row in observations],
+        "seats": [asdict(seat) for seat in _worker_seats(config, observations, agents, warned)],
+        "harnesses": {lane: list(_harnesses(config, lane)) for lane in LANES},
+        "demand": None if demand is None else {lane: demand.get(lane, 0) for lane in LANES},
+        "urgent": autoscale.urgent_counts(demand),
+        "requirements": None
+        if requirements is None
+        else {lane: [list(option) for option in options] for lane, options in requirements.items() if lane in LANES},
+        "accounts": None
+        if accounts is None
+        else {
+            lane: {index: [list(pair) for pair in sorted(allowed)] for index, allowed in indices.items()}
+            for lane, indices in accounts.items()
+            if lane in LANES
+        },
+        "warned": [[harness, name, window] for (harness, name), window in warned.items()],
+    }
+
+
+def _decision_reason(
+    configured: dict[str, int],
+    effective: dict[str, int],
+    limits: dict[str, int],
+    observations: list[Account],
+    warned: dict[tuple[str, str], str],
+    placeable: dict[str, int],
+) -> str:
+    restricted = sorted({row.state.lower() for row in observations if row.state != "OPEN" and row.kind != API})
+    idle = [lane for lane in LANES if effective[lane] == limits[lane] < configured[lane]]
+    reason = _without_work(idle)
+    reason += "accounts have quota" if not restricted else "accounts are " + ", ".join(restricted)
+    reason += f"; Claude has {placeable['claude']} free seats and Codex has {placeable['codex']} free seats"
+    reason += "".join(f", {harness} {name} {warning(window)}" for (harness, name), window in warned.items())
+    reason += "".join(_api_reason(row) for row in observations if row.kind == API)
+    return reason
+
+
+def numeric_decision(found: dict[str, Any]) -> dict[str, Any]:
+    configured, busy, demand = found["configured"], found["busy"], found["demand"]
+    effective = {lane: min(configured[lane], busy[lane]) for lane in LANES}
+    limits = {
+        lane: min(configured[lane], busy[lane] + demand.get(lane, 0)) if demand is not None else configured[lane]
+        for lane in LANES
+    }
+    observations = [Account(**row) for row in found["observations"]]
+    warned = {(harness, name): window for harness, name, window in found["warned"]}
+    placeable = _placeable(_open(observations, warned))
+    options = (
+        {lane: found["requirements"].get(lane, []) for lane in LANES}
+        if found["requirements"]
+        else {lane: [found["harnesses"][lane]] * limits[lane] for lane in LANES}
+    )
+    accounts = (
+        None
+        if found["accounts"] is None
+        else {
+            lane: {index: {tuple(pair) for pair in allowed} for index, allowed in indices.items()}
+            for lane, indices in found["accounts"].items()
+        }
+    )
+    allocation, placements = _allocate(
+        None,
+        LaneCounts(effective, limits, found["urgent"]),
+        [session_bands.Seat(**seat) for seat in found["seats"]],
+        options,
+        accounts,
+        shared=dict(found["shared"]),
+    )
+    reason = _decision_reason(configured, effective, limits, observations, warned, placeable)
+    return {
+        "configured": configured,
+        "effective": effective,
+        "placeable": placeable,
+        "reason": reason,
+        "accounts": [record(row) for row in observations],
+        "allocation": allocation,
+        "placements": placements,
+    }
 
 
 def calculate(
@@ -732,13 +790,7 @@ def calculate(
         accounts,
         shared=_shared(agents),
     )
-    restricted = sorted({row.state.lower() for row in observations if row.state != "OPEN" and row.kind != API})
-    idle = [lane for lane in LANES if effective[lane] == limits[lane] < configured[lane]]
-    reason = _without_work(idle)
-    reason += "accounts have quota" if not restricted else "accounts are " + ", ".join(restricted)
-    reason += f"; Claude has {placeable['claude']} free seats and Codex has {placeable['codex']} free seats"
-    reason += "".join(f", {harness} {name} {warning(window)}" for (harness, name), window in warned.items())
-    reason += "".join(_api_reason(row) for row in observations if row.kind == API)
+    reason = _decision_reason(configured, effective, limits, observations, warned, placeable)
     return {
         "configured": configured,
         "effective": effective,
@@ -826,11 +878,7 @@ def pins(
     return {"pins": found} if found else {}
 
 
-def apply(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> list[str]:
-    reader = getattr(runtime, "quota_capacity", None)
-    if reader is None:
-        return []
-    from scripts.swarm.ledger_client import LedgerRefused
+def prepare(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> dict[str, Any]:
     from scripts.swarm.tick import _ended
 
     rows, ready = ready_work(slug, store, freeze.watched(slug, store, ledger, pass_state(ledger, slug)))
@@ -845,7 +893,36 @@ def apply(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms:
     if hasattr(runtime, "quota_previous"):
         runtime.quota_previous(previous)
     feed_spent(runtime, store, now_ms)
-    decision = reader(config, agents, now_ms / 1000, demand, requirements)
+    return {
+        "rows": rows,
+        "ready": ready,
+        "demand": demand,
+        "requirements": requirements,
+        "agents": agents,
+        "previous": previous,
+        "skipped": skipped,
+    }
+
+
+def apply(
+    slug: str,
+    config: Any,
+    store: Any,
+    ledger: Any,
+    runtime: Any,
+    now_ms: int,
+    prepared: dict[str, Any] | None = None,
+) -> list[str]:
+    reader = getattr(runtime, "quota_capacity", None)
+    if reader is None:
+        return []
+    from scripts.swarm.ledger_client import LedgerRefused
+
+    found = prepared if prepared is not None else prepare(slug, config, store, ledger, runtime, now_ms)
+    rows, ready, previous = found["rows"], found["ready"], found["previous"]
+    decision = found.get("decision")
+    if decision is None:
+        decision = reader(config, found["agents"], now_ms / 1000, found["demand"], found["requirements"])
     decision["tasks"] = {
         ready[lane][slot["index"]]["id"]: slot["harness"]
         for lane, slots in decision["placements"].items()
@@ -866,4 +943,4 @@ def apply(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms:
                 ledger.comment(slug, task["id"], text, by="swarm")
         except LedgerRefused as exc:
             print(f"swarm notice dropped, the ledger refused it: {exc}", file=sys.stderr)
-    return skipped + ([text] if changed else [])
+    return found["skipped"] + ([text] if changed else [])

@@ -1,0 +1,6 @@
+{
+  "scripts/scheduler/wake_reap.py:scripts.scheduler.wake_reap.x\u01c1WakeReaper\u01c1run:a6961177da92ff3705bbf8b141d2ea7380b6e27ae672e4c3b6012d79fd807ba3": {
+    "reader": "standards-reader",
+    "reason": "WakeReaper.run reads next_scan only when pending is empty and cursor is zero. Changing the final conjunction to disjunction adds writes while pending remains or the cursor is nonzero, states in which the timestamp is ignored. Completing the scan and draining pending overwrites that timestamp with the same completion time before any subsequent read can affect behavior. Repository consumers do not otherwise read next_scan."
+  }
+}

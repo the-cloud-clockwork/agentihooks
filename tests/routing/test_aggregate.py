@@ -257,7 +257,9 @@ def test_aggregate_retains_the_complete_unreported_reservation_slot(redis, accou
     }
 
 
-def test_global_capacity_preserves_api_policy_and_future_reset_fields(redis, monkeypatch):
+def test_global_capacity_preserves_api_policy_and_future_reset_fields(
+    redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.routing import reservation
     from scripts.swarm import capacity
 
@@ -289,8 +291,8 @@ def test_global_capacity_preserves_api_policy_and_future_reset_fields(redis, mon
     )
     monkeypatch.setattr(
         reservation,
-        "current",
-        lambda harness, env: reservation.Reservation("claude", "one", 1) if harness == "claude" else None,
+        "slot_gate",
+        lambda harness, env: reservation.SlotGate(harness, frozenset({"one"}) if harness == "claude" else frozenset()),
     )
     rows = capacity.accounts(environ, 100)
     assert rows == [
@@ -304,7 +306,7 @@ def test_global_capacity_preserves_api_policy_and_future_reset_fields(redis, mon
             0,
             300,
             five_resets_at=200,
-            reserved="reserved for 1 live master: workers stop at 70% of the week",
+            reserved=reservation.WORKER_REASON,
             unreserved_cap=12,
         ),
         capacity.Account("codex", "one", "OPEN", 1, None, None, 4, kind="api", weight=3),
@@ -322,7 +324,7 @@ def test_global_capacity_preserves_api_policy_and_future_reset_fields(redis, mon
             }
         ),
     )
-    monkeypatch.setattr(reservation, "current", lambda harness, env: None)
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, env: reservation.SlotGate(harness, frozenset()))
     assert capacity.accounts(environ, 100) == [capacity.Account("claude", "one", "OPEN", 2, 100, 100, 12)]
 
 

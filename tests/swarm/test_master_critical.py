@@ -590,6 +590,36 @@ def test_a_front_door_master_still_starting_holds_the_forced_start_until_its_dea
     assert forced.calls == [("sw", CRITICAL_AT + MINUTE)]
 
 
+@pytest.mark.feature("swarm-master-critical")
+def test_a_live_booting_front_door_master_inside_its_launch_ceiling_is_never_replaced(
+    store: RedisStore,  # noqa: F811
+    alerts: Alerts,
+) -> None:
+    forced = Forced()
+    watch(store, START, forced)
+    name = front_door(store, state="starting", started_at=CRITICAL_AT - 4 * MINUTE - 30_000)
+
+    watch(store, CRITICAL_AT, forced, {name})
+    watch(store, CRITICAL_AT + 6 * MINUTE, forced, {name})
+
+    assert master_critical.active(store, "sw")
+    assert forced.calls == []
+
+
+@pytest.mark.feature("swarm-master-critical")
+def test_a_live_booting_front_door_master_past_its_launch_ceiling_is_still_replaced(
+    store: RedisStore,  # noqa: F811
+    alerts: Alerts,
+) -> None:
+    forced = Forced()
+    watch(store, START, forced)
+    name = front_door(store, state="starting", started_at=CRITICAL_AT - 11 * MINUTE - 1)
+
+    watch(store, CRITICAL_AT, forced, {name})
+
+    assert forced.calls == [("sw", CRITICAL_AT)]
+
+
 @pytest.mark.parametrize(
     "state, seat",
     [("finished", f"{MASTER}@sw"), ("starting", f"{MASTER}-2@sw"), ("starting", "engineer@sw")],

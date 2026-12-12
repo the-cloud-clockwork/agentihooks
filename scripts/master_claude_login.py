@@ -14,7 +14,7 @@ from typing import cast
 from hooks import config as hooks_config
 from hooks.context import profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
-from scripts import aicode_tokens, openbao_kv
+from scripts import aicode_tokens, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json
 from scripts.profiles import binding
 from scripts.routing import launch_override, master_account
@@ -76,10 +76,9 @@ LEGACY_HELD = "the legacy master login {path} is held by {owner}, still running"
 LEGACY = "master-claude"
 PUBLISH_FAILED = "master login recovery copy not stored: {error}"
 RECOVERY_FAILED = "master login recovery copy not read: {error}"
-ALL_HELD = (
-    "every stored master claude ai login is held by a live master ({held}): "
-    "add one with agentihooks claude login --master"
-)
+ALL_HELD_PREFIX = "every stored master claude ai login is held by a live master"
+ALL_HELD = f"{ALL_HELD_PREFIX} ({{held}}): add one with agentihooks claude login --master"
+RESERVED_MARKER = " reserved at "
 FULL = "all {cap} master login slots hold a login: remove one with agentihooks claude login --remove SLOT"
 EMPTY = "master login slot {number} holds no login"
 RECORD_KEYS = ("grant", "account", "epoch", "generation")
@@ -170,6 +169,29 @@ def holders(folder: Path) -> dict[str, int]:
     return {owner: pid for owner, pid in held if _alive(pid)}
 
 
+def prune(folder: Path) -> list[str] | None:
+    """Rewrite the slot's owner record without holders whose process is gone and without an alone mark whose holder
+    is gone; the names dropped, or None when the record needed no write."""
+    with _locked(folder):
+        held = cast(dict[str, object], _read(folder / OWNER))
+        stored = cast(dict[str, int], held.get("holders") or {})
+        live = {owner: pid for owner, pid in stored.items() if _alive(pid)}
+        stale = "alone" in held and held["alone"] not in live
+        if len(live) == len(stored) and not stale:
+            return None
+        held["holders"] = live
+        if stale:
+            held.pop("alone")
+        _write(folder / OWNER, held)
+        return sorted(set(stored) - set(live))
+
+
+def prune_all() -> dict[int, list[str]]:
+    """Prune every slot that has an owner record; the slots rewritten and the holder names each dropped."""
+    found = {number: prune(root(number)) for number in numbers() if (root(number) / OWNER).is_file()}
+    return {number: names for number, names in found.items() if names is not None}
+
+
 def logins() -> dict[int, str]:
     return {number: login_account(number) for number in numbers() if _private(home(number))}
 
@@ -198,6 +220,7 @@ def remove(number: int, bao: openbao_kv.OpenBao | None) -> str:
         if bao is not None:
             openbao_kv.merge(bao, creds(number), {}, RECORD_KEYS)
         shutil.rmtree(folder / "claude")
+        master_login_provenance.clear(folder, int(_read(folder / OWNER).get("epoch", 0)))
     return found
 
 
@@ -402,6 +425,28 @@ def claim(name: str, pid: int, alive: Callable[[object], bool] = _alive, floor: 
         return _claim(folder, name, pid, alive, floor, alone)[0]
 
 
+@contextmanager
+def holding(name: str, pid: int, *, alone: bool) -> Iterator[int]:
+    """Hold the current slot's claim for ``name`` while the block runs and drop that holder when it ends."""
+    with _locked(root()) as folder:
+        epoch = _claim(folder, name, pid, _alive, 0, alone)[0]
+    try:
+        yield epoch
+    finally:
+        with _locked(folder):
+            _drop(folder, name, pid)
+
+
+def _drop(folder: Path, name: str, pid: int) -> None:
+    held = _read(folder / OWNER)
+    held["holders"] = {
+        owner: found for owner, found in (held.get("holders") or {}).items() if (owner, found) != (name, pid)
+    }
+    if held.get("alone") == name and name not in held["holders"]:
+        held.pop("alone")
+    _write(folder / OWNER, held)
+
+
 def _claim(
     folder: Path, name: str, pid: int, alive: Callable[[object], bool], floor: int, alone: bool = False
 ) -> tuple[int, bool]:
@@ -421,33 +466,52 @@ def _claim(
 
 def publish(bao: openbao_kv.OpenBao, target: Path, epoch: int, number: int | None = None) -> bool:
     grant = _read(target / CREDENTIALS).get(GRANT) or {}
-    if not grant.get("refreshToken"):
-        return False
     generation = int(grant.get("expiresAt", 0))
-    stored, _ = openbao_kv.read(bao, creds(number))
-    if (int(stored.get("epoch", 0)), int(stored.get("generation", 0))) >= (epoch, generation):
+    if not grant.get("refreshToken"):
+        master_login_provenance.publication(target.parent, "missing_refresh", epoch, generation)
         return False
-    entries = {
-        "grant": json.dumps(grant),
-        "account": json.dumps(_read(target / CONFIG).get(ACCOUNT) or {}),
-        "epoch": str(epoch),
-        "generation": str(generation),
-    }
-    openbao_kv.merge(bao, creds(number), entries)
+    try:
+        stored, _ = openbao_kv.read(bao, creds(number))
+        if (int(stored.get("epoch", 0)), int(stored.get("generation", 0))) >= (epoch, generation):
+            master_login_provenance.publication(target.parent, "superseded", epoch, generation)
+            return False
+        entries = {
+            "grant": json.dumps(grant),
+            "account": json.dumps(_read(target / CONFIG).get(ACCOUNT) or {}),
+            "epoch": str(epoch),
+            "generation": str(generation),
+        }
+        openbao_kv.merge(bao, creds(number), entries)
+    except openbao_kv.OpenBaoError:
+        master_login_provenance.publication(target.parent, "failed", epoch, generation)
+        raise
+    master_login_provenance.publication(target.parent, "published", epoch, generation)
     return True
 
 
 def restore(stored: Mapping[str, str], target: Path, force: bool = False) -> bool:
     if not stored.get("grant"):
+        master_login_provenance.recovery(target.parent, "missing", forced=force)
         return False
     grant = json.loads(stored["grant"])
     local = _read(target / CREDENTIALS).get(GRANT) or {}
+    epoch, generation = int(stored.get("epoch", 0)), int(stored.get("generation", 0))
+    expires = int(local.get("expiresAt", 0))
     if grant == local:
+        master_login_provenance.recovery(target.parent, "identical", epoch, generation, expires, force)
         return False
-    if local and not force and int(local.get("expiresAt", 0)) >= int(stored.get("generation", 0)):
+    if local and not force and expires >= generation:
+        master_login_provenance.recovery(target.parent, "local_newer", epoch, generation, expires, force)
         return False
-    _write(target / CREDENTIALS, {GRANT: grant})
-    _write(target / CONFIG, {**_read(target / CONFIG), ACCOUNT: json.loads(stored["account"])})
+    try:
+        _write(target / CREDENTIALS, {GRANT: grant})
+        _write(target / CONFIG, {**_read(target / CONFIG), ACCOUNT: json.loads(stored["account"])})
+    except OSError:
+        master_login_provenance.recovery(target.parent, "failed", epoch, generation, forced=force)
+        raise
+    master_login_provenance.recovery(
+        target.parent, "restored", epoch, generation, int(grant.get("expiresAt", 0)), force
+    )
     return True
 
 
@@ -477,16 +541,21 @@ def checked(target: Path, environ: Mapping[str, str], found: str) -> bool:
 
 def stored(bao: openbao_kv.OpenBao | None, number: int | None = None) -> dict[str, str]:
     if bao is None:
+        master_login_provenance.recovery_store(root(number), "unconfigured")
         return {}
     try:
-        return openbao_kv.read(bao, creds(number))[0]
+        record = openbao_kv.read(bao, creds(number))[0]
     except openbao_kv.OpenBaoError as exc:
+        master_login_provenance.recovery_store(root(number), "failed")
         print(RECOVERY_FAILED.format(error=exc), file=sys.stderr)
         return {}
+    master_login_provenance.recovery_store(root(number), "loaded")
+    return record
 
 
 def keep(bao: openbao_kv.OpenBao | None, target: Path, epoch: int, number: int | None = None) -> bool:
     if bao is None:
+        master_login_provenance.publication(target.parent, "unconfigured", epoch)
         return False
     try:
         return publish(bao, target, epoch, number)
@@ -518,12 +587,18 @@ def preferred() -> dict[str, int]:
     return ranks
 
 
+def drained_or_held(exc: LoginRefused) -> bool:
+    text = str(exc)
+    return text.startswith(ALL_HELD_PREFIX) and RESERVED_MARKER not in text
+
+
 def _take(
     name: str, bao: openbao_kv.OpenBao | None, skip: frozenset[int] = frozenset()
 ) -> tuple[int, int, dict[str, str]]:
     from scripts import master_logins
     from scripts.routing import reservation
 
+    prune_all()
     offered = _offered(bao)
     if not offered:
         with _locked(root()) as folder:
@@ -552,7 +627,7 @@ def _take(
         found = named[number]
         week_left = master_logins.week_left(found, now)
         if reservation.primary_reserved(found, week_left, os.environ):
-            held.append(f"{found or number} reserved at {week_left:.0f}% of the week left")
+            held.append(f"{found or number}{RESERVED_MARKER}{week_left:.0f}% of the week left")
             continue
         if week_left <= 100.0 - leaves:
             held.append(f"{found} drained")
@@ -681,15 +756,8 @@ def browser_home(environ: Mapping[str, str]) -> Path:
 
 
 def release(target: Path, environ: Mapping[str, str]) -> None:
-    name = environ["AGENTIHOOKS_AGENT_NAME"]
     with _locked(target.parent) as folder:
-        held = _read(folder / OWNER)
-        held["holders"] = {
-            owner: pid for owner, pid in (held.get("holders") or {}).items() if (owner, pid) != (name, os.getpid())
-        }
-        if held.get("alone") == name and name not in held["holders"]:
-            held.pop("alone")
-        _write(folder / OWNER, held)
+        _drop(folder, environ["AGENTIHOOKS_AGENT_NAME"], os.getpid())
 
 
 def claimed_home(environ: Mapping[str, str]) -> Path | None:
@@ -715,7 +783,7 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str] | 
 
     target, reported = None, None
 
-    def current():
+    def current() -> tuple[Path, str] | None:
         nonlocal target
         try:
             if target is None:
@@ -728,7 +796,7 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str] | 
                 epoch = int(_read(target.parent / OWNER)["epoch"])
                 keep(openbao_kv.from_env(environ), target, epoch, number)
         except LoginRefused as exc:
-            if str(exc) == NO_LOGIN or str(exc).startswith("every stored master claude ai login is held"):
+            if str(exc) == NO_LOGIN or str(exc).startswith(ALL_HELD_PREFIX):
                 target = target or claimed_home(environ)
                 return None
             raise

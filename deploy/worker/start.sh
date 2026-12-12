@@ -68,7 +68,7 @@ python3 - <<'PY'
 import os, re, shlex, sys
 from pathlib import Path
 
-keep = re.compile(r'^(AH_|AGENTIHOOKS_|HIVE_|SWARM_|LANGFUSE_|BRAIN_|AMYGDALA_|KB_ROUTER_TOKEN|SSL_CERT_FILE)')
+keep = re.compile(r'^(AH_|AGENTIHOOKS_|HIVE_|SWARM_|LANGFUSE_|BRAIN_|AMYGDALA_|MCP_KEY_|KB_ROUTER_TOKEN|SSL_CERT_FILE)')
 tick_only = {'SWARM_SECRET', 'AGENTIHOOKS_LEDGER_AGENT_TOKEN'}
 kept = {k: v for k, v in sorted(os.environ.items()) if keep.match(k) and k not in tick_only and '\n' not in v}
 for k in [k for k, v in kept.items() if "'" in v or '\\' in v]:
@@ -170,15 +170,40 @@ place_ledger_ca
 env -u LEDGER_CA_PEM agentihooks hive join "$AGENTIHOOKS_HOME/hive.env"
 bundle=()
 [[ -n "${HIVE_BUNDLE_URL:-}" && -d "$bundle_dir/.git" ]] && bundle=(--bundle "$bundle_dir")
-python3 -m scripts.hive.linked_profiles
-if (( ${#bundle[@]} )) && ! agentihooks init "${bundle[@]}"; then
+install_env=(env -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u COPILOT_HOME AGENTIHOOKS_SWARM= AGENTIHOOKS_PROFILE=)
+"${install_env[@]}" python3 -m scripts.hive.linked_profiles
+worker_profile="${AGENTIHOOKS_PROFILE:-default}"
+if (( ${#bundle[@]} )) && ! "${install_env[@]}" agentihooks init "${bundle[@]}" --profile "$worker_profile"; then
   echo "worker-hive: agentihooks init with the bundle failed; init runs on the package roles alone" >&2
   bundle=()
 fi
 if (( ! ${#bundle[@]} )); then
   agentihooks bundle unlink
-  agentihooks init
+  "${install_env[@]}" agentihooks init --profile "$worker_profile"
 fi
+WORKER_INSTALL_PROFILE="$worker_profile" "${install_env[@]}" python3 - <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+result = subprocess.run(['agentihooks', '--query'], capture_output=True, text=True)
+if result.returncode:
+    print('worker-hive: profile query failed', file=sys.stderr)
+    raise SystemExit(result.returncode)
+expected = [name.strip() for name in os.environ['WORKER_INSTALL_PROFILE'].split(',')]
+records = [record.strip() for record in result.stdout.splitlines()
+           if not re.fullmatch(r'(?:(?:claude|codex|copilot): )?settings: .+', record.strip())]
+if not records:
+    raise SystemExit('worker-hive: profile query returned no installed profile')
+for record in records:
+    match = re.fullmatch(r'(?:(?:claude|codex|copilot): )?(?:chain: \[([^\]]+)\]|([^\s,\[\]]+)) \(global\)', record)
+    installed = [name.strip() for name in (match.group(1) or match.group(2)).split(',')] if match else []
+    if installed != expected:
+        raise SystemExit('worker-hive: installed profile does not match the hive environment')
+PY
+agentihooks herdr configure
+agentihooks herdr check
 place_ledger_ca
 unset LEDGER_CA_PEM
 agentihooks deps ensure \

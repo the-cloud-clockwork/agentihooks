@@ -446,6 +446,7 @@ agenti --route work             # force AH_CC_TOKEN_work, ignore the cap
 agenti --model fable            # Fable models also weigh the separate Fable quota
 agenti --route api              # force the api side; fails when no api endpoint is configured
 agenti --route claude-ai        # a stored claude ai login; only a front door master falls back to a token
+agenti --route claude-ai --slot 2   # only stored claude ai login slot 2, whatever quota it has left
 ```
 
 `--route claude-ai` picks a stored claude ai login by
@@ -1027,7 +1028,9 @@ two and own notes two. Handoff and latest recap together never take more than th
 three tenths; room they leave goes to culture, canon and own notes, and room any of
 those three leave goes to the next in that order. A latest recap whose sections the
 handoff carries prints `Held whole in the handoff above.` while the handoff prints
-whole. Notes print whole, newest first. A clipped part ends on one line such as
+whole. Notes print whole, newest first; a swarm seat's notes each carry their age in
+whole days since their stored `at` and a mark to check before acting when that age
+is past 14 days. A clipped part ends on one line such as
 `Culture clipped: 14985 bytes dropped; read it whole with agentihooks swarm <slug>
 culture show.`; the handoff and recap lines name `agentihooks seat handoff` and
 `agentihooks seat recap`, and a quick seat names its file. The footer reads `<n>

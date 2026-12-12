@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:038db1b1486d16d50dcbda5d9bec187486b7814b617561add0739cb2e4b1a44b": {
+    "reader": "standards-reader",
+    "reason": "capture_output=False exposes unused commit verification output without changing verification or gate decisions."
+  }
+}

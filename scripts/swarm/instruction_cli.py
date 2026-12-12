@@ -14,7 +14,7 @@ from scripts.instruction_register.swarm import fail_fast, reindex_culture
 from scripts.swarm.store import MASTER, RedisStore, SwarmError
 
 
-def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, str], str]) -> None:
+def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, str], str], by: str = "") -> None:
     store.config(args.slug)
     if args.action == "check":
         print(json.dumps({"swarm": args.slug, **operator_rules.as_json(culture_check(store, args.slug, args.bundle))}))
@@ -23,7 +23,7 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
         text = read(args.file, "culture file")
         if refused := quarantine.patch_refusal(text):
             raise SwarmError(refused)
-        outcomes = store.culture.set(args.slug, text)
+        outcomes = store.culture.set(args.slug, text, by=by)
         print(json.dumps({"swarm": args.slug, "culture": "set", "failed": failures(outcomes)}))
         return
     if args.action == "add":
@@ -31,7 +31,7 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
             raise SwarmError(refused)
         failed: list[Outcome] = []
         try:
-            text = store.culture.add(args.slug, args.text, failed)
+            text = store.culture.add(args.slug, args.text, failed, by=by)
         except SeatError as error:
             raise SwarmError(str(error)) from error
         if failed:

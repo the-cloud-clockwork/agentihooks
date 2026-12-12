@@ -33,7 +33,7 @@ def test_every_swarm_store_writes_under_the_suite_prefix(redis):
     store.create(SwarmConfig(slug="demo", repo="/repo", max_eng=1, max_ci=0))
     store.seats.occupy("eng-1@demo", "engineer@100001-0001", 1)
     store.memory.learn("eng-1@demo", "engineer@100001-0001", "a lesson because a reason", 1)
-    store.culture.set("demo", "culture text")
+    store.culture.set("demo", "culture text", by="operator")
     InboxStore(redis).send("master@demo", "eng-1@demo", "hello")
     Progress(redis, "demo").outcome("eng-1@demo", "pushed")
     SeenMarks(redis).mark("eng-1@demo", "demo:1:c1")

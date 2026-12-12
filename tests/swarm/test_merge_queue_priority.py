@@ -38,7 +38,7 @@ class FakeQueue:
             "pullRequest": {"id": f"P{number}", "url": URL[:-1] + str(number), "headRefOid": f"head{number}"},
         }
 
-    def run(self, command, **kwargs):
+    def run(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if command[2] != "graphql":
             assert command == ["gh", "api", "repos/o/r/rules/branches/dev"]
             data = [
@@ -119,6 +119,7 @@ class FakeQueue:
                         "state": "OPEN",
                         "headRefOid": f"head{number}",
                         "baseRefName": "dev",
+                        "changedFiles": 10,
                         "mergeQueueEntry": entry,
                         "repository": {"nameWithOwner": "o/r", "mergeQueue": {"id": "Q"}},
                     }

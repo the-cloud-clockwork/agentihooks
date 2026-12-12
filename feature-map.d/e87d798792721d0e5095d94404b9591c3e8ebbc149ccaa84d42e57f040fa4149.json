@@ -1,18 +1,21 @@
 {
   "id": "master-login-reservation-every-slot",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/t-restore-master-worker-reservation",
-  "behaviour": "The master reservation reads every declared master login account, each harness's first slot and Claude slots two to five, counts the live masters on each from interactive sessions, swarm master agents and hive reports, and closes each one for workers on its own count.",
-  "seam": "master_account.load_logins, reservation.current, reservation.other_logins and capacity.reserved_accounts",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "The slot gate enumerates every master login account without counting masters or reading fleet master rows; slot one and Claude slots two to five close at seventy percent week left.",
+  "seam": "master_account.load_logins, reservation.slot_gate and capacity.reserved_accounts",
   "tests": [
     "tests/routing/test_master_login_ceiling.py::test_the_reader_returns_every_declared_master_login_account",
     "tests/routing/test_master_login_ceiling.py::test_a_worker_offer_on_a_slot_three_account_past_the_ceiling_is_refused",
     "tests/routing/test_master_login_ceiling.py::test_a_worker_takes_a_slot_three_account_below_the_ceiling",
     "tests/routing/test_master_login_ceiling.py::test_capacity_closes_a_slot_three_row_past_the_ceiling_beside_slot_one",
-    "tests/routing/test_master_login_ceiling.py::test_slot_one_readers_keep_the_single_declared_account",
-    "tests/routing/test_master_login_ceiling.py::test_other_logins_leave_out_slot_one_and_master_sessions",
-    "tests/routing/test_master_login_ceiling.py::test_other_logins_count_the_hive_masters_on_each_login",
-    "tests/routing/test_master_login_ceiling.py::test_other_logins_count_interactive_masters_in_the_given_process_table",
+    "tests/routing/test_master_login_ceiling.py::test_slot_gate_lists_every_declared_master_login_account",
+    "tests/routing/test_master_login_ceiling.py::test_slot_gate_ignores_hive_master_counts",
+    "tests/routing/test_master_login_ceiling.py::test_slot_gate_ignores_the_process_table",
     "tests/routing/test_master_login_ceiling.py::test_load_logins_reads_the_store_the_routing_client_opens"
-  ]
+  ],
+  "rules": [
+    "worker-routing-without-slot-gate"
+  ],
+  "semgrep_rule": "feature-worker-master-slot-gate"
 }

@@ -1,0 +1,6 @@
+{
+  "scripts/hive/config_inventory.py:scripts.hive.config_inventory.x__features:bc72a615a60a0e688b058d2250316380873667dfafe2749840d1b91324ed2221": {
+    "reader": "standards-reader",
+    "reason": "The original claude default and the mutated default both select the same non Codex branch because only equality with codex affects execution. Explicit target arguments remain unchanged. Standards reader ruled these two defaults equivalent and approved the set return cleanup. Evidence: CI 48375155708 on 3cf967a463f0."
+  }
+}

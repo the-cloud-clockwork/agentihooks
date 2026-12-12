@@ -3,7 +3,8 @@ raises a ledger alert; the failed jobs that failed on CI infrastructure (a lost 
 outage), and the failed jobs whose own error is the missing output of such a unit shard, share one infrastructure
 outage that the alert names and that files no task. The next green run whose promote job succeeded closes those
 tasks and the alert. A run whose only failure is the Sonar job finding dev already moved
-past its commit is reported as superseded and files nothing.
+past its commit is reported as superseded and files nothing. A job of an unfinished or cancelled dev push run that no
+runner took within an hour counts as red too: it files a fixer task naming the job and its runner label.
 
 The minute tick calls it; CI runners cannot reach the ledger, so the fixer tasks are filed from the machine that can.
 """
@@ -22,7 +23,7 @@ from scripts.ci_budget import GATE
 from scripts.inbox.store import InboxStore
 from scripts.swarm import capacity, dev_red, done_gate, github_reads, naming, promotion_owner, release_wait
 from scripts.swarm.ledger_client import pass_state
-from scripts.swarm.ledger_events import Mail
+from scripts.swarm.ledger_events import Mail, iso_ms
 from scripts.swarm.store import PREFIX
 from scripts.swarm_ledger import ledger_alerts, ledger_comments
 
@@ -94,6 +95,14 @@ NEWER_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/run
 NEWER_JQ = ".workflow_runs[] | {id, head_sha} | @json"
 CONTAINS = ("ahead", "identical")
 REPAIRED = "dev push run {run_id} failed only on checks a newer dev push run already passed"
+UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=push&per_page=100"
+UNTAKEN_RUNS_JQ = ".workflow_runs[] | {id, status, conclusion, head_sha, html_url, created_at} | @json"
+UNTAKEN_JOBS_JQ = ".jobs[] | {id, name, status, conclusion, runner_name, labels, created_at, completed_at} | @json"
+ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
+WAITING = ("queued", "pending")
+UNTAKEN_MS = 3_600_000
+UNTAKEN_CHECK_MS = 600_000
+UNTAKEN_IDS = "untaken_job_ids"
 
 
 def key(slug: str, part: str) -> str:
@@ -291,10 +300,18 @@ def _held_causes(redis: Redis, slug: str, doc: dict[str, Any]) -> set[str]:
     return {why for task_id, why in filed.items() if task_id in live} | covering
 
 
-def _red(slug, store, ledger, doc, last, causes, repo):
+def _red(
+    slug: str,
+    store: RedisStore,
+    ledger: LedgerClient,
+    doc: dict[str, Any],
+    last: dict[str, Any],
+    causes: list[tuple[str, str]],
+    repo: str,
+) -> list[str]:
     redis, run_id, sha, url = store.redis, last["id"], last["head_sha"], last["html_url"]
     held, present = _held_causes(redis, slug, doc), {t["id"] for t in doc.get("tasks", [])}
-    alerted = _alerted(doc, run_id)
+    alerted, ids = _alerted(doc, run_id), last.get(UNTAKEN_IDS)
     for previous in promotion_owner.history(repo, redis) - {slug}:
         state = pass_state(ledger, previous)
         held.update(_held_causes(redis, previous, state))
@@ -303,7 +320,7 @@ def _red(slug, store, ledger, doc, last, causes, repo):
     outage = [(OUTAGE, why) for job, why in causes if job == OUTAGE]
     covered = [job != OUTAGE and (normal(job, why) in held or job in held) for job, why in causes]
     for n, (job, why) in enumerate(causes):
-        task_id = f"{TASK_PREFIX}{run_id}-{n}"
+        task_id = f"{TASK_PREFIX}{run_id}-{ids[n] if ids else n}"
         if job == OUTAGE or covered[n] or task_id in present:
             continue
         detail = why.removeprefix(job).removeprefix(": ").removesuffix(".")
@@ -425,6 +442,60 @@ def _refresh(
     return actions
 
 
+def _job_wait_ms(job: dict[str, Any], now_ms: int) -> int:
+    if job.get("runner_name") or not (job.get("status") in WAITING or job.get("conclusion") == "cancelled"):
+        return 0
+    ended = iso_ms(job["completed_at"]) if job.get("completed_at") else now_ms
+    waited = ended - iso_ms(job["created_at"])
+    return waited if waited >= UNTAKEN_MS else 0
+
+
+def _untaken(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    ledger: LedgerClient,
+    doc: dict[str, Any],
+    now_ms: int,
+    run: Callable[..., Any] = subprocess.run,
+) -> list[str]:
+    redis = store.redis
+    if now_ms - int(redis.get(key(slug, "untaken-checked")) or 0) < UNTAKEN_CHECK_MS:
+        return []
+    redis.set(key(slug, "untaken-checked"), now_ms)
+    repo = release_wait.repository(config) or config.repo
+    read = key(slug, "untaken-read")
+    with contextlib.suppress(*dev_red.READ_ERRORS):
+        listed = _read(repo, UNTAKEN_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
+        if stale := redis.smembers(read) - {str(r["id"]) for r in listed}:
+            redis.srem(read, *stale)
+        for last in listed:
+            cancelled = last.get("conclusion") == "cancelled"
+            if not (cancelled or last.get("status") in ACTIVE) or redis.sismember(read, str(last["id"])):
+                continue
+            if now_ms - iso_ms(last["created_at"]) < UNTAKEN_MS:
+                continue
+            found = _read(
+                repo, f"repos/{{owner}}/{{repo}}/actions/runs/{last['id']}/jobs?per_page=100", UNTAKEN_JOBS_JQ, run
+            )
+            if cancelled:
+                redis.sadd(read, str(last["id"]))
+            idle = [(job, waited) for job in found if (waited := _job_wait_ms(job, now_ms))]
+            if idle:
+                causes = [
+                    (
+                        job["name"],
+                        f"{job['name']}: no runner with the label {', '.join(job.get('labels') or [])} "
+                        f"took it in {waited // 60_000} minutes",
+                    )
+                    for job, waited in idle
+                ]
+                ids = [int(job["id"]) for job, _ in idle]
+                if actions := _red(slug, store, ledger, doc, {**last, UNTAKEN_IDS: ids}, causes, config.repo):
+                    return actions
+    return []
+
+
 def refresh(
     slug: str,
     config: SwarmConfig,
@@ -444,6 +515,8 @@ def refresh(
         if seen:
             store.redis.set(key(slug, "seen"), seen)
         actions = _refresh(slug, config, store, ledger, doc, now_ms, run)
+        if not actions:
+            actions = _untaken(slug, config, store, ledger, doc, now_ms, run)
         if handled := store.redis.get(key(slug, "seen")):
             store.redis.hset(record, "seen", handled)
         return actions

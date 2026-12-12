@@ -1,0 +1,6 @@
+{
+  "scripts/ci_lab/run_tests.py:scripts.ci_lab.run_tests.x__attempt:82901b0aae45f765ff3e7efa3306254ff5ba29d55e66db1ff53058fe9993b742": {
+    "reader": "standards-reader",
+    "reason": "Standards round two cleared these private filename changes as equivalent: the fresh attempt writes the selected nodes and passes that same resulting path to pytest, with no external consumer of the basename. Evidence run 48521062615 on 778fed7958d0cf73faa4fb91f6fef68b3d088304."
+  }
+}

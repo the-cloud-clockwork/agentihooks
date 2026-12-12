@@ -50,6 +50,26 @@ jobs:
           BASE: ${{ inputs.base }}
         run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
+      - name: Shared Thread patches keep an exact shrinking baseline
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          base="$(git merge-base "$BASE" HEAD)"
+          grader=scripts/ci_thread_patches.py
+          if [[ -f "$RUNNER_TEMP/grader/$grader" ]]; then grader="$RUNNER_TEMP/grader/$grader"; fi
+          python "$grader" --root "$PWD" --base "$base" --report "$RUNNER_TEMP/thread-patches.json" \
+            --rule .semgrep-incidents/hive-thread-mock-alive-leaks.yml \
+            --rule "$RUNNER_TEMP/grader/.semgrep-incidents/hive-thread-mock-alive-leaks.yml"
+
+      - name: Retain every shared Thread patch identity
+        if: always()
+        uses: ./.github/actions/retry-upload
+        with:
+          name: shared-thread-patches
+          path: ${{ runner.temp }}/thread-patches.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Outage rules for tests hold on every test file
         env:
           RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml
@@ -60,6 +80,19 @@ jobs:
             if [[ -e "$RUNNER_TEMP/grader/$rule" ]]; then args+=(--config "$RUNNER_TEMP/grader/$rule"); fi
           done
           semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files "${args[@]}" tests
+
+      - name: Ledger load CPU budgets grade the executable gate
+        env:
+          RULE: .semgrep/features/ledger-load-process-cpu-budgets.yml
+        run: |
+          args=(--config "$RULE")
+          if [[ -e "$RUNNER_TEMP/grader/$RULE" ]]; then args+=(--config "$RUNNER_TEMP/grader/$RULE"); fi
+          semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files "${args[@]}" tests/ledger_load/gate.py
+
+      - name: Ledger load CPU source guard detects faults and accepts separate processes
+        run: |
+          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -m pytest -q --confcutdir=tests/ledger_load tests/ledger_load/source_guard_probe.py
 
       - name: New test waits keep a bound of ten seconds or more
         env:
@@ -165,7 +198,7 @@ jobs:
           RULES: .semgrep
           BASE: ${{ steps.baseline.outputs.sha }}
           CONFIGS: p/ci p/secrets p/python .semgrep-incidents
-          EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag
+          EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag hive-thread-mock-alive-leaks
           TIMEOUT: "30"
           WORKER_SECONDS: "180"
           WORKER_GRACE: "5"
@@ -200,10 +233,14 @@ jobs:
         run: python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2
 
       - name: Operator feature regressions and passing fixtures
+        env:
+          BASH_ENV: .github/scripts/semgrep-concurrency.sh
         run: semgrep --metrics off --test --strict .semgrep/features
 
       # Each rule matches a pattern behind an outage; the scan job fails only instances new against the base.
       - name: Outage rules fire on their planted faults and pass their clean cases
+        env:
+          BASH_ENV: .github/scripts/semgrep-concurrency.sh
         run: |
           copy="$(mktemp -d -p "$RUNNER_TEMP")"
           cp -r .semgrep-incidents "$copy/rules"
@@ -297,6 +334,13 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v3.18.6
+
+      - name: API singleton rollouts need no surge capacity
+        run: |
+          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/api_rollout.py
+          python tests/chart_api.py deploy/helm/agentihooks-swarm
+          python tests/ci_charts/api_checker_mutation.py
 
       - name: Check out the protected grader
         env:

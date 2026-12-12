@@ -1,0 +1,17 @@
+rules:
+  - id: feature-hub-reconciler-detached-loop
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hub serves the Reconciler on its own detached loop, which a pass never joins, so a slow reconciler poll
+      cannot hold inbox wake, claim lives, hive loss or lifecycle on the serial main lane or the wait ends on the own
+      loop. Pass the Reconciler reactor to Registry through detached.
+    pattern-either:
+      - pattern: |
+          Registry([..., Reconciler(...).reactor(), ...], ...)
+      - pattern: |
+          Registry(..., own_loop=[..., Reconciler(...).reactor(), ...], ...)
+    paths:
+      include:
+        - /scripts/hub/
+        - '*.test.py'

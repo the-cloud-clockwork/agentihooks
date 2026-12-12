@@ -1,0 +1,33 @@
+{
+  "id": "handoff-decisions-are-claims",
+  "origin": "operator",
+  "operator_words": "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
+  "behaviour": "A decision that reaches a successor through a handoff is a claim to verify against live evidence before acting on it, never an order to obey: the successor's opening says so after the confirmation command, seated or unseated, and the handoff, take-master, swarm-master and expert-handoff skills and the master role rule say the same. The handoff skill asks a handoff's author for the reason and the evidence behind each decision, and its successor to record a reversal with its evidence. The live check finds every other packaged text that names the confirmation command and holds it to the same sentence; the ci, engineer, planner, reviewer and expert loop skills and the expert role rule carry it.",
+  "seam": "scripts.handoff.transfers.priming, the packaged handoff, take-master, swarm-master and expert-handoff skills, the master role rule and python -m scripts.feature_checks.seat_knowledge",
+  "semgrep_rule": "feature-handoff-decisions-are-claims",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.seat_knowledge"
+  ],
+  "tests": [
+    "tests/profiles/test_seat_knowledge_rules.py::test_a_seated_successor_is_told_inherited_decisions_are_claims_to_verify",
+    "tests/profiles/test_seat_knowledge_rules.py::test_an_unseated_successor_reads_the_claims_sentence_before_the_inline_handoff",
+    "tests/profiles/test_seat_knowledge_rules.py::test_no_claims_sentence_is_printed_without_a_handoff",
+    "tests/profiles/test_seat_knowledge_rules.py::test_every_text_a_successor_reads_calls_an_inherited_decision_a_claim",
+    "tests/profiles/test_seat_knowledge_rules.py::test_the_take_master_skill_no_longer_makes_the_handoff_a_standing_instruction",
+    "tests/test_seat_knowledge_check.py::test_a_text_that_drops_the_claim_fails_by_name",
+    "tests/test_seat_knowledge_check.py::test_a_claim_wrapped_across_lines_still_counts",
+    "tests/test_seat_knowledge_check.py::test_an_opening_that_drops_the_claims_sentence_fails_by_kind",
+    "tests/test_seat_knowledge_check.py::test_an_opening_with_another_command_or_the_handoff_on_the_wrong_kind_fails_both_kinds",
+    "tests/test_seat_knowledge_check.py::test_a_weakened_claims_constant_fails_both_openings",
+    "tests/test_seat_knowledge_check.py::test_a_missing_file_reads_as_empty_text",
+    "tests/profiles/test_seat_knowledge_rules.py::test_the_live_check_and_the_opening_hold_the_same_claim_wording",
+    "tests/test_seat_knowledge_check.py::test_another_text_that_names_the_confirmation_command_is_found_and_held_to_the_claim",
+    "tests/profiles/test_seat_knowledge_rules.py::test_the_handoff_skill_asks_an_author_for_the_evidence_behind_each_decision",
+    "tests/test_seat_knowledge_check.py::test_a_role_text_that_names_the_command_and_drops_the_claim_fails_by_path",
+    "tests/test_seat_knowledge_check.py::test_a_shipped_role_text_names_the_command_and_carries_the_claim"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "rank-compute-on-a-bounded-cpu-worker",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2995",
+  "behaviour": "The rank pass step gathers its inputs in the tick's process, computes the rank pass in the bounded CPU worker's child and builds its steps over the parent's ledger and mail, so it never holds the pass's one placement worker or the host placement lock and quota notice and dispatch seat place agents while the rank computation runs; a synchronous child call kept on the placement worker would still hold them. Its applier takes a landing pass only while the saved claim queue heads and the swarm's autonomy, focus weight, fix phase, stored lane caps and lane seats it was decided under still hold, else drops it for the next pass to recompute; a proposing pass takes no such guard, and task rows come from the pass's ledger snapshot. A worker job that fails, times out, replies oversize or waits past its deadline is held in the pass box like any rank failure, with no write taken; the step never computes inline.",
+  "seam": "scripts.tick.steps.tasks.rank_writes and _apply_ranking, scripts.swarm.dispatcher.rank_gather, rank_build and authority, the rank pass step of scripts.tick.steps.place through scripts.tick.engine.run_graph and run_group",
+  "semgrep_rule": "feature-rank-compute-in-worker",
+  "tests": [
+    "tests/tick/test_rank_characterisation.py::test_a_delegated_rank_decision_puts_the_leading_tasks_at_the_head_of_their_lane",
+    "tests/tick/test_rank_characterisation.py::test_a_delegated_rank_decision_takes_a_left_head_off_its_lane_before_it_enters_the_new_one",
+    "tests/tick/test_rank_characterisation.py::test_a_proposing_rank_decision_proposes_only_tasks_the_operator_did_not_rank",
+    "tests/tick/test_rank_off_placer.py::test_quota_notice_and_dispatch_seat_place_agents_while_the_rank_pass_computes",
+    "tests/tick/test_rank_off_placer.py::test_a_synchronous_child_call_kept_on_the_placement_worker_still_holds_quota_notice_and_dispatch_seat",
+    "tests/tick/test_rank_worker_path.py::test_a_rank_pass_lands_while_its_heads_and_authorizing_inputs_hold",
+    "tests/tick/test_rank_worker_path.py::test_a_rank_pass_whose_autonomy_focus_or_seats_changed_is_dropped_with_no_write",
+    "tests/tick/test_rank_worker_path.py::test_a_rank_pass_whose_capacity_decision_moved_its_seats_is_dropped_with_no_write",
+    "tests/tick/test_rank_worker_path.py::test_a_rank_pass_whose_saved_heads_moved_is_dropped_with_no_write",
+    "tests/tick/test_rank_worker_path.py::test_a_proposing_rank_pass_lands_its_proposals_whatever_the_seats_since",
+    "tests/tick/test_rank_worker_path.py::test_a_rank_pass_still_lands_after_a_task_row_changed_and_the_next_pass_reads_the_fresh_rows",
+    "tests/tick/test_rank_worker_path.py::test_the_rank_step_records_the_child_pid_and_cpu_of_its_worker_job",
+    "tests/tick/test_rank_worker_path.py::test_a_rank_pass_whose_worker_job_fails_holds_the_failure_and_takes_no_write",
+    "tests/tick/steps/test_rank_pass.py::test_rank_pass"
+  ]
+}

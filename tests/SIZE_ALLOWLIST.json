@@ -1,7 +1,7 @@
 {
  "hooks/config.py::_parse_env_file": {
-  "C901": 20,
-  "PLR0912": 19
+  "C901": 17,
+  "PLR0912": 16
  },
  "hooks/context/bash_output_filter.py::truncate_test_output": {
   "PLR0912": 13

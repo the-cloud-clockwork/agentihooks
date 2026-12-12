@@ -21,6 +21,7 @@ Settings rules that hold across the module:
 import os
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 from hooks.context import brain_routes
@@ -30,6 +31,40 @@ from scripts.swarm import brain_binding
 _VALID_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 _FILE_OWNED_KEYS: set[str] = set()
+
+
+def _unclosed_quote(raw: str) -> str:
+    """Return the quote a NAME=value line opens and leaves open, or an empty string."""
+    line = raw.strip()
+    if line.startswith("#") or "=" not in line:
+        return ""
+    value = line.partition("=")[2].strip()
+    if value[:1] in ('"', "'") and value.find(value[0], 1) == -1:
+        return value[0]
+    return ""
+
+
+def _logical_env_lines(text: str) -> Iterator[tuple[int, str]]:
+    """Yield each env file line with its number, joining a quoted value that closes on a later line, the way
+    systemd EnvironmentFile and the shell read it.
+    """
+    pending: list[str] = []
+    start = 0
+    quote = ""
+    for n, raw in enumerate(text.splitlines(), 1):
+        if quote:
+            pending.append(raw)
+            if quote in raw:
+                yield start, "\n".join(pending)
+                pending, quote = [], ""
+            continue
+        quote = _unclosed_quote(raw)
+        if quote:
+            pending, start = [raw], n
+            continue
+        yield n, raw
+    if pending:
+        yield start, "\n".join(pending)
 
 
 def _parse_env_file(
@@ -70,12 +105,7 @@ def _parse_env_file(
     if pass_keys is None:
         pass_keys = set()
     this_file: set[str] = set()
-    _open_quote = ""
-    for _n, _raw in enumerate(env_file.read_text(encoding="utf-8").splitlines(), 1):
-        if _open_quote:
-            if _open_quote in _raw:
-                _open_quote = ""
-            continue
+    for _n, _raw in _logical_env_lines(env_file.read_text(encoding="utf-8")):
         _line = _raw.strip()
         if not _line or _line.startswith("#"):
             continue
@@ -90,8 +120,6 @@ def _parse_env_file(
             _q = _val[0]
             _end = _val.find(_q, 1)
             _val = _val[1:_end] if _end != -1 else _val[1:]
-            if _end == -1:
-                _open_quote = _q
         elif "#" in _val:
             _val = _val[: _val.index("#")].rstrip()
         if blocked_keys and _key in blocked_keys:
@@ -104,7 +132,7 @@ def _parse_env_file(
                 file=sys.stderr,
             )
             continue
-        if _open_quote:
+        if "\n" in _raw:
             multiline.add(_key)
         if _key in this_file:
             continue  # first definition within a file wins

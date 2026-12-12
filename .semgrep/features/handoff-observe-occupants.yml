@@ -1,0 +1,14 @@
+rules:
+  - id: feature-handoff-observe-occupants
+    languages: [python]
+    severity: ERROR
+    message: Handoff observation must batch distinct seat occupants once per pass.
+    patterns:
+      - pattern-inside: |
+          def observe(...):
+            ...
+      - pattern: $STORE.seats.occupant(...)
+    paths:
+      include:
+        - /scripts/handoff/transfers.py
+        - '*.test.py'

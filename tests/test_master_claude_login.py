@@ -861,7 +861,9 @@ def test_the_stop_hook_checkpoints_the_master_login_and_logs_a_failure(monkeypat
     assert logged == [("master login checkpoint failed", {"error": "disk full"})]
 
 
-def test_a_worker_token_master_launch_holds_its_workers_at_the_one_master_ceiling(ah, rendered, tmp_path, monkeypatch):
+def test_a_worker_token_master_launch_holds_its_workers_at_the_one_master_ceiling(
+    ah: object, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.claude_quota_balancer import ClaudeTokenSource, ProbeResult, QuotaWindow
     from scripts.routing import native_login
 
@@ -879,26 +881,15 @@ def test_a_worker_token_master_launch_holds_its_workers_at_the_one_master_ceilin
     assert report.read_text().splitlines() == ["status=routed", "account=masteratexample_com", "placement=forced"]
     env = executed[0]
     assert not any(name.startswith("AH_CC_TOKEN_") for name in env)
-    proc = tmp_path / "proc" / "10"
-    proc.mkdir(parents=True)
-    (proc / "cmdline").write_bytes(b"claude\0")
-    (proc / "comm").write_text("claude\n")
-    (proc / "environ").write_bytes(b"\0".join(f"{k}={v}".encode() for k, v in env.items()) + b"\0")
-    monkeypatch.setattr(master_account, "load", lambda seen: master_account.declared(store, seen))
-    agent = SimpleNamespace(
-        lane="master", state="working", harness="claude", account="masteratexample_com", route_kind="interactive"
-    )
-    swarms = SimpleNamespace(slugs=lambda: ["rig"], agents=lambda slug: [agent])
-    held = reservation.current("claude", environ, store_of=lambda seen: swarms, proc=tmp_path / "proc")
-    assert held == reservation.Reservation("claude", "masteratexample_com", 1)
-    source = ClaudeTokenSource(held=held)
+    monkeypatch.setattr(master_account, "load_logins", lambda seen: master_account.logins(store, seen))
+    source = ClaudeTokenSource(gate=reservation.slot_gate("claude", environ))
 
-    def week(used, account="masteratexample_com"):
+    def week(used: float, account: str = "masteratexample_com") -> ProbeResult:
         return ProbeResult(account, "allowed", "NORMAL", 90, QuotaWindow(10), QuotaWindow(used))
 
-    assert source.cap(week(70.0), 0) == 0
-    assert source.cap(week(69.9), 0) > 0
-    assert source.cap(week(70.0, "workeratexample_com"), 0) > 0
+    assert source.cap(week(30.0), 0) == 0
+    assert source.cap(week(29.0), 0) > 0
+    assert source.cap(week(30.0, "workeratexample_com"), 0) > 0
 
 
 def test_slot_one_keeps_the_original_home_and_record(ah, monkeypatch):
@@ -1232,6 +1223,26 @@ def test_a_single_drained_login_is_not_claimed(
         login.prepare(_environ(rendered), tmp_path)
     assert str(refused.value) == login.ALL_HELD.format(held="masteratexample_com drained")
     assert login.holders(login.root()) == {}
+
+
+@pytest.mark.feature("front-door-drained-token-fallback")
+@pytest.mark.parametrize(
+    ("held", "wanted"),
+    [
+        ("masteratexample_com drained", True),
+        ("spareatexample_com by master@a-1; masteratexample_com drained", True),
+        ("masteratexample_com{reserved}2% of the week left", False),
+        ("masteratexample_com{reserved}2% of the week left; spareatexample_com drained", False),
+    ],
+)
+def test_drained_or_held_excludes_only_a_reserved_refusal(held: str, wanted: bool) -> None:
+    refused = login.LoginRefused(login.ALL_HELD.format(held=held.format(reserved=login.RESERVED_MARKER)))
+    assert login.drained_or_held(refused) is wanted
+
+
+@pytest.mark.feature("front-door-drained-token-fallback")
+def test_drained_or_held_rejects_the_no_login_refusal() -> None:
+    assert login.drained_or_held(login.LoginRefused(login.NO_LOGIN)) is False
 
 
 @pytest.mark.feature("master-login-pick-agrees-with-handoff-week-line")
@@ -1998,3 +2009,59 @@ def test_a_forced_token_launch_asks_the_forced_credential_after_a_refusal(
     with pytest.raises(router.RoutingError) as raised:
         login.launch_token("/opt/claude", [], _environ(rendered), "")
     assert (raised.value, len(picked)) == (refusal, 1)
+
+
+GONE_PID = 2**30
+
+
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_prune_drops_dead_holders_and_their_alone_mark_and_keeps_the_epoch(ah: Path) -> None:
+    login.root(2).mkdir(parents=True)
+    login._write(
+        login.root(2) / login.OWNER,
+        {"epoch": 309, "alone": "claude-login", "holders": {"master@a-1": os.getpid(), "claude-login": GONE_PID}},
+    )
+    assert login.prune_all() == {2: ["claude-login"]}
+    assert json.loads((login.root(2) / login.OWNER).read_text()) == {
+        "epoch": 309,
+        "holders": {"master@a-1": os.getpid()},
+    }
+
+
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_prune_drops_an_alone_mark_whose_holder_is_gone(ah: Path) -> None:
+    login.root(3).mkdir(parents=True)
+    login._write(login.root(3) / login.OWNER, {"epoch": 4, "alone": "master@gone", "holders": {"x": os.getpid()}})
+    assert login.prune_all() == {3: []}
+    assert json.loads((login.root(3) / login.OWNER).read_text()) == {"epoch": 4, "holders": {"x": os.getpid()}}
+
+
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_prune_leaves_live_records_unwritten_and_creates_no_slot(ah: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    login.root(1).mkdir(parents=True)
+    kept = {"epoch": 2, "alone": "master@a-1", "holders": {"master@a-1": os.getpid()}}
+    login._write(login.root(1) / login.OWNER, kept)
+
+    def refuse(path: Path, doc: dict) -> None:
+        raise AssertionError(f"rewrote {path}")
+
+    monkeypatch.setattr(login, "_write", refuse)
+    assert login.prune_all() == {}
+    assert json.loads((login.root(1) / login.OWNER).read_text()) == kept
+    assert not login.root(4).exists()
+
+
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_a_master_launch_prunes_dead_holders_from_every_slot(
+    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(rendered)
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
+    monkeypatch.setattr(login, "stored", lambda bao, number=None: {})
+    monkeypatch.setattr(login, "keep", lambda *_: True)
+    login.root(3).mkdir(parents=True)
+    login._write(
+        login.root(3) / login.OWNER, {"epoch": 9, "alone": "claude-login", "holders": {"claude-login": GONE_PID}}
+    )
+    login.prepare(_environ(rendered), tmp_path)
+    assert json.loads((login.root(3) / login.OWNER).read_text()) == {"epoch": 9, "holders": {}}

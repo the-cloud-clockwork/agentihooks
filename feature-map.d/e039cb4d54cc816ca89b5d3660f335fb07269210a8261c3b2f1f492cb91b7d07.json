@@ -1,16 +1,17 @@
 {
   "id": "fleet-master-login-reservation",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/t-restore-master-worker-reservation",
-  "behaviour": "The controller closes a reserved master login account for every worker lane at the quota hook's reservation line, falls through to another account or names the refusal, and keeps the account for the master lane.",
-  "seam": "FleetAccounts and AccountRoute.seats in the Kubernetes approved accounts",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
+  "behaviour": "Kubernetes worker capacity and approval close every master slot account at seventy percent week left with or without live masters, fall through to another account, and preserve master lane room.",
+  "seam": "FleetAccounts and AccountRoute.seats",
   "rules": [
-    "fleet-accounts-without-master-reservation"
+    "fleet-accounts-without-slot-gate"
   ],
   "tests": [
     "tests/test_swarm_v2_approved_accounts.py::test_fleet_worker_rows_match_the_quota_hooks_reserved_ceiling",
     "tests/test_swarm_v2_approved_accounts.py::test_fleet_worker_choice_falls_through_reserved_claude_to_codex_or_names_its_refusal",
     "tests/test_swarm_v2_approved_accounts.py::test_fleet_launch_picker_cannot_restore_a_reserved_account_as_a_fallback",
     "tests/test_swarm_v2_approved_accounts.py::test_fleet_launch_picker_keeps_the_reserved_account_for_the_master_lane"
-  ]
+  ],
+  "semgrep_rule": "feature-worker-master-slot-gate"
 }

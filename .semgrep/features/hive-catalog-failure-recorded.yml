@@ -1,0 +1,37 @@
+rules:
+  - id: feature-hive-catalog-failure-recorded
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A refused OpenBao shared settings catalog read must reach the hive record's daemon write failures. publish_config
+      keeps each beat's config outcome in CONFIG_READS, the caught error on a refusal and None on a good read, and run
+      settles it on its WriteFailures as the config step, so hive show names the refusal and a good read clears it.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def publish_config(...):
+                ...
+          - pattern-not: |
+              def publish_config(...):
+                ...
+                try:
+                  ...
+                  config.publish(...)
+                  CONFIG_READS[$ID] = None
+                except (openbao_kv.OpenBaoError, registry.HiveError) as $EXC:
+                  ...
+                  CONFIG_READS[$ID] = $EXC
+                  ...
+      - patterns:
+          - pattern: |
+              def run(...):
+                ...
+          - pattern-not: |
+              def run(...):
+                ...
+                $WRITES.settle("config", CONFIG_READS.pop(...))
+                ...
+    paths:
+      include:
+        - /scripts/hive/daemon.py
+        - '*.test.py'

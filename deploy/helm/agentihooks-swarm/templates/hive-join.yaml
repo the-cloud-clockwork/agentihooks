@@ -74,6 +74,8 @@ spec:
           env:
             - name: AGENTIHOOKS_DEPLOYMENT
               value: {{ .Values.deployment | quote }}
+            - name: AGENTIHOOKS_HIVE_MASTER_MEMBERS
+              value: {{ join "," ($join.masterMembers | default list) | quote }}
             {{- if $join.redisSecret.name }}
             - name: AGENTIHOOKS_SWARM_REDIS_URL
               valueFrom:

@@ -1,0 +1,6 @@
+{
+  "hooks/hook_manager.py:hooks.hook_manager.x_on_pre_tool_use:e718f6a17de9ad9dc6554f5b233cf52af38079f4930fb8841d4c6ae346731ee9": {
+    "reader": "standards_reader",
+    "reason": "Missing session_id changes from empty string to None; _swarm_of treats both as absent, and directive rejects both before usage lookup, marker creation or output. Standards reader ruled equivalent against run 47801141354."
+  }
+}

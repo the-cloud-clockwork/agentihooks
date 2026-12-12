@@ -196,6 +196,46 @@ def test_only_the_front_door_master_seat_takes_the_native_login_route(tmp_path, 
     assert runtime._route_kind(lane, harness, task, "proof") == kind
 
 
+@pytest.mark.feature("slave-lane-quota-route-parity")
+@pytest.mark.parametrize(
+    "task,kind",
+    [
+        ({"seat": "slave@proof"}, "subscription"),
+        ({"seat": "slave-2@proof"}, "subscription"),
+        ({"seat": "slave@proof", "route_kind": "interactive"}, "interactive"),
+    ],
+)
+def test_the_slave_lane_never_takes_the_native_login_route(tmp_path, monkeypatch, task, kind):
+    from scripts import master_claude_login
+
+    monkeypatch.setattr(master_claude_login, "enabled", lambda *_: False)
+    runtime = HerdrRuntime(home=tmp_path, run=lambda *_, **__: pytest.fail("the route choice ran a command"))
+    assert runtime._route_kind("slave", "claude", task, "proof") == kind
+
+
+@pytest.mark.feature("slave-lane-quota-route-parity")
+@pytest.mark.parametrize(("seat", "effort"), [("slave@proof", "xhigh"), ("slave-2@proof", "high")])
+def test_spawn_holds_the_slave_lane_to_its_paired_masters_effort_split(tmp_path, seat, effort):
+    seen = []
+
+    def run(argv, **kwargs):
+        seen.append(argv)
+        return SimpleNamespace(returncode=0, stdout=validated(argv, "status=started\nroute_status=routed\n"), stderr="")
+
+    runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: ("claude", "requested"))
+    config = SimpleNamespace(
+        slug="proof",
+        repo=str(tmp_path),
+        code="a1b2c3",
+        compact_limit=0,
+        lanes={"slave": {"agent": "claude"}},
+        autonomy="delegate",
+    )
+    runtime.spawn(config, "slave", "agent", {"id": "slave", "title": "proof", "seat": seat})
+    passed = _passed(seen[0])
+    assert passed[passed.index("--effort") + 1] == effort
+
+
 @pytest.mark.parametrize("handoff", [False, True])
 def test_a_front_door_master_successor_leaves_the_closed_reserved_login_account_for_an_open_one(
     tmp_path, monkeypatch, handoff

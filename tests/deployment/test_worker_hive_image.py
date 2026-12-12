@@ -20,7 +20,9 @@ PROOF = ROOT / "deploy/worker/kind-proof.sh"
 CURRENT = ROOT / "deploy/worker/base-current.sh"
 BASE = "ghcr.io/the-cloud-clockwork/agentihooks-worker:dev"
 PINNED = "ghcr.io/the-cloud-clockwork/agentihooks-worker@sha256:amd64"
-INPUTS = "docker/swarm-node scripts/swarm_v2/worker_image.py profiles docs/swarm-v2/schemas"
+INPUTS = (
+    "docker/swarm-node scripts/swarm_v2/worker_image.py scripts/packaging/herdr.json profiles docs/swarm-v2/schemas"
+)
 WHEEL = {"pyproject.toml", "README.md", "hooks/", "scripts/"}
 
 

@@ -140,13 +140,14 @@ def test_plan_is_the_operators_default_layout_and_runs_nothing(crew: ModuleType,
     scout, fix, critics, harden = plan["stages"]
     spare = "open: find a cause no other scout's hypothesis names"
     tasks = {f"{CID}-scout-1": "hub refuses", **{f"{CID}-scout-{n}": spare for n in range(2, 6)}}
-    assert scout == {"stage": "scout", "count": 5, "model": "opus", "effort": "max", "tasks": tasks}
+    assert scout == {"stage": "scout", "count": 5, "model": "opus", "effort": "high", "tasks": tasks}
     fixers = [f"{CID}-fix-{n}" for n in range(1, 6)]
-    assert fix == {"stage": "fix", "count": 5, "model": "opus", "effort": "xhigh", "tasks": fixers}
-    assert critics == {"stage": "critics", "count": 3, "model": "fable", "effort": "xhigh", "as": "master sub agents"}
+    assert fix == {"stage": "fix", "count": 5, "model": "opus", "effort": "high", "tasks": fixers}
+    assert critics == {"stage": "critics", "count": 3, "model": "fable", "effort": "high", "as": "master sub agents"}
     locks = ["feature map tests", "Semgrep rules", "unit tests", "smoke tests", "anti regression tests"]
     assert harden == {"stage": "harden", "task": f"{CID}-harden", "locks": locks}
-    layout = "scouts 5 at opus max, fixers 5 at opus xhigh, critics 3 at fable xhigh"
+    assert plan["effort_words"] == ""
+    layout = "scouts 5 at opus high, fixers 5 at opus high, critics 3 at fable high"
     prompt = f"Troubleshooting crew on demo, the operator's order: {crew.ORDER} This run's layout: {layout}."
     assert plan["cron"] == {"cron": "*/30 * * * *", "recurring": True, "prompt": prompt}
 
@@ -157,7 +158,7 @@ def test_every_stage_count_model_and_effort_is_overridable(crew: ModuleType, cap
     argv += ["--fixers-effort", "high", "--critics", "1", "--critics-model", "opus", "--no-harden"]
     plan = run(crew, Ledger(), *argv, "--hypothesis", "a", "--hypothesis", "b", capsys=capsys)
     scout, fix, critics = plan["stages"]
-    assert (scout["tasks"], scout["model"], scout["effort"]) == ({f"{CID}-scout-1": "a"}, "sonnet", "max")
+    assert (scout["tasks"], scout["model"], scout["effort"]) == ({f"{CID}-scout-1": "a"}, "sonnet", "high")
     assert (fix["tasks"], fix["effort"]) == ([f"{CID}-fix-1", f"{CID}-fix-2"], "high")
     assert (critics["count"], critics["model"]) == (1, "opus")
 
@@ -201,12 +202,12 @@ def test_scout_stops_other_work_sets_the_lane_and_records_the_order(
     spare = crew.SPARE
     canon = crew.CANON_TEXT.format(order=crew.ORDER, layout=crew.layout(crew.Crew()))
     assert ledger.writes() == [
-        ["agentihooks", "swarm", "demo", "set", "eng-model=opus", "eng-effort=max", "effort-max=max"],
+        ["agentihooks", "swarm", "demo", "set", "eng-model=opus", "eng-effort=high"],
         scout_add(1, "h1"),
         *[scout_add(n, spare) for n in range(2, 6)],
         focus(f"tasks/{CID}-scout-1", "--only", quote=HIS),
         *[focus(f"tasks/{CID}-scout-{n}", "--bottom", quote=HIS) for n in range(2, 6)],
-        ["agentihooks", "swarm", "demo", "learned", canon, "--maturity", "canon"],
+        ["agentihooks", "swarm", "demo", "learned", canon, "--maturity", "canon", "--warrant", HIS],
     ]
     assert crew.ORDER in canon and " because " in canon
     assert [c for c in ledger.calls if c not in ledger.writes()] == [
@@ -227,10 +228,34 @@ def test_scout_stops_other_work_sets_the_lane_and_records_the_order(
     assert crew.state_path("demo").read_text().startswith('{\n  "crew_id": ')
 
 
-def test_scout_at_an_effort_below_max_keeps_the_effort_ceiling(crew: ModuleType, capsys: pytest.CaptureFixture) -> None:
+def test_scout_above_high_needs_the_operators_words_and_raises_the_ceiling(
+    crew: ModuleType, capsys: pytest.CaptureFixture
+) -> None:
     ledger = Ledger()
-    run(crew, ledger, "scout", "demo", "--problem", "p", "--scouts-effort", "xhigh", "--quote", HIS, capsys=capsys)
-    assert ledger.writes()[0] == ["agentihooks", "swarm", "demo", "set", "eng-model=opus", "eng-effort=xhigh"]
+    run(
+        crew,
+        ledger,
+        "scout",
+        "demo",
+        "--problem",
+        "p",
+        "--scouts-effort",
+        "xhigh",
+        "--effort-words",
+        "run the scouts at xhigh this time",
+        "--quote",
+        HIS,
+        capsys=capsys,
+    )
+    assert ledger.writes()[0] == [
+        "agentihooks",
+        "swarm",
+        "demo",
+        "set",
+        "eng-model=opus",
+        "eng-effort=xhigh",
+        "effort-max=xhigh",
+    ]
 
 
 def test_a_dry_run_scout_writes_nothing(crew: ModuleType, capsys: pytest.CaptureFixture) -> None:
@@ -239,15 +264,7 @@ def test_a_dry_run_scout_writes_nothing(crew: ModuleType, capsys: pytest.Capture
     printed = capsys.readouterr().out.splitlines()
     assert ledger.calls == [] and not crew.state_path("demo").exists()
     assert len([line for line in printed if line.startswith("[")]) == 12
-    assert json.loads(printed[0]) == [
-        "agentihooks",
-        "swarm",
-        "demo",
-        "set",
-        "eng-model=opus",
-        "eng-effort=max",
-        "effort-max=max",
-    ]
+    assert json.loads(printed[0]) == ["agentihooks", "swarm", "demo", "set", "eng-model=opus", "eng-effort=high"]
 
 
 @pytest.mark.feature("launch-troubleshooting-crew")
@@ -377,7 +394,7 @@ def test_fixers_are_added_for_the_proven_causes_and_focused(crew: ModuleType, ca
     assert reads == [["agentihooks", "ledger", "--slug", "demo", "get", f"tasks/{CID}-scout-{n}"] for n in range(1, 6)]
     peers = {1: f"{CID}-fix-2, {CID}-fix-3", 2: f"{CID}-fix-1, {CID}-fix-3", 3: f"{CID}-fix-1, {CID}-fix-2"}
     assert ledger.writes() == [
-        ["agentihooks", "swarm", "demo", "set", "eng-model=opus", "eng-effort=xhigh"],
+        ["agentihooks", "swarm", "demo", "set", "eng-model=opus", "eng-effort=high"],
         *[
             [
                 *ME, "task", "add", f"{CID}-fix-{n}", f"Troubleshooting crew {CID}-fix-{n}",
@@ -408,7 +425,7 @@ def test_later_stages_keep_the_launch_overrides(crew: ModuleType, capsys: pytest
     critics = run(crew, Ledger(), "critics", "demo", capsys=capsys)
     assert critics == {
         "crew": CID,
-        "critics": [{"name": "critic-1", "model": "fable", "effort": "xhigh", "prompt": brief}],
+        "critics": [{"name": "critic-1", "model": "fable", "effort": "high", "prompt": brief}],
     }
     widened = run(crew, Ledger(), "critics", "demo", "--critics", "2", "--critics-model", "opus", capsys=capsys)
     assert [(c["name"], c["model"]) for c in widened["critics"]] == [("critic-1", "opus"), ("critic-2", "opus")]
