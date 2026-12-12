@@ -185,7 +185,9 @@ def test_pool_claim_keeps_escalation_at_its_selected_master(swarm: RedisStore, m
 
 @pytest.mark.feature("slave-master-seat-loop")
 @pytest.mark.parametrize("selected", [FRONT, SECOND])
-@pytest.mark.parametrize("sender", ["slave@abcdef-0001", "slave-2@sw", "master@abcdef-0001", "master-2@sw"])
+@pytest.mark.parametrize(
+    "sender", ["slave", "master", "slave@abcdef-0001", "slave-2@sw", "master@abcdef-0001", "master-2@sw"]
+)
 def test_pool_claim_keeps_slave_and_master_senders_at_a_master(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, selected: str, sender: str
 ) -> None:
