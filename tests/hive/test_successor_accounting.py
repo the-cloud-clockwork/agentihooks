@@ -45,7 +45,10 @@ def test_live_successors_in_every_worker_lane_are_counted_once(monkeypatch: pyte
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
-def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("held", [2, 3])
+def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(
+    monkeypatch: pytest.MonkeyPatch, held: int
+) -> None:
     store = Mock()
     store.config.return_value = SimpleNamespace(local_max_agents=10)
     scope = guard.Scope("host", "mine", "eng", "next", "old")
@@ -57,7 +60,7 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(monk
         ("mine", AgentRecord("slave", "slave", "", hive="host")),
     ]
     previous, measured, top = {"old": "measurement"}, {"current": "measurement"}, object()
-    monkeypatch.setattr(local_slots, "occupancy", Mock(return_value=(2, 3)))
+    monkeypatch.setattr(local_slots, "occupancy", Mock(return_value=(2, held)))
     monkeypatch.setattr(local_slots, "occupants", Mock(return_value={"old", "peer", "pending"}))
     monkeypatch.setattr(local_slots, "live", lambda: {"old", "live-only", "second-live"})
     show = Mock(return_value={"max_agents": 4})
@@ -73,7 +76,7 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(monk
     monkeypatch.setattr(guard.ceiling, "ceiling", ceiling)
     monkeypatch.setattr(guard.admission, "room", room)
     limits, maximum = guard._host_limits(store, scope, records)
-    assert limits == [guard.Limit("local slots", 3, 10, 1), guard.Limit("hive max agents", 4, 4, 1)]
+    assert limits == [guard.Limit("local slots", held, 10, 1), guard.Limit("hive max agents", 4, 4, 1)]
     assert maximum == 4
     guard.require_room(limits)
     store.config.assert_called_once_with("mine")
@@ -84,7 +87,7 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(monk
     read.assert_called_once_with(store.redis, "host", 12345)
     measure.assert_called_once_with(0, 12345, previous=previous)
     ceiling.assert_called_once_with(4, measured)
-    room.assert_called_once_with(measured, 2, 1, top)
+    room.assert_called_once_with(measured, 2, held - 2, top)
     room.return_value = SimpleNamespace(room=0, reason="memory", detail="no free memory")
     with pytest.raises(RuntimeError, match="hive room cap: memory: no free memory"):
         guard._host_limits(store, guard.Scope("host", "mine", "eng", "extra"), records)
