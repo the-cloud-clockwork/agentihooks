@@ -22,6 +22,7 @@ PROBE_INTERVAL_SECONDS = 5
 PROBE_FAILED = "replacement hive failed its start probe; rollout ownership retained"
 HEALTHY_ANNOTATION = "agentihooks.io/healthy-at"
 RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
+START_PROBE_FAILED_MARK = "start-probe"
 RELEASE_ANNOTATION = "agentihooks.io/release"
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
 RESTAMP_PAUSED_ANNOTATION = "agentihooks.io/restamp-paused"
@@ -283,11 +284,17 @@ def release(
     """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving and has held
     its start probe for start_probe_seconds; any failure before that, including a failed status read, marks the
     lease release-failed and keeps ownership instead of freeing it, so a SyncFail abandon can never free a hive this
-    never confirmed healthy."""
+    never confirmed healthy. A failed start probe marks it START_PROBE_FAILED_MARK, and every later release on that
+    lease, such as the hook Job's retry, raises without writing, so only the master's clear frees it."""
     path = lease_path(namespace, name)
     lease = api.request("GET", path)
     if lease is None or lease["spec"].get("holderIdentity") != owner:
         raise RuntimeError("only the rollout owner can release the lease")
+    metadata: Json = lease.get("metadata") or {}
+    marked: Json = metadata.get("annotations") or {}
+    if marked.get(RELEASE_FAILED_ANNOTATION) == START_PROBE_FAILED_MARK:
+        raise RuntimeError(PROBE_FAILED)
+    mark = "1"
     try:
         workloads: list[Json] = []
         for worker in deployment.split(","):
@@ -299,10 +306,11 @@ def release(
                 raise RuntimeError("replacement hive is not serving; rollout ownership retained")
             workloads.append(workload)
         if start_probe_seconds > 0:
+            mark = START_PROBE_FAILED_MARK
             start_probe(api, hive_namespace, workloads, start_probe_seconds)
     except Exception as failure:
         try:
-            lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = "1"
+            lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = mark
             api.request("PUT", path, lease)
         except Exception:
             pass
