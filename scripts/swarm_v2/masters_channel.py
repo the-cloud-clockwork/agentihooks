@@ -45,7 +45,7 @@ class MastersChannel:
             f"masters channel post {posted.number} from {posted.seat}: "
             f"read it with agentihooks swarm {slug} masters-channel read"
         )
-        registry, inbox = SeatRegistry(self.redis), InboxStore(self.redis)
+        registry, inbox = SeatRegistry(self.redis), InboxStore(self.redis, keep_seat=True)
         for seat in seats(slug, MasterSeats(self.redis).count(slug)):
             if seat != posted.seat and registry.occupant(seat).occupant:
                 inbox.send(name, seat, notice, fyi=True)
