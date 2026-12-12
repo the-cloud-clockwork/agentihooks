@@ -383,8 +383,8 @@ def _test_env_key_step() -> dict:
     return step
 
 
-def test_unit_installs_extras_with_uv_and_no_uv_cache():
-    uv_index, uv = _unit_step_index(lambda s: s.get("uses", "").startswith("astral-sh/setup-uv"))
+def test_unit_installs_extras_with_uv_and_no_uv_cache() -> None:
+    uv_index, uv = _unit_step_index(lambda s: s.get("uses", "").endswith("/.github/actions/setup-uv"))
     install_index, install = _unit_step_index(lambda s: s.get("name") == "Install dependencies")
     assert uv["with"]["enable-cache"] is False
     assert uv_index < install_index
@@ -438,11 +438,11 @@ def test_records_name_the_test_environment_when_a_self_hosted_runner_skips_its_r
     assert set(environments) == {"${{ steps.day.outputs.key }}"}
 
 
-def test_a_restored_venv_skips_uv_and_the_install():
+def test_a_restored_venv_skips_uv_and_the_install() -> None:
     _, cache = _unit_step_index(lambda s: s.get("id") == "venv")
     hit = f"steps.{cache['id']}.outputs.cache-hit != 'true'"
     for predicate in (
-        lambda s: s.get("uses", "").startswith("astral-sh/setup-uv"),
+        lambda s: s.get("uses", "").endswith("/.github/actions/setup-uv"),
         lambda s: s.get("name") == "Install dependencies",
     ):
         _, step = _unit_step_index(predicate)
@@ -1353,8 +1353,8 @@ def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_onc
         assert second["if"] == f"steps.{first['id']}.outcome == 'failure'"
 
 
-def test_unit_pins_an_exact_uv_version():
-    _, uv = _unit_step_index(lambda s: s.get("uses", "").startswith("astral-sh/setup-uv"))
+def test_unit_pins_an_exact_uv_version() -> None:
+    _, uv = _unit_step_index(lambda s: s.get("uses", "").endswith("/.github/actions/setup-uv"))
     assert re.fullmatch(r"\d+\.\d+\.\d+", uv["with"]["version"])
 
 
@@ -2796,7 +2796,7 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
     assert steps["Upload complete mutation evidence"]["if"] == f"always() && {skipped}"
 
 
-def test_jobs_on_the_pull_request_head_run_local_actions_from_the_workflow_revision():
+def test_jobs_on_the_pull_request_head_run_local_actions_from_the_workflow_revision() -> None:
     jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     head = "${{ github.event.pull_request.head.sha }}"
     local = {
@@ -2815,8 +2815,9 @@ def test_jobs_on_the_pull_request_head_run_local_actions_from_the_workflow_revis
     } == set(local)
     upload = "./.workflow-revision/.github/actions/retry-upload"
     download = "./.workflow-revision/.github/actions/pattern-download"
+    uv = "./.workflow-revision/.github/actions/setup-uv"
     for name, taken, used in (
-        ("mutation-refine", "Take the upload and download actions from the workflow revision", {upload, download}),
+        ("mutation-refine", "Take the upload and download actions from the workflow revision", {upload, download, uv}),
         ("mutation", "Take the upload action from the workflow revision", {upload}),
     ):
         steps = jobs[name]["steps"]
@@ -2830,14 +2831,14 @@ def test_jobs_on_the_pull_request_head_run_local_actions_from_the_workflow_revis
     )
     assert take["run"].splitlines() == [
         "mkdir -p .workflow-revision",
-        'git archive "$GITHUB_SHA" .github/actions/retry-upload .github/actions/pattern-download | tar -x -C .workflow-revision',
+        'git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload .github/actions/pattern-download | tar -x -C .workflow-revision',
     ]
     plan = jobs["mutation-plan"]["steps"]
     take = next(step for step in plan if step.get("name") == "Take the upload action from the workflow revision")
     assert take["run"].splitlines() == [
         'git fetch --no-tags origin "$GITHUB_SHA"',
         "mkdir -p .workflow-revision",
-        'git archive "$GITHUB_SHA" .github/actions/retry-upload | tar -x -C .workflow-revision',
+        'git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload | tar -x -C .workflow-revision',
     ]
     assert all(plan.index(take) < plan.index(step) for step in local["mutation-plan"])
     for name in ("mutation-stats", "mutation-shard"):
@@ -2854,17 +2855,18 @@ def test_jobs_on_the_pull_request_head_run_local_actions_from_the_workflow_revis
             "./.workflow-revision/.github/actions/nats-server",
             "./.workflow-revision/.github/actions/browser-cache",
             upload,
+            uv,
             *([download] if name == "mutation-shard" else []),
         }
         assert all(steps.index(take) < steps.index(step) for step in local[name])
         assert all("hashFiles" not in step.get("if", "") for step in local[name])
 
 
-def test_a_head_that_predates_the_local_actions_gets_them_from_the_workflow_revision(tmp_path):
+def test_a_head_that_predates_the_local_actions_gets_them_from_the_workflow_revision(tmp_path: Path) -> None:
     env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t"}
     env["GIT_COMMITTER_EMAIL"] = "t@t"
 
-    def git(*args):
+    def git(*args: str) -> str:
         command = ["git", "-c", "commit.gpgsign=false", *args]
         return subprocess.run(command, cwd=tmp_path, env=env, check=True, capture_output=True, text=True).stdout
 
@@ -2873,7 +2875,7 @@ def test_a_head_that_predates_the_local_actions_gets_them_from_the_workflow_revi
     git("add", ".")
     git("commit", "-qm", "head without the actions")
     head = git("rev-parse", "HEAD").strip()
-    for action in ("nats-server", "browser-cache", "retry-upload"):
+    for action in ("nats-server", "browser-cache", "retry-upload", "setup-uv"):
         (tmp_path / ".github/actions" / action).mkdir(parents=True)
         (tmp_path / ".github/actions" / action / "action.yml").write_text(f"name: {action}\n")
     git("add", ".")
