@@ -1,6 +1,6 @@
 {
   "id": "seat-show-address",
-  "origin": "task",
+  "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-sends-progress-email",
   "behaviour": "agentihooks seat show prints the seat address the calling session's agent record holds in its swarm, such as slave@<slug>, an empty line for a session with no swarm lane name, no agent record or no seat, and names a store failure on stderr with exit 1, without reading culture, notes or traces.",
   "seam": "scripts.seat_brief.main with the show command, scripts.seat_brief.sources.address, the agentihooks seat command line",

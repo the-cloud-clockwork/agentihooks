@@ -39,8 +39,12 @@ class Shown:
 def build_parser() -> argparse.ArgumentParser:
     """The agentihooks seat command line; every command reads only."""
     parser = argparse.ArgumentParser(prog="agentihooks seat", description="Read the seat this session holds.")
-    parser.set_defaults(page=1)
+    parser.set_defaults(page=1, read=seat_text)
     commands = parser.add_subparsers(required=True)
+    show = commands.add_parser(
+        "show", help="Print the seat address this session holds, an empty line when it holds none"
+    )
+    show.set_defaults(read=address_text)
     brief = commands.add_parser("brief", help="Print culture, continuity and newest notes within a byte budget")
     brief.set_defaults(show=brief_text)
     notes = commands.add_parser("notes", help="Print the notes the brief left out, one page within the byte budget")
@@ -221,14 +225,23 @@ def recap_text(brief: sources.Brief, *_: object) -> str:
     return brief.recap.strip() or NONE
 
 
+def seat_text(args: argparse.Namespace, environ: Mapping[str, str]) -> str:
+    """The seat command's text read from the seat's brief, or the no seat line."""
+    source = sources.find(environ)
+    brief = source.brief() if source else None
+    budget = int(environ.get("AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES", str(DEFAULT_MAX_BYTES)))
+    return args.show(brief, budget, args.page) if brief else NO_SEAT
+
+
+def address_text(_: argparse.Namespace, environ: Mapping[str, str]) -> str:
+    return sources.address(environ)
+
+
 def main(argv: list[str], environ: Mapping[str, str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     environ = os.environ if environ is None else environ
     try:
-        source = sources.find(environ)
-        brief = source.brief() if source else None
-        budget = int(environ.get("AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES", str(DEFAULT_MAX_BYTES)))
-        output = args.show(brief, budget, args.page) if brief else NO_SEAT
+        output = args.read(args, environ)
     except (SwarmError, OSError, ValueError, *store_errors()) as exc:
         print(f"seat brief: {exc}", file=sys.stderr)
         return 1

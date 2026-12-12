@@ -108,7 +108,6 @@ def quick_notes(text: str) -> Learned:
     )
 
 
-@dataclass(frozen=True)
 class RedisSeat:
     """A swarm seat, read from the swarm Redis store through the agent record of the session's name."""
 
@@ -116,11 +115,21 @@ class RedisSeat:
     name: str
     store: Callable[[], Any]
 
-    def brief(self) -> Brief | None:
-        store: Any = self.store()
+    def agent(self, store: Any) -> Any:
+        """The agent record of the session's name when it holds a seat, else None."""
         name = store.names.resolve(self.name)
         agent: Any = next((found for found in store.agents(self.slug) if found.name == name), None)
-        if agent is None or not agent.seat:
+        return agent if agent is not None and agent.seat else None
+
+    def address(self) -> str:
+        """The seat address the session's agent record holds, empty when it holds none."""
+        agent = self.agent(self.store())
+        return agent.seat if agent else ""
+
+    def brief(self) -> Brief | None:
+        store: Any = self.store()
+        agent = self.agent(store)
+        if agent is None:
             return None
         recaps: list[dict[str, Any]] = store.memory.recaps(agent.seat)
         held = priming_trace.withhold(
@@ -167,12 +176,23 @@ def connect() -> Any:
     return swarm_store.connect()  # pyright: ignore[reportUnknownMemberType]
 
 
+def swarm_seat(environ: Mapping[str, str]) -> RedisSeat | None:
+    """The swarm seat store of a pinned agent session, None for any other session."""
+    who = Who.from_env(environ)  # pyright: ignore[reportUnknownMemberType]
+    if who.pinned and naming.lane_of(who.name):
+        return RedisSeat(who.swarm, who.name, connect)
+    return None
+
+
+def address(environ: Mapping[str, str]) -> str:
+    """The swarm seat address this session holds, empty when it holds none."""
+    seat = swarm_seat(environ)
+    return seat.address() if seat else ""
+
+
 def find(environ: Mapping[str, str]) -> SeatSource | None:
     """The store of the seat this session holds: its quick seat, else its swarm seat; None for a standalone session."""
     quick = member.find(environ)
     if quick is not None:
         return QuickSeat(quick)
-    who = Who.from_env(environ)  # pyright: ignore[reportUnknownMemberType]
-    if who.pinned and naming.lane_of(who.name):
-        return RedisSeat(who.swarm, who.name, connect)
-    return None
+    return swarm_seat(environ)
