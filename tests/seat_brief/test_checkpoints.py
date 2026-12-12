@@ -74,7 +74,8 @@ def test_checkpoint_help_limit_errors_and_default_three_records(home: Path, caps
     with pytest.raises(SystemExit) as exited:
         seat_brief.main(["--help"], environ())
     assert exited.value.code == 0
-    assert "Print newest master interaction records" in capsys.readouterr().out
+    help_rows = [" ".join(line.split()) for line in capsys.readouterr().out.splitlines()]
+    assert "checkpoints Print newest master interaction records" in help_rows
     for limit in ("0", "-1"):
         assert seat_brief.main(["checkpoints", "--limit", limit], environ()) == 1
         assert capsys.readouterr().err == "seat brief: checkpoint limit must be positive\n"
