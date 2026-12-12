@@ -38,6 +38,12 @@ class Bucket:
         assert Bucket == BUCKET
         return {"Body": io.BytesIO(self.blobs[Key])}
 
+    def head_object(self, Bucket: str, Key: str) -> dict[str, Any]:
+        assert Bucket == BUCKET
+        if Key not in self.blobs:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        return {"ContentLength": len(self.blobs[Key])}
+
     def list_objects_v2(self, Bucket: str, Prefix: str) -> dict[str, Any]:
         assert Bucket == BUCKET
         return {"Contents": [{"Key": name} for name in self.blobs if name.startswith(Prefix)], "IsTruncated": False}
@@ -285,6 +291,8 @@ def test_s3_objects_live_under_the_bucket_prefix() -> None:
     assert bucket.blobs == {"ci/lab/a/log.txt": b"one"}
     assert remote.read("lab/a/log.txt") == b"one"
     assert remote.keys("lab/") == ["lab/a/log.txt"]
+    assert remote.exists("lab/a/log.txt") is True
+    assert remote.exists("lab/b/log.txt") is False
 
 
 @pytest.mark.feature("lab-outside-notes-per-commit")
