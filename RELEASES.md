@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1467 · 2026-12-12
+
+### 2026-12-12 · 2ea4d9f4f359 · #15757 · @agenticore-app
+
+**Restrict canon promotion to master and operator callers**
+
+This change tightens canon promotion so only master and operator callers can succeed, removing slave from the permitted lane set where it was previously allowed by mistake. Operator clearance is still handled separately from the lane check, and the fix is scoped only to canon promotion, leaving retirement, demotion, culture, and insight promotion unaffected. Tests confirm slave is now refused while master and operator continue to be accepted, with mutation and Semgrep checks passing and no regressions found in the broader history proof.
+
 ## v2.17.1466 · 2026-12-12
 
 ### 2026-12-11 · 44a6abaa25aa · #15752 · @agenticore-app
