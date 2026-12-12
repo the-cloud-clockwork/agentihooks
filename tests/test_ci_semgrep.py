@@ -28,7 +28,7 @@ def _workflow(name):
 
 
 def test_wrapper_runs_the_inline_scan_feature_tests_and_chart_guard():
-    assert set(_jobs()) == {"scan", "feature-tests", "charts"}
+    assert set(_jobs()) == {"scan", "gates", "feature-tests", "charts"}
 
 
 def test_scan_runs_inline_without_private_organization_workflow_calls():
@@ -49,13 +49,6 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "Install Semgrep",
         "Install PyYAML",
         "Check out the protected grader",
-        "Shared Thread patches keep an exact shrinking baseline",
-        "Retain every shared Thread patch identity",
-        "Outage rules for tests hold on every test file",
-        "Ledger load CPU budgets grade the executable gate",
-        "Ledger load CPU source guard detects faults and accepts separate processes",
-        "New test waits keep a bound of ten seconds or more",
-        "Rule exceptions only shrink",
         "Resolve the merge base of the head and the base",
         "Scan own rules and new findings in parallel",
     ]
@@ -64,7 +57,29 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "name": "Install PyYAML",
         "run": "python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2",
     }
-    assert _jobs()["scan"]["timeout-minutes"] == 5
+    assert _jobs()["scan"]["timeout-minutes"] == 9
+
+
+GATE_STEPS = [
+    "Shared Thread patches keep an exact shrinking baseline",
+    "Retain every shared Thread patch identity",
+    "Outage rules for tests hold on every test file",
+    "Ledger load CPU budgets grade the executable gate",
+    "Ledger load CPU source guard detects faults and accepts separate processes",
+    "New test waits keep a bound of ten seconds or more",
+    "Rule exceptions only shrink",
+]
+
+
+@pytest.mark.feature("semgrep-scan-timeout-covers-setup")
+def test_the_gates_before_the_scan_run_in_their_own_job_beside_the_scan() -> None:
+    jobs = _jobs()
+    scan, gates = jobs["scan"], jobs["gates"]
+    assert gates["steps"][:5] == scan["steps"][:5]
+    assert [step.get("name") for step in gates["steps"][5:]] == GATE_STEPS
+    assert "needs" not in gates and "needs" not in scan
+    assert {key: gates[key] for key in ("runs-on", "env")} == {key: scan[key] for key in ("runs-on", "env")}
+    assert gates["timeout-minutes"] * 60 >= SLOWEST_STEPS_BEFORE_THE_SCAN_SECONDS
 
 
 PARALLEL = "Scan own rules and new findings in parallel"
@@ -286,7 +301,7 @@ SCAN_STUB = '#!/usr/bin/env bash\necho "$*" >> "$STUBS/calls"\nexit "$SCAN_EXIT"
 
 
 def _test_rules_step() -> dict[str, Any]:
-    return next(step for step in _jobs()["scan"]["steps"] if step.get("name") == TEST_RULES)
+    return next(step for step in _jobs()["gates"]["steps"] if step.get("name") == TEST_RULES)
 
 
 def _run_test_rules(tmp_path: Path, graded: bool, scan_exit: int = 0) -> tuple[int, list[str]]:
@@ -372,7 +387,7 @@ WAIT_SCAN = "scan --error --strict --timeout 30 --metrics off --x-ignore-semgrep
 
 
 def _wait_bounds_step() -> dict[str, Any]:
-    return next(step for step in _jobs()["scan"]["steps"] if step.get("name") == WAIT_BOUNDS)
+    return next(step for step in _jobs()["gates"]["steps"] if step.get("name") == WAIT_BOUNDS)
 
 
 def _run_wait_bounds(
@@ -530,7 +545,7 @@ def test_source_control_rule_covers_swarm_calls_and_uses_explicit_exceptions() -
 
 @pytest.mark.feature("tick-unbounded-read-rule")
 def test_source_control_allowlist_is_graded_against_the_caller_base() -> None:
-    steps = _jobs()["scan"]["steps"]
+    steps = _jobs()["gates"]["steps"]
     step = next(step for step in steps if step.get("name") == "Rule exceptions only shrink")
     assert step["env"]["BASE"] == "${{ inputs.base }}"
     assert "for list in .semgrep/*-allowlist.json; do" in step["run"]
@@ -667,7 +682,7 @@ def _commit(repo: Path, files: dict[str, str | None], message: str) -> str:
 def _run_exceptions_step(
     tmp_path: Path, dev: dict[str, str | None], head: dict[str, str | None]
 ) -> subprocess.CompletedProcess[str]:
-    step = next(step for step in _jobs()["scan"]["steps"] if step.get("name") == "Rule exceptions only shrink")
+    step = next(step for step in _jobs()["gates"]["steps"] if step.get("name") == "Rule exceptions only shrink")
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "dev")
@@ -917,7 +932,7 @@ def test_feature_tests_install_semgrep_with_the_scan_check_and_pin() -> None:
 
 def test_no_semgrep_job_or_step_can_pass_on_a_skip_or_an_error() -> None:
     jobs = _jobs()
-    assert not {"if", "continue-on-error"} & (set(jobs["scan"]) | set(jobs["charts"]))
+    assert not {"if", "continue-on-error"} & (set(jobs["scan"]) | set(jobs["gates"]) | set(jobs["charts"]))
     for job in jobs.values():
         for step in job["steps"]:
             assert "continue-on-error" not in step
