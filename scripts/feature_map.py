@@ -15,6 +15,7 @@ import yaml
 from scripts import locked_tests
 
 ORIGINS = ("operator", "regression", "inventory")
+PROTECTION_TESTS = ("smoke", "regression")
 LEDGER_ITEM = r"ledger:[\w-]+/(tasks|phases|comments|chat)/[\w-]+"
 _DECODER = json.JSONDecoder()
 _TOKEN = re.compile(r"[^ \t\n\r]")
@@ -187,7 +188,17 @@ def _nodes(entry: dict, name: str) -> list[str]:
         nodes = [*nodes, _require(entry, "behaviour_test")]
     if not nodes:
         raise ValueError(f"{name}: requires tests")
-    return nodes
+    return [*nodes, *(node for field in PROTECTION_TESTS for node in _protection_nodes(entry, name, field))]
+
+
+def _protection_nodes(entry: Any, name: str, field: str) -> list[str]:
+    if field not in entry:
+        return []
+    listed: Any = entry[field]
+    nodes: list[object] = [*listed] if isinstance(listed, list) else []
+    if not nodes or not all(isinstance(n, str) and n.strip() for n in nodes):
+        raise ValueError(f"{name}: {field} must be a nonempty list of test node ids")
+    return [str(n) for n in nodes]
 
 
 def _behaviour_test(node_id: str, name: str, tests: dict[str, str | None]) -> None:
