@@ -250,16 +250,16 @@ def _report_failure(dep: Dep, action: str, exit_code: int, stderr_tail: str, *, 
         print(stderr_tail, file=sys.stderr)
 
 
-def ensure(*, quiet: bool = False) -> int:
+def ensure(*, quiet: bool = False, force: bool = False) -> int:
     from scripts.skill_links import repair
 
     repair()
     refresh_codex_wrapper("deps")
     paths = manifest_paths()
-    if not paths or stamp_fresh(*paths):
+    if not paths or (not force and stamp_fresh(*paths)):
         return 0
     with _lock():
-        if stamp_fresh(*paths):
+        if not force and stamp_fresh(*paths):
             return 0
         install_declared(quiet=quiet)
         missing_system = []
