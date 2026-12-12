@@ -9,7 +9,7 @@ from datetime import date, datetime
 from typing import Any
 
 from scripts.agents_quota import page_quota
-from scripts.gates import catalog, lift, modes, progress
+from scripts.gates import catalog, lift, master_warrant, modes, progress
 from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
 from scripts.gates.talk import WORKER_LANES
@@ -86,6 +86,11 @@ from scripts.swarm_v2.checkpoints import cards as recovery_cards
 
 def now_ms():
     return int(time.time() * 1000)
+
+
+def warrant_refusals(slug: str) -> dict[str, int]:
+    """The master warrant gate's refusals per master over the last day."""
+    return master_warrant.refusals(slug, now_ms())
 
 
 def task_counts(tasks):
