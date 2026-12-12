@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1463 · 2026-12-12
+
+### 2026-12-11 · 0f38e7dd47d5 · #15732 · @nestorcolt
+
+**Use runner image uv on self hosted CI legs**
+
+This change replaces the pinned uv setup action's self-hosted step with a direct check of the uv binary already present in the home lab runner image, instead of downloading its version manifest, which had been timing out and failing CI runs repeatedly; hosted runners are untouched and keep the existing pinned installer and checksum, so this only speeds up and stabilizes self-hosted CI legs while a mismatched or missing binary on a runner will now fail fast on version check rather than silently hang.
+
 ## v2.17.1462 · 2026-12-11
 
 ### 2026-12-11 · 15db502ba412 · #15730 · @agenticore-app
