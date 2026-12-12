@@ -1,0 +1,6 @@
+{
+  "scripts/feature_checks/loud_demotion.py:scripts.feature_checks.loud_demotion.xǁ_Pipeǁhdel:314b12de174f9656a53118cf84d2d3508f812a48638d8db928163145f1b20298": {
+    "reader": "standards_reader",
+    "reason": "RedisVectorStore.delete ignores the value hdel returns, so the fake pipeline returning 1 instead of 0 changes no output of the loud demotion live check."
+  }
+}
