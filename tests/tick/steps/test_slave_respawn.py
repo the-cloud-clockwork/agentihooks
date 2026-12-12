@@ -168,6 +168,7 @@ def test_three_failures_raise_one_alert_and_one_master_item_and_a_fourth_raises_
     [(slug, source, text, item)] = ledger.raised
     assert (slug, source, item) == (SLUG, slave_seats.ALERT_SOURCE, SLAVE_FRONT)
     assert "sw-master-1" in text and SLAVE_FRONT in text and "no room on the host" in text
+    assert "failed to launch 3 times in a row" in text
     assert slave_seats.ALERTED.format(seat=SLAVE_FRONT, master=FRONT) in actions
     [message] = InboxStore(swarm.redis).inbox(FRONT)
     assert SLAVE_FRONT in message.text and "first priority" in message.text
