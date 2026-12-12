@@ -6127,7 +6127,7 @@ own comment grader to accept a new directive. Test and mutation plants are separ
 The command also accepts every JSON plant name in the catalog, including dotted names such as
 `lint.lint-check`. A plant keeps its full discovered step in `gate`; grading reads the check of the
 job the pull request rules require, the first path segment of the gate, and requires its named
-diagnostic. A step of a reusable workflow job, such as `semgrep/scan/rule-exceptions-only-shrink`,
+diagnostic. A step of a reusable workflow job, such as `semgrep/gates/rule-exceptions-only-shrink`,
 is therefore read from the `semgrep` check, where a pull request grade posts the units of every
 job that workflow holds. The JSON result and summary row include `green_run` and
 `red_run`, the exact grade identifiers for the two check links. `lint.threshold-pins` is the shorter
