@@ -1,0 +1,21 @@
+{
+  "id": "retired-note-vectors-dropped",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-retire-drops-vectors",
+  "behaviour": "Explicit retirement and cap retirement of a learned note delete that note's vector and registration checkpoint in the same transaction that writes its retired record, so a note retired by hand or by the learned cap never stays indexed and no reindex is needed; refused, conflicting or failed writes and writes that retire nothing keep every vector.",
+  "seam": "scripts.inbox.seats.SeatMemory.retire, scripts.inbox.seats.SeatMemory.learn, scripts.inbox.seats.SeatMemory.prune, scripts.swarm.learned_cli.retire, scripts.instruction_register.swarm.unindex_notes",
+  "tests": [
+    "tests/inbox/test_retired_note_vectors.py::test_retire_drops_the_note_vector_and_checkpoint_without_reindex",
+    "tests/inbox/test_retired_note_vectors.py::test_retire_command_drops_the_note_vector_and_checkpoint",
+    "tests/inbox/test_retired_note_vectors.py::test_learning_over_the_cap_drops_only_the_cap_victim_and_indexes_the_new_note",
+    "tests/inbox/test_retired_note_vectors.py::test_zero_cap_drops_every_retired_note_and_keeps_canon",
+    "tests/inbox/test_retired_note_vectors.py::test_prune_drops_exactly_the_newly_retired_vectors_and_checkpoints",
+    "tests/inbox/test_retired_note_vectors.py::test_a_retire_refused_by_conflicting_writers_keeps_every_vector",
+    "tests/inbox/test_retired_note_vectors.py::test_a_cap_write_refused_by_conflicting_writers_keeps_every_vector",
+    "tests/inbox/test_retired_note_vectors.py::test_refused_retirements_keep_every_vector",
+    "tests/inbox/test_retired_note_vectors.py::test_writes_that_retire_nothing_keep_every_vector",
+    "tests/inbox/test_retired_note_vectors.py::test_a_vector_store_failure_surfaces_and_leaves_the_note_live",
+    "tests/inbox/test_retired_note_vectors.py::test_a_vector_store_failure_during_cap_retirement_surfaces_and_writes_nothing",
+    "tests/inbox/test_retired_note_vectors.py::test_unindex_notes_drops_exactly_the_named_notes_of_one_seat"
+  ]
+}

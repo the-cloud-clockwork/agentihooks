@@ -95,6 +95,13 @@ def register_note(
     return tuple(int(ref) for ref in outcome.removed)
 
 
+def unindex_notes(memory: SeatMemory, client: Any, address: str, numbers: Iterable[int]) -> None:
+    namespace = NoteSource(memory, address).namespace
+    store = RedisVectorStore(client)
+    for number in numbers:
+        store.delete(namespace, str(number))
+
+
 def register_culture(culture: SwarmCulture, slug: str, line: str, failed: list[Outcome] | None = None) -> None:
     instruction = culture_entries(line)[0]
     source = CultureSource(culture, slug, instruction)

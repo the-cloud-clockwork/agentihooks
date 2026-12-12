@@ -276,6 +276,8 @@ class SeatMemory:
     def _write_learned(self, address: str, at: int, cap: int, entry: dict[str, Any] | None = None) -> int:
         from redis.exceptions import WatchError
 
+        from scripts.instruction_register.swarm import unindex_notes
+
         key = self.key(address, "learned")
         for _ in range(LEARNED_WRITE_ATTEMPTS):
             with self.redis.pipeline() as pipe:
@@ -297,6 +299,7 @@ class SeatMemory:
                     for number, note in retiring:
                         retired = {"by": "cap", "reason": f"AGENTIHOOKS_SEAT_LEARNED_CAP={cap}", "at": at}
                         pipe.lset(key, number, json.dumps({**note, "retired": retired}))
+                    unindex_notes(self, pipe, address, (index + 1 for index, _ in retiring))
                     pipe.execute()
                     return len(notes) if entry is not None else len(retiring)
                 except WatchError:
@@ -469,6 +472,8 @@ class SeatMemory:
         when another writer changed the seat's list in between."""
         from redis.exceptions import WatchError
 
+        from scripts.instruction_register.swarm import unindex_notes
+
         key = self.key(address, "learned")
         for _ in range(LEARNED_WRITE_ATTEMPTS):
             with self.redis.pipeline() as pipe:
@@ -480,6 +485,8 @@ class SeatMemory:
                     entry = change(notes[number - 1], notes)
                     pipe.multi()
                     pipe.lset(key, number - 1, json.dumps(entry))
+                    if "retired" in entry and "retired" not in notes[number - 1]:
+                        unindex_notes(self, pipe, address, (number,))
                     pipe.execute()
                     return entry
                 except WatchError:
