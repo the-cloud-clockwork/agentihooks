@@ -342,6 +342,13 @@ def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
     api.request("PUT", path, lease)
 
 
+def owned_lease(api: Kubernetes, path: str, owner: str) -> Json:
+    lease = api.request("GET", path)
+    if lease is None or lease["spec"].get("holderIdentity") != owner:
+        raise RuntimeError("only the rollout owner can release the lease")
+    return lease
+
+
 @retry_conflicts
 def release(
     api: Kubernetes,
@@ -357,9 +364,7 @@ def release(
     lease release-failed and keeps ownership instead of freeing it, so a SyncFail abandon can never free a hive this
     never confirmed healthy."""
     path = lease_path(namespace, name)
-    lease = api.request("GET", path)
-    if lease is None or lease["spec"].get("holderIdentity") != owner:
-        raise RuntimeError("only the rollout owner can release the lease")
+    lease = owned_lease(api, path, owner)
     try:
         workloads: list[Json] = []
         for worker in deployment.split(","):
@@ -372,8 +377,10 @@ def release(
             workloads.append(workload)
         if start_probe_seconds > 0:
             start_probe(api, hive_namespace, workloads, start_probe_seconds)
+            lease = owned_lease(api, path, owner)
     except Exception as failure:
         try:
+            lease = owned_lease(api, path, owner)
             lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = "1"
             api.request("PUT", path, lease)
         except Conflict:
