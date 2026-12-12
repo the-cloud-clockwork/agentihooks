@@ -34,7 +34,7 @@ def native_taker(remote_taker, monkeypatch):  # noqa: F811
         return SimpleNamespace(process=pid or 0, refusal="")
 
     herdr.end = end
-    herdr.live_names = lambda: set()
+    herdr.live_names = lambda **_: set()
     local = LocalHerdrRuntime(herdr, namespace=lambda: "boot/pidns", table=lambda: table)
     runtime = RoutedRuntime(herdr, RuntimeRouter([local]))
     return store, runtime, table, retired
@@ -62,7 +62,7 @@ def test_a_gone_native_master_is_retired_and_replaced(native_taker, monkeypatch)
 def test_a_live_native_master_whose_retirement_refuses_still_blocks_replacement(native_taker, monkeypatch):
     store, runtime, table, retired = native_taker
     old, _ = take_master.take(store, "sw", "old-session", runtime, 1000)
-    runtime.herdr_runtime.live_names = lambda: {old.name}
+    runtime.herdr_runtime.live_names = lambda **_: {old.name}
     monkeypatch.setattr(take_master, "agent_pid", lambda: 4343)
 
     def refuse(name, pid, homes, start):
@@ -82,7 +82,7 @@ def test_a_live_native_master_whose_retirement_refuses_still_blocks_replacement(
 def test_a_live_native_master_requires_replace_before_any_retirement(native_taker, monkeypatch):
     store, runtime, table, retired = native_taker
     old, _ = take_master.take(store, "sw", "old-session", runtime, 1000)
-    runtime.herdr_runtime.live_names = lambda: {old.name}
+    runtime.herdr_runtime.live_names = lambda **_: {old.name}
     monkeypatch.setattr(take_master, "agent_pid", lambda: 4343)
 
     with pytest.raises(SwarmError, match="is the live master"):

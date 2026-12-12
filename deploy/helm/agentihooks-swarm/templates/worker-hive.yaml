@@ -96,7 +96,7 @@ metadata:
     app.kubernetes.io/component: worker-hive{{ $suffix }}
 spec:
   replicas: {{ $workers.replicas }}
-  progressDeadlineSeconds: 600
+  progressDeadlineSeconds: {{ include "swarm.workerProgressDeadlineSeconds" $root }}
   {{- if not (hasKey $workers.homeVolume "emptyDir") }}
   strategy:
     type: Recreate

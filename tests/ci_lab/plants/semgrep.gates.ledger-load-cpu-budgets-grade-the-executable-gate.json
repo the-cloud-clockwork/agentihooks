@@ -1,5 +1,5 @@
 {
-  "gate": "semgrep/scan/ledger-load-cpu-budgets-grade-the-executable-gate",
+  "gate": "semgrep/gates/ledger-load-cpu-budgets-grade-the-executable-gate",
   "reason": "feature-ledger-load-process-cpu-budgets: the load gate grades the summed CPU of both servers against one budget",
   "edits": [
     {
