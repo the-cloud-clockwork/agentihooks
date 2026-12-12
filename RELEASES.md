@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1464 · 2026-12-12
+
+### 2026-12-11 · 43400ae85c9e · #15748 · @agenticore-app
+
+**Route master owned scheduler crons to live slaves**
+
+This change fixes scheduler cron delivery so that crons originally owned by a master agent that is no longer current are routed to the live slave inbox for that seat instead of piling up in the master inbox, while ordinary master messages and cron ownership identity stay untouched. It matters because master seat duties like the gdoc sweep, troubleshooting crew, workstation order and safety nudge crons were silently stuck with stale masters; now the paired live slave actually receives and can act on them, matching the operator's requirement that every master runs with a slave covering its seat crons.
+
 ## v2.17.1463 · 2026-12-12
 
 ### 2026-12-11 · 0f38e7dd47d5 · #15732 · @nestorcolt
