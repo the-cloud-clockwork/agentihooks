@@ -162,6 +162,7 @@ class InboxStore:
         self.persist = persist
         self.session_id = session_id
         self.scheduler_cron = scheduler_cron
+        self.keep_seat = keep_seat
         self.seats = SeatRegistry(redis)
         self.names = NameRegistry(redis)
         self.world = scope.member() if world is None else world
@@ -226,10 +227,17 @@ class InboxStore:
         requested = self.names.resolve(address)
         sender = self.names.resolve(sender)
         requested, address = self.pool.rerouted(requested, self.seats.recipient(requested))
-        address = slave_seats.reroute_item(self.redis, sender, address, scheduler_cron=self.scheduler_cron, ref=ref)
+        if not self.keep_seat:
+            address = slave_seats.reroute_item(self.redis, sender, address, scheduler_cron=self.scheduler_cron, ref=ref)
         home = self.home(address)
         if home != self.world and not scope.member():
-            routed = InboxStore(self.redis, persist=self.persist, world=home, scheduler_cron=self.scheduler_cron)
+            routed = InboxStore(
+                self.redis,
+                persist=self.persist,
+                world=home,
+                scheduler_cron=self.scheduler_cron,
+                keep_seat=self.keep_seat,
+            )
             return routed.send(sender, requested, text, ref, fyi, task, item_id)
         at = now_ms()
         item = Item(
