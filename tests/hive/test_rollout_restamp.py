@@ -539,3 +539,68 @@ def test_keep_names_each_kept_worker(monkeypatch: pytest.MonkeyPatch, capsys: py
     monkeypatch.delenv("POD_NAME", raising=False)
     rollout.keep(Hive(), "hive", "worker,second", "2.17.1460")
     assert capsys.readouterr().out == "hive worker worker already runs release 2.17.1460; kept without a restart\n"
+
+
+def digest_posted_on_read(hive: Hive, posted_on: int | None) -> list[str]:
+    """Make the hook pod post its rollout image digest only from read posted_on on, never when posted_on is None,
+    the way the kubelet posts it some time after the container starts; return the reads of the hook pod."""
+    reads: list[str] = []
+    status = hive.hook["status"]["containerStatuses"][0]
+    original = hive.request
+
+    def late(method: str, path: str, body: Any = None) -> Any:
+        if path.endswith("/pods/hook"):
+            reads.append(path)
+            status["imageID"] = IMAGE if posted_on is not None and len(reads) >= posted_on else ""
+        return original(method, path, body)
+
+    hive.request = late
+    return reads
+
+
+@pytest.mark.feature("hive-rollout-hook-waits-for-own-image")
+def test_a_hook_whose_digest_is_posted_after_it_starts_keeps_its_worker(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], sleeps: list[float]
+) -> None:
+    hive = Hive()
+    reads = digest_posted_on_read(hive, 3)
+    monkeypatch.setenv("POD_NAME", "hook")
+    rollout.keep(hive, "hive", "worker", "2.17.1460")
+    assert capsys.readouterr().out == "hive worker worker already runs release 2.17.1460; kept without a restart\n"
+    assert (len(reads), sleeps) == (3, [1, 1])
+    hive.apply(template("2.17.1460"))
+    assert hive.created == []
+
+
+@pytest.mark.feature("hive-rollout-hook-waits-for-own-image")
+def test_a_hook_whose_digest_never_appears_reads_thirty_times_and_keeps_nothing(
+    monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
+) -> None:
+    hive = Hive()
+    reads = digest_posted_on_read(hive, None)
+    monkeypatch.setenv("POD_NAME", "hook")
+    assert rollout.own_image(hive, "hive") == ""
+    assert (len(reads), sleeps) == (30, [1] * 29)
+    rollout.keep(hive, "hive", "worker", "2.17.1460")
+    assert hive.writes == []
+
+
+@pytest.mark.feature("hive-rollout-hook-waits-for-own-image")
+@pytest.mark.parametrize("pod_name", ["", "missing"])
+def test_an_unnamed_or_unreadable_hook_pod_is_read_at_most_once_without_waiting(
+    monkeypatch: pytest.MonkeyPatch, sleeps: list[float], pod_name: str
+) -> None:
+    hive = Hive()
+    reads: list[str] = []
+    original = hive.request
+
+    def refused(method: str, path: str, body: Any = None) -> Any:
+        if path.endswith("/pods/missing"):
+            reads.append(path)
+            raise RuntimeError("Kubernetes refused rollout request: 403")
+        return original(method, path, body)
+
+    hive.request = refused
+    monkeypatch.setenv("POD_NAME", pod_name)
+    assert rollout.own_image(hive, "hive") == ""
+    assert (len(reads), sleeps) == (int(bool(pod_name)), [])

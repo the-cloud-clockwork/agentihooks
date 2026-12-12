@@ -352,6 +352,34 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
     assert (work / ".test_durations").read_text() == '{"tests/test_sample.py::t": 1.5}'
 
 
+@pytest.mark.parametrize(
+    ("paths", "sources"),
+    [
+        (["hooks/sample.py"], ["hooks/", "scripts/"]),
+        (["tests/shards.py"], ["hooks/", "scripts/", "tests/"]),
+        ([".github/coverage/a.py", "tests/shards.py"], ["hooks/", "scripts/", ".github/coverage/", "tests/"]),
+    ],
+)
+@pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
+def test_workspace_adds_the_tests_folder_to_the_mutmut_sources_only_for_a_helper(
+    tmp_path: Path, paths: list[str], sources: list[str]
+) -> None:
+    import tomllib
+
+    from scripts.ci_mutation.runner import prepare_workspace
+
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    (root / "pyproject.toml").write_text('[tool.pytest.ini_options]\nasyncio_mode="auto"\n')
+    (root / "tests" / "test_shards.py").write_text("")
+    work = tmp_path / "work"
+    work.mkdir()
+    prepare_workspace(root, work, paths, ["tests/test_shards.py"])
+    config = tomllib.loads((work / "pyproject.toml").read_text())
+    assert config["tool"]["mutmut"]["source_paths"] == sources
+    assert config["tool"]["mutmut"]["only_mutate"] == paths
+
+
 def test_workspace_carries_the_repository_root_files_into_the_mutants_copy(tmp_path):
     import subprocess
     import tomllib

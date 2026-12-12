@@ -1,0 +1,6 @@
+{
+  "scripts/launch_admission.py:scripts.launch_admission.x_attempt:2f2e0040995be8184c150f2937a8d9c0bed81f9248e13243e1e157df95c2dfbf": {
+    "reader": "standards-reader",
+    "reason": "Initial result is used only when run raises; three equals zero and two equals zero are both false, producing identical cleanup."
+  }
+}

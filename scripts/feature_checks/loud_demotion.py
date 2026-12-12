@@ -68,7 +68,7 @@ class _Redis:
 
 
 class _Pipe:
-    """The pipeline methods SeatMemory and NoteSource use: watch and multi do nothing, the rest read or write the
+    """The pipeline methods SeatMemory and NoteSource use: watch, multi and hdel do nothing, the rest read or write the
     redis's own lists."""
 
     def __init__(self, redis: _Redis) -> None:
@@ -94,6 +94,9 @@ class _Pipe:
 
     def lset(self, key: str, index: int, value: str) -> None:
         self.redis.lists[key][index] = value
+
+    def hdel(self, name: str, key: str) -> int:
+        return 0
 
     def execute(self) -> list[Any]:
         return []

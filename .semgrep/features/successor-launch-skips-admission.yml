@@ -1,0 +1,33 @@
+rules:
+  - id: successor-launch-skips-admission
+    languages: [python]
+    severity: ERROR
+    message: Check successor capacity before creating a launcher or starting a pending quick seat.
+    paths:
+      include:
+        - /scripts/init_agent.py
+        - /scripts/quick/launch.py
+        - successor-launch-skips-admission.py
+    patterns:
+      - pattern-either:
+          - pattern: _write_launcher(...)
+          - pattern: start_seat(...)
+      - pattern-inside: |
+          def $FUNC(...):
+              ...
+      - metavariable-regex:
+          metavariable: $FUNC
+          regex: ^(main|relaunch)$
+      - pattern-not-inside: |
+          _check_successor(...)
+          ...
+      - pattern-not-inside: |
+          launch_admission.check(...)
+          ...
+      - pattern-not-inside: |
+          try:
+              launch_admission.check(...)
+          except RuntimeError as $ERR:
+              ...
+              return ...
+          ...
