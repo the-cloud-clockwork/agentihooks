@@ -89,3 +89,65 @@ def test_failed_same_name_successor_restores_only_its_own_claims(
     local_slots.release_successor(setup.store, request)
     assert setup.store.redis.hget(host_key, field) == str(now + 1 if newer else now - 20)
     assert setup.store.redis.hget(budget.key, "old") == str(now + 2 if newer else now - 10)
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("offset", [0, 10])
+def test_successor_claim_serializes_same_clock_reservations(
+    setup: Any, monkeypatch: pytest.MonkeyPatch, offset: int
+) -> None:
+    monkeypatch.setattr(local_slots, "live", lambda: set())
+    monkeypatch.setattr(local_slots.lease, "now_ms", lambda store: 100000)
+    request = local_slots.Successor("host", setup.config.slug, "old", 2, "old")
+    bucket, name = local_slots.key("host"), f"{setup.config.slug}/old"
+    setup.store.redis.hset(bucket, name, 100000 + offset)
+    assert local_slots.claim_successor(setup.store, request) == 0
+    assert setup.store.redis.hget(bucket, name) == str(100001 + offset)
+    local_slots.release_successor(setup.store, request)
+    assert setup.store.redis.hget(bucket, name) == str(100000 + offset)
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_fresh_successor_receipt_uses_the_initial_clock_without_an_extra_tick() -> None:
+    pipe = Mock()
+    pipe.hget.return_value = None
+    request = local_slots.Successor("host", "mine", "new", 1)
+    assert local_slots._successor_receipts(pipe, request, 1) == {(local_slots.key("host"), "mine/new"): (None, 1)}
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_failed_successor_release_retries_a_conflicting_transaction(
+    setup: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import WatchError
+
+    monkeypatch.setattr(local_slots, "live", lambda: set())
+    request = local_slots.Successor("host", setup.config.slug, "new", 2)
+    assert local_slots.claim_successor(setup.store, request) == 0
+    factory = setup.store.redis.pipeline
+    watches = []
+
+    def pipeline() -> Any:
+        pipe = factory()
+        watch = Mock(wraps=pipe.watch)
+        pipe.watch = watch
+        if not watches:
+            watch.side_effect = WatchError()
+        watches.append(watch)
+        return pipe
+
+    monkeypatch.setattr(setup.store.redis, "pipeline", pipeline)
+    local_slots.release_successor(setup.store, request)
+    assert len(watches) == 2
+    for watch in watches:
+        watch.assert_called_once_with(local_slots.key("host"))
+    assert setup.store.redis.hgetall(local_slots.key("host")) == {}
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_auto_successor_without_a_pinned_flag_uses_the_effective_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Mock()
+    store.config.return_value = SimpleNamespace(scaling="auto", max_eng=2, max_agents=0)
+    monkeypatch.setattr(capacity, "read", lambda store, slug: {"configured": {"eng": 4}})
+    scope = guard.Scope("host", "mine", "eng", "next")
+    assert guard._lane_limits(store, scope, []) == [guard.Limit("eng lane", 0, 4)]

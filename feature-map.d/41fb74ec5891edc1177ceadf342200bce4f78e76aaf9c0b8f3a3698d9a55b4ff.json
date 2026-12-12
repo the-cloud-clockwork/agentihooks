@@ -84,6 +84,10 @@
     "tests/hive/test_successor_reader_regressions.py::test_successor_master_is_exempt_from_real_account_ceiling",
     "tests/hive/test_successor_reader_regressions.py::test_account_execution_translates_real_ceiling_refusal_before_invoke",
     "tests/hive/test_successor_reader_regressions.py::test_successor_execution_consumes_frame_before_a_later_plain_launch",
-    "tests/hive/test_successor_reader_regressions.py::test_failed_same_name_successor_restores_only_its_own_claims"
+    "tests/hive/test_successor_reader_regressions.py::test_failed_same_name_successor_restores_only_its_own_claims",
+    "tests/hive/test_successor_reader_regressions.py::test_successor_claim_serializes_same_clock_reservations",
+    "tests/hive/test_successor_reader_regressions.py::test_fresh_successor_receipt_uses_the_initial_clock_without_an_extra_tick",
+    "tests/hive/test_successor_reader_regressions.py::test_failed_successor_release_retries_a_conflicting_transaction",
+    "tests/hive/test_successor_reader_regressions.py::test_auto_successor_without_a_pinned_flag_uses_the_effective_cap"
   ]
 }
