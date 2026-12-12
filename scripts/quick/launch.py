@@ -188,6 +188,19 @@ def relaunch(
             registry.set_state(folder, seat_name, registry.PENDING)
             return "pane-busy"
         sleep(POLL_S)
+    from scripts import launch_admission
+
+    try:
+        launch_admission.check(
+            launch_admission.quick_environ({**base, DIR_ENV: str(folder), SEAT_ENV: taken.seat}, taken),
+            taken.name,
+            taken.harness,
+            dry_run=True,
+        )
+    except RuntimeError as exc:
+        registry.set_state(folder, seat_name, registry.PENDING)
+        return str(exc)
+    base = launch_admission.quick_environ(base, taken)
     pending = True
     try:
         code = start_seat(folder, swarm, taken, base, start)
