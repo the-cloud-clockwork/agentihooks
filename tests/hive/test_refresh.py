@@ -5,6 +5,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -558,12 +559,18 @@ def test_the_saved_member_holds_only_its_set_id_and_redis_url(tmp_path, lines, m
     assert saved.get("AGENTIHOOKS_HIVE_REDIS_URL", url) == url
 
 
-def test_a_workstation_keeps_its_swarm_redis_beside_a_saved_hive_member(admin, hive, redis_lib, tmp_path, monkeypatch):
+def test_a_workstation_keeps_its_swarm_redis_beside_a_saved_hive_member(
+    admin: Any, hive: str, redis_lib: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _joined(admin, hive, tmp_path, monkeypatch)
     swarm_url = auth._with_user("redis://h:1/0", "swarm", "p")
     admin.acl_setuser("swarm", enabled=True, passwords=["+p"], keys=["*"], commands=["+@all"])
     pinged = _fake_ping(admin, redis_lib, monkeypatch)
-    environ = {"AGENTIHOOKS_HOME": str(tmp_path), "AGENTIHOOKS_SWARM_REDIS_URL": swarm_url}
+    environ = {
+        "AGENTIHOOKS_HOME": str(tmp_path),
+        "AGENTIHOOKS_SWARM_REDIS_URL": swarm_url,
+        "AGENTIHOOKS_DEPLOYMENT": "local",
+    }
 
     store.redis_client(environ)
 
@@ -572,8 +579,16 @@ def test_a_workstation_keeps_its_swarm_redis_beside_a_saved_hive_member(admin, h
     assert "AGENTIHOOKS_HIVE_ID" not in environ
 
 
-@pytest.mark.parametrize("deployment", [{}, {"AGENTIHOOKS_DEPLOYMENT": "local"}])
-def test_a_workstation_keeps_a_different_member_in_its_env(admin, hive, redis_lib, tmp_path, monkeypatch, deployment):
+@pytest.mark.parametrize(
+    "deployment",
+    [
+        {"AGENTIHOOKS_DEPLOYMENT": "local"},
+        {"AGENTIHOOKS_DEPLOYMENT": "local", "LEDGER_URL": "https://ledger.example"},
+    ],
+)
+def test_a_workstation_keeps_a_different_member_in_its_env(
+    admin: Any, hive: str, redis_lib: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, deployment: dict[str, str]
+) -> None:
     left = auth.mint(admin, "pod-before-restart", PUBLIC)
     _joined(admin, hive, tmp_path, monkeypatch)
     admin.acl_setuser("swarm", enabled=True, passwords=["+p"], keys=["*"], commands=["+@all"])

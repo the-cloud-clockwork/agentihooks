@@ -1,3 +1,6 @@
+from collections.abc import Mapping
+
+
 class Hive:
     @property
     def auth(self):
@@ -34,3 +37,9 @@ class Hive:
         from scripts.hive import headroom
 
         return headroom
+
+
+def saved_redis_url(environ: "Mapping[str, str]") -> str | None:
+    from scripts.hive import cli
+
+    return cli.saved_redis_url(environ)

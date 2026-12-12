@@ -264,7 +264,9 @@ def test_an_invite_that_names_a_deployment_mode_keeps_it(invitation, monkeypatch
     assert dotenv_values(home / auth.ENV_FILE)["AGENTIHOOKS_DEPLOYMENT"] == "compose"
 
 
-def test_a_joined_machine_reaches_the_hive_redis_without_its_own_mode(invitation, monkeypatch):
+def test_a_joined_machine_reaches_the_hive_redis_without_its_own_mode(
+    invitation: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm import store
 
     invite, home = invitation
@@ -272,7 +274,7 @@ def test_a_joined_machine_reaches_the_hive_redis_without_its_own_mode(invitation
         cli, "_post", lambda *args: {"id": "fixture-member", "redis_url": "redis://fresh.example.test/0"}
     )
     assert cli.main(["join", str(invite)]) == 0
-    saved = dotenv_values(home / auth.ENV_FILE)
+    saved = {name: value for name, value in dotenv_values(home / auth.ENV_FILE).items() if value is not None}
     assert store.redis_url(saved) == "redis://fresh.example.test/0"
 
 

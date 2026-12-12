@@ -1,0 +1,22 @@
+rules:
+  - id: feature-hive-host-store-mode
+    languages: [python]
+    severity: ERROR
+    message: Plain login commands on a joined hive must resolve the saved hive Redis when no deployment mode is explicit.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              def local_mode(...):
+                ...
+                return not $ENV.get("LEDGER_URL") if $MODE is None else $MODE == "local"
+          - pattern: |
+              def redis_url(...):
+                ...
+                if not $LINK.local_mode($ENV) and $ENV.get("AGENTIHOOKS_HIVE_REDIS_URL"):
+                  return $ENV["AGENTIHOOKS_HIVE_REDIS_URL"]
+                ...
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger_link.py
+        - /scripts/swarm/store.py
+        - '*.test.py'
