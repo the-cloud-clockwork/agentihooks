@@ -402,7 +402,7 @@ def test_a_reply_to_the_operator_is_exempt(redis: Any, tmp_path: Path) -> None:
     _, rejected = write(redis, tmp_path, unanswered, inner)
     assert rejected == ["c3"]
     assert inner.ops == [reply]
-    assert rows(tmp_path, LEDGER) == []
+    assert rows(tmp_path, LEDGER) == [("master-warrant", "deny", LEDGER_MASTER, "ledger", master_warrant.TALK_NEEDS)]
 
 
 @pytest.mark.feature("master-warrant")
