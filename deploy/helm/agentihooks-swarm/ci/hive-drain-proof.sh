@@ -182,17 +182,62 @@ print(
 )
 EOF
 
+diag_py='
+import json, sys, time
+from scripts.hive import rollout
+
+def log(name, value, **facts):
+    print("DIAG " + json.dumps({"t": round(time.time(), 3), "check": name, "value": value, **facts}, default=str), flush=True)
+
+original_request = rollout.Kubernetes.request
+def request(self, method, path, body=None):
+    try:
+        answer = original_request(self, method, path, body)
+    except Exception as error:
+        log("request", repr(error), method=method, path=path)
+        raise
+    log("request", "ok", method=method, path=path)
+    return answer
+rollout.Kubernetes.request = request
+
+def wrap(name):
+    inner = getattr(rollout, name)
+    def wrapped(*args, **kwargs):
+        value = inner(*args, **kwargs)
+        shown = value
+        if isinstance(value, dict):
+            shown = {"name": value.get("metadata", {}).get("name"), "uid": value.get("metadata", {}).get("uid")}
+        facts = {}
+        if name == "serving":
+            facts = {"generation": args[0]["metadata"]["generation"], "status": args[0].get("status")}
+        if name == "live_pod":
+            pod = args[0]
+            facts = {"pod": pod["metadata"]["name"], "deleting": pod["metadata"].get("deletionTimestamp"), "owners": [r.get("uid") for r in pod["metadata"].get("ownerReferences") or []], "conditions": (pod.get("status") or {}).get("conditions"), "image": rollout.image_id(pod, "worker-hive")}
+        if name == "runs_release":
+            facts = {"image": args[4], "replicas": args[2]["spec"]["replicas"]}
+        log(name, shown, **facts)
+        return value
+    setattr(rollout, name, wrapped)
+
+for name in ("serving", "stale_stamp", "current_replica_set", "runs_release", "live_pod", "own_image", "restamp"):
+    wrap(name)
+sys.argv = ["rollout", *sys.argv[1:]]
+rollout.main()
+'
 for i in $(seq 1 12); do
   kubectl delete job "$release-rollout-acquire" --wait=true >/dev/null
-  rollout_objects acquire | ROUND="loop$i" python3 -c '
+  rollout_objects acquire | DIAG="$diag_py" ROUND="loop$i" python3 -c '
 import os, sys, yaml
 docs = [doc for doc in yaml.safe_load_all(sys.stdin) if doc]
 for doc in docs:
-    doc["spec"]["template"]["spec"]["containers"][0]["command"] += ["--release", os.environ["ROUND"]]
+    container = doc["spec"]["template"]["spec"]["containers"][0]
+    argv = container["command"][3:] + ["--release", os.environ["ROUND"]]
+    container["command"] = ["python3", "-c", os.environ["DIAG"], *argv]
 yaml.safe_dump_all(docs, sys.stdout)
 ' | kubectl apply -f - >/dev/null
   kubectl wait --for=condition=complete "job/$release-rollout-acquire" --timeout 3m >/dev/null || true
-  printf 'restamp loop %s: %s\n' "$i" "$(kubectl logs "job/$release-rollout-acquire" 2>&1 | tr '\n' ' ' | cut -c1-1500)"
+  printf 'restamp loop %s\n' "$i"
+  kubectl logs "job/$release-rollout-acquire" 2>&1 | grep -v '"check": "request", "value": "ok"' | sed "s/^/loop $i /"  || true
 done
 hive_pods() { kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$hive-" || true; }
 before="$(hive_pods)"
