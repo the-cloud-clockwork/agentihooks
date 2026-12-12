@@ -845,6 +845,27 @@ def test_a_planted_hive_that_restarts_in_its_start_probe_keeps_the_lease_and_hal
 
 
 @pytest.mark.feature("hive-rollout-start-probe")
+def test_a_release_retried_after_a_failed_start_probe_keeps_the_lease_held_and_unstamped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clocked(monkeypatch, module)
+    cluster.pod_reads = [[pod("worker-a")], [pod("worker-a")], [pod("worker-a", restarts=1)]]
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(RuntimeError, match=PROBE_FAILED):
+        module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    failed = copy.deepcopy(cluster.lease)
+    cluster.pod_reads = [[pod("worker-a", restarts=1)]]
+    for _ in range(3):
+        with pytest.raises(RuntimeError, match=PROBE_FAILED):
+            module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert cluster.lease == failed
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
 def test_a_pod_replaced_in_the_start_probe_fails_it(monkeypatch: pytest.MonkeyPatch) -> None:
     module = rollout()
     cluster = Cluster()
