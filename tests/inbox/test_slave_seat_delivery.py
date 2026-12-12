@@ -4,7 +4,7 @@ import pytest
 
 from hooks.context import inbox_delivery
 from scripts.inbox import wake
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import InboxStore, Item
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_wake import FakeHerdr, FakeLedger
 
@@ -159,6 +159,7 @@ def test_empty_pool_claim_restores_the_actual_pending_index(swarm: RedisStore) -
     item = inbox.send("eng@abcdef-0001", SLAVE, "stranded work")
     _strand(inbox, item.id)
     recovered = inbox.pool._try_claim("", [], None)
+    assert isinstance(recovered, Item)
     assert recovered.id == item.id
     assert inbox.redis.zscore(inbox.pool.key(""), item.id) is None
     assert inbox.redis.zscore(inbox.key("pending", SLAVE), item.id) == item.created_at
@@ -173,6 +174,7 @@ def test_pool_claim_keeps_escalation_at_its_selected_master(swarm: RedisStore, m
         held.setattr(inbox.pool, "distribute", lambda slug: [])
         item = inbox.send("swarm", FRONT, "unread slave work", ref="inbox-escalation:unread")
     claimed = inbox.pool._try_claim(SLUG, [FRONT], None)
+    assert isinstance(claimed, Item)
     assert claimed.id == item.id
     assert claimed.address == FRONT
     assert inbox.get(item.id).address == FRONT
