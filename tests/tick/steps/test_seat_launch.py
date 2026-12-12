@@ -385,6 +385,7 @@ def test_master_fill_run_starts_a_detached_launch_per_empty_seat_with_its_owned_
 
 @pytest.mark.feature("master-fill-launch-detached")
 def test_the_master_child_places_its_seat_from_the_payload(store: RedisStore) -> None:
+    MasterSeats(store.redis).set_count(SLUG, 2)
     runtime = FakeRuntime()
     payload = {"owns": ["hives/anton-1", "p1"], "masters": 2}
     store.put_handoff(SLUG, "master-2", "seat handoff")
@@ -396,9 +397,21 @@ def test_the_master_child_places_its_seat_from_the_payload(store: RedisStore) ->
 
 
 @pytest.mark.feature("master-fill-launch-detached")
+def test_the_master_child_skips_a_seat_that_left_the_master_count_after_the_pass(store: RedisStore) -> None:
+    MasterSeats(store.redis).set_count(SLUG, 1)
+    runtime = FakeRuntime()
+    payload = {"owns": [], "masters": 2}
+    action = master_fill.launch(SLUG, store.config(SLUG), store, runtime, "master-2", payload, 5)
+    assert action == f"master launch skipped in seat {SECOND}: the seat left the master count"
+    assert runtime.masters == []
+    assert store.agents(SLUG) == []
+
+
+@pytest.mark.feature("master-fill-launch-detached")
 def test_the_master_child_rechecks_the_session_slot_and_records_its_refusal(store: RedisStore) -> None:
     from scripts.swarm import master_refusals
 
+    MasterSeats(store.redis).set_count(SLUG, 2)
     runtime = FakeRuntime(full=True)
     payload = {"owns": [], "masters": 2}
     action = master_fill.launch(SLUG, store.config(SLUG), store, runtime, "master-2", payload, 5)
@@ -411,6 +424,7 @@ def test_the_master_child_rechecks_the_session_slot_and_records_its_refusal(stor
 def test_a_failed_master_child_keeps_the_seat_alarm_and_drops_its_record(store: RedisStore) -> None:
     from scripts.swarm_v2 import master_seat_alarm
 
+    MasterSeats(store.redis).set_count(SLUG, 2)
     action = master_fill.launch(
         SLUG, store.config(SLUG), store, FakeRuntime(fail=True), "master-2", {"owns": [], "masters": 2}, 5
     )

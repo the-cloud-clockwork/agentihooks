@@ -5,4 +5,4 @@ def run(slug, config, store, runtime, doc, now_ms):
 
 def run(slug, config, store, runtime, doc, now_ms):
     # ok: feature-slave-seat-launch-detached
-    return seat_launch.start(slug, config, store, runtime, "slave", "slave", {}, now_ms)
+    return seat_launch.start(slug, config, store, runtime, seat_launch.SeatClaim("slave", "slave", {}), now_ms)

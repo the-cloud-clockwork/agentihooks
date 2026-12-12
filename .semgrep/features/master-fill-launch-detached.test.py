@@ -5,4 +5,4 @@ def run(slug, config, store, runtime, doc, now_ms, limit=None):
 
 def run(slug, config, store, runtime, doc, now_ms, limit=None):
     # ok: feature-master-fill-launch-detached
-    return seat_launch.start(slug, config, store, runtime, "master", "master-2", {}, now_ms)
+    return seat_launch.start(slug, config, store, runtime, seat_launch.SeatClaim("master", "master-2", {}), now_ms)

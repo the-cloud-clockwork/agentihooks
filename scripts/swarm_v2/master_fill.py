@@ -14,6 +14,7 @@ ENDED = "stopping"
 ASSIGNMENTS = "launch-assignments"
 SPAWNED = "spawned master {name} in seat {seat}"
 FAILED = "master spawn failed in seat {seat}: {error}"
+LEFT = "master launch skipped in seat {seat}: the seat left the master count"
 
 
 def run(
@@ -139,6 +140,8 @@ def launch(
         return tick.primed(store, slug, record.seat, task)  # pyright: ignore[reportUnknownArgumentType]
 
     seat = {"id": seat_name, "seat": seat_address(slug, seat_name)}
+    if seat["seat"] not in masters.seats(slug, masters.MasterSeats(store.redis).count(slug)):
+        return LEFT.format(seat=seat["seat"])
     if refused := seat_spawn.placed_elsewhere(runtime, MASTER, seat) or seat_spawn.no_slot(config, runtime, MASTER):
         return master_refusals.record(store, slug, seat_name, refused, now_ms)[0]
     try:
