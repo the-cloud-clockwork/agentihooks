@@ -7,6 +7,7 @@
   "tests": [
     "tests/tick/steps/test_slave_seats_direct.py::test_a_placed_slave_successor_confirms_the_handoff_its_predecessor_left",
     "tests/tick/steps/test_slave_seats_direct.py::test_a_slave_successor_is_told_to_confirm_the_transfer_it_took",
+    "tests/tick/steps/test_slave_seats_direct.py::test_a_slave_successor_takes_only_its_own_seat_transfer",
     "tests/tick/steps/test_slave_seats_direct.py::test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_the_retry",
     "tests/tick/steps/test_slave_seats_direct.py::test_a_capacity_refused_slave_spawn_hands_its_transfer_to_the_next_placement"
   ]

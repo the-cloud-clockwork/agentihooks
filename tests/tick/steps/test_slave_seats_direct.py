@@ -592,6 +592,17 @@ def test_a_slave_successor_is_told_to_confirm_the_transfer_it_took(
 
 
 @pytest.mark.feature("slave-successor-transfer")
+def test_a_slave_successor_takes_only_its_own_seat_transfer(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    row = _slave_transfer(swarm)
+    stranger = AgentRecord("sw-eng-1", "eng", "slave", state="finished", seat=f"eng-1@{SLUG}")
+    foreign = transfers.record(swarm, SLUG, stranger, "context", SLAVE_HANDOFF, 6)
+    _, tasks, _ = _spawn_through_the_prompt_builder(swarm, monkeypatch)
+
+    assert tasks[0]["transfer"]["id"] == row["id"]
+    assert transfers.get(swarm, SLUG, foreign["id"])["successor"] == ""
+
+
+@pytest.mark.feature("slave-successor-transfer")
 def test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_the_retry(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
