@@ -612,6 +612,7 @@ def test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_t
     confirmed = transfers.confirm(swarm, SLUG, task["transfer"]["id"], _placed_slave(swarm), "Read the inbox.", 900)
 
     assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
+    assert transfers.get(swarm, SLUG, row["id"])["binding"]["reason"] == "the launch broke"
     assert confirmed["retry_of"] == row["id"]
     assert confirmed["successor"] == name
     assert confirmed["continuity"]["state"] == "confirmed"
@@ -630,6 +631,52 @@ def test_a_capacity_refused_slave_spawn_hands_its_transfer_to_the_next_placement
     assert task["transfer"]["id"] == row["id"]
     assert confirmed["binding"] == {"state": "pending"}
     assert confirmed["successor"] == name
+    assert len(transfers.list_transfers(swarm, SLUG)) == 1
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_capacity_refused_slave_spawn_reports_a_wait_and_not_a_failure(swarm: RedisStore) -> None:
+    master_agent = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", account="acc-1", effort="high"
+    )
+    swarm.put_agent(SLUG, master_agent)
+    row = _slave_transfer(swarm)
+    refusal = tick.SpawnError("no listed master hive is live: root", "unavailable")
+
+    def refused(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
+        raise refusal
+
+    runtime = SimpleNamespace(spawn=refused, retire=lambda agent: None)
+    result = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
+
+    assert result == f"slave seat {SLAVE_FRONT} waits: {refusal}"
+    assert transfers.get(swarm, SLUG, row["id"])["successor"] == ""
+    assert transfers.get(swarm, SLUG, row["id"])["binding"] == {"state": "pending"}
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_retry(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm_v2.runtime import codex
+
+    row = _slave_transfer(swarm)
+    master_agent = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", account="acc-1", effort="high"
+    )
+    swarm.put_agent(SLUG, master_agent)
+
+    def broken_admission(*args: Any, **kwargs: Any) -> AgentRecord:
+        raise RuntimeError("admission broke")
+
+    monkeypatch.setattr(codex, "admit_legacy", broken_admission)
+    placed = tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
+    runtime = SimpleNamespace(spawn=lambda *args: placed, retire=lambda agent: None)
+    slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
+
+    kept = transfers.get(swarm, SLUG, row["id"])
+    assert kept["successor"] == ""
+    assert kept["binding"] == {"state": "pending"}
     assert len(transfers.list_transfers(swarm, SLUG)) == 1
 
 

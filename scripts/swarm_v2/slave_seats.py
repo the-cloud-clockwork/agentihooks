@@ -17,6 +17,7 @@ from scripts.swarm_v2 import front_door, masters
 ENDED = "stopping"
 SPAWNED = "spawned slave {name} in seat {seat}"
 FAILED = "slave spawn failed in seat {seat}: {error}"
+WAITS = "slave seat {seat} waits: {error}"
 RETIRED = "retired orphaned slave {name} in seat {seat}: its master seat is no longer live"
 STUCK = "could not retire orphaned slave {name}, retrying next tick"
 
@@ -168,12 +169,15 @@ def _place(
             slug, config, store, runtime, seat_spawn.Seat(SLAVE, slave_bare), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
-        if seat_spawn.room_refused(failed.error):  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        from scripts.swarm.expert_seat import failure_text
+
+        waits = seat_spawn.room_refused(failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        if waits or failed.spawned:
             transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         else:
-            transfers.failed(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            transfers.failed(store, slug, failed.record, failure_text(failed.error))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        return (WAITS if waits else FAILED).format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
     store.put_agent(slug, record)  # pyright: ignore[reportUnknownMemberType]
     store.clear_handoff(slug, slave_bare)  # pyright: ignore[reportUnknownMemberType]
