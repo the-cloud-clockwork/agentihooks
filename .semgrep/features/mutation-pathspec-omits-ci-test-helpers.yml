@@ -4,11 +4,15 @@ rules:
     severity: ERROR
     message: >-
       A mutation diff path list that stops at the coverage scripts leaves out the production CI helpers kept under
-      tests, so a change to one selects nothing to mutate. End the list with the helpers the workflows run:
-      *helpers(root) from scripts.ci_test_helpers.
+      tests, so a change to one selects nothing to mutate. End the list with the helpers the workflows run,
+      *helpers(root) from scripts.ci_test_helpers, and give the mutmut source paths the tests folder whenever a
+      selected file lives there.
     pattern-either:
       - pattern: '[..., "hooks/", "scripts/", ".github/coverage/"]'
       - pattern: '$CALL(..., "hooks/", "scripts/", ".github/coverage/")'
+      - patterns:
+          - pattern: '[..., *([".github/coverage/"] if $COVERAGE else []), ...]'
+          - pattern-not: '[..., *(["tests/"] if $TESTS else []), ...]'
     paths:
       include:
         - /scripts/ci_mutation/

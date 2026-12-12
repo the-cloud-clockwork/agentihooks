@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-helpers-protection",
   "semgrep_rule": "feature-mutation-pathspec-omits-ci-test-helpers",
-  "behaviour": "Mutation selection and the Semgrep source scan cover the production CI helpers kept under the tests folder: every tests module a workflow, action or CI script runs with python -m, mapped to its file, while test files and conftest files stay out. A pull request changing such a helper selects its changed lines for mutation, the mutmut workspace adds the tests folder to its source paths, and the baseline Semgrep scan passes the helper files as explicit targets and fails when one is missing from the scanned paths.",
+  "behaviour": "Mutation selection and the Semgrep source scan cover the production CI helpers kept under the tests folder: every tests module a workflow, action or CI script runs with python -m, mapped to its file, while test files and conftest files stay out. A pull request changing such a helper selects its changed lines for mutation, the mutmut workspace adds the tests folder to its source paths, and the baseline Semgrep worker scans the helpers changed since the base in a second scan past the tests line of the ignore file, and fails when one is missing from its scanned paths.",
   "seam": "scripts.ci_test_helpers.helpers, scripts.ci_mutation.scope.changes_since and moved_lines, scripts.ci_mutation.plan.touches_code, scripts.ci_mutation.runner.prepare_workspace, the baseline worker of the Semgrep parallel scan script",
   "tests": [
     "tests/test_ci_test_helpers.py::test_modules_run_by_workflows_actions_and_scripts_map_to_their_files",
@@ -16,7 +16,8 @@
     "tests/test_ci_mutation_scope.py::test_diff_discovers_a_changed_ci_helper_but_not_test_files_or_unrun_helpers",
     "tests/test_ci_mutation_plan.py::test_touches_code_names_a_ci_helper_a_workflow_runs",
     "tests/test_ci_mutation_runner.py::test_workspace_adds_the_tests_folder_to_the_mutmut_sources_only_for_a_helper",
-    "tests/test_ci_semgrep_workers.py::test_the_baseline_scan_targets_the_ci_helpers_beside_the_tree",
-    "tests/test_ci_semgrep_workers.py::test_a_ci_helper_missing_from_the_scanned_paths_fails_the_baseline_scan"
+    "tests/test_ci_semgrep_workers.py::test_a_changed_ci_helper_gets_its_own_scan_past_the_ignore_file",
+    "tests/test_ci_semgrep_workers.py::test_a_ci_helper_missing_from_the_scanned_paths_fails_the_baseline_scan",
+    "tests/test_ci_semgrep_workers.py::test_unchanged_ci_helpers_add_no_second_scan"
   ]
 }

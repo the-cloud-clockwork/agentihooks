@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-RUN = re.compile(r"\bpython3?(?:\s+-[A-Za-z]+)*\s+-m\s+(tests(?:\.\w+)+)")
+RUN = re.compile(r"\bpython[\d.]*[\"']?(?:\s+-[A-Za-z]+)*\s+-m\s+(tests(?:\.\w+)+)")
 RUNNERS = {".yml", ".yaml", ".sh"}
 
 

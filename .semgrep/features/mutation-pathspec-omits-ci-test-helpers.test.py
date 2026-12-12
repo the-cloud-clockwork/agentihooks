@@ -24,4 +24,25 @@ def listed_with_helpers(root: Path, comparison: str) -> list[str]:
 
 def called_with_helpers(root: Path, comparison: str) -> str:
     # ok: feature-mutation-pathspec-omits-ci-test-helpers
-    return _git(root, "diff", "--name-only", comparison, "--", "hooks/", "scripts/", ".github/coverage/", *helpers(root))
+    return _git(
+        root, "diff", "--name-only", comparison, "--", "hooks/", "scripts/", ".github/coverage/", *helpers(root)
+    )
+
+
+def sources_without_tests(paths: list[str]) -> list[str]:
+    # ruleid: feature-mutation-pathspec-omits-ci-test-helpers
+    return [
+        "hooks/",
+        "scripts/",
+        *([".github/coverage/"] if any(p.startswith(".github/coverage/") for p in paths) else []),
+    ]
+
+
+def sources_with_tests(paths: list[str]) -> list[str]:
+    # ok: feature-mutation-pathspec-omits-ci-test-helpers
+    return [
+        "hooks/",
+        "scripts/",
+        *([".github/coverage/"] if any(p.startswith(".github/coverage/") for p in paths) else []),
+        *(["tests/"] if any(p.startswith("tests/") for p in paths) else []),
+    ]

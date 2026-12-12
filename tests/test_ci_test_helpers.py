@@ -19,10 +19,11 @@ def test_modules_run_by_workflows_actions_and_scripts_map_to_their_files(tmp_pat
     _write(tmp_path, ".github/workflows/a.yml", "run: python -m tests.alpha --root .\n")
     _write(tmp_path, ".github/actions/x/action.yaml", "run: python3 -I -m tests.pkg.beta\n")
     _write(tmp_path, ".github/scripts/c.sh", "python -m tests.gamma\n")
+    _write(tmp_path, ".github/workflows/d.yml", 'run: "$HOME/venv/bin/python" -m tests.delta --base HEAD\n')
     _write(tmp_path, ".github/workflows/notes.md", "python -m tests.ignored\n")
-    for name in ("alpha.py", "pkg/beta.py", "gamma/__main__.py", "ignored.py"):
+    for name in ("alpha.py", "pkg/beta.py", "gamma/__main__.py", "delta.py", "ignored.py"):
         _write(tmp_path, f"tests/{name}")
-    assert helpers(tmp_path) == ["tests/alpha.py", "tests/gamma/__main__.py", "tests/pkg/beta.py"]
+    assert helpers(tmp_path) == ["tests/alpha.py", "tests/delta.py", "tests/gamma/__main__.py", "tests/pkg/beta.py"]
 
 
 @pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
