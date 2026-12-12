@@ -56,7 +56,7 @@ OPERATOR_WORDS = re.compile(
 )
 CHANGE = r"(?:https?://\S+?/(?:pull|merge_requests)/\d+|\b(?:pull request|PR|MR)\s*#?\d+)"
 MERGED = re.compile(rf"\bmerged\s+(?:in\s+)?{CHANGE}|{CHANGE}\S*\s+(?:was\s+|is\s+|got\s+)?merged\b", re.I)
-RELEASE = re.compile(r"\breleas(?:e|es|ed)\s+(?:in\s+)?(?:v?\d+(?:\.\d+)+|\d{4,})\b", re.I)
+RELEASE = re.compile(r"\breleas(?:e|es|ed)\s+(?:in\s+)?v?\d+(?:\.\d+)+\b", re.I)
 CAUSE = re.compile(r"\bcaus(?:e|ed|es)\b", re.I)
 EVIDENCE = re.compile(r"\b(?:evidence|proved|proven|proof|shows?|showed|shown|observed)\b", re.I)
 HEDGE = re.compile(r"\b(?:unknown|unclear|maybe|might|likely|probably|perhaps|suspect\w*|hypothes\w*)\b", re.I)
@@ -169,6 +169,7 @@ class Gate:
         from redis.exceptions import RedisError
 
         from scripts.swarm.naming import lane_of, resolve_name  # pyright: ignore[reportUnknownVariableType]
+        from scripts.swarm.store import SwarmError
 
         by = str(resolve_name(str(op.get("by"))))
         if lane_of(by) not in MASTER_LANES or not talk_write(op) or replies(doc, op):
@@ -176,7 +177,7 @@ class Gate:
         who = Who(name=by, swarm=self.slug)
         try:
             mode = self._mode()
-        except RedisError as exc:
+        except (RedisError, SwarmError) as exc:
             _log("fail-open", who, "ledger", f"{type(exc).__name__}: {exc}", self.home)
             return self.inner.apply(doc, op, ctx, apply)
         refused = decide(mode, who, "ledger", talk_refusal(str(op.get("text", ""))), self.home)
@@ -186,12 +187,9 @@ class Gate:
         return self.inner.apply(doc, op, ctx, apply)
 
     def _mode(self) -> str:
-        from scripts.swarm.store import RedisStore, SwarmError
+        from scripts.swarm.store import RedisStore
 
         if self._redis is None:
             self._redis = self.connect()
-        try:
-            config = RedisStore(self._redis).config(self.slug)
-            return mode_of(cast(dict[str, str], config.gates))  # pyright: ignore[reportUnknownMemberType]
-        except SwarmError:
-            return "off"
+        config = RedisStore(self._redis).config(self.slug)
+        return mode_of(cast(dict[str, str], config.gates))  # pyright: ignore[reportUnknownMemberType]

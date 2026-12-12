@@ -47,7 +47,7 @@ def rows(home: Path | None = None, slug: str = SWARM) -> list[tuple[str, str, st
         "Sync by hand because on 9 December the operator typed in the master pane: sync it by hand",
         "Queue fixes first because pull request #15790 merged",
         RELEASED,
-        "Sync by hand because releases 1447 to 1449 left it behind",
+        "Sync by hand because releases 2.17.1447 to 2.17.1449 left it behind",
         "Sync by hand because release v3.1 left it behind",
         "Sync by hand because released v1.4.2 fixed it",
         TWICE,
@@ -72,6 +72,8 @@ def test_a_note_with_a_warrant_passes(text: str) -> None:
         "Sync by hand because the next release left it behind",
         "Sync by hand because release 7 left it behind",
         "Sync by hand because release 500 rows left it behind",
+        "Sync by hand because releases 1447 to 1449 left it behind",
+        "Sync by hand because it released in 2026",
         'Use "--lift" because the operator wants speed',
         "Queue fixes first because #15790 merged",
         "Queue fixes first because they merged the cache keys, see pull request 12",
@@ -454,12 +456,15 @@ def test_a_crashed_gate_lets_the_write_through_and_logs_it(redis: Any, tmp_path:
 
 
 @pytest.mark.feature("master-warrant")
-def test_a_swarm_without_a_config_lets_the_write_through(redis: Any, tmp_path: Path) -> None:
+def test_a_swarm_without_a_config_lets_the_write_through_and_logs_it(redis: Any, tmp_path: Path) -> None:
     inner = Passed()
     gate = master_warrant.Gate("no-such-swarm", inner, connect=lambda: redis, home=tmp_path)
     _, rejected = core.sync(LEDGER, ops=[comment(LEDGER_MASTER, "Watching")], gate=gate)
     assert rejected == []
-    assert rows(tmp_path, "no-such-swarm") == []
+    assert len(inner.ops) == 1
+    assert rows(tmp_path, "no-such-swarm") == [
+        ("master-warrant", "fail-open", LEDGER_MASTER, "ledger", "SwarmError: no swarm no-such-swarm")
+    ]
 
 
 @pytest.mark.feature("master-warrant")

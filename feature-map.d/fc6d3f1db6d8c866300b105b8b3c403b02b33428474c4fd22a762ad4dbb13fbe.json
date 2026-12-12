@@ -40,7 +40,7 @@
     "tests/gates/test_master_warrant.py::test_a_reply_by_id_to_an_operator_line_is_exempt",
     "tests/gates/test_master_warrant.py::test_observe_and_off_let_the_write_land",
     "tests/gates/test_master_warrant.py::test_a_crashed_gate_lets_the_write_through_and_logs_it",
-    "tests/gates/test_master_warrant.py::test_a_swarm_without_a_config_lets_the_write_through",
+    "tests/gates/test_master_warrant.py::test_a_swarm_without_a_config_lets_the_write_through_and_logs_it",
     "tests/gates/test_master_warrant.py::test_the_ledger_write_chain_holds_the_gate_inside_the_blocker_protocol",
     "tests/gates/test_status_rows.py::test_status_report_counts_the_master_warrant_refusals_per_master",
     "tests/gates/test_status_rows.py::test_status_text_prints_each_masters_warrant_refusals",
