@@ -76,7 +76,7 @@ def test_moving_a_verbatim_entry_to_a_fragment_passes(tmp_path: Path) -> None:
     kept = json.dumps(_entry("kept"), indent=2, ensure_ascii=False)
     base = _write(tmp_path / "base", [kept], False)
     root = tmp_path / "head"
-    path = _write(root, [kept], True)
+    path = _write(root, [kept + "\n"], True)
     assert feature_map.validate(root, path, base) == 1
 
 
@@ -108,6 +108,22 @@ def test_a_semantic_edit_cannot_hide_unrelated_churn(tmp_path: Path, fragments: 
     changed["behaviour"] = "A changed behaviour."
     root = tmp_path / "head"
     path = _write(root, [json.dumps(kept, indent=2), json.dumps(changed)], fragments)
+    with pytest.raises(ValueError, match="serialization churn.*kept"):
+        feature_map.validate(root, path, base)
+
+
+@pytest.mark.feature("feature-map-churn-rule")
+@pytest.mark.parametrize("boundary", ["leading", "terminal", "crlf"])
+def test_fragment_boundary_whitespace_cannot_change(tmp_path: Path, boundary: str) -> None:
+    original = json.dumps(_entry("kept")) + "\n"
+    rewritten = {
+        "leading": " " + original,
+        "terminal": original.rstrip(),
+        "crlf": original.replace("\n", "\r\n"),
+    }[boundary]
+    base = _write(tmp_path / "base", [original], True)
+    root = tmp_path / "head"
+    path = _write(root, [rewritten], True)
     with pytest.raises(ValueError, match="serialization churn.*kept"):
         feature_map.validate(root, path, base)
 
