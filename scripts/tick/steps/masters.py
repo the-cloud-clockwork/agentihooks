@@ -556,6 +556,26 @@ def respawn_master(slug: Any, store: Any, runtime: Any, now_ms: Any) -> Any:
     return tick._under_tick_lock(slug, store, respawn, "respawn master", tools.coordination)
 
 
+def revive_master(slug: str, store: RedisStore, runtime: Any, now_ms: int, seat: str) -> list[str]:
+    """Respawn master seat ``seat`` for its slave or the operator under the tick lock, through the respawn budget the
+    night watch shares."""
+    raise NotImplementedError(seat)
+
+
+def respawn_seat(
+    slug: str,
+    store: RedisStore,
+    runtime: Any,
+    seat: str,
+    now_ms: int,
+    doc: dict[str, Any],
+    drop: Callable[[str], Any] | None = None,
+) -> list[str]:
+    """Respawn one master seat inside a held tick lock: the front door by adoption or a forced launch once its gone
+    masters are dropped, a numbered seat through the seat fill when nobody holds it."""
+    raise NotImplementedError(seat)
+
+
 def place_master(slug: Any, store: Any, runtime: Any, now_ms: Any) -> Any:
     from scripts.swarm import controller
 

@@ -27,6 +27,7 @@ KEY = "night-watch"
 SENDER = "swarm"
 SEAT_MS, SPAWN_MS, GAP_MS = 10 * MINUTE_MS, 30 * MINUTE_MS, 5 * MINUTE_MS
 RESPAWNS, RESPAWN_WINDOW_MS = 3, 60 * MINUTE_MS
+REVIVE_GAP_MS = 5 * MINUTE_MS
 BUDGET_S = 30
 SEAT, SPAWN, MERGE = "seat", "spawn", "merge"
 SOURCES = (SEAT, SPAWN, MERGE)
@@ -212,6 +213,27 @@ def apply(
 def read(store, slug: str) -> dict:
     raw = store.redis.get(store.key(slug, KEY))
     return json.loads(raw) if raw else {}
+
+
+def respawn_key(seat: str) -> str:
+    """The night watch state key of a master seat's respawn times; the front door keeps the night watch's own list."""
+    raise NotImplementedError(seat)
+
+
+def recent_respawns(state: dict[str, Any], seat: str, now_ms: int) -> list[int]:
+    """The respawn times of a master seat inside the rolling hour."""
+    raise NotImplementedError(seat)
+
+
+def next_respawn_ms(recent: list[int], now_ms: int) -> int:
+    """0 when the shared budget allows a respawn now, else the earliest time it does."""
+    raise NotImplementedError(now_ms)
+
+
+def take_respawn(store: Any, slug: str, seat: str, now_ms: int) -> int:
+    """Record one respawn of a master seat in the budget the night watch shares: 0 when taken, else the next allowed
+    time."""
+    raise NotImplementedError(seat)
 
 
 def run(watch: Watch) -> list[str]:

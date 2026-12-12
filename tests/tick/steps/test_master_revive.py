@@ -72,9 +72,8 @@ def swarm(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
 def respawns(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
     calls: list[tuple[str, int]] = []
 
-    def respawn_seat(
-        slug: str, config: Any, store: Any, runtime: Any, seat: str, now_ms: int, doc: Any, drop: Any = None
-    ) -> list[str]:
+    def respawn_seat(*args: Any) -> list[str]:
+        seat, now_ms = args[3], args[4]
         calls.append((seat, now_ms))
         return [f"spawned master in seat {seat}"]
 
@@ -400,12 +399,9 @@ def test_respawn_seat_fills_an_empty_numbered_seat_and_leaves_a_taken_one(
         "_place",
         lambda slug, config, store, runtime, seat, now, doc: placed.append(seat) or f"spawned in {seat}",
     )
-    config = swarm.config(SLUG)
-    assert master_steps.respawn_seat(SLUG, config, swarm, Runtime(set()), "master-2", START_MS, {}) == [
-        "spawned in master-2"
-    ]
+    assert master_steps.respawn_seat(SLUG, swarm, Runtime(set()), "master-2", START_MS, {}) == ["spawned in master-2"]
     swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master-2", seat=SECOND, state="working"))
-    assert master_steps.respawn_seat(SLUG, config, swarm, Runtime(set()), "master-2", START_MS, {}) == []
+    assert master_steps.respawn_seat(SLUG, swarm, Runtime(set()), "master-2", START_MS, {}) == []
     assert placed == ["master-2"]
 
 
@@ -425,9 +421,7 @@ def test_respawn_seat_drops_the_gone_front_door_master_and_forces_its_launch(
 
     _hold_front(swarm)
     dropped: list[str] = []
-    actions = master_steps.respawn_seat(
-        SLUG, swarm.config(SLUG), swarm, Runtime(set()), "master", START_MS, {}, dropped.append
-    )
+    actions = master_steps.respawn_seat(SLUG, swarm, Runtime(set()), "master", START_MS, {}, dropped.append)
     assert dropped == ["sw-master-1"] and forced == [True]
     assert actions == ["dropped the gone master sw-master-1", "spawned master sw-master-3"]
 
