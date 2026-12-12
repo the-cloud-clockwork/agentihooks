@@ -26,6 +26,7 @@
     "tests/tick/steps/test_slave_respawn.py::test_alert_does_not_retell_the_master_once_told_already_succeeded",
     "tests/tick/steps/test_slave_respawn.py::test_alert_does_not_reraise_once_the_ledger_already_took_it",
     "tests/tick/steps/test_slave_respawn.py::test_a_long_launch_error_is_bounded_to_the_ledgers_alert_limit",
-    "tests/tick/steps/test_slave_respawn.py::test_a_successful_retry_sends_no_stale_down_notice_after_a_refused_tell"
+    "tests/tick/steps/test_slave_respawn.py::test_a_successful_retry_sends_no_stale_down_notice_after_a_refused_tell",
+    "tests/tick/steps/test_slave_respawn.py::test_bounded_alert_leaves_no_room_for_the_error_when_the_fixed_part_already_fills_the_budget"
   ]
 }

@@ -491,6 +491,18 @@ def test_a_long_launch_error_is_bounded_to_the_ledgers_alert_limit(swarm: RedisS
 
 
 @pytest.mark.feature("slave-respawn-alert")
+def test_bounded_alert_leaves_no_room_for_the_error_when_the_fixed_part_already_fills_the_budget() -> None:
+    from scripts.swarm_ledger import ledger_alerts
+
+    huge_master = "m" * (ledger_alerts.MAX_OUTCOME + 50)
+    head_only = slave_seats.SLAVE_DOWN.format(master=huge_master, seat=SLAVE_FRONT, failures=3, error="")
+
+    text = slave_seats._bounded_alert(huge_master, SLAVE_FRONT, 3, "the error")
+
+    assert text == head_only
+
+
+@pytest.mark.feature("slave-respawn-alert")
 def test_a_successful_retry_sends_no_stale_down_notice_after_a_refused_tell(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
