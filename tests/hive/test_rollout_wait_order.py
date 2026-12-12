@@ -292,3 +292,61 @@ def test_conflict_retry_preserves_arguments_and_stops_at_the_write_limit(conflic
     else:
         retry("lease", owner="waiting")
     assert calls == [("lease", "waiting")] * min(conflicts + 1, 3)
+
+
+@pytest.mark.feature("hive-rollout-wait-order")
+@pytest.mark.parametrize("outcome", ["healthy", "failed", "replaced", "missing"])
+def test_release_keeps_waiter_renewals_and_checks_ownership_after_the_probe(
+    monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = wall_clock(monkeypatch, module, lambda now: None)
+    module.acquire(cluster, "default", "shared", "holder", timeout=0)
+    with pytest.raises(TimeoutError):
+        module.acquire(cluster, "default", "shared", "waiting", timeout=0)
+    started = clock[0]
+    probes: list[float] = []
+    original = cluster.request
+
+    def request(method: str, path: str, body: Any = None) -> Any:
+        if method == "PUT" and (
+            cluster.lease is None
+            or body["metadata"]["resourceVersion"] != cluster.lease["metadata"]["resourceVersion"]
+        ):
+            raise module.Conflict()
+        return original(method, path, body)
+
+    def probe(api: Any, namespace: str, deployments: list[Any], seconds: float) -> None:
+        probes.append(seconds)
+        clock[0] += seconds
+        with pytest.raises(TimeoutError):
+            module.acquire(cluster, "default", "shared", "waiting", timeout=0)
+        if outcome == "failed":
+            raise RuntimeError(module.PROBE_FAILED)
+        if outcome == "replaced":
+            cluster.lease["spec"]["holderIdentity"] = "replacement-owner"
+        if outcome == "missing":
+            cluster.lease = None
+
+    monkeypatch.setattr(cluster, "request", request)
+    monkeypatch.setattr(module, "start_probe", probe)
+    if outcome == "healthy":
+        module.release(cluster, "default", "shared", "holder", "hive", "own", start_probe_seconds=120)
+        assert cluster.lease["spec"]["holderIdentity"] == ""
+        assert cluster.lease["metadata"]["annotations"][module.HEALTHY_ANNOTATION] == str(clock[0])
+    else:
+        message = module.PROBE_FAILED if outcome == "failed" else "only the rollout owner"
+        with pytest.raises(RuntimeError, match=message):
+            module.release(cluster, "default", "shared", "holder", "hive", "own", start_probe_seconds=120)
+        if outcome == "failed":
+            assert cluster.lease["spec"]["holderIdentity"] == "holder"
+            assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+        elif outcome == "replaced":
+            assert cluster.lease["spec"]["holderIdentity"] == "replacement-owner"
+            assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+        else:
+            assert cluster.lease is None
+    assert probes == [120]
+    if cluster.lease is not None:
+        assert waiters(cluster) == {"waiting": {"started": started, "renewed": started + 120}}
