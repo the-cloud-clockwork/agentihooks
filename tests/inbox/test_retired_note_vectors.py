@@ -9,6 +9,7 @@ from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError, SeatMemory
 from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
 from scripts.instruction_register.model import Candidate, Instruction, Registration, Vector
 from scripts.instruction_register.redis_store import RedisVectorStore
+from scripts.instruction_register.swarm import unindex_notes
 from scripts.swarm import learned_cli
 from scripts.swarm.store import RedisStore
 
@@ -238,3 +239,12 @@ def test_a_vector_store_failure_during_cap_retirement_surfaces_and_writes_nothin
     assert all("retired" not in entry for entry in memory.learned(SEAT))
     assert indexed(client, SEAT) == ({1, 2}, {1, 2})
     assert not client.exists(f"{memory.learned_index('probe')}:prune")
+
+
+@pytest.mark.feature("retired-note-vectors-dropped")
+def test_unindex_notes_drops_exactly_the_named_notes_of_one_seat(client: Any) -> None:
+    seed(client, SEAT, [note("one"), note("two"), note("three")])
+    seed(client, OTHER, [note("other one"), note("other two"), note("other three")])
+    unindex_notes(SeatMemory(client), client, SEAT, (1, 3))
+    assert indexed(client, SEAT) == ({2}, {2})
+    assert indexed(client, OTHER) == ({1, 2, 3}, {1, 2, 3})

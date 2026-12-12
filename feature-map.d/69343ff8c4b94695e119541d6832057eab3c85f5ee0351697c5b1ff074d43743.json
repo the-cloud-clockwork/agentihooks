@@ -15,6 +15,7 @@
     "tests/inbox/test_retired_note_vectors.py::test_refused_retirements_keep_every_vector",
     "tests/inbox/test_retired_note_vectors.py::test_writes_that_retire_nothing_keep_every_vector",
     "tests/inbox/test_retired_note_vectors.py::test_a_vector_store_failure_surfaces_and_leaves_the_note_live",
-    "tests/inbox/test_retired_note_vectors.py::test_a_vector_store_failure_during_cap_retirement_surfaces_and_writes_nothing"
+    "tests/inbox/test_retired_note_vectors.py::test_a_vector_store_failure_during_cap_retirement_surfaces_and_writes_nothing",
+    "tests/inbox/test_retired_note_vectors.py::test_unindex_notes_drops_exactly_the_named_notes_of_one_seat"
   ]
 }

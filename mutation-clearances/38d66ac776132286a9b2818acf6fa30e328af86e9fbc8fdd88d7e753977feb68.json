@@ -1,0 +1,6 @@
+{
+  "scripts/inbox/seats.py:scripts.inbox.seats.xǁSeatMemoryǁ_write_learned:87fe3a08e8e74572046c44bd66c2e74b5450a31235279cd635036357eeedf1f9": {
+    "reader": "standards_reader",
+    "reason": "unindex_notes uses its memory argument only to build a NoteSource whose namespace reads only the address, so passing None instead of the seat memory deletes the same keys on the same pipeline."
+  }
+}
