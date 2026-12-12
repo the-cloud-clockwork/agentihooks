@@ -1,0 +1,18 @@
+{
+  "id": "master-interaction-checkpoints",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-checkpoint-every-interaction",
+  "behaviour": "Every typed operator prompt in a master seat creates a dated checkpoint and its accepted Stop appends the final answer to the same turn. Automated and worker turns are excluded. Successor master briefs and the checkpoint read command print newest seat records first.",
+  "seam": "hooks.hook_manager.on_user_prompt_submit and on_stop; scripts.seat_brief.main",
+  "tests": [
+    "tests/context/test_master_checkpoints.py::test_prompt_creates_a_dated_record_with_exact_words_and_stop_appends_the_answer",
+    "tests/context/test_master_checkpoints.py::test_identical_prompts_are_distinct_turns_and_stop_replay_is_idempotent",
+    "tests/context/test_master_checkpoints.py::test_automated_turn_cannot_append_to_the_previous_operator_record",
+    "tests/context/test_master_checkpoints.py::test_blocked_stop_keeps_the_operator_turn_pending",
+    "tests/context/test_master_checkpoints.py::test_sessions_pair_their_own_answers_and_pinned_master_survives_environment_change",
+    "tests/context/test_master_checkpoints.py::test_workers_and_standalone_sessions_do_not_write_checkpoints",
+    "tests/seat_brief/test_checkpoints.py::test_checkpoint_command_reads_latest_records_first_without_changing_them",
+    "tests/seat_brief/test_checkpoints.py::test_successor_master_brief_reads_checkpoints_before_culture_and_preserves_its_byte_budget",
+    "tests/seat_brief/test_checkpoints.py::test_checkpoint_command_reports_an_empty_store"
+  ]
+}

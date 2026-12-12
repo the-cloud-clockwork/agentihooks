@@ -1,0 +1,68 @@
+from pathlib import Path
+
+import fakeredis
+import pytest
+
+from scripts import seat_brief
+from scripts.seat_brief import sources
+from scripts.swarm import runtime
+from scripts.swarm.store import AgentRecord, RedisStore
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(runtime, "SWARM_HOME", tmp_path)
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.put_agent("sw", AgentRecord("master@1-1", "master", "master", seat="master@sw"))
+    monkeypatch.setattr(sources, "connect", lambda: store)
+    return tmp_path
+
+
+def environ(**extra: str) -> dict[str, str]:
+    return {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "master@1-1", **extra}
+
+
+def record(home: Path, name: str, text: str) -> Path:
+    path = home / "sw" / "master" / "checkpoints" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_checkpoint_command_reads_latest_records_first_without_changing_them(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    old = record(home, "2026-12-10T1200Z.md", "old operator\nold master")
+    new = record(home, "2026-12-12T1400Z.md", "latest operator\nlatest master")
+    before = {path: path.read_bytes() for path in (old, new)}
+    assert seat_brief.main(["checkpoints", "--limit", "2"], environ()) == 0
+    output = capsys.readouterr().out
+    assert output.index("latest operator") < output.index("old operator")
+    assert "latest master" in output and "old master" in output
+    assert all(path.read_bytes() == data for path, data in before.items())
+    assert seat_brief.main(["checkpoints", "--limit", "1"], environ()) == 0
+    output = capsys.readouterr().out
+    assert "latest master" in output and "old operator" not in output
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_successor_master_brief_reads_checkpoints_before_culture_and_preserves_its_byte_budget(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    record(home, "2026-12-12T1400Z.md", "operator asks checkpoint\nmaster reports the diff\n" + "é" * 20000)
+    assert seat_brief.main(["brief"], environ(AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES="1600")) == 0
+    output = capsys.readouterr().out
+    assert "operator asks checkpoint" in output
+    assert output.index("operator asks checkpoint") < output.index("Culture:")
+    assert "agentihooks seat checkpoints" in output
+    assert len(output.encode()) <= 1600
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_checkpoint_command_reports_an_empty_store(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert seat_brief.main(["checkpoints"], environ()) == 0
+    assert "none" in capsys.readouterr().out.lower()
+    assert not (home / "sw" / "master" / "checkpoints").exists()
