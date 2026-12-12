@@ -82,6 +82,7 @@ class Item:
     fyi: bool = False
     task: str = ""
     delivery_session: str = ""
+    scheduler_cron: bool = False
 
 
 def now_ms():
@@ -252,6 +253,7 @@ class InboxStore:
             sequence=self.redis.incr(self.key("sequence", address)),
             fyi=fyi,
             task=task,
+            scheduler_cron=self.scheduler_cron,
         )
         key = self.key("item", item.id)
         masters = self.pool.masters_for(sender, address) if home == self.world and requested == address else []
@@ -1257,8 +1259,8 @@ def _index_current(indexed, size, total: int) -> bool:
     return bool(indexed) and size is not None and int(size) == total
 
 
-def _fields(item):
-    return {k: str(v) for k, v in asdict(item).items()}
+def _fields(item: Item) -> dict[str, str]:
+    return {k: str(v) for k, v in asdict(item).items() if k != "scheduler_cron" or v}
 
 
 def _order(item: Item) -> tuple[int, int, str]:
@@ -1281,7 +1283,7 @@ def _item(raw, item_id):
     return _parsed(raw)
 
 
-def _parsed(raw):
+def _parsed(raw: dict[str, str]) -> Item:
     known = {field.name for field in fields(Item)}
     return Item(
         **{
@@ -1290,6 +1292,7 @@ def _parsed(raw):
             "updated_at": int(raw["updated_at"]),
             "sequence": int(raw.get("sequence", 0)),
             "fyi": raw.get("fyi") == "True",
+            "scheduler_cron": raw.get("scheduler_cron") == "True",
         }
     )
 
