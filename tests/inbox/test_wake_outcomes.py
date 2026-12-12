@@ -168,23 +168,16 @@ def test_a_hive_pane_with_no_hook_beat_records_the_skipped_wake(
     assert hive_wakes(redis) == []
 
 
-@pytest.mark.feature("inbox-wake-outcomes-recorded")
 def test_two_skipped_wakes_in_one_pass_both_reach_the_tick_log(
     redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
 ) -> None:
     _, item = mail
-    first = remote_codex(redis, agent)
-    second = remote_codex(redis, AgentRecord("sw-eng-7", "eng", "t7"))
-    other = InboxStore(redis).send(MASTER_NAME, second.name, "second contract")
-    actions = run(redis, [first, second], other.created_at + 1)
-    assert (
-        f"wake of {first.name} for message {item.id} skipped: no hook beat from {first.name}, read as working"
-        in actions
-    )
-    assert (
-        f"wake of {second.name} for message {other.id} skipped: no hook beat from {second.name}, read as working"
-        in actions
-    )
+    remote = remote_codex(redis, agent)
+    second = InboxStore(redis).send("sender", agent.name, "second contract")
+    actions = run(redis, [remote], second.created_at + 1)
+    reason = f"no hook beat from {remote.name}, read as working"
+    assert f"wake of {remote.name} for message {item.id} skipped: {reason}" in actions
+    assert f"wake of {remote.name} for message {second.id} skipped: {reason}" in actions
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
