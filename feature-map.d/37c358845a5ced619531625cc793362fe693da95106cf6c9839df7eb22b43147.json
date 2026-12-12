@@ -1,0 +1,11 @@
+{
+  "id": "progress-data-command",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-sends-progress-email",
+  "behaviour": "agentihooks progress-data <slug> prints the ledger collections the progress email links (tasks, freezes, plans, phases, followups, alerts) as one JSON object, so a skill script reaches the ledger through the agentihooks command and its own interpreter with no path setup.",
+  "seam": "scripts.swarm.progress_data.main through scripts.cli_delegates",
+  "tests": [
+    "tests/swarm/test_progress_data.py::test_progress_data_command_prints_the_collections_as_json",
+    "tests/swarm/test_progress_data.py::test_progress_data_command_runs_through_the_agentihooks_command_line"
+  ]
+}
