@@ -1,0 +1,318 @@
+import copy
+import re
+import sys
+from typing import Any
+from urllib.parse import unquote
+
+import pytest
+
+from scripts.hive import rollout
+
+HASH = "pod-template-hash"
+RELEASE = "agentihooks.io/release"
+REVISION = "deployment.kubernetes.io/revision"
+IMAGE = "ghcr.io/the-cloud-clockwork/agentihooks-hive-worker@sha256:" + "a" * 64
+OTHER = "ghcr.io/the-cloud-clockwork/agentihooks-hive-worker@sha256:" + "b" * 64
+SELECTOR = "app.kubernetes.io/component=worker-hive,app.kubernetes.io/instance=hive"
+
+
+def template(stamp: str | None, mode: str = "one") -> dict[str, Any]:
+    annotations = {"checksum/worktrees": "same"}
+    if stamp is not None:
+        annotations[RELEASE] = stamp
+    return {
+        "metadata": {
+            "labels": {"app.kubernetes.io/component": "worker-hive", "app.kubernetes.io/instance": "hive"},
+            "annotations": annotations,
+        },
+        "spec": {
+            "containers": [{"name": "worker-hive", "image": "worker:release", "env": [{"name": "MODE", "value": mode}]}]
+        },
+    }
+
+
+def same(first: dict[str, Any], second: dict[str, Any]) -> bool:
+    left, right = copy.deepcopy(first), copy.deepcopy(second)
+    left["metadata"]["labels"].pop(HASH, None)
+    right["metadata"]["labels"].pop(HASH, None)
+    return left == right
+
+
+def pod(name: str, owner: str, image: str, ready: bool = True) -> dict[str, Any]:
+    return {
+        "metadata": {"name": name, "ownerReferences": [{"uid": owner}]},
+        "status": {
+            "conditions": [{"type": "Ready", "status": str(ready)}],
+            "containerStatuses": [{"name": "worker-hive", "imageID": image}],
+        },
+    }
+
+
+class Hive:
+    """One hive namespace whose Deployment controller reconciles after every write, as eagerly as the real one can."""
+
+    def __init__(self, stamp: str | None = "2.17.1459", image: str = IMAGE, ready: bool = True) -> None:
+        self.deployment: dict[str, Any] = {
+            "metadata": {"name": "worker", "uid": "d1", "generation": 4, "annotations": {REVISION: "7"}},
+            "spec": {
+                "replicas": 1,
+                "selector": {"matchLabels": dict(template(None)["metadata"]["labels"])},
+                "template": template(stamp),
+            },
+            "status": {"observedGeneration": 4, "updatedReplicas": 1, "readyReplicas": 1, "availableReplicas": 1},
+        }
+        current = template(stamp)
+        current["metadata"]["labels"][HASH] = "h7"
+        self.replica_sets: dict[str, dict[str, Any]] = {
+            "worker-h7": {
+                "metadata": {
+                    "name": "worker-h7",
+                    "uid": "r7",
+                    "annotations": {REVISION: "7"},
+                    "ownerReferences": [{"uid": "d1"}],
+                },
+                "spec": {"replicas": 1, "template": current},
+            }
+        }
+        self.pods: dict[str, dict[str, Any]] = {"worker-h7-a": pod("worker-h7-a", "r7", image, ready)}
+        self.hook: dict[str, Any] = {
+            "metadata": {"name": "hook"},
+            "status": {"containerStatuses": [{"name": "rollout", "imageID": IMAGE}]},
+        }
+        self.writes: list[tuple[str, dict[str, Any]]] = []
+        self.created: list[str] = []
+        self.observes = True
+        self.refuse: str = ""
+        self.conflicts = 0
+
+    def reconcile(self) -> None:
+        spec = self.deployment["spec"]
+        if spec.get("paused"):
+            if self.observes:
+                self.deployment["status"]["observedGeneration"] = self.deployment["metadata"]["generation"]
+            return
+        matches = [item for item in self.replica_sets.values() if same(item["spec"]["template"], spec["template"])]
+        if not matches:
+            name = f"worker-n{len(self.created)}"
+            fresh = copy.deepcopy(spec["template"])
+            fresh["metadata"]["labels"][HASH] = name
+            for item in self.replica_sets.values():
+                item["spec"]["replicas"] = 0
+            self.replica_sets[name] = {
+                "metadata": {
+                    "name": name,
+                    "uid": name,
+                    "annotations": {REVISION: "8"},
+                    "ownerReferences": [{"uid": "d1"}],
+                },
+                "spec": {"replicas": 1, "template": fresh},
+            }
+            self.pods = {f"{name}-a": pod(f"{name}-a", name, IMAGE)}
+            self.created.append(name)
+        self.deployment["status"]["observedGeneration"] = self.deployment["metadata"]["generation"]
+
+    def apply(self, wanted: dict[str, Any]) -> None:
+        """Apply the synced pod template the way ArgoCD does once the PreSync hook returns."""
+        if wanted != self.deployment["spec"]["template"]:
+            self.deployment["spec"]["template"] = copy.deepcopy(wanted)
+            self.deployment["metadata"]["generation"] += 1
+        self.reconcile()
+
+    def request(self, method: str, path: str, body: Any = None) -> Any:
+        assert method in ("GET", "PUT")
+        route, _, query = path.partition("?")
+        if query:
+            assert method == "GET"
+            assert unquote(query) == f"labelSelector={SELECTOR}"
+        if method == "PUT":
+            if self.refuse and self.refuse in route:
+                raise RuntimeError("Kubernetes refused rollout request: 500")
+            if self.conflicts:
+                self.conflicts -= 1
+                raise rollout.Conflict()
+            self.writes.append((route, copy.deepcopy(body)))
+        if route == "/apis/apps/v1/namespaces/hive/deployments/worker":
+            if method == "PUT":
+                if body["spec"] != self.deployment["spec"]:
+                    self.deployment["metadata"]["generation"] += 1
+                self.deployment["spec"] = copy.deepcopy(body["spec"])
+                self.reconcile()
+            return copy.deepcopy(self.deployment)
+        if route.startswith("/apis/apps/v1/namespaces/hive/deployments/") and method == "GET":
+            return None
+        if route == "/apis/apps/v1/namespaces/hive/replicasets":
+            return {"items": copy.deepcopy(list(self.replica_sets.values()))}
+        written = re.fullmatch(r"/apis/apps/v1/namespaces/hive/replicasets/([^/]+)", route)
+        if written:
+            if method == "PUT":
+                self.replica_sets[written[1]] = copy.deepcopy(body)
+                self.reconcile()
+            return copy.deepcopy(self.replica_sets[written[1]])
+        if route == "/api/v1/namespaces/hive/pods":
+            return {"items": copy.deepcopy(list(self.pods.values()))}
+        if route == "/api/v1/namespaces/hive/pods/hook":
+            return copy.deepcopy(self.hook)
+        raise AssertionError(f"unexpected route {method} {path}")
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_an_annotation_only_sync_keeps_a_worker_already_on_the_release() -> None:
+    hive = Hive()
+    assert rollout.restamp(hive, "hive", "worker", "2.17.1460", IMAGE) is True
+    hive.apply(template("2.17.1460"))
+    assert hive.created == []
+    assert list(hive.pods) == ["worker-h7-a"]
+    assert hive.deployment["spec"]["paused"] is False
+    assert [(route.rsplit("/", 2)[-2], body["spec"].get("paused")) for route, body in hive.writes] == [
+        ("deployments", True),
+        ("replicasets", None),
+        ("deployments", False),
+    ]
+    assert hive.replica_sets["worker-h7"]["spec"]["template"]["metadata"]["annotations"][RELEASE] == "2.17.1460"
+    assert hive.replica_sets["worker-h7"]["spec"]["template"]["metadata"]["labels"][HASH] == "h7"
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_a_real_template_change_still_rolls_a_worker_on_the_release() -> None:
+    hive = Hive()
+    assert rollout.restamp(hive, "hive", "worker", "2.17.1460", IMAGE) is True
+    hive.apply(template("2.17.1460", mode="two"))
+    assert hive.created == ["worker-n0"]
+    assert list(hive.pods) == ["worker-n0-a"]
+
+
+def unknown_workers() -> list[tuple[str, Hive, str]]:
+    stale = Hive(image=OTHER)
+    unread = Hive(image="")
+    starting = Hive(ready=False)
+    doubled = Hive()
+    doubled.pods["worker-h7-b"] = pod("worker-h7-b", "r7", IMAGE)
+    stranger = Hive()
+    stranger.pods["worker-h7-a"]["metadata"]["ownerReferences"] = [{"uid": "r6"}]
+    leaving = Hive()
+    leaving.pods["worker-h7-a"]["metadata"]["deletionTimestamp"] = "2026-12-11T21:40:37Z"
+    unrevised = Hive()
+    unrevised.replica_sets["worker-h7"]["metadata"]["annotations"][REVISION] = "6"
+    adopted = Hive()
+    adopted.replica_sets["worker-h7"]["metadata"]["ownerReferences"] = [{"uid": "d0"}]
+    unserving = Hive()
+    unserving.deployment["status"]["readyReplicas"] = 0
+    paused = Hive()
+    paused.deployment["spec"]["paused"] = True
+    return [
+        ("another release", stale, IMAGE),
+        ("no image read", unread, IMAGE),
+        ("not ready", starting, IMAGE),
+        ("two pods", doubled, IMAGE),
+        ("pod of another replica set", stranger, IMAGE),
+        ("terminating pod", leaving, IMAGE),
+        ("replica set of another revision", unrevised, IMAGE),
+        ("replica set of another deployment", adopted, IMAGE),
+        ("deployment not serving", unserving, IMAGE),
+        ("deployment paused by hand", paused, IMAGE),
+        ("hook image unknown", Hive(), ""),
+    ]
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+@pytest.mark.parametrize(("case", "hive", "image"), unknown_workers(), ids=[case for case, _, _ in unknown_workers()])
+def test_a_worker_of_unknown_release_gets_no_write_and_rolls(case: str, hive: Hive, image: str) -> None:
+    assert rollout.restamp(hive, "hive", "worker", "2.17.1460", image) is False
+    assert hive.writes == []
+    hive.deployment["spec"]["paused"] = False
+    hive.apply(template("2.17.1460"))
+    assert hive.created == ["worker-n0"]
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+@pytest.mark.parametrize("stamp", ["2.17.1460", None])
+def test_a_worker_already_stamped_or_never_stamped_gets_no_write(stamp: str | None) -> None:
+    hive = Hive(stamp=stamp)
+    assert rollout.restamp(hive, "hive", "worker", "2.17.1460", IMAGE) is False
+    assert hive.writes == []
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_a_missing_worker_deployment_gets_no_write() -> None:
+    hive = Hive()
+    assert rollout.restamp(hive, "hive", "absent", "2.17.1460", IMAGE) is False
+    assert hive.writes == []
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+@pytest.mark.parametrize("fault", ["refused replica set", "pause never observed"])
+def test_a_failure_after_the_pause_unpauses_and_rolls_as_today(fault: str) -> None:
+    hive = Hive()
+    if fault == "refused replica set":
+        hive.refuse = "/replicasets/"
+    else:
+        hive.observes = False
+    assert rollout.restamp(hive, "hive", "worker", "2.17.1460", IMAGE, settle=0) is False
+    assert hive.deployment["spec"]["paused"] is False
+    assert hive.deployment["spec"]["template"]["metadata"]["annotations"][RELEASE] == "2.17.1460"
+    assert hive.created == ["worker-n0"]
+    hive.apply(template("2.17.1460"))
+    assert hive.created == ["worker-n0"]
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_a_refused_pause_leaves_the_worker_untouched() -> None:
+    hive = Hive()
+    hive.refuse = "/deployments/"
+    assert rollout.restamp(hive, "hive", "worker", "2.17.1460", IMAGE) is False
+    assert hive.writes == []
+    assert "paused" not in hive.deployment["spec"]
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+@pytest.mark.parametrize(("conflicts", "kept"), [(2, True), (3, False)])
+def test_a_raced_write_is_retried_twice_then_left_to_roll(conflicts: int, kept: bool) -> None:
+    hive = Hive()
+    hive.conflicts = conflicts
+    assert rollout.restamp(hive, "hive", "worker", "2.17.1460", IMAGE) is kept
+    assert hive.deployment["spec"].get("paused") in (None, False)
+    assert len(hive.writes) == (3 if kept else 0)
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_acquire_restamps_every_worker_only_with_a_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    hive = Hive()
+    calls: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(rollout, "Kubernetes", lambda: hive)
+    monkeypatch.setattr(rollout, "acquire", lambda *args, **kwargs: calls.append(("acquire",)))
+    monkeypatch.setattr(rollout, "restamp", lambda *args: calls.append(("restamp", *args)) or True)
+    monkeypatch.setenv("POD_NAME", "hook")
+    base = ["rollout", "acquire", "--hive-namespace", "hive", "--deployment", "worker,second"]
+    monkeypatch.setattr(sys, "argv", base)
+    rollout.main()
+    assert calls == [("acquire",)]
+    calls.clear()
+    monkeypatch.setattr(sys, "argv", [*base, "--release", "2.17.1460"])
+    rollout.main()
+    assert calls == [
+        ("acquire",),
+        ("restamp", hive, "hive", "worker", "2.17.1460", IMAGE),
+        ("restamp", hive, "hive", "second", "2.17.1460", IMAGE),
+    ]
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+@pytest.mark.parametrize("pod_name", ["", "missing"])
+def test_a_hook_that_cannot_read_its_own_image_keeps_no_worker(monkeypatch: pytest.MonkeyPatch, pod_name: str) -> None:
+    hive = Hive()
+    images: list[str] = []
+    monkeypatch.setattr(rollout, "restamp", lambda api, namespace, name, release, image: images.append(image))
+    if pod_name:
+        monkeypatch.setenv("POD_NAME", pod_name)
+    else:
+        monkeypatch.delenv("POD_NAME", raising=False)
+    original = hive.request
+
+    def unread(method: str, path: str, body: Any = None) -> Any:
+        if path.endswith("/pods/missing"):
+            raise RuntimeError("Kubernetes refused rollout request: 403")
+        return original(method, path, body)
+
+    hive.request = unread
+    rollout.keep(hive, "hive", "worker", "2.17.1460")
+    assert images == [""]
