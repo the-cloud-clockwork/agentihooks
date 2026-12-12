@@ -1,0 +1,17 @@
+{
+  "id": "lab-lease-live-groups-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-live-groups-before-merged",
+  "behaviour": "CI lab workers lease every pending queue class unit of a live merge group before any pending queue class unit of a merge group head the dev branch already reaches, oldest first inside each set. The first time the scheduler's retire step finds that dev reaches the head of a merge group grade still grading, Queue.demote marks every queue class job of that head and moves each pending one half a class band later, so it still sorts inside the queue class, ahead of promotion and backfill work, and units the scheduler admits for that head afterwards, as after an admit that failed before its group merged, are marked as they are enqueued. A reaped or retried job keeps its mark, a job that a more urgent class enqueues again drops it, jobs of the head ranked in another class keep their place, and a second demote marks nothing; the demote reads and marks through plain pipelines. A head whose demote failed is demoted again on the next pass.",
+  "seam": "scripts.ci_lab.queue.Queue.demote, reap and retry over fakeredis, scripts.ci_lab.leases.Leases.lease over fakeredis, and scripts.ci_lab.scheduler.Scheduler.tick with an expander that answers whether dev reaches a merge group head, an admit that failed before the group merged included",
+  "tests": [
+    "tests/ci_lab/test_queue.py::test_a_demoted_head_sorts_after_every_live_unit_of_the_queue_class_and_before_the_next_class",
+    "tests/ci_lab/test_queue.py::test_a_reaped_or_retried_unit_of_a_demoted_head_goes_back_behind_live_units_enqueued_after_it",
+    "tests/ci_lab/test_queue.py::test_a_second_demote_marks_nothing_through_plain_pipelines_and_leaves_the_heads_units_of_other_classes_in_place",
+    "tests/ci_lab/test_queue.py::test_a_demoted_job_a_more_urgent_class_enqueues_again_leaves_its_lag_behind",
+    "tests/ci_lab/test_leases.py::test_a_lease_grants_live_merge_group_work_before_a_demoted_heads_and_promotion_work_after_both",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_grade_queued_first_leases_after_a_live_group_queued_later",
+    "tests/ci_lab/test_scheduler_retire.py::test_units_admitted_for_a_merged_head_after_a_failed_admit_lease_after_a_live_group_queued_later",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_head_whose_demote_failed_is_asked_and_demoted_again_on_the_next_pass"
+  ]
+}

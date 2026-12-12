@@ -1,14 +1,16 @@
+import { readNotice } from "./read_state.js";
 import { CHAT_SEEN, SWARM } from "./config.js";
 import { $, grow, h, newId, store, when } from "./dom.js";
 import { doc, queue } from "./sync.js";
 import { hiddenDone } from "./state.js";
 import { attachable, attachmentsView, refreshTray, withAttachments } from "./media.js";
-import { entryBody, wireKeys } from "./threads.js";
-import { lastPage, limit, moreButton } from "./pages.js";
+import { entryBody, isAnswer, recentPage, wireKeys } from "./threads.js";
+import { limit, moreButton } from "./pages.js";
 
 let chatSeen = 0;
 
 export function renderChat() {
+  if (readNotice("chat", "chat-log")) { delete $("chat-log").dataset.sig; return; }
   $("chat-title").textContent = `Chat · ${doc.orchestrator || "swarm"}`;
   const log = $("chat-log");
   const list = doc.chat.filter((e) => !e.deleted);
@@ -17,12 +19,12 @@ export function renderChat() {
     delete log.dataset.sig;
     return log.replaceChildren();
   }
-  const page = lastPage("chat", list, () => null);
+  const page = recentPage("chat", list, () => null);
   const sig = `${limit("chat")}:` + page.map((e) => `${e.id}${e.sending ? "~" : ""}`).join();
   if (log.dataset.sig === sig) return;
   const stick = log.dataset.sig === undefined || log.scrollHeight - log.scrollTop - log.clientHeight < 48;
   log.dataset.sig = sig;
-  log.replaceChildren(moreButton("chat", list.length, "older messages", renderChat, "div") || "", ...page.map((e) => h("div", { class: "entry" + (e.by === "operator" ? " mine" : "") + (e.sending ? " sending" : "") },
+  log.replaceChildren(moreButton("chat", list.length, "older messages", renderChat, "div") || "", ...page.map((e) => h("div", { class: "entry" + (e.by === "operator" ? " mine" : "") + (e.sending ? " sending" : "") + (isAnswer(e) ? " reply" : "") },
     h("div", { class: "entry-head" }, h("span", { class: "who", text: chatWho(e) }), h("span", { text: when(e.at) })),
     entryBody(e.text, new Set([...doc.tasks.map((t) => t.id), ...hiddenDone(doc, "tasks")])), attachmentsView(e.attachments))));
   if (!list.length) log.append(h("div", { class: "empty", text: "No messages yet." }));

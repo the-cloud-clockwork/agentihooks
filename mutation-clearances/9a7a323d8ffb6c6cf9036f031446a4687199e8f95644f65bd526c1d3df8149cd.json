@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/stats_dependencies.py:scripts.ci_mutation.stats_dependencies.x_read_failures:767a8f227566af090cda75520efc0885ee84c6bf019fa32cacafe22da14c06a1": {
+    "reader": "Standards",
+    "reason": "Changing cast(list[Any], reasons) to cast(None, reasons) changes only the unused type argument. typing.cast returns reasons unchanged; the list guard, iteration, validation and resulting failures remain identical."
+  }
+}

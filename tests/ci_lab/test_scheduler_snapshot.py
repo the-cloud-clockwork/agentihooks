@@ -7,14 +7,22 @@ from contextlib import contextmanager
 
 import pytest
 
-from scripts.ci_lab import budget, lease_api, metrics, scheduler
+from scripts.ci_lab import lease_api, metrics, scheduler
 from scripts.ci_lab.capacity import Load, document
 from tests.ci_lab.test_scheduler import HEAD_A, Run, _built, _read, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
-POLICY = budget.Policy(100.0, {})
-LEASE = json.dumps({"worker": "w", "free_slots": 1, "capabilities": [], "wait_ms": 0}).encode()
+LEASE = json.dumps(
+    {
+        "worker": "w",
+        "free_slots": 1,
+        "free_memory_bytes": 100 * 1024**3,
+        "memory_bytes": 100 * 1024**3,
+        "capabilities": [],
+        "wait_ms": 0,
+    }
+).encode()
 AGE_ZERO = "\nci_lab_load_age_seconds 0.0\n"
 RUNNING = 'ci_lab_units_running{class="promotion"}'
 
@@ -25,14 +33,12 @@ def _samples(text: str) -> set[str]:
 
 def _fresh(run: Run, load: Callable[[int], Load], now: int) -> set[str]:
     registry = metrics.Registry()
-    spending = budget.Budget(run.lab.client, lambda: now, POLICY)
-    metrics.observe_load(registry, budget.observe(load(now), spending.status()))
+    metrics.observe_load(registry, load(now))
     return _samples(registry.render())
 
 
 def _document(run: Run, load: Callable[[int], Load], now: int) -> object:
-    spending = budget.Budget(run.lab.client, lambda: now, POLICY)
-    return json.loads(json.dumps(document(budget.observe(load(now), spending.status()))))
+    return json.loads(json.dumps(document(load(now))))
 
 
 def _named(served: set[str], fresh: set[str]) -> set[str]:
@@ -61,9 +67,8 @@ def _serving(run: Run, now: list[int]) -> Iterator[tuple[str, str]]:
 
 @contextmanager
 def _listening(run: Run, now: list[int]) -> Iterator[tuple[str, str]]:
-    spending = budget.Budget(run.lab.client, lambda: now[0], POLICY)
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: now[0])
-    servers = scheduler.listen(run.engine, run.leases(), routes, spending, lambda: now[0], (0, 0, 0))
+    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: now[0], (0, 0, 0))
     loops = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
     for loop in loops:
         loop.start()

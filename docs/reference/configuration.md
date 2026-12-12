@@ -250,7 +250,7 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AGENTIHOOKS_MASTER_CLAUDE_LOGIN` | `false` | Gates master login placement for swarm masters (see [Master claude ai login](account-login.md#master-claude-ai-login)); route `claude-ai`, front door masters included, works with it on or off |
 | `AGENTIHOOKS_MASTER_LOGIN_ORDER` | — | Comma list of claude ai login emails in preference order, read by `--route claude-ai` and master login placement; logins it does not name follow in slot order (see [Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login)) |
 | `AGENTIHOOKS_MASTER_LOGIN_SLOTS` | `5` | Number of stored claude ai login slots |
-| `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | 7-day left % on the first entry of `AGENTIHOOKS_MASTER_LOGIN_ORDER` at or under which nothing new places there (claude-ai route, master login placement, worker token routing, controller admission); a master already there gets a handoff directive |
+| `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | 7-day left % on the first entry of `AGENTIHOOKS_MASTER_LOGIN_ORDER` at or under which nothing new places there (master login placement, worker token routing, controller admission; the claude-ai route only tries it last); a master already there gets a handoff directive |
 | `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the [quota usage banner](../pillars/load-balancing.md#quota-usage-banner) on every prompt and on the tool call cadence |
 | `QUOTA_USAGE_TOOL_CALLS` | `5` | Tool calls between quota usage banners |
 | `QUOTA_USAGE_STALE_SEC` | `300` | Age in seconds after which a quota reading is ignored by the banner and the quota policy |
@@ -513,11 +513,13 @@ settings on each adapter call. Its command reads `REDIS_URL` at invocation time.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_URL` | Built in gateway | HTTPS API base; HTTP also accepts loopback or cluster Service hosts ending in `.svc` or `.svc.cluster.local` |
-| `AGENTIHOOKS_INSTRUCTION_REGISTER_KEY` | Empty | Gateway bearer key, passed only by environment reference |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_KEY` | Empty | Gateway bearer key, passed only by environment reference; workstation launchers and shells read it from OpenBao `k8s/gateway-tools` field `LITELLM_KEY` when unset |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL` | `instruction-register-embedding` | Embedding route, which supplies dimension reduction; the default route accepts its alias or its known upstream model identity |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION` | `256` | Expected embedding dimension; reindex after changing it or the model |
 | `AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL` | `instruction-register-rerank` | Chat route for relevance scoring |
-| `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat route returning superseded candidate indices as strict JSON |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL` | `instruction-register-judge` | Chat route returning a keep or replace verdict per candidate index as strict JSON |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_RELEVANCE_FLOOR` | `0.5` | Lowest reranker score a candidate needs to reach the judge; must be finite |
+| `AGENTIHOOKS_INSTRUCTION_REGISTER_SIMILARITY_FLOOR` | `0.7` | Lowest cosine to the new instruction a stored one needs to reach the reranker and the judge; must be finite |
 
 ---
 

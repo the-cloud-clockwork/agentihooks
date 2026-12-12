@@ -1,0 +1,14 @@
+{
+  "id": "queue-shards-balance-wall-seconds",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-wall-balance",
+  "behaviour": "Merge queue unit shards balance on stored wall seconds with the worker count each queue shard runs. The queue planner keeps the stored wall seconds as its balancing costs and writes them into the snapshot the shards read, even when CPU seconds were restored, and splits every candidate shard count with the runner CPU request rounded up as the worker count, or four without a request. Every queue shard and its rerun partition their tests with that same worker count and consume the queue shard count variable so the tests they run never see it, while every other sharded run keeps four workers.",
+  "seam": "tests.queue_shards.main and _predicted, tests.conftest._shard_files, scripts.ci_cpu_quota.request_workers",
+  "tests": [
+    "tests/test_queue_shards.py::test_the_queue_planner_splits_with_the_workers_a_queue_shard_runs",
+    "tests/test_queue_shards.py::test_a_queue_shard_partitions_with_the_workers_its_cpu_request_gives",
+    "tests/test_queue_shards.py::test_the_queue_planner_prices_the_partition_each_queue_shard_runs",
+    "tests/test_queue_shards.py::test_the_queue_planner_balances_the_stored_wall_seconds_when_cpu_seconds_were_restored",
+    "tests/test_ci_cpu_quota.py::test_the_queue_worker_count_rounds_the_cpu_request_up"
+  ]
+}

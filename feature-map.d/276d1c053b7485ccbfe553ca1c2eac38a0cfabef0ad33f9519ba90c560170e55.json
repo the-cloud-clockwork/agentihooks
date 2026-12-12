@@ -1,0 +1,12 @@
+{
+  "id": "env-file-multiline-quoted-values-load-whole",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-vm-desktop-deps",
+  "behaviour": "The agentihooks env file autoload reads a quoted value that opens on one line and closes on a later one as one value joined with newlines, the way systemd EnvironmentFile and the shell read it, so a PEM private key written over several lines in ~/.agentihooks/*.env loads whole and the line after it still loads; the key is still named in the multi line report.",
+  "seam": "hooks.config._parse_env_file",
+  "tests": [
+    "tests/test_config.py::TestMultilineEnvValues::test_loader_keeps_every_line_of_a_quoted_multiline_value",
+    "tests/test_config.py::TestMultilineEnvValues::test_loader_joins_only_values_whose_quote_stays_open",
+    "tests/test_config.py::TestMultilineEnvValues::test_loader_numbers_a_bad_name_after_a_multiline_value_by_its_own_line"
+  ]
+}

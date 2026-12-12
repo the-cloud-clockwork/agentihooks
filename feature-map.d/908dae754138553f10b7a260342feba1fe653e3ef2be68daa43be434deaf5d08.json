@@ -1,0 +1,14 @@
+{
+  "id": "herdr-dead-master-tab-sweep",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dead-tab-sweep-master-tabs",
+  "behaviour": "The dead tab sweep closes a master seat tab herdr restored as a bare shell after a reboot, and keeps a master seat tab whose pane runs the master or its launcher; each tab is judged by its own panes, so a relaunched master keeps its tab while its restored twin with the same label closes. A tab holding a pane recorded on an unfinished swarm agent is kept whatever its label, so a reboot resume can reopen the agent in that pane; a master tab is kept by its own live panes and its recorded pane, never by matching a live agent name to its label.",
+  "seam": "herdr_gc.close_dead_tabs over the herdr tab list and the recorded pane ids the hive daemon heartbeat reads from the swarm store, the tabs it returns and closes",
+  "tests": [
+    "tests/test_herdr_gc.py::test_a_restored_master_seat_tab_with_no_live_session_closes",
+    "tests/test_herdr_gc.py::test_a_master_seat_tab_whose_session_runs_is_kept",
+    "tests/test_herdr_gc.py::test_a_relaunched_master_keeps_its_tab_while_its_restored_twin_closes",
+    "tests/test_herdr_gc.py::test_a_bare_tab_holding_a_recorded_agent_pane_is_kept",
+    "tests/hive/test_daemon.py::test_the_sweep_holds_the_panes_recorded_on_unfinished_agents"
+  ]
+}

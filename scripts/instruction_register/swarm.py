@@ -15,30 +15,41 @@ if TYPE_CHECKING:
 
 
 def build(client: Any, source: Source, embedder: Embedder | None = None) -> Register:
-    if not settings().key:
+    config = settings()
+    if not config.key:
         raise ValueError("instruction gateway is not configured")
     shared = embedder if embedder is not None else fail_fast()
-    return Register(shared, GatewayReranker(), ChatJudge(), RedisVectorStore(client), source)
+    return Register(
+        shared,
+        GatewayReranker(),
+        ChatJudge(),
+        RedisVectorStore(client),
+        source,
+        floors=config.floors,
+    )
 
 
 def fail_fast() -> FailFastEmbedder:
     return FailFastEmbedder(GatewayEmbedder())
 
 
-def index_missing(engine: Register, client: Any, namespace: str, incoming: str) -> tuple[Outcome, ...]:
+def index_missing(
+    engine: Register, client: Any, namespace: str, incoming: str, embedder: Embedder | None = None
+) -> tuple[Outcome, ...]:
+    backfill = engine.embedder if embedder is None else embedder
     known = set(RedisVectorStore(client).references(namespace))
     failed: list[Outcome] = []
     for entry in engine.source.entries(namespace):
         if entry.ref != incoming and entry.ref not in known:
             try:
-                vector = engine.embedder.embed(entry.text)
+                vector = backfill.embed(entry.text)
             except Exception as error:
-                failed.append(Outcome(entry, reason=f"embed: {error}"))
+                failed.append(Outcome(entry, reason=f"embed: {error}", failed_stages=("embed",)))
                 continue
             try:
                 engine.store.put(namespace, entry, vector)
             except Exception as error:
-                failed.append(Outcome(entry, reason=f"store: {error}"))
+                failed.append(Outcome(entry, reason=f"store: {error}", failed_stages=("store",)))
     return tuple(failed)
 
 
@@ -49,6 +60,16 @@ def configuration_outcome(instruction: Instruction, error: ValueError) -> Outcom
         else "configuration failed"
     )
     return Outcome(instruction, reason=reason)
+
+
+def configuration_outcomes(
+    client: Any, source: NoteSource | CultureSource, incoming: Instruction, error: ValueError
+) -> tuple[Outcome, ...]:
+    known = set(RedisVectorStore(client).references(source.namespace))
+    skipped = [
+        entry for entry in source.entries(source.namespace) if entry.ref != incoming.ref and entry.ref not in known
+    ]
+    return tuple(configuration_outcome(entry, error) for entry in (*skipped, incoming))
 
 
 def collect(failed: list[Outcome] | None, outcomes: Iterable[Outcome]) -> None:
@@ -66,9 +87,9 @@ def register_note(
     try:
         engine = build(memory.redis, source)
     except ValueError as error:
-        collect(failed, (configuration_outcome(Instruction(str(number), note["text"]), error),))
+        collect(failed, configuration_outcomes(memory.redis, source, Instruction(str(number), note["text"]), error))
         return ()
-    missing = index_missing(engine, memory.redis, source.namespace, str(number))
+    missing = index_missing(engine, memory.redis, source.namespace, str(number), fail_fast())
     outcome = engine.register(source.namespace, note["text"], str(number))
     collect(failed, (*missing, outcome))
     return tuple(int(ref) for ref in outcome.removed)
@@ -82,10 +103,10 @@ def register_culture(culture: SwarmCulture, slug: str, line: str, failed: list[O
     try:
         engine = build(culture.redis, source)
     except ValueError as error:
-        collect(failed, (configuration_outcome(instruction, error),))
+        collect(failed, configuration_outcomes(culture.redis, source, instruction, error))
         return
     engine.store.delete(source.namespace, instruction.ref)
-    missing = index_missing(engine, culture.redis, source.namespace, instruction.ref)
+    missing = index_missing(engine, culture.redis, source.namespace, instruction.ref, fail_fast())
     collect(failed, (*missing, engine.register(source.namespace, instruction.text, instruction.ref)))
 
 
@@ -95,7 +116,7 @@ def reindex_source(
     try:
         engine = build(client, source, embedder)
     except ValueError as error:
-        return tuple(Outcome(entry, reason=str(error)) for entry in source.entries(namespace))
+        return tuple(configuration_outcome(entry, error) for entry in source.entries(namespace))
     return engine.reindex(namespace)
 
 

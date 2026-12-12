@@ -10,6 +10,7 @@ DELEGATED_CLIS = {
     "instructions": "scripts.instruction_register.cli",
     "trace": "scripts.trace_cli",
     "deps": "scripts.deps_preflight",
+    "gws": "scripts.gws_credentials",
     "quota": "scripts.agents_quota",
     "plan": "scripts.plans.cli",
     "workflow": "scripts.workflows.cli",

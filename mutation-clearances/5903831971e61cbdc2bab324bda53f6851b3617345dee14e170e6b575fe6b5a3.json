@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__github:654d605f6b2df3d669ed2daeba504897a2f9de523c714d3401e4079d7d6b658a": {
+    "reader": "standards_reader",
+    "reason": "\"X-GITHUB-API-VERSION\".capitalize() yields X-github-api-version, the same key \"X-GitHub-Api-Version\" produces, so the request is identical."
+  }
+}

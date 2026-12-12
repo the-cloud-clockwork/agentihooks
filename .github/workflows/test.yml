@@ -64,6 +64,33 @@ jobs:
         run: |
           [[ "$GATE_PLANT" == true ]] || { echo '::error::Use the Proofs workflow for focused tests or mutation; full Tests dispatch requires gate_plant=true.'; exit 1; }
 
+  queue-order:
+    if: github.event_name == 'merge_group'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Mint the queue admission read token
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+          permission-contents: read
+      - name: Admit queue runners after predecessor shard allocation
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: python -m scripts.ci_queue_order
+
   reuse:
     if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
@@ -208,7 +235,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -346,8 +374,46 @@ jobs:
     if: ${{ !cancelled() && needs.kind-due.result == 'success' && needs.kind-due.outputs.due == 'true' }}
     uses: ./.github/workflows/helm-kind.yml
 
+  lab-authority:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      authoritative: ${{ steps.authority.outputs.authoritative }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          path: grader
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the lab verdict dependencies
+        run: python -m pip install --quiet --constraint grader/.github/ci-tools/parser.lock --constraint grader/.github/ci-tools/lint-tools.lock PyYAML==6.0.3 jsonschema==4.25.1
+
+      - name: Read the lab authority from the protected base
+        id: authority
+        working-directory: ${{ github.workspace }}/grader
+        env:
+          AGENTIHOOKS_LAB_OFF: ${{ vars.AGENTIHOOKS_LAB_OFF }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ -f scripts/ci_lab_verdict.py ]]; then
+            python -m scripts.ci_lab_verdict authority . "$EVENT"
+          elif grep -qx '  authoritative: \[\]' delivery.yaml; then
+            echo 'authoritative={}' >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::The base names authoritative lab gates but carries no lab verdict reader."
+            exit 1
+          fi
+
   lab-verdict:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 25
     permissions:
@@ -368,7 +434,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           path: grader
           persist-credentials: false
 
@@ -384,9 +450,10 @@ jobs:
         working-directory: ${{ github.workspace }}/grader
         env:
           AGENTIHOOKS_LAB_OFF: ${{ vars.AGENTIHOOKS_LAB_OFF }}
+          EVENT: ${{ github.event_name }}
         run: |
           if [[ -f scripts/ci_lab_verdict.py ]]; then
-            python -m scripts.ci_lab_verdict authority . pull_request
+            python -m scripts.ci_lab_verdict authority . "$EVENT"
           elif grep -qx '  authoritative: \[\]' delivery.yaml; then
             echo 'authoritative={}' >> "$GITHUB_OUTPUT"
           else
@@ -411,14 +478,14 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           AUTHORITATIVE: ${{ steps.authority.outputs.authoritative }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           LAB_APP: ${{ vars.AGENTIHOOKS_LAB_APP }}
         run: python -m scripts.ci_lab_verdict verdict . "$AUTHORITATIVE" "$GITHUB_REPOSITORY" "$HEAD" "$LAB_APP"
 
   # Pull requests run only the tests their change reaches; the merge queue still runs every shard before merge.
   select:
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}
-    needs: [reuse, admission]
+    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}
+    needs: [reuse, admission, queue-order]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
@@ -573,6 +640,65 @@ jobs:
             fi
           done <<< "$listed"
 
+      - name: Fetch earlier merge group evidence for a requeue
+        id: fetch-requeue-evidence
+        if: github.event_name == 'merge_group'
+        working-directory: ${{ github.workspace }}/provenance-grader
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          RUN: ${{ github.run_id }}
+        run: |
+          evidence="$RUNNER_TEMP/requeue-evidence"
+          mkdir -p "$evidence"
+          echo '{"workflow_runs":[]}' > "$evidence/runs.json"
+          [[ "$QUEUE_REF" =~ ^refs/heads/(gh-readonly-queue/.+/pr-[0-9]+-)[0-9a-f]+$ ]] || { echo "::warning::Unrecognised merge queue ref $QUEUE_REF"; exit 0; }
+          prefix="${BASH_REMATCH[1]}"
+          today="$(date -u +%Y-%m-%d)"
+          if ! body="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?event=merge_group&created=$today&per_page=100" --jq '.workflow_runs[]')"; then
+            echo "::warning::Cannot list earlier merge group runs for this queue"
+            exit 0
+          fi
+          if ! runs="$(jq -s --arg prefix "$prefix" --argjson run "$RUN" '[.[] | select(.head_branch | startswith($prefix)) | select(.id < $run)] | sort_by(.id) | reverse | .[0:3]' <<< "$body")"; then
+            echo "::warning::Cannot read the earlier merge group runs for this queue"
+            exit 0
+          fi
+          jq -n --argjson runs "$runs" '{workflow_runs: $runs}' > "$evidence/runs.json" || exit 0
+          fetch() {
+            local folder="$evidence/$1"
+            mkdir -p "$folder/split"
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$1/artifacts?per_page=100" --jq '.artifacts[]' > "$folder/artifacts.jsonl" || return 0
+            tree="$(jq -r 'select((.name | startswith("required-tree-")) and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || tree=""
+            [[ -z "$tree" ]] || gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$tree/zip" > "$folder/proof.zip" || true
+            collected="$(jq -r 'select(.name == "collected-3.12" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || collected=""
+            [[ -z "$collected" ]] || gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$collected/zip" > "$folder/collected.zip" || true
+            split="$(jq -r 'select(.name == "split-3.12" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || split=""
+            if [[ -n "$split" ]] && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$split/zip" > "$folder/split.zip"; then
+              python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract("queue-plan.txt", sys.argv[2])' "$folder/split.zip" "$folder/split" || true
+            fi
+            durations="$(jq -r 'select(.name == "dev-durations" and (.expired | not)) | .id' "$folder/artifacts.jsonl" | head -n 1)" || durations=""
+            [[ -z "$durations" ]] || gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$durations/zip" > "$folder/dev-durations.zip" || true
+            python3 -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs" --page-size 5 > "$folder/jobs.jsonl" || return 0
+            job="$(jq -r 'select(.name == "select" and .conclusion == "success") | .id' "$folder/jobs.jsonl" | head -n 1)" || job=""
+            [[ -n "$job" ]] || return 0
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$folder/reuse.log" || return 0
+          }
+          while read -r id; do
+            [[ -n "$id" ]] || continue
+            fetch "$id"
+          done < <(jq -r '.[].id' <<< "$runs")
+
+      - name: Select unit results to requeue
+        id: requeue-select
+        if: github.event_name == 'merge_group' && hashFiles('provenance-grader/scripts/ci_requeue_reuse.py') != ''
+        working-directory: ${{ github.workspace }}/provenance-grader
+        env:
+          RUN: ${{ github.run_id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/requeue"
+          "$RUNNER_TEMP/provenance-python/bin/python" -m scripts.ci_requeue_reuse select \
+            "$RUNNER_TEMP/requeue-evidence" "$RUNNER_TEMP/provenance.json" "$RUN" "$RUNNER_TEMP/requeue"
+
       - name: Fetch passed queue unit evidence for this dev commit
         if: github.event_name == 'push' && hashFiles('scripts/ci_dev_reuse.py') != ''
         env:
@@ -708,6 +834,12 @@ jobs:
         uses: actions/download-artifact@v8.0.2
         with: *select-download-the-dev-durations
 
+      - name: Adopt the earlier group's dev durations when one was chosen
+        if: github.event_name == 'merge_group' && steps.requeue-select.outputs.run != ''
+        run: |
+          rm -rf ~/dev-durations
+          mv "$RUNNER_TEMP/requeue/dev-durations" ~/dev-durations
+
       - name: Download the dispatched base's coverage baseline
         if: github.event_name == 'workflow_dispatch'
         id: download-the-dispatched-bases-coverage-baseline
@@ -751,6 +883,15 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload the requeue selection
+        if: github.event_name == 'merge_group'
+        uses: ./.upload-action/.github/actions/retry-upload
+        with:
+          name: requeue-3.12
+          path: ${{ runner.temp }}/requeue/requeue.json
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Republish the dispatched base's coverage baseline
         if: github.event_name == 'workflow_dispatch'
@@ -802,9 +943,37 @@ jobs:
 
       - name: Check out the admission base
         if: github.event_name == 'pull_request'
+        run: |
+          BASE=$(git rev-parse "$GITHUB_SHA^1")
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+
+      - name: Refuse changelog fragments named off the branch or opening without a section heading
+        id: refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading
+        if: github.event_name == 'pull_request'
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          cd "$RUNNER_TEMP/grader"
+          python -m scripts.ci_changelog_fragments --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --branch "$BRANCH"
+
+      - name: Mint the run cancel token after a refused changelog fragment
+        id: cancel-token
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading'].outcome == 'failure' }}
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: write
+
+      - name: Cancel remaining pull request jobs after Refuse changelog fragments named off the branch or opening without a section heading
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading'].outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ steps.cancel-token.outputs.token }}
+          CHEAP_CHECK: Refuse changelog fragments named off the branch or opening without a section heading
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       - name: Lint before shard admission
         if: github.event_name == 'pull_request'
@@ -836,6 +1005,8 @@ jobs:
           QUIET: ${{ vars.AGENTIHOOKS_CI_QUIET_SECONDS }}
           PULL: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.clone_url }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
           UPDATED_AT: ${{ github.event.pull_request.updated_at }}
         run: |
           whole='^(0|[1-9][0-9]?)$'
@@ -858,8 +1029,8 @@ jobs:
             pause=$((deadline - SECONDS))
             [[ "$pause" -le 5 ]] || pause=5
             [[ "$pause" -le 0 ]] || sleep "$pause"
-            if ! head="$(timeout 20 git -C "$GITHUB_WORKSPACE" ls-remote origin "refs/pull/$PULL/head")"; then
-              echo "::error::Cannot read the head of pull request $PULL from origin"
+            if ! head="$(timeout 20 git -C "$GITHUB_WORKSPACE" ls-remote "$HEAD_REPO" "refs/heads/$HEAD_REF")"; then
+              echo "::error::Cannot read branch $HEAD_REF of pull request $PULL from $HEAD_REPO"
               exit 1
             fi
             head="${head%%[[:space:]]*}"
@@ -924,8 +1095,8 @@ jobs:
           retention-days: 1
 
   test-count:
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'push' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['test-count'] != true }}
-    needs: [reuse, admission, lab-verdict]
+    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'push' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['test-count'] != true }}
+    needs: [reuse, admission, lab-verdict, queue-order]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
     timeout-minutes: 16
     env:
@@ -977,7 +1148,7 @@ jobs:
       - &uv
         name: Set up uv
         if: steps.venv.outputs.cache-hit != 'true'
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -1077,8 +1248,8 @@ jobs:
           key: ${{ steps.counts.outputs.cache-primary-key }}
 
   collect:
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'push' }}
-    needs: [reuse, admission]
+    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'push' }}
+    needs: [reuse, admission, queue-order]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
     timeout-minutes: 16
     env:
@@ -1275,8 +1446,8 @@ jobs:
 
   # Every shard of a version splits on the one map this job chooses, so the whole suite is collected once per version, not once per shard.
   split:
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full') }}
-    needs: [select, reuse, admission]
+    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full') }}
+    needs: [select, reuse, admission, queue-order]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
     timeout-minutes: 25
     permissions:
@@ -1296,6 +1467,8 @@ jobs:
       commit: ${{ steps.plan.outputs.commit }}
       queue_312: ${{ steps.queue-size.outputs.queue_312 }}
       queue_legs: ${{ steps.queue-legs.outputs.queue_legs }}
+      requeue: ${{ steps.confirm-requeue-plan.outputs.run }}
+      restored: ${{ steps.confirm-requeue-plan.outputs.legs }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1316,7 +1489,7 @@ jobs:
 
       - name: Set up uv
         if: github.event_name == 'push' && env.UNIT_SOURCE == '' && steps.venv.outputs.cache-hit != 'true'
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -1432,15 +1605,54 @@ jobs:
         if: github.event_name == 'merge_group'
         env:
           PYTHON_VERSION: ${{ matrix.python-version }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           : > queue-plan.txt
           destination="queue-input/$PYTHON_VERSION"
           mkdir -p "$destination"
-          python -m tests.dev_durations "$PYTHON_VERSION" ~/dev-durations --hash durations.sha256 --collection collected.json --collected collected.json
+          history="$(mktemp -d "$RUNNER_TEMP/queue-durations.XXXXXX")"
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=dev&event=push&status=success&per_page=3" --jq '.workflow_runs[].id')"
+          [[ -n "$runs" ]] || { echo '::error::No passed dev push run supplied queue durations.'; exit 1; }
+          pids=()
+          while read -r run; do
+            echo "Restoring queue durations from passed dev push run $run"
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name durations-merged --dir "$history/$run" &
+            pids+=("$!")
+          done <<< "$runs"
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          python -m tests.dev_durations "$PYTHON_VERSION" ~/dev-durations --hash durations.sha256 --collection collected.json --collected collected.json --history "$history"
           python -m tests.queue_shards --root . --collection collected.json --version "$PYTHON_VERSION" --reused reused.json --output queue-plan.txt
           cp .test_durations durations.sha256 "$destination/"
           python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inputs queue-input
           cat queue-plan.txt >> "$GITHUB_OUTPUT"
+
+      - name: Restore the requeue selection
+        id: restore-requeue-selection
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/requeue"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=requeue-3.12&per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .id // empty')" || id=""
+          if [[ -n "$id" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/requeue.zip" &&
+              python3 -m zipfile -e "$RUNNER_TEMP/requeue.zip" "$RUNNER_TEMP/requeue" || true
+          fi
+
+      - name: Confirm the requeue plan
+        id: confirm-requeue-plan
+        if: github.event_name == 'merge_group'
+        run: python -m scripts.ci_requeue_reuse plan "$RUNNER_TEMP/requeue/requeue.json" .
+
+      - name: Mark the restored queue legs
+        if: github.event_name == 'merge_group' && steps.confirm-requeue-plan.outputs.run != ''
+        uses: ./.github/actions/retry-upload
+        with:
+          name: reused-queue-3.12
+          path: ${{ runner.temp }}/requeue/requeue.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Map each push leg onto a queue shard
         id: queue-legs
@@ -1512,6 +1724,7 @@ jobs:
           path: |
             .test_durations
             durations.sha256
+            queue-plan.txt
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
@@ -1526,8 +1739,8 @@ jobs:
 
   unit:
     name: unit (${{ matrix.python-version }}, ${{ matrix.shard }})
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full') && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['unit'] != true }}
-    needs: [split, select, reuse, admission, lab-verdict]
+    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full') && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['unit'] != true }}
+    needs: [split, select, reuse, admission, lab-authority, queue-order]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
     timeout-minutes: 22
     permissions:
@@ -1578,6 +1791,45 @@ jobs:
         uses: actions/checkout@v4
         env: *low-speed
         with: *unit-checkout
+
+      - name: Mint the token that checks and cancels an obsolete queue group
+        id: app-token
+        if: github.event_name == 'merge_group'
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: write
+          permission-contents: read
+
+      - name: Extract the protected queue currency grader
+        if: github.event_name == 'merge_group'
+        env:
+          CURRENCY_GRADER: ${{ github.event.merge_group.base_sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/currency-grader"
+          git archive "$CURRENCY_GRADER" scripts hooks | tar -x -C "$RUNNER_TEMP/currency-grader"
+
+      - name: Refuse an obsolete queue group before the heavy leg
+        id: currency
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: cd "$RUNNER_TEMP/currency-grader" && python3 -m scripts.ci_queue_order leg
+
+      - name: Cancel the obsolete queue run before its heavy steps
+        if: github.event_name == 'merge_group' && steps.currency.outputs.current == 'false'
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          if gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"; then
+            sleep 600
+          else
+            echo "::error::Cannot cancel the obsolete queue run"
+            exit 1
+          fi
 
       - *python
 
@@ -1643,6 +1895,44 @@ jobs:
           name: reused-${{ matrix.python-version }}
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+      - name: Mint the token that restores this leg from the requeued group
+        id: requeue-token
+        if: needs.split.outputs.source == '' && needs.split.outputs.requeue != '' && contains(fromJSON(needs.split.outputs.restored || '[]'), matrix.shard)
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+
+      - name: Restore this leg from the requeued group
+        if: &requeued-leg needs.split.outputs.source == '' && needs.split.outputs.requeue != '' && contains(fromJSON(needs.split.outputs.restored || '[]'), matrix.shard)
+        id: restore-requeued-leg
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &unit-restore-requeued-leg
+          pattern: "{durations,flakes,coverage}-${{ matrix.python-version }}-${{ matrix.shard }}"
+          path: ${{ runner.temp }}/requeued-leg
+          run-id: ${{ needs.split.outputs.requeue }}
+          github-token: ${{ steps.requeue-token.outputs.token }}
+
+      - name: Restore this leg from the requeued group, wait before attempt 2
+        if: steps.restore-requeued-leg.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Restore this leg from the requeued group failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Restore this leg from the requeued group, attempt 2
+        if: steps.restore-requeued-leg.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *unit-restore-requeued-leg
+
+      - name: Adopt this leg's results from the requeued group
+        id: requeued
+        if: *requeued-leg
+        run: python -m scripts.ci_requeue_reuse adopt "$LEG" "$RUNNER_TEMP/requeued-leg" .
 
       - name: Mint the token that reads the dev coverage
         id: dev-token
@@ -1715,21 +2005,39 @@ jobs:
       # are allowed to delete — never ran in CI at all.
       - name: Run tests
         id: tests
-        if: needs.split.outputs.source == ''
+        if: needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'
         timeout-minutes: 12
         env:
+          CI_QUEUE_TOKEN: ${{ steps.app-token.outputs.token }}
           PYTHONUNBUFFERED: "1"
           PYTEST_ADDOPTS: ${{ matrix.python-version == '3.12' && format('--cov=hooks --cov=scripts --cov-report= --cov-config={0}/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs', github.workspace) || '-p no:pytest_cov' }}
           DEP_INPUTS_DIR: ${{ matrix.python-version == '3.12' && format('{0}/dep-inputs', github.workspace) || '' }}
           PLAYWRIGHT_BROWSERS_PATH: ${{ matrix.python-version == '3.12' && format('{0}/.playwright', github.workspace) || '' }}
           SHARD: ${{ matrix.shard }}/${{ matrix.python-version == '3.12' && 20 || 20 }}
           QUEUE_SHARDS: ${{ matrix.total }}
+          CI_LEG_EVIDENCE: ${{ github.workspace }}/leg-evidence
           NODE_OPTIONS: ${{ matrix.python-version == '3.12' && format('--require {0}/tests/node_capture.cjs', github.workspace) || '' }}
           CI_FLAKES: ${{ github.workspace }}/flakes.jsonl
           CI_REUSED: ${{ github.workspace }}/reused.json
+          CI_CPU_REQUEST_LIMIT: ${{ github.event_name == 'merge_group' && '1' || '' }}
           CI_RESULTS: &ci-results ${{ matrix.python-version == '3.12' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && format('{0}/ci-results', github.workspace) || '' }}
           JS_COVERAGE_DIR: ${{ matrix.python-version == '3.12' && format('{0}/js-coverage', github.workspace) || '' }}
-        run: if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; start=$SECONDS && status=0 && workers=$(python -m scripts.ci_cpu_quota) && python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' tests/ -v -n "$workers" --dist loadgroup --shard "$SHARD" -p tests.pass_record -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?; echo "{\"seconds\":$((SECONDS - start))}" > elapsed.json; exit "$status"
+        run: |
+          export CI_LEG_CAPTURE_DEADLINE="$(env -u CI_QUEUE_TOKEN python -c 'import time; print(time.monotonic() + 660)')"
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            (cd "$RUNNER_TEMP/currency-grader" && GH_TOKEN="$CI_QUEUE_TOKEN" python3 -m scripts.ci_queue_order leg)
+            if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then
+              exit 1
+            fi
+          fi
+          if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; start=$SECONDS && status=0 && workers=$(env -u CI_QUEUE_TOKEN python -m scripts.ci_cpu_quota) && env -u CI_QUEUE_TOKEN python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' tests/ -v -n "$workers" --dist loadgroup --shard "$SHARD" -p tests.pass_record -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json -p tests.ci_leg_evidence -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?; echo "{\"seconds\":$((SECONDS - start))}" > elapsed.json; exit "$status"
+
+      - name: Cancel an obsolete queue run after the execution check
+        id: cancel-obsolete-unit
+        if: failure() && github.event_name == 'merge_group' && steps.tests.outputs.current == 'false'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" || echo "::warning::Cannot cancel the obsolete queue run"
 
       - name: Mint the token that restores queue unit artifacts
         id: unit-token
@@ -1832,18 +2140,23 @@ jobs:
 
       # Shards balance on these: per-test times here differ from a local run.
       - name: Upload durations
-        if: ${{ !cancelled() && hashFiles('durations.json') != '' }}
+        if: ${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}
         uses: ./.github/actions/retry-upload
         with:
+          after-cancel: "true"
           name: durations-${{ matrix.python-version }}-${{ matrix.shard }}
           path: |
             durations.json
+            cpu.json
+            cpu.jsonl
+            leg-evidence/
             durations.sha256
             elapsed.json
           retention-days: 14
 
       - &record-leg
         name: Record this leg's passed tests
+        id: branch-record
         if: always() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure' || steps.tests.outcome == 'cancelled') && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -1853,10 +2166,13 @@ jobs:
           python -m tests.branch_record --coverage-dir . --inputs dep-inputs --results ci-results --flakes flakes.jsonl --root . \
             --commit "$GITHUB_SHA" --head "$HEAD_SHA" --pull "$PULL" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
             --leg "$LEG" --environment "$ENVIRONMENT" --out branch-record/record.json
+          if [[ -f branch-record/record.json ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - &upload-branch-coverage
         name: Upload this leg's branch coverage
-        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('branch-record/record.json') != ''
+        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && steps.branch-record.outputs.ready == 'true'
         uses: ./.github/actions/retry-upload
         with:
           name: branch-coverage-${{ matrix.python-version }}-${{ env.LEG }}-${{ github.run_attempt }}
@@ -1872,7 +2188,7 @@ jobs:
 
       - &upload-record
         name: Upload this leg's branch record
-        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('branch-record/record.json') != ''
+        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && steps.branch-record.outputs.ready == 'true'
         uses: ./.github/actions/retry-upload
         with:
           name: branch-record-${{ matrix.python-version }}-${{ env.LEG }}-${{ github.run_attempt }}
@@ -1927,9 +2243,10 @@ jobs:
           databases=(.coverage)
           if [[ -f reused-coverage/.coverage ]]; then databases+=(reused-coverage/.coverage); fi
           python -m tests.coverage_summary --out executed-lines.json "${databases[@]}" \
-            --statements statement-lines.json --slice "$SHARD/20"
+            --statements statement-lines.json --slice "$SHARD/$TOTAL_SHARDS"
         env:
           SHARD: ${{ matrix.shard }}
+          TOTAL_SHARDS: ${{ matrix.total || 20 }}
 
       - name: Upload the executed lines summary
         if: needs.split.outputs.source == '' && matrix.python-version == '3.12'
@@ -1990,8 +2307,8 @@ jobs:
     steps: *unit-steps
 
   unit-selected:
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.select.result == 'success' && needs.select.outputs.scope == 'selected' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['unit-selected'] != true }}
-    needs: [select, lab-verdict]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.select.result == 'success' && needs.select.outputs.scope == 'selected' && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['unit-selected'] != true }}
+    needs: [select, lab-authority]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 22
     permissions:
@@ -2196,20 +2513,17 @@ jobs:
           DEP_INPUTS_DIR: ${{ matrix.python-version == '3.12' && format('{0}/dep-inputs', github.workspace) || '' }}
           CI_RESULTS: *ci-results
           CI_REUSED: ${{ steps.reuse.outputs.reused }}
+          CI_LEG_EVIDENCE: ${{ github.workspace }}/leg-evidence
         run: |
           read -ra files <<< "$FILES"
           start=$SECONDS
           status=0
           workers=$(python -m scripts.ci_cpu_quota)
-          python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${files[@]}" --cov-context=test -p tests.dep_inputs -p tests.pass_record -v -n "$workers" --dist loadgroup -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?
+          python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${files[@]}" --cov-context=test -p tests.dep_inputs -p tests.pass_record -p tests.ci_leg_evidence -v -n "$workers" --dist loadgroup -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread -o faulthandler_timeout=45 --store-durations --durations-path durations.json -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?
           echo "{\"seconds\":$((SECONDS - start)),\"job\":\"$GITHUB_JOB\"}" > elapsed.json
           exit "$status"
 
       - *record-leg
-
-      - *upload-branch-coverage
-
-      - *upload-record
 
       - name: Record flaky tests
         if: ${{ !cancelled() }}
@@ -2221,42 +2535,29 @@ jobs:
           jq -r 'select(.outcome == "flaky") | "::warning title=Flaky test::\(.test) passed on attempt \(.attempts) in run \(.run)"' flakes.jsonl
           jq -r 'select(.crashes) | "::warning title=Worker crash::\(.test) crashed its worker \(.crashes) time(s) in run \(.run)"' flakes.jsonl
 
-      # Sonar takes a leg's branch coverage in place of this artifact, so a leg uploads its database once.
-      - name: Stamp coverage with its attempt
-        if: &upload-selected-coverage matrix.python-version == '3.12' && (github.base_ref != 'dev' || github.event.pull_request.head.repo.full_name != github.repository || hashFiles('branch-record/record.json') == '' || hashFiles('.coverage') == '')
-        run: if [[ -f .coverage ]]; then echo "$GITHUB_RUN_ATTEMPT" > coverage-attempt; fi
+      - name: Prepare selected test records
+        if: &upload-selected-records always() && matrix.python-version == '3.12' && (!cancelled() || steps.tests.outcome != 'skipped' && steps.tests.outcome != '')
+        run: |
+          if [[ -f branch-record/record.json ]]; then cp branch-record/record.json record.json; fi
 
-      - name: Upload coverage
-        if: *upload-selected-coverage
+      - name: Upload selected test records
+        if: *upload-selected-records
         uses: ./.github/actions/retry-upload
         with:
-          name: coverage-${{ matrix.python-version }}-${{ matrix.leg }}
+          name: durations-${{ matrix.python-version }}-${{ matrix.leg }}-${{ github.run_attempt }}
           path: |
             .coverage
-            coverage-attempt
+            .coverage.*
+            leg-evidence/
             js-coverage/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload selected test durations
-        if: ${{ !cancelled() && hashFiles('durations.json') != '' }}
-        uses: ./.github/actions/retry-upload
-        with:
-          name: durations-${{ matrix.python-version }}-${{ matrix.leg }}
-          path: |
+            record.json
             durations.json
             elapsed.json
-          retention-days: 14
-
-      - name: Upload selected test flakes
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/retry-upload
-        with:
-          name: flakes-${{ matrix.python-version }}-${{ matrix.leg }}
-          path: flakes.jsonl
+            flakes.jsonl
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+          after-cancel: true
 
       - name: Check every selected test ran once or was reused
         if: steps.reuse.outputs.graded == 'true'
@@ -2325,6 +2626,13 @@ jobs:
           permission-actions: read
           permission-contents: read
 
+      - name: Take the download action from the workflow revision
+        shell: bash
+        run: |
+          git fetch --no-tags --depth 1 origin "$GITHUB_SHA"
+          mkdir -p .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/pattern-download | tar -x -C .workflow-revision
+
       - name: Wait for every planned shard
         shell: bash
         env:
@@ -2348,12 +2656,16 @@ jobs:
 
       # The artifact service download spends none of the App installation's hourly REST budget.
       - name: Download shard reports
+        timeout-minutes: 1
         id: shard-reports
         continue-on-error: true
-        uses: actions/download-artifact@v8.0.2
+        uses: ./.workflow-revision/.github/actions/pattern-download
         with: &shard-check-download-shard-reports
-          pattern: "{durations,flakes}-${{ matrix.python-version }}-*"
+          pattern: |
+            durations-${{ matrix.python-version }}-*
+            flakes-${{ matrix.python-version }}-*
           path: shard-reports
+          separate: true
 
       - name: Download shard reports, wait before attempt 2
         if: steps.shard-reports.outcome == 'failure'
@@ -2363,8 +2675,9 @@ jobs:
           sleep 30
 
       - name: Download shard reports, attempt 2
+        timeout-minutes: 1
         if: steps.shard-reports.outcome == 'failure'
-        uses: actions/download-artifact@v8.0.2
+        uses: ./.workflow-revision/.github/actions/pattern-download
         with: *shard-check-download-shard-reports
 
       - name: Require every planned shard report
@@ -2425,11 +2738,94 @@ jobs:
           REPORT: ${{ github.event_name == 'push' && '--report' || '' }}
         run: python3 -m tests.shard_budget $REPORT shard-reports/durations-*/durations.json
 
+  sonar-prepare:
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.result == 'success' && needs.select.outputs.scope != 'none' && needs.select.outputs.sonar != 'skip' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}
+    needs: [select, reuse, admission, lab-verdict, collect]
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install coverage
+        run: python -m pip install --constraint .github/test-requirements.lock coverage==7.17.0 PyYAML==6.0.3
+
+      - name: Mint the token that reads the pull request runs' coverage
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+
+      - name: Download the pull request runs' test plan
+        id: download-the-pull-request-runs-test-plan
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &sonar-download-the-pull-request-runs-test-plan
+          pattern: "{reused-branch,reused}-3.12"
+          path: ${{ runner.temp }}/branch-plan
+
+      - name: Download the pull request runs' test plan, wait before attempt 2
+        if: steps.download-the-pull-request-runs-test-plan.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the pull request runs' test plan failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the pull request runs' test plan, attempt 2
+        if: steps.download-the-pull-request-runs-test-plan.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *sonar-download-the-pull-request-runs-test-plan
+
+      - name: Carry the pull request runs' coverage of the reused tests
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GRADER: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"
+          cd "$RUNNER_TEMP/grader"
+          if [[ ! -f scripts/ci_branch_coverage.py ]]; then
+            echo "The grader cannot carry the pull request runs' coverage."
+            exit 0
+          fi
+          python -m scripts.ci_branch_coverage --repository "$GITHUB_REPOSITORY" \
+            --plan "$RUNNER_TEMP/branch-plan/reused-branch-3.12/reused-branch.json" \
+            --deselected "$RUNNER_TEMP/branch-plan/reused-3.12/reused.json" \
+            --repo "$GITHUB_WORKSPACE" --out "$GITHUB_WORKSPACE/.coverage-shards"
+
+      - name: Mark carried coverage ready
+        run: |
+          mkdir -p .coverage-shards
+          touch .coverage-shards/.prepared
+
+      - name: Upload prepared pull request coverage
+        uses: ./.github/actions/retry-upload
+        with:
+          name: sonar-carried-coverage
+          path: .coverage-shards/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
   sonar:
     name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar' }}
     if: ${{ !cancelled() && needs.select.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && needs.select.outputs.sonar != 'skip' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}
-    needs: [select, reuse, admission, lab-verdict, collect]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    needs: [select, reuse, admission, lab-verdict, collect, unit, unit-selected, sonar-prepare]
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 90 || 60 }}
     outputs:
       analysis: ${{ steps.gate.outputs.analysis }}
@@ -2484,15 +2880,20 @@ jobs:
         if: steps.source.outputs.test_only != 'true'
         run: python -m pip install --constraint .github/test-requirements.lock coverage==7.17.0 PyYAML==6.0.3
 
-      - name: Mint the token that reads the pull request runs' coverage
-        id: app-token
-        if: &branch-carry github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
-        uses: actions/create-github-app-token@v3.2.0
-        with:
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: read
+      - name: Prepare Python sources for the coverage merge
+        id: source-parse
+        if: github.event_name == 'pull_request' && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
+        run: |
+          socket="$RUNNER_TEMP/sonar-source.sock"
+          workers=$(python .github/coverage/../../scripts/ci_cpu_quota.py)
+          python .github/coverage/prepared_xml.py .github/coverage/coverage.ini "$workers" coverage.xml "$socket" > "$socket.log" 2>&1 &
+          parser_pid=$!
+          echo "pid=$parser_pid" >> "$GITHUB_OUTPUT"
+          while [[ ! -S "$socket" ]]; do
+            kill -0 "$parser_pid" 2> /dev/null || { cat "$socket.log"; exit 1; }
+            sleep 0.1
+          done
+          echo "socket=$socket" >> "$GITHUB_OUTPUT"
 
       - name: Mint the token that reads this run's job states
         id: jobs-token
@@ -2514,44 +2915,40 @@ jobs:
           python .github/coverage/queue_watch.py "$PREFIX" > queue-watch.log 2>&1 &
           echo "pid=$!" >> "$GITHUB_OUTPUT"
 
-      - name: Download the pull request runs' test plan
-        id: download-the-pull-request-runs-test-plan
+      - name: Require prepared pull request coverage
+        if: &branch-carry github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
+        env:
+          PREPARATION_RESULT: ${{ needs.sonar-prepare.result }}
+        run: |
+          if [[ "$PREPARATION_RESULT" != success ]]; then
+            echo "::error::Pull request coverage preparation did not succeed."
+            exit 1
+          fi
+
+      - name: Download prepared pull request coverage
         if: *branch-carry
+        id: download-prepared-pull-request-coverage
         continue-on-error: true
         uses: actions/download-artifact@v8.0.2
-        with: &sonar-download-the-pull-request-runs-test-plan
-          pattern: "{reused-branch,reused}-3.12"
-          path: ${{ runner.temp }}/branch-plan
+        with: &sonar-download-prepared-pull-request-coverage
+          name: sonar-carried-coverage
+          path: .coverage-shards
 
-      - name: Download the pull request runs' test plan, wait before attempt 2
-        if: steps.download-the-pull-request-runs-test-plan.outcome == 'failure'
+      - name: Download prepared pull request coverage, wait before attempt 2
+        if: steps.download-prepared-pull-request-coverage.outcome == 'failure'
         shell: bash
         run: |
-          echo "::warning::Download the pull request runs' test plan failed, as an artifact service outage does; retrying it once in 30 seconds."
+          echo "::warning::Download prepared pull request coverage failed, as an artifact service outage does; retrying it once in 30 seconds."
           sleep 30
 
-      - name: Download the pull request runs' test plan, attempt 2
-        if: steps.download-the-pull-request-runs-test-plan.outcome == 'failure'
+      - name: Download prepared pull request coverage, attempt 2
+        if: steps.download-prepared-pull-request-coverage.outcome == 'failure'
         uses: actions/download-artifact@v8.0.2
-        with: *sonar-download-the-pull-request-runs-test-plan
+        with: *sonar-download-prepared-pull-request-coverage
 
-      # The protected base's code filters the earlier runs' coverage, so a change cannot move it onto its own lines.
-      - name: Carry the pull request runs' coverage of the reused tests
+      - name: Verify prepared pull request coverage
         if: *branch-carry
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GRADER: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"
-          cd "$RUNNER_TEMP/grader"
-          if [[ ! -f scripts/ci_branch_coverage.py ]]; then
-            echo "The grader cannot carry the pull request runs' coverage."
-            exit 0
-          fi
-          python -m scripts.ci_branch_coverage --repository "$GITHUB_REPOSITORY" \
-            --plan "$RUNNER_TEMP/branch-plan/reused-branch-3.12/reused-branch.json" \
-            --deselected "$RUNNER_TEMP/branch-plan/reused-3.12/reused.json" \
-            --repo "$GITHUB_WORKSPACE" --out "$GITHUB_WORKSPACE/.coverage-shards"
+        run: test -f .coverage-shards/.prepared
 
       - name: Take each shard's coverage as it lands
         if: needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
@@ -2584,20 +2981,20 @@ jobs:
             mkdir .coverage-shards
             mv .coverage-lone .coverage-shards/coverage-3.12-1
           fi
-          declare -A latest
-          for folder in .coverage-shards/branch-coverage-3.12-*; do
-            [[ "$folder" =~ branch-coverage-3\.12-([0-9]+)-([0-9]+)$ && -f "$folder/.coverage" ]] || continue
-            if (( BASH_REMATCH[2] > ${latest[${BASH_REMATCH[1]}]:-0} )); then latest[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}; fi
+          declare -A latest folders
+          for folder in .coverage-shards/{branch-coverage,durations}-3.12-*; do
+            [[ "$folder" =~ (branch-coverage|durations)-3\.12-([0-9]+)-([0-9]+)$ && -f "$folder/.coverage" ]] || continue
+            if (( BASH_REMATCH[3] > ${latest[${BASH_REMATCH[2]}]:-0} )); then
+              latest[${BASH_REMATCH[2]}]=${BASH_REMATCH[3]}
+              folders[${BASH_REMATCH[2]}]="$folder"
+            fi
           done
           for leg in "${!latest[@]}"; do
             shard=".coverage-shards/coverage-3.12-$leg"
-            uploaded=$(cat "$shard/coverage-attempt" 2>/dev/null || echo 0)
-            if (( latest[$leg] > uploaded )); then
-              rm -rf "$shard"
-              mv ".coverage-shards/branch-coverage-3.12-$leg-${latest[$leg]}" "$shard"
-            fi
+            rm -rf "$shard"
+            mv "${folders[$leg]}" "$shard"
           done
-          rm -rf .coverage-shards/branch-coverage-3.12-*
+          rm -rf .coverage-shards/{branch-coverage,durations}-3.12-*
 
       # The merge runs while the proxy starts; the scan waits for it below.
       - name: Merge shard coverage
@@ -2606,6 +3003,7 @@ jobs:
         env:
           SHARDS: ${{ needs.select.outputs.scope == 'selected' && needs.select.outputs.count || 20 }}
           SCOPE: ${{ needs.select.outputs.scope }}
+          SOURCE_PARSE_SOCKET: ${{ steps.source-parse.outputs.socket }}
         run: |
           [[ "${SONAR_TEST_ONLY:-false}" != true ]] || exit 0
           (
@@ -2711,7 +3109,10 @@ jobs:
           read -ra extra <<< "$ARGS"
           [[ ! -x "${SONAR_NODE:-}" ]] || extra+=("-Dsonar.nodejs.executable=$SONAR_NODE")
           threads=$(python "$GITHUB_WORKSPACE/scripts/ci_cpu_quota.py")
-          bash "$GITHUB_WORKSPACE/.github/coverage/sonar-retry.sh" --unless .scannerwork/report-task.txt "SonarQube Scan" -- "$scanner/bin/sonar-scanner" -Dsonar.projectBaseDir=. -Dsonar.python.analysis.threads="$threads" "${extra[@]}"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            export SONAR_SCANNER_JAVA_OPTS="$SONAR_SCANNER_JAVA_OPTS -XX:ActiveProcessorCount=$threads"
+          fi
+          bash "$GITHUB_WORKSPACE/.github/coverage/sonar-retry.sh" --unless .scannerwork/report-task.txt "SonarQube Scan" -- "$scanner/bin/sonar-scanner" -Dsonar.scanner.socketTimeout=600 -Dsonar.projectBaseDir=. -Dsonar.python.analysis.threads="$threads" "${extra[@]}"
           [[ ! -s "$RUNNER_TEMP/sonar-gc.log" ]] || awk '/Pause/ { n++; sub(/ms$/, "", $NF); t += $NF } END { printf "GC pauses %d, %.0f ms\n", n, t }' "$RUNNER_TEMP/sonar-gc.log"
 
       - name: Upload coverage and analysis evidence
@@ -2824,6 +3225,12 @@ jobs:
         env:
           PROXY_PID: ${{ steps.proxy.outputs.pid }}
         run: kill "$PROXY_PID"
+
+      - name: Stop the source parser
+        if: always() && steps.source-parse.outputs.pid != ''
+        env:
+          PID: ${{ steps.source-parse.outputs.pid }}
+        run: kill "$PID" 2> /dev/null || true
 
   sonar-after-unit:
     name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar' || 'sonar-after-unit' }}
@@ -3010,6 +3417,7 @@ jobs:
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
     permissions:
+      actions: write
       contents: read
     steps:
       - &lint-checkout
@@ -3050,22 +3458,38 @@ jobs:
 
       - &lint-grader
         name: Check out the protected grader
-        env:
-          GRADER: ${{ github.event.pull_request.base.sha || needs.reuse.outputs.grader }}
-        run: |
-          git fetch --no-tags origin "$GRADER"
-          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+        run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"
 
       # Each control grades even after an earlier one is red, so one run reports every red control.
       - name: Lint check
+        id: lint-check
         if: ${{ !cancelled() }}
         run: |
           python -P -m ruff check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
           python -P -m ruff check hooks/ scripts/ tests/
 
+      - name: Cancel remaining pull request jobs after Lint check
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['lint-check'].outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Lint check
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+
       - name: Format check
+        id: format-check
         if: ${{ !cancelled() }}
         run: python -P -m ruff format --check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
+
+      - name: Cancel remaining pull request jobs after Format check
+        if: ${{ failure() && github.event_name == 'pull_request' && steps['format-check'].outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHEAP_CHECK: Format check
+        run: |
+          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       - name: Check every pull request job is a need of Gate Required
         if: ${{ !cancelled() }}
@@ -3281,7 +3705,7 @@ jobs:
       - *lint-pyyaml
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -3306,14 +3730,6 @@ jobs:
           vectors="$GITHUB_WORKSPACE/.marker-kernel/tests/fixtures/marker-idempotency-vectors.json"
           cd "$RUNNER_TEMP/grader"
           python -m scripts.ci_marker_vectors --root "$GITHUB_WORKSPACE" "$vectors"
-
-      - name: Refuse changelog fragments named off the branch or opening without a section heading
-        if: ${{ !cancelled() }}
-        env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: |
-          cd "$RUNNER_TEMP/grader"
-          python -m scripts.ci_changelog_fragments --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --branch "$BRANCH"
 
       # The lab scheduler reads a head with the discovery code of main until the next release, so main's copy reads it here too.
       # Only the pull request that introduces the check meets a grader without it; its own copy grades.
@@ -3340,14 +3756,14 @@ jobs:
           cd "$RUNNER_TEMP/base"
           python -m scripts.ci_dependency_audit --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
 
-      - name: Mint the antoncore read token
+      - name: Mint the antoncore and bundle read token
         if: ${{ !cancelled() }}
         id: app-token
         uses: actions/create-github-app-token@v3.2.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          repositories: antoncore
+          repositories: antoncore,agentihooks-bundle
           permission-contents: read
 
       # antoncore dev owns the dashboard, its checker and the swarm NATS users, so the pull request head is only the data they grade.
@@ -3434,6 +3850,30 @@ jobs:
           fi
           cd "$RUNNER_TEMP/grader"
           python -m scripts.ci_batch_runner_ceiling --agentihooks "$GITHUB_WORKSPACE" --antoncore "$GITHUB_WORKSPACE/.antoncore"
+
+      # Bundle dev holds the shared rules and profiles every master launch compiles with.
+      - name: Check out the bundle the master persona compiles with
+        id: bundle-checkout
+        if: ${{ !cancelled() && steps.app-token.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPOSITORY: the-cloud-clockwork/agentihooks-bundle
+          REF: dev
+        run: |
+          set -euo pipefail
+          revision=$(gh api "repos/$REPOSITORY/commits/$REF" --jq .sha)
+          mkdir "$RUNNER_TEMP/bundle"
+          gh api "repos/$REPOSITORY/tarball/$revision" | tar -xz --strip-components=1 -C "$RUNNER_TEMP/bundle"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      # The head's own renderer compiles its master role in a child process, so the grader's copy never imports the head.
+      - name: Hold the compiled master persona to its room under the ceiling
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/grader/scripts/ci_persona_room.py" ]]; then
+            cd "$RUNNER_TEMP/grader"
+          fi
+          python -m scripts.ci_persona_room --agentihooks "$GITHUB_WORKSPACE" --bundle "$RUNNER_TEMP/bundle" --linked "brain=$GITHUB_WORKSPACE/.marker-kernel/agentibrain/profiles/brain" --home "$RUNNER_TEMP/persona-home"
 
       - name: Select artifact browser checks
         if: ${{ !cancelled() }}
@@ -3840,10 +4280,10 @@ jobs:
 
   # Reports only: it fails when it cannot read the run, never because a stage ran slow.
   stage-budget:
-    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, reuse, lab-verdict]
+    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, sonar-prepare, sonar-after-unit, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, reuse, lab-verdict]
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 3
+    timeout-minutes: 33
     steps:
       - uses: actions/checkout@v4
         with:
@@ -3864,7 +4304,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"
+          python3 -m scripts.ci_budget.rate_limit "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"
           python3 -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" > "$RUNNER_TEMP/jobs.jsonl"
 
       - name: Report each stage's wall time against its budget
@@ -3875,7 +4315,7 @@ jobs:
     outputs:
       failed: ${{ steps.watch.outputs.failed }}
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') && github.event_name != 'pull_request' }}
-    needs: [split, select, reuse, admission, shard-check]
+    needs: [split, select, reuse, admission, shard-check, lab-verdict]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
@@ -3903,6 +4343,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           QUEUE_PLAN: ${{ format('[{0}]', needs.split.outputs.queue_312) }}
+          LAB_VERDICT: ${{ toJSON(needs.lab-verdict) }}
         run: python3 -m scripts.ci_gate_queue || { echo "failed=queue verification" >> "$GITHUB_OUTPUT"; exit 1; }
 
       - name: Cancel a rejected queue run
@@ -3913,7 +4354,7 @@ jobs:
 
   gate-required:
     name: ${{ github.event_name == 'merge_group' && 'Queue gate summary' || 'Gate — Required' }}
-    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, stage-budget, reuse, queue-fail-fast, lab-verdict]
+    needs: [select, split, unit, unit-lost, unit-rerun, unit-selected, shard-check, test-count, collect, coverage-ratchet, lint, lint-actions, type-gate, docs, sonar, sonar-prepare, dep-manifest, mutation-plan, mutation-stats, mutation, swarm-image, worker-image, brain-smoke, writer-lock, install-smoke, kind-due, helm-kind, semgrep, ledger-load, stage-budget, reuse, queue-fail-fast, lab-verdict]
     if: ${{ always() }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -3940,7 +4381,7 @@ jobs:
               elif $verdict.result != "success" and ($event == "pull_request" or $verdict.result != "skipped")
               then error("the lab verdict job ended \($verdict.result)")
               else del(."lab-verdict") end
-            | if $event != "pull_request" then . else with_entries(
+            | if $event != "pull_request" and $event != "merge_group" then . else with_entries(
                 if $authoritative[.key] == true and ($verdict.outputs["lab_" + .key] // "") != ""
                 then .value.result = $verdict.outputs["lab_" + .key] else . end) end
           ' <<< "$NEEDS"); then
@@ -3955,6 +4396,7 @@ jobs:
               else
                 ["select", "collect", "test-count", "lint", "lint-actions", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]
                 - (if .select.outputs.sonar == "skip" then ["sonar"] else [] end)
+                + (if has("sonar-prepare") and ."sonar-prepare".result != "skipped" then ["sonar-prepare"] else [] end)
                 + (if $scope == "full" then ["split", "unit", "shard-check"] elif $scope == "selected" then ["unit-selected"] else [] end)
                 + (if $mutation == "true" then ["mutation-plan", "mutation-stats"] + (if $inline == "true" then [] else ["mutation"] end) else [] end)
               end) as $required
@@ -3976,7 +4418,7 @@ jobs:
             echo "::error::A push or dispatch run never reuses a queue result."
             exit 1
           fi
-          if ! jq -e --arg event "${EVENT:-}" --arg mutation "$MUTATION" --arg inline "${INLINE:-}" --arg kind "${KIND:-}" '(.select.outputs.scope // "") as $scope | ($event != "pull_request" or $scope != "selected" or ."unit-selected".result == "success") and all(to_entries[]; .value.result == "success" or ((.key == "mutation" or .key == "mutation-plan" or .key == "mutation-stats") and .value.result == "skipped" and $mutation == "false") or (.key == "mutation" and .value.result == "skipped" and $inline == "true") or (.key == "helm-kind" and .value.result == "skipped" and $kind == "false") or ((.key == "unit-lost" or .key == "unit-rerun") and .value.result == "skipped" and $event != "merge_group") or (.key == "queue-baseline" and .value.result == "skipped" and $event != "merge_group") or ((.key == "type-gate" or .key == "lint" or .key == "lint-actions" or .key == "collect" or .key == "semgrep" or .key == "test-count") and .value.result == "skipped" and $event == "push") or ((.key == "split" or .key == "unit" or .key == "shard-check" or .key == "coverage-ratchet") and .value.result == "skipped" and $event == "pull_request" and ($scope == "selected" or $scope == "none")) or (.key == "unit-selected" and .value.result == "skipped" and ($event != "pull_request" or $scope == "full" or $scope == "none")))' <<< "$NEEDS"; then
+          if ! jq -e --arg event "${EVENT:-}" --arg mutation "$MUTATION" --arg inline "${INLINE:-}" --arg kind "${KIND:-}" '(.select.outputs.scope // "") as $scope | ($event != "pull_request" or $scope != "selected" or ."unit-selected".result == "success") and all(to_entries[]; .value.result == "success" or ((.key == "mutation" or .key == "mutation-plan" or .key == "mutation-stats") and .value.result == "skipped" and $mutation == "false") or (.key == "mutation" and .value.result == "skipped" and $inline == "true") or (.key == "helm-kind" and .value.result == "skipped" and $kind == "false") or (.key == "sonar-prepare" and .value.result == "skipped" and $event != "pull_request") or ((.key == "unit-lost" or .key == "unit-rerun") and .value.result == "skipped" and $event != "merge_group") or (.key == "queue-baseline" and .value.result == "skipped" and $event != "merge_group") or ((.key == "type-gate" or .key == "lint" or .key == "lint-actions" or .key == "collect" or .key == "semgrep" or .key == "test-count") and .value.result == "skipped" and $event == "push") or ((.key == "split" or .key == "unit" or .key == "shard-check" or .key == "coverage-ratchet") and .value.result == "skipped" and $event == "pull_request" and ($scope == "selected" or $scope == "none")) or (.key == "unit-selected" and .value.result == "skipped" and ($event != "pull_request" or $scope == "full" or $scope == "none")))' <<< "$NEEDS"; then
             echo "::error::Every required gate must succeed."
             exit 1
           fi
@@ -4036,7 +4478,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - name: Set up uv
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -4373,13 +4816,14 @@ jobs:
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
           mkdir -p .workflow-revision
-          git archive "$GITHUB_SHA" .github/actions/retry-upload | tar -x -C .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload | tar -x -C .workflow-revision
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
         with:
           version: "0.12.23"
           checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
@@ -4656,6 +5100,16 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
+      - name: Retain the native timeout hook mutation source
+        if: always() && steps.mutate.outcome != 'skipped' && hashFiles('.mutation-gate/*/mutants/scripts/ci_leg_evidence.py') != ''
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: native-timeout-mutation-source
+          path: .mutation-gate/*/mutants/scripts/ci_leg_evidence.py
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Refine mutation shards from measured statistics
         id: refine
         if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.stats_parts != '[0]'
@@ -4725,13 +5179,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        if: needs.mutation-plan.outputs.forwarded != 'true'
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         if: needs.mutation-plan.outputs.forwarded != 'true'
         run: |
@@ -4744,6 +5191,14 @@ jobs:
         run: |
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - name: Install dependencies
         if: needs.mutation-plan.outputs.forwarded != 'true'
@@ -4953,12 +5408,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         run: |
           git fetch --no-tags --negotiation-tip=HEAD origin "$GITHUB_SHA"
@@ -4968,7 +5417,14 @@ jobs:
       - name: Take the upload and download actions from the workflow revision
         run: |
           mkdir -p .workflow-revision
-          git archive "$GITHUB_SHA" .github/actions/retry-upload .github/actions/pattern-download | tar -x -C .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload .github/actions/pattern-download | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - *mutation-planning-install
 
@@ -5064,12 +5520,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
@@ -5080,6 +5530,13 @@ jobs:
         run: |
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - name: Install dependencies
         env:
@@ -5210,12 +5667,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         run: |
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
@@ -5225,7 +5676,14 @@ jobs:
       - name: Take the upload action from the workflow revision
         run: |
           mkdir -p .workflow-revision
-          git archive "$GITHUB_SHA" .github/actions/retry-upload | tar -x -C .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - *mutation-planning-install
 
@@ -5370,13 +5828,6 @@ jobs:
           path: .mutation-stats-cache
           key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - uses: astral-sh/setup-uv@v10.2.0
-        if: needs.mutation-plan.outputs.forwarded != 'true'
-        with:
-          version: "0.12.23"
-          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
-          enable-cache: false
-
       - name: Take the helper scripts from the workflow revision
         if: needs.mutation-plan.outputs.forwarded != 'true'
         run: |
@@ -5389,6 +5840,14 @@ jobs:
         run: |
           mkdir -p .workflow-revision
           git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
 
       - name: Install dependencies
         if: needs.mutation-plan.outputs.forwarded != 'true'

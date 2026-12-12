@@ -180,6 +180,58 @@ def test_a_skipped_or_xfailed_locked_test_is_red(tmp_path, capsys, planted):
     assert " is skipped, xfailed or returns early.\n" in out
 
 
+@pytest.mark.feature("locked-tests-exit-calls")
+@pytest.mark.parametrize(
+    "planted",
+    [
+        GUARD.replace("        str(1)\n", "        getattr(sys, 'exit')(0)\n"),
+        GUARD.replace("        str(1)\n", "        stop = getattr(os, '_exit')\n        stop(0)\n"),
+        GUARD.replace("    assert command\n", "    assert command\n    sys.exit(1)\n"),
+        GUARD.replace("        str(1)\n", "        exit(1)\n"),
+        GUARD.replace("        str(1)\n", "        stop = os._exit\n        stop(0)\n"),
+        GUARD.replace("        str(1)\n", "        stop = sys.exit\n        stop(1)\n"),
+        GUARD.replace("        str(1)\n", "        stop = pytest.exit\n        stop('x')\n"),
+        GUARD.replace("        str(1)\n", "        stop = exit\n        stop(1)\n"),
+        GUARD.replace("        str(1)\n", "        self.exit(0)\n"),
+    ],
+    ids=[
+        "exit fetched by getattr",
+        "process exit fetched by getattr",
+        "helper that calls exit",
+        "bare exit call",
+        "process exit stored before its call",
+        "system exit stored before its call",
+        "pytest exit stored before its call",
+        "builtin exit stored before its call",
+        "exit method call",
+    ],
+)
+def test_a_called_exit_disables_a_locked_test(tmp_path: Path, capsys: pytest.CaptureFixture[str], planted: str) -> None:
+    base = _tree(tmp_path / "base", GUARD)
+    code, out = _grade(base, _tree(tmp_path / "head", planted, record=GUARD), capsys)
+    assert code == 1
+    assert " is skipped, xfailed or returns early.\n" in out
+
+
+@pytest.mark.feature("locked-tests-exit-calls")
+@pytest.mark.parametrize(
+    "planted",
+    [
+        GUARD.replace("        str(1)\n", "        Envelope('exit', kind='_exit')\n"),
+        GUARD.replace("        str(1)\n", "        getattr(event, 'kind', 'exit')\n"),
+        GUARD.replace("        str(1)\n", "        str(Kind.exit, event._exit)\n"),
+        GUARD.replace("    assert command\n", "    assert command\n    Envelope(id='exit')\n"),
+    ],
+    ids=["exit literals", "exit getattr default", "uncalled exit attributes", "helper that builds an exit event"],
+)
+def test_an_exit_only_named_leaves_a_locked_test_enabled(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], planted: str
+) -> None:
+    base = _tree(tmp_path / "base", GUARD)
+    code, out = _grade(base, _tree(tmp_path / "head", planted, record=GUARD), capsys)
+    assert (code, out) == (0, "4 locked tests on the base, 4 measured on the head, 0 errors\n")
+
+
 def test_a_shallow_skipper_chain_scans_each_function_a_bounded_number_of_times(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

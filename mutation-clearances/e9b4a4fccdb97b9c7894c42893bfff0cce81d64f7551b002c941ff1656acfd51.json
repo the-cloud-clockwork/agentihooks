@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x__ordered:1925848b3f2cda64c73e1e26beb3dd3facb9860c0ed032b0f604b3a9f6499763": {
+    "reader": "standards-reader",
+    "reason": "The missing-admission reference guard rejects the identical inputs by raising the same ValueError type. Only its text argument changes. ci_wiring.check and gate_protected.grade convert ValueError to a nonempty problem string without parsing this wording; neither admission nor structured rejection is changed. No exact-text consumer exists for this message."
+  }
+}

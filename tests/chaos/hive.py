@@ -14,7 +14,7 @@ from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import execution_events
 from scripts.hive.spoke import Spoke, SpokeConfig
-from scripts.swarm import readiness
+from scripts.swarm import capacity, readiness
 from scripts.swarm_ledger.repository import hierarchy
 from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 from tests.chaos.journal import Journal, now_ms
@@ -149,11 +149,36 @@ def readiness_view(swarm: str, generations: Callable[[], StateStore]) -> Callabl
     return lambda: view
 
 
+def seats(environ: dict[str, str], now: float, refresh: bool = False) -> list[capacity.Account]:
+    """One free Claude seat."""
+    return [capacity.Account("claude", "chaos", "OPEN", 0, None, 90, 8)]
+
+
+def ready_offer(swarm: str, task: str, generation: int, at: int) -> Envelope:
+    """The ready offer the hub would make for a chaos task, with the empty quota descriptor of an unrestricted task."""
+    return Envelope(
+        id=readiness.offer_id(swarm, {"id": task, "claim_generation": generation}),
+        type="task.ready",
+        swarm=swarm,
+        entity="task",
+        key=task,
+        version=generation,
+        time=at,
+        author="chaos",
+        data={"lane": LANE, "generation": generation, "quota": {}},
+    )
+
+
+def spoke_config(swarm: str, hive: str) -> SpokeConfig:
+    """The eng lane spoke config of one chaos hive, reading its seats from ``seats``."""
+    return SpokeConfig(swarm=SimpleNamespace(slug=swarm), lane=LANE, hive=hive, accounts=seats)
+
+
 def serve(args: argparse.Namespace) -> None:
     journal = Journal(Path(args.journal), args.hive)
     runtime = ChaosRuntime(journal, args.hive, args.launch_ms, args.work_ms)
     tasks = ChaosTasks(journal)
-    config = SpokeConfig(swarm=SimpleNamespace(slug=args.swarm), lane=LANE, hive=args.hive)
+    config = spoke_config(args.swarm, args.hive)
     current = {}
     view = readiness_view(args.swarm, lambda: current["bus"].state(GENERATIONS))
 

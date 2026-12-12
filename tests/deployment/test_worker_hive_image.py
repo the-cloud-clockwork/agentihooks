@@ -20,7 +20,9 @@ PROOF = ROOT / "deploy/worker/kind-proof.sh"
 CURRENT = ROOT / "deploy/worker/base-current.sh"
 BASE = "ghcr.io/the-cloud-clockwork/agentihooks-worker:dev"
 PINNED = "ghcr.io/the-cloud-clockwork/agentihooks-worker@sha256:amd64"
-INPUTS = "docker/swarm-node scripts/swarm_v2/worker_image.py profiles docs/swarm-v2/schemas"
+INPUTS = (
+    "docker/swarm-node scripts/swarm_v2/worker_image.py scripts/packaging/herdr.json profiles docs/swarm-v2/schemas"
+)
 WHEEL = {"pyproject.toml", "README.md", "hooks/", "scripts/"}
 
 
@@ -274,10 +276,19 @@ def test_kind_proof_checks_the_bundle_system_tools_install_into_the_worker_home(
         "gh --version",
         'test "$(npm config get prefix)" = "$HOME/.local"',
         '[[ ":$PATH:" == *":$HOME/.local/bin:"* ]]',
+        'test "$(command -v agentihooks)" = /opt/venv/bin/agentihooks',
     ):
         assert f"&& {check} " in tools[0], check
     _, spec = in_pod(tmp_path, "tools", "true")
     assert spec == {"containers": [{"name": "tools", "image": "registry/hive:dev", "command": ["bash", "-c", "true"]}]}
+
+
+@pytest.mark.feature("hive-worker-runs-its-image-release")
+def test_the_hive_image_resolves_its_release_cli_before_the_persistent_home() -> None:
+    final = (ROOT / "deploy/worker/Dockerfile").read_text().rsplit("FROM ${WORKER_IMAGE}", 1)[1]
+    path = re.search(r"^\s*PATH=(\S+)", final, re.MULTILINE)
+    assert path is not None
+    assert path.group(1).split(":")[:2] == ["/opt/venv/bin", "/home/worker/.local/bin"]
 
 
 def test_hive_image_links_the_headless_browser_libraries_onto_the_base() -> None:
@@ -288,6 +299,23 @@ def test_hive_image_links_the_headless_browser_libraries_onto_the_base() -> None
     dockerfile = (ROOT / "deploy/worker/Dockerfile").read_text()
     hive = dockerfile[dockerfile.rindex("\nFROM ${WORKER_IMAGE}\n") + 1 :]
     assert "COPY --link=true --from=browser-libs /browser-libs/ /\n" in hive
+
+
+@pytest.mark.feature("gws-hive-signed-in")
+def test_hive_image_carries_the_pinned_gws_release_checked_by_its_digest() -> None:
+    stage = worker_stage("gws")
+    assert (
+        "ADD --checksum=sha256:4db473dde4b1ab872e4ff35d769b0d4af1f1a6441a605e79d5cf8ada9c87e920 "
+        "https://github.com/googleworkspace/cli/releases/download/v0.22.5/"
+        "google-workspace-cli-x86_64-unknown-linux-musl.tar.gz /gws.tar.gz\n"
+    ) in stage
+    assert "RUN tar -xzf /gws.tar.gz -C /usr/local/bin ./gws\n" in stage
+    dockerfile = (ROOT / "deploy/worker/Dockerfile").read_text()
+    hive = dockerfile[dockerfile.rindex("\nFROM ${WORKER_IMAGE}\n") + 1 :]
+    assert "COPY --link=true --from=gws /usr/local/bin/gws /usr/local/bin/gws\n" in hive
+    assert "    GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file \\\n" in hive
+    tools = [line for line in PROOF.read_text().splitlines() if line.startswith("in_pod tools '")]
+    assert '&& test "$(gws --version | head -1)" = "gws 0.22.5" ' in tools[0]
 
 
 def test_kind_proof_launches_the_headless_browser_at_the_checked_viewport(tmp_path: Path) -> None:

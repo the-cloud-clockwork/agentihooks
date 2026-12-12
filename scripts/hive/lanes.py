@@ -10,10 +10,11 @@ from dataclasses import replace
 from typing import Any
 
 from scripts import serena_router_daemon
+from scripts.events import nkey
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_stop, presence, registry, workstation
-from scripts.hive.spoke import Spoke, SpokeConfig
+from scripts.hive import account_slots, admission, execution_stop, nats_grant, presence, registry, workstation
+from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
 from scripts.swarm_v2.runtime.base import SpawnRequest
@@ -98,18 +99,42 @@ def fit(store: Any, hive: str) -> Callable[[Envelope], bool]:
     return lambda event: readiness.fits(event, hive, capabilities)
 
 
-def spokes(store, bus, runtime, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
+class InScope:
+    """A swarm store that lists only the swarms the hive's bus credential is scoped to."""
+
+    def __init__(self, store: Any, swarms: frozenset[str]) -> None:
+        self._store, self._swarms = store, swarms
+
+    def slugs(self) -> list[str]:
+        return [slug for slug in self._store.slugs() if slug in self._swarms]
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+
+def scoped(store: Any, credentials: str | None) -> Any:
+    """The store the hive serves: every swarm without a credential or with an unscoped one, else only its swarms."""
+    if credentials is None:
+        return store
+    claims: Mapping[str, Mapping[str, list[str]]] = nkey.claims(nkey.parse_creds(credentials)[0])["nats"]
+    swarms = nats_grant.granted_swarms(claims)
+    return store if swarms is None else InScope(store, swarms)
+
+
+def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
     current = []
+    committed = next((built.committed for built in held.values() if built.committed), None) or Committed()
     for slug in readiness.Source(store).slugs():
         config = store.config(slug)
         for lane in taken:
             if (slug, lane) not in held:
                 tasks = LaneTasks(bus, hive, store.config)
-                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive))
+                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive), committed=committed)
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
                 print(f"hive spoke for swarm {slug} lane {lane} takes {queue}", file=sys.stderr)
             current.append(held[slug, lane])
+    committed.spokes = current
     return current
 
 
@@ -173,10 +198,11 @@ def _loop(environ: Mapping[str, str]) -> None:
     from scripts.swarm.store import connect
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
-    bus = factory.open_bus(replace(BusConfig.from_environ(environ), provision=False))
+    config = replace(BusConfig.from_environ(environ), provision=False)
+    bus = factory.open_bus(config)
     try:
         runtime = LocalHerdrRuntime(worker_runtime())
-        run(connect(), bus, runtime, commands.hive_id(), lanes(environ.get(EXCLUDED_ENV)))
+        run(scoped(connect(), config.credentials), bus, runtime, commands.hive_id(), lanes(environ.get(EXCLUDED_ENV)))
     finally:
         bus.close()
 

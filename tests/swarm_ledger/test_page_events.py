@@ -82,7 +82,7 @@ def test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410(
     context, page, seen = stub_page(browser, [(doc, SWARM, "first"), 410, (doc, SWARM, "second")])
     page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'running'")
     for _ in range(80):
-        if sum(is_events(r["url"]) for r in seen) >= 4:
+        if sum(streamed(r["url"]) for r in seen) >= 4:
             break
         page.wait_for_timeout(100)
     context.close()
@@ -93,9 +93,7 @@ def test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410(
     assert sorted(r["url"] for r in seen if "/api/" in r["url"] and not is_events(r["url"])) == [
         "http://ledger.test/api/__LEDGER_SLUG__/session",
         "http://ledger.test/api/v1/layout",
-        "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/architecture",
         "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/orders",
-        "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/swarm",
         "http://ledger.test/api/v1/ledgers/__LEDGER_SLUG__/swarm/models",
     ]
 
@@ -137,15 +135,51 @@ def note(n):
 
 
 @pytest.mark.feature("ledger-orders-panel")
-def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(browser: Any, live: Any) -> None:
+@pytest.mark.parametrize("_iteration", range(30))
+def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(
+    browser: Any, live: Any, _iteration: int
+) -> None:
     base, status = live
+    server.HUB.open(
+        SLUG,
+        lambda: {
+            **server.stream_resources(SLUG),
+            "ledger": server.ledger_view(server.repository.export_document(SLUG), SLUG),
+        },
+    )
+    server.HUB.close(SLUG)
     context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context.add_init_script("""(() => {
+      const read = window.fetch;
+      window.orderReads = {pending: 0, settled: 0};
+      window.pendingReads = 0;
+      window.fetch = async (...args) => {
+        const path = new URL(args[0], location.href).pathname;
+        if (path.endsWith('/events')) return read(...args);
+        const orders = path.endsWith('/orders');
+        if (orders) window.orderReads.pending++;
+        window.pendingReads++;
+        const response = await read(...args);
+        window.pendingReads--;
+        if (!orders) return response;
+        const parse = response.json.bind(response);
+        response.json = async () => {
+          const value = await parse();
+          window.orderReads.pending--;
+          window.orderReads.settled++;
+          return value;
+        };
+        return response;
+      };
+    })();""")
     requests = []
     context.on("request", lambda r: requests.append((r.method, r.url.removeprefix(base))))
     tabs = [context.new_page(), context.new_page()]
     for tab in tabs:
+        tab.clock.install()
         tab.goto(f"{base}/{SLUG}")
         tab.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'running'")
+        tab.wait_for_function("() => window.orderReads.settled === 1 && window.orderReads.pending === 0")
     assert server.HUB.channels[SLUG].subscribers == 2
     server.repository.apply_ops(SLUG, ops=[note(1)])
     status["value"] = {**status["value"], "config": {**status["value"]["config"], "state": "paused"}}
@@ -153,21 +187,46 @@ def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(browser:
     for tab in tabs:
         tab.wait_for_function("() => document.body.textContent.includes('streamed note 1')", timeout=5000)
         tab.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'", timeout=5000)
-    time.sleep(3)
+        tab.wait_for_function("() => window.orderReads.settled === 3 && window.orderReads.pending === 0")
     orders_path = f"/api/v1/ledgers/{SLUG}/orders"
     orders_reads = [method for method, path in requests if path == orders_path]
     assert 2 <= len(orders_reads) <= 6
     assert set(orders_reads) == {"GET"}
+    server.repository.apply_ops(SLUG, ops=[note(2)])
+    server.sample_streams()
+    for tab in tabs:
+        tab.wait_for_function("() => document.body.textContent.includes('streamed note 2')", timeout=5000)
+        tab.wait_for_function("() => window.orderReads.settled === 4 && window.orderReads.pending === 0")
+        tab.clock.fast_forward(3000)
+        tab.wait_for_function("() => window.pendingReads === 0 && window.orderReads.pending === 0")
+    assert len([method for method, path in requests if path == orders_path]) == 8
     reads = [
         (method, path)
         for method, path in requests
         if path.startswith("/api/") and path not in ("/api/v1/layout", orders_path)
     ]
     ledger = f"/api/v1/ledgers/{SLUG}"
-    allowed = {f"{ledger}/{part}" for part in ("events", "summary", "swarm", "swarm/models", "architecture")}
+    allowed = {f"{ledger}/{part}" for part in ("events", "summary", "swarm", "swarm/models")}
+    allowed.update(
+        f"{ledger}/sections/{name}"
+        for name in (
+            "priorities",
+            "questions",
+            "notes",
+            "chat",
+            "artifacts",
+            "artifact_trash",
+            "sources",
+            "plans",
+            "marks",
+            "phase_status",
+            "meta",
+        )
+    )
+    allowed.update(f"{ledger}/swarm/{name}" for name in status["value"])
     assert [path for _, path in reads if path.split("?")[0] == f"{ledger}/events"] == [f"{ledger}/events"] * 2
     assert all(
-        path in allowed
+        path.split("?")[0] in allowed
         or path in ("/api/v1/tips", f"/api/{SLUG}/session")
         or "?state=open&" in path
         or (path.startswith(f"{ledger}/swarm/") and "limit=100" in path)

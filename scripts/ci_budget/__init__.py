@@ -22,6 +22,7 @@ BUDGETS = {
     "reuse": 30,
     "split": 90,
     "select": 120,
+    "lab-authority": 60,
     "lab-verdict": 60,
     "unit": 300,
     # Merge queue only, after a lost runner; stage budgets grade push and dispatch runs.
@@ -34,7 +35,8 @@ BUDGETS = {
     "lint": 240,
     "lint-actions": 240,
     "docs": 120,
-    "sonar": 570,
+    "sonar": 240,
+    "sonar-prepare": 120,
     "sonar-after-unit": 570,
     "dep-manifest": 120,
     "coverage-ratchet": 90,
@@ -110,7 +112,14 @@ def budget(stage: str, jobs: list[dict[str, Any]]) -> int | None:
 
 def report(run: dict[str, Any], jobs: list[dict[str, Any]], end_s: float) -> dict[str, Any]:
     rows = [
-        {"stage": stage, "seconds": round(spent), "budget": budget(stage, jobs)}
+        {
+            "stage": stage,
+            "seconds": round(spent),
+            "budget": budget(
+                "sonar-after-unit" if stage == "sonar" and run.get("event") == "push" else stage,
+                jobs,
+            ),
+        }
         for stage, spent in sorted(stages(jobs).items(), key=lambda item: (-item[1], item[0]))
     ]
     return {"total": round(end_s - seconds(run["run_started_at"])), "stages": rows}

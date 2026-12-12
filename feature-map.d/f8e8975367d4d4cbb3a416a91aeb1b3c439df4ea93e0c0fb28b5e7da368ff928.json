@@ -1,0 +1,14 @@
+{
+  "id": "swarm-publish-declared-prerequisite",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prereq-publish-declared-pr",
+  "behaviour": "Publishing a declared prerequisite advances its branch without changing the task's final branch or pull request association.",
+  "seam": "scripts.swarm.publish.publish and session_root with real git worktrees and a recording ledger",
+  "tests": [
+    "tests/swarm/test_publish.py::test_publish_declared_prerequisite_preserves_final_binding",
+    "tests/swarm/test_publish.py::test_publish_invalid_prerequisite_refuses_before_mutation",
+    "tests/swarm/test_publish.py::test_failed_prerequisite_grading_preserves_final_binding",
+    "tests/swarm/test_publish.py::test_prerequisite_session_root_uses_requested_worktree",
+    "tests/swarm/test_publish.py::test_publish_registered_worktree_ignores_a_prerequisite_pull_request"
+  ]
+}

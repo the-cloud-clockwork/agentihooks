@@ -4,7 +4,10 @@ import os
 import shlex
 import subprocess
 import sys
+from collections.abc import Callable, Mapping
+from email.message import Message
 from urllib.error import HTTPError, URLError
+from urllib.request import Request
 
 import pytest
 
@@ -17,6 +20,10 @@ ID_NAME, PART_NAME = "SWARM_ACCESS_CLIENT_ID", "SWARM_ACCESS_CLIENT_SECRET"
 ID_FIELD, PART_FIELD = "CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"
 BAO = {"OPENBAO_URL": "https://bao.example/", "OPENBAO_TOKEN": "b0"}
 RECORD = {ID_FIELD: "i1.access", PART_FIELD: "p 'x'", "OTHER": "kept-out"}
+INSTRUCTION_NAME = "AGENTIHOOKS_INSTRUCTION_REGISTER_KEY"
+ROOT = "https://bao.example/v1/secret/data/"
+ACCESS_PATH, GATEWAY_PATH = "cloudflare-access-service-token", "k8s/gateway-tools"
+GATEWAY = {"LITELLM_KEY": "g1 'k'", "OTHER": "kept-out"}
 
 
 class _Response(io.BytesIO):
@@ -43,7 +50,10 @@ def test_values_read_the_default_record_and_name_the_swarm_variables():
     found = access_env.values(BAO, _opener(seen, RECORD))
 
     assert found == {ID_NAME: "i1.access", PART_NAME: "p 'x'"}
-    assert seen == [("https://bao.example/v1/secret/data/cloudflare-access-service-token", "b0", 20)]
+    assert seen == [
+        ("https://bao.example/v1/secret/data/cloudflare-access-service-token", "b0", 20),
+        ("https://bao.example/v1/secret/data/k8s/gateway-tools", "b0", 20),
+    ]
 
 
 def test_the_record_path_setting_moves_the_read():
@@ -81,6 +91,78 @@ def test_a_missing_record_gives_nothing_quietly(capsys):
 
     assert access_env.values(BAO, _opener([], error=missing)) == {}
     assert capsys.readouterr().err == ""
+
+
+def _records(seen: list[str], records: Mapping[str, Mapping[str, object] | Exception]) -> Callable[..., _Response]:
+    def fake(request: Request, timeout: float) -> _Response:
+        path = request.full_url.removeprefix(ROOT)
+        seen.append(path)
+        missing = HTTPError(request.full_url, 404, "not found", Message(), io.BytesIO(b'{"errors": []}'))
+        found = records.get(path, missing)
+        if isinstance(found, Exception):
+            raise found
+        return _Response(json.dumps({"data": {"data": found, "metadata": {"version": 1}}}).encode())
+
+    return fake
+
+
+@pytest.mark.feature("instruction-register-workstation-key")
+def test_values_export_the_instruction_key_from_the_gateway_record() -> None:
+    seen: list[str] = []
+
+    found = access_env.values(BAO, _records(seen, {ACCESS_PATH: RECORD, GATEWAY_PATH: GATEWAY}))
+
+    assert found == {ID_NAME: "i1.access", PART_NAME: "p 'x'", INSTRUCTION_NAME: "g1 'k'"}
+    assert seen == [ACCESS_PATH, GATEWAY_PATH]
+
+
+@pytest.mark.feature("instruction-register-workstation-key")
+def test_an_explicit_instruction_key_skips_the_gateway_read() -> None:
+    seen: list[str] = []
+
+    found = access_env.values(
+        {**BAO, INSTRUCTION_NAME: "mine"}, _records(seen, {ACCESS_PATH: RECORD, GATEWAY_PATH: GATEWAY})
+    )
+
+    assert found == {ID_NAME: "i1.access", PART_NAME: "p 'x'"}
+    assert seen == [ACCESS_PATH]
+
+
+@pytest.mark.feature("instruction-register-workstation-key")
+@pytest.mark.parametrize("access", [{ID_FIELD: "i1.access"}, {}])
+def test_a_partial_access_record_still_exports_the_instruction_key(access: dict[str, str]) -> None:
+    found = access_env.values(BAO, _records([], {ACCESS_PATH: access, GATEWAY_PATH: GATEWAY}))
+
+    assert found == {INSTRUCTION_NAME: "g1 'k'"}
+
+
+@pytest.mark.feature("instruction-register-workstation-key")
+def test_a_refused_access_record_still_exports_the_instruction_key(capsys: pytest.CaptureFixture[str]) -> None:
+    refused = HTTPError(ROOT, 403, "denied", Message(), io.BytesIO(b'{"errors": ["permission denied"]}'))
+
+    found = access_env.values(BAO, _records([], {ACCESS_PATH: refused, GATEWAY_PATH: GATEWAY}))
+
+    assert found == {INSTRUCTION_NAME: "g1 'k'"}
+    assert capsys.readouterr().err == "agentihooks access: OpenBao HTTP 403: permission denied\n"
+
+
+@pytest.mark.feature("instruction-register-workstation-key")
+@pytest.mark.parametrize("value", ["", None, 7])
+def test_a_gateway_record_without_a_usable_key_exports_no_instruction_key(value: object) -> None:
+    found = access_env.values(BAO, _records([], {ACCESS_PATH: RECORD, GATEWAY_PATH: {"LITELLM_KEY": value}}))
+
+    assert found == {ID_NAME: "i1.access", PART_NAME: "p 'x'"}
+
+
+@pytest.mark.feature("instruction-register-workstation-key")
+def test_an_unreachable_openbao_is_asked_once(capsys: pytest.CaptureFixture[str]) -> None:
+    seen: list[str] = []
+
+    found = access_env.values(BAO, _records(seen, {ACCESS_PATH: URLError("down"), GATEWAY_PATH: URLError("down")}))
+
+    assert found == {}
+    assert seen == [ACCESS_PATH]
+    assert capsys.readouterr().err == "agentihooks access: OpenBao request failed: down\n"
 
 
 @pytest.mark.parametrize(("asked", "waited"), [(20, 3), (1, 1)])

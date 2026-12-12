@@ -296,6 +296,7 @@ ledger server, every other method to the API service.
 |---|---|---|---|
 | Compose stack from `agentihooks swarm init` | nginx service `front` on `${SWARM_BIND:-127.0.0.1}:${SWARM_PORT:-8765}` | `${SWARM_LEDGER_SCHEME:-http}://swarm:8765` | `http://api:8766` |
 | Local ledger Compose file `deploy/compose/ledger.yaml` | nginx service `front` on `127.0.0.1:${LEDGER_PORT:-8765}`, host network | `127.0.0.1:${LEDGER_READ_PORT:-18765}` | `127.0.0.1:${LEDGER_API_PORT:-8766}` |
+| Workstation stack adopted with `agentihooks swarm init --adopt` (adopt overlay) | nginx service `front` on `127.0.0.1:8765`, host network | `127.0.0.1:18765` | `127.0.0.1:8766` |
 | `agentihooks-swarm` chart | Traefik `IngressRoute` `<fullname>-api` on `api.publicRoute.host` | The existing ledger ingress | `<fullname>-api` port `http` for `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` |
 
 Clients never use the front for writes; only the browser does. A smoke check of the front must read and write
@@ -367,6 +368,22 @@ default address. For the shared ledger folder the ledger server's own address is
 so both services admit that value. Its upstreams are loopback addresses rather than names, so it needs no
 `resolver` line.
 
+### Adopted workstation stack
+
+`agentihooks swarm init --adopt` adds `deploy/compose/adopt.yaml` to the stack, and the overlay runs the same three
+services on the host network from the adopted checkout: `swarm` (the ledger server) on its read port 18765, `api` on
+8766 and `front` on 8765, the shared folder's fixed address, rendering `deploy/compose/ledger-local-front.conf.template`.
+The front reads that template from the stack folder, where swarm init writes it beside the overlay, never from the
+checkout: the template and the front command that fills it always come from the same copy, so a dev pull cannot hand
+the front a template variable its command does not set. Run `agentihooks swarm init --adopt` again to take a newer
+template.
+
+The adopted ledger serves the shared ledger folder, whose address is pinned to 8765 whatever `LEDGER_PORT` says. The
+ledger server therefore binds `LEDGER_READ_PORT` when it is set and keeps 8765 as its own address for links, the
+shared server identity and the `Host` check. It also admits `127.0.0.1`, `localhost` and `LEDGER_HOST` on the read
+port, so the `swarm` health check, a `GET /healthz` sent to the read port, answers `200` instead of waiting on the
+front. Without `LEDGER_READ_PORT` the ledger server binds and admits only its own address, as before.
+
 ## Helm chart configuration
 
 The chart's `api` block deploys the API service. It renders only when `api.enabled` is true and `hiveOnly` is false.
@@ -384,6 +401,7 @@ The chart's `api` block deploys the API service. It renders only when `api.enabl
 | `api.publicRoute.serversTransportName` | `""` | A Traefik `ServersTransport`, for example one that trusts the ledger certificate |
 | `api.publicRoute.tls` | `{}` | The route's `tls` block |
 | `api.affinity`, `api.tolerations` | `{}`, `[]` | Pod scheduling |
+| `api.priorityClassName` | `""` | The pod's PriorityClass; empty renders none |
 | `api.resources` | requests cpu `50m`, memory `256Mi`, ephemeral storage `64Mi`; limits memory `1Gi`, ephemeral storage `256Mi` | Container resources |
 
 The API container runs `python -m scripts.swarm_ledger.api_service --serve` with `LEDGER_API_HOST=0.0.0.0`,

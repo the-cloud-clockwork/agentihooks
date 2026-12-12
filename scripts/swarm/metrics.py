@@ -31,14 +31,21 @@ def tick_row(slug, now_ms, actions):
     return {"event_id": f"tick:{slug}:{now_ms}", "ledger": slug, "ts_ms": now_ms, **path, "actions": actions}
 
 
-def _collect(slug, now_ms, swarm, box, errors, environ):
+def _collect(
+    slug: str,
+    now_ms: int,
+    swarm: metrics_swarm.TickInput,
+    box: metrics_outbox.Outbox,
+    errors: list[str],
+    environ: Mapping[str, str],
+) -> None:
     pulls = timing.call(metrics_swarm.pull_rows, box, now_ms, swarm)
     watched = freeze.watched(slug, swarm.store, swarm.ledger, swarm.doc)
     metrics_swarm.record_pass(box, slug, now_ms, swarm.store, watched, swarm.findings, pulls)
     bottleneck.record(box, swarm.store, slug, now_ms, swarm.doc.get("tasks", []))
     config = swarm.store.config(slug)
     seats = capacity.caps(capacity.read(swarm.store, slug), config)
-    ready = stages.claimable(watched, freeze.fix_phase(config), seats)
+    ready = stages.claimable(watched, freeze.fix_phase(config), seats, slug)
     stage_detector.record(box, swarm.store, slug, now_ms, swarm.doc.get("tasks", []), environ, ready=ready)
     from scripts.swarm_v2 import deployed
 

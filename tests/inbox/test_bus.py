@@ -27,6 +27,7 @@ def message(**changes):
     return Message(**{"id": "stable", "sender": "sender", "text": "work", **changes})
 
 
+@pytest.mark.feature("seat-consumer-successor-reuse")
 def test_one_consumer_is_shared_by_successor_sessions_and_seats_are_isolated(rig):
     bus, _ = rig
     mail = inbox(bus)
@@ -47,6 +48,7 @@ def test_one_consumer_is_shared_by_successor_sessions_and_seats_are_isolated(rig
     assert len(bus.events._consumers) == 2
 
 
+@pytest.mark.feature("seat-consumer-receipt-fencing")
 def test_delivery_is_unacked_until_its_receiving_session_confirms(rig):
     bus, clock = rig
     mail = inbox(bus)
@@ -65,6 +67,7 @@ def test_delivery_is_unacked_until_its_receiving_session_confirms(rig):
     assert first.fetch(1, 0) == []
 
 
+@pytest.mark.feature("seat-inbox-replay")
 def test_send_retries_keep_the_original_event_and_refuse_changed_content(rig):
     bus, clock = rig
     mail = inbox(bus)
@@ -81,6 +84,7 @@ def test_send_retries_keep_the_original_event_and_refuse_changed_content(rig):
     assert consumer.fetch(1, 0) == []
 
 
+@pytest.mark.feature("seat-inbox-replay")
 def test_a_publish_failure_can_be_retried_with_the_same_id(rig):
     bus, _ = rig
     mail = inbox(bus)
@@ -92,6 +96,7 @@ def test_a_publish_failure_can_be_retried_with_the_same_id(rig):
     assert mail.consumer("seat", "session").fetch(1, 0)[0].event == event
 
 
+@pytest.mark.feature("seat-inbox-replay")
 def test_confirmation_survives_a_lost_ack_and_replay_is_not_shown(rig):
     bus, clock = rig
     mail = inbox(bus)
@@ -107,6 +112,7 @@ def test_confirmation_survives_a_lost_ack_and_replay_is_not_shown(rig):
     assert consumer.fetch(1, 0) == []
 
 
+@pytest.mark.feature("seat-consumer-receipt-fencing")
 def test_a_forged_confirmation_cannot_change_the_claim(rig):
     bus, _ = rig
     mail = inbox(bus)
@@ -118,6 +124,7 @@ def test_a_forged_confirmation_cannot_change_the_claim(rig):
     assert consumer.confirm(receipt)
 
 
+@pytest.mark.feature("seat-inbox-replay")
 def test_confirmation_can_be_retried_after_its_ack_failed(rig):
     bus, _ = rig
     consumer = inbox(bus).consumer("seat", "session")
@@ -130,6 +137,7 @@ def test_confirmation_can_be_retried_after_its_ack_failed(rig):
     assert consumer.confirm(receipt)
 
 
+@pytest.mark.feature("seat-consumer-receipt-fencing")
 def test_conflicting_claims_and_confirmations_do_not_ack_unconfirmed_work(rig):
     from scripts.events.bus import StateConflict
 
@@ -153,6 +161,7 @@ def test_conflicting_claims_and_confirmations_do_not_ack_unconfirmed_work(rig):
     assert consumer.confirm(newer)
 
 
+@pytest.mark.feature("seat-consumer-receipt-fencing")
 def test_repeated_delivery_of_one_attempt_cannot_be_claimed_twice(rig):
     bus, _ = rig
     mail = inbox(bus)
@@ -165,6 +174,7 @@ def test_repeated_delivery_of_one_attempt_cannot_be_claimed_twice(rig):
     assert first.confirm(receipt)
 
 
+@pytest.mark.feature("seat-consumer-receipt-fencing")
 def test_receipts_cannot_be_confirmed_for_another_mailbox_or_unknown_item(rig):
     bus, _ = rig
     mail = inbox(bus)
@@ -201,6 +211,7 @@ def test_send_refuses_empty_address_or_blank_text(rig, address, text):
     assert str(error.value) == "a message needs an address and text"
 
 
+@pytest.mark.feature("seat-inbox-replay")
 def test_the_saved_envelope_preserves_the_full_message_and_first_timestamp(rig):
     bus, _ = rig
     mail = inbox(bus)
@@ -227,6 +238,7 @@ def test_the_saved_envelope_preserves_the_full_message_and_first_timestamp(rig):
     assert str(error.value) == "item id already belongs to a different message"
 
 
+@pytest.mark.feature("seat-consumer-successor-reuse")
 def test_swarms_have_distinct_durables_and_send_ids_cannot_cross_swarms(rig):
     from scripts.inbox.bus import SeatInbox
 
@@ -247,6 +259,7 @@ def test_swarms_have_distinct_durables_and_send_ids_cannot_cross_swarms(rig):
     assert right.fetch(1, 0)[0].event.id == "other"
 
 
+@pytest.mark.feature("seat-consumer-receipt-fencing")
 def test_altering_a_receipt_address_cannot_confirm_another_mailbox(rig):
     from scripts.inbox.bus import SeatInbox
 
@@ -262,6 +275,7 @@ def test_altering_a_receipt_address_cannot_confirm_another_mailbox(rig):
     assert original.confirm(receipt)
 
 
+@pytest.mark.feature("seat-consumer-receipt-fencing")
 def test_each_message_in_a_seat_batch_has_its_own_claim(rig):
     bus, _ = rig
     mail = inbox(bus)
@@ -273,6 +287,7 @@ def test_each_message_in_a_seat_batch_has_its_own_claim(rig):
     assert all(consumer.confirm(receipt) for receipt in receipts)
 
 
+@pytest.mark.feature("seat-consumer-receipt-fencing")
 def test_a_redelivery_claim_conflict_keeps_work_available(rig):
     from scripts.events.bus import StateConflict
 
@@ -290,6 +305,7 @@ def test_a_redelivery_claim_conflict_keeps_work_available(rig):
     assert consumer.confirm(latest)
 
 
+@pytest.mark.feature("seat-inbox-replay")
 def test_a_lost_publish_response_does_not_repeat_confirmed_work(rig):
     bus, clock = rig
     mail = inbox(bus)

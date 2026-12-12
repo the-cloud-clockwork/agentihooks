@@ -46,7 +46,7 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
     factory: Any = redis.Redis
     client = factory.from_url(environ["CI_LAB_REDIS_URL"], decode_responses=True)
     objects = scheduler.storage(environ)
-    raw = client.get(scheduler.GRADES + options.run)
+    raw = scheduler.stored_grade(client, scheduler.GRADES + options.run)
     if raw is None:
         raise ValueError("audit source grade is missing")
     source = scheduler.parse_grade(raw)

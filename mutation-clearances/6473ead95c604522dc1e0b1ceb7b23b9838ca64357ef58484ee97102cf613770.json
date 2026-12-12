@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__backfill_batch:a6d090137397f6f9852685dae1ca138903eee95c7155f076c4e91a9c997d08a7": {
+    "reader": "Standards reader",
+    "reason": "The sole caller passes review-pr-, review-mq-, or superseded review-rel- ids. Every candidate starts with lowercase r, which compares greater than both empty text and XXXX. A missing or empty cursor therefore selects the same batch and produces identical cursor writes, snapshot reads and scope-out writes; nonempty cursors are unchanged."
+  }
+}

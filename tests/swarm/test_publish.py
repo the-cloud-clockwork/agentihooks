@@ -31,7 +31,7 @@ def repository(tmp_path):
     gate = root / "scripts" / "ci_prepush"
     gate.mkdir(parents=True)
     (root / "scripts" / "__init__.py").write_text("")
-    (gate / "__init__.py").write_text("")
+    (gate / "__init__.py").write_text('OPTIONS = ("--branch", "--require-fragment")\n')
     (root / "chosen.txt").write_text("before")
     (root / "other.txt").write_text("unrelated")
     (root / "sub").mkdir()
@@ -201,20 +201,25 @@ def test_publication_commits_explicit_files_before_grading_and_pushing(publicati
     assert git(worktree, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/engineer-test"
 
 
+@pytest.mark.feature("swarm-publish-prerequisite-branch")
 @pytest.mark.parametrize("record_repository_branch", [False, True])
 def test_publish_from_second_worktree_pushes_and_records_its_branch(
-    publication, tmp_path, monkeypatch, record_repository_branch
-):
+    publication: SimpleNamespace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    record_repository_branch: bool,
+) -> None:
     from scripts.swarm import publish
 
     first = publication.root
     git(first, "push", "origin", "HEAD:engineer-test")
-    first_head = git(first, "rev-parse", "HEAD")
     second = tmp_path / "second"
     git(first, "worktree", "add", "-b", "engineer-test-2", str(second))
-    publication.task["branch"] = "engineer-test-2"
+    git(first, "commit", "--allow-empty", "-qm", "Retain first branch work")
+    git(first, "push", "origin", "HEAD:engineer-test")
+    first_head = git(first, "rev-parse", "HEAD")
     if record_repository_branch:
-        publication.task["repository_branches"] = {str(publication.repo): "engineer-test-2"}
+        publication.task["repository_branches"] = {str(publication.repo): "engineer-test"}
     (second / "chosen.txt").write_text("after")
     monkeypatch.chdir(second)
 
@@ -231,14 +236,67 @@ def test_publish_from_second_worktree_pushes_and_records_its_branch(
     assert git(second, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/engineer-test-2"
 
 
+@pytest.mark.feature("swarm-publish-prerequisite-branch")
+def test_publish_from_plain_holder_branch_preserves_its_numbered_branch(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import publish
+
+    p = publication
+    retained = git(p.root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Numbered branch work")
+    git(p.root, "push", "origin", f"{retained}:refs/heads/engineer-test-2")
+    p.task.update(branch="engineer-test-2", repository_branches={str(p.repo): "engineer-test-2"})
+    monkeypatch.chdir(p.root)
+
+    result = publish.publish("swarm", p.agent, str(p.repo), p.ledger, "Publish plain branch", ["chosen.txt"])
+
+    assert result["branch"] == p.task["branch"] == "engineer-test"
+    assert p.task["repository_branches"] == {str(p.repo): "engineer-test"}
+    assert git(p.root, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == result["head"]
+    assert git(p.root, "ls-remote", "origin", "refs/heads/engineer-test-2").split()[0] == retained
+
+
+@pytest.mark.feature("swarm-publish-prerequisite-branch")
+@pytest.mark.parametrize("branch", ["foreign", "engineer-test-other", "engineer-test-2-extra", "engineer-test2"])
+def test_publish_refuses_foreign_worktree_branches_before_mutation(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, branch: str
+) -> None:
+    from scripts.swarm import publish
+
+    p = publication
+    git(p.root, "switch", "-c", branch)
+    before = git(p.root, "rev-parse", "HEAD")
+    monkeypatch.chdir(p.root)
+
+    with pytest.raises(publish.SwarmError, match="does not belong to this task"):
+        publish.publish("swarm", p.agent, str(p.repo), p.ledger, "Refuse foreign branch", ["chosen.txt"])
+
+    assert git(p.root, "rev-parse", "HEAD") == before
+    assert git(p.root, "diff", "--cached") == ""
+    assert (p.root / "chosen.txt").read_text() == "after"
+    assert p.updates == []
+    assert git(p.root, "ls-remote", "origin", f"refs/heads/{branch}") == ""
+
+
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
 @pytest.mark.parametrize("repository_branch", [False, True])
-def test_publish_registered_worktree_ignores_a_prerequisite_pull_request(publication, monkeypatch, repository_branch):
+def test_publish_registered_worktree_ignores_a_prerequisite_pull_request(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, repository_branch: bool
+) -> None:
     from scripts.swarm import publish
 
     root = publication.root
     git(root, "push", "origin", "HEAD:prerequisite")
     original = git(root, "rev-parse", "HEAD")
     publication.task["pr_url"] = "https://github.com/example/repo/pull/7"
+    publication.task["pull_scopes"] = {
+        "https://github.com/example/repo/pull/7": {"kind": "prerequisite", "scope": "Publish prerequisite"}
+    }
+
+    def unexpected_head(remote: str, url: str) -> str:
+        pytest.fail("ordinary final publication must not query prerequisite heads")
+
+    monkeypatch.setattr(publish.publish_queue, "open_head", unexpected_head)
     if repository_branch:
         publication.task["branch"] = "prerequisite"
         publication.task["repository_branches"] = {str(publication.repo): "engineer-test"}
@@ -253,6 +311,202 @@ def test_publish_registered_worktree_ignores_a_prerequisite_pull_request(publica
     assert result["branch"] == "engineer-test"
     assert git(root, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
     assert git(root, "ls-remote", "origin", "refs/heads/prerequisite").split()[0] == original
+
+
+@pytest.fixture
+def declared_publication(
+    publication: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> SimpleNamespace:
+    from scripts.swarm import merge_queue, publish, publish_queue
+
+    final = publication.root
+    original = git(final, "rev-parse", "HEAD")
+    git(final, "push", "origin", "HEAD:engineer-test")
+    prerequisite = tmp_path / "prerequisite"
+    git(final, "worktree", "add", "-b", "prerequisite", str(prerequisite))
+    git(prerequisite, "push", "origin", "HEAD:prerequisite")
+    (prerequisite / "chosen.txt").write_text("after")
+    url = "https://github.com/example/repo/pull/7"
+    publication.task.update(
+        pr_url="https://github.com/example/repo/pull/8",
+        worktree=str(final),
+        branch_repo="git@github.com:example/repo.git",
+        pull_scopes={
+            "https://github.com/example/repo/pull/5": {"kind": "final", "scope": "Final delivery"},
+            "https://github.com/example/repo/pull/6": {"kind": "prerequisite", "scope": "Unrelated prerequisite"},
+            url: {"kind": "prerequisite", "scope": "Publish prerequisite"},
+        },
+    )
+    pull = {
+        "state": "OPEN",
+        "isCrossRepository": False,
+        "repository": {"nameWithOwner": "example/repo"},
+        "headRefName": "prerequisite",
+    }
+    native = publish.git
+    queries = []
+
+    def git_call(where: Path, *args: str) -> str:
+        if args in (("remote", "get-url", "origin"), ("remote", "get-url", "--push", "origin")):
+            return "git@github.com:example/repo.git"
+        return native(where, *args)
+
+    def graphql(document: str, variables: dict[str, str]) -> dict[str, object]:
+        queries.append(variables)
+        if document == publish_queue.HEAD:
+            if variables == {"url": "https://github.com/example/repo/pull/6"}:
+                return {"resource": {**pull, "headRefName": "unrelated"}}
+            assert variables == {"url": url}
+            return {"resource": pull}
+        assert variables == {"owner": "example", "name": "repo", "branch": "prerequisite"}
+        return {"repository": {"pullRequests": {"nodes": [], "pageInfo": {"hasNextPage": False}}}}
+
+    monkeypatch.setattr(publish, "git", git_call)
+    monkeypatch.setattr(merge_queue, "graphql", graphql)
+    monkeypatch.chdir(prerequisite)
+    return SimpleNamespace(
+        publication=publication,
+        root=prerequisite,
+        final=final,
+        original=original,
+        pull=pull,
+        url=url,
+        queries=queries,
+        native_git=native,
+    )
+
+
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
+@pytest.mark.parametrize("repository_branch", [False, True])
+def test_publish_declared_prerequisite_preserves_final_binding(
+    declared_publication: SimpleNamespace, repository_branch: bool
+) -> None:
+    from copy import deepcopy
+
+    from scripts.swarm import publish
+
+    scenario = declared_publication
+    publication = scenario.publication
+    if repository_branch:
+        publication.task["repository_branches"] = {str(publication.repo): "engineer-test"}
+    before = deepcopy(publication.task)
+
+    result = publish.publish(
+        "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+    )
+
+    head = git(scenario.root, "rev-parse", "HEAD")
+    assert result["worktree"] == str(scenario.root)
+    assert result["branch"] == "prerequisite"
+    assert head != scenario.original
+    assert git(scenario.root, "ls-remote", "origin", "refs/heads/prerequisite").split()[0] == head
+    assert git(scenario.final, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == scenario.original
+    assert publication.task == before
+    assert publication.updates == []
+    assert scenario.queries == [
+        {"url": "https://github.com/example/repo/pull/6"},
+        {"url": scenario.url},
+        {"owner": "example", "name": "repo", "branch": "prerequisite"},
+    ]
+
+
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
+@pytest.mark.parametrize(
+    "invalid", ["undeclared", "kind", "scope", "missing_scope", "blank", "closed", "fork", "repository", "head"]
+)
+def test_publish_invalid_prerequisite_refuses_before_mutation(
+    declared_publication: SimpleNamespace, invalid: str
+) -> None:
+    from copy import deepcopy
+
+    from scripts.swarm import publish
+    from scripts.swarm.store import SwarmError
+
+    scenario = declared_publication
+    publication = scenario.publication
+    declaration = publication.task["pull_scopes"][scenario.url]
+    if invalid == "undeclared":
+        publication.task["pull_scopes"] = {}
+    elif invalid == "missing_scope":
+        declaration.pop("scope")
+    elif invalid in ("kind", "scope", "blank"):
+        declaration[{"kind": "kind", "scope": "scope", "blank": "scope"}[invalid]] = {
+            "kind": "final",
+            "scope": "",
+            "blank": " ",
+        }[invalid]
+    else:
+        scenario.pull.update(
+            {
+                "closed": {"state": "CLOSED"},
+                "fork": {"isCrossRepository": True},
+                "repository": {"repository": {"nameWithOwner": "example/other"}},
+                "head": {"headRefName": "unrelated"},
+            }[invalid]
+        )
+    before = deepcopy(publication.task)
+
+    with pytest.raises(SwarmError, match="does not belong to this task"):
+        publish.publish(
+            "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+        )
+
+    assert git(scenario.root, "rev-parse", "HEAD") == scenario.original
+    assert git(scenario.root, "diff", "--cached", "--name-only") == ""
+    assert git(scenario.root, "ls-remote", "origin", "refs/heads/prerequisite").split()[0] == scenario.original
+    assert publication.task == before
+    assert publication.updates == []
+
+
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
+def test_failed_prerequisite_grading_preserves_final_binding(
+    declared_publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from copy import deepcopy
+
+    from scripts.swarm import publish
+    from scripts.swarm.store import SwarmError
+
+    scenario = declared_publication
+    publication = scenario.publication
+    before = deepcopy(publication.task)
+    monkeypatch.setenv("PUBLISH_GATE_FAIL", "1")
+
+    with pytest.raises(SwarmError, match="deliberate gate failure"):
+        publish.publish(
+            "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+        )
+
+    assert git(scenario.root, "ls-remote", "origin", "refs/heads/prerequisite").split()[0] == scenario.original
+    assert git(scenario.final, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == scenario.original
+    assert publication.task == before
+    assert publication.updates == []
+
+
+@pytest.mark.feature("swarm-publish-declared-prerequisite")
+def test_prerequisite_session_root_uses_requested_worktree(
+    declared_publication: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import publish
+    from scripts.swarm.runtime import REPO_VARIABLE
+
+    scenario = declared_publication
+    publication = scenario.publication
+
+    def ledger() -> SimpleNamespace:
+        return publication.ledger
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@test")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_LANE", "ci")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t1")
+    monkeypatch.setenv(REPO_VARIABLE, str(publication.repo))
+    monkeypatch.setattr(publish, "LedgerClient", ledger)
+    monkeypatch.setattr(publish, "git", scenario.native_git)
+    git(scenario.root, "remote", "set-url", "origin", "git@github.com:example/repo.git")
+    monkeypatch.chdir(tmp_path)
+
+    assert publish.session_root("swarm", scenario.root) == scenario.root
+    assert publication.updates == []
 
 
 @pytest.mark.parametrize("repository_branch", [False, True])
@@ -645,7 +899,8 @@ def test_prepare_selects_fresh_dev_after_the_recorded_pull_request_merged(
     assert publish.prepare("swarm", agent, str(repository), ledger) == result
 
 
-def test_publish_uses_its_current_branch_over_inherited_tracking(publication):
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_publish_uses_its_current_branch_over_inherited_tracking(publication: SimpleNamespace, tmp_path: Path) -> None:
     from scripts.swarm import publish
 
     root = publication.root
@@ -653,6 +908,8 @@ def test_publish_uses_its_current_branch_over_inherited_tracking(publication):
     git(root, "fetch", "origin")
     git(root, "branch", "--set-upstream-to=origin/predecessor")
     publication.task.update(branch="predecessor", repository_branches={str(publication.repo): "engineer-test"})
+    log = tmp_path / "venv.log"
+    fake_python(publication.repo.parent / ".venv" / "bin" / "python", log, True)
 
     result = publish.publish(
         "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
@@ -663,6 +920,7 @@ def test_publish_uses_its_current_branch_over_inherited_tracking(publication):
     assert publication.task["repository_branches"] == {str(publication.repo): "engineer-test"}
     assert git(root, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
     assert git(root, "ls-remote", "origin", "refs/heads/predecessor").split()[0] != head
+    assert log.read_text().splitlines()[-1] == GATE
 
 
 def test_publish_never_follows_a_tracked_protected_branch(publication):
@@ -1220,6 +1478,9 @@ def test_an_unchanged_publish_still_pushes_a_branch_the_remote_lacks(publication
     assert publish.remote_head(root, "engineer-absent") == ""
 
 
+GATE = "-m scripts.ci_prepush --branch engineer-test --require-fragment"
+
+
 def fake_python(path, log, ruff):
     import sys
 
@@ -1231,7 +1492,9 @@ def fake_python(path, log, ruff):
 
 
 @pytest.mark.parametrize("tool_has_ruff", [False, True])
-def test_the_gate_runs_with_the_workspace_venv_python(publication, monkeypatch, tmp_path, tool_has_ruff):
+def test_the_gate_runs_with_the_workspace_venv_python(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tool_has_ruff: bool
+) -> None:
     from scripts.swarm import publish
 
     venv_log, tool_log = tmp_path / "venv.log", tmp_path / "tool.log"
@@ -1242,12 +1505,14 @@ def test_the_gate_runs_with_the_workspace_venv_python(publication, monkeypatch, 
     )
     head = git(publication.root, "rev-parse", "HEAD")
     assert git(publication.repo, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
-    assert venv_log.read_text().splitlines() == ["-I -c import ruff", "-m scripts.ci_prepush"]
+    assert venv_log.read_text().splitlines() == ["-I -c import ruff", GATE]
     assert not tool_log.exists()
     assert publish.gate_python(publication.repo) == str(publication.repo.parent / ".venv" / "bin" / "python")
 
 
-def test_a_workspace_venv_without_ruff_falls_back_to_the_running_python(publication, monkeypatch, tmp_path, capfd):
+def test_a_workspace_venv_without_ruff_falls_back_to_the_running_python(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
     from scripts.swarm import publish
 
     venv_log, tool_log = tmp_path / "venv.log", tmp_path / "tool.log"
@@ -1260,8 +1525,26 @@ def test_a_workspace_venv_without_ruff_falls_back_to_the_running_python(publicat
     head = git(publication.root, "rev-parse", "HEAD")
     assert git(publication.repo, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
     assert venv_log.read_text().splitlines() == ["-I -c import ruff"]
-    assert tool_log.read_text().splitlines() == ["-I -c import ruff", "-m scripts.ci_prepush"]
+    assert tool_log.read_text().splitlines() == ["-I -c import ruff", GATE]
     assert capfd.readouterr() == ("", "")
+
+
+@pytest.mark.feature("prepush-changelog-fragments")
+def test_publish_runs_a_gate_that_lacks_the_fragment_options_without_them(
+    publication: SimpleNamespace, tmp_path: Path
+) -> None:
+    from scripts.swarm import publish
+
+    (publication.root / "scripts" / "ci_prepush" / "__init__.py").write_text("")
+    git(publication.root, "commit", "-qm", "Gate from before the fragment options", "scripts/ci_prepush/__init__.py")
+    log = tmp_path / "venv.log"
+    fake_python(publication.repo.parent / ".venv" / "bin" / "python", log, True)
+
+    publish.publish(
+        "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+    )
+
+    assert log.read_text().splitlines()[-1] == "-m scripts.ci_prepush"
 
 
 def test_no_python_with_ruff_refuses_before_the_push(publication, monkeypatch, tmp_path):
@@ -1457,6 +1740,7 @@ def test_stacked_delivery_publishes_its_current_branch_with_one_push(publication
     git(root, "push", "origin", "HEAD:predecessor")
     pr_url = "https://github.com/example/repo/pull/7"
     publication.task.update(branch="predecessor", pr_url=pr_url, state="pr")
+    _stub_pull_request(monkeypatch, "closed")
     if cwd == "worktree":
         monkeypatch.chdir(root)
     pushes = []

@@ -1,0 +1,6 @@
+{
+  "hooks/context/serena_binding.py:hooks.context.serena_binding.x_remember:18f7a2fc771f29745e2363c1be84ea0db54b8629a7502318a5e6a8682dc27e6b": {
+    "reader": "standards-reader",
+    "reason": "\"UTF-8\" and \"utf-8\" normalise to the same codec and write identical bytes."
+  }
+}

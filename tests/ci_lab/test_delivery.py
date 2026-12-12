@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = {"on": "push", "jobs": {"lint": {}, "type-gate": {}, "unit": {}}}
 RUNTIME = {
     "classes": ["hotfix", "pull_request", "queue", "promotion", "backfill"],
-    "budget": {"coreMinutesPerDay": 1440, "shed": {"backfill": 0.6, "promotion": 0.8, "queue": 0.95}},
     "backfill": {"auditShare": 0.05, "moduleSweeps": True},
 }
 
@@ -160,31 +159,31 @@ def test_runtime_config_validates() -> None:
 
 
 @pytest.mark.parametrize("fraction", [-0.01, 1.01, 2, "half"])
-def test_runtime_rejects_a_shed_fraction_outside_zero_to_one(fraction: object) -> None:
-    budget = {"coreMinutesPerDay": 1440, "shed": {"backfill": fraction}}
-    with pytest.raises(delivery.DeliveryError, match="shed"):
-        delivery.runtime({**RUNTIME, "budget": budget})
+def test_runtime_rejects_an_audit_share_outside_zero_to_one(fraction: object) -> None:
+    backfill = {"auditShare": fraction, "moduleSweeps": True}
+    with pytest.raises(delivery.DeliveryError, match="auditShare"):
+        delivery.runtime({**RUNTIME, "backfill": backfill})
 
 
 @pytest.mark.parametrize("fraction", [0, 1])
-def test_runtime_accepts_shed_bounds(fraction: float) -> None:
-    budget = {"coreMinutesPerDay": 1440, "shed": {"backfill": fraction}}
-    document = {**RUNTIME, "budget": budget}
+def test_runtime_accepts_audit_share_bounds(fraction: float) -> None:
+    backfill = {"auditShare": fraction, "moduleSweeps": True}
+    document = {**RUNTIME, "backfill": backfill}
     assert delivery.runtime(document) == document
 
 
 @pytest.mark.parametrize(
     "document",
     [
-        {**RUNTIME, "budget": {"coreMinutesPerDay": 1440, "shed": {"pull_request": 0.5}}},
-        {**RUNTIME, "budget": {"coreMinutesPerDay": 1440, "shed": {"hotfix": 0.5}}},
-        {**RUNTIME, "budget": {"coreMinutesPerDay": 0, "shed": {}}},
-        {**RUNTIME, "budget": {"shed": {}}},
         {**RUNTIME, "classes": ["hotfix", "nightly"]},
         {**RUNTIME, "classes": ["hotfix", "hotfix"]},
+        {**RUNTIME, "classes": []},
         {**RUNTIME, "backfill": {"auditShare": 1.5, "moduleSweeps": True}},
+        {**RUNTIME, "backfill": {"auditShare": 0.05, "moduleSweeps": "yes"}},
+        {**RUNTIME, "backfill": {"moduleSweeps": True}},
+        {**RUNTIME, "backfill": {"auditShare": 0.05}},
         {**RUNTIME, "extra": 1},
-        {"classes": RUNTIME["classes"], "budget": RUNTIME["budget"]},
+        {"classes": RUNTIME["classes"]},
     ],
 )
 def test_runtime_rejects_invalid_documents(document: dict[str, object]) -> None:
@@ -196,6 +195,42 @@ def test_load_runtime_reads_the_mounted_file(tmp_path: Path) -> None:
     path = tmp_path / "runtime.yaml"
     path.write_text(yaml.safe_dump(RUNTIME))
     assert delivery.load_runtime(path) == RUNTIME
+
+
+@pytest.mark.feature("lab-runtime-no-budget")
+def test_runtime_accepts_configuration_without_a_daily_budget() -> None:
+    document = {name: value for name, value in RUNTIME.items() if name != "budget"}
+    assert delivery.runtime(document) == document
+
+
+@pytest.mark.feature("lab-runtime-no-budget")
+def test_runtime_rejects_the_removed_budget_key() -> None:
+    document = {**RUNTIME, "budget": {"coreMinutesPerDay": 1440, "shed": {}}}
+    with pytest.raises(delivery.DeliveryError, match="budget"):
+        delivery.runtime(document)
+
+
+@pytest.mark.feature("lab-runtime-no-budget")
+@pytest.mark.parametrize("legacy", [False, True])
+def test_mounted_runtime_accepts_slot_configuration_and_discards_the_legacy_budget(
+    tmp_path: Path, legacy: bool
+) -> None:
+    document = {name: value for name, value in RUNTIME.items() if name != "budget"}
+    mounted = {**document}
+    if legacy:
+        mounted["budget"] = {"coreMinutesPerDay": 1, "shed": {"promotion": 0.0}}
+    path = tmp_path / "runtime.yaml"
+    path.write_text(yaml.safe_dump(mounted))
+    assert delivery.load_runtime(path) == document
+
+
+@pytest.mark.feature("lab-runtime-no-budget")
+def test_mounted_runtime_keeps_rejecting_unknown_configuration(tmp_path: Path) -> None:
+    document = {**RUNTIME, "extra": True}
+    path = tmp_path / "runtime.yaml"
+    path.write_text(yaml.safe_dump(document))
+    with pytest.raises(delivery.DeliveryError, match="extra"):
+        delivery.load_runtime(path)
 
 
 @pytest.mark.feature("lab-authoritative-static-gates")
@@ -249,18 +284,18 @@ def test_runtime_command_validates_a_file(tmp_path: Path, capsys: pytest.Capture
     good = tmp_path / "good.yaml"
     good.write_text(yaml.safe_dump(RUNTIME))
     bad = tmp_path / "bad.yaml"
-    bad.write_text(yaml.safe_dump({**RUNTIME, "budget": {"coreMinutesPerDay": 1, "shed": {"queue": 1.5}}}))
+    bad.write_text(yaml.safe_dump({**RUNTIME, "backfill": {"auditShare": 1.5, "moduleSweeps": True}}))
     assert delivery.main(["runtime", str(good)], {}) == 0
     assert capsys.readouterr().err == ""
     assert delivery.main(["runtime", str(bad)], {}) == 1
-    assert "budget.shed.queue" in capsys.readouterr().err
+    assert "backfill.auditShare" in capsys.readouterr().err
 
 
 def test_error_messages_name_the_file_and_path(tmp_path: Path) -> None:
-    budget = {"coreMinutesPerDay": 1, "shed": {"queue": 1.5}}
+    backfill = {"auditShare": 1.5, "moduleSweeps": True}
     with pytest.raises(delivery.DeliveryError) as runtime_error:
-        delivery.runtime({**RUNTIME, "budget": budget})
-    assert str(runtime_error.value) == "runtime budget.shed.queue: 1.5 is greater than the maximum of 1"
+        delivery.runtime({**RUNTIME, "backfill": backfill})
+    assert str(runtime_error.value) == "runtime backfill.auditShare: 1.5 is greater than the maximum of 1"
     root = tree(tmp_path / "missing", block())
     (root / "delivery.yaml").write_text(yaml.safe_dump({"queue": []}))
     with pytest.raises(delivery.DeliveryError) as missing:

@@ -21,7 +21,10 @@ BACKFILL_MAX_WRITE = 2.0
 THIN_WORDS = 40
 ENHANCE = "enhance-{}"
 EXEMPT = ("planned", "skipped")
-PROOF = re.compile(r"\bproof\s*:\s*\w+(?:\W+\w+){2}", re.I)
+PROOF = re.compile(
+    r"(?:(?:^[ \t]*)|[.!?;]\s+)(?:the[ \t]+)?(proof\s*:|done[ \t]+when\b)[ \t]*([^.!?;\n]*)", re.I | re.M
+)
+PLACEHOLDERS = frozenset(("to be decided", "will add later", "n a n a"))
 NAMED = re.compile(
     r"\b[A-Za-z]\w*\("
     r"|\b[a-z][a-z0-9]+(?:[._][a-z0-9]+)+"
@@ -68,12 +71,18 @@ def thin(task: dict[str, Any]) -> list[str]:
 
 
 def stated(task: dict[str, Any]) -> bool:
-    """Whether the task states how it is proven: a contract carrying must, check and judge, or a description with a
-    proof label followed by at least three words or a done when sentence."""
     contract: dict[str, Any] = task.get("contract") or {}
-    keys: tuple[str, ...] = ledger_kinds.CONTRACT_KEYS  # pyright: ignore[reportUnknownMemberType]
-    description: str = task["description"]
-    return all(contract.get(key) for key in keys) or PROOF.search(description) is not None or done_when(description)
+    keys: tuple[str, ...] = ledger_kinds.CONTRACT_KEYS
+    return all(contract.get(key) for key in keys) or any(
+        _proof_clause(found.group(1), found.group(2)) for found in PROOF.finditer(task["description"])
+    )
+
+
+def _proof_clause(label: str, clause: str) -> bool:
+    words = re.findall(r"\b\w+\b", clause.lower())
+    if len(words) < 3 or " ".join(words) in PLACEHOLDERS:
+        return False
+    return not label.lower().startswith("done") or words[0] not in ("not", "never", "no")
 
 
 def _named_seam(text: str) -> bool:

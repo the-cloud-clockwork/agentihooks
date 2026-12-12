@@ -110,7 +110,12 @@ metadata. It leaves the downloaded shard databases intact.
 The merge produces `coverage.xml`, a TOTAL line naming the lines and branches
 it covers, and `lcov.info`. `.github/coverage/parallel_xml.py` writes the XML
 with one `coverage xml` process per part, as many parts as
-`scripts/ci_cpu_quota.py` allows. It splits the measured files by directory, so
+`scripts/ci_cpu_quota.py` allows. Each part runs the `python -m coverage` entry
+through `runpy` with the cyclic garbage collector off: the parser tokens and
+report nodes a part builds stay alive until it exits, so collections only
+rescanned them. On the coverage data of pull request run 46767434147 with two
+CPUs, the two parts used about 30 percent less CPU and wrote the same report.
+It splits the measured files by directory, so
 every package lands whole in one part, puts each directory on the part with
 the fewest source bytes so far, and joins the parts sorted by package with the
 root totals summed. The joined report carries the same files, packages, lines
@@ -128,38 +133,50 @@ scan database for that build would lose those associations.
 
 ### Taking coverage as shards land
 
-The `sonar` job needs only `select`, `reuse`, `admission`, `lab-verdict` and
-`collect`, so it starts beside the unit shards on a standard runner, after
-`collect` has uploaded both reused test plan artifacts that its pattern
-download fetches by one listing of the run. Its runner wait, checkout
-and carried coverage finish while the shards run. The job holds that runner
-while it waits, because a light runner requests a quarter CPU and ran the scan
-three to four times slower. `Take each shard's coverage as it lands` runs
+The `sonar` job needs `select`, `reuse`, `admission`, `lab-verdict`, `collect`,
+`unit` and `unit-selected`. It requests a light runner after both coverage
+producer job families finish. The inactive family may skip; the explicit
+`!cancelled()` condition keeps Sonar eligible. `collect` has uploaded both reused
+test plan artifacts before this point. Dev analysis keeps its standard runner.
+Runner queue time and scan time still count toward the pull request latency
+limit and must be measured together. `Take each shard's coverage as it lands` runs
 `.github/coverage/arrivals.py` from `actions/github-script` with
 `github-token: none`. Every 3 seconds it lists the run's artifacts through the
 results service, the same service `download-artifact` uses for the current run,
 with the job's runtime token. It holds no GitHub token, so it spends no REST
 quota. It downloads each shard's coverage artifact into
-`.coverage-shards/<artifact name>` when the artifact is listed. While shards
-still run, it flattens each database it holds into `flat-<name>` beside it.
+`.coverage-shards/<artifact name>` when the artifact is listed. The artifacts
+one listing offers download side by side, at most eight at once (`WORKERS`).
+It flattens each downloaded database into `flat-<name>` beside it.
 
 A push to `dev` runs the analysis in `sonar-after-unit`, which also needs
 `unit` and shows as `sonar` on that push. It runs the same steps once every unit
 leg has finished, so the coverage wait lists all twenty legs on its first poll
 and the analysis never holds a runner while the legs wait for one. The `sonar`
 job still runs on that push as `sonar hand off`: it skips its checkout and
-evidence upload, marks the run test only and ends in seconds. Promotion reads
-the analysis of `sonar-after-unit`. Pull requests and dispatches keep the
-`sonar` job starting beside the unit shards.
+evidence upload and marks the run test only. Promotion reads the analysis of
+`sonar-after-unit`. Pull requests prepare reused coverage in `sonar-prepare`
+after `collect`, beside the unit jobs. The protected base still filters the
+carried coverage. A completion marker distinguishes an empty carry from missing
+preparation. Pull requests and dispatches wait for their unit producers before
+the `sonar` job requests its light runner; a same-repository pull request also
+requires successful preparation and downloads its completed coverage before
+taking shard artifacts.
 
-A shard ends when its coverage is taken, or when its flake report is listed with
-no coverage of it beside. `unit` and `unit-selected` upload the flake report after
-their coverage, so a listed flake report means no more coverage is coming. A
-rerun attempt counts only a flake report whose artifact changed since the
-wait's first listing. Coverage that an earlier attempt left counts at once. A
-shard that leaves neither coverage nor a flake report, such as one that lost
-its runner or ran past its job timeout, holds the wait to its deadline, and so
-does listed coverage that never downloads. The wait gives up after 44 minutes.
+A full unit shard ends when its coverage is taken, or when its final separate
+flake report is listed without coverage beside it. A rerun counts only a flake
+report whose artifact changed since the wait's first listing. Coverage from an
+earlier attempt counts at once.
+
+A selected leg publishes one `durations-3.12-<leg>-<attempt>` bundle containing
+its coverage and surviving records, retained for 14 days. The downloaded bundle
+also ends its leg when it has no coverage, such as after preparation failed
+before tests began. Sonar chooses coverage by the newest attempt encoded in the
+artifact name, accepts historical `branch-coverage-3.12-*` artifacts, and
+normalizes them into the numbered coverage folders without an attempt stamp.
+A shard with no coverage or terminal artifact, such as one that lost its runner
+or ran past its job timeout, holds the wait to its deadline. Listed coverage
+that never downloads does the same. The wait gives up after 44 minutes.
 It never fails the job itself, so a shard still missing reaches `combine.sh`,
 which names it.
 
@@ -171,9 +188,9 @@ scan. A failed part fails the merge with its exit code and leaves no
 
 `Merge shard coverage` runs in the background while the proxy starts.
 `Wait for the coverage merge` must succeed before `SonarQube Scan` starts. The
-manifest build also runs in the background, starts before the cache restores,
-and is checked after the scan. Moving it off the scan's prerequisite path does
-not make its success optional. Both waits have five minute timeouts.
+independent `dep-manifest` job builds the test dependency manifest after
+`unit`, alongside dev Sonar. Its success remains required. The coverage merge
+wait has a five minute timeout.
 
 ### Workflow configuration
 
@@ -183,7 +200,7 @@ The workflow supplies the merge inputs:
 | Input | Current meaning |
 |---|---|
 | `SHARDS` | Full scope uses 20; selected scope uses the selection job's shard count. Every numbered primary shard database must be present and nonempty. |
-| `SCOPE` | `selected` passes `--selected` to the JavaScript LCOV builder and lets the coverage wait take `branch-coverage-3.12-<leg>-<attempt>`. Scope `none` skips the coverage wait and the merge; only `full` builds the dependency manifest. |
+| `SCOPE` | `selected` passes `--selected` to the JavaScript LCOV builder and lets the coverage wait take `durations-3.12-<leg>-<attempt>` bundles and historical `branch-coverage-3.12-<leg>-<attempt>` artifacts. Scope `none` skips the coverage wait and the merge; only `full` builds the dependency manifest. |
 | Download layout | `.coverage-shards/coverage-3.12-<shard>/.coverage`; each shard's optional `reused-coverage/.coverage` is included when nonempty. A `flat-<name>` beside a database is its flat copy from the coverage wait. |
 | Coverage configuration | `.github/coverage/coverage.ini` enables branch coverage and relative filenames and includes `hooks/*` and `scripts/*` in reports. |
 | Scanner report settings | `sonar.python.coverage.reportPaths=coverage.xml` and `sonar.javascript.lcov.reportPaths=lcov.info`. |
@@ -237,7 +254,8 @@ sensor sample. Exclude superseded analyses from the successful cohort even when
 they reached a sensor before the quality gate reported supersession.
 
 `Wait for the coverage merge` prints the background merge log and coverage
-table. `Wait for the test dependency manifest` prints its separate build log.
+table. `Build the test dependency manifest` in the independent `dep-manifest`
+job prints the manifest build log.
 The `sonar-report` artifact retains the XML, LCOV and scanner task receipt for
 seven days; full scope runs also retain `dep-manifest/manifest.json` as the
 `dep-manifest` artifact for seven days. For example:
@@ -256,7 +274,7 @@ gh run download "$RUN_ID" \
 | Coverage merge fails or ends without a status | Read the log printed by the merge wait for flattening, combine, XML or LCOV errors. Keep the wait and all coverage inputs. |
 | Merge wait times out | Inspect the merge process and runner resource timings; the short background launch step does not measure merge completion. |
 | No browser or node coverage | Inspect the shard capture artifacts and the LCOV diagnostic; retain both input types required for that scope. |
-| Dependency manifest fails | Read its separate wait log and confirm the build consumed the context-bearing shard databases, not the scan's flattened database. |
+| Dependency manifest fails | Read the independent `dep-manifest` job's build log and confirm the build consumed the context-bearing shard databases, not the scan's flattened database. |
 | Startup remains slow after merge completion | Compare cache and proxy setup completion with the first sensor timestamp; the merge optimization does not bound those other costs. |
 
 ### Delivery evidence

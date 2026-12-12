@@ -3,6 +3,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -41,14 +43,15 @@ import json
 import time
 import urllib.error
 import urllib.request
+from scripts.swarm_ledger.ledger_link import base, transport
 
 results = {}
 for method in ('GET', 'HEAD', 'POST', 'PUT'):
     deadline = time.monotonic() + 20
-    request = urllib.request.Request('http://127.0.0.1:8765/probe', method=method)
+    request = urllib.request.Request(base() + '/probe', method=method)
     while True:
         try:
-            with urllib.request.urlopen(request, timeout=2) as response:
+            with urllib.request.urlopen(request, timeout=2, **transport()) as response:
                 results[method] = [response.status, response.headers.get('X-Proof-Service'), response.read().decode()]
             break
         except urllib.error.HTTPError as error:
@@ -66,7 +69,7 @@ def compose(command: list[str], *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([*command, *args], capture_output=True, text=True, timeout=180)
 
 
-def scratch_stack(folder: Path, tls: bool, ca_source: str) -> dict[str, Any]:
+def scratch_stack(folder: Path, certificate_pair: tuple[bool, bool], ca_source: str) -> dict[str, Any]:
     env = dict(os.environ)
     env.update(
         HOME=str(folder),
@@ -75,8 +78,8 @@ def scratch_stack(folder: Path, tls: bool, ca_source: str) -> dict[str, Any]:
         LEDGER_PORT="8765",
         LEDGER_READ_PORT="18765",
         LEDGER_API_PORT="8766",
-        LEDGER_TLS_CERT=str(folder / "cert.pem") if tls else "",
-        LEDGER_TLS_KEY=str(folder / "key.pem") if tls else "",
+        LEDGER_TLS_CERT=str(folder / "cert.pem") if certificate_pair[0] else "",
+        LEDGER_TLS_KEY=str(folder / "key.pem") if certificate_pair[1] else "",
         LEDGER_CA_FILE=str(folder / "cert.pem") if ca_source == "file" else "",
         LEDGER_CA_PEM=(folder / "cert.pem").read_text() if ca_source == "pem" else "",
         AGENTIHOOKS_SWARM_DATABASE_URL="",
@@ -111,7 +114,12 @@ def scratch_stack(folder: Path, tls: bool, ca_source: str) -> dict[str, Any]:
         service["command"] = ["python", "-u", "-c", BACKEND, name, port]
         service["working_dir"] = str(folder)
         service["user"] = f"{os.getuid()}:{os.getgid()}"
-        service["volumes"] = [{"type": "bind", "source": str(folder), "target": str(folder), "read_only": True}]
+        service["volumes"] = [
+            {"type": "bind", "source": str(folder), "target": str(folder), "read_only": True},
+            {"type": "bind", "source": str(ROOT), "target": str(ROOT), "read_only": True},
+        ]
+        for key in ("LEDGER_CA_FILE", "LEDGER_CA_PEM"):
+            service["environment"][key] = env[key]
     services["api"]["network_mode"] = "service:ledger"
     front = services["front"]
     front["network_mode"] = "service:ledger"
@@ -124,16 +132,15 @@ def scratch_stack(folder: Path, tls: bool, ca_source: str) -> dict[str, Any]:
             "source": str(template),
             "target": "/etc/nginx/templates/default.conf.template",
             "read_only": True,
-        }
+        },
+        {"type": "bind", "source": str(folder), "target": str(folder), "read_only": True},
+        *[mount for mount in front["volumes"] if mount["target"] != "/etc/nginx/templates/default.conf.template"],
     ]
     return stack
 
 
-@pytest.mark.feature("local-compose-front-service-tls")
-@pytest.mark.parametrize(
-    "tls,ca_source", [(False, ""), (True, "file"), (True, "pem")], ids=["http", "https-ca-file", "https-ca-pem"]
-)
-def test_local_compose_front_reads_and_writes_with_service_tls(tmp_path: Path, tls: bool, ca_source: str) -> None:
+@contextmanager
+def front_stack(tmp_path: Path, certificate_pair: tuple[bool, bool], ca_source: str) -> Iterator[list[str]]:
     with tempfile.TemporaryDirectory(
         prefix="ledger-tls-", dir=os.environ.get("RUNNER_TEMP", str(tmp_path))
     ) as directory:
@@ -161,44 +168,81 @@ def test_local_compose_front_reads_and_writes_with_service_tls(tmp_path: Path, t
             capture_output=True,
             timeout=30,
         )
-        stack = scratch_stack(folder, tls, ca_source)
+        stack = scratch_stack(folder, certificate_pair, ca_source)
         compose_file = folder / "compose.json"
         compose_file.write_text(json.dumps(stack))
         command = ["docker", "compose", "-p", f"ledger-tls-{uuid4().hex[:12]}", "-f", str(compose_file)]
         try:
-            started = compose(command, "up", "-d")
+            started = compose(command, "up", "-d", "--wait")
             assert started.returncode == 0, started.stderr
-            probe = compose(command, "exec", "-T", "ledger", "python", "-c", CLIENT)
-            healthcheck = json.loads(
-                subprocess.run(
-                    [
-                        "docker",
-                        "compose",
-                        "-f",
-                        str(ROOT / "deploy/compose/ledger.yaml"),
-                        "config",
-                        "--no-interpolate",
-                        "--format",
-                        "json",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                    timeout=30,
-                ).stdout
-            )["services"]["api"]["healthcheck"]["test"]
-            health = compose(command, "exec", "-T", "api", *healthcheck[1:])
-            print(f"TLS={tls}: front={probe.stdout.strip()} api_health_exit={health.returncode} {health.stderr}")
-            assert probe.returncode == 0, probe.stderr
-            assert json.loads(probe.stdout) == {
-                "GET": [200, "ledger", "ledger:GET"],
-                "HEAD": [200, "ledger", ""],
-                "POST": [200, "api", "api:POST"],
-                "PUT": [200, "api", "api:PUT"],
-            }
-            assert health.returncode == 0, health.stderr
+            yield command
         finally:
             logs = compose(command, "logs", "--no-color", "--tail", "20")
             print(logs.stdout)
             stopped = compose(command, "down", "--volumes", "--remove-orphans")
             assert stopped.returncode == 0, stopped.stderr
+
+
+@pytest.mark.feature("local-front-tls-listener")
+@pytest.mark.parametrize(
+    "certificate_pair",
+    [(False, False), (True, False), (False, True), (True, True)],
+    ids=["http", "certificate-only", "key-only", "https"],
+)
+def test_local_front_renders_listener_for_certificate_pair(tmp_path: Path, certificate_pair: tuple[bool, bool]) -> None:
+    with front_stack(tmp_path, certificate_pair, "") as command:
+        rendered = compose(command, "exec", "-T", "front", "cat", "/etc/nginx/conf.d/default.conf")
+        assert rendered.returncode == 0, rendered.stderr
+        config = rendered.stdout
+        if all(certificate_pair):
+            assert "listen 127.0.0.1:8765 ssl;" in config
+            assert "ssl_certificate /etc/nginx/tls/cert.pem;" in config
+            assert "ssl_certificate_key /etc/nginx/tls/key.pem;" in config
+        else:
+            assert "listen 127.0.0.1:8765;" in config
+            assert "ssl_certificate" not in config
+        assert "proxy_set_header Host $http_host;" in config
+        assert "proxy_pass $upstream;" in config
+
+
+@pytest.mark.feature("local-compose-front-service-tls")
+@pytest.mark.parametrize(
+    "certificate_pair,ca_source",
+    [((False, False), ""), ((True, True), "file"), ((True, True), "pem")],
+    ids=["http", "https-ca-file", "https-ca-pem"],
+)
+def test_local_compose_front_reads_and_writes_with_service_tls(
+    tmp_path: Path, certificate_pair: tuple[bool, bool], ca_source: str
+) -> None:
+    with front_stack(tmp_path, certificate_pair, ca_source) as command:
+        probe = compose(command, "exec", "-T", "-e", "LEDGER_PORT=8765", "ledger", "python", "-c", CLIENT)
+        healthcheck = json.loads(
+            subprocess.run(
+                [
+                    "docker",
+                    "compose",
+                    "-f",
+                    str(ROOT / "deploy/compose/ledger.yaml"),
+                    "config",
+                    "--no-interpolate",
+                    "--format",
+                    "json",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            ).stdout
+        )["services"]["api"]["healthcheck"]["test"]
+        health = compose(command, "exec", "-T", "api", *healthcheck[1:])
+        print(
+            f"TLS={certificate_pair}: front={probe.stdout.strip()} api_health_exit={health.returncode} {health.stderr}"
+        )
+        assert probe.returncode == 0, probe.stderr
+        assert json.loads(probe.stdout) == {
+            "GET": [200, "ledger", "ledger:GET"],
+            "HEAD": [200, "ledger", ""],
+            "POST": [200, "api", "api:POST"],
+            "PUT": [200, "api", "api:PUT"],
+        }
+        assert health.returncode == 0, health.stderr

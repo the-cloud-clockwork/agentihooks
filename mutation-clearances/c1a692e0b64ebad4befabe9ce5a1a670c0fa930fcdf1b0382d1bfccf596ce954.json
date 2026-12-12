@@ -1,0 +1,6 @@
+{
+  "scripts/dep_manifest.py:scripts.dep_manifest.x_affected_units:2a644d4709d45a0363ea67178c33f10df3a61ad5958b5774a03455d933040297": {
+    "reader": "standards_reader",
+    "reason": "Equivalent. Units come only from build() as relative::qualified and neither side can hold ::, so left and right partition return the same qualified name and unit_dependencies receives the same argument."
+  }
+}

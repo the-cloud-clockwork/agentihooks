@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_summary.py:scripts.ci_gate_summary.x__found:aa05b213c833b67b580892bd034b3cf17f639bd97426edcfd9404d369d4e1045": {
+    "reader": "Standards reader /root/standards_reader",
+    "reason": "Equivalent for the published artifact domain. Selected bundles interpolate github.run_attempt, whose first attempt is 1 and reruns increase it. For every emitted attempt a >= 1, max(0, a) equals max(1, a). Once a leg has an entry, both variants use the stored maximum, so induction gives identical latest-attempt maps and identical returned paths for every listing order. A distinguishing directory ending in attempt 0 is syntactically accepted by the regex but is never emitted by this publisher and is outside this report reader's workflow input contract. No behavior requiring protection is lost on reachable inputs."
+  }
+}

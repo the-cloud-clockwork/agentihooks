@@ -1,0 +1,23 @@
+{
+  "id": "queue-lab-authority",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-lab-merge-flip",
+  "behaviour": "The lab verdict job runs on merge groups from the protected group base and polls the group head, and the early required queue verifier grades the same lab verdict object the summary reads. A test count, shard checker or unit matrix that the lab verdict job lists as authoritative passes only as a skipped Actions job with a lab success; a failed, cancelled, skipped or neutral lab result, a lab verdict job that ended failure or cancelled, or an authority that is no JSON object rejects the group, and a listed gate that still ran in Actions or a listed unit matrix with any original or recovery shard is refused. Unlisted gates keep their Actions success rule, and an absent, skipped or empty lab verdict keeps every Actions verdict, so an empty queue list or AGENTIHOOKS_LAB_OFF restores full Actions grading. The early verifier and the repository summary step reach the same verdict on the same cases.",
+  "seam": "scripts.ci_gate_queue.verify, lab_results, inventory, watch and main over the LAB_VERDICT environment, the lab-verdict job and the gate-required queue lab prefix of the Tests workflow",
+  "tests": [
+    "tests/test_ci_gate_queue_lab.py::test_a_skipped_queue_gate_is_refused_without_a_lab_verdict",
+    "tests/test_ci_gate_queue_lab.py::test_a_lab_verdict_row_in_the_job_listing_never_decides_the_queue",
+    "tests/test_ci_gate_queue_lab.py::test_a_listed_gate_passes_skipped_on_its_successful_lab_verdict",
+    "tests/test_ci_gate_queue_lab.py::test_a_listed_gate_whose_lab_verdict_did_not_pass_is_refused",
+    "tests/test_ci_gate_queue_lab.py::test_a_listed_gate_without_a_lab_result_or_held_false_keeps_its_actions_rule",
+    "tests/test_ci_gate_queue_lab.py::test_a_listed_gate_that_ran_in_actions_is_refused",
+    "tests/test_ci_gate_queue_lab.py::test_unlisted_queue_gates_keep_their_actions_rule",
+    "tests/test_ci_gate_queue_lab.py::test_a_listed_unit_matrix_waits_for_its_skipped_jobs_and_refuses_any_shard",
+    "tests/test_ci_gate_queue_lab.py::test_a_lab_verdict_job_that_did_not_succeed_rejects_the_group",
+    "tests/test_ci_gate_queue_lab.py::test_a_lab_verdict_without_an_authoritative_object_is_refused",
+    "tests/test_ci_gate_queue_lab.py::test_an_empty_skipped_or_absent_lab_verdict_keeps_every_actions_verdict",
+    "tests/test_ci_gate_queue_lab.py::test_the_early_gate_and_the_summary_reach_the_same_verdict",
+    "tests/test_ci_gate_queue_lab.py::test_watch_grades_every_poll_with_the_lab_verdict",
+    "tests/test_ci_gate_queue_lab.py::test_main_passes_the_lab_verdict_only_when_the_watcher_carries_it"
+  ]
+}

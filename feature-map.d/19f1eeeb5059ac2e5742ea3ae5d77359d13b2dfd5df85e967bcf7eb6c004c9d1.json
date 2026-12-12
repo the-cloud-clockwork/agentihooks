@@ -1,0 +1,14 @@
+{
+  "id": "dev-push-coverage-fetch-bounded-workers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-artifact-download-overhead",
+  "behaviour": "The sonar coverage wait downloads the coverage artifacts one listing pass offers side by side on at most WORKERS threads, while each artifact still unpacks into its own folder, a refused fetch is fetched again on the next pass, a shard whose coverage never downloads is still returned as left, and a fetch that raises still fails the wait.",
+  "seam": ".github/coverage/arrivals.arrive taking each listing pass through landed, which runs Service.fetch on a ThreadPoolExecutor bounded by WORKERS",
+  "tests": [
+    "tests/test_sonar_arrivals.py::test_one_listing_pass_fetches_side_by_side_within_the_worker_bound",
+    "tests/test_sonar_arrivals.py::test_each_artifact_of_a_full_pass_unpacks_into_its_own_folder",
+    "tests/test_sonar_arrivals.py::test_a_fetch_refused_once_is_taken_on_the_next_pass_beside_the_rest_of_its_pass",
+    "tests/test_sonar_arrivals.py::test_a_shard_whose_fetch_keeps_failing_is_left_while_the_rest_of_its_pass_is_taken",
+    "tests/test_sonar_arrivals.py::test_a_fetch_that_raises_still_fails_the_wait"
+  ]
+}

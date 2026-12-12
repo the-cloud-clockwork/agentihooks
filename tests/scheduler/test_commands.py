@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -305,9 +306,37 @@ def test_listing_shows_open_entries_of_one_kind_soonest_first(scheduler):
     gone = commands.add_timer(scheduler, OWNER, InboxSlot(OWNER), "gone", delay=5, now=100)
     commands.cancel(scheduler, "timer", gone["id"])
     commands.start_stopwatch(scheduler, OWNER, InboxSlot(OWNER), "watch", limit=1, now=100)
-    commands.add_cron(scheduler, OWNER, InboxSlot(OWNER), "cron", expression="* * * * *", now=100)
+    commands.add_cron(scheduler, OWNER, InboxSlot("master@sw"), "cron", expression="* * * * *", now=100)
     assert [view["id"] for view in commands.entries(scheduler, "timer")] == [soon["id"], ready.id, late["id"]]
     assert [view["payload"] for view in commands.entries(scheduler, "cron")] == ["cron"]
+
+
+SESSION_CRON = (
+    "a cron cannot target a session, which ends with its agent: aim it at a seat with --seat SEAT@SLUG"
+    " or use a one shot timer"
+)
+
+
+@pytest.mark.feature("session-cron-block")
+def test_a_cron_aimed_at_a_session_is_refused_before_it_is_saved(scheduler: Any) -> None:
+    with pytest.raises(commands.CommandError) as refused:
+        commands.add_cron(scheduler, OWNER, InboxSlot(OWNER), "check in", expression="*/30 * * * *", now=100)
+    assert str(refused.value) == SESSION_CRON
+    assert list(scheduler.records()) == []
+
+
+@pytest.mark.feature("session-cron-block")
+def test_a_cron_aimed_at_a_seat_and_a_timer_aimed_at_a_session_still_arm(scheduler: Any) -> None:
+    cron = commands.add_cron(scheduler, OWNER, InboxSlot("master@sw"), "check in", expression="*/30 * * * *", now=100)
+    timer = commands.add_timer(scheduler, OWNER, InboxSlot(OWNER), "window reset", delay=60, now=100)
+    assert (cron["state"], cron["targets"]) == ("active", [{"kind": "inbox", "address": "master@sw"}])
+    assert (timer["state"], timer["targets"]) == ("active", [{"kind": "inbox", "address": OWNER}])
+
+
+@pytest.mark.feature("session-cron-block")
+def test_a_session_outside_any_swarm_keeps_its_own_cron(scheduler: Any) -> None:
+    cron = commands.add_cron(scheduler, "sid-operator", InboxSlot("sid-operator"), "x", expression="0 9 * * *", now=100)
+    assert (cron["owner"], cron["targets"]) == ("sid-operator", [{"kind": "inbox", "address": "sid-operator"}])
 
 
 def test_a_timer_whose_delivery_is_in_flight_stays_listed(scheduler, monkeypatch):

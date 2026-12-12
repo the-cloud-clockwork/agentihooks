@@ -62,14 +62,15 @@ def _name(template: str, leg: str = "7", attempt: str = "2") -> str:
     )
 
 
-@pytest.mark.parametrize("job", LEG_JOBS)
-@pytest.mark.parametrize("name", WRITER)
-def test_the_record_and_its_uploads_run_after_a_cancel_on_same_repo_pull_requests_only(job, name):
+@pytest.mark.parametrize(
+    "job,name", [(job, name) for job in LEG_JOBS for name in WRITER if job != "unit-selected" or name == WRITER[0]]
+)
+def test_the_record_and_its_uploads_run_after_a_cancel_on_same_repo_pull_requests_only(job: str, name: str) -> None:
     step = _step(job, name)
     assert step["if"].startswith("always() && ")
     assert "cancelled()" not in step["if"]
     condition = re.sub(r" && hashFiles\('[^']+'\) != ''$", "", step["if"].removeprefix("always() && "))
-    ran = {**SAME_REPO, "steps.tests.outcome": "cancelled"}
+    ran = {**SAME_REPO, "steps.tests.outcome": "cancelled", "steps.branch-record.outputs.ready": "true"}
     assert _evaluate(condition, ran)
     for event in ("merge_group", "push", "workflow_dispatch"):
         assert not _evaluate(condition, {**ran, "github.event_name": event})
@@ -88,9 +89,8 @@ def test_a_leg_records_whenever_its_test_step_ran_even_before_its_first_result(j
     assert not _evaluate(condition, {**SAME_REPO, "steps.tests.outcome": "skipped"})
 
 
-@pytest.mark.parametrize("job", LEG_JOBS)
-def test_a_leg_uploads_its_coverage_before_the_record_that_points_at_it(job):
-    names = [step.get("name") for step in _jobs()[job]["steps"]]
+def test_a_leg_uploads_its_coverage_before_the_record_that_points_at_it() -> None:
+    names = [step.get("name") for step in _jobs()["unit"]["steps"]]
     assert (
         names.index("Record this leg's passed tests")
         < names.index("Upload this leg's branch coverage")
@@ -110,10 +110,9 @@ def test_the_planner_names_the_jobs_and_steps_the_workflow_runs():
     )
 
 
-@pytest.mark.parametrize("job", LEG_JOBS)
-def test_both_uploads_survive_a_cancel_and_carry_the_names_the_grader_reads(job):
-    record = _step(job, "Upload this leg's branch record")
-    coverage = _step(job, "Upload this leg's branch coverage")
+def test_both_uploads_survive_a_cancel_and_carry_the_names_the_grader_reads() -> None:
+    record = _step("unit", "Upload this leg's branch record")
+    coverage = _step("unit", "Upload this leg's branch coverage")
     for upload in (record, coverage):
         assert upload["uses"] == "./.github/actions/retry-upload"
         assert upload["with"]["after-cancel"] is True
@@ -154,7 +153,7 @@ def test_the_writer_plugins_load_on_the_command_line_with_their_folders(job):
 
 
 @pytest.mark.parametrize("started", [True, False], ids=["results", "cancelled-before-the-first-test"])
-def test_the_record_step_passes_every_flag_the_writer_parses(tmp_path, started):
+def test_the_record_step_passes_every_flag_the_writer_parses(tmp_path: Path, started: bool) -> None:
     step = _step("unit", "Record this leg's passed tests")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -178,6 +177,7 @@ def test_the_record_step_passes_every_flag_the_writer_parses(tmp_path, started):
         "GITHUB_RUN_ATTEMPT": "2",
         "LEG": "7",
         "ENVIRONMENT": "venv-key",
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
     }
     result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=leg, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -192,6 +192,7 @@ def test_the_record_step_passes_every_flag_the_writer_parses(tmp_path, started):
         "environment": "venv-key",
     }
     assert "Branch record for leg 7" in result.stdout
+    assert (tmp_path / "output").read_text() == "ready=true\n"
 
 
 def _planner_repo(tmp_path: Path, branch_planner: bool, filter_copy: str) -> Path:
@@ -539,20 +540,40 @@ def test_full_scope_shard_check_grades_and_summarizes_the_branch_plan():
         ({"github.event_name": "merge_group"}, False),
         ({"github.event_name": "push"}, False),
         ({"github.event.pull_request.head.repo.full_name": "fork/r"}, False),
-        ({"steps.source.outputs.test_only": "true"}, False),
+        ({"needs.select.outputs.sonar": "skip"}, False),
     ],
 )
 def test_sonar_carries_the_branch_coverage_only_on_same_repo_pull_requests(
     values: dict[str, str], carried: bool
 ) -> None:
-    base = {**SAME_REPO, "needs.select.outputs.scope": "selected", "steps.source.outputs.test_only": "false"}
-    names = [step.get("name") for step in _jobs()["sonar"]["steps"]]
-    carry = _step("sonar", "Carry the pull request runs' coverage of the reused tests")
-    mint = next(step for step in _jobs()["sonar"]["steps"] if step.get("id") == "app-token")
-    assert mint["if"] == carry["if"]
-    assert _evaluate(carry["if"], {**base, **values}) is carried
-    arrivals = "Take each shard's coverage as it lands"
-    assert names.index(carry["name"]) < names.index(arrivals) < names.index("Merge shard coverage")
+    base = {
+        **SAME_REPO,
+        "needs.select.result": "success",
+        "needs.select.outputs.scope": "selected",
+        "needs.select.outputs.sonar": "run",
+    }
+    preparation = _jobs()["sonar-prepare"]
+    names = [step.get("name") for step in preparation["steps"]]
+    carry = _step("sonar-prepare", "Carry the pull request runs' coverage of the reused tests")
+    mint = next(step for step in preparation["steps"] if step.get("id") == "app-token")
+    assert mint.get("if") is carry.get("if") is None
+    prefix = "${{ !cancelled() && "
+    suffix = " && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}"
+    assert preparation["if"].startswith(prefix) and preparation["if"].endswith(suffix)
+    assert _evaluate(preparation["if"][len(prefix) : -len(suffix)], {**base, **values}) is carried
+    assert (
+        names.index(carry["name"])
+        < names.index("Mark carried coverage ready")
+        < names.index("Upload prepared pull request coverage")
+    )
+    analysis = _jobs()["sonar"]
+    analysis_names = [step.get("name") for step in analysis["steps"]]
+    assert "sonar-prepare" in analysis["needs"]
+    assert (
+        analysis_names.index("Download prepared pull request coverage")
+        < analysis_names.index("Take each shard's coverage as it lands")
+        < analysis_names.index("Merge shard coverage")
+    )
     assert carry["env"] == {
         "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
         "GRADER": "${{ github.event.pull_request.base.sha }}",
@@ -588,29 +609,6 @@ def test_combine_adds_every_carried_branch_database_that_holds_data(tmp_path):
     ]
 
 
-@pytest.mark.parametrize(
-    ("values", "recorded", "measured", "uploaded"),
-    [
-        ({}, True, True, False),
-        ({}, False, True, True),
-        ({}, True, False, True),
-        ({"github.base_ref": "main"}, True, True, True),
-        ({"github.event.pull_request.head.repo.full_name": "fork/r"}, True, True, True),
-    ],
-)
-def test_a_selected_leg_uploads_its_coverage_once_when_its_branch_coverage_carries_it(
-    values, recorded, measured, uploaded
-):
-    step = _step("unit-selected", "Upload coverage")
-    condition = (
-        step["if"]
-        .replace("hashFiles('branch-record/record.json')", repr("abc" if recorded else ""))
-        .replace("hashFiles('.coverage')", repr("def" if measured else ""))
-    )
-    assert _evaluate(condition, {**SAME_REPO, "matrix.python-version": "3.12", **values}) is uploaded
-    assert not _evaluate(condition, {**SAME_REPO, "matrix.python-version": "3.13", **values})
-
-
 def test_sonar_takes_the_branch_coverage_only_for_a_selected_scope() -> None:
     arrivals = _step("sonar", "Take each shard's coverage as it lands")
     assert arrivals["env"]["SCOPE"] == "${{ needs.select.outputs.scope }}"
@@ -622,31 +620,30 @@ def test_sonar_takes_the_branch_coverage_only_for_a_selected_scope() -> None:
 
 def test_sonar_takes_each_legs_newest_branch_coverage_over_an_older_uploaded_attempt(tmp_path: Path) -> None:
     shards = tmp_path / ".coverage-shards"
-    for folder, text, stamp in (
-        ("branch-coverage-3.12-1-1", "old", ""),
-        ("branch-coverage-3.12-1-2", "new", ""),
-        ("branch-coverage-3.12-2-1", "branch", ""),
-        ("coverage-3.12-2", "uploaded", "1"),
-        ("branch-coverage-3.12-3-2", "newer", ""),
-        ("coverage-3.12-3", "older", "1"),
-        ("branch-coverage-3.12-4-1", "measured", ""),
-        ("coverage-3.12-4", "", ""),
-        ("branch-coverage-3.12-5-1", "kept", ""),
-        ("branch-coverage-3.12-5-2", "", ""),
-        ("branch-coverage-3.12-12-1", "twelve", ""),
+    for folder, text in (
+        ("branch-coverage-3.12-1-2", "old"),
+        ("durations-3.12-1-10", "new"),
+        ("branch-coverage-3.12-2-1", "branch"),
+        ("durations-3.12-2-2", "bundle"),
+        ("coverage-3.12-2", "uploaded"),
+        ("branch-coverage-3.12-3-2", "newer"),
+        ("coverage-3.12-3", "older"),
+        ("branch-coverage-3.12-4-1", "measured"),
+        ("coverage-3.12-4", ""),
+        ("branch-coverage-3.12-5-1", "kept"),
+        ("branch-coverage-3.12-5-2", ""),
+        ("branch-coverage-3.12-12-1", "twelve"),
     ):
         (shards / folder / "js-coverage").mkdir(parents=True)
         if text:
             (shards / folder / ".coverage").write_text(text)
-        if stamp:
-            (shards / folder / "coverage-attempt").write_text(f"{stamp}\n")
     run = _step("sonar", "Take each selected leg's latest branch coverage")["run"]
     subprocess.run(["bash", "-e", "-c", run], cwd=tmp_path, check=True)
     legs = (1, 2, 3, 4, 5, 12)
     assert sorted(path.name for path in shards.iterdir()) == sorted(f"coverage-3.12-{leg}" for leg in legs)
     assert [(shards / f"coverage-3.12-{leg}/.coverage").read_text() for leg in legs] == [
         "new",
-        "uploaded",
+        "bundle",
         "newer",
         "measured",
         "kept",
@@ -691,16 +688,16 @@ def test_sonar_takes_a_lone_legs_newest_attempt_when_its_attempts_land_in_their_
     assert (shards / "coverage-3.12-1/.coverage").read_text() == "new"
 
 
-def test_a_selected_leg_stamps_the_attempt_that_measured_its_uploaded_coverage(tmp_path: Path) -> None:
-    upload = _step("unit-selected", "Upload coverage")
-    stamp = _step("unit-selected", "Stamp coverage with its attempt")
-    assert stamp["if"] == upload["if"]
-    assert "coverage-attempt" in upload["with"]["path"].splitlines()
+@pytest.mark.feature("selected-bundle-review-regressions")
+def test_a_selected_leg_prepares_its_branch_record_for_the_bundle(tmp_path: Path) -> None:
+    upload = _step("unit-selected", "Upload selected test records")
+    prepare = _step("unit-selected", "Prepare selected test records")
+    assert prepare["if"] == upload["if"]
     names = [step.get("name") for step in _jobs()["unit-selected"]["steps"]]
-    assert names.index(stamp["name"]) + 1 == names.index(upload["name"])
-    environment = {**os.environ, "GITHUB_RUN_ATTEMPT": "3"}
-    subprocess.run(["bash", "-e", "-c", stamp["run"]], cwd=tmp_path, env=environment, check=True)
-    assert not (tmp_path / "coverage-attempt").exists()
-    (tmp_path / ".coverage").write_text("database")
-    subprocess.run(["bash", "-e", "-c", stamp["run"]], cwd=tmp_path, env=environment, check=True)
-    assert (tmp_path / "coverage-attempt").read_text() == "3\n"
+    assert names.index(prepare["name"]) + 1 == names.index(upload["name"])
+    subprocess.run(["bash", "-e", "-c", prepare["run"]], cwd=tmp_path, check=True)
+    assert not (tmp_path / "record.json").exists()
+    (tmp_path / "branch-record").mkdir()
+    (tmp_path / "branch-record/record.json").write_text('{"attempt":3}')
+    subprocess.run(["bash", "-e", "-c", prepare["run"]], cwd=tmp_path, check=True)
+    assert (tmp_path / "record.json").read_text() == '{"attempt":3}'

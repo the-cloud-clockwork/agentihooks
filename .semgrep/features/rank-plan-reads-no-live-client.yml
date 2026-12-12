@@ -1,0 +1,27 @@
+rules:
+  - id: feature-rank-plan-reads-no-live-client
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The rank plan's own body runs in the CPU worker's child on plain gathered inputs: it reads no store or Redis,
+      sends no mail and writes no ledger comment; the tick's process gathers and applies. The readers it calls are
+      held by the worker equivalence tests.
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              def rank_plan(...):
+                ...
+          - pattern-inside: |
+              def _plan(...):
+                ...
+      - pattern-either:
+          - pattern: Mail(...)
+          - pattern: InboxStore(...)
+          - pattern: $S.redis
+          - pattern: $L.comment(...)
+          - pattern: capacity.read(...)
+          - pattern: bottleneck.read(...)
+    paths:
+      include:
+        - /scripts/swarm/dispatcher.py
+        - '*.test.py'

@@ -17,7 +17,16 @@ from redis.exceptions import WatchError
 
 from scripts.ci_lab import contract, expand_tests, queue
 from scripts.ci_lab.objects import Objects, manifest_folder
-from scripts.ci_lab.scheduler import GRADES, LIVE, UNPACK, keep_manifests, stage_grade, storage
+from scripts.ci_lab.scheduler import (
+    GRADES,
+    LIVE,
+    UNPACK,
+    grade_document,
+    keep_manifests,
+    stage_grade,
+    storage,
+    stored_grade,
+)
 from scripts.ci_lab.units import Unit
 
 __all__ = ["compact", "main"]
@@ -62,10 +71,10 @@ def _grade(client: Any, objects: Objects, key: str, kept: set[str], wanted: Want
     scheduler wrote it meanwhile, noting each unfinished test slot of a grade keyed on a manifest commit."""
     with client.pipeline() as pipe:
         pipe.watch(key)
-        raw = pipe.get(key)
+        raw = stored_grade(pipe, key)
         if raw is None:
             return
-        state = json.loads(raw)
+        state = grade_document(raw)
         carried = [slot for slot in state["units"].values() if FIELD in slot]
         for slot in carried:
             _keep(objects, Unit(slot["kind"], slot["key"], (), slot.pop(FIELD)), kept, counts, "grade manifests moved")

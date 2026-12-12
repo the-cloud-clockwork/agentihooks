@@ -31,6 +31,7 @@
     "tests/swarm_ledger/test_section_reads.py::test_marks_rebuild_when_the_doctor_holds_change_at_one_generation",
     "tests/swarm_ledger/test_section_reads.py::test_repeated_section_reads_at_one_generation_neither_read_nor_hash",
     "tests/swarm_ledger/test_section_reads.py::test_concurrent_section_reads_at_one_generation_share_one_read_and_build",
-    "tests/swarm_ledger/test_section_read_memory.py::test_warm_concurrent_section_reads_of_a_large_ledger_peak_under_half_a_task_dump"
+    "tests/swarm_ledger/test_section_read_memory.py::test_warm_concurrent_section_reads_of_a_large_ledger_peak_under_half_a_task_dump",
+    "tests/swarm_ledger/test_summary_meta_reads.py::test_the_meta_section_answers_its_meta_keys_events_and_crew_from_the_stored_ledger"
   ]
 }

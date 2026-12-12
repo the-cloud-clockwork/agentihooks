@@ -43,23 +43,29 @@ outside that gate.
 
 ## The protected grader checkout
 
-Each job fetches one revision and adds it as a detached worktree at
-`$RUNNER_TEMP/grader`. The head stays checked out in `$GITHUB_WORKSPACE`.
+Each job adds one revision as a detached worktree at `$RUNNER_TEMP/grader`:
+the merge base of the base it grades against and the checked out commit, so
+the grader and the base of the graded tree are the same revision. The head
+stays checked out in `$GITHUB_WORKSPACE`.
 
 {% raw %}
 | Job | Revision | Source |
 | --- | --- | --- |
-| Tests `lint` | <code>GRADER: ${{ github.event.pull_request.base.sha &#124;&#124; needs.reuse.outputs.grader }}</code> | A pull request uses the base sha its event carries. A manual dispatch uses the revision the `reuse` job records in `Record the protected grader revision`, which is the `dev` tip that job checked out |
-| Semgrep `scan` and `charts` | `BASE: ${{ inputs.base }}`, fetched as `${BASE#origin/}` | The caller's `base` input. The Tests workflow passes `origin/dev` for a pull request into `dev`, so the grader is the `dev` tip when the job runs. Otherwise it passes the pull request base sha, the merge group base sha, the push `before` sha or its own `base` input, in that order. The Proofs workflow's `semgrep` proof passes its `base` input |
+| Tests `lint` | The commit of `$RUNNER_TEMP/base`, which `Check out the base revision` adds at `git merge-base "$BASE" HEAD` | A pull request into `dev` checks out `github.sha`, the merge commit GitHub built at the push, so its merge base with `origin/dev` is that commit's first parent: the `dev` head the merge would land on. A new push builds a new merge commit on current `dev`, so the grader follows `dev` even when the event's base sha is stale. A manual dispatch uses the merge base of its `base` input and the dispatched commit |
+| Semgrep `scan` and `charts` | `git merge-base "$BASE" HEAD`, with `BASE: ${{ inputs.base }}` | The caller's `base` input and the checked out commit. The Tests workflow passes `origin/dev` for a pull request into `dev`, so the grader is the same first parent as in `lint`, not the `dev` tip when the job runs. Otherwise it passes the pull request base sha, the merge group base sha, the push `before` sha or its own `base` input, in that order. The Proofs workflow's `semgrep` proof passes its `base` input |
 {% endraw %}
 
 The grader checkout step in both workflows:
 
 ```bash
-git fetch --no-tags origin "$GRADER"            # lint job
-git fetch --no-tags origin "${BASE#origin/}"    # Semgrep scan job; the charts job adds --depth=1
-git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"   # lint job
+git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"                 # Semgrep scan and charts jobs
 ```
+
+Each of these jobs checks out with `fetch-depth: 0`, so `origin/dev` and its
+history are local and no step fetches the grader. A protected rule or grader script
+that lands on `dev` while a run waits for a runner grades the pull request
+from its next push.
 
 The Tests workflow skips its `lint`, `lint-actions` and `semgrep` jobs on
 `merge_group` and `push` events. They run on pull requests and on admitted
@@ -73,6 +79,7 @@ manual dispatches. `lint` and `semgrep` are also skipped when the
 | --- | --- | --- | --- |
 | Tests `lint-actions` | `Refuse marker key vector drift from kernel dev` | `python -m scripts.ci_marker_vectors`, run from `$RUNNER_TEMP/grader` | `tests/fixtures/marker-idempotency-vectors.json` under `--root "$GITHUB_WORKSPACE"` |
 | Tests `lint-actions` | `Hold the static gates the released lab reads equal to the gates the head reads` | `python -m scripts.ci_lab.discovery_parity`, run from `$RUNNER_TEMP/grader`, or from the head while the grader holds no copy of the module, which only the pull request that introduces it meets | The workflow, its registry and its exclusion catalog under `--head "$GITHUB_WORKSPACE"`, read once by the `scripts` folder of `main` and once by the head's own, and those under `--base "$RUNNER_TEMP/base"`, read by the `scripts` folder of `main` |
+| Tests `lint-actions` | `Hold the compiled master persona to its room under the ceiling` | `python -m scripts.ci_persona_room`, run from `$RUNNER_TEMP/grader`, or from the head while the grader holds no copy of the module, which only the pull request that introduces it meets | The master role under `--agentihooks "$GITHUB_WORKSPACE"`, compiled by the head's own `agentihooks profile persona master` with bundle `dev` under `--bundle "$RUNNER_TEMP/bundle"`, the kernel's brain profile under `--linked` and the swarm brain overlay |
 | Tests `lint` | `Lint check` | `ruff check` with the grader's `pyproject.toml` | The code. A second `ruff check` also applies the head's own config, so a rule the head adds holds too |
 | Tests `lint` | `Format check` | `ruff format --check` with the grader's `pyproject.toml` | The code |
 | Tests `lint` | `Check every pull request job is a need of Gate Required` | `python -m scripts.ci_wiring`, run from `$RUNNER_TEMP/grader` | The workflows under `--root "$GITHUB_WORKSPACE"` |
@@ -158,8 +165,8 @@ before it grades the head. A copy that grades the tree `--root` names prints
 output means the copy graded another tree, rejected `--root` or did not run,
 so the step refuses with exit 1 and the head's charts are not graded by it.
 
-A pull request into `dev` always grades its charts with the current `dev` tip,
-which carries `--root`. The refusal reaches a pull request into another
+A pull request into `dev` grades its charts with the `dev` head its merge
+commit was built on, which carries `--root`. The refusal reaches a pull request into another
 branch whose base predates 11361, and a dispatch that passes an older
 `base`. The chart step tests run each step over two stand-in grader copies:
 one that rejects `--root` through argparse, and one that ignores its
@@ -168,42 +175,45 @@ on a clean base.
 
 ### Stale base on the marker vector step
 
-A lint step that runs the grader's module grades with the base sha its pull
-request event carries. On an older pull request the event sha can predate current `dev`. When it
-predates pull request 11361, the marker step fails with exit 2 although the
-head is correct. GitHub
+A lint step that runs the grader's module grades with the `dev` head the
+run's merge commit was built on. When that revision predates pull request
+11361, the marker step fails with exit 2 although the head is correct. GitHub
 [re-runs a workflow](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/re-running-workflows-and-jobs)
-with the event of the original run, so a re-run keeps the old sha. Close and
-reopen the pull request so a new event carries current `dev`, then let the
-checks run again.
+with the event of the original run, so a re-run keeps the old merge commit and
+its grader. Push a commit so GitHub builds a merge commit on current `dev`,
+then let the checks run again.
 
 ### Stale base on the guard rule floors step
 
 `Guard rules hold on their fixtures and at their computed floors` reads
-`scripts/ci_semgrep_floors.py` from the fetched base and runs the head's copy
-when the base has none:
+`scripts/ci_semgrep_floors.py` and the floors from the grader revision, the
+merge base of the caller's `base` and the checked out commit, and runs the
+head's copy when that revision has none:
 
 ```bash
+base="$(git merge-base "$BASE" HEAD)"
 grader=scripts/ci_semgrep_floors.py
-if git cat-file -e FETCH_HEAD:scripts/ci_semgrep_floors.py; then
+if git cat-file -e "$base:scripts/ci_semgrep_floors.py"; then
   grader="$RUNNER_TEMP/ci_semgrep_floors.py"
-  git show FETCH_HEAD:scripts/ci_semgrep_floors.py > "$grader"
+  git show "$base:scripts/ci_semgrep_floors.py" > "$grader"
 fi
-python "$grader" check --base FETCH_HEAD
+python "$grader" check --base "$base"
 ```
 
 The script arrived with
 [pull request 7222](https://github.com/the-cloud-clockwork/agentihooks/pull/7222),
 so only a Semgrep `base` older than that change runs the head's copy. On such
 a base a head can edit its own copy of the floors check to pass. A pull
-request into `dev` always fetches the `dev` tip, which carries the script.
+request into `dev` reads the `dev` head its merge commit was built on, which
+carries the script. A guard rule that lands on `dev` after that push is not in
+the revision yet, so the head is not refused for lacking it.
 
 ## Protected gate step in lint
 
 The Tests `lint` step `Require trusted actors before private runner admission`
 runs `scripts.gate_protected` from the grader checkout. It grades the pull
-request head commit against the head's merge base with the event base. It
-does not grade the synthetic merge commit that the job checks out.
+request head commit against the head's merge base with the grader revision.
+It does not grade the synthetic merge commit that the job checks out.
 `Gate — Protected` grades the same head commit, with the base branch tip it
 checks out as `--base`.
 [Pull request 11515](https://github.com/the-cloud-clockwork/agentihooks/pull/11515)
@@ -234,8 +244,8 @@ revision from the repository it shares with the job's checkout.
 
 | Event | `--head` | `--base` | Merge base the gate grades from |
 | --- | --- | --- | --- |
-| Pull request | `github.event.pull_request.head.sha`, the head commit | The grader revision, `github.event.pull_request.base.sha`, which is the base sha the event carries | `git merge-base <event base> <head>` |
-| Admitted manual dispatch | `github.sha`, the dispatched commit, because the event has no pull request | The grader revision, the `dev` tip that the `reuse` job records | `git merge-base <dev tip> <dispatched commit>` |
+| Pull request | `github.event.pull_request.head.sha`, the head commit | The grader revision, the first parent of the merge commit `github.sha`: the `dev` head that merge was built on | `git merge-base <grader revision> <head>` |
+| Admitted manual dispatch | `github.sha`, the dispatched commit, because the event has no pull request | The grader revision, the merge base of the `base` input and the dispatched commit | The grader revision itself |
 
 The lint job does not run on `merge_group` or `push` events. When the grader
 has no `scripts/ci_runner_trust.py`, the step instead runs the head's
@@ -253,8 +263,9 @@ in [Running the grader by hand](delivery-tiers.md#running-the-grader-by-hand).
 
 On a pull request the lint job checks out `github.sha`, the merge commit that
 GitHub builds from the head and the base branch. GitHub can build that commit
-against a newer `dev` than the event base the grader checks out. Before pull
-request 11515 the step ran `--head "$GITHUB_SHA"`. The merge base of the
+against a newer `dev` than the event base, which the grader checked out until
+pull request 14618. Before pull request 11515 the step ran
+`--head "$GITHUB_SHA"`. The merge base of the
 event base and that merge commit is the event base itself, so every commit
 `dev` landed after the event base counted as one of the pull request's
 changes.
@@ -301,14 +312,16 @@ workflow.
 
 ### Grade a pull request the way the lint step does
 
-In the lint job log, the `Check out the protected grader` step prints its env
-block, and its `GRADER:` value is the event base. `gh pr view <number> --json baseRefOid`
-returns the current base instead, which differs from the event base once
-`dev` moves. Then, from a clone of this repository:
+In the lint job log, the `Check out the protected grader` step prints
+`Preparing worktree (detached HEAD <sha>)`. That sha is the first parent of
+the run's merge commit, which the checkout step names in
+`HEAD is now at <merge> Merge <head> into <base>`.
+`gh pr view <number> --json baseRefOid` returns the current base instead,
+which differs from it once `dev` moves. Then, from a clone of this repository:
 
 ```bash
 grader="$(mktemp -d)/grader"
-git fetch --no-tags origin <event base sha>
+git fetch --no-tags origin <grader sha>
 git worktree add --detach "$grader" FETCH_HEAD
 git fetch --no-tags origin "refs/pull/<number>/head"
 head="$(git rev-parse FETCH_HEAD)"
@@ -359,8 +372,8 @@ graded c11f19e52f28 against merge base 5868238ae4e0: 1 protected gate problems
 The tests read the step from `.github/workflows/test.yml` and run its `run`
 text with `bash --noprofile --norc -eo pipefail`, the shell GitHub uses. They
 resolve the step's `env` with `scripts.ci_lab.expressions.interpolate` and
-run from a grader worktree at the event base. The grader imports the
-checkout's own gate code. On the old step text, at `f223d38af`, Tests run
+run from a grader worktree at the base revision each test plants. The grader
+imports the checkout's own gate code. On the old step text, at `f223d38af`, Tests run
 43830625093 attempt 2, job
 [133185537748](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/43830625093/job/133185537748),
 failed both behind `dev` cases and blamed `gates/one.py` in the frozen edit
@@ -392,14 +405,43 @@ run: python -m scripts.gate_protected --head "$HEAD_SHA"
 
 ### Limitations
 
-- The trusted base is still the event base. A re-run keeps the head and base
-  sha of its original event. `dev` commits that the head itself contains,
-  merged in after the event base, count as the head's changes.
+- The trusted base is the `dev` head the run's merge commit was built on. A
+  re-run keeps the merge commit of its original event, and so its grader;
+  push a commit to grade against current `dev`.
 - Only this step's `--head` changed. The other lint steps still grade the
   checked out merge commit.
 - The Semgrep rule matches `--head` only on the same line as
   `scripts.gate_protected`. A run sha passed through another variable, such as
   `head="$GITHUB_SHA"` followed by `--head "$head"`, is not caught.
+
+### Quick lab authority job
+
+The unit shards need only the `authoritative` output of `lab-verdict`, which
+its `authority` step writes within seconds, yet they wait for its `verdict`
+step. In Tests run 47013408663 the authority read ended at 01:40:28 and
+`lab-verdict` ended at 01:44:10, 145 seconds after `select` ended; the
+selected shards started only after it. `scripts.gate_protected` therefore
+admits one more job in the workflow that holds `Gate — Required`,
+`lab-authority`, so a workflow pull request can move the shards onto it.
+
+| The head | Grade |
+| --- | --- |
+| Adds `lab-authority` equal to a `lab-verdict` rendering the base accepts (the reviewed job, its pinned install or its merge group rendering), with its steps cut after the step `id: authority` and only its `authoritative` output | Accepted |
+| Adds any other `lab-authority` job | `The head's lab authority job differs from the reviewed lab verdict job cut after its authority read; the protected branch grades with its own.` |
+| Reads a gate's own lab clause, such as <code>fromJSON(needs.lab-verdict.outputs.authoritative &#124;&#124; '{}')['unit'] != true</code>, from `needs.lab-authority` instead of `needs.lab-verdict`, where the gate's reviewed condition holds that clause and the rest of it is unchanged, while `lab-authority` is the cut job and a need of the gate | Accepted |
+| Reads a gate's lab clause from `needs.lab-verdict` again where the base reads it from `needs.lab-authority`, the rest unchanged, while the gate needs `lab-verdict`, so a revert of the wiring grades clean | Accepted |
+| Reads `lab-authority` any other way: in a gate whose reviewed condition holds no lab clause, with another gate key or output, without needing the job, with any other change to the condition, or while the head holds no cut job | `The head's <gate> condition differs from its base condition plus its exact lab clause; the protected branch grades with its own.` |
+| Declares the `not_gates` entry `test.yml/lab-authority` in `.github/gate-wiring.json` | Counted only while `lab-authority` is the cut job; otherwise `test.yml/lab-authority runs on pull requests but is not a need of Gate — Required.` |
+
+`lab-verdict` keeps its reviewed renderings and stays a need of
+`Gate — Required`, which still takes each authoritative gate's result from it,
+so no gate passes or fails differently. The quick job reads the same protected
+base with the same `scripts.ci_lab_verdict authority` step, so each shard runs
+or skips in Actions as before. A base that already wires the job still holds a
+head to the exact cut, and a base job that carries the pinned install keeps
+it. A shard on such a base reads the job only while it still needs it. The job
+is a wiring exemption rather than a need of `Gate — Required`, because
+`scripts.ci_gate_queue` holds that job's needs to the reviewed inventory.
 
 ## Run a step locally
 
@@ -441,6 +483,10 @@ The counts follow the charts and values files under `deploy`.
 | --- | --- | --- | --- |
 | `scripts.ci_marker_vectors` | `kernel_vectors` | required | Path to the kernel's `marker-idempotency-vectors.json` |
 | `scripts.ci_marker_vectors` | `--root` | The checkout holding the script | Tree whose `tests/fixtures/marker-idempotency-vectors.json` is compared |
+| `scripts.ci_persona_room` | `--agentihooks` | required | The checkout whose master role is compiled, by that checkout's own renderer |
+| `scripts.ci_persona_room` | `--bundle` | required | The bundle the persona compiles with |
+| `scripts.ci_persona_room` | `--linked NAME=PATH` | none | A linked profile the persona must carry; repeat for more |
+| `scripts.ci_persona_room` | `--home` | required | A new folder for the compiler's home; an existing one is refused |
 | `chart_pod_templates.py`, `chart_timers.py` | `--root` | The checkout holding the script | Tree whose `deploy` charts are rendered |
 
 No environment variable changes these steps. The grader revision follows the
@@ -449,6 +495,7 @@ event, as described under [The protected grader checkout](#the-protected-grader-
 | Script | Exit 0 | Exit 1 |
 | --- | --- | --- |
 | `scripts.ci_marker_vectors` | The fixture matches the kernel file | The bytes differ, or the fixture is missing |
+| `scripts.ci_persona_room` | The master persona keeps at least 5000 characters of room under the 150000 character ceiling | It keeps less, it does not compile, or it was compiled without a linked profile or the swarm brain overlay |
 | `chart_timers.py` | No chart renders a CronJob and every render succeeds | No chart under `deploy`, a CronJob renders, or a render fails |
 | `chart_pod_templates.py` | No pod template changes with the chart version | No chart under `deploy`, a pod template changes, a render fails, or no pod template was compared |
 
@@ -459,7 +506,7 @@ does not exist.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `ci_marker_vectors.py: error: unrecognized arguments: --root ...`, exit 2 | The lint grader is a base sha older than pull request 11361 | Close and reopen the pull request so its event carries current `dev` |
+| `ci_marker_vectors.py: error: unrecognized arguments: --root ...`, exit 2 | The lint grader, the first parent of the run's merge commit, is older than pull request 11361 | Push a commit so GitHub builds a merge commit on current `dev`; a re-run keeps the old one |
 | `::error::Marker key vectors differ from kernel dev.` | The head's `tests/fixtures/marker-idempotency-vectors.json` differs from the kernel file on `dev` | Copy the kernel's `dev` file into the fixture, or land the kernel change first |
 | `FileNotFoundError` naming `tests/fixtures/marker-idempotency-vectors.json` | The head removed or renamed the fixture | Restore the fixture at that path |
 | `No chart found under deploy; the check graded nothing.` | `--root` holds no `Chart.yaml` under `deploy` | Restore the charts, or point `--root` at the repository root |
@@ -467,24 +514,27 @@ does not exist.
 | `<chart> with <values>: <Kind>/<name>` and `A pod template carries the chart version` | A pod template changes when only the chart version changes | Keep `helm.sh/chart` on object metadata, off the pod template |
 | `<chart> with <values> failed to render: ...` | `helm template` failed | Fix the template or values file it names |
 | An edit to the head's copy of one of these scripts changes nothing in the run | Only the grader's copy runs | Expected. The edit grades later pull requests once it merges into `dev` |
-| `::error::The protected grader's copy of tests/ci_charts/<script> does not grade the tree --root names, ...`, exit 1 | The Semgrep `base` predates pull request 11361, or its grader has no copy of the script. See [Stale base on the chart steps](#stale-base-on-the-chart-steps) | Run again with a base that carries `--root`. A pull request into `dev` always grades with the `dev` tip |
-| `The head changes tests/registry/FROZEN_GATES.json and the frozen gate file <path> together; ...` from `Require trusted actors before private runner admission`, on a pull request whose own commits leave `<path>` unchanged | The step graded a revision that carries `dev`'s frozen changes: a run of the step text from before pull request 11515, or a head that merged in `dev` commits newer than the event base. See [Why the step grades the head instead of the synthetic merge](#why-the-step-grades-the-head-instead-of-the-synthetic-merge) | Compare the sha on the `graded` line with the pull request head sha. Run `git diff --name-only <merge base> <head> -- tests/registry/FROZEN_GATES.json <path>` with the two shas from that line to list what the graded revision changed |
-| `The head drops the frozen gate file <path> from tests/registry/FROZEN_GATES.json; a frozen file stays frozen.` from the same step | The head's registry no longer lists a file the event base registry freezes | Restore the entry in `tests/registry/FROZEN_GATES.json`. A frozen file stays frozen |
-| `The head changes the frozen gate file <path> to content tests/registry/FROZEN_GATES.json on the base does not accept; ...` from the same step | The head changes a frozen file to a blob the event base registry does not list | Land a pull request that adds the blob to the registry first. See [Change the job](ci-lab.md#change-the-job) |
+| `::error::The protected grader's copy of tests/ci_charts/<script> does not grade the tree --root names, ...`, exit 1 | The Semgrep `base` predates pull request 11361, or its grader has no copy of the script. See [Stale base on the chart steps](#stale-base-on-the-chart-steps) | Run again with a base that carries `--root`. A pull request into `dev` grades with the `dev` head its merge commit was built on |
+| `The head changes tests/registry/FROZEN_GATES.json and the frozen gate file <path> together; ...` from `Require trusted actors before private runner admission`, on a pull request whose own commits leave `<path>` unchanged | The step graded a revision that carries `dev`'s frozen changes: a run of the step text from before pull request 11515, or a run from before pull request 14618 whose head merged in `dev` commits newer than its event base. See [Why the step grades the head instead of the synthetic merge](#why-the-step-grades-the-head-instead-of-the-synthetic-merge) | Compare the sha on the `graded` line with the pull request head sha. Run `git diff --name-only <merge base> <head> -- tests/registry/FROZEN_GATES.json <path>` with the two shas from that line to list what the graded revision changed |
+| `The head drops the frozen gate file <path> from tests/registry/FROZEN_GATES.json; a frozen file stays frozen.` from the same step | The head's registry no longer lists a file the grader revision's registry freezes | Restore the entry in `tests/registry/FROZEN_GATES.json`. A frozen file stays frozen |
+| `The head changes the frozen gate file <path> to content tests/registry/FROZEN_GATES.json on the base does not accept; ...` from the same step | The head changes a frozen file to a blob the grader revision's registry does not list | Land a pull request that adds the blob to the registry first. See [Change the job](ci-lab.md#change-the-job) |
 | Semgrep reports `protected-gate-grades-synthetic-merge` | A new workflow line runs `scripts.gate_protected` with `--head` set to the run sha | Pass the pull request head instead, through {% raw %}<code>HEAD_SHA: ${{ github.event.pull_request.head.sha &#124;&#124; github.sha }}</code>{% endraw %}, as in [Protected gate step in lint](#protected-gate-step-in-lint) |
 
 ## Tests and feature map
 
-The behaviour is pinned by four feature map entries in `feature-map.json`,
-with tests in `tests/test_ci_grader_gates.py` and, for the protected gate
-step, `tests/test_gate_protected.py`:
+The behaviour is pinned by six feature map entries, with tests in
+`tests/test_ci_grader_gates.py`, `tests/test_ci_semgrep.py` for the rule
+exceptions step and, for the protected gate step, `tests/test_gate_protected.py`
+and `tests/test_gate_protected_lab_authority.py`:
 
 | Feature | What its tests hold |
 | --- | --- |
 | `grader-gates-fail-closed-on-stale-base` | A stale grader copy that refuses `--root` fails the marker step with exit 2 and each chart step with the refusal, exit 1. A grader without the for loop gate fails that step with exit 1. A planted head copy that exits 0 never runs |
 | `chart-checks-refuse-a-grader-that-ignores-root` | A grader copy that ignores its arguments, prints a clean summary and exits 0 makes each chart step refuse with exit 1, and its summary never reaches the step output |
-| `lint-gates-grade-from-grader` | A head that drops a ruff rule, ships a shadow `ruff` package, changes the formatter config, or rewrites the wiring, marker, for loop or chart check to pass itself stays red. The marker check reads the fixture under its `--root` and runs after the grader checkout. Each Semgrep job checks out the caller's `base` as the grader and scans with both rule sets |
+| `lint-gates-grade-from-grader` | A head that drops a ruff rule, ships a shadow `ruff` package, changes the formatter config, or rewrites the wiring, marker, for loop or chart check to pass itself stays red. The marker check reads the fixture under its `--root` and runs after the grader checkout. Each Semgrep job checks out the merge base of the caller's `base` and the head as the grader and scans with both rule sets |
+| `graders-follow-the-merge-base-of-the-graded-tree` | Run over a merge commit built between a stale event base and a newer `dev` tip, with and without the head having merged `dev`, the lint grader step that `lint` and `lint-actions` share and the Semgrep `scan` and `charts` grader steps check out the merge commit's first parent, the same revision as the lint base worktree. Only the grader checkouts the test lists still read the pull request event base, so a new one fails and a fixed one must leave the list. The charts floors check grades against that revision, and the rule exceptions step compares each allowlist with the merge base, so an entry `dev` removed after the push passes and an entry the head adds still fails |
 | `protected-lint-grades-the-pull-request-head` | The protected gate step grades the pull request head, or `github.sha` outside a pull request, so frozen changes that landed on `dev` after the event base are never blamed on a pull request behind `dev`, and a frozen file edit in the head is still refused. See [Guards](#guards) |
+| `protected-grader-quick-lab-authority-job` | The cut job with its exemption grades clean with no job, either shard, both shards or `lint` moved onto it, cut from the reviewed or the pinned rendering. Any other form of the job is refused and gains neither its exemption nor the shards. A shard reading the job without the cut is refused, every other read is refused, a job cut the same way under another name gains nothing, a base that wires the job keeps the head to the cut, and `lab-verdict` itself stays whole. See [Quick lab authority job](#quick-lab-authority-job) |
 
 `tests/context/test_marker_key_vectors.py::test_vector_check_is_on_the_required_tests_path`
 pins the marker step's run text, its kernel checkout and its order in the

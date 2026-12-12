@@ -16,12 +16,13 @@ import math
 import subprocess
 import sys
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.rate_limit
+from scripts.ci_gate_shards import JOB_PAGE
 from scripts.ci_lab import shadow
 from scripts.ci_lab.webhooks import CHECK_PREFIX
 from scripts.ci_lab_verdict import WAIT_S
@@ -85,16 +86,16 @@ class Verdict:
 
 @dataclass(frozen=True)
 class Head:
-    """One head's Actions verdict on a gate, its lab verdict and when its lab-verdict job started.
-
-    The lab verdict is None when the lab posted no completed verdict, the start None when the head holds no started
-    lab-verdict job.
-    """
+    """One head comparison and, for queue reports, the selected Actions and lab attempts."""
 
     sha: str
     actions: Verdict
     lab: Verdict | None
     started: datetime | None = None
+    run_id: int | None = None
+    run_attempt: int | None = None
+    lab_check_id: int | None = None
+    lab_grade: str = ""
 
 
 @dataclass(frozen=True)
@@ -159,15 +160,18 @@ def actions(runs: Sequence[Mapping[str, Any]], gate: str, static: Collection[str
     return Verdict(shadow.FAIL if shadow.FAIL in outcomes else shadow.PASS, max(map(completed, graded)))
 
 
-def lab(runs: Sequence[Mapping[str, Any]], gate: str, app: str, listed: bool = False) -> Verdict | None:
-    """Return the lab App's newest verdict on the gate, or None when it posted no completed pass or fail: its
-    lab-shadow/<gate> check run and, for a listed gate, also the lab/<gate> check run it posts under authority."""
+def lab_check(runs: Sequence[Mapping[str, Any]], gate: str, app: str, listed: bool = False) -> Mapping[str, Any] | None:
     prefixes = (shadow.LAB_NAME, LISTED_NAME) if listed else (shadow.LAB_NAME,)
-    names = {f"{prefix}{gate}" for prefix in prefixes}
+    jobs = (gate, shadow.UNIT) if gate == shadow.TESTS else (gate,)
+    names = {f"{prefix}{job}" for prefix in prefixes for job in jobs}
     posted = [run for run in runs if run["name"] in names and run["app"]["slug"] == app]
-    if not posted:
+    return max(posted, key=lambda run: int(run["id"])) if posted else None
+
+
+def lab(runs: Sequence[Mapping[str, Any]], gate: str, app: str, listed: bool = False) -> Verdict | None:
+    newest = lab_check(runs, gate, app, listed)
+    if newest is None:
         return None
-    newest = max(posted, key=lambda run: int(run["id"]))
     outcome = shadow.VERDICTS.get(str(newest["conclusion"]))
     return None if outcome is None else Verdict(outcome, completed(newest))
 
@@ -257,6 +261,13 @@ def render(gate: str, event: str, heads: Sequence[Head], window: Rule) -> str:
         f"gate {gate} event {event}",
         SECONDS.format(names, "seconds") if waits else names,
         *map(timed if waits else line, heads),
+        *(
+            f"source {item.sha} actions run {item.run_id} attempt {item.run_attempt} "
+            f"lab check {item.lab_check_id if item.lab_check_id is not None else MISSING} "
+            f"grade {item.lab_grade or MISSING}"
+            for item in heads
+            if item.run_id is not None
+        ),
         f"heads {counted.heads} of {window.heads}",
         f"lab verdict present {counted.present} of at least {window.present}",
         f"mismatches {counted.mismatches} of at most 0",
@@ -267,36 +278,68 @@ def render(gate: str, event: str, heads: Sequence[Head], window: Rule) -> str:
     return "".join(f"{text}\n" for text in lines)
 
 
-def pages(fetch: Fetch, path: str, field: str) -> Iterator[Mapping[str, Any]]:
-    """Yield every item of a paged GitHub list, stopping at the first short page or after PAGES pages."""
-    for page in range(1, PAGES + 1):
-        items = fetch(f"{path}&per_page={PER_PAGE}&page={page}")[field]
+def pages(fetch: Fetch, path: str, field: str, per_page: int = PER_PAGE) -> Iterator[Mapping[str, Any]]:
+    separator = "&" if "?" in path else "?"
+    for page in range(1, PAGES * PER_PAGE // per_page + 1):
+        items = fetch(f"{path}{separator}per_page={per_page}&page={page}")[field]
         yield from items
-        if len(items) < PER_PAGE:
+        if len(items) < per_page:
             return
 
 
-def heads_of(fetch: Fetch, repository: str, event: str) -> Iterator[str]:
-    """Yield the distinct head of each completed Tests run of the event, newest first."""
+def runs_of(fetch: Fetch, repository: str, event: str) -> Iterator[Mapping[str, Any]]:
     seen: set[str] = set()
     runs = f"repos/{repository}/actions/workflows/{WORKFLOW}/runs?event={event}&status=completed"
     for run in pages(fetch, runs, "workflow_runs"):
         sha = str(run["head_sha"])
         if sha not in seen:
             seen.add(sha)
-            yield sha
+            yield run
 
 
-def check_runs(fetch: Fetch, repository: str, sha: str) -> list[Mapping[str, Any]]:
-    """Return the latest check runs of a head, every page of them."""
-    return list(pages(fetch, f"repos/{repository}/commits/{sha}/check-runs?filter=latest", "check_runs"))
+def heads_of(fetch: Fetch, repository: str, event: str) -> Iterator[str]:
+    return (str(run["head_sha"]) for run in runs_of(fetch, repository, event))
+
+
+def check_runs(fetch: Fetch, repository: str, sha: str, all_attempts: bool = False) -> list[Mapping[str, Any]]:
+    attempts = "all" if all_attempts else "latest"
+    return list(pages(fetch, f"repos/{repository}/commits/{sha}/check-runs?filter={attempts}", "check_runs"))
+
+
+def queue_head(
+    fetch: Fetch, repository: str, run: Mapping[str, Any], gate: str, sources: shadow.Sources
+) -> Head | None:
+    sha = str(run["head_sha"])
+    run_id, attempt = int(run["id"]), int(run["run_attempt"])
+    path = f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs"
+    jobs = [{**job, "app": {"slug": shadow.ACTIONS}} for job in pages(fetch, path, "jobs", per_page=JOB_PAGE)]
+    checks = [
+        check
+        for check in check_runs(fetch, repository, sha, all_attempts=True)
+        if str(check.get("output", {}).get("title")).startswith("queue grade ")
+    ]
+    graded = head(sha, [*jobs, *checks], gate, sources)
+    if graded is None:
+        return None
+    newest = lab_check(checks, gate, sources.lab_app)
+    return replace(
+        graded,
+        run_id=run_id,
+        run_attempt=attempt,
+        lab_check_id=int(newest["id"]) if newest is not None else None,
+        lab_grade=str(newest.get("external_id", "")) if newest is not None else "",
+    )
 
 
 def collect(fetch: Fetch, repository: str, event: str, gate: str, sources: shadow.Sources, count: int) -> list[Head]:
-    """Return the newest count heads of the event that hold an Actions verdict on the gate."""
     found: list[Head] = []
-    for sha in heads_of(fetch, repository, event):
-        graded = head(sha, check_runs(fetch, repository, sha), gate, sources)
+    for run in runs_of(fetch, repository, event):
+        sha = str(run["head_sha"])
+        graded = (
+            queue_head(fetch, repository, run, gate, sources)
+            if event == MERGE_GROUP
+            else head(sha, check_runs(fetch, repository, sha), gate, sources)
+        )
         if graded is not None:
             found.append(graded)
         if len(found) == count:

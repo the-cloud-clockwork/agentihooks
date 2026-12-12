@@ -1,0 +1,13 @@
+{
+  "id": "workflow-api-scan-probes-each-path-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-scanner-failed-metadata-attribution",
+  "behaviour": "The workflow API scanner probes each distinct candidate path once per scan. A repeated token, script reference or workflow step resolves, file checks and access checks nothing again, while the scan returns the same API attribution for every reached file and still probes every candidate path, missing token paths included, so a recorder of metadata probes keeps the same file and failure dependencies.",
+  "seam": "tests.test_ci_pull_request_api._api_calls and _called with the per scan probe memory",
+  "tests": [
+    "tests/test_ci_pull_request_api.py::test_a_repeated_token_keeps_the_result_and_the_probed_paths",
+    "tests/test_ci_pull_request_api.py::test_a_repeated_token_probes_no_path_again",
+    "tests/test_ci_pull_request_api.py::test_a_second_native_scan_in_the_same_memory_probes_nothing",
+    "tests/test_ci_pull_request_api.py::test_repeated_native_steps_probe_the_same_paths_once"
+  ]
+}

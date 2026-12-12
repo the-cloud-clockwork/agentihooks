@@ -2,6 +2,7 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 STACK = yaml.safe_load((Path(__file__).resolve().parents[1] / "deploy/compose/ledger.yaml").read_text())
@@ -82,6 +83,41 @@ def test_the_api_service_runs_the_write_process_on_its_own_loopback_port() -> No
     assert env["LEDGER_API_HOST"] == "127.0.0.1"
     assert env["LEDGER_API_PORT"] == "${LEDGER_API_PORT:-8766}"
     assert env["AGENTIHOOKS_SWARM_DATABASE_URL"] == "${AGENTIHOOKS_SWARM_DATABASE_URL:-}"
+
+
+@pytest.mark.feature("local-front-tls-listener")
+@pytest.mark.parametrize("certificate_pair", [(False, False), (True, False), (False, True), (True, True)])
+def test_local_front_mounts_configured_certificate_files_read_only(
+    tmp_path: Path, certificate_pair: tuple[bool, bool]
+) -> None:
+    result = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "-f",
+            str(Path(__file__).resolve().parents[1] / "deploy/compose/ledger.yaml"),
+            "config",
+            "--format",
+            "json",
+        ],
+        env={
+            "HOME": str(tmp_path),
+            "LEDGER_CODE": str(tmp_path),
+            "LEDGER_DIR": str(tmp_path),
+            "LEDGER_TLS_CERT": str(tmp_path / "cert.pem") if certificate_pair[0] else "",
+            "LEDGER_TLS_KEY": str(tmp_path / "key.pem") if certificate_pair[1] else "",
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    front = json.loads(result.stdout)["services"]["front"]
+    mounts = {mount["target"]: mount for mount in front["volumes"]}
+    for filename, configured in zip(("cert.pem", "key.pem"), certificate_pair, strict=True):
+        mount = mounts[f"/etc/nginx/tls/{filename}"]
+        assert mount["source"] == (str(tmp_path / filename) if configured else "/dev/null")
+        assert mount["read_only"] is True
 
 
 def test_the_front_listens_on_the_published_port_the_ledger_used_to_own() -> None:

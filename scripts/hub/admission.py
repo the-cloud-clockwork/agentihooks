@@ -19,10 +19,10 @@ from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots
 from scripts.hive import admission as hive_admission
 from scripts.hub import admission_seats, branch_heads, lease
-from scripts.swarm import admission_view, offer_quota, readiness, run_window, successor_fill
+from scripts.swarm import admission_view, effort_range, offer_quota, readiness, run_window, successor_fill
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient
-from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 
 ADMITTED = "spoke-admission"
@@ -36,6 +36,7 @@ NO_HARNESS = "the lane agent, required harness and profile permit no harness"
 REFUSAL_HOLD = "spawn-refusal-hold"
 REFUSAL_HELD = "a spawn on the asking hive refused this task"
 HOLD_MS = 24 * 60 * 60 * 1000
+NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate
 
 
@@ -260,13 +261,20 @@ class Admission:
         return f"release {member} below hub release {hub}" if reported and floor and reported < floor else ""
 
     def _unplaceable(self, row: dict[str, Any], hive: str) -> str:
-        """Why a draining hive, a workstation task off the root hive, a task pinned to another hive or one needing what the hive lacks is
-        never admitted; empty when the hive may take the task."""
+        """Why a draining hive, a hive whose record excludes the task's lane or the role it runs, a workstation task
+        off the root hive, a task pinned to another hive or one needing what the hive lacks is never admitted; empty
+        when the hive may take the task."""
         from scripts.hive import placement, registry
+        from scripts.hive.launch import ROLE_PROFILES
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         if record.get("draining") == placement.YES:
             return "the hive is draining"
+        lane = row.get("lane")
+        excluded = set(record.get("excluded") or [])
+        roles = [role for role, runs in ROLE_PROFILES.items() if runs == lane]
+        if named := [name for name in (lane, *roles) if name in excluded]:
+            return f"the hive excludes {named[0]}"
         if not readiness.placeable(row, hive, readiness.declared(self.store, hive)):
             return "the task is workstation off the root hive, pinned to another hive or needs what the hive lacks"
         return ""
@@ -283,7 +291,8 @@ class Admission:
         return "no free account seat on the asking hive"
 
     def _refusal_held(self, slug: str, request: dict[str, Any]) -> str:
-        """The spawn refusal that holds the task off the asking hive; empty once that hive's capacity changed."""
+        """The spawn refusal that holds the task off the asking hive; empty once that hive's capacity or release or
+        the swarm effort range changed."""
         redis: Any = cast(Any, self.store).redis
         key = self._hold_key(slug, request)
         stored = redis.get(key)
@@ -296,7 +305,8 @@ class Admission:
         return f"{REFUSAL_HELD}: {hold['reason']}"
 
     def _hold(self, slug: str, request: dict[str, Any], refused: str) -> None:
-        """Holds the request's task off its hive until the hive's capacity changes, with HOLD_MS as the key's bound."""
+        """Holds the request's task off its hive until the hive's capacity or release or the swarm effort range
+        changes, with HOLD_MS as the key's bound."""
         hold = {"reason": refused, "capacity": self._capacity(slug, request["hive"])}
         cast(Any, self.store).redis.set(self._hold_key(slug, request), json.dumps(hold), px=HOLD_MS)
 
@@ -304,8 +314,8 @@ class Admission:
         return self.store.key(slug, REFUSAL_HOLD, request["task"], request["hive"])
 
     def _capacity(self, slug: str, hive: str) -> list[Any]:
-        """The hive's reported account caps and session counts and the swarm's latest ended agent that had started,
-        which a refusal hold waits to see change."""
+        """The hive's reported account caps, session counts and release, the swarm's latest ended agent that had
+        started and the swarm effort range, which a refusal hold waits to see change."""
         from scripts.hive import registry
 
         redis: Any = cast(Any, self.store).redis
@@ -314,7 +324,7 @@ class Admission:
         slots: list[dict[str, Any]] = record.get("slots") or []
         caps = sorted([slot["harness"], slot["account"], slot.get("cap")] for slot in slots)
         counts = sorted([name, count] for name, count in sessions.items() if isinstance(count, int))
-        return [caps, counts, self._ended(slug)]
+        return [caps, counts, self._ended(slug), list(effort_range.of(self.store.config(slug))), record.get("version")]
 
     def _ended(self, slug: str) -> list[Any]:
         """The name and end time of the newest of the swarm's last ENDED_ROWS history rows whose agent had started;
@@ -395,7 +405,7 @@ class Admission:
             live += sum(
                 1
                 for agent in agents
-                if agent.hive in hosts and agent.lane != "master" and agent.state not in TERMINAL_STATES
+                if agent.hive in hosts and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
             )
             waiting += expert_lineage.waiting(self.store, slug, agents) if experts else 0
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
@@ -551,7 +561,8 @@ class Admission:
     def reopen(self, slug: str, request: dict[str, Any]) -> bool:
         """Reopens the task the asking hive's admission claimed and forgets that admission, answering True only then;
         with no admission held, a dead lettered offer advances its task's claim generation instead. A reopen that
-        carries the hive's spawn refusal also holds the task off that hive until the hive's capacity changes."""
+        carries the hive's spawn refusal, or comes unnamed from a hive whose release never names one, also holds the
+        task off that hive until the hive's capacity or release or the swarm effort range changes."""
         redis: Any = cast(Any, self.store).redis
         key = self._key(slug, request)
         held = redis.get(key)
@@ -564,9 +575,21 @@ class Admission:
             return False
         self._release(slug, request["task"], admitted["name"])
         redis.delete(key)
-        if refused := request.get("refused"):
+        if refused := request.get("refused") or self._unnamed(request["hive"]):
             self._hold(slug, request, refused)
         return True
+
+    def _unnamed(self, hive: str) -> str:
+        """The refusal a hive reporting a final release below NAMED_REFUSALS gives back unnamed, since its spoke reopens
+        every failed spawn plainly; empty for a later release, a development build or an unreported release."""
+        from scripts.hive import registry
+
+        record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
+        member = str(record.get("version"))
+        reported = release_key(member)
+        if reported is None or reported.is_devrelease or reported >= NAMED_REFUSALS:
+            return ""
+        return f"release {member} gives its spawn refusals back unnamed"
 
     def _advance(self, slug: str, request: dict[str, Any]) -> None:
         """Raises the claim generation of an open, unclaimed task whose offer dead lettered with no admission held, so

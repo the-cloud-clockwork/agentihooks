@@ -1,0 +1,9 @@
+{
+  "id": "slave-seat-tick-step",
+  "origin": "inventory",
+  "behaviour": "The tick step slave-seats runs in group master seats on the tick lane every 60 seconds.",
+  "seam": "scripts.tick.steps.masters._slave_seats registered as tick step slave-seats",
+  "tests": [
+    "tests/tick/steps/test_slave_seats.py::test_slave_seats"
+  ]
+}

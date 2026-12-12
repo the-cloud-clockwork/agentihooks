@@ -1,0 +1,12 @@
+{
+  "id": "sonar-coverage-xml-parts-without-garbage-collector",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-prep-cost",
+  "behaviour": "Each coverage xml part of the Sonar coverage merge starts through the python -m coverage entry with the cyclic garbage collector off; a failed part still fails the merge with its own exit code, a single part writes the bytes python -m coverage xml writes apart from the timestamp, and the joined report equals the report one coverage xml process writes.",
+  "seam": ".github/coverage/parallel_xml.main and its PART_ENTRY program, run by .github/coverage/combine.sh over a stubbed coverage package and over real coverage data",
+  "tests": [
+    "tests/test_sonar_coverage.py::test_each_coverage_xml_part_runs_without_the_cyclic_garbage_collector",
+    "tests/test_sonar_coverage.py::test_a_failed_coverage_xml_part_fails_the_merge_with_its_code",
+    "tests/test_sonar_coverage.py::test_the_parallel_coverage_xml_equals_the_single_report_across_packages"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "swarm-quota-grid-layout",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-tab-quota-grid-breakpoint",
+  "behaviour": "The Swarm tab quota table keeps auto layout below the design record desktop width and turns to its fixed grid at 1024 pixels like the agents table. At 1024 and 1366 pixels, with a cap set, with no cap and after a failed routing read, it never scrolls sideways, no header paints past its cell, and every header or body cell that does not fit ends in an ellipsis, holds no form control and shows its full text on hover. Every quota header carries its hover text in the served page shell markup and the quota renderer never writes it.",
+  "seam": "Swarm quota table in the real ledger browser shell with the routing payload",
+  "tests": [
+    "tests/swarm_ledger/test_quota_grid_layout.py::test_quota_cells_that_do_not_fit_end_in_an_ellipsis_with_their_text_on_hover",
+    "tests/swarm_ledger/test_quota_grid_layout.py::test_the_quota_table_turns_to_its_fixed_grid_at_1024_where_the_design_record_tablet_width_ends",
+    "tests/swarm_ledger/test_quota_grid_layout.py::test_the_shell_gives_every_quota_header_its_hover_text_and_the_renderer_never_writes_it"
+  ]
+}

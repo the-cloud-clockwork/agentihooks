@@ -239,7 +239,7 @@ class EntryLedger(PageLedger):
         super().__init__()
         self.refuse, self.commented = refuse, []
 
-    def relay_comment(self, slug, entry, text, by, op_id):
+    def relay_comment(self, slug: str, entry: str, text: str, by: str, op_id: str, reply_to: str = "") -> None:
         if self.refuse:
             raise SwarmError("ledger sw refused: comment refused: clock time '18:45'")
         self.commented.append((entry, text, by))

@@ -8,10 +8,6 @@ export function snowflake(title) {
   return el;
 }
 
-export function isSelector(target) {
-  return /^(lane|kind):/.test(target);
-}
-
 const indexes = new WeakMap();
 
 export function byId(list, id) {
@@ -67,13 +63,4 @@ export function setFreeze(d, op, at) {
 export function clearFreeze(d, op) {
   d.freezes = d.freezes.filter((r) => r.target !== op.target);
   d.marks.frozen = d.marks.frozen.filter((key) => key !== op.target);
-}
-
-export function targetText(d, target) {
-  if (isSelector(target)) return target.replace(":", " ");
-  const [list, id] = target.split("/");
-  const item = byId(d[list] || [], id) || {};
-  const names = { plans: ["plan", item.title], phases: ["phase", item.title], slices: ["slice", item.anchor], tasks: ["task", item.title] };
-  const [noun, name] = names[list] || [list, id];
-  return `${noun} ${name || id}`;
 }

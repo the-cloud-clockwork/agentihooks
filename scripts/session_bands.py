@@ -1,12 +1,12 @@
 from collections.abc import Iterable, Mapping
 
-from scripts.routing.slots import Slot
+from scripts.routing.slots import API_UNBOUNDED, Slot
 
 FRESH_SECONDS = 15 * 60
 WEEK_FLOOR = 5.0
 FIVE_HOUR_BANDS = ((60.0, 6), (40.0, 4), (10.0, 3), (5.0, 2))
-TOP_BAND = FIVE_HOUR_BANDS[0][1]
-HANDOFF_FIVE = 5.0
+OPEN = API_UNBOUNDED
+HANDOFF_FIVE = FIVE_HOUR_BANDS[-1][0]
 HIVE_CEILING = 12
 HIVE_CEILING_ENV = "AGENTIHOOKS_HIVE_SESSION_CEILING"
 
@@ -24,30 +24,20 @@ def fresh(observed_at: float | None, now: float) -> bool:
     return observed_at is not None and now - observed_at <= FRESH_SECONDS
 
 
-def five_hour_cap(five_left: float) -> int:
-    return next((seats for floor, seats in FIVE_HOUR_BANDS if five_left >= floor), 0)
-
-
 def week_cap(week_left: float | None) -> int | None:
+    """No per account session cap: OPEN while the week holds room, 0 under its floor, None without a reading."""
     if week_left is None:
         return None
-    return 0 if week_left < WEEK_FLOOR else TOP_BAND
+    return 0 if week_left < WEEK_FLOOR else OPEN
 
 
 def cap(five_left: float | None, week_left: float | None) -> int | None:
-    """Live sessions from the week reading, lowered by a five hour window only when the provider reports one."""
+    """An account takes sessions until its quota is exhausted: OPEN above the week floor and the five hour handoff
+    floor, 0 under either, None without a week reading."""
     week = week_cap(week_left)
     if week is None or five_left is None:
         return week
-    return min(week, five_hour_cap(five_left))
-
-
-def scaled_cap(five_left: float | None, week_left: float | None, ceiling: int) -> int | None:
-    banded = cap(five_left, week_left)
-    if not banded:
-        return banded
-    left = min(window for window in (five_left, week_left) if window is not None)
-    return min(ceiling, max(banded, int(ceiling * left / 100)))
+    return 0 if five_left < HANDOFF_FIVE else week
 
 
 def hive_ceiling(environ: Mapping[str, str]) -> int:
@@ -58,8 +48,15 @@ def hive_ceiling(environ: Mapping[str, str]) -> int:
 
 
 def worker_cap(five_left: float | None, week_left: float | None, environ: Mapping[str, str]) -> int | None:
-    """The live sessions one Claude subscription takes for swarm workers, read alike by hub admission and hive spawn."""
-    return scaled_cap(five_left, week_left, hive_ceiling(environ))
+    """A worker session runs until its quota is exhausted; only the host ceiling still bounds it. None without a
+    week reading, 0 once the week floor or the five hour handoff margin is crossed, else the ceiling."""
+    if week_left is None:
+        return None
+    if week_left < WEEK_FLOOR:
+        return 0
+    if five_left is not None and five_left < HANDOFF_FIVE:
+        return 0
+    return hive_ceiling(environ)
 
 
 def upcoming(resets_at: float | None, now: float) -> float | None:

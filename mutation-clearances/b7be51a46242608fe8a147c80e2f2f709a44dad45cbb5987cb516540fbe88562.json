@@ -1,0 +1,6 @@
+{
+  "scripts/ci_branch_lanes.py:scripts.ci_branch_lanes.x_problems:d8eb3cb9079082335f52fb15c786c2cfca0f00f0e7edeee851a84a16d9dda472": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: this mutant replaces only the quoted first argument of typing.cast with None. typing.cast returns the identical on object without interpreting its first argument. list(on), the preceding type guard and the target-event equality therefore retain the same runtime behavior. There is no runtime behavior gap for a test to detect."
+  }
+}

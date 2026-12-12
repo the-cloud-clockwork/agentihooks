@@ -60,6 +60,13 @@ metadata:
     app.kubernetes.io/component: api
 spec:
   replicas: {{ $replicas }}
+  {{- if eq $replicas 1 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  {{- end }}
   selector:
     matchLabels:
       {{- include "swarm.selector" (dict "root" . "component" "api") | nindent 6 }}
@@ -78,6 +85,9 @@ spec:
       {{- with .Values.api.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.priorityClassName }}
+      priorityClassName: {{ . | quote }}
       {{- end }}
       containers:
         - name: api

@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__executor_call:56bad20baf2eda25f82b0eefaaa525c9875ab931eedde39fd830f75c744923af": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its value argument unchanged at runtime, so cast(None, called) and cast(dict[Any, Any], called) behave identically."
+  }
+}

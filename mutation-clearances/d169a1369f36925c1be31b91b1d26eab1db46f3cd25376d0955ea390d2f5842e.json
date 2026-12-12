@@ -1,0 +1,6 @@
+{
+  "scripts/gate_protected.py:scripts.gate_protected.x_grade:3509006bf2c2e2a46fcd84e021c6e9c5e7511a39823fe50f5c303ccfd998d5c1": {
+    "reader": "standards-reader",
+    "reason": "The first argument of typing.cast is only a type hint with no runtime effect, and cast returns its second argument unchanged, so changing that argument's text or constant cannot alter grader behaviour."
+  }
+}

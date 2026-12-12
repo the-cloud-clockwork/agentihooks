@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x_lab_results:e2b60e93c58c1e27ff5610668f6dcd3d05a29d043dea68a506dbd0d6c71d142b": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns its second argument unchanged and the first argument is only a string type annotation that is never evaluated at runtime, so the XX-wrapped string changes no value; cast is imported from typing at ci_gate_queue.py:6 and is not shadowed anywhere in the module."
+  }
+}

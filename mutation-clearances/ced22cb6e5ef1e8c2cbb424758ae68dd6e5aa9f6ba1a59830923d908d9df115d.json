@@ -1,0 +1,6 @@
+{
+  "scripts/deps_preflight.py:scripts.deps_preflight.x_satisfied:29eee99d33e0f4a755dba15542c154a553f9e81ca4216ea2a2db225dab1aec11": {
+    "reader": "standards_reader",
+    "reason": "Mutates `if len(packages) > 1:` to `if len(packages) >= 1:`. For len(packages) == 1, taking the branch runs _run((*(*_NPM_LIST_GLOBAL, *flags), pkg), CHECK_TIMEOUT_SECONDS) for the lone package; not taking it falls through to _run(dep.check, CHECK_TIMEOUT_SECONDS) == dep.present. Both invoke the same npm binary against the same flag set and the same single package (order among argv tokens is immaterial to npm ls --global and to every fake_run in this suite, which only inspects the argv as a set). For len(packages) == 0 both conditions are false. No input distinguishes the two conditions; equivalent mutant, confirmed again after the npm-split rewrite in PR #14682."
+  }
+}

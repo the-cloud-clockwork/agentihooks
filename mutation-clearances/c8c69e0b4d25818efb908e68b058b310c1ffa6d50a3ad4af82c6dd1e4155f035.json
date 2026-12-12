@@ -1,0 +1,6 @@
+{
+  "scripts/reused_coverage.py:scripts.reused_coverage.x_keep:f09c9ec24baa04de4d6aa028e7251b4d58d41139a9e2e301085fcd83c57a8cae": {
+    "reader": "Standards",
+    "reason": "Standards cleared the false or omitted URI flag class only with USE_URI. CI run 46921326115 passed test_the_coverage_sqlite_runtime_enables_uri_paths on Python 3.12. With USE_URI enabled, the attached source URI is interpreted identically for false, omitted or None flags. Independent verdict: master message 0d2541f6a864; exact identities supplied in message 20eb83e60a6f."
+  }
+}

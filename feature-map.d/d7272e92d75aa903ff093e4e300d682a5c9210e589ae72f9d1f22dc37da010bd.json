@@ -1,0 +1,14 @@
+{
+  "id": "successor-keeps-predecessor-branch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-successor-keeps-predecessor-branch",
+  "behaviour": "A successor publishing through a hive repository map and registering the predecessor pull request preserves the predecessor delivery and unrelated repository entries.",
+  "seam": "agentihooks swarm publish and pr",
+  "tests": [
+    "tests/swarm/test_pr_continuation.py::test_successor_registers_the_predecessor_pull_request_without_changing_delivery",
+    "tests/swarm/test_publish_hive_continuation.py::test_direct_hive_successor_keeps_the_predecessor_delivery",
+    "tests/swarm/test_pr_continuation.py::test_successor_prepares_publishes_and_registers_the_predecessor_pull_request",
+    "tests/swarm/test_publish_hive_continuation.py::test_hive_checkout_keeps_its_exact_repository_key_and_the_predecessor_delivery",
+    "tests/swarm/test_publish_hive_continuation.py::test_an_unknown_open_head_is_read_only_from_the_pull_requests_own_repository"
+  ]
+}

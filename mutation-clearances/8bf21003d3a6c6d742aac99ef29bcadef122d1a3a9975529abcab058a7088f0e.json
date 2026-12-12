@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_planned:5842dd764b9699367b4dde8eca2ea97ddaca8b1730a6decdc670b77ffec7bce6": {
+    "reader": "standards-reader",
+    "reason": "planned changes only the type argument around the binary API response. typing.cast returns the identical archive bytes; the artifact endpoint and binary flag remain intact."
+  }
+}

@@ -81,28 +81,28 @@ def test_empty_catalog_refuses_a_new_model_but_allows_other_changes(store, monke
 def test_configured_model_is_used_in_auto_band_and_frontier(agent, model, monkeypatch):
     monkeypatch.setattr(model_pick.runner, "run", Mock(side_effect=model_pick.ClassifierUnavailable("offline")))
     picked = model_pick.pick(agent, {"effort": "auto"}, {"difficulty": "S", "rank": "normal"}, {}, default_model=model)
-    assert (picked.model, picked.effort) == (model, "xhigh" if model == "sonnet" else "medium")
+    assert (picked.model, picked.effort) == (model, "high" if model == "sonnet" else "medium")
     assert model_pick.frontier(agent, default_model=model).model == model
 
 
-@pytest.mark.parametrize("maximum", ["low", "medium", "high"])
-def test_auto_sonnet_refuses_a_range_below_extra_high(maximum):
+@pytest.mark.parametrize("maximum", ["low", "medium"])
+def test_auto_sonnet_refuses_a_range_below_high(maximum):
     picked = model_pick.ModelPick("sonnet", "xhigh", model_pick.BAND)
     with pytest.raises(runtime.SpawnError) as caught:
         runtime._model_args("claude", picked.__dict__, {}, ("low", maximum))
     assert (str(caught.value), caught.value.status) == (
-        "unsupported automatic Sonnet: the swarm range must allow xhigh",
+        "unsupported automatic Sonnet: the swarm range must allow high",
         "unsupported",
     )
 
 
-def test_auto_sonnet_launches_at_extra_high_and_keeps_saved_or_explicit_efforts():
-    picked = model_pick.ModelPick("sonnet", "xhigh", model_pick.BAND)
+def test_auto_sonnet_launches_at_high_and_keeps_saved_or_explicit_efforts():
+    picked = model_pick.ModelPick("sonnet", "high", model_pick.BAND)
     assert runtime._model_args("claude", picked.__dict__, {}, ("medium", "xhigh")) == [
         "--model",
         "sonnet",
         "--effort",
-        "xhigh",
+        "high",
     ]
     for source, preserve in ((model_pick.BAND, True), ("lane-default", False)):
         picked = model_pick.ModelPick("sonnet", "high", source)

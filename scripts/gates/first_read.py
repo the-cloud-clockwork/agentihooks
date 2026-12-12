@@ -16,6 +16,10 @@ PAGED = "Read pages with offset and limit count once they cover every line."
 NUMBERED = re.compile(r"[ \t]*(\d+)→(.*)")
 SED_PAGE = re.compile(r"([1-9]\d*),([1-9]\d*)p")
 PROCESS_EXIT = re.compile(r"(?m)^Process exited with code (-?\d+)$")
+TRANSPORT_HEADER = re.compile(
+    r"(?:Chunk ID: \S+\n)?(?:Wall time: \d+(?:\.\d+)? seconds\n)?"
+    r"Process exited with code -?\d+(?:\nOriginal token count: \d+)?"
+)
 CODEX_TOOL_OUTPUT_TOKENS = 10000
 CODEX_BYTES_PER_TOKEN = 4
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
@@ -194,37 +198,56 @@ def _record(value: Any) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict)
 
 
-def _result_parts(response: Any) -> list[Any]:
+def _result_parts(response: Any, shell_page: bool = False, page: str | None = None) -> list[Any]:
     if _record(response):
         return [
             response,
             *[
                 part
-                for key in ("content", "text", "stdout", "output", "toolUseResult")
-                for part in _result_parts(response.get(key))
+                for key in ("content", "text", "toolUseResult")
+                for part in _result_parts(response.get(key), shell_page, page)
             ],
+            *[response[key] for key in ("stdout", "output") if isinstance(response.get(key), str)],
         ]
     if isinstance(response, list):
         items: list[Any] = response  # pyright: ignore[reportUnknownVariableType]
-        return [part for item in items for part in _result_parts(item)]
+        return [part for item in items for part in _result_parts(item, shell_page, page)]
     if not isinstance(response, str):
         return []
-    if _brief_output(response):
+    if response == page or _brief_output(response):
         return [response]
+    envelope = _envelope(response)
+    if envelope:
+        return _enveloped_parts(response, envelope[1], shell_page)
     try:
         decoded = json.loads(response)
     except ValueError:
-        envelope = _envelope(response)
-        return [response, *_result_parts(envelope[1].strip())] if envelope else [response]
-    return [response, *_result_parts(decoded)]
+        return [response]
+    return [response, *_result_parts(decoded, shell_page, page)]
+
+
+def _enveloped_parts(response: str, body: str, shell_page: bool) -> list[Any]:
+    status = _status(response)
+    if shell_page and status is not None:
+        parts = [body.strip()]
+    else:
+        try:
+            decoded = json.loads(body)
+        except ValueError:
+            parts = (
+                _result_parts(body.strip(), shell_page) if response.startswith("Script completed") else [body.strip()]
+            )
+        else:
+            parts = _result_parts(decoded, shell_page)
+    return [response, *([{"exit_code": status}] if status is not None else []), *parts]
 
 
 def _envelope(text: str) -> tuple[str, str] | None:
-    for separator in ("\nOutput:\n", "\nFinal output:\n"):
-        header, boundary, body = text.partition(separator)
-        if boundary and (header.startswith("Script completed") or PROCESS_EXIT.search(header) is not None):
-            return header, body
-    return None
+    boundary = re.search(r"\n(?:Output|Final output):\n", text)
+    if boundary is None:
+        return None
+    header, body = text[: boundary.start()], text[boundary.end() :]
+    return (header, body) if header.startswith("Script completed") or TRANSPORT_HEADER.fullmatch(header) else None
 
 
 def _status(text: str) -> int | None:
@@ -365,7 +388,6 @@ def _failed(parts: list[Any]) -> bool:
             any(part.get(flag) for flag in ("isError", "is_error", "interrupted", "session_id"))
             or ("exit_code" in part and (type(part["exit_code"]) is not int or part["exit_code"] != 0))
         )
-        or (isinstance(part, str) and _status(part) not in (None, 0))
         for part in parts
     )
 
@@ -453,6 +475,13 @@ def _mark_shell(session: str, page: tuple[int, int | None], parts: list[Any]) ->
         _record_page(session, side, content, (first, last))
 
 
+def _expected_page(session: str, page: tuple[int, int | None] | None) -> str | None:
+    if page is None:
+        return None
+    brief = _pending_brief(session)
+    return None if brief is None else "".join(brief[1].splitlines(keepends=True)[page[0] - 1 : page[1]])
+
+
 def mark(payload: dict[str, Any]) -> None:
     if payload.get("tool_name") not in {"Bash", "Read"}:
         return
@@ -460,11 +489,15 @@ def mark(payload: dict[str, Any]) -> None:
     if not call.session or not _member():
         return
     response = payload.get("tool_response")
-    parts = [*_result_parts(response), *_result_parts(payload.get("toolUseResult"))]
+    page = _shell_page(call) if call.tool == "Bash" else None
+    expected = _expected_page(call.session, page)
+    parts = [
+        *_result_parts(response, page is not None, expected),
+        *_result_parts(payload.get("toolUseResult"), page is not None, expected),
+    ]
     if call.tool == "Read":
         _mark_read(call, parts)
         return
-    page = _shell_page(call)
     if page is not None:
         _mark_shell(call.session, page, parts)
         return

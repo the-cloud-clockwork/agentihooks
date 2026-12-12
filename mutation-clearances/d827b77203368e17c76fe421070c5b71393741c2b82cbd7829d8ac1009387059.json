@@ -1,0 +1,6 @@
+{
+  "scripts/ci_wiring.py:scripts.ci_wiring.x_load:0c1de36ad2e1957fab9daf532f5af40c56bce8826ec1ac8e0d38beef1936d77d": {
+    "reader": "Standards reviewer /root/standards_reader",
+    "reason": "Runtime-equivalent: typing.cast returns val unchanged without inspecting typ. Both fallback expressions return the same fresh empty dictionary; truthy YAML results bypass both. Independently verified source at 6133d6d24840ef0f5c3cf524e72f94c2d6eb1bdc and the actual survived record, whose diff changes only cast(dict[Any, Any], {}) to cast(None, {}). Raw report SHA256: 0d9a0605da611c55f11965991078b956c3e6cf481cf2481f61b200b1f07e53c5. All six report shards are complete. No other mutant is cleared."
+  }
+}

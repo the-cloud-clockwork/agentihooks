@@ -1,0 +1,149 @@
+[
+  {
+    "tab": 0,
+    "name": "open",
+    "data": {
+      "rev": null,
+      "swarm": {
+        "config": {
+          "state": "running",
+          "max_eng": 3,
+          "max_ci": 1
+        },
+        "tasks": {
+          "claimed": 1
+        },
+        "agents": [
+          {
+            "name": "master",
+            "lane": "master"
+          },
+          {
+            "name": "engineer",
+            "lane": "eng",
+            "task": "one"
+          }
+        ],
+        "findings": [],
+        "spawns": {
+          "codex": 6,
+          "claude": 13
+        }
+      }
+    }
+  },
+  {
+    "tab": 0,
+    "name": "open",
+    "data": {
+      "rev": 1
+    }
+  },
+  {
+    "tab": 1,
+    "name": "open",
+    "data": {
+      "rev": 1,
+      "swarm": {
+        "config": {
+          "state": "running",
+          "max_eng": 3,
+          "max_ci": 1
+        },
+        "tasks": {
+          "claimed": 1
+        },
+        "agents": [
+          {
+            "name": "master",
+            "lane": "master"
+          },
+          {
+            "name": "engineer",
+            "lane": "eng",
+            "task": "one"
+          }
+        ],
+        "findings": [],
+        "spawns": {
+          "codex": 6,
+          "claude": 13
+        }
+      }
+    }
+  },
+  {
+    "tab": 0,
+    "name": "swarm",
+    "data": {
+      "patch": {
+        "o": {
+          "config": {
+            "o": {
+              "state": {
+                "v": "paused"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "tab": 1,
+    "name": "swarm",
+    "data": {
+      "patch": {
+        "o": {
+          "config": {
+            "o": {
+              "state": {
+                "v": "paused"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "tab": 1,
+    "name": "ledger",
+    "data": {
+      "patch": {
+        "o": {
+          "_meta": {
+            "o": {
+              "rev": {
+                "v": 2
+              }
+            }
+          }
+        }
+      },
+      "rev": 2,
+      "rows": {},
+      "from": 1
+    }
+  },
+  {
+    "tab": 0,
+    "name": "ledger",
+    "data": {
+      "patch": {
+        "o": {
+          "_meta": {
+            "o": {
+              "rev": {
+                "v": 2
+              }
+            }
+          }
+        }
+      },
+      "rev": 2,
+      "rows": {},
+      "from": 1
+    }
+  }
+]

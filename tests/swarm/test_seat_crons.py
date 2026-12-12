@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -34,7 +38,27 @@ SHEET = "11,41 * * * *"
 EMAIL = "13,43 * * * *"
 NUDGE = "17 * * * *"
 CREW = "9,39 * * * *"
+STALL = "5,35 * * * *"
+RESOURCES = "27,57 * * * *"
 ALWAYS = sorted([LOOP, NUDGE])
+DUTIES = sorted([SHEET, EMAIL, STALL, RESOURCES])
+DECLARED = frozenset({"jq", "top", "kubectl"})
+WORKSTATION = {
+    SHEET: "Progress sheet cron: cd ~/scratchpad/agentihooks/sw-master/progress-sheet and run "
+    "/home/iamroot/dev/tcc-ecosystem/.venv/bin/python progress_sheet.py run.",
+    EMAIL: "Progress email due check: from ~/dev/tcc-ecosystem/agentihooks run bash /home/iamroot/dev/tcc-ecosystem/"
+    "agentihooks-bundle/profiles/master/.claude/skills/swarm-progress-notification-email/scripts/due_check.sh "
+    "/home/iamroot/.swarm-progress-notification-email/agentihooks.",
+    STALL: "Progress stall drive: read the stall plan in the master seat scratch folder file stall-plan.md and append "
+    "the reading to stall-readings.log.",
+    RESOURCES: "Resource check: 1) Workstation: top sampled over a few seconds, docker stats. 3) Compare with the "
+    "previous check's numbers kept in the master seat scratch folder resource-check file.",
+}
+STUB = (
+    "import json, os, sys\n"
+    "from pathlib import Path\n"
+    "Path('receipt.json').write_text(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}))\n"
+)
 HOOKS = {name: getattr(seat_crons, name) for name in ("on_start", "on_stop", "on_join")}
 env, run = test_cli.env, test_cli.run
 
@@ -55,6 +79,21 @@ def fake_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
         seat_crons, "scheduler", lambda: Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     )
     monkeypatch.setattr(seat_crons, "swarms", lambda: RedisStore(redis))
+
+
+@pytest.fixture(autouse=True)
+def duty_tools(monkeypatch: pytest.MonkeyPatch) -> set[str]:
+    """The executables the seat duties declare, on this host's path until a test takes one away."""
+    found = set(DECLARED)
+    real = shutil.which
+
+    def which(name: str, *args: Any, **kwargs: Any) -> str | None:
+        if name in DECLARED:
+            return f"/usr/bin/{name}" if name in found else None
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", which)
+    return found
 
 
 def aimed(seat: str = SEAT) -> list[dict[str, Any]]:
@@ -193,6 +232,13 @@ def test_the_master_loop_cron_reads_the_operator_orders_every_loop(env: Env) -> 
     )
 
 
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_the_master_loop_cron_keeps_an_operator_ordered_focus_until_his_words() -> None:
+    (loop,) = [cron.prompt for cron in seat_crons.CRONS if cron.expression == LOOP]
+    assert "except an operator ordered focus, never cleared without his words" in loop
+    assert "Only the operator's words clear an order." in loop
+
+
 @pytest.mark.feature("master-handoff-carries-orders")
 def test_a_seat_cron_the_code_owns_with_an_older_text_is_replaced_once(env: Env) -> None:
     created()
@@ -258,7 +304,7 @@ def test_a_start_or_join_on_a_swarm_holding_old_drift_check_crons_cancels_them(
 @pytest.mark.feature("master-seat-durable-crons")
 def test_a_fresh_swarm_gets_no_drift_check_cron(env: Env) -> None:
     created()
-    script = Path.home() / "scratchpad" / "repo" / "sw-master" / "progress-sheet" / "progress_sheet.py"
+    script = duties(env).sheet
     script.parent.mkdir(parents=True)
     script.write_text("")
     state = Path.home() / ".swarm-progress-notification-email" / "repo" / "state.json"
@@ -269,19 +315,24 @@ def test_a_fresh_swarm_gets_no_drift_check_cron(env: Env) -> None:
 
 
 @pytest.mark.feature("master-seat-durable-crons")
-def test_the_progress_sheet_cron_follows_the_master_seat_script(env: Env) -> None:
+def test_the_progress_sheet_cron_follows_the_master_seat_script(env: Env, capsys: pytest.CaptureFixture[str]) -> None:
     created()
     run(SLUG, "start")
     assert SHEET not in schedules()
-    script = Path.home() / "scratchpad" / "repo" / "sw-master" / "progress-sheet" / "progress_sheet.py"
+    script = duties(env).sheet
     script.parent.mkdir(parents=True)
     script.write_text("")
     run(SLUG, "start")
     assert schedules() == sorted([*ALWAYS, SHEET])
-    assert payload(SHEET).startswith(f"Progress sheet (seat cron): cd {script.parent} and run python3 {script} run")
+    assert payload(SHEET).startswith(
+        f"Progress sheet (seat cron): cd {script.parent} and run {sys.executable} {script} run"
+    )
+    assert payload(SHEET).endswith("Act on anything it shows stalled. Write nothing to the operator.")
     script.unlink()
+    capsys.readouterr()
     run(SLUG, "start")
-    assert schedules() == ALWAYS
+    assert schedules() == sorted([*ALWAYS, SHEET])
+    assert f"keep the {SHEET} cron without {script}" in capsys.readouterr().err
 
 
 @pytest.mark.feature("master-seat-durable-crons")
@@ -301,7 +352,7 @@ def test_the_progress_email_cron_follows_its_enabled_state(env: Env) -> None:
 
 
 @pytest.mark.feature("master-seat-durable-crons")
-@pytest.mark.parametrize("text", ["not json", "[]", "null", json.dumps({"enabled": "yes"})])
+@pytest.mark.parametrize("text", ["not json", "[]", "null", json.dumps({"enabled": "yes"}), json.dumps({"enabled": 1})])
 def test_an_unreadable_or_unset_email_state_wants_no_email_cron(env: Env, text: str) -> None:
     created()
     state = Path.home() / ".swarm-progress-notification-email" / "repo" / "state.json"
@@ -398,3 +449,301 @@ def test_an_unreachable_swarm_store_warns_and_the_join_goes_on(
     assert json.loads(out.out) == {"joined": FRONT, "slug": SLUG, "role": "orchestrator"}
     assert "warning: the master seat crons of sw were not ensured: Redis is unreachable" in out.err
     assert aimed() == []
+
+
+def duties(env: Env) -> seat_crons.Place:
+    """Where this swarm's seat duty payloads live under the test home."""
+    return seat_crons.place(env[0].config(SLUG), Path.home())
+
+
+def migrated(where: seat_crons.Place) -> None:
+    """The duty payloads activation copies to a new host: the sheet script, the stall plan, the resource readings and
+    an enabled email state."""
+    for path in (where.sheet, where.stall, where.resources, where.email):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    where.sheet.write_text("")
+    where.stall.write_text("1. Measure done tasks against added tasks.\n")
+    where.resources.write_text("")
+    where.email.write_text(json.dumps({"enabled": True, "cadence_hours": 1}))
+
+
+def carried() -> dict[str, str]:
+    """The workstation's hand placed duty crons, carried to this host's scheduler with their workstation texts."""
+    on = seat_crons.scheduler()
+    owner = "master@323133-0991"
+    return {
+        expression: commands.add_cron(on, owner, InboxSlot(SEAT), text, expression=expression)["id"]
+        for expression, text in WORKSTATION.items()
+    }
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+def test_place_resolves_the_duty_payloads_under_the_agentihooks_home(env: Env) -> None:
+    created()
+    where = seat_crons.place(env[0].config(SLUG), Path("/fresh"))
+    folder = Path("/fresh/.agentihooks/swarm/sw/master")
+    assert where.sheet == folder / "progress-sheet" / "progress_sheet.py"
+    assert (where.stall, where.readings) == (folder / "stall-plan.md", folder / "stall-readings.log")
+    assert where.resources == folder / "resource-check.log"
+    assert where.email == Path("/fresh/.swarm-progress-notification-email/repo/state.json")
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+@pytest.mark.parametrize("via", ["start", "join"])
+def test_a_fresh_home_keeps_every_carried_duty_cron_and_reports_what_it_lacks(
+    env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], via: str
+) -> None:
+    created()
+    kept = carried()
+    duties(env).stall.mkdir(parents=True)
+    capsys.readouterr()
+    if via == "start":
+        assert run(SLUG, "start") == 0
+    else:
+        SeatRegistry(env[0].redis).occupy(SEAT, FRONT, 1)
+        join(env, monkeypatch, FRONT)
+    err = capsys.readouterr().err
+    assert schedules() == sorted([*ALWAYS, *DUTIES])
+    assert {view["expression"]: view["id"] for view in aimed() if view["expression"] in kept} == kept
+    where = duties(env)
+    for expression, lacked in ((SHEET, where.sheet), (EMAIL, f"an enabled {where.email}"), (STALL, where.stall)):
+        assert f"warning: the master seat crons of sw keep the {expression} cron without {lacked}" in err
+    assert f"warning: the master seat crons of sw keep the {RESOURCES} cron without {where.resources}" in err
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+def test_a_fresh_home_with_no_duty_cron_adds_none_and_reports_nothing(
+    env: Env, capsys: pytest.CaptureFixture[str]
+) -> None:
+    created()
+    capsys.readouterr()
+    assert run(SLUG, "start") == 0
+    assert schedules() == ALWAYS
+    assert "keep the" not in capsys.readouterr().err
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_code_owned_ones(env: Env) -> None:
+    created()
+    kept = carried()
+    migrated(duties(env))
+    assert run(SLUG, "start") == 0
+    views = {view["expression"]: view for view in aimed()}
+    assert sorted(views) == sorted([*ALWAYS, *DUTIES])
+    for expression in DUTIES:
+        text = views[expression]["payload"]
+        assert views[expression]["owner"] == seat_crons.OWNER
+        assert seat_crons.scheduler().get(kept[expression]).state == "cancelled"
+        assert str(Path.home()) in text
+        workstation = ("/home/iamroot", "~/dev/", "tcc-ecosystem", "run python3 ", "scratchpad", "Workstation")
+        assert [word for word in workstation if word in text] == []
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+def test_the_placed_sheet_command_runs_the_per_swarm_script_with_the_released_interpreter(env: Env) -> None:
+    created()
+    where = duties(env)
+    where.sheet.parent.mkdir(parents=True)
+    where.sheet.write_text(STUB)
+    run(SLUG, "start")
+    found = re.search(r"cd (\S+) and run (\S+) (\S+) run;", payload(SHEET))
+    assert found is not None
+    folder, python, script = found.groups()
+    assert (Path(folder), python, Path(script)) == (where.sheet.parent, sys.executable, where.sheet)
+    subprocess.run([python, script, "run"], cwd=folder, check=True, timeout=60)
+    receipt = json.loads((where.sheet.parent / "receipt.json").read_text())
+    assert receipt["argv"] == ["run"]
+    assert Path(receipt["cwd"]).resolve() == where.sheet.parent.resolve()
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+def test_the_stall_drive_and_resource_check_follow_their_per_swarm_files(env: Env) -> None:
+    created()
+    where = duties(env)
+    run(SLUG, "start")
+    assert schedules() == ALWAYS
+    where.stall.parent.mkdir(parents=True)
+    where.stall.write_text("1. Measure done tasks against added tasks.\n")
+    where.resources.write_text("")
+    run(SLUG, "start")
+    assert schedules() == sorted([*ALWAYS, STALL, RESOURCES])
+    assert payload(STALL).startswith(f"Progress stall drive (seat cron): read the stall plan {where.stall} ")
+    assert str(where.readings) in payload(STALL)
+    assert "Never answer with an excuse" in payload(STALL)
+    resource = payload(RESOURCES)
+    assert resource.startswith("Resource check (seat cron): find CPU and memory leaks")
+    assert "above one core for ten minutes" in resource and "Never kill a shared ledger server" in resource
+    assert payload(STALL).endswith(seat_crons.QUIET) and resource.endswith(seat_crons.QUIET)
+    assert "1) This host: top sampled" in resource and "2) Cluster: kubectl top pods" in resource
+    assert str(where.resources) in resource
+    where.stall.unlink()
+    run(SLUG, "start")
+    assert schedules() == sorted([*ALWAYS, STALL, RESOURCES])
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+@pytest.mark.parametrize(
+    ("expression", "tools", "expected"),
+    [
+        (EMAIL, ("jq",), "jq"),
+        (RESOURCES, ("kubectl",), "kubectl"),
+        (RESOURCES, ("top",), "top"),
+        (RESOURCES, ("top", "kubectl"), "top, kubectl"),
+    ],
+)
+def test_a_host_missing_a_declared_executable_keeps_the_live_cron_and_names_it(
+    env: Env,
+    capsys: pytest.CaptureFixture[str],
+    duty_tools: set[str],
+    expression: str,
+    tools: tuple[str, ...],
+    expected: str,
+) -> None:
+    created()
+    migrated(duties(env))
+    hand = by_hand(expression)
+    duty_tools.difference_update(tools)
+    capsys.readouterr()
+    assert run(SLUG, "start") == 0
+    assert [view["id"] for view in aimed() if view["expression"] == expression] == [hand]
+    assert (
+        f"warning: the master seat crons of sw keep the {expression} cron without {expected}" in capsys.readouterr().err
+    )
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+def test_an_explicit_email_off_cancels_and_ensure_leaves_the_email_history_as_it_was(env: Env) -> None:
+    created()
+    where = duties(env)
+    where.email.parent.mkdir(parents=True)
+    where.email.write_text(json.dumps({"enabled": True, "cadence_hours": 1}))
+    history = where.email.parent / "history.json"
+    history.write_text(json.dumps({"last_sent": "2026-12-05T23:43:00Z", "reported_commits": ["a1"]}))
+    sent = history.read_bytes()
+    run(SLUG, "start")
+    assert EMAIL in schedules()
+    where.email.write_text(json.dumps({"enabled": False, "cadence_hours": None}))
+    run(SLUG, "start")
+    assert EMAIL not in schedules()
+    assert history.read_bytes() == sent
+    assert sorted(path.name for path in where.email.parent.iterdir()) == ["history.json", "state.json"]
+
+
+@pytest.mark.feature("master-seat-duties-portable")
+@pytest.mark.parametrize("text", ["not json", json.dumps({"cadence_hours": 1}), json.dumps({"enabled": 0})])
+def test_an_email_state_without_an_explicit_off_keeps_the_live_email_cron(
+    env: Env, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    created()
+    where = duties(env)
+    where.email.parent.mkdir(parents=True)
+    where.email.write_text(text)
+    hand = by_hand(EMAIL)
+    capsys.readouterr()
+    assert run(SLUG, "start") == 0
+    assert [view["id"] for view in aimed() if view["expression"] == EMAIL] == [hand]
+    assert (
+        f"warning: the master seat crons of sw keep the {EMAIL} cron without an enabled {where.email}"
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_on_slave_placed_adds_the_slave_report_cron(env: Env) -> None:
+    created()
+    slave = "slave@sw"
+    seat_crons.on_slave_placed(SLUG, slave, SEAT)
+    assert schedules(slave) == [seat_crons.SLAVE_REPORT.expression]
+    view = next(v for v in aimed(slave) if v["expression"] == seat_crons.SLAVE_REPORT.expression)
+    assert "--fyi" in view["payload"] and SEAT in view["payload"]
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_on_slave_retired_cancels_the_slave_report_cron(env: Env) -> None:
+    created()
+    slave = "slave@sw"
+    seat_crons.on_slave_placed(SLUG, slave, SEAT)
+    by_hand(NUDGE, slave)
+    seat_crons.on_slave_retired(SLUG, slave)
+    assert schedules(slave) == []
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_on_slave_placed_warns_with_the_slug_and_the_right_word_when_the_scheduler_errs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing_ensure(on: object, slave: str, master: str) -> None:
+        raise SwarmError("no host")
+
+    monkeypatch.setattr(seat_crons, "ensure_slave", failing_ensure)
+    seat_crons.on_slave_placed(SLUG, "slave@sw", SEAT)
+    assert capsys.readouterr().err == f"warning: the master seat crons of {SLUG} were not ensured: no host\n"
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_on_slave_retired_warns_with_the_slug_and_the_right_word_when_the_scheduler_errs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing_cancel(on: object, slave: str) -> None:
+        raise SwarmError("no host")
+
+    monkeypatch.setattr(seat_crons, "cancel_slave", failing_cancel)
+    seat_crons.on_slave_retired(SLUG, "slave@sw")
+    assert capsys.readouterr().err == f"warning: the master seat crons of {SLUG} were not cancelled: no host\n"
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_ensure_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.bus import StateStore
+
+    created()
+    on = seat_crons.scheduler()
+    real_held = seat_crons.held
+    captured: list[str] = []
+
+    def spying_held(state: StateStore, name: str, wait_s: float) -> object:
+        captured.append(name)
+        return real_held(state, name, wait_s)
+
+    monkeypatch.setattr(seat_crons, "held", spying_held)
+    seat_crons.ensure_slave(on, "slave@sw", SEAT)
+    assert captured == [on.name(seat_crons.LOCK)]
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_cancel_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.bus import StateStore
+
+    created()
+    on = seat_crons.scheduler()
+    real_held = seat_crons.held
+    captured: list[str] = []
+
+    def spying_held(state: StateStore, name: str, wait_s: float) -> object:
+        captured.append(name)
+        return real_held(state, name, wait_s)
+
+    monkeypatch.setattr(seat_crons, "held", spying_held)
+    seat_crons.ensure_slave(on, "slave@sw", SEAT)
+    captured.clear()
+    seat_crons.cancel_slave(on, "slave@sw")
+    assert captured == [on.name(seat_crons.LOCK)]
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_ensure_slave_keeps_one_schedule_across_a_repeated_call(env: Env) -> None:
+    created()
+    slave = "slave@sw"
+    on = seat_crons.scheduler()
+    seat_crons.ensure_slave(on, slave, SEAT)
+    first = ids(slave)
+    seat_crons.ensure_slave(on, slave, SEAT)
+    assert ids(slave) == first
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_slave_report_cron_is_every_thirty_minutes_and_fyi_only() -> None:
+    assert seat_crons.SLAVE_REPORT.expression == "9,39 * * * *"
+    text = seat_crons.SLAVE_REPORT.prompt.format(master=FRONT)
+    assert "--fyi" in text
+    assert FRONT in text

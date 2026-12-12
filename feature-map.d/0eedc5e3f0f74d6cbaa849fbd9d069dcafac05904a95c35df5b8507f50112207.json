@@ -1,0 +1,12 @@
+{
+  "id": "prepush-lint-held-folders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-lint-held-folders",
+  "behaviour": "The prepush gate's ruff check and ruff format steps name only the folders of hooks/, scripts/ and tests/ that the repository root holds, in that order: agentihooks keeps all three, a fleet repository without a hooks folder lints scripts/ and tests/, and a repository holding none of them gets no ruff step and a printed reason.",
+  "seam": "scripts.ci_prepush.run and scripts.ci_prepush.plan on a temporary git repository",
+  "tests": [
+    "tests/test_ci_prepush.py::test_plan_grades_size_with_the_base_grader_and_runs_two_workers",
+    "tests/test_ci_prepush.py::test_plan_leaves_out_ruff_where_the_repository_holds_no_linted_folder",
+    "tests/test_ci_prepush.py::test_run_lints_only_the_folders_the_repository_holds"
+  ]
+}

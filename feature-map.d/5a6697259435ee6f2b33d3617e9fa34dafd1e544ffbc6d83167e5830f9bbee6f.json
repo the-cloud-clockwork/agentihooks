@@ -1,0 +1,13 @@
+{
+  "id": "master-login-pick-agrees-with-handoff-week-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-launch-spent-account",
+  "behaviour": "Every stored master claude ai login, not only the primary, closes for a master at the quota hook's week handoff line, the lower of the master ceiling and AGENTIHOOKS_HANDOFF_WEEK_PCT. The master login pick, the hive master login inventory order and the front door resume admission skip a login at that line, so a front door master is never launched on a second login the hook hands off at its first tool call; a forced front door start with every login at the line takes the master token fallback onto an open account.",
+  "seam": "scripts.routing.reservation.master_leaves through scripts.master_claude_login.prepare, scripts.routing.claude_ai.launch_claude and scripts.swarm.resume.blocker",
+  "tests": [
+    "tests/test_master_claude_login.py::test_a_login_at_the_hooks_handoff_week_line_yields_to_a_login_with_room",
+    "tests/test_master_claude_login.py::test_a_preferred_login_at_the_hooks_handoff_week_line_is_tried_after_a_login_with_room",
+    "tests/test_claude_ai_route.py::test_a_forced_front_door_start_leaves_a_second_login_at_the_hooks_week_line_for_the_token_fallback",
+    "tests/swarm/test_resume.py::test_a_front_door_resume_counts_a_login_at_the_hooks_week_line_as_drained"
+  ]
+}

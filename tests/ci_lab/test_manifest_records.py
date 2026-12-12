@@ -59,7 +59,7 @@ def legacy(run: Run, unit: Unit, text: str, slots: bool = True, jobs: bool = Tru
     run.lab.objects.remove(unit_path(unit.kind, unit.key, "manifest"))
     for name, value in records(run.lab.client).items():
         if slots and name.startswith(scheduler.GRADES):
-            document = json.loads(value)
+            document = scheduler.grade_document(value)
             for slot in document["units"].values():
                 slot["manifest"] = text if slot["kind"] == unit.kind else ""
             run.lab.client.set(name, json.dumps(document))
@@ -84,7 +84,7 @@ def test_a_scheduler_start_rewrites_no_stored_grade_or_job(lab: Callable[..., Ru
     run, manifest, _ = started(lab)
     for name, value in records(run.lab.client).items():
         if name.startswith(scheduler.GRADES):
-            document = json.loads(value)
+            document = scheduler.grade_document(value)
             for slot in document["units"].values():
                 slot.pop("manifest", None)
             run.lab.client.set(name, json.dumps(document))
@@ -101,14 +101,14 @@ def test_a_grade_state_stored_with_slot_manifests_reads_and_saves_without_them(l
     run, _, _ = started(lab)
     (grade,) = run.grades()
     name = scheduler.GRADES + grade.run
-    document = json.loads(run.lab.client.get(name))
+    document = scheduler.grade_document(run.lab.client.hgetall(name))
     for slot in document["units"].values():
         slot["manifest"] = FILES[-1]
     run.lab.client.set(name, json.dumps(document))
     state = run.engine.grade(grade.run)
     assert state is not None
     run.engine.save(state)
-    assert FILES[-1] not in run.lab.client.get(name)
+    assert FILES[-1] not in str(run.lab.client.hgetall(name))
 
 
 @pytest.mark.feature("lab-manifest-records-bounded")

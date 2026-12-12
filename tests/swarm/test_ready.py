@@ -415,8 +415,9 @@ def test_repeated_ticks_never_respawn_a_released_task_waiting_on_its_pull_reques
             return {}
         raise SwarmError("the current pull request head must pass Tests")
 
-    merge_pass = ready.Pass
-    monkeypatch.setattr(ready, "Pass", lambda *args: merge_pass(*args, queue=queue))
+    merge_pass, room = ready.Pass, ready.Room
+    monkeypatch.setattr(ready, "Pass", lambda *args, **kwargs: merge_pass(*args, **{**kwargs, "queue": queue}))
+    monkeypatch.setattr(ready, "Room", lambda limit: room(limit, lambda url: 0))
     ticks = (0, 10, 19) if pull is GREEN else (0, 10, 30, 60)
     for minutes in ticks:
         monkeypatch.setattr(cli, "now_ms", lambda: NOW + minutes * 60_000)
@@ -719,6 +720,7 @@ def test_the_merge_pass_squash_merges_without_a_queue_or_tests_workflow(
         "state": "OPEN",
         "headRefOid": HEAD,
         "baseRefName": "dev",
+        "changedFiles": 10,
         "baseRef": {"branchProtectionRule": None},
         "mergeQueueEntry": None,
         "isDraft": False,

@@ -1,0 +1,15 @@
+{
+  "id": "swarm-preempt-urgent-over-focused",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-urgent-over-focused",
+  "behaviour": "An urgent task waiting in a full lane first asks an eligible unfocused holder, then falls back to a focused nonurgent holder using the existing rank and newest start order. Nondeferred urgent and unknown holders stay protected. Recent victim, episode and placement guards still apply; focused nonurgent waiting tasks cannot use the fallback.",
+  "seam": "preempt.step action lines and inbox handoff asks for full lanes",
+  "tests": [
+    "tests/swarm/test_preempt.py::test_urgent_waiting_task_asks_a_focused_nonurgent_holder",
+    "tests/swarm/test_preempt.py::test_urgent_waiting_prefers_a_fitting_unfocused_holder",
+    "tests/swarm/test_preempt.py::test_focused_fallback_keeps_rank_and_newest_start_order",
+    "tests/swarm/test_preempt.py::test_focused_fallback_keeps_recent_victim_and_placement_guards",
+    "tests/swarm/test_preempt.py::test_urgent_waiting_protects_only_nondeferred_urgent_and_unknown_holders",
+    "tests/swarm/test_preempt.py::test_focused_nonurgent_waiting_never_asks_urgent_focused_or_unknown_holders"
+  ]
+}

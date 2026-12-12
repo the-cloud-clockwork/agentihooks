@@ -1,14 +1,18 @@
+import random
+from collections.abc import Iterator
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult, YesNo
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import grouping
+from scripts.swarm import difficulty, grouping
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig
-from scripts.swarm.tick import _claimable, tick
+from scripts.swarm.tick import _claimable, _overlaps, tick
+from scripts.swarm_ledger import ledger_groups, ledger_rank
 from scripts.tick.step import Write
 from scripts.tick.steps import tasks as task_steps
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
@@ -101,11 +105,11 @@ def test_filter_groups_overlapping_small_tasks_and_leaves_the_rest():
     assert ids(found) == [["a", "b"], ["c", "d"]]
 
 
-def test_filter_groups_tasks_on_the_same_page_area():
+def test_filter_groups_tasks_on_the_same_page_area() -> None:
     other_page = "scripts/swarm_ledger/static/css/tasks.css"
     found = grouping.candidates(doc(task("a", territory=[PAGE]), task("b", territory=[other_page])))
     assert ids(found) == [["a", "b"]]
-    assert grouping.candidates(doc(task("a", territory=[PAGE]), task("b", territory=[other_page, "hooks"]))) == []
+    assert list(grouping.candidates(doc(task("a", territory=[PAGE]), task("b", territory=[other_page, "hooks"])))) == []
 
 
 @pytest.mark.parametrize(
@@ -126,13 +130,13 @@ def test_filter_groups_tasks_on_the_same_page_area():
         task("b", territory=[]),
     ],
 )
-def test_filter_never_pairs_tasks_that_differ_depend_or_are_taken(other):
-    assert grouping.candidates(doc(task("a"), other)) == []
+def test_filter_never_pairs_tasks_that_differ_depend_or_are_taken(other: dict[str, Any]) -> None:
+    assert list(grouping.candidates(doc(task("a"), other))) == []
 
 
-def test_filter_never_pairs_a_task_that_reaches_the_lead_through_a_done_task():
+def test_filter_never_pairs_a_task_that_reaches_the_lead_through_a_done_task() -> None:
     found = grouping.candidates(doc(task("a"), task("b", depends_on=["x"]), task("x", state="done", depends_on=["a"])))
-    assert found == []
+    assert list(found) == []
 
 
 def test_filter_groups_tasks_without_a_territory_in_the_same_phase_and_profile():
@@ -151,8 +155,10 @@ def test_filter_groups_tasks_without_a_territory_in_the_same_phase_and_profile()
         (task("a", phase="p1"), task("b", territory=["docs"], phase="p1")),
     ],
 )
-def test_filter_never_pairs_tasks_without_a_territory_outside_a_shared_phase_and_profile(first, second):
-    assert grouping.candidates(doc(first, second)) == []
+def test_filter_never_pairs_tasks_without_a_territory_outside_a_shared_phase_and_profile(
+    first: dict[str, Any], second: dict[str, Any]
+) -> None:
+    assert list(grouping.candidates(doc(first, second))) == []
 
 
 def test_filter_caps_a_group_of_tasks_without_a_territory():
@@ -173,6 +179,205 @@ def test_filter_keeps_the_ceiling_at_m():
 def test_the_highest_ranked_task_leads():
     found = grouping.candidates(doc(task("a", rank="low"), task("b"), task("c", rank="urgent")))
     assert ids(found) == [["c", "b", "a"]]
+
+
+AREAS = (
+    "scripts",
+    "scripts/swarm",
+    "./scripts/swarm/",
+    "scripts/swarm/tick.py",
+    "scripts/swarm/grouping.py",
+    "scripts/swarmy",
+    "hooks",
+    "hooks/classifier",
+    "hooks/classifier/core.py",
+    "docs",
+    " docs/guide.md ",
+    "/rooted",
+    "/rooted/file.py",
+    "",
+    PAGE,
+    f"./{PAGE}",
+    "scripts/swarm_ledger/static/css/tasks.css",
+    "scripts/swarm_ledger/static",
+)
+
+
+def synthetic(seed: int, count: int = 240) -> dict[str, Any]:
+    rng = random.Random(seed)
+    tasks: list[dict[str, Any]] = []
+    for n in range(count):
+        earlier = [t["id"] for t in tasks]
+        tasks.append(
+            task(
+                f"t{n}",
+                territory=rng.sample(AREAS, rng.choice((0, 0, 1, 1, 2, 3))),
+                phase=rng.choice((None, "p1", "p2", "p3")),
+                difficulty=rng.choice(("S", "S", "S", "M", "M", "L", None)),
+                lane=rng.choice(("eng", "eng", "ci")),
+                kind=rng.choice(("code", "code", "ci")),
+                profile=rng.choice(("engineer", "engineer", "frontend")),
+                rank=rng.choice((None, "low", "normal", "high", "urgent")),
+                state=rng.choice(("open",) * 8 + ("done", "claimed")),
+                depends_on=rng.sample(earlier, min(len(earlier), rng.choice((0, 0, 0, 1, 2)))),
+            )
+        )
+    return doc(*tasks)
+
+
+def reference_candidates(ledger: dict[str, Any]) -> list[list[dict[str, Any]]]:
+    known = {t["id"]: t for t in ledger["tasks"]}
+    pool = sorted((t for t in known.values() if reference_eligible(t, known)), key=ledger_rank.order)
+    used: set[str] = set()
+    groups: list[list[dict[str, Any]]] = []
+    for lead in pool:
+        if lead["id"] in used:
+            continue
+        group = [lead]
+        for other in pool:
+            if len(group) == ledger_groups.MAX_TASKS:
+                break
+            if other["id"] in used or other is lead or not reference_near(lead, other):
+                continue
+            if not ledger_groups.refusal([*group, other], known):
+                group.append(other)
+        if len(group) > 1:
+            groups.append(group)
+            used.update(t["id"] for t in group)
+    return groups
+
+
+def reference_near(lead: dict[str, Any], other: dict[str, Any]) -> bool:
+    mine, theirs = lead.get("territory") or [], other.get("territory") or []
+    if not mine and not theirs:
+        return bool(lead.get("phase")) and lead.get("phase") == other.get("phase")
+    return _overlaps(mine, theirs) or (reference_on_page(mine) and reference_on_page(theirs))
+
+
+def reference_on_page(territory: list[str]) -> bool:
+    return bool(territory) and all(difficulty.on_page(str(area)) for area in territory)
+
+
+def reference_eligible(candidate: dict[str, Any], known: dict[str, dict[str, Any]]) -> bool:
+    return not candidate.get("out_of_scope") and not ledger_groups.refusal([candidate], known)
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+@pytest.mark.parametrize("seed", range(6))
+def test_candidates_match_the_full_pairing_on_a_synthetic_ledger(seed: int) -> None:
+    ledger = synthetic(seed)
+    expected = ids(reference_candidates(ledger))
+    assert len(expected) > 5
+    assert ids(grouping.candidates(ledger)) == expected
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_candidates_normalise_each_territory_entry_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.swarm.tick as tick_module
+
+    seen: list[str] = []
+    area = tick_module._area
+    monkeypatch.setattr(tick_module, "_area", lambda entry: seen.append(entry) or area(entry))
+    tasks = [task(f"t{n}", territory=[f"area{n}/one", f"area{n}/two"]) for n in range(60)]
+    assert ids(grouping.candidates(doc(*tasks))) == []
+    assert sorted(seen) == sorted(entry for t in tasks for entry in t["territory"])
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_ancestors_list_each_folder_above_an_area_once() -> None:
+    assert grouping._ancestors("scripts/swarm/grouping.py") == ["scripts", "scripts/swarm", "scripts/swarm/grouping.py"]
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_the_first_group_pairs_only_its_lead_with_its_neighbours(monkeypatch: pytest.MonkeyPatch) -> None:
+    sizes: list[int] = []
+    refusal = ledger_groups.refusal
+    monkeypatch.setattr(
+        ledger_groups, "refusal", lambda tasks, *rest: sizes.append(len(tasks)) or refusal(tasks, *rest)
+    )
+    tasks = [
+        task(f"{area}{n}", territory=[area]) for area in ("alpha", "beta", "gamma", "delta", "omega") for n in range(2)
+    ]
+    first = next(iter(grouping.candidates(doc(*tasks))))
+    assert ids([first]) == [["alpha0", "alpha1"]]
+    assert [size for size in sizes if size > 1] == [2]
+
+
+class CountedTask(dict[str, Any]):
+    reads: list[str] = []
+
+    def __getitem__(self, name: str) -> Any:
+        self.reads.append(name)
+        return super().__getitem__(name)
+
+    def get(self, name: str, default: Any = None) -> Any:
+        self.reads.append(name)
+        return super().get(name, default)
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_pairing_reads_each_task_a_bounded_number_of_times_when_nothing_is_near(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(CountedTask, "reads", [])
+    tasks = [CountedTask(task(f"t{n}", territory=[f"area{n}"])) for n in range(200)]
+    assert ids(grouping.candidates(doc(*tasks))) == []
+    assert len(CountedTask.reads) <= 50 * len(tasks)
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_group_pass_reads_no_group_past_the_third_fresh_one(
+    asked: Any, store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked(0.1, 0.1, 0.1)
+    tasks = [task(f"{area}{n}", territory=[area]) for area in "pqrst" for n in range(2)]
+    store.redis.hset(store.key("sw", grouping.SEEN), "p0,p1", "declined")
+    read: list[str] = []
+    candidates = grouping.candidates
+
+    def counted(ledger: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
+        for group in candidates(ledger):
+            read.append(grouping.key(group))
+            yield group
+
+    monkeypatch.setattr(grouping, "candidates", counted)
+    grouping.group_pass("sw", store.config("sw"), store, GroupLedger([]), doc(*tasks))
+    assert read == ["p0,p1", "q0,q1", "r0,r1", "s0,s1"]
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_group_pass_reads_the_groupings_hash_once_when_every_group_is_seen(
+    asked: Any, store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = asked()
+    seen = store.key("sw", grouping.SEEN)
+    tasks = [task(f"{area}{n}", territory=[area]) for area in "pqrst" for n in range(2)]
+    for area in "pqrst":
+        store.redis.hset(seen, f"{area}0,{area}1", "declined")
+    config = store.config("sw")
+    reads: list[tuple[str, str]] = []
+    for name in ("hexists", "hget", "hgetall", "hkeys", "hmget"):
+        command = getattr(store.redis, name)
+        monkeypatch.setattr(
+            store.redis,
+            name,
+            lambda key, *rest, name=name, command=command: reads.append((name, key)) or command(key, *rest),
+        )
+    assert grouping.group_pass("sw", config, store, GroupLedger([]), doc(*tasks)) == []
+    assert reads == [("hkeys", seen)]
+    assert calls == []
+
+
+@pytest.mark.feature("dispatcher-group-bounded")
+def test_a_dense_cluster_of_medium_tasks_pairs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    sizes: list[int] = []
+    refusal = ledger_groups.refusal
+    monkeypatch.setattr(
+        ledger_groups, "refusal", lambda tasks, *rest: sizes.append(len(tasks)) or refusal(tasks, *rest)
+    )
+    medium = [task(f"m{n}", territory=["scripts/swarm"], difficulty="M") for n in range(100)]
+    assert ids(grouping.candidates(doc(*medium, task("s0"), task("s1")))) == [["s0", "s1"]]
+    assert [size for size in sizes if size > 1] == [2]
 
 
 def test_the_classifier_names_every_task_in_each_set(asked, store):

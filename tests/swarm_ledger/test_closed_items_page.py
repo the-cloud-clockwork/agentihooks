@@ -222,7 +222,7 @@ def test_a_plan_counts_its_hidden_phases(ledger):
         phases=phases,
         _meta={"closed": {**DOC["_meta"]["closed"], **closed}},
     )
-    page.wait_for_function("() => document.querySelector('#item-plans-pl1 .plan-count')")
+    page.wait_for_function("() => document.querySelector('#item-plans-pl1 .plan-count')?.textContent === '12 phases'")
     assert page.locator("#item-plans-pl1 .plan-count").text_content() == "12 phases"
     assert page.locator("#phases-unplanned .plan-count").text_content() == "2 phases"
 

@@ -1,0 +1,27 @@
+{
+ "id": "lab-rerequest-notice",
+ "origin": "regression",
+ "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-rerequest-404",
+ "behaviour": "agentihooks ci lab rerequest <check run url> grades a neutral lab/<gate> check's head again: it reads the check run with the caller's GitHub token, refuses a check that is not a neutral lab/<gate> check on the current head of an open pull request, and posts a signed /lab/head notice naming the repository as the check run url spells it, the head, the pull request's base, AGENTIHOOKS_CI_LAB_NOTICE_ACTOR, action rerequested and the pull request number. The webhook receiver records that notice as the same rerequested check_run head a GitHub rerequest of the check would record, on ci.lab.head.check_run, so the scheduler grades it as a rerequest that bypasses cached negative verdicts. A notice with any other action, or a rerequest without a positive whole pull request number, is refused with 400; a notice without an action stays a pushed notice.",
+ "seam": "scripts.ci_lab.rerequest command through agentihooks ci lab rerequest, scripts.ci_lab.webhooks notice_event and scripts.hub.github_webhooks Ingress.notice, scripts.ci_lab.intake request_from",
+ "tests": [
+  "tests/ci_lab/test_rerequest.py::test_a_neutral_lab_check_on_its_pull_request_head_posts_one_signed_rerequest_notice",
+  "tests/ci_lab/test_rerequest.py::test_the_notice_sent_is_the_head_a_github_rerequest_of_the_same_check_run_records",
+  "tests/ci_lab/test_rerequest.py::test_the_notice_names_the_repository_as_the_check_run_url_spells_it",
+  "tests/ci_lab/test_rerequest.py::test_the_notice_names_a_repository_called_runs_by_its_full_url",
+  "tests/ci_lab/test_rerequest.py::test_a_check_run_that_is_not_a_neutral_lab_check_on_its_pull_request_head_sends_nothing",
+  "tests/ci_lab/test_rerequest.py::test_a_check_run_named_other_than_by_its_github_url_reads_and_sends_nothing",
+  "tests/ci_lab/test_rerequest.py::test_without_the_receiver_the_secret_or_the_actor_nothing_is_sent",
+  "tests/ci_lab/test_rerequest.py::test_a_check_run_that_cannot_be_read_sends_nothing",
+  "tests/ci_lab/test_rerequest.py::test_a_notice_the_receiver_refuses_or_never_answers_exits_1",
+  "tests/ci_lab/test_rerequest.py::test_the_reader_asks_github_for_the_check_run_through_the_audited_reads",
+  "tests/ci_lab/test_rerequest.py::test_agentihooks_ci_lab_rerequest_runs_the_command_on_the_named_check_run",
+  "tests/ci_lab/test_intake.py::test_a_rerequest_notice_is_the_rerequested_check_run_of_its_pull_request_head",
+  "tests/ci_lab/test_intake.py::test_a_rerequest_notice_asks_for_a_pull_request_grade_that_bypasses_cached_negative_verdicts",
+  "tests/ci_lab/test_intake.py::test_a_notice_with_another_action_or_without_a_pull_request_number_is_refused",
+  "tests/ci_lab/test_intake.py::test_a_rerequest_notice_without_a_pull_request_number_is_refused",
+  "tests/ci_lab/test_intake.py::test_a_notice_naming_a_pull_request_number_without_an_action_stays_a_pushed_notice",
+  "tests/hub/test_github_webhooks.py::test_a_signed_rerequest_notice_is_published_as_the_rerequested_check_run_of_its_head",
+  "tests/hub/test_github_webhooks.py::test_a_signed_notice_with_another_action_or_no_pull_request_number_is_a_bad_request"
+ ]
+}

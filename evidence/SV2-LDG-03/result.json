@@ -5,7 +5,7 @@
   "integration_gate": "G3",
   "issue": "https://github.com/the-cloud-clockwork/agentihooks/issues/2380",
   "pull_request": "https://github.com/the-cloud-clockwork/agentihooks/pull/2402",
-  "tested_commit": "f520b8a6e01e018a520fb7c04312efd6f22ca41a",
+  "tested_commit": "e92f7a913858112ca1b429030234d30f2889c58c",
   "status": "mocked-acceptance-qualified",
   "package_complete": false,
   "evidence_class": "Signed fixture launch grants from LaunchAuthority, fakeredis, fixture server clock and a SQLite fixture ledger; served over a loopback HTTP server in tests; no live rollout. Live G3 qualification is separate.",
@@ -50,8 +50,9 @@
   "validation": {
     "red": "https://github.com/the-cloud-clockwork/agentihooks/actions/runs/38049727166 on the first tests commit f4084a57 (before the restack onto dev) failed collecting the test module because the task API module did not exist; https://github.com/the-cloud-clockwork/agentihooks/actions/runs/38055893539 on the intent fix tests commit 169b3bb8 failed only the new cases: the comments and outcomes routes answered 404, Routes was missing from the server and result.json was absent",
     "ci_run": "https://github.com/the-cloud-clockwork/agentihooks/actions/runs/38057603878",
-    "unit": "All Python 3.11 and 3.12 unit shards, the shard budget and the coverage ratchet passed on the tested commit; each package case ran twice on independent fixtures",
-    "mutation": "Mutation preflight https://github.com/the-cloud-clockwork/agentihooks/actions/runs/38057600260 and the sharded mutation jobs of the Tests run passed on the tested commit; the last survivor (outcome routing) was killed by a test",
+    "unit": "All Python 3.11 and 3.12 unit shards, the shard budget and the coverage ratchet passed on f520b8a6e01e018a520fb7c04312efd6f22ca41a, the head of pull request 2402 before its squash; each package case ran twice on independent fixtures",
+    "mutation": "Mutation preflight https://github.com/the-cloud-clockwork/agentihooks/actions/runs/38057600260 and the sharded mutation jobs of the Tests run passed on f520b8a6e01e018a520fb7c04312efd6f22ca41a, the head of pull request 2402 before its squash; the last survivor (outcome routing) was killed by a test",
+    "merge_queue": "Merge group run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/46272720720 passed the unit suite on the tested commit, the squash merge of pull request 14304 that holds the current task revision fixture",
     "review": "Standards and Spec readers closed after three rounds on the first implementation and three rounds on the intent fix",
     "local": "No local tests or mutation ran; static prepush passed on every commit"
   },

@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import hashlib
 import json
 import math
 import os
@@ -13,7 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from itertools import accumulate
 from pathlib import Path, PurePosixPath
-from typing import Any
+from tempfile import TemporaryDirectory
+from typing import Any, TypeGuard
 
 BASEDPYRIGHT_VERSION = "1.40.2"
 BASELINE = Path("tests/TYPE_BASELINE.json")
@@ -182,6 +184,11 @@ def load(tree: Path) -> dict[str, int] | None:
     return counts
 
 
+def _validate_baseline(head: Path, baseline: dict[str, int]) -> None:
+    if missing := sorted(path for path in baseline if not (head / path).is_file()):
+        raise GradeError(f"{BASELINE} names missing source files: {', '.join(missing)}")
+
+
 def changed(base: Path, head: Path, paths: set[str]) -> set[str]:
     """Return the paths whose contents differ between the base and head trees."""
     return {path for path in paths if _contents(base / path) != _contents(head / path)}
@@ -217,14 +224,62 @@ def imported(path: str, source: bytes) -> set[str]:
     return {prefix for name in names for prefix in accumulate(name.split("."), lambda left, right: f"{left}.{right}")}
 
 
-def importers(head: Path, files: list[str], modules: set[str], transitive: bool = True) -> set[str]:
-    """Return every source that imports one of the modules, directly or, when transitive, through another source."""
+def _mapping(value: object) -> TypeGuard[dict[str, object]]:
+    return isinstance(value, dict)
+
+
+def _import_records(cache: Path, parser: str) -> dict[str, object]:
+    try:
+        record: object = json.loads(cache.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not (_mapping(record) and record.get("parser") == parser):
+        return {}
+    sources = record.get("sources")
+    return sources if _mapping(sources) else {}
+
+
+def _save_imports(cache: Path, record: dict[str, Any]) -> None:
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=cache.parent) as directory:
+            temporary = Path(directory) / cache.name
+            temporary.write_text(json.dumps(record))
+            temporary.replace(cache)
+    except OSError:
+        pass
+
+
+def _parsed_imports(head: Path, files: list[str]) -> dict[str, set[str]]:
+    folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = folder / "agentihooks" / "type-imports" / "imports.json"
+    parser = hashlib.sha256(Path(__file__).read_bytes() + sys.version.encode()).hexdigest()
+    records = _import_records(cache, parser)
+    current: dict[str, str] = {}
     imports: dict[str, set[str]] = {}
     for path in files:
-        try:
-            imports[path] = imported(path, (head / path).read_bytes())
-        except SyntaxError:
-            imports[path] = set()
+        source = (head / path).read_bytes()
+        digest = hashlib.sha256(source).hexdigest()
+        entry = records.get(path)
+        fields: list[str] = entry.split("\0") if isinstance(entry, str) else []
+        names: set[str]
+        if fields[:1] == [digest]:
+            names = set(fields[1:])
+        else:
+            try:
+                names = imported(path, source)
+            except SyntaxError:
+                names = set()
+        imports[path] = names
+        current[path] = "\0".join([digest, *sorted(names)])
+    if current != records:
+        _save_imports(cache, {"parser": parser, "sources": current})
+    return imports
+
+
+def importers(head: Path, files: list[str], modules: set[str], transitive: bool = True) -> set[str]:
+    """Return every source that imports one of the modules, directly or, when transitive, through another source."""
+    imports = _parsed_imports(head, files)
     found: set[str] = set()
     frontier = modules
     for _ in files:
@@ -251,9 +306,9 @@ def edited(base_baseline: dict[str, int], recorded: dict[str, int]) -> set[str]:
     return {path for path in set(base_baseline) | set(recorded) if base_baseline.get(path, 0) != recorded.get(path, 0)}
 
 
-def write(head: Path) -> None:
-    """Record measurements while preserving each source's existing owner."""
-    counts = measure(head)
+def write(head: Path, counts: dict[str, int] | None = None) -> None:
+    """Record counts, every source's measurement when None, while preserving each source's existing owner."""
+    counts = measure(head) if counts is None else counts
     directory = head / "tests/type-baseline"
     if not directory.is_dir():
         (head / BASELINE).write_text(json.dumps(counts, indent=2) + "\n")
@@ -278,6 +333,39 @@ def write(head: Path) -> None:
             record.write_text(text)
 
 
+def write_scoped(base: Path, head: Path) -> list[str]:
+    """Rewrite the entries the pull request type gate grades.
+
+    Those are the sources the head changes against the base, their direct importers and every entry the head's
+    baseline edits against the base's. Each is counted in its run of the head's every source layout, as the full
+    refresh counts it, and recorded at the lower of that count and the base's entry, so no entry grows; one the head
+    no longer has loses its entry, and every other entry keeps its bytes, save the trailing comma of an entry that
+    becomes the shared baseline's last line. Returns the growth of every refreshed source past the base's entry.
+    """
+    allowed, recorded = load(base), load(head)
+    if allowed is None or recorded is None:
+        raise GradeError(f"a scoped refresh needs {BASELINE} in the base and the head")
+    every = sources(head)
+    scope = graded(base, head, transitive=False)
+    scope |= edited(allowed, recorded)
+    counts = measure(head, [path for path in every if path in scope])
+    floors = {path: min(count, allowed.get(path, 0)) for path, count in counts.items()}
+    kept = {path: count for path, count in recorded.items() if path not in scope}
+    write(head, dict(sorted({**kept, **{path: count for path, count in floors.items() if count}}.items())))
+    return _growth(allowed, counts, None)
+
+
+def _write(base: Path | None, head: Path) -> int:
+    """Refresh the whole baseline without a base, else only the entries the pull request type gate grades."""
+    if base is None:
+        write(head)
+        return 0
+    errors = write_scoped(base, head)
+    for error in errors:
+        print(f"::error::{error}")
+    return 1 if errors else 0
+
+
 def _growth(base: dict[str, int], head: dict[str, int], touched: set[str] | None) -> list[str]:
     """Return every file whose errors grew against the base, on every file when touched is None."""
     return [
@@ -298,12 +386,16 @@ def grade(
     Growth and drift are graded on ``touched``, the files the head changes and their importers, drift also on any
     baseline entry it edits; with ``touched`` None, on every file. An untouched file keeps the
     count the base recorded until a change to it, or a baseline refresh from the gate's own measurement, rewrites it, so one merge order cannot turn every later head red.
+    A drift error names the scoped refresh when both baselines exist, else the full refresh.
     """
     errors = _growth(base, head, touched)
+    refresh = (
+        "scripts.type_gate --write" if touched is None or recorded is None else "scripts.ci_prepush --refresh-types"
+    )
     recorded = recorded or {}
     errors += [
         f"{BASELINE} records {recorded.get(path, 0)} type errors in {path}, the head has {head.get(path, 0)}; "
-        "run python -m scripts.type_gate --write"
+        f"run python -m {refresh}"
         for path in sorted(set(recorded) | set(head))
         if (
             head.get(path, 0) > recorded.get(path, 0)
@@ -341,12 +433,16 @@ def _grade_tree(head: Path) -> int:
     measured error is growth.
     """
     base = load(head) or {}
+    _validate_baseline(head, base)
     counts = measure(head)
     return _report(counts, base, _growth(base, counts, None))
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Grade the head against the base, the whole tree with --tree, or record the head's baseline with --write."""
+    """Grade the head against the base, the whole tree with --tree, or record the head's baseline with --write.
+
+    With --base, --write records only the entries the pull request type gate grades.
+    """
     parser = build_parser()
     args = parser.parse_args(argv)
     if not (args.write or args.tree or args.base):
@@ -359,11 +455,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::error::{errors[0]}")
             return 1
         if args.write:
-            write(args.head)
-            return 0
+            return _write(args.base, args.head)
         if args.tree:
             return _grade_tree(args.head)
         recorded = load(args.head)
+        _validate_baseline(args.head, recorded or {})
         base = load(args.base)
         touched = checked = None
         if base is not None:

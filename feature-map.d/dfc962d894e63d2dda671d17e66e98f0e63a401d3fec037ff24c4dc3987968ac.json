@@ -1,0 +1,11 @@
+{
+  "id": "seat-feed-reconnect",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "A seat feed or seat publisher whose bus fails closes that bus and opens a new one only once the reopen cooldown has passed, and the reopened feed receives the seat's mail again.",
+  "seam": "scripts.inbox.bus SeatFeed.wait over an in memory bus of scripts.events.memory whose consumer fetch fails, and SeatPublisher.publish over a stub bus whose state store raises, with time.monotonic patched against the scripts.inbox.bus REOPEN_S cooldown",
+  "tests": [
+    "tests/inbox/test_seat_feed.py::test_a_lost_feed_reopens_only_once_its_cooldown_has_passed",
+    "tests/inbox/test_seat_feed.py::test_a_failed_publish_closes_its_bus_and_retries_after_the_cooldown"
+  ]
+}

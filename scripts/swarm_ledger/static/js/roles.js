@@ -15,14 +15,22 @@ function laneRoles(sw) {
   });
 }
 
+let capacitySignature = null, rolesSignature = null;
+
 export function capacityShown(sw, readError) {
+  const signature = JSON.stringify([!!sw, readError]);
+  if (capacitySignature === signature) return;
+  capacitySignature = signature;
   $("capacity-unavailable").hidden = !readError;
   $("capacity-unavailable").textContent = sw ? "Swarm status could not be read. Showing the last observed state." : "Swarm status could not be read.";
   for (const id of ["capacity-caps", "roles-label", "capacity-roles"]) $(id).hidden = !sw;
 }
 
 export function renderRoles(sw) {
-  $("capacity-roles").replaceChildren(...(sw ? laneRoles(sw) : []).map(([lane, roles]) => h("div", { class: "sw-role-lane", role: "group", "aria-label": `${lane} roles`, "data-lane": lane },
+  const rows = sw ? laneRoles(sw) : [], signature = JSON.stringify(rows);
+  if (rolesSignature === signature) return;
+  rolesSignature = signature;
+  $("capacity-roles").replaceChildren(...rows.map(([lane, roles]) => h("div", { class: "sw-role-lane", role: "group", "aria-label": `${lane} roles`, "data-lane": lane },
     h("span", { class: "sw-cap-name", text: lane }),
     ...roles.map(([name, count]) => h("span", { class: "sw-role", "data-role": name }, h("span", { class: "sw-role-name", text: name }), h("span", { class: "sw-role-count", "data-role-count": "", text: String(count) }))))));
 }

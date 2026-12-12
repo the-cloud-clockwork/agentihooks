@@ -1,0 +1,14 @@
+{
+  "id": "master-hive-list-move",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2988",
+  "behaviour": "With a master hive list set, master move fail over and the master move order only target the first live listed hive: an order to an unlisted hive is refused naming the list, and fail over on a lost hive records no target when no listed hive is live while the predecessor fence stays.",
+  "seam": "scripts.swarm.master_move.order, target and fail_over",
+  "tests": [
+    "tests/swarm/test_master_hive_list_move.py::test_a_master_move_order_to_an_unlisted_hive_is_refused",
+    "tests/swarm/test_master_hive_list_move.py::test_a_master_move_order_to_a_later_listed_hive_still_follows_the_list",
+    "tests/swarm/test_master_hive_list_move.py::test_fail_over_never_moves_the_master_to_an_unlisted_live_hive",
+    "tests/swarm/test_master_hive_list_move.py::test_master_move_target_takes_the_first_live_listed_hive",
+    "tests/swarm/test_master_hive_list_move.py::test_an_empty_list_keeps_fail_over_to_any_live_hive"
+  ]
+}

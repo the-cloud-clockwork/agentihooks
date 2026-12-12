@@ -1,11 +1,14 @@
 import itertools
 import os
 import re
+import socket
 import sqlite3
+import sys
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
 from types import ModuleType
@@ -24,6 +27,8 @@ LEDGER_LOCK = 0x4C454453
 LEDGER_WRITE = f"SELECT pg_advisory_xact_lock_shared({WRITER_LOCK})"
 LEDGER_ONLY = f"SELECT pg_advisory_xact_lock({LEDGER_LOCK}, hashtext(?))"
 KEPT = 8
+EXPORT_SHARE = 0.5
+ABANDONED = "the export's caller hung up"
 LIVENESS = "SELECT 1 AS alive"
 STREAM_ROWS = 2000
 STREAMS = itertools.count()
@@ -116,6 +121,20 @@ def refusal(version: int, required: int) -> str:
     return f"ledger writer version {version} is below version {required}{REFUSAL_REASON}"
 
 
+ROLE: str | None = None
+
+
+def serve_as(role: str) -> None:
+    """Name every ledger connection this process opens from now on by ``role``."""
+    global ROLE
+    ROLE = role
+
+
+def application_name() -> str:
+    """``role@host``: the role a service registered, else the program this process runs, and this host."""
+    return f"{ROLE or Path(sys.argv[0]).name}@{socket.gethostname()}"
+
+
 def url(env: Mapping[str, str]) -> str | None:
     address = env.get(URL) or None
     if address and scratch(env) and env.get(SCRATCH_SHARED) != "1":
@@ -182,6 +201,55 @@ def mapped() -> Iterator[None]:
         raise sqlite3.DatabaseError(str(exc)) from exc
 
 
+class Export:
+    """One export answer's hold on the database: once its caller hangs up, the statements running on its connections
+    are cancelled, no later statement starts and each connection closes instead of returning to the pool."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.abandoned = threading.Event()
+        self.held: list[Any] = []
+
+    def abandon(self) -> None:
+        """Mark the caller gone, then cancel the statement running on each of this export's connections and close
+        it, ending its transaction on the server at once."""
+        with self.lock:
+            self.abandoned.set()
+            for raw in self.held:
+                if not raw.closed:
+                    raw.cancel()
+                    raw.close()
+
+    def check(self) -> None:
+        """Refuse to go on once the caller hung up."""
+        if self.abandoned.is_set():
+            raise sqlite3.OperationalError(ABANDONED)
+
+    def hold(self, raw: Any) -> None:
+        """Count ``raw`` as this export's until it is dropped."""
+        with self.lock:
+            self.held.append(raw)
+
+    def drop(self, raw: Any) -> bool:
+        """Stop counting ``raw`` as this export's; whether the caller hung up, so ``raw`` must close."""
+        with self.lock:
+            self.held.remove(raw)
+            return self.abandoned.is_set()
+
+
+EXPORT: ContextVar[Export | None] = ContextVar("ledger_export", default=None)
+
+
+@contextmanager
+def exporting(export: Export) -> Generator[Export]:
+    """Take every connection inside for ``export``."""
+    token = EXPORT.set(export)
+    try:
+        yield export
+    finally:
+        EXPORT.reset(token)
+
+
 class Pool:
     """Live connections to one database, bounded by this process's share of server capacity."""
 
@@ -191,10 +259,12 @@ class Pool:
         self.lock = threading.Condition()
         self.opened = 0
         self.cap: int | None = None
+        self.exports = threading.Condition()
+        self.exporting = 0
 
     def _open(self) -> Any:
         with mapped():
-            raw = errors().connect(self.address, **SESSION)
+            raw = errors().connect(self.address, fallback_application_name=application_name(), **SESSION)
             try:
                 if self.cap is None:
                     share = float(os.environ.get("AGENTIHOOKS_LEDGER_POOL_SHARE", "0.1"))
@@ -253,17 +323,50 @@ class Pool:
         if measuring:
             with self.lock:
                 self.lock.notify_all()
+            with self.exports:
+                self.exports.notify_all()
         return raw
 
-    def take(self) -> Any:
-        """A live connection: an idle one that answers, else a new one in a slot reserved under the lock."""
+    def admit(self, deadline: float) -> None:
+        """Wait by ``deadline`` for one of the export slots: EXPORT_SHARE of the pool and at least one, so writes keep
+        the rest of any pool of two or more while a pool of one gives its only slot to an export; one slot until the
+        pool has measured the server."""
+        with self.exports:
+            while self.exporting >= (1 if self.cap is None else max(1, int(self.cap * EXPORT_SHARE))):
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise sqlite3.OperationalError("ledger database pool export share exhausted")
+                self.exports.wait(timeout=left)
+            self.exporting += 1
+
+    def dismiss(self) -> None:
+        """Give back one export slot."""
+        with self.exports:
+            self.exporting -= 1
+            self.exports.notify()
+
+    def take(self, export: bool = False) -> Any:
+        """A live connection: an idle one that answers, else a new one in a slot reserved under the lock; an export
+        first waits for one of the export slots."""
         deadline = time.monotonic() + 5
-        raw = self._reserve(deadline)
-        while raw is not None and not self._alive(raw):
-            raw.close()
-            self._release()
+        if export:
+            self.admit(deadline)
+        try:
             raw = self._reserve(deadline)
-        return raw if raw is not None else self._new()
+            while raw is not None and not self._alive(raw):
+                raw.close()
+                self._release()
+                raw = self._reserve(deadline)
+            return raw if raw is not None else self._new()
+        except BaseException:
+            if export:
+                self.dismiss()
+            raise
+
+    def discard(self, raw: Any) -> None:
+        """Close ``raw`` and free its slot, never keeping it idle."""
+        raw.close()
+        self._release()
 
     def give(self, raw: Any) -> None:
         try:
@@ -291,12 +394,24 @@ def pool(address: str) -> Pool:
 class Connection:
     """A pooled Postgres connection answering the sqlite3 calls the ledger repository makes."""
 
+    export: Export | None = None
+
     def __init__(self, address: str) -> None:
         self.pool = pool(address)
-        self.raw = self.pool.take()
+        self.export = EXPORT.get()
+        self._going()
+        self.raw = self.pool.take(export=self.export is not None)
+        if self.export is not None:
+            self.export.hold(self.raw)
         self._after_commit: list[Callable[[], None]] = []
 
+    def _going(self) -> None:
+        """Refuse to start a statement once the caller of the export this connection serves hung up."""
+        if self.export is not None:
+            self.export.check()
+
     def execute(self, sql: str, parameters: tuple | Mapping = ()) -> object:
+        self._going()
         if sql.startswith(UNFENCEABLE):
             raise sqlite3.OperationalError("hosted fences belong to SQLite ledger folders")
         if sql.startswith("PRAGMA"):
@@ -314,10 +429,12 @@ class Connection:
 
     def stream(self, sql: str, parameters: tuple = ()) -> Iterator[tuple]:
         """Rows of a read the server sends STREAM_ROWS at a time, so no whole result is held here at once."""
+        self._going()
         with mapped():
             cursor = self.raw.cursor(name=f"stream_{next(STREAMS)}")
             cursor.execute(translate(sql), parameters)
         while True:
+            self._going()
             with mapped():
                 batch = cursor.fetchmany(STREAM_ROWS)
             if not batch:
@@ -326,6 +443,7 @@ class Connection:
 
     def lock(self, statements: tuple = ((BEGIN_IMMEDIATE, ()),)) -> object:
         """The writer lock, asked for again after each wait the server ends at its lock timeout."""
+        self._going()
         psycopg2 = errors()
         lost = psycopg2.errors.LockNotAvailable
         with mapped():
@@ -346,6 +464,7 @@ class Connection:
         return self.lock(((LEDGER_WRITE, ()), (LEDGER_ONLY, (slug,))))
 
     def executemany(self, sql: str, rows: Iterable) -> None:
+        self._going()
         with mapped(), self.raw.cursor() as cursor:
             errors().extras.execute_batch(cursor, translate(sql), list(rows))
 
@@ -357,6 +476,7 @@ class Connection:
         self._after_commit.append(operation)
 
     def commit(self) -> None:
+        self._going()
         pending, self._after_commit = self._after_commit, []
         with mapped():
             self.raw.commit()
@@ -365,12 +485,23 @@ class Connection:
 
     def rollback(self) -> None:
         self._after_commit.clear()
+        if self.export is not None and self.export.abandoned.is_set():
+            return
         with mapped():
             self.raw.rollback()
 
     def close(self) -> None:
         self._after_commit.clear()
-        self.pool.give(self.raw)
+        if self.export is None:
+            self.pool.give(self.raw)
+            return
+        try:
+            if self.export.drop(self.raw):
+                self.pool.discard(self.raw)
+            else:
+                self.pool.give(self.raw)
+        finally:
+            self.pool.dismiss()
 
     def __enter__(self):
         return self

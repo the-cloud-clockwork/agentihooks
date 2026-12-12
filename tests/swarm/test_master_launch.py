@@ -1084,8 +1084,8 @@ def test_fill_never_leaves_a_master_launch_below_xhigh_whatever_the_saved_launch
     assert master_launch.fill({"harness": harness, "effort": saved}, config)["effort"] == "xhigh"
 
 
-@pytest.mark.parametrize("bounds,launched", [(("medium", "xhigh"), "xhigh"), (("medium", "max"), "max")])
-def test_fill_keeps_a_saved_master_effort_above_high_inside_the_swarm_range(bounds, launched):
+@pytest.mark.parametrize("bounds,launched", [(("medium", "xhigh"), "xhigh"), (("medium", "max"), "xhigh")])
+def test_fill_holds_a_saved_front_door_master_max_at_xhigh_whatever_the_swarm_range(bounds, launched):
     config = SwarmConfig("sw", "/repo", 0, 0, effort_min=bounds[0], effort_max=bounds[1])
     assert master_launch.fill({"harness": "claude", "effort": "max"}, config)["effort"] == launched
 

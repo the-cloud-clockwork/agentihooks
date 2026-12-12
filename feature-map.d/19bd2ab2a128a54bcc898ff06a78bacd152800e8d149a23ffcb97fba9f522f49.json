@@ -1,0 +1,13 @@
+{
+  "id": "seat-owner-suppresses-competing-receivers",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "While the inbox Dispatcher records an owner for a recipient, the hook delivery, the Claude channel push, the ledger hook and ledger watch show that recipient nothing and leave its item pending or unseen; once the owner releases the recipient, each of them shows the item again.",
+  "seam": "scripts.inbox.dispatch.Dispatcher own and release, read by hooks.context.inbox_delivery.pending_context, scripts.inbox.channel._push, scripts.swarm_ledger.ledger_hook.first_shown and scripts.swarm_ledger.watch_ledger.Watch.show over a fakeredis inbox store",
+  "tests": [
+    "tests/inbox/test_dispatch_consumers.py::test_the_hook_delivery_shows_nothing_while_an_owner_holds_the_recipient",
+    "tests/inbox/test_dispatch_consumers.py::test_the_claude_channel_pushes_nothing_while_an_owner_holds_the_recipient",
+    "tests/inbox/test_dispatch_consumers.py::test_the_ledger_hook_shows_nothing_while_an_owner_holds_the_recipient",
+    "tests/inbox/test_dispatch_consumers.py::test_the_ledger_watch_prints_nothing_while_an_owner_holds_the_recipient"
+  ]
+}

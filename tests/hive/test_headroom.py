@@ -1,4 +1,5 @@
 import json
+import math
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -288,6 +289,25 @@ def test_hive_list_shows_workers_against_the_limit_without_masters(
     assert "\tworkers=2 of 4 (cap 4)\t" in capsys.readouterr().out.splitlines()[0]
 
 
+@pytest.mark.feature("hive-worker-count-excludes-slave-seat")
+def test_hive_list_leaves_the_slave_seat_out_of_the_workers(
+    redis: "Redis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import join_report
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    monkeypatch.setattr(cli, "now_ms", lambda: 40_000)
+    monkeypatch.setattr(cli, "_local_agents", lambda *_: {"root": ["slave-aaaaaa-0003"]})
+    reports = [
+        {"slug": "fixture", "agent": name} for name in ("ci@aaaaaa-0001", "master@aaaaaa-0002", "slave@aaaaaa-0004")
+    ]
+    monkeypatch.setattr(join_report, "live", lambda *_: reports)
+    monkeypatch.setattr(join_report, "summary", lambda report: report["agent"])
+    registry.update(redis, "root", ["ui=yes", "max-agents=2"])
+    assert cli.main(["list"]) == 0
+    assert "\tworkers=1 of 2 (cap 2)\t" in capsys.readouterr().out.splitlines()[0]
+
+
 POD_LIMITS = {
     "memory.max": "6606028800\n",
     "memory.current": "1048576000\n",
@@ -472,6 +492,47 @@ def test_measure_reads_used_cpus_from_node_ticks_since_the_previous_reading(
     (proc / "stat").write_text(STAT)
     measured = _measured(proc, previous)
     assert {field: value for field, value in measured.items() if field == "used_cpus"} == used
+
+
+@pytest.mark.feature("hive-admission-guard-own-cpu")
+@pytest.mark.parametrize(
+    ("previous", "smoothed"),
+    [
+        (None, None),
+        ({"cpu_ticks": [500, 1000], "measured_at": 5_000}, 3.456),
+        (
+            {"cpu_ticks": [500, 1000], "measured_at": 5_000, "used_cpus5": 9.0},
+            9.0 * math.exp(-15_000 / 300_000) + 3.2 * (1 - math.exp(-15_000 / 300_000)),
+        ),
+        ({"cpu_ticks": [500, 1000], "measured_at": 25_000, "used_cpus5": 9.0}, 9.0),
+        ({"measured_at": 5_000, "used_cpus5": 9.0}, None),
+    ],
+)
+def test_measure_smooths_cpu_used_with_the_five_minute_load_time_constant(
+    proc: Path, monkeypatch: pytest.MonkeyPatch, previous: dict[str, Any] | None, smoothed: float | None
+) -> None:
+    monkeypatch.setattr(headroom.os, "cpu_count", lambda: 8)
+    (proc / "stat").write_text(STAT)
+    measured = _measured(proc, previous)
+    assert measured.get("used_cpus5") == (None if smoothed is None else pytest.approx(smoothed))
+
+
+@pytest.mark.feature("hive-admission-guard-own-cpu")
+@pytest.mark.parametrize(("loadavg", "seeded"), [("14.30 14.30 14.30", 14.3), ("40.00 40.00 40.00", 16.0)])
+def test_a_fresh_reading_chain_seeds_the_five_minute_cpu_used_from_the_load_so_one_quiet_reading_opens_no_room(
+    proc: Path, monkeypatch: pytest.MonkeyPatch, loadavg: str, seeded: float
+) -> None:
+    from scripts.hive import admission
+
+    monkeypatch.setattr(headroom.os, "cpu_count", lambda: 16)
+    (proc / "loadavg").write_text(f"{loadavg} 2/300 4000\n")
+    (proc / "stat").write_text(STAT)
+    measured = _measured(proc, {"cpu_ticks": [520, 1000], "measured_at": 5_000})
+    core = {field: measured[field] for field in ("cpus", "load5", "used_cpus", "used_cpus5")}
+
+    assert core["used_cpus"] == pytest.approx(6.08)
+    assert core["used_cpus5"] == pytest.approx(seeded)
+    assert admission.room(core).room == 0
 
 
 @pytest.mark.parametrize("stat", ["", "cpu  x 0 0 0\n"])

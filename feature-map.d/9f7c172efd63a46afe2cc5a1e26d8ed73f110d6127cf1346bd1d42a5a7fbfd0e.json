@@ -1,0 +1,20 @@
+{
+  "id": "pr-sonar-acquires-runner-after-unit-coverage",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-sonar-after-unit",
+  "behaviour": "Pull request coverage carry runs after collect beside the unit producers on a light runner. The final Sonar job requests a light runner after full and selected unit coverage producers and preparation finish, rejects failed preparation or a missing completion marker, and permits the inactive producer to skip while preserving analysis after a producer failure. Empty carry is valid only with its completion marker. Dev analysis keeps its standard pool and original reporting budget.",
+  "seam": "The Tests workflow sonar-prepare and sonar job dependencies, protected base carry, prepared coverage artifact, explicit status conditions and classified runner route",
+  "tests": [
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_waits_for_each_coverage_producer",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_allows_the_inactive_coverage_producer_to_skip",
+    "tests/test_sonar_coverage.py::test_pr_sonar_uses_light_pool_while_dev_analysis_keeps_standard_pool",
+    "tests/test_ci_budget.py::test_sonar_report_preserves_the_dev_analysis_budget",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_prepares_reused_coverage_beside_the_unit_producers",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_carries_protected_coverage_only_in_the_preparation_job",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_preparation_uploads_hidden_coverage_and_an_empty_completion_marker",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_rejects_failed_preparation_before_downloading_coverage",
+    "tests/test_ci_sonar_workflow.py::test_pr_sonar_requires_the_prepared_coverage_marker_before_arrivals",
+    "tests/test_ci_sonar_workflow.py::test_required_gate_checks_preparation_when_it_runs",
+    "tests/test_ci_sonar_workflow.py::test_required_gate_keeps_the_off_pr_preparation_skip"
+  ]
+}

@@ -44,13 +44,13 @@ DEV_LANE = f"{REPO}|dev|{PROMOTION}"
 def lab(tmp_path: Path) -> Callable[..., Run]:
     def make(plans: dict[str, scheduler.Plan], quiet_ms: int = 0) -> Run:
         state = Lab(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), Expander(plans))
-        return Run(state, state.build(quiet_ms, Policy(), None))
+        return Run(state, state.build(quiet_ms, Policy()))
 
     return make
 
 
 def _restarted(run: Run, quiet_ms: int = 0) -> Run:
-    return Run(run.lab, run.lab.build(quiet_ms, Policy(), None))
+    return Run(run.lab, run.lab.build(quiet_ms, Policy()))
 
 
 def _pushed(run: Run, head: str, ref: str = "refs/heads/dev") -> None:
@@ -77,7 +77,7 @@ def _unbranched(run: Run, head: str, lane: str) -> None:
     for grade in run.grades():
         if grade.head == head and grade.tier == PROMOTION:
             key = scheduler.GRADES + grade.run
-            client.set(key, json.dumps({**json.loads(client.get(key)), "lane": head}))
+            client.set(key, json.dumps({**scheduler.grade_document(client.hgetall(key)), "lane": head}))
 
 
 def _swept(waiting: int, live: int, units: int) -> str:
@@ -361,7 +361,7 @@ def test_the_first_pass_counts_the_pushes_with_no_branch_before_the_stale_pull_r
     plans = {head: plan({"lint": (unit(number),)}) for number, head in enumerate((HEAD_A, HEAD_B, HEAD_C), 1)}
     wanted = Wanted()
     state = Listed(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), Expander(plans), wanted=wanted)
-    run = Run(state, state.build(0, Policy(), None))
+    run = Run(state, state.build(0, Policy()))
     run.push(HEAD_A, lane="old")
     run.push(HEAD_B, lane=HEAD_B, event="pull_request", action="opened")
     run.push(HEAD_C, lane=HEAD_C, event="pull_request", action="opened")
@@ -369,7 +369,7 @@ def test_the_first_pass_counts_the_pushes_with_no_branch_before_the_stale_pull_r
     _unbranched(run, HEAD_A, "old")
     stale = run.grade(HEAD_B).run
     wanted.heads[REPO] = {HEAD_C, BASE}
-    again = Run(state, state.build(0, Policy(), None))
+    again = Run(state, state.build(0, Policy()))
     actions = again.tick(1100)
     assert actions[0] == _swept(0, 1, 1)
     assert actions[1].startswith(f"retired {stale}: ")

@@ -1,6 +1,6 @@
 import json
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,6 +18,12 @@ def read_required_checks(monkeypatch):
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
 
 
+@pytest.fixture(autouse=True)
+def unlimited_admission() -> Iterator[None]:
+    with merge_queue.queue_admission.using(0):
+        yield
+
+
 class FakeQueue:
     def __init__(self, queued=False):
         self.entries = [self.entry(1, "AWAITING_CHECKS"), self.entry(2), self.entry(3)]
@@ -32,7 +38,7 @@ class FakeQueue:
             "pullRequest": {"id": f"P{number}", "url": URL[:-1] + str(number), "headRefOid": f"head{number}"},
         }
 
-    def run(self, command, **kwargs):
+    def run(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if command[2] != "graphql":
             assert command == ["gh", "api", "repos/o/r/rules/branches/dev"]
             data = [
@@ -113,6 +119,7 @@ class FakeQueue:
                         "state": "OPEN",
                         "headRefOid": f"head{number}",
                         "baseRefName": "dev",
+                        "changedFiles": 10,
                         "mergeQueueEntry": entry,
                         "repository": {"nameWithOwner": "o/r", "mergeQueue": {"id": "Q"}},
                     }
@@ -259,7 +266,7 @@ def test_master_priority_notifies_displaced_owners(monkeypatch, capsys, errors, 
     from tests.swarm.test_merge_queue import swarm_of
 
     store = swarm_of("master")
-    store.config = lambda slug: SimpleNamespace(lab_url="")
+    store.config = lambda slug: SimpleNamespace(lab_url="", merge_groups=0)
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     tasks = [
@@ -486,7 +493,7 @@ def test_master_priority_moves_waiting_entries_without_cancelling_running_head(
     from tests.swarm.test_merge_queue import swarm_of
 
     store = swarm_of("master")
-    store.config = lambda slug: SimpleNamespace(lab_url="")
+    store.config = lambda slug: SimpleNamespace(lab_url="", merge_groups=0)
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     monkeypatch.setattr(cli, "LedgerClient", lambda: SimpleNamespace(tasks=lambda slug: []))

@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_expected_shards:5b29ac59f069aa7167cba0265851eea578ff6ad841d0510a36381b54bd5cb90a": {
+    "reader": "standards-reader",
+    "reason": "The empty-or-duplicate shard-plan guard still raises ValueError before returning names. The mutation changes only diagnostic text, including its removal in the None variant; no control-flow or evidence consumer uses that text."
+  }
+}

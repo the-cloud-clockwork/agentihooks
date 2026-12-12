@@ -1,0 +1,13 @@
+{
+  "id": "protected-grader-renderings-cold-build",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-grader-render-timeout-land",
+  "behaviour": "The protected grader builds every accepted rendering of the Gate Required job steps for each of the sixteen type gate, postgres, docs and split combinations with the same content and count it accepted before its summary steps loader was cached. A cold build parses the summary steps file once per process, every summary_steps call hands its caller an independent copy so a change to one result never reaches the next, and a cold build of the type gate and docs combination without postgres finishes in under fifteen seconds.",
+  "seam": "scripts.gate_protected._accepted_steps_renderings, scripts.ci_reuse.summary_steps, scripts.ci_reuse.gate_steps",
+  "tests": [
+    "tests/test_gate_protected_renderings.py::test_every_combination_keeps_its_accepted_renderings",
+    "tests/test_gate_protected_renderings.py::test_a_cold_build_parses_the_summary_steps_once_per_process",
+    "tests/test_gate_protected_renderings.py::test_each_summary_steps_call_returns_an_independent_copy",
+    "tests/test_gate_protected_renderings.py::test_a_cold_build_without_postgres_finishes_under_fifteen_seconds"
+  ]
+}

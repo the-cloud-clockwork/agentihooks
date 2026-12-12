@@ -1,0 +1,11 @@
+{
+ "id": "locked-tests-exit-calls",
+ "origin": "regression",
+ "ledger_item": "ledger:rig-grade-swarm/tasks/t-locked-tests-exit-literal",
+ "behaviour": "The locked tests grader, and the feature map check that measures mapped tests with it, treat exit and _exit as disabling a test only when they reach a real exit: a call to a function or method named exit or _exit such as sys.exit(), os._exit(0), pytest.exit() or a bare exit(), the name exit or _exit itself, a getattr that fetches exit or _exit by name from any object, or a reference to os._exit, sys.exit or pytest.exit kept for a later call. A string literal such as an event id exit, an exit default value or an uncalled attribute that names exit on any other object, in a test or in a helper it uses, leaves the test enabled, so that helper never becomes a skipper. Skip, skipif, xfail, importorskip, skipTest and SkipTest disable a test as before.",
+ "seam": "scripts.locked_tests._disables and scripts.locked_tests._exits through scripts.locked_tests.main and scripts.locked_tests.measure",
+ "tests": [
+  "tests/test_locked_tests.py::test_a_called_exit_disables_a_locked_test",
+  "tests/test_locked_tests.py::test_an_exit_only_named_leaves_a_locked_test_enabled"
+ ]
+}

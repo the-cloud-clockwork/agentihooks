@@ -1,0 +1,12 @@
+{
+  "id": "prepush-size-step-needs-base-allowlist",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-other-repos",
+  "behaviour": "The prepush gate grades sizes against the allowlist and grader its merge base holds, and in a repository whose merge base holds no tests/SIZE_ALLOWLIST.json or no scripts/size_limits.py, such as another fleet repository, it leaves out the size step, prints the missing path and runs every other step.",
+  "seam": "scripts.ci_prepush.run and scripts.ci_prepush.plan on a temporary git repository",
+  "tests": [
+    "tests/test_ci_prepush.py::test_plan_reads_the_allowlist_and_grader_at_the_merge_base",
+    "tests/test_ci_prepush.py::test_run_leaves_out_the_size_step_where_the_base_holds_no_allowlist",
+    "tests/test_ci_prepush.py::test_run_leaves_out_the_size_step_where_the_base_holds_the_allowlist_but_no_grader"
+  ]
+}

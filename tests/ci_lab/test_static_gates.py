@@ -403,6 +403,19 @@ def test_discovery_over_the_real_workflow_lists_every_gate_the_lint_job_runs() -
     assert any("semgrep" in gate.tools for gate in semgrep)
 
 
+@pytest.mark.feature("semgrep-outage-rule-tests-guarded")
+def test_discovery_over_the_real_workflow_keeps_the_outage_rules_step_a_semgrep_gate() -> None:
+    registry = json.loads((ROOT / static_gates.REGISTRY).read_text())
+    gates = static_gates.discover((ROOT / static_gates.WORKFLOW).read_text(), registry, ci_wiring.load(ROOT))
+    outage = [
+        gate.tools
+        for gate in gates
+        if gate.name == "semgrep/feature-tests/outage-rules-fire-on-their-planted-faults-and-pass-their-clean-cases"
+    ]
+    assert len(outage) == 1
+    assert "semgrep" in outage[0]
+
+
 @pytest.mark.feature("lab-static-jobs-hold-lab-steps")
 def test_the_real_lint_type_gate_and_test_count_jobs_hold_no_excluded_step() -> None:
     registry = json.loads((ROOT / static_gates.REGISTRY).read_text())
@@ -432,6 +445,8 @@ def test_the_real_static_jobs_leave_only_their_setup_and_record_fetch_steps_with
             "Install the comment gate grammars",
             "Check out the base revision",
             "Check out the protected grader",
+            "Cancel remaining pull request jobs after Lint check",
+            "Cancel remaining pull request jobs after Format check",
         ],
         "type-gate": [
             "Install dependencies",
@@ -565,6 +580,77 @@ def test_the_real_workflow_s_only_gates_that_rewrite_their_tree_are_its_two_base
         "semgrep/scan/new-test-waits-keep-a-bound-of-ten-seconds-or-more",
         "semgrep/scan/fail-on-findings-new-against-the-base",
     ]
+
+
+COORDINATOR = ".github/scripts/semgrep-parallel.sh"
+COORDINATED = r"""
+on: pull_request
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve the merge base of the head and the base
+        id: baseline
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          sha="$(git merge-base "$BASE" HEAD)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Scan own rules and new findings in parallel
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        env:
+          RULES: .semgrep
+          BASE: ${{ steps.baseline.outputs.sha }}
+          CONFIGS: p/ci .semgrep-incidents
+          EXCLUDE_RULES: one.rule
+          TIMEOUT: "30"
+          WORKER_SECONDS: "180"
+          WORKER_GRACE: "5"
+        run: |
+          exec bash .github/scripts/semgrep-parallel.sh parallel
+      - name: Another script in parallel mode
+        run: exec bash .github/scripts/other.sh parallel
+"""
+
+
+@pytest.mark.feature("lab-static-coordinator-worker-gates")
+def test_a_step_running_the_semgrep_coordinator_yields_one_gate_per_worker_under_its_original_step() -> None:
+    gates = static_gates.discover(COORDINATED)
+    assert [(gate.name, gate.step, gate.tools, gate.run, gate.condition, gate.rewrites_tree) for gate in gates] == [
+        (
+            "semgrep/own-rules-hold-on-their-fixtures-and-the-code",
+            "Own rules hold on their fixtures and the code",
+            ("semgrep",),
+            f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" own',
+            "${{ !cancelled() }}",
+            False,
+        ),
+        (
+            "semgrep/fail-on-findings-new-against-the-base",
+            "Fail on findings new against the base",
+            ("semgrep",),
+            f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" baseline',
+            "${{ !cancelled() }}",
+            True,
+        ),
+    ]
+
+
+@pytest.mark.feature("lab-static-coordinator-worker-gates")
+def test_each_worker_gate_carries_only_the_env_its_mode_reads_and_the_steps_that_env_reads() -> None:
+    gates = {gate.name: gate for gate in static_gates.discover(COORDINATED)}
+    own = gates["semgrep/own-rules-hold-on-their-fixtures-and-the-code"]
+    baseline = gates["semgrep/fail-on-findings-new-against-the-base"]
+    assert (own.env, own.producers, own.reads, own.missing) == ((("RULES", ".semgrep"),), (), (), ())
+    assert baseline.env == (
+        ("BASE", "${{ steps.baseline.outputs.sha }}"),
+        ("CONFIGS", "p/ci .semgrep-incidents"),
+        ("EXCLUDE_RULES", "one.rule"),
+        ("TIMEOUT", "30"),
+    )
+    assert [producer.id for producer in baseline.producers] == ["baseline"]
+    assert (baseline.reads, baseline.missing) == (("inputs.base", "steps.baseline.outputs.sha"), ())
 
 
 PRODUCED = r"""
@@ -926,3 +1012,43 @@ def test_digest_covers_the_closure_files_and_nothing_else(tmp_path: Path) -> Non
     assert grader.digest(root, ["scripts.gate"]) == before
     (root / "scripts" / "deep" / "leaf.py").write_text("VALUE = 2\n")
     assert grader.digest(root, ["scripts.gate"]) != before
+
+
+def _keyed(path: str, paths: tuple[str, ...]) -> bool:
+    return any(entry == "." or path == entry or path.startswith(entry.removesuffix("/") + "/") for entry in paths)
+
+
+def _real_gates() -> dict[str, StaticGate]:
+    registry = json.loads((ROOT / static_gates.REGISTRY).read_text())
+    workflow = (ROOT / static_gates.WORKFLOW).read_text()
+    return {gate.name: gate for gate in static_gates.discover(workflow, registry, ci_wiring.load(ROOT))}
+
+
+@pytest.mark.feature("lab-static-semgrep-scan-worker-gates")
+def test_the_real_coordinator_keeps_the_own_rules_gate_offline_with_its_plant_and_excludes_only_the_baseline() -> None:
+    gates = _real_gates()
+    own = gates["semgrep/scan/own-rules-hold-on-their-fixtures-and-the-code"]
+    baseline = gates["semgrep/scan/fail-on-findings-new-against-the-base"]
+    excluded = static_exclusions.read((ROOT / static_exclusions.PATH).read_text())
+    assert (own.run, own.producers, own.missing, own.rewrites_tree) == (
+        f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" own',
+        (),
+        (),
+        False,
+    )
+    assert own.name not in excluded
+    assert (ROOT / "tests/ci_lab/plants" / f"{own.name.replace('/', '.')}.json").is_file()
+    assert (baseline.run, baseline.rewrites_tree) == (f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" baseline', True)
+    assert [producer.id for producer in baseline.producers] == ["baseline"]
+    assert baseline.name in excluded
+
+
+@pytest.mark.feature("lab-static-semgrep-scan-worker-gates")
+def test_each_real_worker_gate_keys_its_verdict_on_the_coordinator_script() -> None:
+    gates = _real_gates()
+    for name in (
+        "semgrep/scan/own-rules-hold-on-their-fixtures-and-the-code",
+        "semgrep/scan/fail-on-findings-new-against-the-base",
+    ):
+        assert COORDINATOR in gates[name].run
+        assert _keyed(COORDINATOR, gates[name].paths)

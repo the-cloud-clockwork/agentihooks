@@ -500,9 +500,37 @@ def test_the_manifest_names_the_hash_of_every_case_input():
     assert manifest["cases"] == ["T-SV2-LDG-03-A", "T-SV2-LDG-03-B", "T-SV2-LDG-03-C"]
 
 
+def _input_at(root: Path, commit: str, path: str) -> bytes:
+    import subprocess
+
+    git = ["git", "-C", str(root)]
+    shallow = subprocess.run([*git, "rev-parse", "--is-shallow-repository"], capture_output=True, text=True, check=True)
+    present = subprocess.run([*git, "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True, check=False)
+    fetched = b""
+    if shallow.stdout.strip() == "true" and present.returncode:
+        fetch = [*git, "fetch", "--no-tags", "--depth=1", "origin", commit]
+        fetched = subprocess.run(fetch, capture_output=True, check=False).stderr
+    blob = subprocess.run([*git, "cat-file", "blob", f"{commit}:{path}"], capture_output=True, check=False)
+    assert blob.returncode == 0, (fetched + blob.stderr).decode()
+    return blob.stdout
+
+
+def test_the_manifest_tested_commit_holds_every_recorded_input() -> None:
+    import hashlib
+
+    manifest = json.loads((EVIDENCE / "manifest.json").read_text(encoding="utf-8"))
+    root = Path(__file__).parents[1]
+    assert {
+        path: hashlib.sha256(_input_at(root, manifest["tested_commit"], path)).hexdigest()
+        for path in manifest["inputs"]
+    } == manifest["inputs"]
+
+
 def test_the_package_record_carries_its_completion_evidence():
     record = json.loads((EVIDENCE / "result.json").read_text(encoding="utf-8"))
     assert (record["package"], record["package_complete"]) == ("SV2-LDG-03", False)
+    manifest = json.loads((EVIDENCE / "manifest.json").read_text(encoding="utf-8"))
+    assert record["tested_commit"] == manifest["tested_commit"]
     assert set(record["states"]) == {"observed", "accepted", "committed", "externally_verified"}
     for name in ("interfaces", "supported_versions", "authoritative_objects", "remaining_limitations", "validation"):
         assert record[name], name

@@ -22,7 +22,7 @@ class PageLedger:
     def relay(self, slug, text, by, op_id="", reply_to=""):
         self.said.append((slug, text, by))
 
-    def relay_comment(self, slug, entry, text, by, op_id):
+    def relay_comment(self, slug: str, entry: str, text: str, by: str, op_id: str, reply_to: str = "") -> None:
         self.commented.append((slug, entry, text, by))
         self.ids.append(op_id)
 

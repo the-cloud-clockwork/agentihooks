@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/plan.py:scripts.ci_mutation.plan.x_first_tests:18e07cf40e6207f9f44f5e3f6b30d9da1c7e286e207e38f569949c90745b3111": {
+    "reader": "standards_reader",
+    "reason": "Survivor A (helpers=None): equivalent. `reaching_tests` reads the flag only at scope.py:335 as `set() if helpers is False else reaching`, so None takes the same branch as True. The only difference is a separate `(source, None)` key in the held cache, which holds the same list."
+  }
+}

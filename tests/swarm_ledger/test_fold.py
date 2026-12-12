@@ -77,10 +77,7 @@ SWARM_PANELS = {
     "overlays-fold",
     "agents-fold",
     "handoff-fold",
-    "recovery-fold",
     "context-fold",
-    "freeze-fold",
-    "architecture-fold",
 }
 DESIGN = Path(__file__).resolve().parents[2] / "DESIGN.md"
 

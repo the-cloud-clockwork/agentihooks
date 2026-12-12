@@ -1,0 +1,11 @@
+{
+  "id": "swarm-tick-host-page-relay",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-page-relay-pending-only",
+  "behaviour": "The tick step page relay shows each pending operator inbox item sent by one of the swarm's agents, or by a name of this swarm such as an agent that already left, on the ledger page: an answer on a ledger entry as a comment on that entry, anything else as a page chat line, in the order the items were sent, and closes each shown item as done, shown on the ledger page. Items from another swarm or a stranger stay pending, a line the page refuses is cancelled with the page's refusal as its reason, and done or cancelled items are never shown again. The relay reads only the operator's pending items and resolves their senders and swarms in a fixed number of batched reads per pass, so its Redis round trips stay the same however many closed items the operator's inbox holds.",
+  "seam": "scripts.tick.steps.host._page_relay registered as tick step page relay, calling scripts.swarm.delivery.relay_to_page, which lists scripts.inbox.store.InboxStore.pending_items at operator and resolves senders with scripts.swarm.naming.NameRegistry.resolve_many and slugs_of",
+  "tests": [
+    "tests/tick/steps/test_page_relay.py::test_page_relay_matches_the_every_item_rule_over_a_mixed_inbox",
+    "tests/tick/steps/test_page_relay.py::test_page_relay_round_trips_do_not_grow_with_closed_operator_items"
+  ]
+}

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci_select import decide
+from scripts.ci_select import LEG_SECONDS, decide
 from tests.dev_durations import adopt
 
 pytestmark = pytest.mark.unit
@@ -15,10 +15,10 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 KEY = "durations-merged-baseline"
 STORED = {
-    "tests/test_sample.py::test_value": 10.0,
-    "tests/test_heavy1.py::test_value": 170.0,
-    "tests/test_heavy2.py::test_value": 150.0,
-    "tests/test_heavy3.py::test_value": 20.0,
+    "tests/test_sample.py::test_value": 10.0 * LEG_SECONDS / 180.0,
+    "tests/test_heavy1.py::test_value": 170.0 * LEG_SECONDS / 180.0,
+    "tests/test_heavy2.py::test_value": 150.0 * LEG_SECONDS / 180.0,
+    "tests/test_heavy3.py::test_value": 20.0 * LEG_SECONDS / 180.0,
 }
 
 

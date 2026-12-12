@@ -6,6 +6,7 @@ import re
 import sys
 from pathlib import Path
 
+from scripts.ci_cpu_quota import request_workers, requested_cpus
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, SLOWDOWN, source_sizes
 from tests.shard_budget import step_seconds
 from tests.shards import assign_nodes, discover_test_files, grouped_files
@@ -15,36 +16,44 @@ STEP_SECONDS = step_seconds("unit")
 STARTUP_SECONDS = 30
 TARGET_SECONDS = 195
 # Five merge groups share the 36 runner queue pool, so each shard's fixed setup costs queue wait for every group.
-MAX_SHARDS = 16
+MAX_SHARDS = 28
 
 
-def matrix(root: Path, versions: dict[str, dict[str, float]], counts: dict[str, int] | None = None) -> list[dict]:
+def matrix(
+    root: Path,
+    versions: dict[str, dict[str, float]],
+    counts: dict[str, int] | None = None,
+    cpu_request: float | None = None,
+) -> list[dict]:
     files = discover_test_files(root)
     grouped = grouped_files(root, files)
     sizes = source_sizes(root, files)
-    target = min(TARGET_SECONDS, STEP_SECONDS / 2)
+    target = STEP_SECONDS / 2 if cpu_request is not None else min(TARGET_SECONDS, STEP_SECONDS / 2)
+    capacity = cpu_request if cpu_request is not None else WORKERS / SLOWDOWN
     result = []
     for version, durations in versions.items():
         count = counts[version] if counts else 12
         total = sum(seconds for node, seconds in durations.items() if node.split("::", 1)[0] in sizes)
         while True:
-            # Some shard carries at least an even share, so a share over the target by a second, past float rounding, fails.
-            if (
-                not counts
-                and count < MAX_SHARDS
-                and STARTUP_SECONDS + SLOWDOWN * total / (count * WORKERS) > target + 1
-            ):
+            if not counts and count < MAX_SHARDS and STARTUP_SECONDS + total / (count * capacity) > target + 1:
                 count += 1
                 continue
-            predicted = _predicted(durations, count, grouped, sizes)
+            predicted = _predicted(durations, count, grouped, sizes, cpu_request)
             if counts or predicted < target or count == MAX_SHARDS:
                 break
             count += 1
         print(f"Python {version}: {count} queue shards, predicted slowest {predicted:.1f}s of {target:.0f}s")
+        _require_budget(predicted)
         if count == MAX_SHARDS and predicted >= target:
             _warn_over_target(version, predicted, target)
         result.extend(
-            {"python-version": version, "shard": shard, "total": count, "predicted_seconds": predicted}
+            {
+                "python-version": version,
+                "shard": shard,
+                "total": count,
+                "predicted_seconds": predicted,
+                **({"cpu_request": cpu_request} if cpu_request is not None else {}),
+            }
             for shard in range(1, count + 1)
         )
     return result
@@ -61,25 +70,44 @@ def _warn_over_target(version: str, predicted: float, target: float) -> None:
             handle.write(f"{message}\n")
 
 
-def _predicted(durations: dict[str, float], count: int, grouped: dict[str, str], sizes: dict[str, int]) -> float:
+def _require_budget(predicted: float) -> None:
+    budget = STEP_SECONDS * 5 / 6
+    if not predicted < budget:
+        raise SystemExit(f"Queue plan exceeds {budget:.0f}s safe budget: {predicted:.1f}s")
+
+
+def _predicted(
+    durations: dict[str, float],
+    count: int,
+    grouped: dict[str, str],
+    sizes: dict[str, int],
+    cpu_request: float | None = None,
+) -> float:
     measured = {node: seconds for node, seconds in durations.items() if node.split("::", 1)[0] in sizes}
     pinned = {node: seconds for node, seconds in measured.items() if node.split("::", 1)[0] in FIRST_SHARD_FILES}
     measured = {node: seconds for node, seconds in measured.items() if node not in pinned}
-    parts = assign_nodes(measured, count, grouped, WORKERS, sizes=sizes)
+    workers = WORKERS if cpu_request is None else request_workers(cpu_request)
+    parts = assign_nodes(measured, count, grouped, workers, sizes=sizes)
     parts[0].extend(pinned)
-    peak = max(_seconds(part, {**measured, **pinned}, grouped, sizes) for part in parts)
+    peak = max(_seconds(part, {**measured, **pinned}, grouped, sizes, cpu_request) for part in parts)
     return STARTUP_SECONDS + peak
 
 
-def _seconds(part: list[str], durations: dict[str, float], grouped: dict[str, str], sizes: dict[str, int]) -> float:
+def _seconds(
+    part: list[str],
+    durations: dict[str, float],
+    grouped: dict[str, str],
+    sizes: dict[str, int],
+    cpu_request: float | None = None,
+) -> float:
     serial = {}
     files = {node.split("::", 1)[0] for node in part}
     for node in part:
         if group := grouped.get(node.split("::", 1)[0]):
             serial[group] = serial.get(group, 0.0) + durations[node]
-    # Only the four worker share slows down; measured serial groups ran under their stored time.
+    capacity = cpu_request if cpu_request is not None else WORKERS / SLOWDOWN
     return max(
-        SLOWDOWN * sum(durations[node] for node in part) / WORKERS,
+        sum(durations[node] for node in part) / capacity,
         max((durations[node] for node in part), default=0.0),
         max(serial.values(), default=0.0),
     ) + sum(sizes[path] * SECONDS_PER_SOURCE_BYTE for path in files)
@@ -116,14 +144,7 @@ def _combine(argv: list[str]) -> None:
         plan = _capped(plan, args.root, args.inputs)
         args.from_output.write_text(f"queue_312={json.dumps(plan)[1:-1]}\n")
     peak = max(leg["predicted_seconds"] for leg in plan)
-    if capped and peak >= STEP_SECONDS:
-        print(f"::warning::The capped queue plan predicts {peak:.1f}s, over {STEP_SECONDS}s of the step timeout")
-    elif len(plan) == MAX_SHARDS and peak >= STEP_SECONDS / 2:
-        print(
-            f"::warning::The capped queue plan predicts {peak:.1f}s, over {STEP_SECONDS / 2:.0f}s of the planning budget"
-        )
-    elif not capped and peak >= STEP_SECONDS / 2:
-        raise SystemExit(f"Queue plan exceeds {STEP_SECONDS / 2:.0f}s of the step timeout: {peak:.1f}s")
+    _require_budget(peak)
     print(f"{len(plan)} queue jobs fit one wave of {MAX_SHARDS} runners; predicted slowest test step {peak:.1f}s")
 
 
@@ -133,7 +154,7 @@ def _capped(plan: list[dict], root: Path, inputs: Path) -> list[dict]:
     print(
         f"::warning::{sum(needed.values())} queue jobs exceed the pool of {MAX_SHARDS}; capped at {MAX_SHARDS} shards"
     )
-    return matrix(root, versions, dict.fromkeys(needed, MAX_SHARDS))
+    return matrix(root, versions, dict.fromkeys(needed, MAX_SHARDS), cpu_request=plan[0].get("cpu_request"))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -161,7 +182,12 @@ def main(argv: list[str] | None = None) -> None:
             for node, seconds in measured.items()
             if node.split("::", 1)[0] not in files and re.sub(r"@[^\[\]]*$", "", node) not in tests
         }
-    plan = matrix(args.root, {args.version: measured})
+    cpu_request = requested_cpus()
+    print(
+        f"Balancing on stored wall seconds for {len(measured)} tests"
+        f" with {request_workers(cpu_request)} workers per queue shard"
+    )
+    plan = matrix(args.root, {args.version: measured}, cpu_request=cpu_request)
     snapshot.write_text(json.dumps(measured, indent=4, sort_keys=True) + "\n")
     (args.root / "durations.sha256").write_text(hashlib.sha256(snapshot.read_bytes()).hexdigest() + "\n")
     key = "queue_" + args.version.replace(".", "")

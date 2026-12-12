@@ -4,6 +4,7 @@ import json
 import os
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
@@ -13,7 +14,7 @@ from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
 from scripts.gates.talk import WORKER_LANES
 from scripts.handoff import transfers
-from scripts.hive import admission, placement_waits, reports
+from scripts.hive import admission, master_hive_findings, placement_waits, reports
 from scripts.inbox import outbox
 from scripts.inbox.store import InboxStore
 from scripts.swarm import (
@@ -49,6 +50,7 @@ from scripts.swarm.health import (
     early_ends,
     focus_unclaimed,
     harness_pin,
+    hive_writes,
     merge_stall,
     night_watch,
     order_waiting,
@@ -62,8 +64,8 @@ from scripts.swarm.health import (
     urgent_hold,
     verdicts,
 )
+from scripts.swarm.health import compute as health_compute
 from scripts.swarm.health import findings as health
-from scripts.swarm.health import rows as finding_rows
 from scripts.swarm.naming import swarm_name
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import ASSIST, AgentRecord, RedisStore, SwarmError
@@ -124,9 +126,15 @@ def verdict_store(store, slug):
     return verdicts.VerdictStore(store.redis, store.key(slug, "findings"))
 
 
-def findings(
+@dataclass(frozen=True)
+class Gathered:
+    snapshot: health_compute.Snapshot
+    agents: list[AgentRecord]
+
+
+def gather_findings(
     store: Any, slug: str, config: Any, tasks: list[dict[str, Any]], events: list[Any], view: Any = None
-) -> list[Any]:
+) -> Gathered:
     agents, limits = store.agents(slug), health.limits()
     if view is None:
         pending = checks.cached(store.redis, store.key(slug, "checks"), approval=config.autonomy == ASSIST)
@@ -151,26 +159,17 @@ def findings(
     ]
     quiet = timing.call(quiet_gate.quiet_minutes, store.redis, slug, agents, {t["id"]: t for t in tasks}, now_ms())
     rows = timing.call(_health_rows, store, slug, agents, quiet, now_ms())
-    found = (
-        health.findings(
-            {
-                "tasks": tasks,
-                "_meta": {"events": events},
-                "review_rounds": {task["id"]: review_rounds.counts(task) for task in tasks},
-            },
-            rows,
-            timing.call(activity.counts, slug),
-            limits,
-            checks.waiting(
-                rows,
-                tasks,
-                limits,
-                pending,
-            ),
-            checks.green(tasks, passing),
-            talk_since_outcome(store, slug, rows),
-        )
-        + live_binding.findings(store, slug)
+    ledger = {
+        "tasks": tasks,
+        "_meta": {"events": events},
+        "review_rounds": {task["id"]: review_rounds.counts(task) for task in tasks},
+    }
+    counted = timing.call(activity.counts, slug)
+    waiting = frozenset(checks.waiting(rows, tasks, limits, pending))
+    green = frozenset(checks.green(tasks, passing))
+    talk = talk_since_outcome(store, slug, rows)
+    detected = (
+        live_binding.findings(store, slug)
         + retire_watch.findings(store, slug)
         + stall_watch.findings(store, slug)
         + drain_watch.findings(store, slug, limits, now_ms())
@@ -187,16 +186,30 @@ def findings(
         + order_waiting.findings(store, slug)
         + ordering_dependencies.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
         + placement_waits.findings(store, slug, now_ms())
+        + master_hive_findings.findings(store, slug, config, now_ms())
         + standing.findings(store.redis, slug, now_ms())
         + early_ends.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
+        + hive_writes.findings(store.redis)
         + quiet_hives.findings(store.redis, now_ms())
         + restore_wait.findings(store, slug, now_ms())
     )
-    found = finding_rows.attach(found, events, {task["id"]: task for task in tasks}, rows)
-    found = outage.hold_findings(store, slug, found, agents)
+    snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
+    return Gathered(health_compute.compact(snapshot), agents)
+
+
+def apply_findings(store: Any, slug: str, gathered: Gathered, found: list[health.Finding]) -> list[Any]:
+    found = outage.hold_findings(store, slug, found, gathered.agents)
     if ledger_probe.holding(store, slug):
         found = [f for f in found if f.kind not in PAUSED_WHILE_SLOW]
+    limits = gathered.snapshot.limits
     return verdict_store(store, slug).visible(found, now_ms(), limits.cooldown_minutes * 60_000)
+
+
+def findings(
+    store: Any, slug: str, config: Any, tasks: list[dict[str, Any]], events: list[Any], view: Any = None
+) -> list[Any]:
+    gathered = gather_findings(store, slug, config, tasks, events, view)
+    return apply_findings(store, slug, gathered, health_compute.compute(gathered.snapshot))
 
 
 def _health_rows(store, slug, agents, quiet, at):

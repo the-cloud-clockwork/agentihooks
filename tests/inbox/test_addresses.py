@@ -3,7 +3,8 @@ import json
 import pytest
 
 from scripts.inbox import cli
-from scripts.inbox.store import InboxStore
+from scripts.inbox.addresses import check_address
+from scripts.inbox.store import InboxError, InboxStore
 
 pytestmark = pytest.mark.unit
 
@@ -78,6 +79,46 @@ def test_suggestions_include_only_the_senders_swarm(inbox, capsys):
     assert "master@crew" in error
     assert "master@other" not in error
     assert "engineer@654321-0001" not in error
+
+
+@pytest.mark.feature("inbox-addresses")
+def test_the_valid_address_list_is_unchanged_for_a_fixed_store(
+    inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: {})
+    inbox.seats.occupy("eng-2@crew", "engineer@123456-0001", 2)
+    inbox.names.adopt("other", "654321", "other", "repo")
+    inbox.seats.occupy("eng-1@other", inbox.names.next("other", "eng"), 3)
+    assert cli.main(["send", "nobody", "hello"]) == 1
+    listed = "eng-1@crew, eng-2@crew, engineer@123456-0001, master@123456-0001, master@crew, operator"
+    assert capsys.readouterr().err.strip().endswith(f"unknown inbox address nobody; valid addresses: {listed}")
+
+
+def _check_commands(inbox: InboxStore, calls: list[str]) -> list[str]:
+    calls.clear()
+    with pytest.raises(InboxError, match="unknown inbox address nobody"):
+        check_address(inbox, "engineer@123456-0001", "nobody")
+    return list(calls)
+
+
+@pytest.mark.feature("inbox-addresses")
+def test_an_unknown_address_check_issues_no_scan_and_the_same_redis_calls_at_any_keyspace_size(
+    inbox: InboxStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: {})
+    inbox.redis.mset({f"filler:{n}": "x" for n in range(20)})
+    calls: list[str] = []
+    send = inbox.redis.execute_command
+    monkeypatch.setattr(
+        inbox.redis, "execute_command", lambda *args, **kwargs: calls.append(str(args[0])) or send(*args, **kwargs)
+    )
+    _check_commands(inbox, calls)
+    few = _check_commands(inbox, calls)
+    inbox.redis.mset({f"filler:{n}": "x" for n in range(20, 2000)})
+    many = _check_commands(inbox, calls)
+    assert few
+    assert "SCAN" not in few + many
+    assert many == few
 
 
 def test_reply_to_a_registered_sender_still_closes_the_original(inbox, capsys):

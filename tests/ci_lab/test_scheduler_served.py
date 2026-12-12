@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import budget, contract, intake, open_pulls, scheduler
+from scripts.ci_lab import contract, intake, open_pulls, scheduler
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.webhooks import NOTICE, PLANT, HeadEvent, envelope
@@ -56,7 +56,7 @@ def lab(tmp_path: Path) -> Callable[[frozenset[str] | None], Run]:
         state = Lab(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), Based(plans))
         ports = scheduler.Ports(state.inbox, state.expander, state.checks, state.hotfixes, state.kube)
         settings = scheduler.Settings(frozenset({ACTOR}), 0, Policy(), served)
-        return Run(state, scheduler.Scheduler(state.client, state.objects, ports, settings, None))
+        return Run(state, scheduler.Scheduler(state.client, state.objects, ports, settings))
 
     return make
 
@@ -97,9 +97,8 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., sc
 
     def build(extra: Mapping[str, str], events: tuple[HeadEvent, ...] = ()) -> scheduler.Scheduler:
         client = fake_redis()
-        spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
         consumer = Consumer([Delivery(envelope(event)) for event in events])
-        return scheduler.build({**environ, **extra}, client, LocalObjects(tmp_path / "objects"), consumer, spending)
+        return scheduler.build({**environ, **extra}, client, LocalObjects(tmp_path / "objects"), consumer)
 
     return build
 

@@ -1,0 +1,13 @@
+{
+  "id": "ledger-freeze-reconcile-index",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-freeze-set-index-per-write",
+  "behaviour": "A focus or freeze write withdraws the planning of every frozen task and grades the thin work it thawed, with withdrawn and graded sets equal to a full scan of every task's frozen state before and after the write, on a synthetic ledger with many freeze and focus rows on tasks, phases, slices, plans and selectors and on the deidentified live ledger copy. The write builds one index of freeze rows and task ancestry and derives its thawed set, equal to the full scan before minus after, by rechecking only the tasks under the freeze targets it added or removed, so on a ledger without enhancement planning its frozen checks stay the same on a ledger ten times larger.",
+  "seam": "scripts.swarm_ledger.ledger_freezes.apply",
+  "tests": [
+    "tests/swarm_ledger/test_freeze_reconcile_index.py::test_writes_on_a_ledger_with_many_freezes_withdraw_and_grade_the_full_scan_sets",
+    "tests/swarm_ledger/test_freeze_reconcile_index.py::test_the_thawed_set_equals_the_full_scan_before_minus_after",
+    "tests/swarm_ledger/test_freeze_reconcile_index.py::test_writes_on_the_live_ledger_copy_grade_the_full_scan_sets",
+    "tests/swarm_ledger/test_freeze_reconcile_index.py::test_a_write_rechecks_only_tasks_under_the_targets_it_changed"
+  ]
+}

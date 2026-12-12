@@ -1,0 +1,14 @@
+{
+  "id": "sonar-scanner-upload-socket-timeout",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-scanner-upload-timeout",
+  "behaviour": "The Sonar scanner waits up to six hundred seconds for socket reads while a large report crosses the coverage proxy, so a healthy upload lasting more than the default sixty seconds can return its upstream answer. The response call timeout retains its default.",
+  "seam": "The Tests SonarQube Scan shell command executed against the cached scanner test double",
+  "tests": [
+    "tests/test_ci_sonar_speed.py::test_the_scanner_waits_for_the_large_report_upload_answer",
+    "tests/test_ci_sonar_speed.py::test_the_upload_contract_kills_missing_and_shorter_scanner_timeouts"
+  ],
+  "rules": [
+    "sonar-scanner-upload-with-default-socket-timeout"
+  ]
+}

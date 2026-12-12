@@ -23,6 +23,7 @@ def dispatcher(store):
     return found
 
 
+@pytest.mark.feature("seat-owner-suppresses-competing-receivers")
 def test_the_hook_delivery_shows_nothing_while_an_owner_holds_the_recipient(store, dispatcher, monkeypatch):
     from hooks.context import inbox_delivery
 
@@ -35,6 +36,7 @@ def test_the_hook_delivery_shows_nothing_while_an_owner_holds_the_recipient(stor
     assert shown == inbox_delivery._render(store.get(item.id))
 
 
+@pytest.mark.feature("seat-owner-suppresses-competing-receivers")
 def test_the_claude_channel_pushes_nothing_while_an_owner_holds_the_recipient(store, dispatcher, monkeypatch):
     import anyio
 
@@ -70,6 +72,7 @@ def test_the_claude_channel_pushes_nothing_while_an_owner_holds_the_recipient(st
     assert store.get(item.id).state == "delivered"
 
 
+@pytest.mark.feature("seat-owner-suppresses-competing-receivers")
 def test_the_ledger_hook_shows_nothing_while_an_owner_holds_the_recipient(store, dispatcher, monkeypatch):
     from scripts.swarm import store as swarm_store
     from scripts.swarm_ledger import ledger_hook
@@ -83,6 +86,7 @@ def test_the_ledger_hook_shows_nothing_while_an_owner_holds_the_recipient(store,
     assert ledger_hook.first_shown(session, [EVENT]) == [EVENT]
 
 
+@pytest.mark.feature("seat-owner-suppresses-competing-receivers")
 def test_the_ledger_watch_prints_nothing_while_an_owner_holds_the_recipient(store, dispatcher, capsys):
     from scripts.swarm_ledger import watch_ledger
 

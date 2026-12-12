@@ -9,7 +9,9 @@ import pytest
 from scripts import agents_quota, codex_quota
 from scripts.claude_quota_balancer import ProbeResult, QuotaWindow
 from scripts.codex_router import CodexAccount
+from scripts.routing.reservation import SlotGate
 from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION, Slot
+from scripts.session_bands import OPEN
 
 if TYPE_CHECKING:
     from scripts.routing.master_account import MasterAccount
@@ -105,9 +107,9 @@ def test_rows_list_every_claude_account_and_codex():
         "ncgma",
         "subscription",
         "OPEN",
-        "2/6",
+        "2/none",
         "-",
-        "6",
+        "none",
         "60%",
         "95%",
         "16m",
@@ -117,7 +119,7 @@ def test_rows_list_every_claude_account_and_codex():
     ]
     assert table[3].split() == ["2", "codex", "alpha", "subscription", "UNKNOWN", "0/-", *["-"] * 8]
     default = table[4].split()
-    assert default[:8] == ["-", "codex", "default", "interactive", "OPEN", "1/6", "-", "6"]
+    assert default[:8] == ["-", "codex", "default", "interactive", "OPEN", "1/none", "-", "none"]
     assert default[9:11] == ["-", "-"] and default[8] == default[11]
     assert "?" not in "\n".join(table) and "SOURCE" not in table[0]
 
@@ -162,7 +164,7 @@ def test_a_claude_row_with_no_or_a_stale_reading_time_shows_no_cap():
     claude = ProbeResult("ncgma", "allowed", "NORMAL", 60.0, QuotaWindow(5.0, 2000), QuotaWindow(40.0, 9000))
     assert agents_quota.claude_rows([claude], {}, "cached", now=1000)[0].cap is None
     assert agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 99.0}, now=1000)[0].cap is None
-    assert agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 100.0}, now=1000)[0].cap == 6
+    assert agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 100.0}, now=1000)[0].cap == OPEN
 
 
 def test_rows_carry_both_reset_times_and_when_each_was_observed():
@@ -377,7 +379,7 @@ def test_page_quota_reads_the_balance_cache_and_codex_logs_without_probing(monke
     monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {"default": None})
     quota = agents_quota.page_quota(now=100.0)
     assert [(r["agent"], r["account"], r["sessions"], r["cap"]) for r in quota["rows"]] == [
-        ("claude", "tccgma", 2, 6),
+        ("claude", "tccgma", 2, OPEN),
         ("codex", "default", 1, None),
     ]
     assert quota["rows"][0]["five_hour_left"] == 92.0
@@ -456,7 +458,7 @@ def _balance_cells(
     monkeypatch.setattr(agents_quota, "_codex", lambda now: [])
     monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
     monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
-    monkeypatch.setattr(reservation, "current", lambda name, environ: None)
+    monkeypatch.setattr(reservation, "slot_gate", lambda name, environ: reservation.SlotGate(name, frozenset()))
     lines = agents_quota.balance_table(results, {}, 20_000.0).splitlines()[2:]
     rows = [re.split(r" {2,}", line) for line in lines]
     return {cells[2].split()[0]: cells[2] for cells in rows if len(cells) > 2 and cells[1] == "claude"}
@@ -732,9 +734,11 @@ def test_page_quota_is_reused_for_a_minute(monkeypatch):
 
 
 def test_a_claude_cap_reads_the_five_hour_window_at_the_given_time():
-    claude = ProbeResult("ncgma", "allowed", "NORMAL", 5.0, QuotaWindow(95.0, 2000), QuotaWindow(10.0, 9000))
+    claude = ProbeResult("ncgma", "allowed", "NORMAL", 4.0, QuotaWindow(96.0, 2000), QuotaWindow(10.0, 9000))
     [row] = agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 1000.0}, now=1000)
-    assert row.cap == 2
+    assert row.cap == 0
+    [later] = agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 2000.0}, now=2000)
+    assert later.cap == OPEN
 
 
 def test_the_cached_claude_table_carries_sessions_source_and_reading_time(monkeypatch):
@@ -750,7 +754,7 @@ def test_the_cached_claude_table_carries_sessions_source_and_reading_time(monkey
     monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: [(at, claude)])
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {"ncgma": 2})
     [row] = agents_quota._claude(False, 1.0)
-    assert (row.account, row.sessions, row.source, row.observed_at, row.cap) == ("ncgma", 2, "cached", at, 6)
+    assert (row.account, row.sessions, row.source, row.observed_at, row.cap) == ("ncgma", 2, "cached", at, OPEN)
 
 
 def test_quota_lists_no_cached_account_whose_token_is_gone(monkeypatch):
@@ -812,9 +816,9 @@ def test_one_table_sorts_each_harness_by_routing_left_and_shows_dashes_for_missi
         "pro",
         "subscription",
         "OPEN",
-        "0/6",
+        "0/none",
         "-",
-        "6",
+        "none",
         "93%",
         "-",
         "-",
@@ -855,9 +859,9 @@ def test_current_lists_discovered_accounts_only_and_a_stale_reading_as_stale(mon
         "(current)",
         "subscription",
         "OPEN",
-        "0/6",
+        "0/none",
         "-",
-        "6",
+        "none",
         "60%",
         "80%",
     ]
@@ -972,6 +976,25 @@ def test_every_cached_account_stays_while_none_is_newer_than_the_others():
     assert agents_quota.current_observations(cached) == cached
 
 
+def test_page_quota_keeps_cached_rows_when_no_tokens_discovered(monkeypatch):
+    from hooks.context import account_sessions
+    from scripts import claude_quota_balancer, codex_router
+
+    agents_quota._page_cache.clear()
+    _tokens(monkeypatch)
+    window = QuotaWindow(used=8.0)
+    cached = [(100.0, ProbeResult(name, "ok", "OK", 78.0, window, window)) for name in ("acct1", "acct2")]
+    monkeypatch.setattr(claude_quota_balancer, "cached_observations", lambda: cached)
+    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
+    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
+    monkeypatch.setattr(codex_router, "accounts", lambda environ: [])
+    monkeypatch.setattr(codex_router, "quotas", lambda pool, environ: {})
+    monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
+    monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {})
+    rows = agents_quota.page_quota(now=100.0)["rows"]
+    assert sorted(r["account"] for r in rows) == ["acct1", "acct2"]
+
+
 def test_page_quota_without_a_cached_reading_has_no_probe_time(monkeypatch):
     from hooks.context import account_sessions
     from scripts import claude_quota_balancer, codex_router
@@ -1048,7 +1071,7 @@ def test_codex_quota_rows_list_every_account_a_live_session_runs_on(monkeypatch)
     monkeypatch.setattr(agents_quota, "next_account", lambda *args: "")
     rows = agents_quota._codex(4600.0)
     assert [(row.account, row.sessions, row.cap, row.routing_left, row.seven_day_left) for row in rows] == [
-        ("alpha", 0, 6, 90.0, 90.0),
+        ("alpha", 0, OPEN, 90.0, 90.0),
         ("beta", 4, None, None, 90.0),
     ]
     assert read == ["alpha", "beta"]
@@ -1118,7 +1141,7 @@ def test_page_quota_lists_every_codex_account_a_live_session_runs_on(monkeypatch
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
     rows = agents_quota._page_quota(4600.0)["rows"]
     assert [(row["account"], row["sessions"], row["cap"]) for row in rows if row["agent"] == "codex"] == [
-        ("alpha", 0, 6),
+        ("alpha", 0, OPEN),
         ("beta", 4, None),
     ]
 
@@ -1127,7 +1150,7 @@ def test_an_hour_old_codex_reading_shows_its_state_and_cap_until_the_max_age(mon
     monkeypatch.delenv("AGENTIHOOKS_CODEX_READING_MAX_AGE_H", raising=False)
     quota = codex_quota.CodexQuota(1000, "pro", seven_day=QuotaWindow(used=10.0, resets_at=10**10))
     [row] = agents_quota.codex_rows([CodexAccount("default")], {"default": quota}, {}, now=1000 + 3600)
-    assert (row.state, row.cap) == ("OPEN", 6)
+    assert (row.state, row.cap) == ("OPEN", OPEN)
     [old] = agents_quota.codex_rows([CodexAccount("default")], {"default": quota}, {}, now=1000 + 6 * 3600 + 1)
     assert (old.state, old.cap) == ("STALE", None)
 
@@ -1197,39 +1220,6 @@ def test_balance_table_defaults_to_the_codex_rows_at_its_own_time_and_counts_mas
     assert any(row[1:3] == ["codex", "personal"] for row in cells)
 
 
-@pytest.mark.parametrize("harness", ["claude", "codex"])
-@pytest.mark.parametrize(
-    ("masters", "explanation"),
-    [
-        (None, ""),
-        (0, ""),
-        (1, "reserved for 1 live master: workers stop at 70% of the week"),
-        (2, "reserved for 2 live masters: workers stop at 60% of the week"),
-        (3, "reserved for 3 live masters: workers stop at 50% of the week"),
-    ],
-)
-def test_balance_explains_the_declared_accounts_master_reservation(monkeypatch, harness, masters, explanation):
-    from hooks.context import account_sessions
-    from scripts.routing import reservation
-    from scripts.routing.master_account import MasterAccount
-
-    master = MasterAccount("claude", "home", "", INTERACTIVE)
-    codex = agents_quota.QuotaRow("codex", "personal", "NORMAL", 0, 60.0, 70.0, None, "log", master="MASTER")
-    slug = "home" if harness == "claude" else "personal"
-    held = reservation.Reservation(harness, slug, masters) if masters is not None else None
-    monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {"claude": master})
-    monkeypatch.setattr(agents_quota, "_codex", lambda now: [codex])
-    monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
-    monkeypatch.setattr(reservation, "current", lambda name, environ: held if name == harness else None)
-
-    table = agents_quota.balance_table([], {"home": 1}, 20_000.0)
-
-    if explanation:
-        assert f"{harness} {slug}: {explanation}" in table.splitlines()
-    else:
-        assert "reserved for" not in table
-
-
 @pytest.mark.parametrize("fable", [False, True])
 def test_balance_ages_each_claude_row_from_its_router_cache_entry_and_a_live_read_from_now(monkeypatch, fable):
     from hooks.context import account_sessions
@@ -1271,50 +1261,50 @@ def _week_row(agent: str, account: str, week_left: float | None, kind: str = SUB
     return agents_quota.QuotaRow(agent, account, "NORMAL", 1, 90.0, week_left, None, "log", cap=4, kind=kind)
 
 
-def test_the_master_reservation_closes_only_the_rows_the_swarm_quota_view_closes():
-    from scripts.routing.reservation import Reservation
+def _slot_gates() -> dict[str, SlotGate]:
+    return {
+        "claude": SlotGate("claude", frozenset({"home", "slot-two"})),
+        "codex": SlotGate("codex", frozenset({"default"})),
+    }
 
-    reason = "reserved for 1 live master: workers stop at 70% of the week"
+
+@pytest.mark.feature("balance-slot-line-mark")
+def test_the_balance_closes_every_slot_account_at_70_percent_left() -> None:
+    gates = _slot_gates()
     rows = [
-        _week_row("codex", "default", 30.0),
-        replace(_week_row("codex", "default", 10.0), seven_day_resets_at=250),
-        _week_row("codex", "default", 30.1),
-        replace(_week_row("codex", "default", 10.0), seven_day_resets_at=200),
-        _week_row("codex", "spare", 10.0),
-        _week_row("codex", "default", None),
-        _week_row("codex", "default", 10.0, API),
-        _week_row("claude", "default", 10.0),
+        _week_row("codex", "default", 70.0),
+        _week_row("claude", "home", 70.0),
+        _week_row("claude", "slot-two", 10.0),
+        _week_row("claude", "slot_two", 70.1),
+        _week_row("claude", "slot_two", None),
+        _week_row("claude", "home", 10.0, API),
+        _week_row("claude", "spare", 10.0),
+        _week_row("codex", "home", 10.0),
     ]
-    closed = [replace(row, state="CLOSED", cap=0, reserved=reason) for row in rows[:2]]
-    held = {"codex": Reservation("codex", "default", 1), "claude": None}
-    assert agents_quota.with_reservations(rows, held, 200.0) == [*closed, *rows[2:]]
-    assert agents_quota.with_reservations(rows, {"codex": Reservation("codex", "default", 0)}, 200.0) == rows
+    closed = [replace(row, state="CLOSED", cap=0, reserved=gates[row.agent].reason) for row in rows[:3]]
+    assert agents_quota.with_slot_gate(rows, gates, 200.0) == [*closed, *rows[3:]]
+    assert all(gate.reason for gate in gates.values())
 
 
+@pytest.mark.feature("balance-slot-line-mark")
 @pytest.mark.parametrize("fable", [False, True])
-def test_balance_table_names_the_master_reservation_for_each_harness(monkeypatch, fable):
+def test_the_balance_table_marks_each_slot_account_with_the_70_percent_line(
+    monkeypatch: pytest.MonkeyPatch, fable: bool
+) -> None:
     from hooks.context import account_sessions
     from scripts.routing import reservation
 
-    held = {
-        "claude": reservation.Reservation("claude", "home", 2),
-        "codex": reservation.Reservation("codex", "default", 1),
-    }
-    asked = []
+    gates = _slot_gates()
     codex = [_week_row("codex", "default", 20.0), _week_row("codex", "spare", 20.0)]
-    home = ProbeResult("home", "allowed", "NORMAL", 30.0, QuotaWindow(10.0, 10**10), QuotaWindow(70.0, 10**10))
+    home = ProbeResult("home", "allowed", "NORMAL", 30.0, QuotaWindow(10.0, 10**10), QuotaWindow(40.0, 10**10))
     monkeypatch.setattr(agents_quota, "_codex", lambda now, force=False: codex)
     monkeypatch.setattr(agents_quota, "_masters", lambda harness="": {})
     monkeypatch.setattr(agents_quota, "api_rows", lambda source, harness, now: [])
     monkeypatch.setattr(account_sessions, "codex_sessions_by_account", lambda: {})
-    monkeypatch.setattr(reservation, "current", lambda harness, environ: None)
-    plain = agents_quota.balance_table([home], {}, 20_000.0, fable, observed={"home": 20_000.0})
-    monkeypatch.setattr(reservation, "current", lambda harness, environ: asked.append(harness) or held[harness])
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: gates[harness])
     lines = agents_quota.balance_table([home], {}, 20_000.0, fable, observed={"home": 20_000.0}).splitlines()
-    claude = "claude home: reserved for 2 live masters: workers stop at 60% of the week"
-    codex_line = "codex default: reserved for 1 live master: workers stop at 70% of the week"
-    footer = [claude, *([] if fable else [codex_line])]
-    assert lines[len(plain.splitlines()) :] == footer
-    assert asked == (["claude"] if fable else ["claude", "codex"])
-    marked = [["home", "(reserved)"], *([] if fable else [["default", "(reserved)"]])]
-    assert [line.split()[2:4] for line in lines if "(reserved)" in line] == marked
+    marked = [f"claude home: {gates['claude'].reason}", *([] if fable else [f"codex default: {gates['codex'].reason}"])]
+    assert lines[-len(marked) :] == marked
+    rows = [["home", "(reserved)"], *([] if fable else [["default", "(reserved)"]])]
+    assert [line.split()[2:4] for line in lines if "(reserved)" in line] == rows
+    assert not any(line.startswith(("codex spare:", "claude spare:")) for line in lines)

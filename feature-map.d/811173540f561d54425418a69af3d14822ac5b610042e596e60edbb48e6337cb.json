@@ -1,0 +1,22 @@
+{
+  "id": "first-read-quoted-failure",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-quoted-failure",
+  "behaviour": "Successful dictionary and process transports complete saved seat brief reads even when a full or middle page quotes a failed command, a plain text page quoting a failed command counts like any other page because only a header made of transport lines at the start of the response is an envelope, a response equal to the expected saved brief page counts as page text even when the page itself starts with a quoted exit line and output boundary, while actual transport failures remain unread.",
+  "seam": "scripts.gates.first_read.mark and FirstRead.decide",
+  "tests": [
+    "tests/gates/test_first_read_quoted_failure.py::test_saved_page_uses_transport_status",
+    "tests/gates/test_first_read_quoted_failure.py::test_json_handoff_page_remains_content",
+    "tests/gates/test_first_read_quoted_failure.py::test_plain_page_quoting_a_failed_command_counts",
+    "tests/gates/test_first_read_quoted_failure.py::test_transport_header_status_decides_a_quoting_page",
+    "tests/gates/test_first_read_quoted_failure.py::test_page_led_by_a_quoted_exit_line_and_prose_counts",
+    "tests/gates/test_first_read_quoted_failure.py::test_header_line_outside_the_transport_grammar_keeps_a_page_unread",
+    "tests/gates/test_first_read_quoted_failure.py::test_response_equal_to_a_saved_page_led_by_a_quoted_exit_line_counts",
+    "tests/gates/test_first_read_quoted_failure.py::test_real_envelope_around_a_page_led_by_a_quoted_exit_line_keeps_its_status",
+    "tests/gates/test_first_read_quoted_failure.py::test_failed_envelope_around_other_text_keeps_a_led_page_unread",
+    "tests/gates/test_first_read_quoted_failure.py::test_other_command_echoing_the_pending_brief_leaves_it_unread"
+  ],
+  "rules": [
+    "first-read-delivered-text-status"
+  ]
+}

@@ -23,6 +23,7 @@ PREFIX = f"{ROOT}:swarm"
 STATES = ("running", "paused", "stopping", "stopped", "drained")
 DEFAULT_URL = "redis://127.0.0.1:6379/0"
 MASTER = "master"
+SLAVE = "slave"
 PROJECTION_ATTEMPTS = 5
 PROJECTION_CONTENTION = "agent registry kept changing; the agent was not shown"
 LEGACY_PROJECTION_CONTENTION = "agent registry kept changing; update was not committed"
@@ -88,6 +89,7 @@ DEFAULT_LOCAL_MAX_AGENTS = 15
 DEFAULT_REVIEW_SHARE = 20
 DEFAULT_FOCUS_PUSH_MINUTES = 60
 MIN_FOCUS_PUSH_MINUTES = 30
+DEFAULT_MERGE_GROUPS = 2
 EVENTS_ENGINE = "events"
 MAX_LOAD = 10.0
 CODEX_TRANSPORTS = ("legacy", "app_server")
@@ -100,6 +102,10 @@ ANTON_FIRST, ROUND_ROBIN = PLACEMENT_MODES
 
 class SwarmError(RuntimeError):
     pass
+
+
+OPERATOR = "operator"
+ONLY_MASTER_CULTURE = "only the master or the operator changes the swarm culture"
 
 
 class Unreachable(SwarmError):
@@ -160,6 +166,8 @@ class SwarmConfig:
     max_review: int = 0
     review_share: int = DEFAULT_REVIEW_SHARE
     focus_push_minutes: int = DEFAULT_FOCUS_PUSH_MINUTES
+    merge_groups: int = DEFAULT_MERGE_GROUPS
+    master_hives: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -178,6 +186,7 @@ class SwarmConfig:
             raise SwarmError("placement-nodes takes a whole number of hives, 0 for no limit")
         if self.engine != EVENTS_ENGINE:
             raise SwarmError("engine must be events")
+        _check_master_hives(self.master_hives)
 
 
 def scaling_refusal(config):
@@ -236,13 +245,13 @@ class AgentRecord:
 
 
 class RedisStore:
-    def __init__(self, redis):
+    def __init__(self, redis: Any) -> None:
         if redis is None:
             raise SwarmError("no Redis client; the swarm refuses to run without it")
         self.redis = redis
         self.seats = SeatRegistry(redis)
         self.memory = SeatMemory(redis)
-        self.culture = SwarmCulture(redis)
+        self.culture = SwarmCulture(redis, self.culture_writer)
         self.names = NameRegistry(redis)
         self.execution_registry = ExecutionRegistry(self)
 
@@ -270,6 +279,23 @@ class RedisStore:
 
     def slugs(self):
         return sorted(self.redis.smembers(f"{PREFIX}:index"))
+
+    def masters(self, *crews: str) -> set[str]:
+        """The names of the masters and slaves at work in the given swarms; a swarm the store does not hold has none."""
+        known = self.slugs()
+        seated = (agent for crew in crews if crew in known for agent in self.agents(crew))
+        return {agent.name for agent in seated if agent.lane in (MASTER, SLAVE) and agent.state != "finished"}
+
+    def culture_writer(self, slug: str, by: str) -> None:
+        """Refuse a culture write whose named caller is not the operator, a master or a slave of the swarm, or a
+        master or a slave of the Doctor crew that watches it. The name is the one the calling path checked."""
+        from scripts.doctor.priming import TEMPLATE, doctor_slug
+
+        if by == OPERATOR or by in self.masters(slug):
+            return
+        doctor = doctor_slug(slug)
+        if by not in self.masters(doctor) or self.config(doctor).template != TEMPLATE:
+            raise SwarmError(ONLY_MASTER_CULTURE)
 
     def refusal(self, config: SwarmConfig) -> str:
         """Why create would refuse CONFIG, empty when it takes it; callers ask before they mark a ledger."""
@@ -356,6 +382,8 @@ class RedisStore:
             int(raw.get("max_review", 0)),
             int(raw.get("review_share", DEFAULT_REVIEW_SHARE)),
             int(raw.get("focus_push_minutes", DEFAULT_FOCUS_PUSH_MINUTES)),
+            int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
+            json.loads(raw.get("master_hives") or "[]"),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:
@@ -370,22 +398,18 @@ class RedisStore:
         if set(default_models.FIELDS.values()) & changes.keys():
             if refused := default_models.refusal(changes, model_catalog.catalog(os.environ, self.redis, time.time())):
                 raise SwarmError(refused)
+        changes = _master_hive_changes(changes)
         previous = self.config(slug)
         if models := default_models.lane_models(changes.get("lanes", {}), previous.lanes):
             if refused := default_models.lane_refusal(
                 models, model_catalog.catalog(os.environ, self.redis, time.time())
             ):
                 raise SwarmError(refused)
-        config = replace(previous, **changes)
-        if {"lanes", "effort_min", "effort_max"} & set(changes):
-            refused = effort_range.refusal((config.effort_min, config.effort_max), config.lanes)
-            if refused:
-                raise SwarmError(refused)
-            low, high = (effort_range.level(edge) for edge in (config.effort_min, config.effort_max))
-            config = replace(config, effort_min=low, effort_max=high)
+        config = _ranged(replace(previous, **changes), changes)
         if refused := scaling_refusal(config):
             raise SwarmError(refused)
-        self.redis.hset(self.key(slug, "config"), mapping=_fields(config))
+        if written := _written(config, changes):
+            self.redis.hset(self.key(slug, "config"), mapping=written)
         return config
 
     def claim(self, slug: str, task: str, agent: str, lease_ms: int) -> bool:
@@ -924,7 +948,14 @@ class RedisStore:
         seated = {address for address in held if address.endswith(f"@{slug}")}
         mail, addresses = InboxStore(self.redis), cast(list[str], sorted(named | seated))  # pragma: no mutate
         singles: list[tuple[list[str], dict[str, list[str]]]] = [
-            ([key], {}) for key in [*sorted(own), *seats, self.memory.learned_index(slug), self.culture.key(slug)]
+            ([key], {})
+            for key in [
+                *sorted(own),
+                *seats,
+                self.seats.seat_index(slug),
+                self.memory.learned_index(slug),
+                self.culture.key(slug),
+            ]
         ]
         names: list[tuple[list[str], dict[str, list[str]]]] = [([key], {}) for key in self.names.swarm_keys(slug)]
         inboxes = [_inbox_group(mail, address) for address in addresses]
@@ -962,8 +993,48 @@ def _fields(config):
     }
 
 
+def _ranged(config: SwarmConfig, changes: dict[str, Any]) -> SwarmConfig:
+    """The config with its lane efforts lowered into a changed range and its edges normalised, or a SwarmError."""
+    if {"effort_min", "effort_max"} & set(changes):
+        config = replace(config, lanes=effort_range.lowered((config.effort_min, config.effort_max), config.lanes))
+    if not {"lanes", "effort_min", "effort_max"} & set(changes):
+        return config
+    if refused := effort_range.refusal((config.effort_min, config.effort_max), config.lanes):
+        raise SwarmError(refused)
+    low, high = (effort_range.level(edge) for edge in (config.effort_min, config.effort_max))
+    return replace(config, effort_min=low, effort_max=high)
+
+
+def _written(config: SwarmConfig, changes: dict[str, Any]) -> dict[str, str]:
+    """The serialised config fields an update writes: the fields it names, plus the effort edges and the lanes they
+    lower when lanes or effort change."""
+    named = set(changes)
+    if {"lanes", "effort_min", "effort_max"} & named:
+        named |= {"lanes", "effort_min", "effort_max"}
+    return {k: v for k, v in _fields(config).items() if k in named}
+
+
 def _whole(raw):
     return int(raw) if raw else None
+
+
+def master_hive_list(value: str) -> list[str]:
+    """The master hives the set command names as a comma list; none or empty clears the list."""
+    return [] if value.strip() == "none" else [hive.strip() for hive in value.split(",") if hive.strip()]
+
+
+def _master_hive_changes(changes: dict[str, Any]) -> dict[str, Any]:
+    """The config changes with a master hive list given as the set command's text read into hive names."""
+    hives = changes.get("master_hives")
+    return {**changes, "master_hives": master_hive_list(hives)} if isinstance(hives, str) else changes
+
+
+def _check_master_hives(hives: list[str]) -> None:
+    """Refuse a master hive list with a malformed or repeated hive name."""
+    from scripts.hive.registry import HIVE_ID
+
+    if any(not HIVE_ID.fullmatch(hive) for hive in hives) or len(set(hives)) != len(hives):
+        raise SwarmError("master hives must be distinct hive names")
 
 
 _DECODE: dict[str, Callable[[Any], Any]] = {

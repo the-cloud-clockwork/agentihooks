@@ -132,7 +132,7 @@ def _end_each(
 def _still_open(inbox: InboxStore, item_id: str) -> bool:
     """Whether the inbox item ``item_id`` still exists and has not closed."""
     try:
-        return inbox.locate(item_id).state not in CLOSED
+        return inbox.receiving(item_id).state not in CLOSED
     except Gone:
         return False
 

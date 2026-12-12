@@ -1,0 +1,20 @@
+{
+  "id": "queue-gate-bare-shard-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-gate-bare-shard-check",
+  "behaviour": "The queue gate accepts a completed skipped bare shard checker as inventory and names a failed original unit leg before the skipped checker, while retaining strict checker and recovery validation.",
+  "seam": "scripts.ci_gate_queue.inventory, verify and watch over a timed out unit with failed loss classification and a skipped bare shard checker",
+  "tests": [
+    "tests/test_ci_gate_queue.py::test_a_completed_skipped_bare_checker_is_valid_inventory",
+    "tests/test_ci_gate_queue.py::test_a_bare_checker_with_any_other_result_is_rejected",
+    "tests/test_ci_gate_queue.py::test_an_unfinished_bare_checker_is_rejected",
+    "tests/test_ci_gate_queue.py::test_a_skipped_checker_does_not_hide_the_failed_original",
+    "tests/test_ci_gate_queue.py::test_a_skipped_bare_checker_never_passes_successful_originals",
+    "tests/test_ci_gate_queue.py::test_a_bare_checker_cannot_duplicate_the_matrix_checker",
+    "tests/test_ci_gate_queue.py::test_the_watcher_names_the_timed_out_unit_with_a_skipped_bare_checker"
+  ],
+  "semgrep_rule": "feature-queue-gate-bare-shard-check",
+  "rules": [
+    "feature-queue-gate-bare-shard-check"
+  ]
+}

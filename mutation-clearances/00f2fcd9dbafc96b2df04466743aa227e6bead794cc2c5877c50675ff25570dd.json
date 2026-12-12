@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_assigned:a0164c017fe7486d554e0c0545796be95f036be9a9d82d0e7c30783b994db9ed": {
+    "reader": "standards-reader",
+    "reason": "For the current rendered support jobs collect (3.12), split (3.12), and test-count, splitting at whitespace or at the matrix delimiter yields the same first component. No other rendered job begins with those bare support names. This is a workflow-name-domain ruling; it must be reconsidered if names change."
+  }
+}

@@ -196,7 +196,7 @@ def test_phase_cli_preserves_old_command_and_sends_new_ops(capsys):
     ]
 
 
-def test_page_round_trip_preserves_phase_fields_and_old_phases():
+def test_page_round_trip_preserves_phase_fields_and_old_phases() -> None:
     phases = [
         {"id": "p1", "title": "First", "description": "", "done": False, "out_of_scope": False, "comments": []},
         {
@@ -215,7 +215,7 @@ def test_page_round_trip_preserves_phase_fields_and_old_phases():
     source = page_source()
     functions = "\n".join(
         "function " + name + "(" + source.split("  function " + name + "(", 1)[1].split("\n  }\n", 1)[0] + "\n}"
-        for name in ("entries", "withDefaults")
+        for name in ("entries", "rowMarks", "withDefaults")
     )
     script = (
         functions

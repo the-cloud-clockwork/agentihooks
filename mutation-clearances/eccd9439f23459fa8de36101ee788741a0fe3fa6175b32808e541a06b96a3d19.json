@@ -1,0 +1,6 @@
+{
+  "scripts/ci_lab/scheduler.py:scripts.ci_lab.scheduler.xǁMirrorExpanderǁexpand:74897894b7d1d883ab05e4010abf96bb3d3688b459c558f03dc09906112c8845": {
+    "reader": "Standards /root/standards_reader",
+    "reason": "Changing tier < QUEUE to <= QUEUE differs only for a queue request carrying graded_commit. Supported intake never produces that combination: request_from and _request leave graded_commit empty; _merge_resolution alone sets it and requires pull_number; merge group events leave pull_number zero, and required-frame regrades preserve that zero. The existing merge group regression asserts no resolution call and an empty graded_commit. HOTFIX and PULL_REQUEST behavior is identical under both comparisons. Independently inspected at e4e772177f after Tests run 46605579388 reported this survivor."
+  }
+}

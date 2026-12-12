@@ -1,0 +1,6 @@
+{
+  "scripts/tick/cpu_worker.py:scripts.tick.cpu_worker.x\u01c1Worker\u01c1_started:642c1989e00152e908a79f7e3f1ade11114ec69e2f50af82924ac8379af4d3de": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns its value unchanged and never inspects the type argument, so replacing Connection with None changes no output, error, process or ordering; only the strict type checker can see it."
+  }
+}

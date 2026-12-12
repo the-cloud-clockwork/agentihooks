@@ -287,6 +287,30 @@ def test_fit_passes_master_offers_without_reading_accounts(config: SwarmConfig) 
     assert not offer_quota.Fit(config, "master", lambda offered: False, read)(event({}))
 
 
+@pytest.mark.feature("ready-take-unfit-lane-bound")
+def test_fit_free_spares_the_master_lane_and_reads_rows_once_under_the_warning_thresholds(
+    config: SwarmConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    master = Mock(return_value=[])
+    assert offer_quota.Fit(config, "master", lambda offered: True, master).free()
+    master.assert_not_called()
+
+    rows = [account("claude", sessions=2), account("codex", sessions=2)]
+    read = Mock(side_effect=lambda *_args, **_kwargs: list(rows))
+    full = offer_quota.Fit(config, "plan", lambda offered: True, read)
+    assert not full.free()
+    rows.append(account("codex", sessions=1, name="spare"))
+    assert not full.free()
+    read.assert_called_once()
+    environ, now = read.call_args.args
+    assert environ is full.environ and isinstance(now, float)
+    assert read.call_args.kwargs == {"refresh": False}
+    assert offer_quota.Fit(config, "plan", lambda offered: True, read).free()
+
+    monkeypatch.setenv("AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT", "40")
+    assert not offer_quota.Fit(config, "plan", lambda offered: True, read).free()
+
+
 @pytest.mark.feature("event-offer-account-seats")
 def test_fit_preserves_placement_before_quota(config: SwarmConfig) -> None:
     read = Mock(return_value=[account("codex")])

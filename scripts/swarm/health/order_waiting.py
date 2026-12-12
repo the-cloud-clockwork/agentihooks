@@ -24,7 +24,7 @@ def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[
     seen."""
     before = read(store, slug).get("orders", {})
     waiting: dict[str, Any] = {}
-    for entry in order_check.read(doc, freeze.fix_phase(store.config(slug))):
+    for entry in order_check.read(doc, freeze.fix_phase(store.config(slug)), slug):
         if not entry["tasks"] or entry["busy"]:
             continue
         waiting[entry["item"]] = {

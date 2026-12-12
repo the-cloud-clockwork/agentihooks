@@ -38,6 +38,7 @@ LEASE_RENEW_S = LEASE_TTL_MS / 1000 / 3
 CREDENTIAL_ENV = "AGENTIHOOKS_CONTROLLER_CREDENTIAL"
 SERVING_ENV = "AGENTIHOOKS_HUB_SERVING_FILE"
 KEEP_S = auth.SERVICE_TTL_S / 3
+DETACHED_THREAD = "hub-detached"
 
 
 def handled_key(reactor: Reactor, event: Envelope) -> str:
@@ -71,9 +72,17 @@ class HubRunner:
         holder: str,
         clock: lease.Clock = lease.wall_ms,
         lease_ttl_ms: int = LEASE_TTL_MS,
-    ):
+        detach: bool = True,
+    ) -> None:
         self._bus = bus
         self._reactors = list(reactors)
+        apart = reactors.detached if detach else frozenset[str]()
+        self._main = [reactor for reactor in self._reactors if reactor.name not in reactors.own_loop | apart]
+        self._looped = [reactor for reactor in self._reactors if reactor.name in reactors.own_loop]
+        self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
+        self._detacher: threading.Thread | None = None
+        self._detached_served: dict[str, list[str]] = {}
+        self._served_lock = threading.Lock()
         self._versions = bus.state(VERSIONS)
         self._consumers = {
             r.name: bus.events.consumer(registry.durable(r), r.subject, r.policy) for r in self._reactors
@@ -89,8 +98,67 @@ class HubRunner:
         self.stopped = threading.Event()
 
     def run_once(self, batch: int = BATCH, timeout_ms: int = FETCH_TIMEOUT_MS) -> dict[str, list[str]]:
+        self._start_detached(batch, timeout_ms)
+        return {**self._lanes(batch, timeout_ms), **self._drain()}
+
+    def _lanes(self, batch: int, timeout_ms: int) -> dict[str, list[str]]:
+        if not self._looped:
+            return self._round(self._main, batch, timeout_ms)
+        ended = threading.Event()
+        served: dict[str, list[str]] = {}
+        loop = threading.Thread(target=self._serve, args=(ended, served, batch, timeout_ms))
+        loop.start()
+        try:
+            passes = self._round(self._main, batch, timeout_ms)
+        finally:
+            ended.set()
+            loop.join()
+        return {**passes, **served}
+
+    def _start_detached(self, batch: int, timeout_ms: int) -> None:
+        if not self._detached or self._detacher is not None:
+            return
+        self._detacher = threading.Thread(
+            target=self._serve_detached, args=(batch, timeout_ms), name=DETACHED_THREAD, daemon=True
+        )
+        self._detacher.start()
+
+    def _serve_detached(self, batch: int, timeout_ms: int) -> None:
+        """Serve the detached reactors round after round until the hub stops, keeping their outcomes for the next pass.
+
+        A pass never joins this loop, so a slow poll here cannot hold the main lane; it rests like the own loop.
+        """
+        while True:
+            passes = self._round(self._detached, batch, timeout_ms)
+            with self._served_lock:
+                for name, outcomes in passes.items():
+                    if name not in self._detached_served or outcomes != ["standby"]:
+                        self._detached_served.setdefault(name, []).extend(outcomes)
+            if _rested(self.stopped, passes):
+                return
+
+    def _drain(self) -> dict[str, list[str]]:
+        with self._served_lock:
+            drained, self._detached_served = self._detached_served, {}
+        return drained
+
+    def _serve(self, ended: threading.Event, served: dict[str, list[str]], batch: int, timeout_ms: int) -> None:
+        """Serve the own loop reactors round after round until the main lane has ended.
+
+        A round of only standby or failed passes rests the idle wait first, and a reactor that stays on standby is
+        reported once.
+        """
+        while True:
+            passes = self._round(self._looped, batch, timeout_ms)
+            for name, outcomes in passes.items():
+                if name not in served or outcomes != ["standby"]:
+                    served.setdefault(name, []).extend(outcomes)
+            if _rested(ended, passes):
+                return
+
+    def _round(self, reactors: list[Reactor], batch: int, timeout_ms: int) -> dict[str, list[str]]:
         passes = {}
-        for reactor in self._reactors:
+        for reactor in reactors:
             try:
                 passes[reactor.name] = self._pass(reactor, batch, timeout_ms)
             except Exception:
@@ -119,10 +187,17 @@ class HubRunner:
             return held
 
     def stop(self) -> None:
+        """Stop the hub and release its singleton leases, keeping those of a detached loop still running after a
+        bounded join so its lease expires on its own instead of letting another replica run beside it."""
         with self._lock:
             self.stopped.set()
             self._holding.clear()
-        for name, held in self._leases.items():
+        lingering: set[str] = set()
+        if self._detacher is not None:
+            self._detacher.join(IDLE_S)
+            if self._detacher.is_alive():
+                lingering = {reactor.name for reactor in self._detached}
+        for name, held in [(name, held) for name, held in self._leases.items() if name not in lingering]:
             try:
                 held.release()
             except Exception:
@@ -172,6 +247,16 @@ class HubRunner:
         return "handled"
 
 
+def _resting(passes: dict[str, list[str]]) -> bool:
+    return all(outcomes == ["standby"] for outcomes in passes.values()) or any(
+        "failed" in outcomes for outcomes in passes.values()
+    )
+
+
+def _rested(ended: threading.Event, passes: dict[str, list[str]]) -> bool:
+    return ended.wait(IDLE_S * _resting(passes))
+
+
 def _idle(outage: redis_grace.Outage) -> None:
     try:
         scheduled_wait(IDLE_S)
@@ -196,9 +281,7 @@ def _run(hub: HubRunner, once: bool) -> int:
                 print(f"{name}: {outcome}")
         if once:
             return 0
-        if all(outcomes == ["standby"] for outcomes in passes.values()) or any(
-            "failed" in outcomes for outcomes in passes.values()
-        ):
+        if _resting(passes):
             _idle(outage)
         else:
             outage.ended()
@@ -271,7 +354,7 @@ def main(argv: list[str]) -> int:
     exits.serve(bus)
     if serving:
         Path(serving).touch()
-    hub = HubRunner(bus, registry.configured(bus, source=source), holder)
+    hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
     if keeper is not None:
         keeper.start()

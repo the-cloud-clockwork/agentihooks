@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_planned:7d32f6faf95054a402c8d64f78ac94f5fd61c7af411d77232c4eb7ad49903d0b": {
+    "reader": "standards-reader",
+    "reason": "planned changes only the type argument around the artifact-list API response. typing.cast returns that same response, leaving artifact name, expiry and attempt-time checks unchanged."
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "page-equivalence-scroll-settling",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-equivalence-scroll-settle",
+  "behaviour": "Page equivalence ignores adjacent main pane scroll offsets while preserving exact document geometry, hidden elements and controls outside the scrolling pane; a one pixel document displacement still differs and reordered object keys produce an ordered mismatch diagnostic.",
+  "seam": "page_replay.CAPTURE over a browser scrolling pane and first_difference snapshot diagnostics",
+  "tests": [
+    "tests/swarm_ledger/test_page_replay.py::test_capture_equates_adjacent_scroll_offsets",
+    "tests/swarm_ledger/test_page_replay.py::test_capture_rejects_a_one_pixel_document_shift",
+    "tests/swarm_ledger/test_page_replay.py::test_first_difference_reports_reordered_object_keys"
+  ]
+}

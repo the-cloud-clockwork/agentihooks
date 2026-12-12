@@ -1,0 +1,24 @@
+{
+  "id": "mutation-stats-bounded-handoff",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-load-memory",
+  "behaviour": "A mutation shard hands its statistics parts to the selection child without holding them all: the parent checks the parts and streams their results into the shared statistics file one part at a time, byte for byte what json.dumps of the merged list wrote, and leaves no file when the parts or the measured plan are refused; the child folds that file into mutmut's maps one result at a time with the same durations, function to tests sets, order and cpu sum.",
+  "seam": "runner.mutate_files over stats.write_shared and selection.load_or_collect_stats over stats.read_shared and selection.apply_stats, read through shared-stats.json and the saved mutmut statistics",
+  "tests": [
+    "tests/test_ci_mutation_runner.py::test_a_shard_writes_the_recorded_parts_as_the_recorded_shared_stats_bytes",
+    "tests/test_ci_mutation_runner.py::test_a_refused_stats_input_writes_no_shared_stats",
+    "tests/test_ci_mutation_runner.py::test_a_stale_measured_plan_writes_no_shared_stats",
+    "tests/test_ci_mutation_runner.py::test_a_shard_streams_its_stats_parts_into_shared_stats_without_holding_them_all",
+    "tests/test_ci_mutation_selection.py::test_the_reuse_path_folds_the_recorded_shared_stats_into_the_recorded_mutmut_stats",
+    "tests/test_ci_mutation_selection.py::test_the_reuse_path_keeps_each_last_duration_first_order_and_the_float_sum",
+    "tests/test_ci_mutation_selection.py::test_the_reuse_path_refuses_stats_where_no_selected_test_reaches_a_mutated_function",
+    "tests/test_ci_mutation_selection.py::test_the_reuse_path_folds_shared_stats_without_holding_the_whole_file",
+    "tests/test_ci_mutation_stats.py::test_the_shared_stats_are_the_merged_list_bytes_in_part_file_order",
+    "tests/test_ci_mutation_stats.py::test_the_shared_stats_refuse_what_load_parts_refuses_and_leave_no_file",
+    "tests/test_ci_mutation_stats.py::test_reading_shared_stats_yields_what_json_loads_reads",
+    "tests/test_ci_mutation_stats.py::test_reading_shared_stats_refuses_what_json_loads_refuses",
+    "tests/test_ci_mutation_stats.py::test_reading_shared_stats_refuses_a_file_that_is_not_a_list",
+    "tests/test_ci_mutation_stats.py::test_writing_shared_stats_holds_about_one_part",
+    "tests/test_ci_mutation_stats.py::test_reading_shared_stats_holds_about_one_result"
+  ]
+}

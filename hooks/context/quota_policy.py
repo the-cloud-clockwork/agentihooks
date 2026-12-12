@@ -36,7 +36,7 @@ from hooks.config import (
 
 if TYPE_CHECKING:
     from scripts.claude_quota_balancer import ProbeResult
-    from scripts.routing.reservation import Reservation
+    from scripts.routing.reservation import SlotGate
 
 MIN_ROUTING_LEFT = 5.0
 PUSH_SIGNALS = ["keep pushing", "push to 100", "push until 100", "burn it to 100"]
@@ -253,11 +253,15 @@ def evaluate(session_id: str) -> Decision | None:
     primary_ceiling = (
         reservation.primary_login_ceiling(account, os.environ) if master_seat and harness == "claude" else None
     )
-    floors = [QUOTA_HANDOFF_WEEK_PCT, reservation.LOWEST, *([primary_ceiling] if primary_ceiling is not None else [])]
+    floors = [
+        QUOTA_HANDOFF_WEEK_PCT,
+        100 - reservation.WORKER_WEEK_LEFT,
+        *([primary_ceiling] if primary_ceiling is not None else []),
+    ]
     if five_used < QUOTA_HANDOFF_5H_PCT and week_used < min(floors):
         return None
-    held = reservation.current(harness, os.environ)
-    ceiling = _own_ceiling(held, account, reservation.is_master_session(os.environ), master_seat)
+    gate = reservation.slot_gate(harness, os.environ)
+    ceiling = _own_ceiling(gate, account, reservation.is_master_session(os.environ), master_seat)
     if primary_ceiling is not None:
         ceiling = primary_ceiling if ceiling is None else min(ceiling, primary_ceiling)
     week_pct = QUOTA_HANDOFF_WEEK_PCT if ceiling is None else min(QUOTA_HANDOFF_WEEK_PCT, ceiling)
@@ -267,7 +271,7 @@ def evaluate(session_id: str) -> Decision | None:
     subscriptions = (
         _codex_accounts() if harness == "codex" else _other_accounts(sessions, fleet_observations(os.environ))
     )
-    others = reserved(subscriptions, held) + _api_accounts(sessions) + _login_accounts(os.environ)
+    others = reserved(subscriptions, gate) + _api_accounts(sessions) + _login_accounts(os.environ)
     inputs = {
         "account": account,
         "five_used": five_used,
@@ -282,10 +286,10 @@ def evaluate(session_id: str) -> Decision | None:
     return decision
 
 
-def _master(environ) -> bool:
+def _master(environ: "os._Environ[str] | dict[str, str]") -> bool:
     from scripts.routing import reservation
 
-    return str(environ.get(reservation.AGENT_NAME)).startswith(reservation.MASTER_NAME)
+    return str(environ.get(reservation.AGENT_NAME)).startswith((reservation.MASTER_NAME, reservation.SLAVE_NAME))
 
 
 def master_targets(candidates: list[Candidate], environ) -> list[Candidate]:
@@ -315,20 +319,22 @@ def decide_reserved(ceiling: float | None, *, week_used: float, **inputs) -> Dec
     return decision and replace(decision, week_used=week_used, week_limit=ceiling)
 
 
-def _own_ceiling(held: "Reservation | None", account: str, master: bool, master_seat: bool = False) -> float | None:
+def _own_ceiling(gate: "SlotGate", account: str, master: bool, master_seat: bool = False) -> float | None:
     from scripts.routing import reservation
+    from scripts.routing.slots import account_key
 
-    if held is None or account != held.slug:
-        return None
     if master_seat:
         return reservation.MASTER_LEAVES
-    return None if master else held.ceiling
+    if master or account_key(account) not in gate.accounts:
+        return None
+    return 100 - reservation.WORKER_WEEK_LEFT
 
 
-def reserved(candidates: list[Candidate], held: "Reservation | None") -> list[Candidate]:
-    if held is None:
-        return candidates
-    return [replace(c, reserved=True) if held.closes(c.account, c.week_used) else c for c in candidates]
+def reserved(candidates: list[Candidate], gate: "SlotGate") -> list[Candidate]:
+    return [
+        replace(c, reserved=True) if c.week_used is not None and gate.closes(c.account, 100 - c.week_used) else c
+        for c in candidates
+    ]
 
 
 def _push_path(session_id: str) -> Path:

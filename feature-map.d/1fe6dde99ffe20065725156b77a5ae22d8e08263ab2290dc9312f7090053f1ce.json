@@ -1,0 +1,12 @@
+{
+  "id": "queue-leg-capture-step-deadline",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-leg-capture-step-deadline",
+  "behaviour": "Queue capture uses one absolute deadline established before Run tests preamble and preserves it through delayed controller configuration and worker startup.",
+  "seam": "Run tests entry and pytest controller worker deadline propagation",
+  "tests": [
+    "tests/test_ci_leg_evidence.py::test_delayed_configuration_keeps_step_deadline",
+    "tests/test_ci_leg_evidence.py::test_run_tests_records_deadline_before_preamble"
+  ],
+  "semgrep_rule": "feature-queue-leg-capture-step-deadline"
+}

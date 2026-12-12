@@ -430,3 +430,28 @@ def test_a_condition_outside_the_expression_subset_is_refused_before_the_step_ru
         run_static.run(gate, *_folders(tmp_path), settings)
     assert str(refused.value) == "cannot read ','"
     assert not (tmp_path / "bwrap.args").exists()
+
+
+FIXTURE_SEMGREP = '#!/usr/bin/env bash\nif [[ " $* " == *" --test "* ]] && grep -rq planted rules; then exit 1; fi\n'
+
+
+@pytest.mark.feature("lab-static-coordinator-worker-gates")
+@pytest.mark.parametrize(("fixture", "green"), [("# ok: claim-filter\n", True), ("# planted\n", False)])
+def test_the_own_rules_gate_runs_offline_from_the_grader_and_fails_on_a_planted_fixture(
+    tmp_path: Path, settings: run_static.Settings, fixture: str, green: bool
+) -> None:
+    registry = json.loads((ROOT / static_gates.REGISTRY).read_text())
+    workflow = (ROOT / static_gates.WORKFLOW).read_text()
+    gates = {gate.name: gate for gate in static_gates.discover(workflow, registry, ci_wiring.load(ROOT))}
+    own = gates["semgrep/scan/own-rules-hold-on-their-fixtures-and-the-code"]
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin" / "semgrep").write_text(FIXTURE_SEMGREP)
+    (venv / "bin" / "semgrep").chmod(0o755)
+    rules = {".semgrep/rule.yml": "rules: []\n"}
+    head = _tree(tmp_path / "head", {**rules, ".semgrep/rule.py": fixture})
+    tools = {path.relative_to(ROOT).as_posix(): path.read_text() for path in (ROOT / ".github/scripts").glob("*.sh")}
+    grader = _tree(tmp_path / "grader", {**rules, **tools})
+    base = _tree(tmp_path / "base", rules)
+    result = run_static.run(own, head, base, grader, dataclasses.replace(settings, venv=venv))
+    assert (own.producers, result.green) == ((), green), result.log.read_text()

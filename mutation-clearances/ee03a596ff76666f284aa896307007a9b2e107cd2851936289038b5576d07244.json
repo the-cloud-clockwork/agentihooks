@@ -1,0 +1,6 @@
+{
+  "scripts/profiles/render.py:scripts.profiles.render.x__retired:dd711cc30fc5a33afa1e4780704067ee5d02803fee7aa9fc7113349865950024": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its second argument unchanged at runtime and ignores its first, so changing the cast type argument of _i = cast(\"ModuleType\", _install_module()) in render._retired leaves _i the same installer module object; only the type checker view differs, which the mutation gate does not grade."
+  }
+}

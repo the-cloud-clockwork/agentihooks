@@ -276,6 +276,21 @@ def test_a_view_hands_its_freed_heap_back_once_per_generation(tmp_path, monkeypa
     assert released == [True, True]
 
 
+@pytest.mark.feature("api-forgets-ledger-copies")
+def test_forget_drops_every_cached_ledger_for_its_twins_too_and_a_read_loads_it_again(tmp_path: Path) -> None:
+    repo = store(tmp_path)
+    twin = repo.bound(object())
+    repo.create("ledger", CONTENT)
+    repo.create("other", CONTENT)
+    repo.apply_ops("ledger", ops=[chat(1)])
+    repo.current("other")
+    assert sorted(twin.generations()) == ["ledger", "other"]
+    assert repo.forget() == 2
+    assert (repo.generations(), twin.generations(), repo.forget()) == ({}, {}, 0)
+    assert [m["id"] for m in repo.current("ledger").state["chat"]] == ["m1"]
+    assert sorted(twin.generations()) == ["ledger"]
+
+
 def building_view(calls, active, peak, started, release):
     def view(state):
         calls.append(state["_meta"]["rev"])

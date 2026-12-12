@@ -1,0 +1,6 @@
+{
+  "scripts/gates/subagents.py:scripts.gates.subagents.x_mandated_continuation:472e447bd90f812555a9fc7a512fbaaf17270ed022bff0ef971565153b55b366": {
+    "reader": "standards-reader",
+    "reason": "Selecting the final rsplit element always returns the suffix after the rightmost slash. Removing maxsplit or raising it to two changes only discarded preceding elements, so normalized identity and every observable gate output remain identical."
+  }
+}

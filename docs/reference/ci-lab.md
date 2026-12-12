@@ -67,8 +67,7 @@ dependencies. Run it separately from service options such as `--interval` and `-
 
 ### Runtime configuration
 
-Mount a YAML file and set `CI_LAB_RUNTIME_CONFIG` to its path. This complete example allocates
-600 core minutes per UTC day:
+Mount a YAML file and set `CI_LAB_RUNTIME_CONFIG` to its path:
 
 ```yaml
 classes:
@@ -77,27 +76,34 @@ classes:
   - queue
   - promotion
   - backfill
-budget:
-  coreMinutesPerDay: 600
-  shed:
-    backfill: 0.5
-    promotion: 0.75
-    queue: 0.9
 backfill:
   auditShare: 0.1
   moduleSweeps: false
 ```
 
-All three top level fields, `classes`, `budget` and `backfill`, are required; unknown fields
-are refused. Classes must be unique names from the list above, and the daily budget must be
-positive. Shed fractions and `auditShare` range from 0 to 1; `moduleSweeps` is a boolean. Only
-`backfill`, `promotion` and `queue` may have shed thresholds. Each threshold is the fraction of
-the daily budget spent; reaching it sheds that class and every less urgent class. In this
-example, backfill is shed at half the daily budget remaining, promotion at a quarter and queue
-at a tenth; each stays shed as the remaining budget falls further.
-Hotfix and pull request work remain admitted. The budget resets on the next UTC day. Until
-then the queued units of a shed class wait in the queue, and its running units finish. See
-[Scheduler loop](#scheduler-loop) for admission rules.
+The required top level fields are `classes` and `backfill`. Classes must be unique names from
+the list above; `auditShare` ranges from 0 to 1 and `moduleSweeps` is a boolean. Admission uses
+queue priority, available worker slots and the worker's free memory. Per class runtime measurements remain in
+`ci_lab_core_seconds_total`; see [Scheduler loop](#scheduler-loop).
+
+Memory admission: each unit carries a charge, `requirements.MEMORY` by kind (`memory_for` charges an unknown kind the
+largest entry). A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
+`memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
+(cgroup v1). Each lease request offers `free_memory_bytes`, the budget less the charges of the units it runs, and
+`memory_bytes`, the whole budget; the claim script grants a unit only while the charges of every lease the worker holds
+plus the new charge fit `memory_bytes`. An unlimited or unreadable cgroup is a zero budget, never host memory: that
+worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so it must run with a memory limit, as
+the chart and the image smoke's `--memory 8g` give it. Every unit report carries `peak_memory_bytes`, the largest
+resident set of any one process its sandboxed runs reaped, and the scheduler publishes it per kind as
+`ci_lab_unit_peak_memory_bytes`, the measurement each kind's charge is set from. A job's `lease_history` keeps every
+attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
+each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
+`ci-lab lost <job>: lease_history=<json>`.
+
+The mounted file loader and validation command discard a legacy `budget` block before checking
+the remaining fields. This lets the scheduler release precede the chart cleanup. The direct
+`delivery.runtime(document)` schema accepts only the new configuration. Historical daily Redis
+counters expire through their existing TTL; the scheduler leaves them untouched.
 
 Validate the mounted file without connecting to the service dependencies:
 
@@ -107,7 +113,7 @@ python -m scripts.ci_lab runtime "$CI_LAB_RUNTIME_CONFIG"
 ```
 
 Valid input exits 0 without output. A schema error exits 1 and names the failing field on
-standard error, for example `runtime budget: 'shed' is a required property`. An unreadable file
+standard error, for example `runtime backfill: 'auditShare' is a required property`. An unreadable file
 or invalid YAML also prevents startup. The service reads and validates the file once, before
 creating its Redis, object store or bus clients; restart the service to apply a changed file.
 
@@ -195,15 +201,15 @@ address and the sample sha with the full commit you want to inspect:
 
 ```bash
 curl -fsS http://lab:8800/capacity \
-  | jq '{slots, budget_fraction, shed, pull_request: .classes.pull_request}'
+  | jq '{slots, pull_request: .classes.pull_request}'
 curl -fsS http://lab:8800/grades/0123456789abcdef0123456789abcdef01234567 \
   | jq '{head, grades}'
 curl -fsS http://lab:9108/metrics \
-  | grep --line-buffered -E '^ci_lab_(slots_total|slots_busy|queue_wait_seconds|budget_fraction|class_shed)'
+  | grep --line-buffered -E '^ci_lab_(slots_total|slots_busy|queue_wait_seconds)'
 ```
 
 `/capacity` returns the [capacity document](#capacity-document). Ports 8800 and 9108 share the
-last load built from queue, lease, live grade, recent worker offer and daily budget state.
+last load built from queue, lease, live grade and recent worker offer state.
 Port 9108 answers `/metrics` and `/capacity` from that same snapshot, refreshed by its serve
 loop, and `ci_lab_load_age_seconds` gives that load's age at each metrics port read.
 Without recent worker
@@ -241,7 +247,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `GITHUB_APP_*` | yes | never | GitHub App identity used to post check runs, send the relay's `lab-check` repository dispatches and read dev push manifest artifacts; the App needs checks write, contents write and actions read |
 | `CI_LAB_REDIS_URL` | yes | no | Queue, lease and verdict index store |
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
-| `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler reads at start, before it connects anywhere; its budget sets the budget fraction and shed classes of `/capacity` and `/metrics`; `python -m scripts.ci_lab runtime <path>` validates it |
+| `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler validates at start before it connects anywhere; `python -m scripts.ci_lab runtime <path>` validates it separately |
 | `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>` |
 | `CI_LAB_SCHEDULER_URL` | no | yes | Base address of the scheduler lease API |
 | `CI_LAB_SLOTS` | no | yes | Number of units the worker runs at once |
@@ -306,14 +312,13 @@ the token from `CI_LAB_CONTROL_TOKEN` on its host.
 | `ci_lab_slots_wanted` | | `SLOTS_WANTED` |
 | `ci_lab_queue_wait_seconds` | `class` | `QUEUE_WAIT_SECONDS` |
 | `ci_lab_unit_duration_seconds` | `kind` | `UNIT_DURATION_SECONDS` |
+| `ci_lab_unit_peak_memory_bytes` | `kind` | `UNIT_PEAK_MEMORY_BYTES` |
 | `ci_lab_cache_hits_total` | `cache` | `CACHE_HITS_TOTAL` |
 | `ci_lab_cache_misses_total` | `cache` | `CACHE_MISSES_TOTAL` |
 | `ci_lab_mirror_age_seconds` | | `MIRROR_AGE_SECONDS` |
 | `ci_lab_node_mirror_age_seconds` | `node` | `NODE_MIRROR_AGE_SECONDS` |
 | `ci_lab_core_seconds_total` | `class` | `CORE_SECONDS_TOTAL` |
 | `ci_lab_heads_graded_total` | `class`, `conclusion` | `HEADS_GRADED_TOTAL` |
-| `ci_lab_budget_fraction` | | `BUDGET_FRACTION` |
-| `ci_lab_class_shed` | `class` | `CLASS_SHED` |
 | `ci_lab_units_redelivered_total` | | `UNITS_REDELIVERED_TOTAL` |
 | `ci_lab_units_lost_total` | | `UNITS_LOST_TOTAL` |
 | `ci_lab_units_overdue` | | `UNITS_OVERDUE` |
@@ -328,11 +333,12 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 
 | Metric | Set from |
 |---|---|
-| `ci_lab_slots_wanted` | `scripts.ci_lab.budget.slots_wanted`: the running slots of every class but backfill plus the pending slots of every class but backfill that is not shed, so backfill never raises it |
+| `ci_lab_slots_wanted` | `scripts.ci_lab.capacity.slots_wanted`: running and pending slots of every class but backfill, so backfill never raises it |
 | `ci_lab_workers_ready` | The workers that offered free slots on a lease poll within `READY_MS` |
 | `ci_lab_units_overdue` | Leased units whose lease started, as `Queue.claim` stores it, more than `UNIT_ESTIMATE_S` ago; a lease claimed before the start was stored is not counted |
 | `ci_lab_core_seconds_total` | Each finished attempt's slots times its report's `seconds`, counted once (`Queue.tally`) in the most urgent class of the live grades holding its job; an attempt whose worker uploaded no report adds nothing |
 | `ci_lab_unit_duration_seconds` | The last finished attempt's report `seconds` per unit kind |
+| `ci_lab_unit_peak_memory_bytes` | The last finished attempt's report `peak_memory_bytes` per unit kind: the largest resident set of any one process the unit's sandboxed runs reaped, read through `os.wait4`; a report with no positive peak sets nothing |
 | `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `cache="verdict"`: each verdict store lookup a grade's placement makes; `cache="git"` and `cache="uv"`: the lookups a finished attempt's report carries under `caches` |
 | `ci_lab_heads_graded_total` | Each grade a pass closes, by class and conclusion |
 | `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | Each expired lease a pass requeues or marks lost |
@@ -387,7 +393,7 @@ waits until 15 seconds have passed since the failed one started.
 
 | Field | Built from |
 |---|---|
-| `pending` | Each pending queue job, in the most urgent class of the live grades holding it, estimated at `UNIT_ESTIMATE_S` (60 seconds) per slot it takes |
+| `pending` | Each pending queue job, in the most urgent class of the live grades holding it, estimated at `UNIT_ESTIMATE_S` (60 seconds) per slot it takes; a `stats` or `mutant` job whose most urgent such class is hotfix or pull request counts in backfill (`scheduler._load_class`), so pull request mutation units raise neither the pull request wait the claim hold reads nor `ci_lab_slots_wanted` |
 | `running` | Each leased queue job, counted in the same class |
 | `slots_busy` | The slots every leased job takes, whether or not a live grade holds it |
 | `slots_total` | `slots_busy` plus the free slots each worker offered on its latest lease poll, when that poll is at most `READY_MS` (60 seconds, twice the longest lease wait) old |
@@ -396,7 +402,6 @@ waits until 15 seconds have passed since the failed one started.
 | `running_slots`, `pending_slots` | The slots each leased and each pending job takes, in the class `running` and `pending` count it |
 | `workers_ready` | The workers whose latest lease poll is within `READY_MS` |
 | `overdue` | The leased jobs whose lease started more than `UNIT_ESTIMATE_S` ago |
-| `budget_fraction`, `shed` | The day's core budget from the runtime config, through `scripts.ci_lab.budget.observe` |
 
 A worker's lease poll records its free slots when the poll starts and what its grants leave when
 it returns (`Queue.offer`); each load forgets the offers older than the ready window with
@@ -416,11 +421,9 @@ Until the lab records measured unit durations, every estimate is the fixed `UNIT
 | `running` | required | Units running now, keyed by class |
 | `slots_total` | required | Slots in the pool |
 | `slots_busy` | required | Slots running a unit; `slots_free` is `slots_total - slots_busy`, never below zero |
-| `budget_fraction` | `1.0` | Fraction of the day's core budget left; `scripts.ci_lab.budget.observe` sets it |
-| `shed` | `()` | Classes the budget sheds; `scripts.ci_lab.budget.observe` sets them |
 | `cache_hits`, `cache_misses` | `{}` | Verdict cache lookups, keyed by class |
 | `frees_in` | `()` | Seconds until each busy slot frees, one entry per busy slot; an entry at or below zero counts as a slot free now |
-| `running_slots`, `pending_slots` | `{}` | Slots running and pending units take, keyed by class; `scripts.ci_lab.budget.slots_wanted` reads them for `ci_lab_slots_wanted` |
+| `running_slots`, `pending_slots` | `{}` | Slots running and pending units take, keyed by class; `scripts.ci_lab.capacity.slots_wanted` reads them for `ci_lab_slots_wanted` |
 | `workers_ready` | `0` | Workers that offered slots within the ready window |
 | `overdue` | `0` | Leased units past their estimate |
 
@@ -472,9 +475,7 @@ pull request units of 120 and 60 seconds queued:
     "backfill": {"pending": 0, "running": 0, "predicted_wait_s": 0.0, "verdict_cache_hit_ratio": null}
   },
   "slots": {"total": 2, "busy": 2, "free": 0},
-  "utilisation": 1.0,
-  "budget_fraction": 1.0,
-  "shed": []
+  "utilisation": 1.0
 }
 ```
 
@@ -487,8 +488,6 @@ pull request units of 120 and 60 seconds queued:
 | `classes.<class>.verdict_cache_hit_ratio` | Verdict cache hits over lookups; `null` with no lookups |
 | `slots` | `total`, `busy` and `free` slots |
 | `utilisation` | Busy slots over total slots, at most `1.0`; `0.0` for a pool with no slots |
-| `budget_fraction` | As in the snapshot |
-| `shed` | Shed classes, in class order |
 
 ### Predicted wait
 
@@ -642,7 +641,6 @@ inhibit_rules:
 |---|---|---|---|---|
 | `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the [lab behind claim hold](swarm-thresholds.md#lab-behind-claim-hold) holds new eng claims. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the claim hold reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
 | `CILabWorkersPending` | At least one `ci-lab-worker-*` pod in `ci-lab` is Pending | 15 minutes | the pool | The `cluster-autoscaler-oci-status` ConfigMap for the CI pool, and whether no CI node can make room by preempting pods below a worker's priority, see [Worker scheduling priority](#worker-scheduling-priority) |
-| `CILabBudgetShedding` | `ci_lab_class_shed` is 1 for a class: the share of the day's core budget spent reached that class's shed fraction or a more urgent class's, so its units wait for the budget to reset. Only backfill, promotion and queue shed | 5 minutes | class | Budget left on the dashboard and the shed fractions in the runtime config at `CI_LAB_RUNTIME_CONFIG` |
 | `CILabPullRequestBlockedByCap` | Pull request units are queued, every slot is busy, and any HorizontalPodAutoscaler in `ci-lab`, in the deployed chart the one KEDA builds from the [worker ScaledObject](#packing), wants at least its maximum replicas. An autoscaler at its maximum in another namespace does not count | 10 minutes | the pool; its value is the queued pull request units | The worker maximum and the CI node cap; raising either is the operator's elasticity budget |
 | `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds `elasticity.floorWorkers` while it is missing |
 | `CILabCacheMissRatioHigh` | The git or uv node cache missed more than half its lookups over 30 minutes, with at least 10 misses. A cache with misses and no hit series counts its hits as 0. The verdict cache never fires it | 15 minutes | cache | The node cache DaemonSet on the CI nodes and the age of its git mirror |
@@ -659,9 +657,6 @@ The rule expressions, without labels and annotations:
 - alert: CILabWorkersPending
   expr: sum(kube_pod_status_phase{namespace="ci-lab", pod=~"ci-lab-worker-.+", phase="Pending"}) > 0
   for: 15m
-- alert: CILabBudgetShedding
-  expr: max by (class) (ci_lab_class_shed) > 0
-  for: 5m
 - alert: CILabPullRequestBlockedByCap
   expr: >-
     sum(ci_lab_units_queued{class="pull_request"}) > 0
@@ -727,9 +722,9 @@ gauges each scrape sets and the counters the scheduler's passes keep. Every `GET
 these through `metrics.observe_load` from the last load snapshot the port holds, which its serve
 loop rebuilds on its own cadence (see [Capacity document](#capacity-document)):
 
-- `ci_lab_units_queued`, `ci_lab_units_running`, `ci_lab_class_shed` and
+- `ci_lab_units_queued`, `ci_lab_units_running` and
   `ci_lab_queue_wait_seconds`, once for each of the five classes
-- `ci_lab_slots_total`, `ci_lab_slots_busy`, `ci_lab_slots_wanted` and `ci_lab_budget_fraction`
+- `ci_lab_slots_total`, `ci_lab_slots_busy` and `ci_lab_slots_wanted`
 - `ci_lab_workers_ready` and `ci_lab_units_overdue`
 
 These gauges hold a sample from the first scrape of a running scheduler. Every other series has
@@ -739,7 +734,7 @@ lines of a metric with no sample, so Prometheus stores no series for it until th
 
 | Series | Read by | Set by |
 |---|---|---|
-| `ci_lab_slots_wanted` | `CILabSchedulerBlind`, the slots panels, the worker ScaledObject | `metrics.observe_load`, from `scripts.ci_lab.budget.slots_wanted` of the served load snapshot on every scrape after the scheduler's first build finishes, so it lags the queue by that snapshot's age and `CILabSchedulerBlind` fires only while Prometheus scrapes no running scheduler; a stale series never fires it, and `ci_lab_load_age_seconds` shows a refresh that stopped |
+| `ci_lab_slots_wanted` | `CILabSchedulerBlind`, the slots panels, the worker ScaledObject | `metrics.observe_load`, from `scripts.ci_lab.capacity.slots_wanted` of the served load snapshot on every scrape after the scheduler's first build finishes, so it lags the queue by that snapshot's age and `CILabSchedulerBlind` fires only while Prometheus scrapes no running scheduler; a stale series never fires it, and `ci_lab_load_age_seconds` shows a refresh that stopped |
 | `ci_lab_units_overdue` | `CILabUnitsOverdue` | `metrics.observe_load`, on every scrape |
 | `ci_lab_workers_ready` | Workers ready against desired, as its `heartbeat` line | `metrics.observe_load`, on every scrape |
 | `ci_lab_core_seconds_total` | Core minutes per merged pull request | `metrics.observe_unit`, which `Scheduler._finished` calls once for each finished attempt whose worker uploaded a report |
@@ -747,7 +742,7 @@ lines of a metric with no sample, so Prometheus stores no series for it until th
 | `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `CILabCacheMissRatioHigh`, Cache hit ratio | `Scheduler._place` counts the `verdict` cache and `metrics.observe_unit` counts the `git` and `uv` lookups a unit report carries |
 | `ci_lab_unit_duration_seconds` | No alert or panel | `metrics.observe_unit`, from the report's `seconds` |
 | `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | No alert or panel; the [Worker loss drill](#worker-loss-drill) reads them | `Scheduler._reap`, one for each expired lease it requeues or marks lost |
-| `ci_lab_verdict_mismatch_total` | `CILabVerdictMismatch`, Shadow mismatches per gate | No service. `shadow.Shadow` counts it on the registry its caller passes, and no service builds a `Shadow`, so the alert cannot fire and the panel stays empty |
+| `ci_lab_verdict_mismatch_total` | `CILabVerdictMismatch`, Shadow mismatches per gate | `shadow.Shadow.record`, on the scheduler's registry once `AGENTIHOOKS_LAB_APP` names the lab App, each time a gate and head turn into a mismatch |
 | `ci_lab_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror`, on every scheduler scrape, from its local mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample |
 | `ci_lab_node_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror` with the worker's `CI_LAB_NODE_NAME`, on every worker scrape, from the node mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample; a worker without a node name sets none |
 | `ci_lab_load_age_seconds` | No alert or panel | `metrics.observe_age`, on every scheduler scrape, from the start of the build of the load snapshot the port serves |
@@ -772,14 +767,12 @@ holds `7`, the CI pool maximum.
 |---|---|---|
 | Spend estimate per day | stat, EUR | CI nodes now times EUR 0.308 per node hour times 24. A CI node carries both the `workload=ci` taint and the `remote=oci` taint; both keys sit under the cluster's own label domain, written `<label domain>` below because this page does not name it. At the cap of 7 nodes it reads EUR 51.74 |
 | Core minutes per merged pull request | stat, minutes | Lab core minutes of every class over the dashboard range, divided by the queue heads graded green in that range. The panel's description gives the reason: GitHub builds one merge group head per queued pull request, so each green queue head counts as one merged pull request |
-| Budget left | stat, percent | `max(ci_lab_budget_fraction)` |
 | Queue wait by class | time series, seconds | Predicted wait per class, capped at 3600 so a `+Inf` wait plots at one hour, with a red threshold line at 1200, the `CILabQueueWaitHigh` level |
 | Slots busy, total and wanted | time series | `ci_lab_slots_busy`, `ci_lab_slots_total` and `ci_lab_slots_wanted` |
 | Workers ready against desired | time series | The worker Deployment's spec replicas as `desired`, its ready replicas as `ready`, and `ci_lab_workers_ready` as `heartbeat` |
 | CI nodes against the cap | time series | The CI node count against `vector($ci_node_cap)` |
 | Cache hit ratio (git, uv, verdict) | time series, percent | Hits over lookups in the last hour per cache; a cache missing one side counts that side as 0 |
 | Worker CPU use over requests | time series, percent | The 5 minute CPU rate of the worker containers over their CPU requests |
-| Budget fraction and shed classes | time series | Budget left, and a `<class> shed` line per class that reads 1 while the class sheds |
 | Shadow mismatches per gate | time series | The rise of `ci_lab_verdict_mismatch_total` over the last hour per gate |
 
 The four queries that carry more than one series:
@@ -845,7 +838,7 @@ python -c 'from scripts.ci_lab import metrics; from scripts.ci_lab.capacity impo
 ```
 
 ```text
-['ci_lab_budget_fraction', 'ci_lab_class_shed', 'ci_lab_queue_wait_seconds', 'ci_lab_slots_busy', 'ci_lab_slots_total', 'ci_lab_slots_wanted', 'ci_lab_units_overdue', 'ci_lab_units_queued', 'ci_lab_units_running', 'ci_lab_workers_ready']
+['ci_lab_queue_wait_seconds', 'ci_lab_slots_busy', 'ci_lab_slots_total', 'ci_lab_slots_wanted', 'ci_lab_units_overdue', 'ci_lab_units_queued', 'ci_lab_units_running', 'ci_lab_workers_ready']
 ```
 
 ### Verify
@@ -1779,7 +1772,7 @@ count fall after a floor change, has no recorded evidence on this page.
 | The Job fails with `cannot list resource "pods"` or `cannot delete resource "pods"` | The Role or RoleBinding is missing, or the Job ran before its sync wave applied them | `kubectl -n ci-lab get role,rolebinding ci-lab-chaos`; the Application's sync status |
 | Argo CD cannot apply the ValidatingAdmissionPolicy | The cluster serves no `admissionregistration.k8s.io/v1` ValidatingAdmissionPolicy | `kubectl api-resources --api-group=admissionregistration.k8s.io` lists `validatingadmissionpolicies` on Kubernetes 1.30 or newer |
 | `ci_lab_units_redelivered_total` stays flat after the kill | The lease has not expired yet, the scrape has not run since, or the worker held no lease | Wait two and a half minutes; then the `reaped` lines in the scheduler log |
-| `ci_lab_units_lost_total` rises and the grade is neutral | The killed unit had already spent its lost retry on an earlier crash or loss | `lab.retry.lost` in `delivery.yaml`; rerequest a check run of the head on GitHub to grade it again, as the [Scheduler loop](#scheduler-loop) describes |
+| `ci_lab_units_lost_total` rises and the grade is neutral | The killed unit had already spent its lost retry on an earlier crash or loss | `lab.retry.lost` in `delivery.yaml`; grade it again with `agentihooks ci lab rerequest` on the neutral check run url, as [Rerequest a lab check](#rerequest-a-lab-check) describes |
 | A second worker dies after the drill | The finished Job was deleted by hand, and self heal created it again | Disable the drill by pull request; never delete the Job |
 | The CI node count stays after a lower floor | Wanted slots still ask for more workers, the 300 second window has not passed, or each node still runs a worker | `kubectl -n ci-lab get hpa keda-hpa-ci-lab-worker`; the worker pods with `-o wide`; the autoscaler status ConfigMap |
 
@@ -1809,7 +1802,8 @@ both of these hold:
 | `pull_request` delivery on `/github` | The action is `opened`, `synchronize`, `reopened` or `closed` | `ci.lab.head.pull_request` | The pull request's head and base SHA | The pull request's author |
 | `merge_group` delivery on `/github` | The action is `checks_requested` | `ci.lab.head.merge_group` | The group's `head_sha` and `base_sha` | The delivery's sender |
 | `check_run` delivery on `/github` | The action is `rerequested` and the check's name starts with `lab` | `ci.lab.head.check_run` | The run's `head_sha`, and the base of its first pull request, empty when it has none | The delivery's sender |
-| Signed notice on `/lab/head` | Every valid notice | `ci.lab.head.notice` | As the notice names them | As the notice names it |
+| Signed notice on `/lab/head` | Every valid notice without an `action` | `ci.lab.head.notice` | As the notice names them | As the notice names it |
+| Signed rerequest notice on `/lab/head` | A valid notice whose `action` is `rerequested` and whose `pull_number` is a positive whole number | `ci.lab.head.check_run`, the head a GitHub rerequest of the check records, with the pull request number | As the notice names them | As the notice names it |
 
 A pull request head also carries `lane` in its envelope data: the pull request's head branch, or
 `owner:branch` for a pull request from a fork (`scripts.ci_lab.webhooks.pull_lane`). The scheduler
@@ -1823,9 +1817,9 @@ asks for no grade: it names the lane whose work the scheduler ends, described in
 
 The receiver records each head the table names whoever its actor is, and every other GitHub
 event records no head. `scripts.ci_lab.intake.admit` keeps only heads whose actor is on the
-runner trust list (`.github/workflows/trusted-actors.json`) as grade requests, but no service
-calls it yet. A pull request head's actor is its author rather than the sender, so once that filter
-is wired in, a trusted user reopening an untrusted author's pull request yields no grade request.
+runner trust list (`.github/workflows/trusted-actors.json`) as grade requests, and the scheduler
+applies it to every head it reads. A pull request head's actor is its author rather than the sender,
+so a trusted user reopening an untrusted author's pull request yields no grade request.
 
 A delivery the receiver cannot read answers `400`. A missing field that the pull request
 observation of a `pull_request` or `check_suite` delivery reads answers before anything is
@@ -1844,7 +1838,7 @@ Each head is one envelope:
 | `version` | `0` |
 | `time` | Milliseconds since the epoch when the receiver built it |
 | `author` | The actor |
-| `data` | `event`, `repo`, `head`, `base`, `actor` and `action` (`pushed` for a push or a notice, else the delivery's action) |
+| `data` | `event`, `repo`, `head`, `base`, `actor` and `action` (`pushed` for a push or a notice, `rerequested` for a rerequest notice, else the delivery's action) |
 
 The bus sends each envelope with its id as `Nats-Msg-Id`, and the stream drops a repeated id inside
 its duplicate window, the bus dedupe window of two minutes. A GitHub redelivery of the same push,
@@ -1876,7 +1870,9 @@ JSON body, signed the way GitHub signs a delivery but with the lab notice secret
 | `base` | The base commit SHA |
 | `actor` | The GitHub login that pushed |
 
-All four must be non empty strings; other fields are ignored. From a pod inside the cluster that has
+All four must be non empty strings. A notice that also names `action` must name `rerequested` with a
+positive whole `pull_number`, as [Rerequest a lab check](#rerequest-a-lab-check) describes; other
+fields are ignored. From a pod inside the cluster that has
 `python3` and `curl`:
 
 ```bash
@@ -1894,7 +1890,7 @@ reads the secret from its environment, so the value never appears in a process a
 | Answer | Meaning |
 |---|---|
 | `200` | The head was published, or the stream already held it inside the duplicate window |
-| `400` | The body is not JSON, or one of the four fields is missing, empty or not a string |
+| `400` | The body is not JSON, one of the four fields is missing, empty or not a string, or the notice names an `action` other than `rerequested` or a rerequest without a positive whole `pull_number` |
 | `401` | The signature header is missing or does not match the lab notice secret |
 | `404` | Lab intake is off, or the path is neither `/github` nor `/lab/head` |
 | `411` | `Content-Length` is missing or not a number |
@@ -1920,6 +1916,46 @@ as `lab_notice`, or `0` when the send failed. Without all three settings nothing
 | `AGENTIHOOKS_CI_LAB_NOTICE_URL` | The receiver's `/lab/head` address, such as `http://agentihooks-swarm-github-webhook.agentihooks-swarm.svc:8790/lab/head` |
 | `AGENTIHOOKS_CI_LAB_NOTICE_SECRET` | The lab notice secret the receiver verifies with |
 | `AGENTIHOOKS_CI_LAB_NOTICE_ACTOR` | The GitHub login the notice names. It must be on the trust list, or the scheduler records the head without grading it |
+
+### Rerequest a lab check
+
+A `lab/<gate>` check the lab posted `neutral` lost a unit and holds no verdict for it. Grade its
+head again with its check run url:
+
+```bash
+agentihooks ci lab rerequest https://github.com/<owner>/<repo>/runs/<check run id>
+```
+
+The command reads the check run with the caller's GitHub token, which needs only Checks read. It
+refuses a check that is not `lab/<gate>`, did not conclude `neutral`, names no open pull request,
+or whose pull request moved to another head, and exits `1` with the reason on standard error; a
+check run not named by that url form exits `2`. Otherwise it posts a notice signed as above, with
+the repository as the `html_url` GitHub returns for the check run spells it, the head, the pull
+request's base, the actor, `action` `rerequested` and the pull request's number, using the three
+settings `publish` uses. It prints
+`lab rerequest of <head> for pull request <number> answered <status>` and exits `0`, or exits `1`
+when the receiver refuses or cannot be reached.
+
+The receiver records the notice as the `check_run` head a GitHub rerequest of the check records,
+so the scheduler grades it as a rerequested check run: under `<run>-<now_ms>`, rerunning the units
+that ended without a verdict and reusing the finished jobs that hold one, as the
+[Scheduler loop](#scheduler-loop) describes. An identical rerequest inside the two minute duplicate
+window is stored once.
+
+A rerequest through GitHub, by the Re-run button or the REST rerequest endpoint, never reaches
+the lab. GitHub lets only the App that owns a check run rerequest it, with Checks write, and sends
+the `rerequested` check run only to that App's webhook. The lab's App subscribes to no webhook
+event, and the organization webhook that feeds `/github` receives only `created` and `completed`
+check runs. An agent's installation token holds Checks read and gets
+`403 Resource not accessible by integration`. A gh login, an OAuth or classic personal token, cannot
+use the endpoint at all.
+
+| Symptom | Cause | Action |
+|---|---|---|
+| `ci lab rerequest: set AGENTIHOOKS_CI_LAB_NOTICE_URL, AGENTIHOOKS_CI_LAB_NOTICE_SECRET and AGENTIHOOKS_CI_LAB_NOTICE_ACTOR to reach the lab` | The session lacks a notice setting | Run it in a hive session, which holds all three |
+| `ci lab rerequest: the lab receiver did not accept the notice: <error>` | The receiver is out of reach from outside the cluster, refused the signature (`401`) or could not publish (`503`) | Run it inside the cluster; read the receiver's `answered <code>` line for the request |
+| `ci lab rerequest: pull request <number> moved on to <sha>, which grades on its own` | The pull request has a newer head | Read the newer head's lab checks |
+| Exit `0` and no new check run appears | The actor is not on the trust list, or the notice repeated one inside the duplicate window | Compare `AGENTIHOOKS_CI_LAB_NOTICE_ACTOR` with `.github/workflows/trusted-actors.json`; search the scheduler log for `untrusted <actor> head <sha>` |
 
 ### Push a head to the lab remote
 
@@ -1968,11 +2004,14 @@ GitHub's check run text limit, counted as the characters it takes in the JSON bo
 and its failed unit log tails at most half of that, because GitHub refuses a dispatch body of 64 KB
 or more and a full limit listing of a large grade, or log tails full of escaped characters, passes
 it. The `Lab check` workflow
-(`.github/workflows/lab-check.yml`) runs on that dispatch with `checks: write` and `contents: read`
-and runs `python -m scripts.ci_lab.checks`. That entry reads the dispatch from the event file,
-refuses a head that is not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or
-conclusion, and posts with the workflow token. `Checks` takes `GITHUB_TOKEN` whenever
-`GITHUB_ACTIONS` is `true` and keeps the App token everywhere else. The post is an upsert: it lists
+(`.github/workflows/lab-check.yml`) runs on that dispatch with `contents: read`, mints an installation
+token of the tcc-main-ci App, the lab App whose slug `AGENTIHOOKS_LAB_APP` names for the lab verdict,
+for its own repository with checks write only, and runs `python -m scripts.ci_lab.checks` with that
+token as `LAB_APP_TOKEN`. That entry reads the dispatch from the event file, refuses a head that is
+not a full sha, a name outside `lab/` and `lab-shadow/` and a bad status or conclusion, and posts as
+the lab App, so the lab verdict counts the relayed run; the workflow token never reaches it.
+`Checks` takes `LAB_APP_TOKEN` whenever it is set, else `GITHUB_TOKEN` whenever `GITHUB_ACTIONS` is
+`true`, and keeps the App token everywhere else. The post is an upsert: it lists
 the head's check runs of that name and advances the one whose external id is `lab:<sha>`, else
 creates it, stamping a completed run with its completed time. Every dispatch and every rerun for one
 head and name therefore leaves one check run, and the workflow's concurrency group per head sha
@@ -2479,7 +2518,7 @@ key; the builders are pure and read no file, clock or network.
 |---|---|---|---|
 | static | `static_key` | 1 | one static gate over the files it grades |
 | test | `test_key` | 1 | one test batch |
-| stats | `stats_key` | 4, the stats cache schema | one test file's mutation stats |
+| stats | `stats_key` | 5, the stats cache schema | one test file's mutation stats |
 | mutant | `mutant_key` | 1 | the mutants of one changed function |
 | grade | `grade_key` | 1 | one grade of a head |
 
@@ -2508,6 +2547,7 @@ key; the builders are pure and read no file, clock or network.
 | `stats` | `scope` | Source to changed lines, for the sources the test file reaches |
 | `stats` | `measured` | Whether the inputs come from measured coverage |
 | `stats` | `discovery` | Digest of the discovery inputs |
+| `stats` | `reads` | Complete observed resource paths, or null for incomplete audit evidence |
 | `stats` | `sources` | Path to sha256 of each configuration file, `.github/test-requirements.lock` and `.github/test-excludes.txt` among them, and each `scripts/ci_mutation/` file |
 | `stats` | `options` | The pytest options, in order |
 | `stats` | `lockfile` | sha256 of the head's `.github/test-requirements.lock`, or null without one |
@@ -2529,7 +2569,7 @@ key; the builders are pure and read no file, clock or network.
 
 ### Rules the keys rely on
 
-- `stats_key` hashes exactly the stats cache identity of schema 4 with its own record form
+- `stats_key` hashes exactly the stats cache identity of schema 5 with its own record form
   (default JSON separators), so its digest equals `StoredStats.identity` for the same inputs and
   the lab reuses the stats the cache already holds. Its file inputs are sha256 digests of the file
   bytes, the one exception to blob ids, because the stats cache identity hashes them that way.
@@ -2593,28 +2633,32 @@ key; the builders are pure and read no file, clock or network.
    from the git mirror with `git ls-tree` and `git show`, never a checkout, and keys one static
    unit per gate step, described in [Static units](#static-units). A merge group, promotion or
    backfill head also gets the `unit` job's test units, described in [Test units](#test-units),
-   and a promotion or backfill head its mutation units, described in
+   and a hotfix, ordinary or plant pull request, promotion or backfill head its mutation units, described in
    [Mutation units](#mutation-units).
 4. The verdict store answers what it can. A newer head of the lane drops the older head's pending
    units, carries its leased and finished jobs and cancels its check runs. A push grade of a tree a
    merge group grade passed carries that grade's units for every gate both grades hold: the unit
    suite and `test-count`, since the queue rules require lint, type-gate and semgrep to be skipped. The
-   rest is held for the budget.
-5. Held units are enqueued as `scripts.ci_lab.budget.admits` lets them in, the most urgent grade first.
-   Every unit of a class the day's core budget does not shed is enqueued; a shed class enqueues nothing
-   until the budget resets the next UTC day. Its units already in the queue wait until then: a lease
-   poll stops at the first pending job of a shed class, since every job after it, one with no class
-   included, ranks at or past it. The units of a shed class already leased finish as usual. Backfill
-   takes only the slots workers offered free on a lease poll within the ready window after the units
-   already waiting in the queue. A newer head of the lane drops the older head's held units. The
+   remaining units enter ordered admission.
+5. Held units are enqueued, the most urgent grade first. Workers lease fitting units from every
+   class according to available slots and capabilities. A newer head of the lane drops the older
+   head's held units. The
    solo units of a grade, the type gate unit a worker runs one of at a time, are admitted and
    enqueued ahead of its other units, each group in plan order, so the first lease a worker takes of
-   the grade holds one and a budget that admits only some units of a grade admits the solo one
-   first; the grade itself keeps its units in plan order. Each
+   the grade holds one; the grade itself keeps its units in plan order. Each
    unit is enqueued under the class of its grade, and workers lease the most urgent class first, in
    the order of `delivery.CLASSES` (hotfix, pull request, queue, promotion, backfill), and first in
-   first out inside a class. A unit that a more urgent grade enqueues again while it is still pending
-   moves to that class and keeps its place there by its sequence number; a leased job is left alone,
+   first out inside a class, except that the queue class jobs of a merge group head the dev branch
+   already reaches lease after every other queue class job, first in first out among themselves:
+   `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
+   far back, which keeps them ahead of promotion work while the sequence number stays below
+   `queue.LAG`. The mutation units of a hotfix or pull request grade enter the pull request class
+   with that same mark in the atomic enqueue (`Queue.enqueue`), so they lease after every
+   unmarked hotfix and pull request job and ahead of every queue class job; a reap or retry keeps
+   the mark. A unit that a more urgent grade enqueues
+   again while it is still pending moves to that class and keeps its place there by its sequence
+   number, dropping any demote mark unless it is a mutation job entering the pull request class;
+   that job takes the mutation lag atomically. A leased job is left alone,
    and so is a finished one that ended with a verdict, while a finished job that ended without a
    verdict, lost, crashed or unable to run, is replaced by a fresh pending job with its attempts
    reset, so a grade that needs the unit, a rerequest included, runs it again. A job enqueued with
@@ -2623,8 +2667,10 @@ key; the builders are pure and read no file, clock or network.
    `queue.PAGE` (64) jobs at a time, so a poll that fills its free slots from the first page reads
    one page.
 6. Expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
-   default); the next loss is `lost`. A job that settles, `done` when its worker completes it or `lost`
-   when reaping gives up, keeps its job hash and its head's done set for `Settings.retention_ms`
+   default); the next loss is `lost`. A requeued or retried job takes a fresh sequence number and
+   keeps its demote mark, so a merged head's job goes back behind every live merge group's. A job
+   that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
+   hash and its head's done set for `Settings.retention_ms`
    (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. No
    transition writes the old global done set `agentihooks-ci:queue:done` any more: each pass drains at
    most `DRAINED_PER_PASS` (500) of the jobs it still names, giving each done or lost one the same
@@ -2676,7 +2722,9 @@ key; the builders are pure and read no file, clock or network.
 
 Expansion frames a head by its class (`scripts.ci_lab.scheduler.frame`): a pull request or hotfix grade
 keeps the lab gates the pull request rules require and names every other required job as a gate without
-units, with no test scope and no mutation; a merge group grade does the same for the queue suite; a
+units, with no test scope; it requires `mutation-plan`, `mutation-stats` and `mutation` after them under
+the mutation flag, as the pull request rules do on a normal plan, so its mutation units grade under
+those jobs; a merge group grade does the same for the queue suite; a
 promotion or backfill grade keeps every lab gate. A gate without units passes, so a grade turns red only
 through what the lab grades.
 
@@ -2698,7 +2746,8 @@ table, an example, limits and troubleshooting.
 
 A `lab/<gate>` check the lab posted `neutral` lost a unit and holds no verdict for it. The
 `lab-verdict` job fails that gate like any other and prints `::error::The lab lost a unit of
-<check> and posted no verdict: rerequest the <check> check to grade it again.`
+<check> and posted no verdict: run agentihooks ci lab rerequest on the <check> check run url to
+grade it again.`
 
 A gate passes when every unit passed. The `required` conclusion is
 `scripts.ci_lab.scheduler.fold`, the rules of the `Gate — Required` step of the test workflow over
@@ -2726,34 +2775,73 @@ tick, and the first tick after the hold relays the held heads again. The hold li
 memory, as the scheduler's repository post hold does, so a restarted service tries the held heads
 on its first tick.
 
-A grade's state is one JSON document at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
-key of the repository, head, base, class and grader revision. Live grades sit in
+A grade's state is the hash at `agentihooks-ci:grade:<run>`, where `<run>` is the grade
+key of the repository, head, base, class and grader revision. Each top level key of the state
+document is a field holding that key's JSON value, the `units` field holds the unit refs in order
+and each unit slot is the field `unit:<ref>`, so readers rebuild the units in that order whatever
+order the hash returns its fields in. A save reads the fields inside its transaction and writes
+only the fields whose value changed, removing those the state no longer holds: a pass that finishes
+one unit writes that unit's field alone, and a save that changes nothing writes no field. A grade
+stored as one JSON string, by a release before fields or by an audit's result, reads the same, and
+its next save replaces the string with the fields. Live grades sit in
 `agentihooks-ci:grades`, held heads in `agentihooks-ci:waiting`, a lane's latest run at
 `agentihooks-ci:lane:<repository>|<lane>|<class>`, a passing merge group grade at
 `agentihooks-ci:tree:<repository>|<tree>` and each head a [reconciliation](#reconciliation) took in
 at `agentihooks-ci:reconciled:<repository>|<head>` for a day. Every save of a live grade, and every compaction of one,
 increments its revision in the `agentihooks-ci:revisions` hash and writes the demand record of that
 revision, a JSON object of its revision, tier, hits and job ids, to the `agentihooks-ci:records`
-hash, both under `<run>` and in one transaction with the document. A grade leaving the live set
-leaves both hashes with it, and a save of a closed grade removes both with its document write. A
+hash, both under `<run>` and in one transaction with its field writes. A grade leaving the live set
+leaves both hashes with it, and a save of a closed grade removes both with its field writes. A
 rerequested check run grades the head again under `<run>-<now_ms>`, bypassing negative verdicts in
 the store.
 
-Every pass starts by retiring the merge group grades whose merge group is gone. The hash
+Every pass starts by retiring the merge group grades whose merge group was ejected. The hash
 `agentihooks-ci:origins` holds the origin of each live grade: its class, repository, head and grade
 ref, written when the grade starts. `Scheduler._retire_groups` lists the `refs/heads/gh-readonly-queue/*`
 refs of each repository that has a live merge group grade, once per pass, and closes each such
-grade whose head no ref carries: its document and origin are deleted, the run leaves
+grade whose head no ref carries and the dev branch of its repository does not reach, an ejected
+group, even when another branch or pull request names it. The merge queue deletes a group's ref as
+soon as the group's own Actions run ends, so a head that merged with its group, which dev then
+reaches, keeps grading to its verdict. `Expander.dev_reaches` answers from the dev head fetched into
+the mirror alone. Each uncarried head is asked until it answers yes, and a yes is remembered for the
+life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A merged
+head whose group's ref is gone keeps grading until a registered newer development grade replaces it.
+The first yes from `Expander.dev_reaches` demotes every queue class job of a merged head, as does
+each later admission of its held units, so its pending units lease after every live group's units,
+in enqueue order among themselves. A closed grade's document and origin are deleted, the run leaves
 `agentihooks-ci:grades` with its revision and demand record, and the pending jobs of its head are dropped, unless another live grade of any
 repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
 allow. Nothing is posted, no evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a
-repository within `GROUPS_TIMEOUT_S`, 30 seconds, the pass retires nothing of that repository,
-names it in a `cannot list the merge groups of <repo>` action and still retires the gone grades of
+repository within `GROUPS_TIMEOUT_S`, 30 seconds, or cannot say whether dev reaches one of its
+heads, the pass retires nothing of that repository,
+names it in a `cannot list the merge groups of <repo>` action and still retires the ejected grades of
 every other repository. A live grade with no
 origin, one that started before this step existed, gets one from its document on the next pass,
 and the origin of a run that is no longer live is removed.
+
+After successful intake and before held work is admitted, `merged_retirement.retire` retires a
+merged queue grade only when a successfully expanded and durably registered promotion grade in
+the same repository names a strictly newer descendant. Persisted replacement identities survive
+completion and restart. The development lane and its persisted grade provide migration evidence
+for grades registered before this policy existed. Equal, older or unrelated heads, failed
+expansion, explicit grade refs and unknown ancestry authorize no retirement. Git ancestry checks
+distinguish a negative answer from an error and are bounded by `GROUPS_TIMEOUT_S`.
+Registered identities have a repository index and a persisted cursor. Each pass considers at
+most eight grade and replacement pairs per repository, starting with recent registrations and
+resuming after restart. Registration order only schedules the lookup; confirmed strict ancestry
+authorizes retirement. Older completed identities remain available without scanning all history.
+
+The retirement journal keeps the run, repository, head, lane and exact candidate job identifiers
+before cleanup. Current ownership comes from every remaining live grade across classes and
+repositories, including held and carried jobs. Cleanup subtracts those exact owners, atomically
+removes only pending jobs, and leaves active lease tokens and worker state intact. Retired
+unowned leases cannot reenter pending through retry or reap. A new durable owner may retain the
+same job. Cleanup removes the retired grade, origin, revision and demand and clears its lane only
+if the lane still names that run. Journal replay runs before admission after interruption or
+restart, so obsolete held work cannot return. Retirement posts no verdict, passing tree or
+graded count, and preserves useful cached results.
 
 The lab also ends the work of pull request heads nobody wants graded any more, in three ways.
 
@@ -2839,20 +2927,28 @@ and mutation units only, so the other jobs the lab does not run yet pass by thei
 rerequested grade reuses the finished jobs of its own head that ended with a verdict, and reruns
 one that ended without one.
 
+### Merge group grades and the queue class
+
+A merged merge group grade keeps grading to its verdict once its group's ref is gone and dev
+reaches its head. Its queue class jobs are demoted then, so its pending units lease after those of
+every live group, in enqueue order among themselves.
+All classes use the same admission path and the worker's slot limits.
+
 ### Static units
 
 Expansion keys one `static` unit per gate step of the static jobs of the grader revision's Tests
 workflow: `lint`, `type-gate`, `semgrep` and `test-count`, the jobs
 `scripts.ci_lab.static_gates.STATIC_JOBS` names. The grader revision is the head of a promotion or
-backfill grade and the base of every other grade, whether or not the grade carries a graded commit.
+backfill grade, the test merge first parent of a resolved pull request or hotfix grade, and the delivered base
+of every other grade.
 `scripts.ci_lab.scheduler.MirrorExpander.expand`
 reads three inputs at that revision from the git mirror and passes them to
 `scripts.ci_lab.static_gates.discover`:
 
 A pull request or hotfix head resolved against the test merge GitHub built for its pull request reads its static
 gate's head files and its tree from that merge commit instead of the bare head, and its units diff against the
-merge's first parent instead of the git merge base of head and base; the grader revision a gate's workflow,
-registry and delivery.yaml come from stays the event's own base regardless. `MirrorExpander.bundle` answers a
+merge's first parent instead of the git merge base of head and base. That same protected parent supplies the
+grader workflow, registry, reusable workflows, exclusion catalog and delivery authority. `MirrorExpander.bundle` answers a
 worker's request for the graded commit's git bundle from whichever served repository's store under its root holds
 it. The bundle excludes the merge's first parent only, the base its units already diff against, so it carries the
 commits of the head side and is prerequisite on that parent and on the fork point of the head, never on the pushed
@@ -2940,9 +3036,9 @@ for its pull request diffs against that merge's first parent instead, and reads 
 tree and unit keys from the merge commit rather than the bare head; the context a static unit's
 steps read gives `github.sha` as that merge and `inputs.base`/`github.event.pull_request.base.sha`
 as the merge's first parent, since that is the base the job and lease carry for such a grade,
-while `github.event.pull_request.head.sha` stays the head and the grader stays the event's own
-base. The grader, the run key and the base a grade names stay the delivered
-base, and a head that shares no history with its base fails expansion. The plan groups units by
+while `github.event.pull_request.head.sha` stays the head and the grader follows the merge's first
+parent. A bare head grade keeps the delivered base as its grader; the base a grade names stays the
+delivered base. A head that shares no history with its base fails expansion. The plan groups units by
 label, so each label is one gate with its own check run.
 
 On dev, `python -m scripts.ci_lab.static_gates --root .` lists 31 gate steps:
@@ -3187,7 +3283,8 @@ fit end with a note that the later ones are left out. A passing unit, a failed u
 or an empty log, and the required check show only unit keys.
 
 A check run that concludes `neutral` adds one line below its unit keys naming how many of its
-units ended without a verdict, their keys, and that a rerequest of the check grades them again.
+units ended without a verdict, their keys, and that `agentihooks ci lab rerequest` on the check run
+url grades them again.
 A failed or cancelled check adds no such line, whatever its units lost.
 
 #### Limitations
@@ -3281,7 +3378,7 @@ batch. A test that `.test_durations` does not list counts 0 seconds, and a head 
 
 | Head | Unit job |
 |---|---|
-| Pull request, hotfix | No test units; the manifest is not read |
+| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, and one that needs a wait leaves them out |
 | Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module |
 | Merge group | The batches that hold a test the group's entries invalidate, or every batch when `interaction.decide` returns `FULL` |
 | Promotion, backfill | Every batch; the verdict store is not consulted for the choice |
@@ -3506,8 +3603,10 @@ of `feature-map.json`.
 
 ### Mutation units
 
-A promotion or backfill head gets two more jobs, built by `scripts.ci_lab.expand_mutation` in a
-temporary worktree of the head. `MirrorExpander._mutation` cuts it with `tempfile.mkdtemp` under
+A hotfix, ordinary or plant pull request, promotion or backfill head gets two more jobs, built by
+`scripts.ci_lab.expand_mutation` in a temporary worktree of the commit the lab grades: the resolved
+test merge when the grade has one, diffed against that merge's first parent, else the head against
+its base, the commit and base the worker's mutation executor runs them on. `MirrorExpander._mutation` cuts it with `tempfile.mkdtemp` under
 `CI_LAB_MIRROR_STORE` and `git worktree add` from the repository's store, and removes it with
 `shutil.rmtree` and `git worktree prune` when expansion ends, also when it raises; the rest of
 expansion still reads the mirror with `git ls-tree` and `git show`:
@@ -3551,11 +3650,13 @@ fixture it reads rekeys the mutant units as well.
 
 | Head | Mutation jobs |
 |---|---|
-| Pull request, hotfix, merge group | None: these heads get no mutation units. The merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group`; a pull request's mutation jobs run on Actions, as [Pull request mutation gate](mutation-gate.md) describes |
+| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, its dependency manifest cannot be read without waiting (none stored on the base's first parent chain, a fetch still running, GitHub unanswered), or building them raises an error that would leave any other head unexpanded; the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
+| Plant pull request | Both, beside its test units, unless the head changes no Python line under `hooks/` or `scripts/` or building them raises an error that would leave any other head unexpanded. They diff against the dev merge base the plant is graded on and reuse the manifest and files its test units read, so a plant waits for its manifest as its test units already do and has no mutation skip of its own for it. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`. The [mutation gate's both ways plants](mutation-gate.md#required-gate-proof), pushed under `diffcheck/lab-plant-`, grade on the lab this way |
+| Merge group | None. The merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
 
 A mutant unit passes only when every mutant is killed, so a surviving mutant fails the `mutation`
-gate and the promotion grade folds red. A changed function no recorded test ran still gets its unit;
+gate and the grade folds red. A changed function no recorded test ran still gets its unit;
 the runner finds no test reaching it, grades its mutants `no tests` and fails the unit.
 
 #### Measured lines
@@ -3797,7 +3898,7 @@ completes when every part is final and fails when any part fails.
 | Symptom | Cause | Check |
 |---|---|---|
 | A promotion grade has no `mutation` check | The head changes no kept line: only tests, docs, files outside `hooks/` and `scripts/`, docstrings, annotations or moved code | `git diff <base>...<head> -- hooks/ scripts/` |
-| A pull request or hotfix grade has no `mutation` check | Those classes never expand mutation units | The Actions mutation jobs grade a pull request into `dev`, as [Pull request mutation gate](mutation-gate.md) describes |
+| A pull request, plant or hotfix grade has no `mutation` check | The head changes no kept line, its dependency manifest could not be read without waiting, or building its mutation units failed; the lab then expands its other gates without them. A plant waits for its manifest instead, since its test units need it | `git diff <base>...<head> -- hooks/ scripts/`, and the manifest paragraph of [Test units](#test-units) |
 | A merge group grade has no `mutation` check | Merge group grades hold no mutation gate, and the test workflow runs no mutation on `merge_group` | Nothing to fix |
 | `cannot expand <head>: <checkout>/pyproject.toml pins no mutmut version` | The head's `pyproject.toml` holds no quoted `mutmut==<version>` | Pin mutmut in the head's `pyproject.toml` |
 | `cannot expand <head>: no dependency manifest at or before <base>` | No manifest is stored or fetchable on the base's first parent chain | Read [Test units](#test-units) for how the lab fetches manifests |
@@ -3849,7 +3950,8 @@ poll instead of failing the gate when its 20 minute wait ends. Pull request
 For a pull request or hotfix head, `MirrorExpander.expand`:
 
 1. Reads `lab.authoritative` from `delivery.yaml` at the grader revision, which for these classes is
-   the base (`authoritative_gates`). A head that edits the list changes nothing until it merges.
+   the resolved test merge first parent when available, otherwise the delivered base (`authoritative_gates`).
+   A head that edits the list changes nothing until it merges.
 2. Drops each gate whose job has a step in `tests/ci_lab/static_gate_exclusions.json` at the
    grader revision (`static_exclusions.authority`). The authority step of `lab-verdict` drops the
    same gates, so an excluded gate stays on Actions on both sides.
@@ -3936,7 +4038,7 @@ its details link. It prints `posted lab/<gate> skipped on <head>`. A red grade r
 named by `AGENTIHOOKS_LAB_APP` on the head, `lab/<gate>` with the base's `check_prefix: lab`.
 `success` and `skipped` publish as posted (`PASSED`); any other completed conclusion publishes
 `failure`. A check run that is absent, from another App or still
-running is polled every 15 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
+running is polled every 60 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
 publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
 
 On a `pull_request` run `Gate — Required` replaces the result of each authoritative job with its
@@ -3999,7 +4101,7 @@ The feature map entry `lab-skipped-authoritative-gates` holds the behaviour: the
 | A head pushed to `refs/grade/<task>` shows no `lab/<gate>` check run on GitHub | The scheduler left the post to the relay, which relays only a green grade | The scheduler prints `left <gate> completed on <head> to the relay`; the relay prints `held <head> for <branch>: grade <run> is <conclusion>, failed units <units>` for a red grade |
 | A listed gate gets no lab check and its Actions job runs | `tests/ci_lab/static_gate_exclusions.json` at the base names a step of its job | The `authoritative` line the authority step prints leaves the gate out |
 | The authority step fails with `lab.authoritative names unknown gates: <names>` | A listed name is no job id of the base's workflows | Correct the name in `delivery.yaml` by pull request |
-| The verdict step prints `::error::The lab lost a unit of lab/<gate> and posted no verdict` | The lab posted `neutral`, which is a lost unit and no skip | Rerequest the check, as the message says |
+| The verdict step prints `::error::The lab lost a unit of lab/<gate> and posted no verdict` | The lab posted `neutral`, which is a lost unit and no skip | Run `agentihooks ci lab rerequest` on the check run url, as the message says |
 
 ## Worker executors
 
@@ -4101,8 +4203,7 @@ or a report that breaks the rule.
 | `agentihooks-ci:unfiled` | hash | Per kind, the JSON list of the reuse audit's mismatches whose ledger task is not filed yet; see [What a mismatch does](#what-a-mismatch-does) |
 
 The constants are `PREFIX` (`agentihooks-ci:`), `INDEX` (`agentihooks-ci:verdict:`),
-`DISABLED` and `UNFILED`. Other lab keys share the prefix, such as the daily CI budget at
-`agentihooks-ci:budget:<YYYY-MM-DD>`, so a pattern that targets verdicts is
+`DISABLED` and `UNFILED`. Other lab keys share the prefix, so a pattern that targets verdicts is
 `agentihooks-ci:verdict:*`, never `agentihooks-ci:*`. An index value reads:
 
 ```json
@@ -4129,6 +4230,7 @@ redis-cli -u "$CI_LAB_REDIS_URL" SMEMBERS agentihooks-ci:disabled
 | `lab/grades/<run>/grade.json` | `evidence.record`, write once, called by the scheduler when it closes a grade | One grade run's evidence: its inputs and the units it used |
 | `lab/heads/<head>/<run>` | `evidence.record`, write once | An empty marker naming each grade run of a head commit |
 | `lab/uploads/<job>/report.json` and `log.txt` | A worker, through an [upload URL](#worker-uploads) | A leased job's report and log |
+| `lab/uploads/<job>/failed.jsonl` | The scheduler, before a failed test job goes back to pending, replacing earlier rows; removed when the job ends with a result or the scheduler drops it | The failed run's flake rows a [pass on the rerun](#a-pass-on-a-scheduler-rerun) writes |
 
 `<digest>` is the 64 hex digest at the end of the key, so `test-v1-<digest>` lands in
 `lab/test/<digest>/`. The schema version stays out of the path because the digest already covers
@@ -4755,7 +4857,8 @@ Run the `python` step from the root of a checkout of this repository. With `KIND
 `scripts.ci_lab.retry` decides whether a unit runs again after a result. Under the default counts a
 unit whose worker was lost gets one more run, and a test failure, a static gate failure or a
 survived mutant is final at once. The one rerun of a failed test is the
-[flake rule](#the-flake-rule) in the run tests engine. `decide` returns `retry` or `final`, and
+[flake rule](#the-flake-rule) in the run tests engine; a test unit that passes on a rerun this policy
+allows is [graded flaky too](#a-pass-on-a-scheduler-rerun). `decide` returns `retry` or `final`, and
 `red` says whether a final result makes its unit's grade red. `retry.policy` reads the counts from `lab.retry` in
 `delivery.yaml`.
 
@@ -4901,7 +5004,32 @@ unit run:
 
 `lab.retry.failed` does not control that rerun. `run_tests.Verdict.attempts` counts attempts inside
 the run, `1` or `2`, while `UnitResult.attempts` counts reruns of the unit; with the default
-`failed: 0` every failure is final whichever number is passed.
+`failed: 0` every failure is final whichever number is passed. A failure that stays red after the in run
+retry and then passes on a rerun `lab.retry.failed` allows is flaky too; see
+[A pass on a scheduler rerun](#a-pass-on-a-scheduler-rerun).
+
+### A pass on a scheduler rerun
+
+With `lab.retry.failed` above `0` the scheduler also reruns a failed unit as the same job. Before a
+failed test unit goes back to pending, the scheduler stores that run's flake rows in
+`lab/uploads/<job>/failed.jsonl`, in place of any rows an earlier failed run kept: one row per batch
+test with the error `lab attempt <n> failed`, because the report of a red run names no failing test
+and the rerun's worker replaces the job's `report.json`. The job is runnable again only once the rows
+are stored: a write the store refuses, or a scheduler that stops in between, leaves the failed job for
+the next pass, which stores the rows again. A move the queue refuses removes them.
+
+- A pass on the rerun is stored with `flaky` set, and the unit's flakes object gets the kept rows
+  with `outcome` `flaky`, `run` the unit key, and `attempts` and `run_attempt` the number of runs. A
+  rerun report that carries flake rows of its own, from the in run retry, writes those rows instead.
+- A rerun that fails again is final and red, and writes no flake rows.
+- A lease that runs out, or a worker that crashes, keeps no rows of its own: a pass after a lost
+  lease or a crash is flaky only when an earlier run of the job failed, and then writes that failed
+  run's rows.
+- A job that ran again removes its kept rows when it ends with a result, and the scheduler removes
+  them for every pending test job that ran again when it drops the jobs of a head, for a newer head
+  or a retired grade, so a fresh job under the same `<head>:<kind>:<key>` id never reads them.
+
+Static gate and mutant units keep no rows: a pass on their rerun is stored as a plain pass.
 
 ### Export the lab flake rows
 
@@ -4957,7 +5085,7 @@ reached `lab.retry.lost`, where `decide` is `final`.
 An attempt that is run again leaves no trace in the verdict store: the scheduler stores a verdict,
 report and log only for the final attempt, and only when that attempt is graded and uploaded a
 report. Each finished attempt with an uploaded report is still counted once in the unit metrics of
-its class and charged to the day's budget, because `queue.Queue.tally` marks the attempt by its
+its class, because `queue.Queue.tally` marks the attempt by its
 `attempts` number. With `retry: {failed: 1}`, a unit that fails and then passes stores one passing
 verdict, and both attempts count when both uploaded a report.
 
@@ -4967,7 +5095,7 @@ verdict, and both attempts count when both uploaded a report.
 |---|---|---|
 | A failed test, gate or mutant is never rerun | `failed` defaults to `0`: a graded failure is final | Read `lab.retry.failed` in `delivery.yaml`; the flake rule reruns a failed test batch once on its own |
 | A lost unit ends without a verdict after one rerun | `lost` defaults to `1`, so the second loss is final | Read `lab.retry.lost`; search the worker's standard error for `crashed` |
-| A lab check concluded `neutral` | A unit of the gate ended without a verdict: its lease expired past `lab.retry.lost`, its worker reported `crash` or `cannot_run`, or its job vanished | Read the check summary for the lost unit keys; rerequest the check run to grade them again; search the worker's standard error for `crashed` |
+| A lab check concluded `neutral` | A unit of the gate ended without a verdict: its lease expired past `lab.retry.lost`, its worker reported `crash` or `cannot_run`, or its job vanished | Read the check summary for the lost unit keys; grade them again with `agentihooks ci lab rerequest` on the check run url; search the worker's standard error for `crashed` |
 | An expired lease stays leased and is never rerun | No scheduler pass ran since it expired | Check the scheduler service is running; each pass reaps expired leases |
 | An outcome that should retry is final | The outcome text is not exactly `lost` or `crash`, so it counts as a failure | Compare the outcome the worker sent with the strings `lost` and `crash` |
 | `DeliveryError` naming `lab.retry` | A count is negative, not an integer, a boolean, or the block holds another key or is not a mapping | Match the message to the error table in [Configure the counts](#configure-the-counts) |
@@ -5233,9 +5361,8 @@ and head. `Shadow.observe(payload)` takes each `check_run.completed` delivery: a
 `github-actions` app gives the Actions verdict of the gate its job name maps to, and a
 `lab-shadow/<gate>` check run from the lab's own GitHub App gives the lab verdict and the grader
 revision its summary names. `Sources(static, lab_app)` names that App's slug; a `lab-shadow/` run
-from any other app, a workflow token included, is ignored. Its caller observes deliveries one at a
-time, from one scheduler once a scheduler feeds it. Until then the recorder is a library with no
-live caller.
+from any other app, a workflow token included, is ignored. The scheduler feeds it the completed
+checks of its repository one at a time once `AGENTIHOOKS_LAB_APP` names the lab App.
 
 ### Gates
 
@@ -5265,7 +5392,7 @@ grader)` writes:
 |---|---|
 | Redis `agentihooks-ci:shadow:<gate>:<head>` | A hash with one `lab:<check run>` or `github-actions:<check run>` field per check run, and `head`, `gate`, `grader`, `lab_verdict`, `actions_verdict`, `mismatch` (`0` or `1`) |
 | `lab/shadow/<gate>/<head>/<lab>-<actions>.json` | The row, written once per verdict pair |
-| ClickHouse `swarm.lab_shadow` | One row per gate, head and verdict pair through the metrics outbox |
+| ClickHouse `swarm.lab_shadow` | One row per gate, head and verdict pair. The scheduler's root filesystem is read only, so `scripts.ci_lab.memory_sink` keeps the rows in memory under their event ids, at most ten thousand, and posts them every second in inserts of at most a thousand rows when `AGENTIHOOKS_METRICS_URL` and `AGENTIHOOKS_METRICS_USER` name the writer; a refused post keeps its rows for the next flush. An error a flush raises is logged with its traceback and stops the flushes until the scheduler restarts. Rows still waiting when the scheduler restarts are lost from ClickHouse only. Without the writer settings the rows are dropped |
 | `ci_lab_verdict_mismatch_total{gate}` | Plus one each time a gate and head turn into a mismatch |
 
 ### Report
@@ -6007,8 +6134,8 @@ job that workflow holds. The JSON result and summary row include `green_run` and
 alias for the threshold pin plant; its full gate identity is unchanged.
 
 Static execution reads `tests/ci_lab/static_gate_exclusions.json` from the protected
-grader revision. Pull requests and hotfixes use their base; promotion and backfill
-use the integrated head. Only exact gate name matches are excluded. Each affected
+grader revision. Resolved pull requests and hotfixes use their test merge first parent; bare head
+grades use the delivered base, and promotion and backfill use the integrated head. Only exact gate name matches are excluded. Each affected
 calling job keeps Actions authority. The protected Actions readers apply the same
 calling job filter for pull requests and merge groups. A missing catalog preserves existing plans,
 and malformed policy refuses expansion. The protected catalog records the reason

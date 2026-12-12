@@ -138,6 +138,23 @@ def test_a_live_agent_pane_is_left_alone(store: RedisStore) -> None:
     assert list(failed_panes.held(store, SLUG)) == ["w1:p5"]
 
 
+@pytest.mark.feature("t-failed-panes-no-herdr")
+def test_a_pane_without_a_herdr_server_is_dropped_without_retry(store: RedisStore) -> None:
+    agent = AgentRecord("engineer@a1-0006", "eng", "t1", pane_id="w1:p6")
+    _held(store, agent)
+    runtime = _Runtime(launched_error="no herdr server is running")
+
+    failed_panes.sweep(SLUG, store, runtime, DUE)
+
+    assert failed_panes.held(store, SLUG) == {}
+    assert runtime.closed == []
+    assert runtime.asked == [("w1:p6", agent.name)]
+    assert failed_panes.sweep(SLUG, store, runtime, DUE + 1) == []
+    assert runtime.asked == [("w1:p6", agent.name)]
+    assert runtime.closed == []
+
+
+@pytest.mark.feature("t-failed-panes-no-herdr")
 def test_a_pane_herdr_cannot_list_stays_held_for_the_next_tick(store: RedisStore) -> None:
     agent = AgentRecord("engineer@a1-0006", "eng", "t1", pane_id="w1:p6")
     _held(store, agent)

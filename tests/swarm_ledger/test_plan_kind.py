@@ -1,7 +1,7 @@
 import pytest
 
+from scripts.swarm_ledger import ledger_artifacts, ledger_kinds, ledger_tasks, new_ledger
 from scripts.swarm_ledger import ledger_core as core
-from scripts.swarm_ledger import ledger_kinds, ledger_tasks, new_ledger
 from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.plan_slices import anchored
 
@@ -161,6 +161,52 @@ def test_a_slice_without_its_anchor_or_range_is_refused_by_name(plan_ledger):
     assert rejected == ["finish-plan"]
     assert next(t for t in state["tasks"] if t["id"] == "plan")["state"] == "open"
     assert state["_meta"]["warnings"] == ["tasks/plan slice tasks lack valid plan ranges or anchors: second, third"]
+
+
+OWN_PLAN = "https://github.com/acme/app/issues/2"
+
+
+def own_plan(slug: str, name: str) -> None:
+    text = f"# Own plan\n<!-- slice: {name} -->\nStep {name}\n"
+    file = ledger_artifacts.store(slug, "own.md", text.encode())
+    artifact = f"http://127.0.0.1:8765/artifacts/{slug}/{file['id']}"
+    ops = [
+        {
+            "op": "artifact_add",
+            "id": "art-own",
+            "by": "planner",
+            "task": "",
+            "title": "Own",
+            "file": file,
+            "plan": True,
+        },
+        {
+            "op": "plan_add",
+            "id": "plan-own",
+            "by": "planner",
+            "plan": "plan-own",
+            "title": "Own plan",
+            "artifact": artifact,
+            "url": OWN_PLAN,
+        },
+    ]
+    for op in ops:
+        core.check_op(op)
+    _, rejected = core.sync(slug, ops=ops)
+    assert rejected == []
+
+
+@pytest.mark.feature("plan-slice-own-plan-before-phase-plan")
+def test_a_plan_task_closes_on_a_slice_task_linking_its_own_plan_in_a_phase_with_another(plan_ledger: str) -> None:
+    add(plan_ledger, "plan", lane="plan", kind="plan")
+    anchored(plan_ledger, "other")
+    own_plan(plan_ledger, "shallow")
+    state, rejected = add(plan_ledger, "shallow", plan_url=OWN_PLAN, plan_slice="shallow")
+    assert rejected == []
+    assert next(t for t in state["tasks"] if t["id"] == "shallow")["plan_lines"] == "2-3"
+    state, rejected = update(plan_ledger, state="done", proof={"slice": "shallow"})
+    assert rejected == []
+    assert next(t for t in state["tasks"] if t["id"] == "plan")["state"] == "done"
 
 
 def test_ordinary_tasks_can_still_finish(plan_ledger):

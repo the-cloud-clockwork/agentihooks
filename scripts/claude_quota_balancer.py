@@ -23,11 +23,11 @@ from scripts import operator_env, session_bands
 from scripts.claude_config import claude_home
 from scripts.routing import claude_api, envs, place
 from scripts.routing.envs import subscription_child
-from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION, Slot
+from scripts.routing.slots import API, API_UNBOUNDED, INTERACTIVE, SUBSCRIPTION, Slot, account_key
 
 if TYPE_CHECKING:
     from scripts.routing.master_account import MasterAccount
-    from scripts.routing.reservation import Reservation
+    from scripts.routing.reservation import SlotGate
 
 TOKEN_PREFIX = "AH_CC_TOKEN_"
 HARNESS = "claude"
@@ -789,8 +789,7 @@ class ClaudeTokenSource:
     options: Mapping[str, Any] = field(default_factory=cast("Callable[[], dict[str, Any]]", dict))
     sessions: Mapping[str, int] = field(default_factory=cast("Callable[[], dict[str, int]]", dict))
     exclude: frozenset[str] = frozenset()
-    held: "Reservation | None" = None
-    others: "tuple[Reservation, ...]" = ()
+    gate: "SlotGate | None" = None
 
     def results(self, environ: Mapping[str, str], now: float | None = None) -> tuple[list[ProbeResult], str]:
         credentials = discover_credentials(environ)
@@ -802,8 +801,8 @@ class ClaudeTokenSource:
         )
 
     def cap(self, result: ProbeResult, now: float, environ: Mapping[str, str] | None = None) -> int | None:
-        held = (each for each in (self.held, *self.others) if each is not None)
-        if any(each.closes(result.account, result.seven_day.used) for each in held):
+        week_left = session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
+        if self.gate is not None and self.gate.closes(result.account, week_left):
             return 0
         return account_cap(result, now, bool(self.options.get("include_fable")), environ)
 
@@ -854,9 +853,8 @@ def select_credential(
     }
     from scripts.routing import reservation
 
-    held = reservation.for_worker(HARNESS, active_env)
-    others = reservation.other_logins_for_worker(HARNESS, active_env)
-    tokens = ClaudeTokenSource(options, live, frozenset(excluded), held, others)
+    gate = None if reservation.is_master_session(active_env) else reservation.slot_gate(HARNESS, active_env)
+    tokens = ClaudeTokenSource(options, live, frozenset(excluded), gate)
     results, source = tokens.results(active_env)
     seats = tokens.offer(results, timestamp)
     reserve = {
@@ -991,12 +989,31 @@ def forced(environ: Mapping[str, str], route: str) -> RouteDecision:
         credential = credential_for_slug(
             discover_credentials({key: value for key, value in environ.items() if key == name}), reference
         )
-        return RouteDecision(credential, None, "forced")
+        return _forced_credential(credential, environ)
     if route != API_ACCOUNT:
-        return RouteDecision(credential_for_slug(discover_credentials(environ), route), None, "forced")
+        return _forced_credential(credential_for_slug(discover_credentials(environ), route), environ)
     if not claude_api.provider(environ):
         raise RoutingError(f"account '{API_ACCOUNT}' needs an api endpoint; none is configured")
     return RouteDecision(None, None, "forced", kind=API)
+
+
+def _forced_credential(credential: Credential, environ: Mapping[str, str]) -> RouteDecision:
+    from scripts.routing import reservation
+
+    worker = environ.get("AGENTIHOOKS_SWARM") or environ.get("AGENTIHOOKS_SLOT_HIVE")
+    if worker and not reservation.is_master_session(environ):
+        gate = reservation.slot_gate(HARNESS, environ)
+        if account_key(credential.account) in gate.accounts:
+            results, _ = collect_results([credential], environ=environ)
+            now = time.time()
+            if any(
+                gate.closes(
+                    credential.account, session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
+                )
+                for result in results
+            ):
+                raise RoutingError(gate.reason, results)
+    return RouteDecision(credential, None, "forced")
 
 
 def launch_environment(decision: RouteDecision, environ: Mapping[str, str]) -> dict[str, str]:

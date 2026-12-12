@@ -1,0 +1,11 @@
+{
+  "id": "api-forgets-ledger-copies",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mem-swarm-api-kill",
+  "behaviour": "The ledger API repository can drop every cached ledger copy on demand, for the twins sharing its cache too, returning how many it dropped so the next read loads a ledger again; and a relay replay loads no ledger while the inbox Redis is down, so an outage never reloads a large ledger on every upkeep pass. The per-request and per-upkeep-pass hold that called this drop automatically on every write and upkeep pass is removed (partial revert of #14568, pull request 14674): it fired on almost every pass and drove the dev promotion hierarchy-cpu grade red, so the forget capability now waits for a caller with a cheaper trigger.",
+  "seam": "scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository.forget, scripts.swarm_ledger.api_service.inbox_answers and replay_unrelayed",
+  "tests": [
+    "tests/swarm_ledger/test_sqlite.py::test_forget_drops_every_cached_ledger_for_its_twins_too_and_a_read_loads_it_again",
+    "tests/swarm_ledger/test_relay_outage.py::test_a_replay_loads_no_ledger_while_redis_is_down_and_relays_once_it_answers"
+  ]
+}

@@ -149,6 +149,7 @@ class InboxStore:
         persist: Any = None,
         session_id: str = "",
         world: str | None = None,
+        scheduler_cron: bool = False,
     ) -> None:
         """world is the hive member whose keys hold this inbox, '' for the controller's; it defaults to this process's
         own member."""
@@ -159,6 +160,7 @@ class InboxStore:
         self.redis = redis
         self.persist = persist
         self.session_id = session_id
+        self.scheduler_cron = scheduler_cron
         self.seats = SeatRegistry(redis)
         self.names = NameRegistry(redis)
         self.world = scope.member() if world is None else world
@@ -218,13 +220,15 @@ class InboxStore:
         if not (sender and address and text.strip()):
             raise InboxError("a message needs a sender, an address and text")
         from scripts.hive import scope
+        from scripts.swarm_v2 import slave_seats
 
         requested = self.names.resolve(address)
         sender = self.names.resolve(sender)
         requested, address = self.pool.rerouted(requested, self.seats.recipient(requested))
+        address = slave_seats.reroute_item(self.redis, sender, address, scheduler_cron=self.scheduler_cron)
         home = self.home(address)
         if home != self.world and not scope.member():
-            routed = InboxStore(self.redis, persist=self.persist, world=home)
+            routed = InboxStore(self.redis, persist=self.persist, world=home, scheduler_cron=self.scheduler_cron)
             return routed.send(sender, requested, text, ref, fyi, task, item_id)
         at = now_ms()
         item = Item(
@@ -284,6 +288,20 @@ class InboxStore:
                 return world.get(item_id)
             except Gone:
                 continue
+        raise Gone(f"no message {item_id}")
+
+    def receiving(self, item_id: str) -> Item:
+        """The item with this id from the first of worlds() that holds it at its address, passing over the cancelled
+        copy a hive member keeps once the relay sent that item on to its address's inbox; Gone when none does."""
+        from scripts.inbox.relay import RELAYED
+
+        for world in self.worlds():
+            try:
+                item = world.get(item_id)
+            except Gone:
+                continue
+            if item.reason != RELAYED:
+                return item
         raise Gone(f"no message {item_id}")
 
     def find(self, item_id, by):

@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -23,7 +24,16 @@ def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
     jobs = workflow["jobs"]
     assert "sonar" in jobs["gate-required"]["needs"]
     sonar = jobs["sonar"]
-    assert sonar["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect"]
+    assert sonar["needs"] == [
+        "select",
+        "reuse",
+        "admission",
+        "lab-verdict",
+        "collect",
+        "unit",
+        "unit-selected",
+        "sonar-prepare",
+    ]
     assert sonar["if"] in (
         "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
         "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
@@ -37,7 +47,7 @@ def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
     assert "if" not in gate
     assert not gate.get("continue-on-error")
     assert jobs["lint"]["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict"]
+    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority", "queue-order"]
 
 
 @pytest.mark.feature("sonar-reads-the-reused-plan-after-test-count-uploads-it")
@@ -47,6 +57,171 @@ def test_sonar_runs_when_test_count_is_skipped_or_failed() -> None:
     assert condition.startswith("${{ !cancelled() && ")
     assert "test-count" not in condition
     assert "collect" not in condition
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+@pytest.mark.parametrize("producer", ["unit", "unit-selected"])
+def test_pr_sonar_waits_for_each_coverage_producer(producer: str) -> None:
+    assert producer in _workflow()["jobs"]["sonar"]["needs"]
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_pr_sonar_allows_the_inactive_coverage_producer_to_skip() -> None:
+    condition = _workflow()["jobs"]["sonar"]["if"]
+    assert condition.startswith("${{ !cancelled() && ")
+    assert "unit" not in condition
+    assert "success()" not in condition
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_pr_sonar_prepares_reused_coverage_beside_the_unit_producers() -> None:
+    jobs = _workflow()["jobs"]
+    prepare = jobs["sonar-prepare"]
+    assert "collect" in prepare["needs"]
+    assert not {"unit", "unit-selected"} & set(prepare["needs"])
+    assert {"sonar-prepare", "unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
+    assert prepare["runs-on"] == jobs["sonar"]["runs-on"]
+    for expression in (
+        "github.event_name == 'pull_request'",
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        "needs.select.result == 'success'",
+        "needs.select.outputs.scope != 'none'",
+        "needs.select.outputs.sonar != 'skip'",
+    ):
+        assert expression in prepare["if"]
+    assert "['sonar'] != true" in prepare["if"]
+    assert prepare["permissions"] == {"contents": "read"}
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_pr_sonar_carries_protected_coverage_only_in_the_preparation_job() -> None:
+    jobs = _workflow()["jobs"]
+    name = "Carry the pull request runs' coverage of the reused tests"
+    carried = [step for step in jobs["sonar-prepare"]["steps"] if step.get("name") == name]
+    assert len(carried) == 1
+    assert carried[0]["env"]["GRADER"] == "${{ github.event.pull_request.base.sha }}"
+    assert "python -m scripts.ci_branch_coverage" in carried[0]["run"]
+    assert not any(step.get("name") == name for step in jobs["sonar"]["steps"])
+    mint = next(step for step in jobs["sonar-prepare"]["steps"] if step.get("id") == "app-token")
+    assert mint["with"]["permission-actions"] == "read"
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_pr_sonar_preparation_uploads_hidden_coverage_and_an_empty_completion_marker() -> None:
+    import subprocess
+    import tempfile
+
+    steps = _workflow()["jobs"]["sonar-prepare"]["steps"]
+    mark = next(step for step in steps if step.get("name") == "Mark carried coverage ready")
+    upload = next(step for step in steps if (step.get("with") or {}).get("name") == "sonar-carried-coverage")
+    assert upload["with"]["path"] == ".coverage-shards/"
+    assert upload["with"]["include-hidden-files"] is True
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert "if" not in mark and "if" not in upload
+    with tempfile.TemporaryDirectory() as directory:
+        subprocess.run(["bash", "-euo", "pipefail", "-c", mark["run"]], cwd=directory, check=True)
+        assert (Path(directory) / ".coverage-shards/.prepared").is_file()
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+@pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped", ""])
+def test_pr_sonar_rejects_failed_preparation_before_downloading_coverage(result: str) -> None:
+    import os
+    import subprocess
+
+    steps = _workflow()["jobs"]["sonar"]["steps"]
+    guard = next(step for step in steps if step.get("name") == "Require prepared pull request coverage")
+    download = next(step for step in steps if (step.get("with") or {}).get("name") == "sonar-carried-coverage")
+    retry = next(step for step in steps if step.get("name") == "Download prepared pull request coverage, attempt 2")
+    assert guard["env"] == {"PREPARATION_RESULT": "${{ needs.sonar-prepare.result }}"}
+    assert guard["if"] == download["if"]
+    assert download["continue-on-error"] is True
+    assert "continue-on-error" not in retry
+    assert retry["if"] == f"steps.{download['id']}.outcome == 'failure'"
+    assert retry["with"] == download["with"]
+    assert download["with"]["path"] == ".coverage-shards"
+    assert steps.index(guard) < steps.index(download) < steps.index(retry)
+    outcome = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", guard["run"]], env={**os.environ, "PREPARATION_RESULT": result}, check=False
+    )
+    assert (outcome.returncode == 0) == (result == "success")
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+@pytest.mark.parametrize("present", [False, True])
+def test_pr_sonar_requires_the_prepared_coverage_marker_before_arrivals(present: bool) -> None:
+    import subprocess
+    import tempfile
+
+    steps = _workflow()["jobs"]["sonar"]["steps"]
+    verify = next(step for step in steps if step.get("name") == "Verify prepared pull request coverage")
+    arrivals = next(step for step in steps if step.get("name") == "Take each shard's coverage as it lands")
+    assert steps.index(verify) < steps.index(arrivals)
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory) / ".coverage-shards"
+        folder.mkdir()
+        if present:
+            (folder / ".prepared").touch()
+        outcome = subprocess.run(["bash", "-euo", "pipefail", "-c", verify["run"]], cwd=directory, check=False)
+        assert (outcome.returncode == 0) == present
+
+
+@pytest.mark.feature("sonar-stage-budget-awaits-dev-analysis")
+def test_stage_budget_waits_for_the_actual_dev_sonar_analysis() -> None:
+    report = _workflow()["jobs"]["stage-budget"]
+    assert {"sonar", "sonar-after-unit"} <= set(report["needs"])
+    assert "always()" in report["if"]
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+@pytest.mark.parametrize("preparation", ["success", "failure", "cancelled", "skipped"])
+def test_required_gate_checks_preparation_when_it_runs(preparation: str) -> None:
+    gate = _workflow()["jobs"]["gate-required"]
+    needs: dict[str, Any] = {name: {"result": "skipped"} for name in gate["needs"]}
+    for name in (
+        "select",
+        "collect",
+        "test-count",
+        "lint",
+        "lint-actions",
+        "type-gate",
+        "docs",
+        "semgrep",
+        "sonar",
+        "writer-lock",
+        "unit-selected",
+        "lab-verdict",
+    ):
+        needs[name] = {"result": "success"}
+    needs["select"]["outputs"] = {"scope": "selected"}
+    needs["sonar-prepare"] = {"result": preparation}
+    outcome = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", gate["steps"][0]["run"]],
+        env={**os.environ, "NEEDS": json.dumps(needs), "EVENT": "pull_request", "MUTATION": "false"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (outcome.returncode == 0) == (preparation in {"success", "skipped"}), outcome.stdout + outcome.stderr
+
+
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_required_gate_keeps_the_off_pr_preparation_skip() -> None:
+    script = _workflow()["jobs"]["gate-required"]["steps"][0]["run"]
+    needs = {
+        "unit": {"result": "success"},
+        "lint": {"result": "success"},
+        "sonar": {"result": "success"},
+        "sonar-prepare": {"result": "skipped"},
+    }
+    outcome = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        env={**os.environ, "NEEDS": json.dumps(needs), "EVENT": "push", "MUTATION": "false"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert outcome.returncode == 0, outcome.stdout + outcome.stderr
 
 
 def test_sonar_gives_dev_push_runs_ninety_minutes_and_keeps_sixty_elsewhere() -> None:

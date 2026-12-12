@@ -1,0 +1,15 @@
+{
+  "id": "read-cache-per-agent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-read-cache-per-agent",
+  "behaviour": "The read dedup cache records and checks each Read under the session id plus the hook payload's agent id when the payload carries one, so a sub agent is refused only lines it already read itself: a sibling sub agent of the same session and the parent session each read the same lines freely, while the same sub agent re reading its own lines is still refused. A payload with no agent id, or an empty one, keeps the session only record, and a sub agent payload without a session id records nothing and is never refused.",
+  "seam": "hooks.context.file_read_cache.check_and_block_redundant_read and mark_read_result, driven through hooks.hook_manager.on_pre_tool_use and on_post_tool_use on a Read payload",
+  "tests": [
+    "tests/context/test_file_read_cache.py::test_the_same_reader_rereading_its_own_lines_is_still_refused",
+    "tests/context/test_file_read_cache.py::test_sibling_sub_agents_of_one_session_each_read_the_same_lines",
+    "tests/context/test_file_read_cache.py::test_parent_and_sub_agent_reads_never_refuse_each_other",
+    "tests/context/test_file_read_cache.py::test_sub_agent_read_lands_under_its_session_and_agent_key",
+    "tests/context/test_file_read_cache.py::test_sub_agent_read_without_session_records_nothing",
+    "tests/context/test_file_read_cache.py::test_sub_agent_read_without_session_is_never_refused"
+  ]
+}

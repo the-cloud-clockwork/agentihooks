@@ -292,6 +292,7 @@ def test_a_resumed_service_carries_the_pass_state_of_the_one_before(tmp_path):
         "seen": {started[0]: started[1]},
         "synced": 1000.0,
         "hive_outages": {},
+        "hive_machines": {},
         "jump": {"host": "swarm.example", "port": 2223, "host_public": JUMP_KEY, "user": USER},
     }
 
@@ -322,7 +323,14 @@ def test_a_resumed_state_without_a_jump_keeps_the_client_jump(tmp_path):
 
     assert (running.upkeep.due, running.upkeep.seen, running.synced) == (False, {"x": 2}, 5.0)
     assert running.upkeep.terminal.home == client
-    assert bare.saved() == {"due": True, "seen": {}, "synced": None, "jump": None, "hive_outages": {}}
+    assert bare.saved() == {
+        "due": True,
+        "seen": {},
+        "synced": None,
+        "jump": None,
+        "hive_outages": {},
+        "hive_machines": {},
+    }
 
 
 def test_the_service_runs_herdr_as_the_client_home_by_default(tmp_path, monkeypatch):

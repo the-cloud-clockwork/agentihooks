@@ -3,10 +3,110 @@ import json
 
 import pytest
 
-from tests.swarm_ledger import page_replay
+from tests.swarm_ledger import page_replay, page_replay_proof
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 
 browser = chromium_browser
+
+
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+from playwright.sync_api import Browser, Page
+
+
+@pytest.fixture
+def scrolling_page(browser: Browser) -> Iterator[Page]:
+    page = browser.new_page()
+    try:
+        page.route("http://replay.test/", lambda route: route.fulfill(body=""))
+        page.goto("http://replay.test/", wait_until="domcontentloaded")
+        page.set_content(
+            '<button id="outside">Outside</button>'
+            '<main id="main-content" style="height:200px;overflow:auto">'
+            '<div id="content" style="height:6000px;padding-top:3000px">'
+            '<a id="link" style="display:block">Operator notes</a><span id="hidden" style="display:none">Hidden</span>'
+            "</div></main>"
+        )
+        yield page
+    finally:
+        page.close()
+
+
+@pytest.mark.feature("page-equivalence-scroll-settling")
+@pytest.mark.parametrize(
+    ("base", "head", "expected"),
+    [
+        ({"first": 1, "second": 2}, {"second": 2, "first": 1}, "$: keys ['first', 'second'] != ['second', 'first']"),
+        (
+            {"nested": {"first": 1, "second": 2}},
+            {"nested": {"second": 2, "first": 1}},
+            "$.nested: keys ['first', 'second'] != ['second', 'first']",
+        ),
+        ({"first": 1, "second": 2}, {"first": 1, "second": 2}, None),
+    ],
+)
+def test_first_difference_reports_reordered_object_keys(
+    base: page_replay_proof.JsonValue, head: page_replay_proof.JsonValue, expected: str | None
+) -> None:
+    assert page_replay_proof.first_difference(base, head) == expected
+
+
+@pytest.mark.feature("page-equivalence-scroll-settling")
+@pytest.mark.parametrize("offsets", [(2556, 2557), (2557, 2556)])
+def test_capture_equates_adjacent_scroll_offsets(scrolling_page: Page, offsets: tuple[int, int]) -> None:
+    captures = []
+    for offset in offsets:
+        scrolling_page.locator("#main-content").evaluate("(el, top) => el.scrollTop = top", offset)
+        assert scrolling_page.locator("#main-content").evaluate("el => el.scrollTop") == offset
+        captures.append(scrolling_page.evaluate(page_replay.CAPTURE))
+    assert captures[0] == captures[1]
+
+
+@pytest.mark.feature("page-equivalence-scroll-settling")
+def test_capture_rejects_a_one_pixel_document_shift(scrolling_page: Page) -> None:
+    scrolling_page.locator("#main-content").evaluate("el => el.scrollTop = 2556")
+    before = scrolling_page.evaluate(page_replay.CAPTURE)
+    scrolling_page.add_style_tag(content="#link { display: block; transform: translateY(1px); }")
+    shifted = scrolling_page.evaluate(page_replay.CAPTURE)
+    assert before["html"] == shifted["html"]
+    assert before != shifted
+    previous = next(box for box in before["boxes"] if box[0] == "link")
+    planted = next(box for box in shifted["boxes"] if box[0] == "link")
+    assert planted[2] == previous[2] + 1
+
+
+@pytest.mark.feature("page-equivalence-isolated-grader-helper")
+def test_isolated_replay_loads_the_helper_from_its_grader_checkout(tmp_path: Path) -> None:
+    grader = tmp_path / "grader"
+    folder = grader / "tests" / "swarm_ledger"
+    folder.mkdir(parents=True)
+    (grader / "tests" / "__init__.py").write_text("")
+    (folder / "__init__.py").write_text("")
+    helper = folder / "ledger_page.py"
+    helper.write_text("view_page = __file__\n")
+    replay = folder / "page_replay.py"
+    source_path = Path(page_replay.__file__)
+    source = source_path.read_text()
+    shutil.copy2(source_path.with_name("page_replay.json"), folder / "page_replay.json")
+    tested = tmp_path / "head"
+    tested.mkdir()
+    code = "import runpy, sys; print(runpy.run_path(sys.argv[1])['view_page'])"
+    command = [sys.executable, "-I", "-S", "-c", code, str(replay)]
+    needle = "sys.path.insert(0, str(Path(__file__).resolve().parents[2]))\n"
+    replay.write_text(source.replace(needle, ""))
+    broken = subprocess.run(command, cwd=tested, capture_output=True, text=True, timeout=15)
+    print(f"original isolated import: {broken.returncode}; {broken.stderr}")
+    assert broken.returncode != 0
+    assert "No module named 'tests'" in broken.stderr
+    replay.write_text(source)
+    fixed = subprocess.run(command, cwd=tested, capture_output=True, text=True, timeout=15)
+    print(f"corrected isolated import: {fixed.returncode}; {fixed.stdout}")
+    assert fixed.returncode == 0, fixed.stderr
+    assert fixed.stdout.strip() == str(helper)
 
 
 class LateOutline:

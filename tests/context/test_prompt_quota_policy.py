@@ -24,7 +24,7 @@ def quota_prompt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Mock:
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "alpha")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda: {})
     monkeypatch.setattr(quota, "fleet_observations", lambda environ: {})
-    monkeypatch.setattr(reservation, "current", lambda harness, environ: None)
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: reservation.SlotGate(harness, frozenset()))
     monkeypatch.setattr(quota_policy, "_other_accounts", lambda sessions, observed: [])
     monkeypatch.setattr(quota_policy, "_api_accounts", lambda sessions: [])
     monkeypatch.setattr(quota_policy, "_login_accounts", lambda environ: [])

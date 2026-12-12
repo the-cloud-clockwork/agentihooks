@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_admitted:de0aa7d5eb10fc410eaeea2ab18d849fd0334eaf4a204462781cabdee13a3b97": {
+    "reader": "standards-reader",
+    "reason": "The development-queue-ref guard still raises ValueError for the same invalid references. Only capitalization or decoration of its message changes; the read-only ref boundary is unchanged."
+  }
+}

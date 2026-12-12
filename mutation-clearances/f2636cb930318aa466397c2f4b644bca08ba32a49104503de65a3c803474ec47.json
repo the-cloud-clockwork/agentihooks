@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_assigned:8eb10ce0a415b7e3129edcb84e1659af4eac7353c58b19abaf395ec8d2e1f848": {
+    "reader": "standards-reader",
+    "reason": "The support filter uses only split element zero. Unlimited splitting and maxsplit=1 yield that identical prefix for every input name."
+  }
+}

@@ -197,11 +197,10 @@ def watch(store: RedisStore, slug: str, ledger: Any, clock: Callable[[], int], r
         blockers.record(store, slug, type(error).__name__, f"{step}: {error}", clock())
         panic.count_error(store, slug, type(error).__name__, clock())
 
-    token = timing.ON_FAILURE.set(failed)
     try:
-        yield
+        with timing.on_failure(failed):
+            yield
     finally:
-        timing.ON_FAILURE.reset(token)
         report = partial(_panic_action, slug)
         for line in panic.tick_pass(store, slug, previous is None, clock(), report):
             report(line)

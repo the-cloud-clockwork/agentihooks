@@ -1,0 +1,14 @@
+{
+  "id": "read-only-seats-refuse-ref-writes-after-process-substitution",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-readonly-seat-procsub-split",
+  "behaviour": "Read only reviewer and qa seats judge a bash process substitution as part of the command it sits in, so a git tag delete or git branch force delete written after one stays refused, the command inside it is still judged, source and the dot command fed one are refused, and reads through process substitutions stay open.",
+  "seam": "hooks.context.read_only_shell.write_reason, called by profiles.package.roles._guards.no_code_edits.deny_reason for Bash payloads",
+  "tests": [
+    "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_refuses_writes_placed_after_a_process_substitution",
+    "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_still_judges_what_a_process_substitution_runs",
+    "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_keeps_reads_through_process_substitutions",
+    "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_refuses_sourcing_a_process_substitution",
+    "tests/profiles/test_read_only_shell_process_substitution.py::test_a_read_only_seat_keeps_sourcing_a_plain_script"
+  ]
+}

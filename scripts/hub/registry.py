@@ -43,12 +43,18 @@ class Reactor:
 
 
 class Registry:
-    def __init__(self, reactors: Iterable[Reactor] = ()):
+    def __init__(
+        self, reactors: Iterable[Reactor] = (), own_loop: Iterable[Reactor] = (), detached: Iterable[Reactor] = ()
+    ) -> None:
         self._reactors: dict[str, Reactor] = {}
-        for reactor in reactors:
+        looped = list(own_loop)
+        apart = list(detached)
+        for reactor in [*reactors, *looped, *apart]:
             if reactor.name in self._reactors:
                 raise ValueError(f"reactor {reactor.name!r} is declared twice")
             self._reactors[reactor.name] = reactor
+        self.own_loop = frozenset(reactor.name for reactor in looped)
+        self.detached = frozenset(reactor.name for reactor in apart)
 
     def __iter__(self) -> Iterator[Reactor]:
         return iter(self._reactors.values())
@@ -84,11 +90,11 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
             Claims().reactor(),
             HiveLoss(bus, clock).reactor(),
             Lifecycle(bus).reactor(),
-            Reconciler(bus, clock=clock).reactor(),
             Readiness(bus, source=source, clock=clock).reactor(),
             Preemption(clock=clock, source=source).reactor(),
             Pulls(bus, clock=clock).reactor(),
             LaunchChecks(bus, clock=clock).reactor(),
-            *WaitEnds(clock=clock).reactors(),
-        ]
+        ],
+        own_loop=WaitEnds(clock=clock).reactors(),
+        detached=[Reconciler(bus, clock=clock).reactor()],
     )

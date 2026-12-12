@@ -1,0 +1,12 @@
+{
+  "id": "swarm-thin-proof-clauses",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2930",
+  "behaviour": "Thin task proof labels begin an affirmative clause, carry at least three qualifying words within that clause and reject narrative mentions, placeholders and empty or negative completion statements; complete proof contracts remain independent.",
+  "seam": "scripts.swarm.thin_task.thin",
+  "tests": [
+    "tests/swarm/test_thin_task.py::test_narrative_and_empty_proof_clauses_leave_a_task_thin",
+    "tests/swarm/test_thin_task.py::test_a_complete_contract_passes_without_borrowing_a_description_proof",
+    "tests/swarm/test_thin_task.py::test_sentence_whitespace_without_proof_is_bounded"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "id": "custom-launch-command",
+  "origin": "operator",
+  "operator_words": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC and _CX hold a command or alias every swarm, hive and agenti launch of that harness uses first.",
+  "ordered_at": "2026-12-02",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-custom-launch-command",
+  "behaviour": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC and AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CX hold a command or shell alias for Claude and Codex. When set, every launch of that harness execs it through a login shell (SHELL -lic '<command> \"$@\"') ahead of every other route: pool, bare and native-default launches, the interactive, claude-ai and master-login Claude routes, the master login token fallback and hive spawns under account slot admission, ahead of quota-pool routing, the bare fallback, the remembered preference and the quick-swarm wrapper seat substitution, forwarding every flag the launch already carried.",
+  "seam": "scripts.routing.launch_override.command, scripts.routing.launch_override.wrap, scripts.routing.launch_override.execvpe, scripts.quick.recipe.execute_native, scripts.routing.interactive.launch_claude, scripts.routing.claude_ai.launch_claude, scripts.master_claude_login.launch_claude",
+  "semgrep_rule": "custom-launch-command",
+  "live_check": ["python", "-m", "scripts.routing.launch_override"],
+  "tests": [
+    "tests/routing/test_launch_override.py::test_no_override_is_a_blank_string",
+    "tests/routing/test_launch_override.py::test_each_harness_reads_its_own_variable",
+    "tests/routing/test_launch_override.py::test_wrap_builds_a_login_shell_command_forwarding_the_rest",
+    "tests/routing/test_launch_override.py::test_wrap_uses_the_callers_shell_when_set",
+    "tests/routing/test_launch_override.py::test_applied_leaves_the_argv_alone_without_an_override",
+    "tests/routing/test_launch_override.py::test_applied_wraps_the_argv_in_the_harness_override",
+    "tests/routing/test_launch_override.py::test_execvpe_execs_the_applied_argv_with_the_given_environment",
+    "tests/quick/test_recipe.py::test_a_custom_launch_command_wins_over_the_wrapper_seat",
+    "tests/quick/test_recipe.py::test_a_blank_custom_launch_command_is_treated_as_unset",
+    "tests/routing/test_hive_slots.py::test_the_custom_launch_command_wins_on_every_launch_path_under_hive_admission"
+  ]
+}

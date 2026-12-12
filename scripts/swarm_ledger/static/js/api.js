@@ -31,8 +31,9 @@ export function readContextEvidence(task, ref) {
   return fetch(`${API_V1}/swarm/context/${encodeURIComponent(task)}/${encodeURIComponent(ref)}`, { cache: "no-store" });
 }
 
-export function readSummary() {
-  return fetch(`${API_V1}/summary`, { cache: "no-store" });
+export function readSection(name, offset = 0, limit = 100) {
+  const query = ["meta", "phase_status"].includes(name) ? "" : `?offset=${offset}&limit=${limit}`;
+  return fetch(`${API_V1}/sections/${name}${query}`, { cache: "no-store" });
 }
 
 export function readOpen(name, offset, limit) {
@@ -58,14 +59,6 @@ export function searchClosed(name, text, offset = 0) {
 
 export function readOrders() {
   return fetch(`${API_V1}/orders`, { cache: "no-store" });
-}
-
-export function readArchitecture() {
-  return fetch(`${API_V1}/architecture`, { cache: "no-store" });
-}
-
-export function writeArchitecture(body) {
-  return fetch(`${API_V1}/architecture/actions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
 export function readArtifact(id) {

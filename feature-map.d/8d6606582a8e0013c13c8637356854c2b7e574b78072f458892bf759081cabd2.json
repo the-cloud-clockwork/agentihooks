@@ -1,0 +1,21 @@
+{
+  "id": "runner-trust-admission-event-provenance",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "The protected executor's admission sends a job to a home lab pool only when its own identity is the protected execution workflow at refs/heads/main, the repository is agentihooks or agentibrain-kernel, the pool is light, standard or batch and the commit is a full SHA, and when the actor, the triggering actor and, for a pull request, its same repository author are current organization members or pinned organization App bots that the protected actor list names, verified by user id. Forks, reruns of fork content, outsiders, Apps the protected actor list drops, unknown, target and workflow run events, missing actors, unreadable provenance, API errors, a spent call budget and API reads past their 120 second deadline select ubuntu-latest.",
+  "seam": "scripts.ci_runner_trust.admit through _refusal, _identities and _trusted",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_members_and_verified_apps_reach_the_home_lab",
+    "tests/test_ci_runner_trust.py::test_each_pool_reaches_its_own_home_lab_label",
+    "tests/test_ci_runner_trust.py::test_untrusted_sources_fall_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_unknown_and_untrusted_events_fall_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_admission_holds_its_identity_repository_pool_and_commit",
+    "tests/test_ci_runner_trust.py::test_kernel_runs_are_admitted_in_their_own_repository",
+    "tests/test_ci_runner_trust.py::test_api_errors_fall_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_unreadable_provenance_falls_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_the_call_budget_bounds_api_reads",
+    "tests/test_ci_runner_trust.py::test_an_app_the_protected_actor_list_drops_falls_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_a_removed_member_falls_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_the_api_deadline_bounds_admission_time"
+  ]
+}

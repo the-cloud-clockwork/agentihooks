@@ -48,20 +48,27 @@ jobs:
       - name: Check out the protected grader
         env:
           BASE: ${{ inputs.base }}
-        run: |
-          git fetch --no-tags origin "${BASE#origin/}"
-          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+        run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
-      - name: Own rules hold on their fixtures and the code
+      - name: Shared Thread patches keep an exact shrinking baseline
         env:
-          RULES: .semgrep
+          BASE: ${{ inputs.base }}
         run: |
-          # Callers ignore their fixture folder; an empty ignore file in a fresh copy grades every fixture.
-          copy="$(mktemp -d -p "$RUNNER_TEMP")"
-          cp -r "$RULES" "$copy/rules"
-          : > "$copy/.semgrepignore"
-          (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
-          semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .
+          base="$(git merge-base "$BASE" HEAD)"
+          grader=scripts/ci_thread_patches.py
+          if [[ -f "$RUNNER_TEMP/grader/$grader" ]]; then grader="$RUNNER_TEMP/grader/$grader"; fi
+          python "$grader" --root "$PWD" --base "$base" --report "$RUNNER_TEMP/thread-patches.json" \
+            --rule .semgrep-incidents/hive-thread-mock-alive-leaks.yml \
+            --rule "$RUNNER_TEMP/grader/.semgrep-incidents/hive-thread-mock-alive-leaks.yml"
+
+      - name: Retain every shared Thread patch identity
+        if: always()
+        uses: ./.github/actions/retry-upload
+        with:
+          name: shared-thread-patches
+          path: ${{ runner.temp }}/thread-patches.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Outage rules for tests hold on every test file
         env:
@@ -73,6 +80,19 @@ jobs:
             if [[ -e "$RUNNER_TEMP/grader/$rule" ]]; then args+=(--config "$RUNNER_TEMP/grader/$rule"); fi
           done
           semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files "${args[@]}" tests
+
+      - name: Ledger load CPU budgets grade the executable gate
+        env:
+          RULE: .semgrep/features/ledger-load-process-cpu-budgets.yml
+        run: |
+          args=(--config "$RULE")
+          if [[ -e "$RUNNER_TEMP/grader/$RULE" ]]; then args+=(--config "$RUNNER_TEMP/grader/$RULE"); fi
+          semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files "${args[@]}" tests/ledger_load/gate.py
+
+      - name: Ledger load CPU source guard detects faults and accepts separate processes
+        run: |
+          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -m pytest -q --confcutdir=tests/ledger_load tests/ledger_load/source_guard_probe.py
 
       - name: New test waits keep a bound of ten seconds or more
         env:
@@ -89,12 +109,13 @@ jobs:
           BASE: ${{ inputs.base }}
         run: |
           git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "cannot read base $BASE" >&2; exit 1; }
+          baseline="$(git merge-base "$BASE" HEAD)"
           for list in .semgrep/*-allowlist.json; do
-            if ! git cat-file -e "$BASE:$list" 2>/dev/null; then
+            if ! git cat-file -e "$baseline:$list" 2>/dev/null; then
               echo "The base holds no $list; the head list starts it"
               continue
             fi
-            previous="$(git show "$BASE:$list")"
+            previous="$(git show "$baseline:$list")"
             LIST="$list" PREVIOUS="$previous" python - <<'PY'
           import json
           import os
@@ -108,7 +129,6 @@ jobs:
           print(f"{os.environ['LIST']} exceptions: {len(current)} of {len(previous)}")
           PY
           done
-          baseline="$(git merge-base "$BASE" HEAD)"
           BASELINE="$baseline" python - <<'PY'
           import os
           import subprocess
@@ -172,30 +192,17 @@ jobs:
           sha="$(git merge-base "$BASE" HEAD)"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-      # A rule that times out drops its findings, so a scan whose only errors are timeouts runs once more.
-      - name: Fail on findings new against the base
+      - name: Scan own rules and new findings in parallel
+        timeout-minutes: 4
         env:
+          RULES: .semgrep
           BASE: ${{ steps.baseline.outputs.sha }}
           CONFIGS: p/ci p/secrets p/python .semgrep-incidents
-          EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag
+          EXCLUDE_RULES: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag hive-thread-mock-alive-leaks
           TIMEOUT: "30"
-        run: |
-          args=()
-          for config in $CONFIGS; do args+=(--config "$config"); done
-          args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")
-          for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "$rule"); done
-          report="$RUNNER_TEMP/semgrep.json"
-          scan() {
-            semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report"
-          }
-          code=0
-          scan || code=$?
-          if [[ "$code" != 0 ]] && jq -e '(.results | length) == 0 and (.errors | length) > 0 and all(.errors[]; .type == "Timeout")' "$report" > /dev/null 2>&1; then
-            echo "Semgrep timed out with no other error, scanning once more: $(jq -r '[.errors[] | "\(.rule_id) on \(.path)"] | unique | join(", ")' "$report")" >&2
-            code=0
-            scan || code=$?
-          fi
-          exit "$code"
+          WORKER_SECONDS: "180"
+          WORKER_GRACE: "5"
+        run: exec bash .github/scripts/semgrep-parallel.sh parallel
 
   feature-tests:
     concurrency:
@@ -222,16 +229,74 @@ jobs:
           fi
           test "$(semgrep --version)" = "$SEMGREP_VERSION"
 
+      - name: Install PyYAML
+        run: python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2
+
       - name: Operator feature regressions and passing fixtures
+        env:
+          BASH_ENV: .github/scripts/semgrep-concurrency.sh
         run: semgrep --metrics off --test --strict .semgrep/features
 
       # Each rule matches a pattern behind an outage; the scan job fails only instances new against the base.
       - name: Outage rules fire on their planted faults and pass their clean cases
+        env:
+          BASH_ENV: .github/scripts/semgrep-concurrency.sh
         run: |
           copy="$(mktemp -d -p "$RUNNER_TEMP")"
           cp -r .semgrep-incidents "$copy/rules"
           : > "$copy/.semgrepignore"
-          (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
+          cd "$copy"
+          code=0
+          semgrep test --json --strict rules > report.json || code=$?
+          python - "$code" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          import yaml
+
+          text = Path("report.json").read_text()
+          report = json.loads(text) if text.strip() else {}
+          files = sorted(path for path in Path("rules").rglob("*") if path.is_file())
+          configs = [
+              path
+              for path in files
+              if path.suffix in {".yml", ".yaml"} and not path.name.endswith((".test.yml", ".test.yaml"))
+          ]
+          checks = {
+              (Path(name).resolve(), rule): check
+              for name, result in report.get("results", {}).items()
+              for rule, check in result.get("checks", {}).items()
+          }
+          problems = [] if sys.argv[1] == "0" else [f"semgrep exited {sys.argv[1]}"]
+          declared = []
+          for path in configs:
+              try:
+                  declared += [(path, rule["id"]) for rule in yaml.safe_load(path.read_text())["rules"]]
+              except (yaml.YAMLError, KeyError, TypeError) as error:
+                  problems.append(f"{path}: declares no readable rule ids: {error!r}")
+          if not declared:
+              problems.append("rules: no outage rule ids to grade")
+          for path, rule in declared:
+              check = checks.get((path.resolve(), rule))
+              if check is None:
+                  problems.append(f"{path}: {rule} has no test result")
+              elif not check["passed"]:
+                  problems.append(f"{path}: {rule} failed: {json.dumps(check['matches'])}")
+          for key in ("config_missing_tests", "config_missing_fixtests", "config_with_errors"):
+              problems += [f"{key}: {json.dumps(item)}" for item in report.get(key, [])]
+          stems = {(path.parent, path.name.rsplit(".", 1)[0]) for path in configs}
+          problems += [
+              f"{path}: pairs with no rule file"
+              for path in files
+              if path not in configs and (path.parent, path.name.split(".")[0]) not in stems
+          ]
+          passed = sum(checks.get((path.resolve(), rule), {}).get("passed") is True for path, rule in declared)
+          print(f"{passed}/{len(declared)} outage rule tests passed in {len(configs)} rule files")
+          for problem in problems:
+              print(problem)
+          sys.exit(1 if problems else 0)
+          PY
 
   charts:
     concurrency:
@@ -247,6 +312,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -269,24 +335,29 @@ jobs:
         with:
           version: v3.18.6
 
+      - name: API singleton rollouts need no surge capacity
+        run: |
+          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/api_rollout.py
+          python tests/chart_api.py deploy/helm/agentihooks-swarm
+          python tests/ci_charts/api_checker_mutation.py
+
       - name: Check out the protected grader
         env:
           BASE: ${{ inputs.base }}
-        run: |
-          git fetch --no-tags --depth=1 origin "${BASE#origin/}"
-          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+        run: git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"
 
       - name: Guard rules hold on their fixtures and at their computed floors
         env:
           BASE: ${{ inputs.base }}
         run: |
-          git fetch --no-tags --depth=1 origin "${BASE#origin/}"
+          base="$(git merge-base "$BASE" HEAD)"
           grader=scripts/ci_semgrep_floors.py
-          if git cat-file -e FETCH_HEAD:scripts/ci_semgrep_floors.py; then
+          if git cat-file -e "$base:scripts/ci_semgrep_floors.py"; then
             grader="$RUNNER_TEMP/ci_semgrep_floors.py"
-            git show FETCH_HEAD:scripts/ci_semgrep_floors.py > "$grader"
+            git show "$base:scripts/ci_semgrep_floors.py" > "$grader"
           fi
-          python "$grader" check --base FETCH_HEAD
+          python "$grader" check --base "$base"
 
       - name: A chart version bump leaves every pod template unchanged
         run: |

@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_assigned:c037ddffe3a5186e1a7a49fd7f5aff3d8257678ad8683c0b4a1e69a2df957451": {
+    "reader": "standards-reader",
+    "reason": "Before this subset test can succeed, groups must contain collect, test-count and split support identities. expected_shards constructs only unit (...) identities, disjoint from those support jobs. Therefore expected <= groups.keys() implies a strict subset here; equality is unreachable after the preceding guard."
+  }
+}

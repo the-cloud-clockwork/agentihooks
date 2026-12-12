@@ -1,0 +1,15 @@
+{
+  "id": "spawn-stall-watch-closes-across-contexts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-stall-context-reset",
+  "behaviour": "A spawn stall watch routes step failures to its own callback while it is open, in the context that opened it and in contexts copied from that one. Closing it never raises, from that context or from a caller on another thread and context, and always runs its final observation. Once closed, every context that saw its callback falls back to the failure callback that was in place before it opened, and a caller context that never saw the watch keeps its own callback. A new watch skips the closed callbacks its context still holds, and a reset that fails for any reason other than a token from another context still raises.",
+  "seam": "scripts.swarm.health.spawn_stall.watch entered on one context and closed on another, scripts.swarm.timing.on_failure and scripts.swarm.timing.step reading scripts.swarm.timing.ON_FAILURE",
+  "tests": [
+    "tests/swarm/test_spawn_stall_context.py::test_a_watch_closed_in_its_own_context_restores_the_previous_callback",
+    "tests/swarm/test_spawn_stall_context.py::test_a_watch_opened_on_a_worker_context_closes_from_the_caller_and_leaves_no_live_callback",
+    "tests/swarm/test_spawn_stall_context.py::test_an_inner_scope_closed_from_the_caller_falls_back_to_its_open_outer_scope",
+    "tests/swarm/test_spawn_stall_context.py::test_an_outer_scope_closed_from_the_caller_keeps_an_open_inner_scope",
+    "tests/swarm/test_spawn_stall_context.py::test_a_new_scope_skips_the_closed_scopes_its_context_still_holds",
+    "tests/swarm/test_spawn_stall_context.py::test_a_reset_failing_for_another_reason_still_raises"
+  ]
+}

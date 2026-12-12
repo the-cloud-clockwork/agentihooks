@@ -7,7 +7,9 @@ import re
 import subprocess
 import zipfile
 import zlib
+from copy import deepcopy
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -149,6 +151,10 @@ LAB_VERDICT = """if ! NEEDS=$(jq -c --arg event "${EVENT:-}" '
 fi
 """
 
+QUEUE_LAB_VERDICT = LAB_VERDICT.replace(
+    'if $event != "pull_request" then .', 'if $event != "pull_request" and $event != "merge_group" then .'
+)
+
 
 def gate_steps(
     selected: bool = False,
@@ -242,6 +248,34 @@ def test_only_sonar(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**aggregation, "run": run}, *rest]
 
 
+def sonar_preparation(steps: object, reverse: bool = False) -> list[dict[str, Any]] | None:
+    if not isinstance(steps, list) or not steps or not isinstance(steps[0], dict):
+        return None
+    [aggregation, *rest] = cast("list[dict[str, Any]]", steps)
+    run = aggregation.get("run")
+    if not isinstance(run, str):
+        return None
+    selected = '+ (if $scope == "full" then ["split", "unit", "shard-check"]'
+    skipped = 'or (.key == "helm-kind" and .value.result == "skipped" and $kind == "false")'
+    changes = (
+        (
+            selected,
+            '+ (if has("sonar-prepare") and ."sonar-prepare".result != "skipped" then ["sonar-prepare"] else [] end)\n      '
+            + selected,
+        ),
+        (
+            skipped,
+            skipped + ' or (.key == "sonar-prepare" and .value.result == "skipped" and $event != "pull_request")',
+        ),
+    )
+    for before, after in changes:
+        old, new = (after, before) if reverse else (before, after)
+        if run.count(old) != 1:
+            return None
+        run = run.replace(old, new, 1)
+    return [{**aggregation, "run": run}, *rest]
+
+
 def ledger_required(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     [aggregation, *rest] = steps
     return [{**aggregation, "run": aggregation["run"].replace(*LEDGER_REQUIRED)}, *rest]
@@ -263,8 +297,13 @@ def split_required(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**aggregation, "run": run}, *rest]
 
 
-def summary_steps() -> list[dict[str, Any]]:
+@cache
+def _summary_steps() -> list[dict[str, Any]]:
     return yaml.safe_load(Path(__file__).with_name("ci_gate_summary_steps.yml").read_text())
+
+
+def summary_steps() -> list[dict[str, Any]]:
+    return deepcopy(_summary_steps())
 
 
 def pipefail_summary(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -321,6 +360,12 @@ def lab_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Prefix the aggregation with the lab verdict that grades authoritative gates on pull requests."""
     [aggregation, *rest] = steps
     return [{**aggregation, "run": LAB_VERDICT + aggregation["run"]}, *rest]
+
+
+def queue_lab_verdict(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Prefix the aggregation with the lab verdict that grades authoritative gates on pull requests and merge groups."""
+    [aggregation, *rest] = steps
+    return [{**aggregation, "run": QUEUE_LAB_VERDICT + aggregation["run"]}, *rest]
 
 
 def reuse_job() -> dict[str, Any]:

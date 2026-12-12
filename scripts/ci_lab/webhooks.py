@@ -30,6 +30,7 @@ PLANT_PREFIX = "refs/heads/diffcheck/lab-plant-"
 CLOSED = "closed"
 PULL_ACTIONS = frozenset({"opened", "synchronize", "reopened", CLOSED})
 NOTICE_FIELDS = ("repo", "head", "base", "actor")
+RERUN = "rerequested"
 NOTICE_SECRET_ENV = "AGENTIHOOKS_CI_LAB_NOTICE_SECRET"
 NO_NOTICE_SECRET = f"{NOTICE_SECRET_ENV} must be set to verify lab head notices"
 
@@ -153,12 +154,22 @@ def head_events(name: str | None, payload: Mapping[str, Any]) -> Sequence[HeadEv
 
 
 def notice_event(payload: Mapping[str, Any]) -> HeadEvent:
-    """Return the head a signed head notice names, refusing a notice without non empty repo, head, base and actor."""
+    """Return the head a signed head notice names, refusing a notice without non empty repo, head, base and actor.
+
+    A notice whose action is rerequested names a positive whole pull request number and becomes the rerequested
+    check run head a GitHub rerequest of that pull request head's lab check records; a notice with any other action
+    is refused, and one without an action is a pushed head.
+    """
     values = [payload[field] for field in NOTICE_FIELDS]
     if not all(isinstance(value, str) and value for value in values):
         raise ValueError(f"a lab head notice needs non empty {', '.join(NOTICE_FIELDS)}")
     repo, head, base, actor = values
-    return HeadEvent(NOTICE, repo, head, base, actor, PUSHED)
+    if "action" not in payload:
+        return HeadEvent(NOTICE, repo, head, base, actor, PUSHED)
+    number = payload.get("pull_number")
+    if payload["action"] != RERUN or type(number) is not int or number < 1:
+        raise ValueError(f"a lab rerequest notice names action {RERUN} and a pull request number")
+    return HeadEvent("check_run", repo, head, base, actor, RERUN, pull_number=number)
 
 
 def head_data(event: HeadEvent) -> dict[str, str | int]:

@@ -1,0 +1,10 @@
+{
+  "id": "hive-pods-take-optional-priority-class",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2944",
+  "behaviour": "The swarm chart takes an optional workers.priorityClassName and renders it as the priorityClassName of every hive pod, in a full install and in a hiveOnly install, and a workers.hives entry inherits it or sets its own. Left empty, the default, it renders nothing, so the chart output and every hive stay as they were, and the ordinary worker, the controller with its runtime worker pod policy and every other workload never take it.",
+  "seam": "workers.priorityClassName to the pod spec of the worker hive Deployment in the swarm chart worker hive template",
+  "tests": [
+    "tests/test_swarm_chart_hive_priority.py::test_only_the_hive_pod_spec_renders_the_optional_workers_priority_class"
+  ]
+}

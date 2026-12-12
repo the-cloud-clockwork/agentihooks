@@ -1,0 +1,12 @@
+{
+  "id": "inbox-wake-timer-ladder",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "An unanswered message wakes its idle pane up to three times one window apart and then escalates to the master and then the operator on durable timers without the tick, while a busy pane escalates without being typed into and master mail escalates straight to the operator.",
+  "seam": "scripts.hub.inbox_wake.InboxWake handle with scripts.hub.timers.Timers firing its deadlines, on the in memory event bus with a fakeredis inbox store and fake herdr and ledger",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_timer_retries_three_wakes_then_escalates_to_master_and_operator_without_tick",
+    "tests/hub/test_inbox_wake.py::test_busy_pane_escalates_on_timer_and_never_receives_typed_input",
+    "tests/hub/test_inbox_wake.py::test_master_mail_uses_timer_to_escalate_straight_to_operator"
+  ]
+}

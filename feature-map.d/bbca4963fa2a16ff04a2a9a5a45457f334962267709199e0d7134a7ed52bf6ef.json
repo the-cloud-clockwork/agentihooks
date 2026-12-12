@@ -1,0 +1,16 @@
+{
+  "id": "swarm-plan-task-focus-stored-on-planned-work",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-focus-hold-starves-swarm",
+  "behaviour": "A focus written on a plan lane task is stored on the work that task plans: the task it enhances, else its phase when it enhances no task on the ledger. Focus coverage follows ancestry and the tasks a planner adds hang under the phase, so the focus keeps covering them once the plan task is done and the claim gate does not hold them. Unfreeze on the plan task clears the focus stored for it and no freeze on that node. A focus on any other task, and a freeze on a plan task, keep the target as sent. Only a write on a plan lane task pays for the lookup: an unfreeze on any other task projects the ledger once, as before.",
+  "seam": "scripts.swarm_ledger.ledger_freezes.apply on freeze_set focus and freeze_clear ops, read back through the ledger freezes and the claim gate scripts.swarm.freeze.held",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_focus_on_a_phase_plan_task_is_stored_on_its_phase_and_holds_the_tasks_its_planner_adds",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_focus_on_an_enhancement_plan_task_is_stored_on_the_task_it_enhances",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_other_focus_and_freeze_writes_keep_the_target_as_sent",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_plan_task_that_enhances_no_task_on_the_ledger_is_focused_on_its_phase",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_unfreezing_a_plan_task_clears_the_focus_stored_for_it_and_no_freeze_on_its_phase",
+    "tests/swarm_ledger/test_focus_release_cost.py::test_a_clear_outside_the_plan_lane_projects_the_ledger_once",
+    "tests/swarm_ledger/test_focus_release_cost.py::test_a_clear_calls_the_same_writer_functions_whatever_the_freeze_row_count"
+  ]
+}

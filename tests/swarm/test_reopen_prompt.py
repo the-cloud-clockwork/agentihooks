@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from scripts.swarm import prompt
@@ -29,13 +31,18 @@ def test_master_keeps_the_previous_summary_for_when_the_operator_writes(monkeypa
 
 
 @pytest.mark.parametrize("summary", ["", "Summary\nWe stopped with the parser finished."])
-def test_the_master_opening_prompt_orders_no_first_contact(monkeypatch, tmp_path, summary):
+def test_the_master_opening_prompt_orders_no_first_contact(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, summary: str
+) -> None:
     monkeypatch.setenv("LEDGER_DIR", str(tmp_path))
     legacy_page.store(tmp_path, "sw", {"overview": f"Intent.\n\n{summary}"})
     text = prompt.build_master("sw", "/repo", "sw-master-1", {"seat": "master@sw"})
     assert [phrase for phrase in FIRST_CONTACT if phrase in text] == []
     assert prompt.FIRST_CONTACT in text
-    assert "on the page and closes the message. Answer what the operator types in this pane here.\n" in text
+    assert 'agentihooks msg reply <id> "<text>", so the answer shows under his line.' in text
+    assert (
+        "Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger." in text
+    )
     assert (
         "When he asks for his ledger link, answer with the line agentihooks swarm sw --as sw-master-1 url prints."
         in text

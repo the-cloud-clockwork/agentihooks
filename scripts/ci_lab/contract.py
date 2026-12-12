@@ -51,14 +51,13 @@ SLOTS_BUSY = "ci_lab_slots_busy"
 SLOTS_WANTED = "ci_lab_slots_wanted"
 QUEUE_WAIT_SECONDS = "ci_lab_queue_wait_seconds"
 UNIT_DURATION_SECONDS = "ci_lab_unit_duration_seconds"
+UNIT_PEAK_MEMORY_BYTES = "ci_lab_unit_peak_memory_bytes"
 CACHE_HITS_TOTAL = "ci_lab_cache_hits_total"
 CACHE_MISSES_TOTAL = "ci_lab_cache_misses_total"
 MIRROR_AGE_SECONDS = "ci_lab_mirror_age_seconds"
 NODE_MIRROR_AGE_SECONDS = "ci_lab_node_mirror_age_seconds"
 CORE_SECONDS_TOTAL = "ci_lab_core_seconds_total"
 HEADS_GRADED_TOTAL = "ci_lab_heads_graded_total"
-BUDGET_FRACTION = "ci_lab_budget_fraction"
-CLASS_SHED = "ci_lab_class_shed"
 UNITS_REDELIVERED_TOTAL = "ci_lab_units_redelivered_total"
 UNITS_LOST_TOTAL = "ci_lab_units_lost_total"
 UNITS_OVERDUE = "ci_lab_units_overdue"
@@ -75,14 +74,13 @@ METRICS: Mapping[str, tuple[str, ...]] = {
     SLOTS_WANTED: (),
     QUEUE_WAIT_SECONDS: ("class",),
     UNIT_DURATION_SECONDS: ("kind",),
+    UNIT_PEAK_MEMORY_BYTES: ("kind",),
     CACHE_HITS_TOTAL: ("cache",),
     CACHE_MISSES_TOTAL: ("cache",),
     MIRROR_AGE_SECONDS: (),
     NODE_MIRROR_AGE_SECONDS: ("node",),
     CORE_SECONDS_TOTAL: ("class",),
     HEADS_GRADED_TOTAL: ("class", "conclusion"),
-    BUDGET_FRACTION: (),
-    CLASS_SHED: ("class",),
     UNITS_REDELIVERED_TOTAL: (),
     UNITS_LOST_TOTAL: (),
     UNITS_OVERDUE: (),

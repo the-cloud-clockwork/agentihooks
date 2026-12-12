@@ -37,8 +37,8 @@ GOLDEN = {
     "static": "static-v1-4b187fa1f86aed0defbd09ab7e347535ff7dc1ebe68ce7632699bb2dcae59ffb",
     "static-head-sha": "static-v1-0d05572ff3f264c1b9c4b5edd4bd8a78c36b64878ade38a16d05140e9d9b266d",
     "test": "test-v1-28f019682121264e77614e24d678af401a7a77368780a802738e2ec4ce4c0b77",
-    "stats": "stats-v4-575ab5687b8d822c805980e1ad15d07559b0bf7f37e60b03e2c48ee53c714d5a",
-    "mutant": "mutant-v1-d7fa3cbcb90e677e8e1844e25015e79435052a2a335515e5f8f4a4cb5519509b",
+    "stats": "stats-v5-d8a54e10508ecc2e9e5b2ef48000d23db731e5c29e537bbdc340f59b45c8f967",
+    "mutant": "mutant-v1-c62c9b700540be0b5e719fc39ba7d778118538887076daa265a4294fcb48fc6b",
     "grade": "grade-v1-3239f51cc667199b67c460ae7e6c8ad5b90dc61f64ca223571b6211149514455",
 }
 
@@ -84,6 +84,7 @@ def cases() -> dict[str, tuple[Callable[[Any], str], Any]]:
                 scope={"scripts/app.py": (6, 7)},
                 measured=True,
                 discovery="3" * 64,
+                reads=("assets/a.json", "feature-map.json"),
                 sources={"pyproject.toml": SHA256["pyproject.toml"], "uv.lock": SHA256["uv.lock"]},
                 options=("-p", "no:cacheprovider"),
                 lockfile="8" * 64,
@@ -188,8 +189,15 @@ def test_flipping_any_single_input_gives_a_new_key(kind: str) -> None:
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_golden_keys_for_the_fixture_tree(kind: str) -> None:
+    import json
+    import os
+
     build, inputs = cases()[kind]
-    assert build(inputs) == GOLDEN[kind]
+    actual = build(inputs)
+    if folder := os.environ.get("PROOF_REPORT_DIR"):
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        (Path(folder) / f"digest-golden-{kind}.json").write_text(json.dumps({kind: actual}))
+    assert actual == GOLDEN[kind]
 
 
 @pytest.mark.parametrize("name", ("uv.lock", "pyproject.toml"))
@@ -233,13 +241,23 @@ def test_a_schema_bump_is_a_cold_cache(kind: str, monkeypatch: pytest.MonkeyPatc
     assert after != before
 
 
-def test_stats_key_is_the_stats_cache_identity(tmp_path: Path) -> None:
-    _, inputs = cases()["stats"]
+@pytest.mark.feature("mutation-stats-resource-reads")
+@pytest.mark.parametrize("reads", [None, (), ("feature-map.json",)])
+def test_stats_key_is_the_stats_cache_identity(tmp_path: Path, reads: tuple[str, ...] | None) -> None:
+    _, original = cases()["stats"]
+    inputs = replace(original, reads=reads)
     values = (stats_cache.SCHEMA, dict(inputs.sources), list(inputs.options), inputs.lockfile)
     context = {**dict(zip(stats_cache.CONTEXT_FIELDS, values)), "inventory": ["scripts/app.py"]}
     stored = StoredStats(tmp_path, tmp_path, context, {"scripts/app.py": [6, 7]})
     scope = stored.scope(dict(inputs.inputs))
-    identity = stored.identity(inputs.path, dict(inputs.inputs), scope, inputs.measured, inputs.discovery)
+    identity = stored.identity(
+        inputs.path,
+        dict(inputs.inputs),
+        scope,
+        inputs.measured,
+        inputs.discovery,
+        list(reads) if reads is not None else None,
+    )
     assert digests.SCHEMAS["stats"] == stats_cache.SCHEMA
     assert digests.stats_key(inputs) == f"stats-v{stats_cache.SCHEMA}-{identity}"
 

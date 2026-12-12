@@ -126,7 +126,15 @@ import watch_ledger  # noqa: E402
 
 from scripts.gates.base import Who
 from scripts.inbox import outbox
-from scripts.swarm_ledger import ledger_phases, ledger_plans, ledger_task_duplicates, ports, storage, workflow_task
+from scripts.swarm_ledger import (
+    ledger_phases,
+    ledger_plans,
+    ledger_task_duplicates,
+    ports,
+    storage,
+    task_branches,
+    workflow_task,
+)
 from scripts.swarm_ledger.repository import postgres
 
 repository = storage.default()
@@ -173,6 +181,7 @@ ADD_ONLY_FLAGS: tuple[tuple[str, object, str], ...] = (
     ("case", None, "only task add sets it"),
     ("push", "", "use contract.push=yes"),
     ("artifact", False, "use artifact=yes"),
+    ("critical", False, "only task add sets it"),
     ("workstation", False, "use workstation=yes"),
     ("profile", None, "use profile=NAME"),
     ("requires_harness", None, "use requires_harness=claude or requires_harness=codex"),
@@ -721,7 +730,7 @@ def with_status(args, **fields):
     return {**fields, "status": args.status} if args.status else fields
 
 
-def cmd_followup(args):
+def cmd_followup(args: argparse.Namespace) -> None:
     if args.action == "add":
         send(
             args,
@@ -729,6 +738,7 @@ def cmd_followup(args):
             list="followups",
             text=args.value,
             **({"needs_operator": True} if args.needs_operator else {}),
+            **({"critical": True} if args.critical else {}),
             **({"not_duplicate": args.not_duplicate} if args.not_duplicate else {}),
             **hive_fields(args),
             **({"task": task} if (task := os.environ.get("AGENTIHOOKS_SWARM_TASK")) else {}),
@@ -800,7 +810,8 @@ def filing(args: argparse.Namespace, kind: str, item: str, fields: dict[str, Any
         return {}
     his_words(args, "order")
     order = op("order_set", args, item=item, quote=args.quote, filing=True)
-    reason = order_refusal(post(args, [op(kind, args, **fields), order]), order)
+    quoted = {"quote": args.quote} if kind == "task_add" else {}
+    reason = order_refusal(post(args, [op(kind, args, **fields, **quoted), order]), order)
     if not reason:
         return {}
     print(f"not ordered: {reason}", file=sys.stderr)
@@ -976,7 +987,7 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
     contract = {k: getattr(args, k) for k in ("must", "check", "judge", "push") if getattr(args, k)}
     if contract:
         lists["contract"] = contract
-    lists.update((key, True) for key in ("artifact", "follow_up", "workstation") if getattr(args, key))
+    lists.update((key, True) for key in ("artifact", "follow_up", "critical", "workstation") if getattr(args, key))
     options = (
         ("kind", args.kind),
         ("profile", args.profile),
@@ -997,8 +1008,8 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
     return lists
 
 
-def _task_set_fields(values):
-    fields = dict(value.split("=", 1) for value in values if "=" in value)
+def _task_set_fields(values: list[str]) -> dict[str, Any]:
+    fields: dict[str, Any] = dict(value.split("=", 1) for value in values if "=" in value)
     if len(fields) != len(values):
         sys.exit("task set takes FIELD=VALUE pairs")
     for key in (
@@ -1027,10 +1038,10 @@ def _task_set_fields(values):
         if not isinstance(fields.get(name, {}), dict):
             sys.exit(f"task set takes {name}=VALUE or {name}.KEY=VALUE pairs, not both")
         fields.setdefault(name, {})[sub] = fields.pop(dotted)
-    return fields
+    return _task_set_objects(fields)
 
 
-def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
+def task_branch_fields(args: argparse.Namespace, fields: dict[str, Any]) -> dict[str, Any]:
     if "branch" not in fields:
         return fields
     swarm = ports.swarm()
@@ -1039,11 +1050,11 @@ def task_branch_fields(args: argparse.Namespace, fields: dict) -> dict:
     except swarm.store.SwarmError:
         return fields
     task = resource(args.slug, f"tasks/{args.id}")
-    branches = {**task.get("repository_branches", {}), **fields.get("repository_branches", {})}
+    branches = task_branches.set_branch(
+        {**task.get("repository_branches", {}), **fields.get("repository_branches", {})}, repo, fields["branch"]
+    )
     if fields["branch"]:
         branches[repo] = fields["branch"]
-    else:
-        branches.pop(repo, None)
     return {**fields, "repository_branches": branches}
 
 
@@ -1086,6 +1097,22 @@ def refuse_plain_objects(fields):
             sys.exit(
                 f"task set takes one {name}.KEY=VALUE pair per key among {allowed}, e.g. {example}, not {name}=VALUE"
             )
+
+
+def _task_set_objects(fields: dict[str, Any]) -> dict[str, Any]:
+    for name in set(ledger_tasks.OBJECT_FIELDS).intersection(fields):
+        value = fields[name]
+        if isinstance(value, dict):
+            continue
+        try:
+            decoded = json.loads(value)
+        except json.JSONDecodeError:
+            decoded = None
+        if not isinstance(decoded, dict):
+            refuse_plain_objects({name: value})
+            sys.exit(f"task set takes {name} as a JSON object")
+        fields[name] = decoded
+    return fields
 
 
 def cmd_prompt(args):
@@ -1161,6 +1188,7 @@ def build_parser() -> argparse.ArgumentParser:
     followup.add_argument("value")
     followup.add_argument("--status")
     followup.add_argument("--needs-operator", action="store_true")
+    followup.add_argument("--critical", action="store_true", help="mark the follow up critical")
     followup.add_argument("--hive", help="hive whose master owns the new follow up")
     followup.add_argument(
         "--not-duplicate",
@@ -1247,6 +1275,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--scaffold", action="store_true", help="create the task's work folder now and store it as its workspace"
     )
     task.add_argument("--artifact", action="store_true", help="the operator asked this task for a file to review")
+    task.add_argument("--critical", action="store_true", help="file a critical follow up task without a freeze")
     task.add_argument(
         "--workstation",
         action="store_true",

@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__github:20d4d7f38ef5bafadf8bec81dd729d554ebd349803c6899a71b05d1f8afe0933": {
+    "reader": "standards_reader",
+    "reason": "urllib.request.Request.add_header stores key.capitalize(), so \"AUTHORIZATION\" and \"Authorization\" both become Authorization in header_items(), and the request sent is identical."
+  }
+}

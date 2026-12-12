@@ -3,6 +3,7 @@ import os
 import subprocess
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -10,8 +11,11 @@ import yaml
 _ROOT = Path(__file__).resolve().parents[1]
 
 
-def _workflow(name):
-    return yaml.safe_load((_ROOT / ".github/workflows" / name).read_text())
+def _workflow(name: str) -> Any:
+    from scripts import ci_gate_queue
+
+    workflow = yaml.safe_load((_ROOT / ".github/workflows" / name).read_text())
+    return ci_gate_queue.normalize({name: workflow})[name]
 
 
 def test_ci_creates_no_commits_or_bot_pull_requests():
@@ -60,7 +64,7 @@ PRECOLLECTED_ADOPT = (
 ADOPT_ENV = {"PYTHON_VERSION": "${{ matrix.python-version }}"}
 
 
-def test_unit_shards_adopt_dev_durations_through_the_script_before_the_tests_run():
+def test_unit_shards_adopt_dev_durations_through_the_script_before_the_tests_run() -> None:
     jobs = _workflow("test.yml")["jobs"]
     step = next(s for s in jobs["split"]["steps"] if s.get("name") == "Adopt latest dev durations")
     assert step["run"].strip() in (ADOPT, PRECOLLECTED_ADOPT)
@@ -74,7 +78,7 @@ def test_unit_shards_adopt_dev_durations_through_the_script_before_the_tests_run
         "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
     }
     assert steps.index(download) < next(i for i, s in enumerate(steps) if s.get("name") == "Run tests")
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict"]
+    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority"]
 
 
 def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves():

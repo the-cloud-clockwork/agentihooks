@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_admit_command:d72ac4864a0d67c90fc300bcb0d39f5ce88cd212314f4f8dd71b38ccc63a4b9a": {
+    "reader": "standards_reader",
+    "reason": "None and \"\" both reach the source.event or 'unnamed' branch in _identities, and no comparison in admit or _refusal distinguishes them, so the Admission is identical."
+  }
+}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import inspect
 import json
@@ -9,13 +10,13 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
-import install
 import pytest
 
 from hooks.lifecycle import deps_kick
-from scripts import deps_preflight, tool_deps
+from scripts import deps_preflight, install, tool_deps
 
 
 @pytest.fixture
@@ -43,6 +44,88 @@ def _tool(env) -> dict:
         "check": ["sh", "-c", f"echo x >> {calls}; test -e {marker}"],
         "install": ["touch", str(marker)],
     }
+
+
+def test_npm_dep_with_several_packages_reports_missing_one_as_unsatisfied(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"js-yaml"}
+    dep = deps_preflight.Dep(
+        id="dual-npm",
+        kind="npm",
+        check=("npm", "ls", "--global", "js-yaml", "playwright-core"),
+        install=("npm", "install", "--global", "js-yaml@^4.1.0", "playwright-core@^1.52.0"),
+    )
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        packages = set(argv[3:])
+        code = 0 if installed & packages else 1
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deps_preflight.satisfied(dep) is False
+
+
+def test_npm_multi_package_check_runs_each_package_with_the_check_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"js-yaml", "playwright-core"}
+    dep = deps_preflight.Dep(
+        id="dual-npm",
+        kind="npm",
+        check=("npm", "ls", "--global", "js-yaml", "playwright-core"),
+        install=("npm", "install", "--global", "js-yaml@^4.1.0", "playwright-core@^1.52.0"),
+    )
+    seen_timeouts: list[object] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        seen_timeouts.append(kwargs.get("timeout"))
+        packages = set(argv[3:])
+        code = 0 if installed >= packages else 1
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deps_preflight.satisfied(dep) is True
+    assert seen_timeouts
+    assert all(timeout == deps_preflight.CHECK_TIMEOUT_SECONDS for timeout in seen_timeouts)
+
+
+def test_absent_npm_dep_with_one_package_still_installed_is_unsatisfied(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"js-yaml"}
+    dep = deps_preflight.Dep(
+        id="dual-npm-absent",
+        kind="npm",
+        check=("npm", "ls", "--global", "js-yaml", "playwright-core"),
+        install=("npm", "uninstall", "--global", "js-yaml", "playwright-core"),
+        present=False,
+    )
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        packages = set(argv[3:])
+        code = 0 if installed & packages else 1
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deps_preflight.satisfied(dep) is False
+
+
+def test_npm_check_flag_token_is_not_run_as_its_own_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed = {"js-yaml", "playwright-core"}
+    dep = deps_preflight.Dep(
+        id="dual-npm-flagged",
+        kind="npm",
+        check=("npm", "ls", "--global", "--depth=0", "js-yaml", "playwright-core"),
+        install=("npm", "install", "--global", "js-yaml@^4.1.0", "playwright-core@^1.52.0"),
+    )
+    seen_argvs: list[tuple[str, ...]] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        seen_argvs.append(tuple(argv))
+        packages = {token for token in argv[3:] if not token.startswith("-")}
+        code = 0 if packages and installed >= packages else 1
+        return subprocess.CompletedProcess(argv, code)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deps_preflight.satisfied(dep) is True
+    assert len(seen_argvs) == 2
+    assert all("--depth=0" in argv[3:-1] for argv in seen_argvs)
+    assert {argv[-1] for argv in seen_argvs} == {"js-yaml", "playwright-core"}
 
 
 def test_missing_installable_dep_is_installed_and_logged(env):
@@ -164,6 +247,164 @@ def test_ensure_with_every_declared_dependency_installed_runs_no_install(env, tm
     assert deps_preflight.ensure(quiet=True) == 0
 
 
+def _failing_tool(env) -> dict:
+    marker, calls = env["marker"], env["calls"]
+    script = env["manifest"].parent / "fail-install.sh"
+    lines = "\n".join(f'echo "line-{n:02d}" >&2' for n in range(1, 13))
+    script.write_text(f"#!/bin/sh\n{lines}\nexit 7\n")
+    script.chmod(0o755)
+    return {
+        "id": "flaky-tool",
+        "kind": "uv-tool",
+        "check": ["sh", "-c", f"echo x >> {calls}; test -e {marker}"],
+        "install": ["sh", str(script)],
+    }
+
+
+def test_ensure_reports_a_failed_install_with_argv_exit_code_and_stderr_tail(env, capsys):
+    env["write"]([_failing_tool(env)])
+    assert deps_preflight.ensure() == 0
+    err = capsys.readouterr().err
+    assert "flaky-tool" in err
+    assert "fail-install.sh" in err
+    assert "exit=7" in err
+    assert "line-12" in err
+    assert "line-02" not in err
+    assert "line-01" not in err
+    script = env["manifest"].parent / "fail-install.sh"
+    assert repr(f"sh {script}") in err
+    logged = [json.loads(line) for line in deps_preflight.installs_log().read_text().splitlines()]
+    assert logged[-1]["id"] == "flaky-tool"
+    assert logged[-1]["ok"] is False
+    assert logged[-1]["exit_code"] == 7
+    assert "line-12" in logged[-1]["stderr_tail"]
+    assert "line-01" not in logged[-1]["stderr_tail"]
+
+
+def test_ensure_quiet_hides_a_failed_tool_install(env, capsys):
+    env["write"]([_failing_tool(env)])
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_tail_keeps_the_last_n_lines_joined_by_a_single_newline():
+    text = "\n".join(f"line{n}" for n in range(1, 15))
+    assert deps_preflight._tail(text) == "\n".join(f"line{n}" for n in range(5, 15))
+    assert deps_preflight._tail(text, lines=3) == "line12\nline13\nline14"
+
+
+def test_run_install_calls_subprocess_with_capture_timeout_and_no_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured = {}
+
+    def fake_run(argv: tuple[str, ...], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        captured.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    deps_preflight._run_install(("true",), 42)
+    child = captured.pop("env")
+    assert child["PATH"]
+    assert captured == {"capture_output": True, "timeout": 42, "check": False}
+
+
+@pytest.mark.feature("dependency-executable-resolution")
+def test_dependency_check_keeps_child_output_out_of_the_installer(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    dep = deps_preflight.Dep(
+        "quiet-check",
+        "system",
+        (sys.executable, "-c", "import sys; print('probe stdout'); print('probe stderr', file=sys.stderr)"),
+    )
+    assert deps_preflight.satisfied(dep)
+    captured = capfd.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_run_install_decodes_invalid_stderr_bytes_with_replace(monkeypatch):
+    def fake_run(argv, **kwargs):
+        return subprocess.CompletedProcess(argv, 3, stdout=b"", stderr=b"bad \xff byte")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    code, tail = deps_preflight._run_install(("x",), 1)
+    assert code == 3
+    assert "bad" in tail and "byte" in tail
+
+
+def test_run_install_reports_a_timeout_with_its_stderr_tail(monkeypatch):
+    def fake_run(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"], stderr=b"stuck\n")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    code, tail = deps_preflight._run_install(("x",), 5)
+    assert code == -1
+    assert tail == "stuck"
+
+
+def test_run_install_decodes_invalid_timeout_stderr_bytes_with_replace(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"], stderr=b"bad \xff byte\nlast line")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    code, tail = deps_preflight._run_install(("x",), 5)
+    assert code == -1
+    assert "�" in tail
+    assert "last line" in tail
+
+
+def test_run_install_reports_a_timeout_with_no_stderr(monkeypatch):
+    def fake_run(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    code, tail = deps_preflight._run_install(("x",), 5)
+    assert code == -1
+    assert tail == "timed out after 5s"
+
+
+def test_run_install_reports_an_os_error(monkeypatch):
+    def fake_run(argv, **kwargs):
+        raise FileNotFoundError("no such file: ghost-binary")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    code, tail = deps_preflight._run_install(("ghost-binary",), 1)
+    assert code == -1
+    assert tail == "no such file: ghost-binary"
+
+
+def test_record_defaults_exit_code_and_stderr_tail_when_omitted(env):
+    dep = deps_preflight.Dep(id="t", kind="uv-tool", check=("true",), install=("true",))
+    deps_preflight._record(dep, False)
+    logged = json.loads(deps_preflight.installs_log().read_text().splitlines()[-1])
+    assert logged["exit_code"] == 0
+    assert logged["stderr_tail"] == ""
+
+
+def test_fix_runs_the_install_with_the_install_timeout(env, monkeypatch):
+    captured = {}
+
+    def fake_run_install(argv, timeout):
+        captured["argv"] = argv
+        captured["timeout"] = timeout
+        return 0, ""
+
+    monkeypatch.setattr(deps_preflight, "_run_install", fake_run_install)
+    monkeypatch.setattr(deps_preflight, "satisfied", lambda dep: True)
+    dep = deps_preflight.Dep(id="t", kind="uv-tool", check=("true",), install=("true",))
+    deps_preflight._fix(dep)
+    assert captured["timeout"] == deps_preflight.INSTALL_TIMEOUT_SECONDS
+
+
+def test_fix_is_not_ok_when_the_install_exits_nonzero_even_if_already_satisfied(env):
+    env["marker"].touch()
+    env["write"]([{**_tool(env), "install": ["sh", "-c", "exit 3"]}])
+    dep = deps_preflight.declared()[0]
+    ok, exit_code, _ = deps_preflight._fix(dep)
+    assert ok is False
+    assert exit_code == 3
+
+
 def test_sync_pulls_the_tool_source_and_reports_what_it_installed(env, monkeypatch, capsys):
     pulled = []
     monkeypatch.setattr(tool_deps, "call", lambda argv: "dev" if "rev-parse" in argv else "")
@@ -230,9 +471,62 @@ def test_fleet_plugins_are_the_present_claude_plugins(env, tmp_path):
     assert deps_preflight.fleet_plugins(None) == []
 
 
-def test_launch_runs_the_preflight_before_taking_the_route_lock():
+def test_launch_does_not_run_the_preflight():
     source = inspect.getsource(install.cmd_claude)
-    assert source.index("deps_ensure()") < source.index("route_lock = _token_lock(")
+    assert "deps_preflight" not in source
+    assert "deps_ensure" not in source
+
+
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_init_runs_the_forced_preflight_once_after_installing_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Mock()
+    monkeypatch.delenv("AGENTIHOOKS_PROFILE", raising=False)
+    monkeypatch.setattr(
+        install, "_load_state", lambda: {"targets": {"global": {"path": "/home/test/.claude", "profile": "anton"}}}
+    )
+    monkeypatch.setattr(install, "_get_bundle_path", lambda: None)
+    monkeypatch.setattr(install, "install_global", calls.install_global)
+    monkeypatch.setattr(deps_preflight, "ensure", calls.ensure)
+    args = argparse.Namespace(
+        profile=None, init_settings_profile=None, bundle=None, repo=None, query=False, list_profiles=False
+    )
+    install.cmd_init_unified(args)
+    order = [name for name, _, _ in calls.mock_calls if name in {"install_global", "ensure"}]
+    assert order == ["install_global", "ensure"]
+    calls.ensure.assert_called_once_with(force=True)
+
+
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_forced_ensure_installs_a_dependency_a_fresh_stamp_would_skip(env: dict[str, Any]) -> None:
+    env["write"]([_tool(env)])
+    deps_preflight.ensure(quiet=True)
+    env["marker"].unlink()
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert not env["marker"].exists()
+    assert deps_preflight.ensure(quiet=True, force=True) == 0
+    assert env["marker"].exists()
+
+
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_forced_ensure_records_a_fresh_stamp_for_later_runs(env: dict[str, Any]) -> None:
+    env["write"]([_tool(env)])
+    assert deps_preflight.ensure(quiet=True, force=True) == 0
+    after = env["calls"].read_text().count("x")
+    assert deps_preflight.stamp_fresh(env["manifest"]) is True
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert env["calls"].read_text().count("x") == after
+
+
+@pytest.mark.feature("init-rechecks-dependencies-past-the-stamp")
+def test_forced_ensure_without_a_manifest_installs_nothing(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_declared = Mock()
+    monkeypatch.setattr(deps_preflight, "manifest_paths", lambda: [])
+    monkeypatch.setattr(deps_preflight, "install_declared", install_declared)
+    assert deps_preflight.ensure(quiet=True, force=True) == 0
+    install_declared.assert_not_called()
+    assert not deps_preflight._stamp().exists()
 
 
 def test_session_start_kick_spawns_only_when_stale(tmp_path, monkeypatch):
@@ -317,3 +611,123 @@ def test_session_start_kick_reaps_a_check_that_outlives_the_bounded_wait(tmp_pat
     assert check.waits == [deps_kick.WAIT_SECONDS, None]
     assert deps_kick.WAIT_SECONDS == 1.0
     assert killed == [(4242, signal.SIGKILL)]
+
+
+def _install_succeeds_next(env: dict[str, Any]) -> None:
+    (env["manifest"].parent / "fail-install.sh").write_text(f"#!/bin/sh\ntouch {env['marker']}\n")
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_ensure_after_a_failed_install_on_the_same_manifest_retries(env: dict[str, Any]) -> None:
+    env["write"]([_failing_tool(env)])
+    deps_preflight.ensure(quiet=True)
+    before = env["calls"].read_text().count("x")
+    _install_succeeds_next(env)
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert env["calls"].read_text().count("x") > before
+    assert env["marker"].exists()
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_ensure_skips_the_checks_once_the_retried_install_succeeded(env: dict[str, Any]) -> None:
+    env["write"]([_failing_tool(env)])
+    deps_preflight.ensure(quiet=True)
+    _install_succeeds_next(env)
+    deps_preflight.ensure(quiet=True)
+    after = env["calls"].read_text().count("x")
+    assert deps_preflight.ensure(quiet=True) == 0
+    assert env["calls"].read_text().count("x") == after
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_failed_ensure_still_records_ok_at_so_the_session_start_kick_waits(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env["write"]([_failing_tool(env)])
+    deps_preflight.ensure(quiet=True)
+    stamp = json.loads(deps_preflight._stamp().read_text())
+    assert stamp["failed"] == ["flaky-tool"]
+    assert time.time() - stamp["ok_at"] < 60
+    monkeypatch.setattr(deps_kick.subprocess, "Popen", Mock(side_effect=AssertionError("kick launched ensure")))
+    assert deps_kick.kick(deps_preflight._stamp().parent) is False
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_stamp_written_before_the_failed_list_is_stale(env: dict[str, Any]) -> None:
+    env["write"]([_tool(env)])
+    deps_preflight._stamp().parent.mkdir(parents=True, exist_ok=True)
+    deps_preflight._stamp().write_text(
+        json.dumps({"manifest_sha": deps_preflight._sha(env["manifest"]), "ok_at": time.time()})
+    )
+    assert deps_preflight.stamp_fresh(env["manifest"]) is False
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_stamp_with_a_failed_dependency_is_stale(env: dict[str, Any]) -> None:
+    env["write"]([_tool(env)])
+    deps_preflight._stamp().parent.mkdir(parents=True, exist_ok=True)
+    deps_preflight._stamp().write_text(
+        json.dumps({"manifest_sha": deps_preflight._sha(env["manifest"]), "ok_at": time.time(), "failed": ["tool"]})
+    )
+    assert deps_preflight.stamp_fresh(env["manifest"]) is False
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure(env: dict[str, Any]) -> None:
+    env["write"]([_failing_tool(env)])
+    counts = []
+    for _ in range(3):
+        assert deps_preflight.ensure(quiet=True) == 0
+        counts.append(env["calls"].read_text().count("x"))
+    assert counts[0] < counts[1] < counts[2]
+    logged = [json.loads(line) for line in deps_preflight.installs_log().read_text().splitlines()]
+    assert [entry["ok"] for entry in logged] == [False, False, False]
+
+
+def _write_stamp(env: dict[str, Any], **fields: object) -> None:
+    deps_preflight._stamp().parent.mkdir(parents=True, exist_ok=True)
+    deps_preflight._stamp().write_text(
+        json.dumps({"manifest_sha": deps_preflight._sha(env["manifest"]), "failed": [], **fields})
+    )
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_stamp_without_a_run_time_is_stale(env: dict[str, Any]) -> None:
+    env["write"]([_tool(env)])
+    _write_stamp(env)
+    assert deps_preflight.stamp_fresh(env["manifest"]) is False
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_stamp_without_a_run_time_counts_from_the_epoch(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    env["write"]([_tool(env)])
+    _write_stamp(env)
+    monkeypatch.setattr(deps_preflight.time, "time", lambda: deps_preflight.STAMP_TTL_SECONDS)
+    assert deps_preflight.stamp_fresh(env["manifest"]) is False
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+@pytest.mark.parametrize(
+    ("ok_at", "now", "fresh"),
+    [
+        (0, deps_preflight.STAMP_TTL_SECONDS + 0.5, False),
+        (0, deps_preflight.STAMP_TTL_SECONDS - 0.5, True),
+        (1000, 1000 + deps_preflight.STAMP_TTL_SECONDS, False),
+    ],
+)
+def test_a_stamp_is_fresh_only_strictly_inside_its_ttl(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, ok_at: float, now: float, fresh: bool
+) -> None:
+    env["write"]([_tool(env)])
+    _write_stamp(env, ok_at=ok_at)
+    monkeypatch.setattr(deps_preflight.time, "time", lambda: now)
+    assert deps_preflight.stamp_fresh(env["manifest"]) is fresh
+
+
+@pytest.mark.feature("deps-ensure-retries-failed-installs")
+def test_a_failed_install_report_names_the_action_and_the_dependency(
+    env: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    env["write"]([_failing_tool(env)])
+    deps_preflight.ensure()
+    assert "[agentihooks] deps: installing flaky-tool failed (argv=" in capsys.readouterr().err

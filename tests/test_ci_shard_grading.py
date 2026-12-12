@@ -9,6 +9,12 @@ import pytest
 import yaml
 
 pytestmark = pytest.mark.unit
+PATTERN_DOWNLOAD = "./.workflow-revision/.github/actions/pattern-download"
+SHARD_REPORTS = {
+    "pattern": "durations-${{ matrix.python-version }}-*\nflakes-${{ matrix.python-version }}-*\n",
+    "path": "shard-reports",
+    "separate": True,
+}
 
 
 def _jobs():
@@ -144,10 +150,12 @@ def test_shard_summary_step_passes_and_writes_a_normal_summary(tmp_path, interpr
 @pytest.mark.parametrize("case", ["complete", "missing", "duplicate", "reused"])
 def test_grouped_download_preserves_shard_integrity_without_installed_dependencies(tmp_path: Path, case: str) -> None:
     steps = _jobs()["shard-check"]["steps"]
-    downloads = [step for step in steps if step.get("uses", "").startswith("actions/download-artifact@")]
+    downloads = [
+        step for step in steps if step.get("uses", "").startswith(("actions/download-artifact@", PATTERN_DOWNLOAD))
+    ]
     assert [download["with"] for download in downloads] == [
-        {"pattern": "{durations,flakes}-${{ matrix.python-version }}-*", "path": "shard-reports"},
-        {"pattern": "{durations,flakes}-${{ matrix.python-version }}-*", "path": "shard-reports"},
+        SHARD_REPORTS,
+        SHARD_REPORTS,
         {"name": "reused-branch-${{ matrix.python-version }}", "path": "branch-plan"},
         {"name": "reused-branch-${{ matrix.python-version }}", "path": "branch-plan"},
     ]
@@ -208,6 +216,32 @@ def test_grouped_download_preserves_shard_integrity_without_installed_dependenci
         assert "suite::a ran 2 times" in result.stdout
     else:
         assert "0 ran zero times or more than once" in result.stdout
+
+
+@pytest.mark.feature("shard-report-downloads-use-the-closing-downloader")
+def test_shard_reports_download_through_the_closing_downloader_from_the_workflow_revision() -> None:
+    steps = _jobs()["shard-check"]["steps"]
+    named = {step.get("name"): step for step in steps}
+    revision = named["Take the download action from the workflow revision"]
+    assert revision["shell"] == "bash"
+    assert revision["run"].splitlines() == [
+        'git fetch --no-tags --depth 1 origin "$GITHUB_SHA"',
+        "mkdir -p .workflow-revision",
+        'git archive "$GITHUB_SHA" .github/actions/pattern-download | tar -x -C .workflow-revision',
+    ]
+    first, retry = named["Download shard reports"], named["Download shard reports, attempt 2"]
+    assert [(step["uses"], step["with"], step["timeout-minutes"]) for step in (first, retry)] == [
+        (PATTERN_DOWNLOAD, SHARD_REPORTS, 1)
+    ] * 2
+    assert steps.index(revision) < steps.index(named["Wait for every planned shard"]) < steps.index(first)
+    assert named["Set up Python ${{ matrix.python-version }}"]["uses"].startswith("actions/setup-python@")
+    assert steps.index(named["Set up Python ${{ matrix.python-version }}"]) < steps.index(first)
+    assert _jobs()["shard-check"]["strategy"]["matrix"]["python-version"] == ["3.12"]
+    assert not [
+        step
+        for step in steps
+        if step.get("uses", "").startswith("actions/download-artifact@") and "pattern" in step.get("with", {})
+    ]
 
 
 @pytest.mark.parametrize("module", ["shard_check", "shard_summary", "shard_budget"])

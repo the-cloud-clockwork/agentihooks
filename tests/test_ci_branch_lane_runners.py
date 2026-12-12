@@ -51,6 +51,16 @@ ROUTED = "${{ contains(fromJSON('[\"nestorcolt\"]'), github.actor) && '%s' || 'u
             "${{ github.event_name[0] == 'p' && 'anton-oss' || 'ubuntu-latest' }}",
             "${{ github.event_name[0] == 'p' && 'anton-oss' || 'ubuntu-latest' }}",
         ),
+        ("${{ needs.plan.outputs.docker == 'true' && 'anton-light' || 'anton-oss-batch' }}", "anton-light"),
+        (
+            "${{ needs.plan.outputs.docker == 'true' && needs.plan.outputs.label || 'anton-oss' }}",
+            "${{ needs.plan.outputs.docker == 'true' && needs.plan.outputs.label || 'anton-oss' }}",
+        ),
+        ("${{ needs.plan.outputs.label || 'anton-oss' }}", "${{ needs.plan.outputs.label || 'anton-oss' }}"),
+        (
+            "${{ needs.plan.outputs['docker'] == 'true' && 'anton-oss' || 'anton-oss-batch' }}",
+            "${{ needs.plan.outputs['docker'] == 'true' && 'anton-oss' || 'anton-oss-batch' }}",
+        ),
     ],
 )
 def test_a_private_runner_label_is_refused(runner, label):
@@ -69,6 +79,9 @@ def test_a_private_runner_label_is_refused(runner, label):
         ["anton-oss-light"],
         ROUTED % "anton-oss-light",
         "${{ github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss' }}",
+        "${{ contains(fromJSON('[\"nestorcolt\"]'), github.actor)"
+        " && (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch') || 'ubuntu-latest' }}",
+        "${{ needs.plan.outputs.docker != 'true' && 'anton-oss-batch' || 'anton-oss' }}",
         {"labels": ["anton-oss-batch"]},
         {"group": "anton-oss", "labels": "anton-oss"},
         "Ubuntu-Latest",

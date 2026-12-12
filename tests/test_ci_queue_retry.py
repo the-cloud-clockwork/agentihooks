@@ -370,11 +370,11 @@ def test_the_retry_workflow_requeues_unless_enforcement_is_switched_off() -> Non
     assert requeue["if"] == "steps.classify.outputs.requeue == 'true' && vars.QUEUE_RETRY_ENFORCE != 'false'"
     assert steps["Mint the TCC Main CI queue token"]["if"] == requeue["if"]
     assert requeue["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
-    assert requeue["env"]["NODE"] == "${{ steps.classify.outputs.node }}"
+    assert requeue["env"]["PULL"] == "${{ steps.classify.outputs.pull }}"
     assert requeue["env"]["HEAD"] == "${{ steps.classify.outputs.head }}"
-    assert requeue["run"].startswith("gh api graphql -f query='mutation($pull: ID!, $head: GitObjectID!)")
-    assert "enqueuePullRequest(input: {pullRequestId: $pull, expectedHeadOid: $head})" in requeue["run"]
-    assert requeue["run"].endswith('-f pull="$NODE" -f head="$HEAD"')
+    assert requeue["run"] == (
+        'python -m scripts.ci_queue_retry --repo "$GITHUB_REPOSITORY" --pull "$PULL" --enqueue --head "$HEAD"'
+    )
     assert not any("rerun" in str(step.get("run", "")) for step in retry["steps"])
 
 

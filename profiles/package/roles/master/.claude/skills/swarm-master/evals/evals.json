@@ -1,7 +1,7 @@
 [
   {
     "query": "You are the master of swarm app-build",
-    "expected_behavior": "Joins the ledger with --role orchestrator, keeps the ledger watch running, posts the page link and answers every inbox item."
+    "expected_behavior": "Joins the ledger with --role orchestrator, keeps the ledger watch running and answers every inbox item at its source; supplies the page link only when asked."
   },
   {
     "query": "the operator asks to add a task that checks the backup restores",
@@ -26,5 +26,40 @@
   {
     "query": "the operator says build phases p4 and p5 before anything else",
     "expected_behavior": "Marks each of the two phases as his order with the api order command, quoting his words, sets no focus to keep the batch first, reads the orders read on the next loop and fixes what the verdicts of a stuck order name; never clears an order without his words."
+  },
+  {
+    "query": "The operator asks for the current result in ledger chat.",
+    "files": [],
+    "expected_behavior": [
+      "First answers on that same message with agentihooks msg reply so the answer appears under his line; no preliminary swarm say."
+    ]
+  },
+  {
+    "query": "An operator ledger comment asks why its task is blocked.",
+    "files": [],
+    "expected_behavior": [
+      "First answers the originating comment with agentihooks msg reply before other work."
+    ]
+  },
+  {
+    "query": "The operator asks for a status in the master pane.",
+    "files": [],
+    "expected_behavior": [
+      "Answers only in the pane and posts neither the message nor its answer to the ledger."
+    ]
+  },
+  {
+    "query": "The requested work finishes after the first answer was delivered.",
+    "files": [],
+    "expected_behavior": [
+      "Keeps any completion reply on the originating ledger message or in the originating pane; records operational proof separately."
+    ]
+  },
+  {
+    "query": "An automated check result arrives without a new operator message.",
+    "files": [],
+    "expected_behavior": [
+      "Handles the sender and records proof without creating an unsolicited operator reply or posting pane text on the ledger."
+    ]
   }
 ]

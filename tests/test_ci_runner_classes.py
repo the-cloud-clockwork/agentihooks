@@ -82,9 +82,9 @@ def test_a_stale_table_entry_is_red():
     assert problems == ["b.yml/gone: runner class names no job"]
 
 
-def test_an_unknown_class_is_red():
+def test_an_unknown_class_is_red() -> None:
     problems = classes({"b.yml": workflow()}, {"b.yml/build": "huge"})
-    assert problems == ["b.yml/build: runner class huge is not one of hosted, dind, light, standard, batch"]
+    assert problems == ["b.yml/build: runner class huge is not one of hosted, dind, light, standard, batch, admitted"]
 
 
 @pytest.mark.parametrize(
@@ -116,6 +116,34 @@ def test_a_routed_runner_must_carry_the_protected_actor_list():
     runner = routed("anton-oss-light", other)
     assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "light"}) != []
     assert trust({"b.yml": workflow(runner)}) != []
+
+
+EXECUTE = f"{ci_runner_trust.EXECUTOR_FILE}/execute"
+ADMISSION = f"{ci_runner_trust.EXECUTOR_FILE}/admission"
+
+
+@pytest.mark.parametrize("cls", ["hosted", "dind", "light", "standard", "batch", "admitted"])
+def test_a_job_taking_its_runner_from_admission_elsewhere_is_red(cls: str) -> None:
+    elsewhere = {"b.yml": workflow("${{ needs.admission.outputs.runner }}")}
+    assert classes(elsewhere, {"b.yml/build": cls}) != []
+
+
+@pytest.mark.feature("runner-trust-executor-contract")
+def test_the_admitted_class_holds_only_the_protected_executor_job() -> None:
+    executor = {ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}
+    assert classes(executor, {ADMISSION: "hosted", EXECUTE: "admitted"}) == []
+    assert classes(executor, {ADMISSION: "light", EXECUTE: "admitted"}) == [f"{ADMISSION}: runner class must be hosted"]
+    assert classes(executor, {ADMISSION: "hosted", EXECUTE: "standard"}) == [
+        f"{EXECUTE}: runs-on must be ubuntu-latest or the routed standard runner"
+    ]
+    elsewhere = {"b.yml": workflow(ci_runner_trust.ADMITTED_RUNNER)}
+    assert classes(elsewhere, {"b.yml/build": "admitted"}) == [
+        "b.yml/build: only the protected executor job takes its runner from admission"
+    ]
+    hosted = {ci_runner_trust.EXECUTOR_FILE: {"jobs": {"execute": {"runs-on": "ubuntu-latest"}}}}
+    assert classes(hosted, {EXECUTE: "admitted"}) == [
+        f"{EXECUTE}: only the protected executor job takes its runner from admission"
+    ]
 
 
 @pytest.mark.parametrize("key", sorted(ci_runner_classes.PINNED_HOSTED))
@@ -241,3 +269,30 @@ def test_every_standard_test_job_sends_merge_group_runs_to_the_queue_pool():
         )
         for name in standard
     }
+
+
+@pytest.mark.parametrize("reruns", [False, True])
+def test_only_the_batch_class_accepts_the_docker_routed_selector(reruns):
+    runner = ci_runner_trust.selector(POLICY, "anton-oss-batch", trusted_reruns=reruns, docker=True)
+    assert "needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch'" in runner
+    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "batch"}) == []
+    for cls in ("light", "standard"):
+        assert classes({"b.yml": workflow(runner)}, {"b.yml/build": cls}) == [
+            f"b.yml/build: runs-on must be ubuntu-latest or the routed {cls} runner"
+        ]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("&& 'anton-oss' ||", "&& 'anton-heavy' ||"),
+        ("needs.mutation-plan.outputs.docker", "needs.mutation-plan.outputs.runner"),
+        ("== 'true'", "!= 'true'"),
+    ],
+)
+def test_a_changed_docker_routed_selector_is_refused(before, after):
+    runner = ci_runner_trust.selector(POLICY, "anton-oss-batch", docker=True).replace(before, after)
+    assert classes({"b.yml": workflow(runner)}, {"b.yml/build": "batch"}) == [
+        "b.yml/build: runs-on must be ubuntu-latest or the routed batch runner"
+    ]
+    assert trust({"b.yml": workflow(runner)})

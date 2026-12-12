@@ -10,6 +10,7 @@ import pytest
 from hooks import hook_manager
 from hooks.context import quota_policy as qp
 from hooks.targets.emitter import flush
+from scripts import session_bands
 
 SID = "019a0000-0000-7000-8000-000000000001"
 PEER = "019a0000-0000-7000-8000-000000000002"
@@ -163,7 +164,7 @@ def test_a_spent_codex_session_hands_off_to_a_codex_account_and_resumes_its_conv
     )
     decision = qp.evaluate(SID)
     assert (decision.action, decision.trigger, decision.account) == ("handoff", "week", "alpha")
-    assert (decision.target.account, decision.target.sessions, decision.target.cap) == ("beta", 1, 6)
+    assert (decision.target.account, decision.target.sessions, decision.target.cap) == ("beta", 1, session_bands.OPEN)
     assert [c.account for c in decision.others] == ["alpha", "beta"]
     text = qp.render(decision, SID, "/repo")
     command = next(line.removeprefix("2. Run: ") for line in text.splitlines() if line.startswith("2. Run: "))

@@ -14,6 +14,7 @@ from scripts.swarm.store import RedisStore
 NAME = "kube-system/cluster-autoscaler-oci-status"
 POOL = "ocid1.instancepool.oc1.eu-frankfurt-1.ci"
 OTHER = "ocid1.instancepool.oc1.eu-frankfurt-1.research"
+IDLE = "ocid1.instancepool.oc1.eu-frankfurt-1.batch"
 EARLY, LATE, LATER = "2026-11-21T05:00:00Z", "2026-11-21T05:20:00Z", "2026-11-21T05:40:00Z"
 REFUSED = "cloudProviderError"
 TIMED_OUT = f"Scale-up timed out for node group {POOL} after 12m0.5s"
@@ -56,6 +57,24 @@ def group(
 
 def failed(code: str = REFUSED, message: str = "launch refused", since: str = EARLY, **fields: Any) -> str:
     return group(status="Backoff", code=code, message=message, since=since, **fields)
+
+
+def unregistered(name: str, target: int = 0, late: int | None = None) -> str:
+    counts = "" if late is None else f"    nodeCounts:\n      longUnregistered: {late}\n      unregistered: 0\n"
+    return (
+        f"- name: {name}\n"
+        "  health:\n"
+        "    status: Healthy\n"
+        f"{counts}"
+        f"    cloudProviderTarget: {target}\n"
+        "    minSize: 0\n"
+        "    maxSize: 4\n"
+        '    lastProbeTime: "2026-11-21T06:00:00Z"\n'
+        "  scaleUp:\n"
+        "    status: NoActivity\n"
+        '    lastProbeTime: "2026-11-21T06:00:00Z"\n'
+        f'    lastTransitionTime: "{EARLY}"\n'
+    )
 
 
 def status(*groups: str) -> str:
@@ -308,6 +327,55 @@ def test_the_count_survives_a_failed_read_and_raises_on_the_next_failure(
     ledger = Ledger()
     assert passes(store, ledger, 3)[2] == [RAISED]
     assert ledger.raised == [("sw", "autoscaler", alert(2, f"{REFUSED}: launch refused"))]
+
+
+@pytest.mark.feature("swarm-autoscaler-scale-up-alert")
+def test_node_groups_without_node_counts_read_as_zero_nodes_and_the_group_with_counts_keeps_them(
+    api: Callable[..., Api], store: RedisStore
+) -> None:
+    api(status(unregistered(OTHER), group(), unregistered(IDLE)))
+    assert autoscaler_watch.alert_pass("sw", store, Ledger(), {}) == []
+    zero = {"count": 0, "pair": None, "ready": 0, "late": 0, "reason": "none", "held": False}
+    records = json.loads(store.redis.get(store.key("sw", "autoscaler-watch")))
+    assert records == {OTHER: zero, POOL: {**zero, "ready": 5}, IDLE: zero}
+
+
+@pytest.mark.feature("swarm-autoscaler-scale-up-alert")
+def test_a_node_group_scaling_up_from_zero_reads_no_ready_nodes_and_raises_on_its_late_launch(
+    api: Callable[..., Api], store: RedisStore
+) -> None:
+    api(status(unregistered(OTHER, target=1, late=1)))
+    assert autoscaler_watch.alert_pass("sw", store, Ledger(), {}) == [f"raised the autoscaler alert for {OTHER}"]
+    record = json.loads(store.redis.get(store.key("sw", "autoscaler-watch")))[OTHER]
+    assert (record["ready"], record["late"]) == (0, 1)
+
+
+@pytest.mark.feature("swarm-autoscaler-scale-up-alert")
+def test_a_null_node_count_or_registered_block_reads_as_zero_nodes(api: Callable[..., Api], store: RedisStore) -> None:
+    api(
+        status(
+            f"- name: {OTHER}\n  health:\n    nodeCounts: null\n    cloudProviderTarget: 0\n    minSize: 0\n"
+            "    maxSize: 4\n  scaleUp:\n    status: NoActivity\n",
+            f"- name: {IDLE}\n  health:\n    nodeCounts:\n      registered: null\n      longUnregistered: 0\n"
+            "    cloudProviderTarget: 0\n    minSize: 0\n    maxSize: 4\n  scaleUp:\n    status: NoActivity\n",
+        )
+    )
+    assert autoscaler_watch.alert_pass("sw", store, Ledger(), {}) == []
+    records = json.loads(store.redis.get(store.key("sw", "autoscaler-watch")))
+    assert {name: (record["ready"], record["late"]) for name, record in records.items()} == {
+        OTHER: (0, 0),
+        IDLE: (0, 0),
+    }
+
+
+@pytest.mark.feature("swarm-autoscaler-scale-up-alert")
+def test_a_backoff_without_its_error_code_and_message_still_counts_and_raises(
+    api: Callable[..., Api], store: RedisStore
+) -> None:
+    api(status(failed(code="", since=EARLY)), status(failed(code="", since=LATE)))
+    ledger = Ledger()
+    assert passes(store, ledger, 2) == [[], [RAISED]]
+    assert ledger.raised == [("sw", "autoscaler", alert(2, ": "))]
 
 
 @pytest.mark.feature("swarm-autoscaler-scale-up-alert")

@@ -1,0 +1,14 @@
+{
+  "id": "instruction-stage-boundaries",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-instruction-stage-boundaries",
+  "behaviour": "Instruction command failure summaries name actual failed stages independently of delimiters and stage names inside private exception text.",
+  "seam": "scripts.instruction_register.cli.main",
+  "tests": [
+    "tests/instruction_register/test_cli.py::test_cli_checkpoint_error_cannot_invent_a_store_failure",
+    "tests/instruction_register/test_cli.py::test_cli_preserves_actual_selection_and_store_failures",
+    "tests/instruction_register/test_cli.py::test_cli_replays_structured_checkpoint_stages",
+    "tests/instruction_register/test_engine.py::test_a_resumed_reason_stays_verbatim_ahead_of_a_later_stage_failure",
+    "tests/instruction_register/test_store.py::test_legacy_checkpoint_error_text_does_not_define_stages"
+  ]
+}

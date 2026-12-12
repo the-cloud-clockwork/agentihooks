@@ -1,0 +1,18 @@
+{
+  "id": "merge-pass-room-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-pass-room-first",
+  "behaviour": "Under a merge group limit the merge pass checks the dev merge queue's room before a ready task's costly GitHub reads. A full queue holds a checks wait whose cached read is green without its fresh pull request read or required checks read, and admits it with those reads once room opens; a red checks wait still reopens at once. The merge group runs of a pull request dropped green from the queue are read once per dropped head and queue entry and the verdict is kept in the ready record, so a failed head reopens on the pass that reads it, or on a later pass without a second read when its release was refused, and a clean head waits for room without being read again. A new head, a new queue entry, an unfinished read or an incomplete listing is read again; an incomplete listing is never kept.",
+  "seam": "scripts.swarm.ready.merge_pass with ready.Pass room=ready.Room, its exits reader and its fresh pull request reader, and scripts.swarm.waits.required_green",
+  "tests": [
+    "tests/swarm/test_merge_room_first.py::test_a_full_queue_holds_a_green_checks_wait_without_its_fresh_or_required_checks_reads",
+    "tests/swarm/test_merge_room_first.py::test_a_red_checks_wait_reopens_while_the_queue_is_full",
+    "tests/swarm/test_merge_room_first.py::test_a_full_queue_reads_a_clean_dropped_head_once_and_queues_it_when_room_opens",
+    "tests/swarm/test_merge_room_first.py::test_a_failed_dropped_head_reopens_on_its_first_pass_while_the_queue_is_full",
+    "tests/swarm/test_merge_room_first.py::test_a_failed_dropped_head_is_read_once_and_reopens_once_its_owner_leaves",
+    "tests/swarm/test_merge_room_first.py::test_a_dropped_pull_request_with_a_new_head_has_its_merge_group_runs_read_again",
+    "tests/swarm/test_merge_room_first.py::test_a_pull_request_dropped_again_after_its_requeue_has_its_merge_group_runs_read_again",
+    "tests/swarm/test_merge_room_first.py::test_an_unfinished_merge_group_read_is_read_again_on_the_next_pass",
+    "tests/swarm/test_merge_room_first.py::test_an_incomplete_merge_group_listing_is_not_kept_and_is_read_again_while_its_owner_works"
+  ]
+}

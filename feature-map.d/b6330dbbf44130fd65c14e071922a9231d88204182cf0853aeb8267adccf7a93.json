@@ -1,0 +1,23 @@
+{
+  "id": "hub-exit-hold-release-on-live-pane",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-hold-release-on-resume",
+  "behaviour": "Each hub reconciler pass that hands the lifecycle no exit for a hive agent releases the agent's open exit hold, whatever check opened it, when the agent's hive report shows it live: the report was observed after the agent's latest launch and its start event and within the last pass interval, and either its entry for the executions the hive hosts names the same swarm, agent and generation, or, with no such entry, its entry for the executions the hive was admitted to run names the same generation, with the pane in a live state; an admitted entry carries no swarm or agent name, so its identity rests on the agent's hive and execution id, and a hosted entry, when present, decides alone. A resumed agent working in its seat therefore stops showing as a held exit in swarm status, including the hold a late exit of its old pane opened after the resume, and the release carries the pass time; the next exit opens a new hold. A pane reported unknown or ended, a report older than the resumed launch or than one pass interval, an entry of another generation, a report with no entry for the execution, a report from a hive the start event does not name and a pass that hands the lifecycle an exit keep the hold open, and a live agent with no hold writes no record.",
+  "seam": "scripts.hub.reconciler.Reconciler.poll over the hive reports, scripts.hub.exit_holds.note, records and status_lines",
+  "tests": [
+    "tests/hub/test_exit_holds.py::test_a_resumed_agent_the_reconciler_sees_live_releases_its_hold",
+    "tests/hub/test_exit_holds.py::test_a_late_exit_of_the_old_pane_releases_once_the_new_pane_is_seen_live",
+    "tests/hub/test_exit_holds.py::test_a_pane_the_hive_reports_unknown_or_ended_keeps_the_hold",
+    "tests/hub/test_exit_holds.py::test_a_report_observed_before_the_resumed_launch_keeps_the_hold",
+    "tests/hub/test_exit_holds.py::test_a_live_entry_of_another_generation_keeps_the_hold",
+    "tests/hub/test_exit_holds.py::test_a_live_agent_with_no_hold_writes_no_record",
+    "tests/hub/test_exit_holds.py::test_a_resumed_hub_admitted_agent_its_hive_reports_live_releases_its_hold",
+    "tests/hub/test_exit_holds.py::test_an_admitted_entry_not_live_for_this_generation_keeps_the_hold",
+    "tests/hub/test_exit_holds.py::test_a_hosted_entry_not_live_for_this_generation_outranks_a_live_admitted_entry",
+    "tests/hub/test_exit_holds.py::test_a_report_that_lists_no_entry_for_the_execution_keeps_the_hold",
+    "tests/hub/test_exit_holds.py::test_a_live_report_older_than_one_pass_interval_keeps_the_hold",
+    "tests/hub/test_exit_holds.py::test_a_live_report_from_a_hive_its_start_does_not_name_keeps_the_hold",
+    "tests/hub/test_exit_holds.py::test_an_outage_hold_releases_on_a_live_pane_and_the_next_exit_opens_it_again",
+    "tests/hub/test_exit_holds.py::test_a_pass_that_hands_an_exit_to_the_lifecycle_keeps_the_hold_it_opens"
+  ]
+}

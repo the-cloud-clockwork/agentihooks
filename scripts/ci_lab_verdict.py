@@ -6,7 +6,7 @@ merge groups and nothing on any other event. `verdict` waits for the head's comp
 lab App named by AGENTIHOOKS_LAB_APP and publishes `lab_<gate>` for each authoritative gate: success or skipped as
 posted, so the lab marks a gate this pull request does not run as skipped, and failure for any other conclusion or a
 verdict absent or pending at the deadline. A check the lab completed as neutral lost a unit and holds no verdict: its
-gate fails like any other and the step prints an error that names the check and the rerequest that grades it again.
+gate fails like any other and the step prints an error that names the check and the command that grades it again.
 """
 
 import json
@@ -30,8 +30,11 @@ COMPLETED = "completed"
 PASSED = ("success", "skipped")
 FAILURE = "failure"
 NEUTRAL = "neutral"
-LOST = "::error::The lab lost a unit of {check} and posted no verdict: rerequest the {check} check to grade it again."
-POLL_S = 15.0
+LOST = (
+    "::error::The lab lost a unit of {check} and posted no verdict: "
+    "run agentihooks ci lab rerequest on the {check} check run url to grade it again."
+)
+POLL_S = 60.0
 WAIT_S = 1200.0
 TIMEOUT_S = 30.0
 
@@ -93,17 +96,30 @@ def verdicts(
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, str]:
     """Poll each gate's check run until every verdict is complete or the wait ends; a missing verdict is a failure."""
+    import subprocess
+
+    from scripts.ci_budget import rate_limit
+
     deadline = clock() + wait
+    previous = rate_limit.deadline
+    rate_limit.deadline = deadline
     results: dict[str, str] = {}
-    while True:
-        for gate, check in checks.items():
-            if gate not in results:
-                found = conclusion(fetch(check), app)
-                if found is not None:
-                    results[gate] = found
-        if len(results) == len(checks) or clock() >= deadline:
-            return {gate: results.get(gate, FAILURE) for gate in checks}
-        sleep(POLL_S)
+    try:
+        while True:
+            try:
+                for gate, check in checks.items():
+                    if gate not in results:
+                        found = conclusion(fetch(check), app)
+                        if found is not None:
+                            results[gate] = found
+            except subprocess.CalledProcessError as error:
+                if clock() < deadline or not rate_limit.LIMITED.search(str(error.stderr)):
+                    raise
+            if len(results) == len(checks) or clock() >= deadline:
+                return {gate: results.get(gate, FAILURE) for gate in checks}
+            sleep(POLL_S)
+    finally:
+        rate_limit.deadline = previous
 
 
 def fetcher(repo: str, sha: str) -> Fetch:

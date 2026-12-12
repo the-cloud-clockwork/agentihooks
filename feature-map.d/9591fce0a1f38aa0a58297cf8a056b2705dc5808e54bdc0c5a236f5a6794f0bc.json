@@ -1,0 +1,18 @@
+{
+  "id": "ledger-swarm-render-cost",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-tab-impeccable",
+  "behaviour": "Unchanged Swarm status and periodic hive reads preserve every panel descendant and focused input. Changed quota and displayed ages update their affected rows. A tick age change rewrites only the Swarm header age text and keeps the tab label, state badge and attention mark; state, name and attention changes still reach the header. Agents and Quota follow desktop column rules without sideways overflow at 1920 by 1080.",
+  "seam": "Swarm render entry points and the real ledger browser shell",
+  "tests": [
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_identical_status_preserves_every_swarm_descendant",
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_changed_quota_and_displayed_time_invalidate_only_affected_rows",
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_identical_periodic_hive_reads_preserve_existing_rows",
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_demo_tables_fit_and_follow_desktop_column_rules",
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_deep_link_page_expansion_settles_before_the_next_render",
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_context_revocation_settles_without_a_second_replacement",
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_unchanged_failed_reads_and_empty_recovery_preserve_panel_state",
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_header_state_name_and_attention_still_follow_status",
+    "tests/swarm_ledger/test_swarm_render_cost.py::test_tick_age_preserves_header_nodes"
+  ]
+}

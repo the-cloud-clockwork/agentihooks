@@ -15,7 +15,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.ci_lab import budget, contract, executors, lease_api, merges, scheduler
+from scripts.ci_lab import contract, executors, lease_api, merges, scheduler
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Unit
@@ -250,14 +250,22 @@ def test_the_bundle_route_answers_the_bundle_of_a_commit_the_scheduler_store_nev
     run.engine.ports = replace(run.engine.ports, merges=Mock(return_value=(merge, fork)), bundle=expander.bundle)
     _pr(run, HEAD_A, 41, HEAD_A)
     run.tick(1000)
-    spending = budget.Budget(run.lab.client, lambda: 1000, budget.Policy(100.0, {}))
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: 1000)
-    servers = scheduler.listen(run.engine, run.leases(), routes, spending, lambda: 1000, (0, 0, 0))
+    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api = f"http://127.0.0.1:{servers[0].server_address[1]}"
     try:
-        body = json.dumps({"worker": "w", "free_slots": 1, "capabilities": [], "wait_ms": 0}).encode()
+        body = json.dumps(
+            {
+                "worker": "w",
+                "free_slots": 1,
+                "free_memory_bytes": 100 * 1024**3,
+                "memory_bytes": 100 * 1024**3,
+                "capabilities": [],
+                "wait_ms": 0,
+            }
+        ).encode()
         leased = json.loads(_read(f"{api}/lease", body))["leases"]
         job, token = leased[0]["job"], leased[0]["token"]
         reply = json.loads(_read(f"{api}/bundle", json.dumps({"job": job, "token": token}).encode()))
@@ -295,8 +303,7 @@ def test_build_names_every_served_repository_to_the_expander_for_the_fetch_of_a_
         **listed,
     }
     client = fake_redis()
-    spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]), spending)
+    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]))
     assert built.ports.bundle is not None
     assert built.ports.bundle(MISSING) is None
     assert asked == expected

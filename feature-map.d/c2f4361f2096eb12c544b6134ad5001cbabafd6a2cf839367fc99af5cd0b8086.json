@@ -1,0 +1,31 @@
+{
+  "id": "merge-pass-queue-group-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-queue-depth-cap",
+  "behaviour": "The swarm setting merge-groups (default 2, 0 turns it off, a swarm stored before it loads 2) caps the dev merge queue entries that build or wait to build. Under the limit the merge pass reads each repository's queue once per pass, only when a green released pull request is about to be queued or requeued, counts its own enqueues, and visits released tasks urgent or focused first, then the longest released, other rows keeping their ledger places. Every enqueue path now shares the group admission hold, including a pull request queued by hand. A full queue holds the task with its ready record kept, writes a hold line, tells the task once per hold and restarts the green stall timer; an unread queue holds with its own line and keeps the timer. Without a limit every green released pull request queues in ledger order.",
+  "seam": "scripts.swarm.ready.merge_pass with ready.Pass room=ready.Room, scripts.swarm.merge_queue.building, agentihooks swarm set merge-groups and RedisStore.config, and the tick step merge pass building its room from the swarm config",
+  "tests": [
+    "tests/swarm/test_merge_room.py::test_without_a_limit_every_green_released_pull_request_queues_in_ledger_order",
+    "tests/swarm/test_merge_room.py::test_the_merge_group_limit_defaults_to_two_and_loads_for_swarms_stored_before_the_setting",
+    "tests/swarm/test_merge_room.py::test_swarm_set_stores_the_merge_group_limit_and_zero_turns_it_off",
+    "tests/swarm/test_merge_room.py::test_the_queue_read_counts_the_entries_that_build_or_wait_to_build",
+    "tests/swarm/test_merge_room.py::test_a_repository_without_a_merge_queue_builds_no_group",
+    "tests/swarm/test_merge_room.py::test_an_unanswered_queue_read_counts_nothing",
+    "tests/swarm/test_merge_room.py::test_a_full_merge_queue_holds_a_green_released_pull_request_and_tells_its_task_once",
+    "tests/swarm/test_merge_room.py::test_a_pull_request_queued_after_a_full_queue_hold_is_told_again_at_its_next_hold",
+    "tests/swarm/test_merge_room.py::test_a_full_queue_hold_after_a_failed_queue_call_tells_the_task_again",
+    "tests/swarm/test_merge_room.py::test_an_unread_merge_queue_holds_and_keeps_the_green_stall_running",
+    "tests/swarm/test_merge_room.py::test_with_room_for_one_group_a_pass_queues_one_of_two_green_released_pull_requests",
+    "tests/swarm/test_merge_room.py::test_under_a_limit_the_longest_released_pull_request_queues_first",
+    "tests/swarm/test_merge_room.py::test_an_urgent_task_queues_ahead_of_a_longer_released_one",
+    "tests/swarm/test_merge_room.py::test_a_focused_task_queues_ahead_of_a_longer_released_one",
+    "tests/swarm/test_merge_room.py::test_a_task_whose_focus_read_is_refused_waits_its_released_turn",
+    "tests/swarm/test_merge_room.py::test_under_a_limit_released_rows_trade_places_only_among_themselves",
+    "tests/swarm/test_merge_room.py::test_a_recovery_requeue_waits_for_room_in_the_merge_queue",
+    "tests/swarm/test_merge_room.py::test_a_full_queue_holds_a_recovery_requeue_that_has_no_green_stall_running",
+    "tests/swarm/test_merge_room.py::test_each_repository_merge_queue_has_its_own_room",
+    "tests/swarm/test_merge_room.py::test_a_repository_named_pull_keeps_its_own_room",
+    "tests/swarm/test_merge_room.py::test_a_requeue_after_a_green_drop_waits_for_room_in_the_merge_queue",
+    "tests/tick/test_report.py::test_the_merge_pass_step_builds_its_room_from_the_swarm_merge_group_limit"
+  ]
+}

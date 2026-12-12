@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/dependency_branches.py:scripts.swarm.dependency_branches.x_recorded_branch:a81145c085ff5a3cf75ad4d0c0c6952b240ccde77ea807a4b689ac258b415a33": {
+    "reader": "standards_reader",
+    "reason": "Equivalent. typing.cast returns its second argument unchanged at runtime, so cast(None, ...) returns the same repository_branches value."
+  }
+}

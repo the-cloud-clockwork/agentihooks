@@ -1,0 +1,6 @@
+{
+  "scripts/gates/first_read.py:scripts.gates.first_read.x__result_parts:64258450575f370ea0ff5cf156e726ed05916c2eaa6f14d5c59b55534ddb5f65": {
+    "reader": "standards-reader",
+    "reason": "Changing the private shell_page default from False to True changes no production output: every production caller supplies shell_page explicitly except _saved_brief, whose prior _brief_output(content) check guarantees _result_parts returns [content] before reading shell_page."
+  }
+}

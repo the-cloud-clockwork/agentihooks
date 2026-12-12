@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/failed_panes.py:scripts.swarm.failed_panes.x__close:66ed8953f9c6d6a917f0d165d7916856a2fe64c525d2ace3f545e4e3d3fd9c61": {
+    "reader": "standards-reader",
+    "reason": "In the missing-server exception branch, False and None are both falsey; the next and only read of launched is if not launched. Both versions execute the identical hdel, return the identical dropped-pane message, and skip note_launch_pane and close_pane. The local value is never returned, stored, or otherwise observed. No test can distinguish this through the sweep seam."
+  }
+}

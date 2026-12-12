@@ -410,6 +410,57 @@ def test_native_exec_preserves_routed_environment_and_literal_wrapper_prefix(tmp
     assert swarm.seats[1].command == command
 
 
+@pytest.mark.feature("custom-launch-command")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_a_custom_launch_command_wins_over_the_wrapper_seat(tmp_path: Path, harness: str) -> None:
+    command = (TOOL, "two words", "$HOME;literal")
+    swarm = _swarm(tmp_path, command, harness)
+    environ = launch.environ(
+        {"AGENTIHOOKS_ROUTE_ACCOUNT": "alpha"},
+        tmp_path,
+        swarm,
+        swarm.seats[1],
+    )
+    override_env = {
+        "claude": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC",
+        "codex": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CX",
+    }[harness]
+    other_env = {
+        "claude": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CX",
+        "codex": "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC",
+    }[harness]
+    environ = {**environ, override_env: "custom-alias", other_env: "ignored-alias", "SHELL": "/bin/sh"}
+    received: list[tuple[str, list[str], dict[str, str]]] = []
+
+    def execute(binary: str, argv: list[str], child: Mapping[str, str]) -> None:
+        received.append((binary, argv, dict(child)))
+
+    native = ["native", "--model", "chosen", "opening prompt"]
+    recipe.execute_native(harness, native, environ, execvpe=execute)
+    [(binary, argv, child)] = received
+    assert binary == "/bin/sh"
+    assert argv == ["/bin/sh", "-lic", 'custom-alias "$@"', "agentihooks-custom", "--model", "chosen", "opening prompt"]
+    assert recipe.PROMPT_ENV not in child
+    assert child["AGENTIHOOKS_ROUTE_ACCOUNT"] == "alpha"
+
+
+@pytest.mark.feature("custom-launch-command")
+def test_a_blank_custom_launch_command_is_treated_as_unset(tmp_path: Path) -> None:
+    command = (TOOL, "two words")
+    swarm = _swarm(tmp_path, command, "claude")
+    environ = launch.environ({}, tmp_path, swarm, swarm.seats[1])
+    environ = {**environ, "AGENTIHOOKS_CUSTOM_LAUNCH_AGENT_COMMAND_CC": "   "}
+    received: list[tuple[str, list[str], dict[str, str]]] = []
+
+    def execute(binary: str, argv: list[str], child: Mapping[str, str]) -> None:
+        received.append((binary, argv, dict(child)))
+
+    native = ["native", "--model", "chosen"]
+    recipe.execute_native("claude", native, environ, execvpe=execute)
+    [(binary, argv, _)] = received
+    assert binary == TOOL and argv == [*command, *native[1:]]
+
+
 @pytest.mark.feature("quick-local-command")
 def test_the_program_launcher_stops_when_its_directory_is_missing(tmp_path: Path) -> None:
     import subprocess
@@ -1942,11 +1993,29 @@ def test_the_runner_ends_what_the_program_left_running_before_the_shell_returns(
 @pytest.mark.feature("quick-program-forced-stop")
 def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path: Path) -> None:
     code = (
-        "import os, sys; print('foreground', os.tcgetpgrp(0) == os.getpgrp(), flush=True); "
-        "print('read', sys.stdin.readline().strip(), flush=True)"
+        "import os, sys; line = sys.stdin.readline().strip(); "
+        "print('foreground', os.tcgetpgrp(0) == os.getpgrp(), flush=True); "
+        "print('read', line, flush=True)"
     )
+    handoff = (
+        "import os, signal\n"
+        "from scripts.quick import recipe\n"
+        "hand_terminal = recipe._hand_terminal\n"
+        "def wait_for_read(group: int) -> None:\n"
+        "    if group != os.getpgrp():\n"
+        "        stopped = os.waitid(os.P_PID, group, os.WSTOPPED | os.WNOWAIT)\n"
+        "        assert stopped is not None and stopped.si_status == signal.SIGTTIN\n"
+        "        print('handoff SIGTTIN', flush=True)\n"
+        "    hand_terminal(group)\n"
+        "recipe._hand_terminal = wait_for_read\n"
+    )
+    lines = recipe.script((sys.executable, "-c", code), {}, tmp_path / recipe.PID, str(tmp_path)).splitlines()
+    command = shlex.split(lines[-3])[:-2]
+    runner = command.index("-c") + 1
+    command[runner] = f"exec({handoff!r}); {command[runner]}"
+    lines[-3] = f"    {shlex.join(command)} || true"
     launcher = tmp_path / "command.sh"
-    launcher.write_text(recipe.script((sys.executable, "-c", code), {}, tmp_path / recipe.PID, str(tmp_path)))
+    launcher.write_text("\n".join(lines) + "\n")
     completed = subprocess.run(
         [sys.executable, "-c", "import pty, sys; pty.spawn(sys.argv[1:])", "bash", str(launcher)],
         input="typed-line\necho shell-$((20+22))\nexit\n",
@@ -1955,6 +2024,7 @@ def test_the_program_holds_the_pane_terminal_and_the_shell_gets_it_back(tmp_path
         check=False,
         timeout=60,
     )
+    assert "handoff SIGTTIN" in completed.stdout
     assert "foreground True" in completed.stdout
     assert "read typed-line" in completed.stdout
     assert "shell-42" in completed.stdout

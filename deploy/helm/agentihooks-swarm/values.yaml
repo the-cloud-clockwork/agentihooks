@@ -15,6 +15,8 @@ hive:
     port: 8770
     memberRedisUrl: ""
     tlsSecretName: ""
+    # Hive member ids whose Redis login gets the keys master commands write; every other member keeps the worker keys.
+    masterMembers: []
     # Hand this release's ledger CA to refreshing members; off for hives that trust another ledger.
     serveLedgerCa: true
     redisSecret:
@@ -27,6 +29,7 @@ hive:
       trustedOperator: ""
     affinity: {}
     tolerations: []
+    priorityClassName: ""
     ingressFrom: []
     resources:
       requests:
@@ -51,6 +54,7 @@ ledger:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   port: 8765
   publicUrl: ""
   # Extra host:port names the ledger answers, such as the internal address hives reach when publicUrl is the public route.
@@ -82,6 +86,7 @@ api:
   replicas: 1
   affinity: {}
   tolerations: []
+  priorityClassName: ""
   port: 8766
   env: {}
   secretEnv: []
@@ -135,6 +140,7 @@ redis:
     limits:
       memory: 512Mi
       ephemeral-storage: 256Mi
+  priorityClassName: ""
 
 controller:
   # Above 1, one replica runs passes and the others stand by, rolling out with one ready and a disruption budget.
@@ -148,6 +154,7 @@ controller:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   # Scheduler lease and slot store: redis or bus, the controller's configured NATS bus; empty follows AGENTIHOOKS_STATE_BACKEND.
   schedulerState: ""
   # Required with workers: the Kubernetes runtime creates worker Pods with this account's token.
@@ -265,6 +272,7 @@ hub:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   terminationGracePeriodSeconds: 30
   servingFile: /tmp/hub.serving
   env: {}
@@ -316,6 +324,7 @@ githubWebhook:
               - key: anton.io/capacity-type
                 operator: DoesNotExist
   tolerations: []
+  priorityClassName: ""
   env: {}
   resources:
     requests:
@@ -348,6 +357,10 @@ workers:
     namespace: default
     leaseName: agentihooks-hive-rollout
     drainSeconds: 1200
+    # The time a newly healthy hive holds off the next hive's acquire on this lease. The chart cannot see how
+    # many other releases share leaseName, so this assumes more than one hive does, matching every hive on this
+    # lease today; set to 0 for a release whose lease name and namespace no other release will ever share.
+    coolOffSeconds: 1800
     # Pod stamp; each new value rolls the hives one at a time. Empty takes the release chart's version when the worker tag is release.
     release: ""
   excluded: [master]
@@ -415,6 +428,7 @@ workers:
   nodeSelector: {}
   affinity: {}
   tolerations: []
+  priorityClassName: ""
   # More hives in this release, one pod each, so an entry never sets replicas. Every entry needs a name and its own credentialSecret; its other
   # top level keys replace the workers keys above whole, so a hive with a homeVolume sets the complete source.
   hives: []

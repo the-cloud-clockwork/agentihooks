@@ -1,0 +1,23 @@
+{
+  "id": "merge-priority-refused-sibling-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-priority-sibling-refusal",
+  "behaviour": "Automatic merge queue priority judges each task naming the pull request against the freezes covering it as its covering freezes and hierarchy reads return and stops at the first entitled task; a task whose covering freezes read or hierarchy read is refused, for a task or node the ledger lacks, a conflict or a timeout, is skipped so a focused sibling still earns the priority, and the refusal is raised only when no other task is entitled; within one entitlement the ancestors of a node and the task a merged task merged into are read once, however many tasks name them, a refused read included; when the pass goes offline after a hierarchy read timeout, a focused task judged after it is deferred to the next queue priority refresh instead of a priority error, and that refresh applies the priority while a task still entitles the queued pull request, keeps it while the ledger stays offline and drops it otherwise; a refresh given no ledger keeps every deferred priority, and both paths send the displaced claimant notice as the swarm.",
+  "seam": "scripts.swarm.queue_priority.automatic and entitled run by scripts.swarm.merge_queue.operate queue, and scripts.swarm.queue_priority.refresh, over the ledger API task targets, freezes, item and hierarchy ancestors reads",
+  "tests": [
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_focused_task_keeps_its_priority_when_a_sibling_read_is_refused",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_the_first_entitled_task_answers_before_its_siblings_are_read",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_refused_read_is_raised_when_no_other_task_is_entitled",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_focused_task_keeps_its_priority_when_a_sibling_covering_freezes_read_is_refused",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_refused_covering_freezes_read_is_raised_when_no_other_task_is_entitled",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_one_entitlement_reads_a_shared_merged_into_target_once",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_one_entitlement_asks_a_refused_shared_merged_into_target_once",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_focused_task_judged_after_a_timeout_in_an_offline_pass_is_deferred_to_the_next_pass",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_deferred_priority_waits_while_the_ledger_stays_offline",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_displaced_claimant_hears_the_queue_priority_came_from_the_swarm",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_refresh_without_a_ledger_keeps_the_deferred_priority",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_deferred_priority_no_task_entitles_any_more_is_dropped",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_deferred_priority_whose_pull_request_left_the_queue_is_dropped_unread",
+    "tests/swarm/test_queue_priority_sibling_refusal.py::test_a_deferred_priority_whose_read_is_refused_is_dropped_with_the_refusal"
+  ]
+}

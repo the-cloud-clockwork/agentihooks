@@ -1,0 +1,11 @@
+{
+  "id": "lab-protected-grader-follows-merge-parent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lint-grader-merge-parent",
+  "behaviour": "A resolved pull request or hotfix grade uses its test merge first parent for protected grader workflow, registry, reusable workflows, exclusions, authority and every static unit key. A stale webhook base cannot choose the grader and the head cannot supply protected policy. Bare head, queue and integrated grades retain their policy.",
+  "seam": "MirrorExpander.expand over a real Git repository with distinct webhook base, protected merge parent and pull request head",
+  "tests": [
+    "tests/ci_lab/test_scheduler_merge_grader.py::test_resolved_merge_uses_its_parent_for_every_protected_static_grader_read",
+    "tests/ci_lab/test_scheduler_merge_grader.py::test_resolved_merge_obeys_an_exclusion_added_only_to_its_protected_parent"
+  ]
+}

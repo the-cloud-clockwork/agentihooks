@@ -1,0 +1,17 @@
+{
+  "id": "dispatcher-group-bounded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dispatcher-group-bounded",
+  "behaviour": "The dispatcher group step pairs each lead only with the pool tasks near it, found through one index built per pass, leaves out of the pool every task that cannot fit the ceiling beside the smallest task, yields the same groups in the same rank order as the full pairing, reads each pool task a bounded number of times instead of once per pair, normalises each territory entry once per pass, reads the groupings hash once per pass, and stops reading candidates once the per tick limit of groups absent from that hash is reached.",
+  "seam": "scripts.swarm.grouping.candidates and scripts.swarm.grouping.group_pass",
+  "tests": [
+    "tests/swarm/test_grouping.py::test_candidates_match_the_full_pairing_on_a_synthetic_ledger",
+    "tests/swarm/test_grouping.py::test_candidates_normalise_each_territory_entry_once",
+    "tests/swarm/test_grouping.py::test_ancestors_list_each_folder_above_an_area_once",
+    "tests/swarm/test_grouping.py::test_the_first_group_pairs_only_its_lead_with_its_neighbours",
+    "tests/swarm/test_grouping.py::test_pairing_reads_each_task_a_bounded_number_of_times_when_nothing_is_near",
+    "tests/swarm/test_grouping.py::test_group_pass_reads_no_group_past_the_third_fresh_one",
+    "tests/swarm/test_grouping.py::test_group_pass_reads_the_groupings_hash_once_when_every_group_is_seen",
+    "tests/swarm/test_grouping.py::test_a_dense_cluster_of_medium_tasks_pairs_nothing"
+  ]
+}

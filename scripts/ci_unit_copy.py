@@ -56,6 +56,7 @@ def layout(queue: Path, legs: dict[str, int], out: Path) -> None:
             shutil.copytree(queue / artifact("flakes", leg), flakes)
         else:
             (durations / "durations.json").write_text("{}\n")
+            (durations / "cpu.json").write_text("{}\n")
             (durations / "elapsed.json").unlink(missing_ok=True)
             flakes.mkdir()
         (flakes / "flakes.jsonl").touch()

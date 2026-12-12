@@ -1,0 +1,21 @@
+{
+  "id": "trace-plan-authorization-keeps-size",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-trace-resize-on-authorization",
+  "behaviour": "A new scope authorization rechecks intent and coverage without sizing unchanged pieces from a passed plan. Only new or changed pieces are sized, with their numbers explicit in each repository question. Both classifier and trace reject majority cuts on full rechecks and oversized new work. An unchanged passed plan writes no deny and counts no failed plan.",
+  "seam": "trace_plan.trace, trace_plan.run and the packaged trace-plan code rule with a previous passing verdict, changed scope authorizations or new or changed pieces",
+  "tests": [
+    "tests/swarm/test_trace_plan.py::test_a_new_authorization_on_a_passed_plan_asks_no_size_question_and_keeps_its_size",
+    "tests/swarm/test_trace_plan.py::test_new_or_changed_pieces_are_sized_without_finished_pieces",
+    "tests/swarm/test_trace_plan.py::test_a_new_authorization_on_a_passed_plan_writes_no_trace_deny_and_never_blocks",
+    "tests/swarm/test_trace_plan.py::test_a_changed_piece_under_a_new_authorization_is_still_sized",
+    "tests/swarm/test_trace_plan.py::test_a_new_authorization_still_fails_a_passed_plan_whose_pieces_are_now_mostly_cut",
+    "tests/swarm/test_trace_plan.py::test_a_new_authorization_still_sizes_a_failed_or_unchecked_plan_with_a_matching_hash",
+    "tests/swarm/test_trace_plan.py::test_a_piece_appended_to_a_failed_or_unchecked_plan_with_a_matching_hash_asks_every_piece",
+    "tests/swarm/test_trace_plan.py::test_a_new_authorization_under_the_same_recon_plan_keeps_the_size_and_sizes_only_new_pieces",
+    "tests/swarm/test_trace_plan.py::test_a_plan_retraced_whole_after_its_recon_plan_changed_drops_the_earlier_larger_size",
+    "tests/swarm/test_trace_plan.py::test_a_smaller_new_piece_keeps_each_repository_size_of_a_passed_two_repository_plan",
+    "tests/swarm/test_trace_plan.py::test_no_classifier_answer_on_a_new_authorization_keeps_each_repository_size",
+    "tests/classifier/test_packaged_code_rules.py::test_trace_plan_rechecks_cuts_under_a_new_authorization_without_a_size_question"
+  ]
+}

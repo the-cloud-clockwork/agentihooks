@@ -6,7 +6,7 @@ from math import fsum
 
 from scripts.ci_lab.delivery import CLASSES
 
-__all__ = ["Load", "document", "hit_ratio", "predicted_wait", "utilisation"]
+__all__ = ["Load", "document", "hit_ratio", "predicted_wait", "slots_wanted", "utilisation"]
 
 
 @dataclass(frozen=True)
@@ -19,8 +19,6 @@ class Load:
     running: Mapping[str, int]
     slots_total: int
     slots_busy: int
-    budget_fraction: float = 1.0
-    shed: tuple[str, ...] = ()
     cache_hits: Mapping[str, int] = field(default_factory=dict[str, int])
     cache_misses: Mapping[str, int] = field(default_factory=dict[str, int])
     frees_in: Sequence[float] = ()
@@ -79,6 +77,8 @@ def document(load: Load) -> dict[str, object]:
         "classes": classes,
         "slots": {"total": load.slots_total, "busy": load.slots_busy, "free": free},
         "utilisation": utilisation(load),
-        "budget_fraction": load.budget_fraction,
-        "shed": [name for name in CLASSES if name in load.shed],
     }
+
+
+def slots_wanted(running: Mapping[str, int], pending: Mapping[str, int]) -> int:
+    return sum(running.get(name, 0) + pending.get(name, 0) for name in CLASSES if name != "backfill")

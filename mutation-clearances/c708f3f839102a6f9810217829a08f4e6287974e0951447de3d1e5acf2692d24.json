@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__event:dfbe3c9787fd8d25166be1ff491536de0e1995923491fff64cc9a6cf61d0dfee": {
+    "reader": "standards_reader",
+    "reason": "cast is an identity at runtime, so cast(None, payload) returns the same dict as cast(dict[str, Any], payload), and _event cannot observe the difference."
+  }
+}

@@ -23,14 +23,13 @@ CONTRACT_NAMES = (
     "ci_lab_slots_wanted",
     "ci_lab_queue_wait_seconds",
     "ci_lab_unit_duration_seconds",
+    "ci_lab_unit_peak_memory_bytes",
     "ci_lab_cache_hits_total",
     "ci_lab_cache_misses_total",
     "ci_lab_mirror_age_seconds",
     "ci_lab_node_mirror_age_seconds",
     "ci_lab_core_seconds_total",
     "ci_lab_heads_graded_total",
-    "ci_lab_budget_fraction",
-    "ci_lab_class_shed",
     "ci_lab_units_redelivered_total",
     "ci_lab_units_lost_total",
     "ci_lab_units_overdue",
@@ -80,7 +79,7 @@ def test_every_contract_metric_is_emitted() -> None:
 @pytest.mark.feature("lab-scheduler-metrics")
 def test_every_sample_line_is_valid_exposition() -> None:
     registry = metrics.Registry()
-    load = Load({"hotfix": (30.0,)}, {"hotfix": 1}, slots_total=1, slots_busy=1, budget_fraction=0.5)
+    load = Load({"hotfix": (30.0,)}, {"hotfix": 1}, slots_total=1, slots_busy=1)
     metrics.observe_load(registry, load)
     registry.inc("ci_lab_heads_graded_total", 1, {"class": "pull_request", "conclusion": "success"})
     registry.inc("ci_lab_verdict_mismatch_total", 2, {"gate": 'tests "unit"\\x'})
@@ -104,15 +103,13 @@ def test_every_sample_line_is_valid_exposition() -> None:
     assert "\nci_lab_mirror_age_seconds -Inf\n" in text
 
 
-def test_observe_load_sets_queue_slot_budget_and_shed_gauges() -> None:
+def test_observe_load_sets_queue_and_slot_gauges() -> None:
     registry = metrics.Registry()
     load = Load(
         pending={"pull_request": (10.0, 20.0)},
         running={"queue": 2},
         slots_total=5,
         slots_busy=2,
-        budget_fraction=0.25,
-        shed=("backfill",),
     )
     metrics.observe_load(registry, load)
     text = registry.render()
@@ -124,11 +121,8 @@ def test_observe_load_sets_queue_slot_budget_and_shed_gauges() -> None:
     assert 'ci_lab_units_queued{class="hotfix"} 0.0' in text
     assert 'ci_lab_queue_wait_seconds{class="pull_request"} 10.0' in text
     assert 'ci_lab_queue_wait_seconds{class="backfill"} 0.0' in text
-    assert 'ci_lab_class_shed{class="backfill"} 1.0' in text
-    assert 'ci_lab_class_shed{class="queue"} 0.0' in text
     assert "\nci_lab_slots_total 5.0\n" in text
     assert "\nci_lab_slots_busy 2.0\n" in text
-    assert "\nci_lab_budget_fraction 0.25\n" in text
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
@@ -139,7 +133,6 @@ def test_observe_load_sets_the_slots_wanted_workers_ready_and_overdue_gauges() -
         running={"queue": 1, "backfill": 1},
         slots_total=6,
         slots_busy=3,
-        shed=("backfill", "promotion"),
         running_slots={"queue": 2, "backfill": 1},
         pending_slots={"pull_request": 3, "backfill": 4, "promotion": 5},
         workers_ready=2,
@@ -147,7 +140,7 @@ def test_observe_load_sets_the_slots_wanted_workers_ready_and_overdue_gauges() -
     )
     metrics.observe_load(registry, load)
     text = registry.render()
-    assert "\nci_lab_slots_wanted 5.0\n" in text
+    assert "\nci_lab_slots_wanted 10.0\n" in text
     assert "\nci_lab_workers_ready 2.0\n" in text
     assert "\nci_lab_units_overdue 1.0\n" in text
     idle = metrics.Registry()
@@ -157,23 +150,19 @@ def test_observe_load_sets_the_slots_wanted_workers_ready_and_overdue_gauges() -
     assert "\nci_lab_units_overdue 0.0\n" in idle.render()
 
 
-@pytest.mark.feature("lab-scheduler-budget")
-def test_backfill_slots_never_raise_the_slots_wanted_gauge_and_a_shed_class_keeps_its_running_slots() -> None:
+@pytest.mark.feature("lab-slot-admission")
+def test_backfill_slots_never_raise_the_slots_wanted_gauge() -> None:
     registry = metrics.Registry()
     load = Load(
         pending={"backfill": (240.0,), "pull_request": (180.0,), "queue": (60.0,)},
         running={"backfill": 2, "promotion": 1},
         slots_total=4,
         slots_busy=3,
-        shed=("backfill", "promotion", "queue"),
         running_slots={"backfill": 2, "promotion": 1},
         pending_slots={"backfill": 6, "pull_request": 1, "queue": 4},
     )
     metrics.observe_load(registry, load)
-    assert "\nci_lab_slots_wanted 2.0\n" in registry.render()
-    unshed = metrics.Registry()
-    metrics.observe_load(unshed, replace(load, shed=()))
-    assert "\nci_lab_slots_wanted 6.0\n" in unshed.render()
+    assert "\nci_lab_slots_wanted 6.0\n" in registry.render()
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
@@ -358,7 +347,7 @@ def test_the_contract_follows_the_service_contract_module() -> None:
     assert CONTRACT_NAMES == tuple(contract.METRICS)
 
 
-LOAD = Load({"pull_request": (60.0, 30.0)}, {"queue": 1}, slots_total=4, slots_busy=1, budget_fraction=0.5)
+LOAD = Load({"pull_request": (60.0, 30.0)}, {"queue": 1}, slots_total=4, slots_busy=1)
 
 
 def test_capacity_route_answers_the_capacity_document() -> None:
@@ -379,6 +368,26 @@ def test_metrics_route_observes_the_load_and_renders_every_family() -> None:
     assert "\nci_lab_slots_busy 1.0\n" in text
     for name in CONTRACT_NAMES:
         assert f"# TYPE {name} " in text
+
+
+@pytest.mark.feature("lab-metrics-no-budget")
+def test_metrics_and_capacity_routes_do_not_expose_a_daily_budget() -> None:
+    load = Load({"queue": (60.0,), "promotion": (30.0,)}, {}, slots_total=1, slots_busy=0)
+    registry = metrics.Registry()
+    status, _, body = metrics.respond(lambda: load, registry, "GET", "/metrics")
+    text = body.decode()
+    assert status == 200
+    assert "ci_lab_budget_fraction" not in text
+    assert "ci_lab_class_shed" not in text
+    assert "\nci_lab_slots_total 1.0\n" in text
+    assert 'ci_lab_units_queued{class="promotion"} 1.0' in text
+    status, _, body = metrics.respond(lambda: load, registry, "GET", "/capacity")
+    document = json.loads(body)
+    assert status == 200
+    assert "budget_fraction" not in document
+    assert "shed" not in document
+    assert document["slots"] == {"total": 1, "busy": 0, "free": 1}
+    assert document["classes"]["queue"]["pending"] == 1
 
 
 @pytest.mark.parametrize(

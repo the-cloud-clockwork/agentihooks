@@ -218,7 +218,7 @@ def resolution(
         state = rows[target].get("state")
         return f"task {target}, now {state}" if state in TASK_ENDS else ""
     try:
-        item = inbox.locate(target)
+        item = inbox.receiving(target)
     except Gone:
         return "" if scope.member() else f"message {target}, gone from the inbox"
     return f"message {target}, now {item.state}" if item.state in CLOSED else ""

@@ -1,0 +1,328 @@
+import json
+import time
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from scripts import openbao_kv
+from scripts.hive import cli, config, join, registry
+from scripts.swarm import store
+
+pytestmark = pytest.mark.unit
+FEATURE = "hive-compare-like-for-like"
+REPO = "github.com/owner/fleet"
+PERSONAL = "github.com/owner/personal"
+
+
+@pytest.fixture
+def redis() -> Any:
+    import fakeredis
+
+    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config_probes
+
+    monkeypatch.setattr(config, "_deps", lambda: [])
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
+    monkeypatch.setattr(
+        config_probes,
+        "sections",
+        lambda environ: {section: ["scheduler=ready"] if section == "crons" else [] for section in config.PROBED},
+    )
+
+
+def fleet(redis: Any, repo: str = REPO) -> None:
+    redis.sadd(f"{store.PREFIX}:index", "crew")
+    redis.hset(
+        f"{store.PREFIX}:crew:config",
+        mapping={
+            "slug": "crew",
+            "repo": "/elsewhere/fleet",
+            "repo_origin": repo,
+            "max_eng": "1",
+            "max_ci": "1",
+            "state": "running",
+        },
+    )
+
+
+def publish_host(
+    redis: Any,
+    root: Path,
+    hive_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    repos: list[str],
+    files: dict[str, str],
+    environ: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    home = root / hive_id
+    state = home / ".agentihooks"
+    state.mkdir(parents=True)
+    profile = home / "profile-source"
+    profile.mkdir()
+    (profile / "CLAUDE.md").write_text("parity fixture")
+    (profile / "profile.yml").write_text("package_features: false\n")
+    (state / "state.json").write_text(
+        json.dumps(
+            {
+                "linked_profiles": [{"name": "parity", "path": str(profile)}],
+                "targets": {"global": {"claude": {"profile": "parity"}}},
+            }
+        )
+    )
+    for name, content in files.items():
+        target = home / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+    registry.update(redis, hive_id, [f"name={hive_id}"])
+    registry.beat(redis, hive_id, {"heartbeat_at": int(time.time() * 1000)})
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            config.os,
+            "environ",
+            {
+                "MUTANT_UNDER_TEST": config.os.environ.get("MUTANT_UNDER_TEST", ""),
+                "HOME": str(home),
+                "AGENTIHOOKS_HOME": str(state),
+                **(environ or {}),
+            },
+        )
+        patch.setattr(config.Path, "home", lambda: home)
+        config.publish(redis, hive_id, repos)
+    found = config.read(redis, hive_id)
+    assert found is not None
+    return found
+
+
+def compare(redis: Any, monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    return cli.main(["compare", "--base", "root"])
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_catalog_names_grade_only_present_process_settings(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive.bundle_origin import SETTINGS_PATH
+
+    bao = object()
+    reader = Mock(return_value=({"SHARED_KEY": "fixture", "AGENTIHOOKS_HIVE_URL": "fixture"}, 1))
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: bao)
+    monkeypatch.setattr(openbao_kv, "read", reader)
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [], {}, {"SHARED_KEY": "fixture", "TERM": "fixture"})
+    member = publish_host(redis, tmp_path, "member", monkeypatch, [], {}, {"AGENTIHOOKS_HIVE_URL": "fixture"})
+    reader.assert_called_with(bao, SETTINGS_PATH)
+    assert base["settings"] == ["SHARED_KEY"]
+    assert member["settings"] == []
+    assert compare(redis, monkeypatch) == 1
+    assert "  settings missing SHARED_KEY\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_missing_catalog_never_publishes_an_equal_snapshot(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
+    monkeypatch.setattr(openbao_kv, "read", lambda bao, path: ({}, 0))
+    with pytest.raises(registry.HiveError, match="^the shared settings catalog is missing$"):
+        publish_host(redis, tmp_path, "root", monkeypatch, [], {})
+    assert config.read(redis, "root") is None
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+@pytest.mark.parametrize(
+    "local",
+    [
+        "AGENTIHOOKS_HIVE_ID",
+        "AGENTIHOOKS_HIVE_URL",
+        "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL",
+        "AGENTIHOOKS_BUS_SCOPED",
+        "SWARM_SECRET",
+        "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
+        "HIVE_NAME",
+        "HIVE_READY_FILE",
+        "AGENTIHOOKS_HIVE_REDIS_URL",
+        "AGENTIHOOKS_BUS_CREDENTIALS",
+        "AGENTIHOOKS_BUS_BIND",
+        "AGENTIHOOKS_BUS",
+        "AGENTIHOOKS_BUS_URL",
+        "AGENTIHOOKS_BUS_SWARMS",
+        "AGENTIHOOKS_SWARM_URL",
+        "AGENTIHOOKS_DEPLOYMENT",
+    ],
+)
+def test_each_declared_local_key_is_excluded_without_hiding_its_shared_neighbor(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local: str
+) -> None:
+    found = publish_host(
+        redis,
+        tmp_path,
+        "root",
+        monkeypatch,
+        [],
+        {".agentihooks/hive.env": f"{local}=fixture\n{local}_SHARED=fixture\n"},
+    )
+    assert found["settings"] == [f"{local}_SHARED"]
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_full_join_environment_does_not_create_shared_setting_gaps(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    saved = join.save(
+        tmp_path / "join",
+        "http://hive.example.test",
+        {
+            "id": "member",
+            "ledger_credential": "fixture",
+            "redis_url": "redis://redis.example.test/0",
+            "nats_credentials": "fixture",
+            "bus_url": "nats://bus.example.test",
+            "bus_scoped": True,
+            "bus_swarms": ["crew"],
+        },
+        {
+            "AGENTIHOOKS_BUS": "nats",
+            "AGENTIHOOKS_BUS_URL": "nats://bus.example.test",
+            "AGENTIHOOKS_SWARM_URL": "http://swarm.example.test",
+            "AGENTIHOOKS_DEPLOYMENT": "distributed",
+        },
+    )
+    publish_host(redis, tmp_path, "root", monkeypatch, [], {".env": "BRAIN_URL=fixture\n"})
+    member = publish_host(
+        redis,
+        tmp_path,
+        "member",
+        monkeypatch,
+        [],
+        {".env": "BRAIN_URL=fixture\n", ".agentihooks/hive.env": saved.read_text()},
+    )
+    assert member["settings"] == ["BRAIN_URL"]
+    assert compare(redis, monkeypatch) == 0
+    assert "member\tequal\t" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_personal_clone_does_not_change_compare_output_or_exit(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fleet(redis)
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [REPO, PERSONAL], {})
+    publish_host(redis, tmp_path, "member", monkeypatch, [REPO], {})
+    assert compare(redis, monkeypatch) == 0
+    output = capsys.readouterr().out
+    assert "member\tequal\t" in output
+    assert PERSONAL not in output
+    assert base["repos"] == [REPO]
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_declared_per_hive_keys_do_not_change_compare_output_or_exit(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fleet(redis)
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [REPO], {".agentihooks/.env": "BRAIN_URL=fixture\n"})
+    member = publish_host(
+        redis,
+        tmp_path,
+        "member",
+        monkeypatch,
+        [REPO],
+        {
+            ".agentihooks/.env": "BRAIN_URL=fixture\nHIVE_NAME=member\nHIVE_READY_FILE=fixture\nAGENTIHOOKS_HIVE_URL=fixture\n"
+        },
+    )
+    assert compare(redis, monkeypatch) == 0
+    assert "member\tequal\t" in capsys.readouterr().out
+    assert member["settings"] == base["settings"] == ["BRAIN_URL"]
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_home_and_state_sources_grade_the_same_shared_keys(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fleet(redis)
+    base = publish_host(
+        redis, tmp_path, "root", monkeypatch, [REPO], {".env": "BRAIN_URL=fixture\nSHARED_CUSTOM_KEY=fixture\n"}
+    )
+    member = publish_host(
+        redis,
+        tmp_path,
+        "member",
+        monkeypatch,
+        [REPO],
+        {".agentihooks/.env": "BRAIN_URL=fixture\n", ".agentihooks/operator.env": "SHARED_CUSTOM_KEY=fixture\n"},
+    )
+    assert compare(redis, monkeypatch) == 0
+    assert "member\tequal\t" in capsys.readouterr().out
+    assert member["settings"] == base["settings"] == ["BRAIN_URL", "SHARED_CUSTOM_KEY"]
+    assert "fixture" not in json.dumps(member)
+    assert str(tmp_path) not in json.dumps(member)
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+@pytest.mark.parametrize("shared", ["BRAIN_URL", "HIVE_SHARED_POLICY", "AGENTIHOOKS_HIVE_SHARED_POLICY"])
+def test_missing_shared_key_stays_named_and_returns_one(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], shared: str
+) -> None:
+    fleet(redis)
+    publish_host(redis, tmp_path, "root", monkeypatch, [REPO], {".env": f"{shared}=fixture\n"})
+    publish_host(redis, tmp_path, "member", monkeypatch, [REPO], {})
+    assert compare(redis, monkeypatch) == 1
+    assert f"  settings missing {shared}\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_missing_swarm_repository_stays_named_and_returns_one(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fleet(redis)
+    publish_host(redis, tmp_path, "root", monkeypatch, [REPO, PERSONAL], {})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert compare(redis, monkeypatch) == 1
+    output = capsys.readouterr().out
+    assert f"  repos missing {REPO}\n" in output
+    assert PERSONAL not in output
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_placement_named_repo_is_graded_without_a_swarm_config(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    registry.register(redis, "member", "member", [REPO])
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [REPO, PERSONAL], {})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert compare(redis, monkeypatch) == 1
+    assert f"  repos missing {REPO}\n" in capsys.readouterr().out
+    assert base["repos"] == [REPO]
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_no_swarm_or_placement_means_no_required_clones(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    publish_host(redis, tmp_path, "root", monkeypatch, [PERSONAL], {})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert compare(redis, monkeypatch) == 0
+    assert PERSONAL not in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-like-for-like")
+def test_runtime_service_names_do_not_become_shared_settings(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = publish_host(
+        redis,
+        tmp_path,
+        "root",
+        monkeypatch,
+        [],
+        {".agentihooks/hive-container.env": "SWARM_HIVE_001_SERVICE_HOST=fixture\n"},
+        {"SWARM_HIVE_001_SERVICE_HOST": "fixture", "TERM": "fixture"},
+    )
+    assert found["settings"] == []

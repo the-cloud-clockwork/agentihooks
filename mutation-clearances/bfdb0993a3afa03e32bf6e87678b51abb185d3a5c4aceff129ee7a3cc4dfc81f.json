@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/plan.py:scripts.ci_mutation.plan.x_first_tests:28f0ce3d4c2b85d703f502bed0fe3fd9a5880bcf972e9bff3a19848ef1867a50": {
+    "reader": "standards_reader",
+    "reason": "Survivor B (omitted helpers argument): equivalent. The omitted argument takes the signature default `helpers: bool = True`, so it produces the cache key `(source, True)` and the same result as the explicit `helpers=True`."
+  }
+}

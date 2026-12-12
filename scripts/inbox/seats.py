@@ -8,6 +8,7 @@ Each swarm keeps one culture text that every occupant of every seat reads.
 import json
 import os
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -41,11 +42,11 @@ class Occupancy:
     generation: int
 
 
-def seat_address(slug, seat):
+def seat_address(slug: str, seat: str) -> str:
     return f"{seat}@{slug}"
 
 
-def is_seat(address):
+def is_seat(address: str) -> bool:
     return "@" in address and naming.parse(address) is None
 
 
@@ -86,6 +87,7 @@ class SeatRegistry:
                     entry = {"generation": generation, "occupant": occupant, "at": at}
                     pipe.rpush(f"{key}:history", json.dumps(entry))
                     pipe.set(f"{PREFIX}-of:{occupant}", address)
+                    pipe.sadd(self.seat_index(address.rpartition("@")[2]), address)
                     if legacy := naming.legacy_slug(occupant):
                         pipe.sadd(f"{PREFIX}-legacy:{legacy}", occupant)
                     pipe.execute()
@@ -100,6 +102,16 @@ class SeatRegistry:
 
     def occupant(self, address):
         return _occupancy(self.redis.hgetall(self.key(address)))
+
+    def occupants(self, addresses: Iterable[str]) -> dict[str, Occupancy]:
+        seats = list(dict.fromkeys(addresses))
+        if not seats:
+            return {}
+        with self.redis.pipeline(transaction=False) as pipe:
+            for address in seats:
+                pipe.hgetall(self.key(address))
+            rows = pipe.execute()
+        return {address: _occupancy(row) for address, row in zip(seats, rows)}
 
     def seat_of(self, name: str, reader: Any = None) -> str:
         reader = reader if reader is not None else self.redis
@@ -189,6 +201,13 @@ class SeatRegistry:
         agents = sorted(f"{PREFIX}-of:{name}" for name in self.agent_names(slug))
         return sorted(keys) + agents + [f"{key}:exit" for key in agents if self.redis.exists(f"{key}:exit")]
 
+    def seat_index(self, slug: str) -> str:
+        """The set of every seat address of the swarm that an occupant ever took, written as it is taken."""
+        return f"{PREFIX}-index:{slug}"
+
+    def swarm_seats(self, slug: str) -> list[str]:
+        return sorted(self.redis.smembers(self.seat_index(slug)))
+
 
 def _learned_cap() -> int:
     try:
@@ -222,11 +241,14 @@ class SeatMemory:
         at: int,
         maturity: str = DEFAULT_MATURITY,
         failed: list[Outcome] | None = None,
+        warrant: str = "",
     ) -> tuple[int, tuple[int, ...]]:
         from scripts.instruction_register.swarm import register_note
 
         _known(maturity)
-        entry = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
+        entry: dict[str, Any] = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
+        if warrant:
+            entry["warrant"] = warrant
         number = self._write_learned(address, at, _learned_cap(), entry)
         return number, register_note(self, address, number, failed)
 
@@ -298,14 +320,19 @@ class SeatMemory:
 
         return {address: reindex_notes(self, address, embedder) for address in sorted(self._learned_seats(slug))}
 
-    def scoped(self, slug: str, address: str, *, all_seats: bool = False) -> list[dict[str, Any]]:
+    def scoped(
+        self, slug: str, address: str, *, all_seats: bool = False, retired: bool = False
+    ) -> list[dict[str, Any]]:
+        """The seat's own notes with the shared canon and insights, or every seat's: the live notes, or the retired
+        ones instead."""
         selected: list[dict[str, Any]] = []
         learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
         keys = [self.key(seat, "learned") for seat in self._learned_seats(slug)]
         seats = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
         for seat in sorted(seats):
             for number, note in enumerate(self.learned(seat), 1):
-                if "retired" not in note and (all_seats or seat == address or note["maturity"] in (CANON, "insight")):
+                shared = all_seats or seat == address or note["maturity"] in (CANON, "insight")
+                if ("retired" in note) == retired and shared:
                     selected.append({**note, "seat": seat, "number": number})
         return selected
 
@@ -330,62 +357,166 @@ class SeatMemory:
         members: set[str] = self.redis.smembers(index)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         return members
 
-    def promote(self, address, number, maturity, by, reason, at):
-        """Raise learned note `number` (1 based) on the seat to a higher maturity, keeping who and why."""
+    def promote(
+        self, address: str, number: int, maturity: str, by: str, reason: str, at: int, warrant: str = ""
+    ) -> dict[str, Any]:
+        """Raise learned note `number` (1 based) on the seat to a higher maturity, keeping who and why and the
+        warrant given; a canon note that carries no warrant takes one without rising."""
         _known(maturity)
         key = self.key(address, "learned")
         raw = self.redis.lindex(key, number - 1) if number > 0 else None
         if raw is None:
             raise SeatError(f"seat {address} has no learned note {number}")
         entry = _entry(raw)
-        if MATURITIES.index(maturity) <= MATURITIES.index(entry["maturity"]):
-            raise SeatError(f"learned note {number} is already {entry['maturity']}; promote only raises it")
+        held = entry["maturity"]
+        bare = "retired" not in entry and not entry.get("warrant")
+        records = maturity == held == CANON and bool(warrant) and bare
+        if MATURITIES.index(maturity) <= MATURITIES.index(held) and not records:
+            raise SeatError(f"learned note {number} is already {held}; promote only raises it")
         if not reason.strip():
             raise SeatError("a promotion needs a reason")
-        step = {"from": entry["maturity"], "to": maturity, "by": by, "reason": reason, "at": at}
+        step = {"from": held, "to": maturity, "by": by, "reason": reason, "at": at}
         entry = {**entry, "maturity": maturity, "promotions": [*entry.get("promotions", []), step]}
+        if warrant:
+            entry["warrant"] = warrant
         self.redis.lset(key, number - 1, json.dumps(entry))
         return entry
 
-    def retire(self, address, number, by, reason, at):
-        """Retire learned note `number` (1 based) so no later occupant reads it; its number stays taken."""
+    def retire(
+        self, address: str, number: int, by: str, reason: str, at: int, successor: int | None = None
+    ) -> dict[str, Any]:
+        """Retire learned note `number` (1 based) so no later occupant reads it; its number stays taken. A successor
+        is the live note of the same seat that replaces it."""
+
+        def retired(entry: dict[str, Any], notes: list[dict[str, Any]]) -> dict[str, Any]:
+            if "retired" in entry:
+                raise SeatError(f"learned note {number} is already retired")
+            if not reason.strip():
+                raise SeatError("a retirement needs a reason")
+            record: dict[str, Any] = {"by": by, "reason": reason, "at": at}
+            if successor is not None:
+                if successor == number:
+                    raise SeatError(f"learned note {number} cannot be its own successor")
+                if not 0 < successor <= len(notes):
+                    raise SeatError(f"seat {address} has no learned note {successor} to succeed note {number}")
+                if "retired" in notes[successor - 1]:
+                    raise SeatError(f"learned note {successor} is retired and cannot succeed note {number}")
+                record["successor"] = successor
+            return {**entry, "retired": record}
+
+        return self._rewrite(address, number, retired)
+
+    def restore(
+        self, address: str, number: int, by: str, reason: str, at: int, retired: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Bring retired learned note `number` (1 based) back to the seat while its retired record is still the one
+        given, keeping who restored it, why and the record it undid."""
+
+        def restored(entry: dict[str, Any], _: list[dict[str, Any]]) -> dict[str, Any]:
+            if "retired" not in entry:
+                raise SeatError(f"learned note {number} is not retired")
+            if entry["retired"] != retired:
+                raise SeatError(f"learned note {number} was retired again since it was read")
+            if not reason.strip():
+                raise SeatError("a restoration needs a reason")
+            step = {"by": by, "reason": reason, "at": at, "retired": retired}
+            kept = {name: value for name, value in entry.items() if name != "retired"}
+            return {**kept, "restorations": [*entry.get("restorations", []), step]}
+
+        return self._rewrite(address, number, restored)
+
+    def rerecord(self, address: str, number: int, retired: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+        """Replace the retired record of learned note `number` (1 based) while it is still the one given; the note
+        stays retired."""
+
+        def recorded(entry: dict[str, Any], _: list[dict[str, Any]]) -> dict[str, Any]:
+            if entry.get("retired") != retired:
+                raise SeatError(f"learned note {number} changed since it was read")
+            return {**entry, "retired": record}
+
+        return self._rewrite(address, number, recorded)
+
+    def room(self, address: str) -> int:
+        """How many more live notes below canon the seat takes before the learned cap retires its oldest."""
+        active = sum("retired" not in note and note["maturity"] != CANON for note in self.learned(address))
+        return max(0, _learned_cap() - active)
+
+    def demote(self, address: str, number: int, maturity: str, by: str, reason: str, at: int) -> dict[str, Any]:
+        """Lower learned note `number` (1 based) on the seat to a lower maturity, keeping who lowered it, why and the
+        warrant it lost."""
+        _known(maturity)
+
+        def lowered(entry: dict[str, Any], _: list[dict[str, Any]]) -> dict[str, Any]:
+            held = entry["maturity"]
+            if "retired" in entry:
+                raise SeatError(f"learned note {number} is retired; a retired note is not demoted")
+            if MATURITIES.index(maturity) >= MATURITIES.index(held):
+                raise SeatError(f"learned note {number} is {held}; demote only lowers it")
+            if not reason.strip():
+                raise SeatError("a demotion needs a reason")
+            step = {"from": held, "to": maturity, "by": by, "reason": reason, "at": at}
+            if "warrant" in entry:
+                step["warrant"] = entry["warrant"]
+            kept = {name: value for name, value in entry.items() if name != "warrant"}
+            return {**kept, "maturity": maturity, "demotions": [*entry.get("demotions", []), step]}
+
+        return self._rewrite(address, number, lowered)
+
+    def _rewrite(
+        self, address: str, number: int, change: Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Replace learned note `number` (1 based) with what `change` makes of it and of the seat's notes, again
+        when another writer changed the seat's list in between."""
+        from redis.exceptions import WatchError
+
         key = self.key(address, "learned")
-        raw = self.redis.lindex(key, number - 1) if number > 0 else None
-        if raw is None:
-            raise SeatError(f"seat {address} has no learned note {number}")
-        entry = _entry(raw)
-        if "retired" in entry:
-            raise SeatError(f"learned note {number} is already retired")
-        if not reason.strip():
-            raise SeatError("a retirement needs a reason")
-        entry = {**entry, "retired": {"by": by, "reason": reason, "at": at}}
-        self.redis.lset(key, number - 1, json.dumps(entry))
-        return entry
+        for _ in range(LEARNED_WRITE_ATTEMPTS):
+            with self.redis.pipeline() as pipe:
+                try:
+                    pipe.watch(key)
+                    notes = [_entry(raw) for raw in pipe.lrange(key, 0, -1)]
+                    if not 0 < number <= len(notes):
+                        raise SeatError(f"seat {address} has no learned note {number}")
+                    entry = change(notes[number - 1], notes)
+                    pipe.multi()
+                    pipe.lset(key, number - 1, json.dumps(entry))
+                    pipe.execute()
+                    return entry
+                except WatchError:
+                    continue
+        raise SeatError(f"seat {address} kept changing; learned note {number} could not be written")
 
 
 class SwarmCulture:
-    """One shared text per swarm, kept apart from the swarm's own keys so it outlives a swarm remove."""
+    """One shared text per swarm, kept apart from the swarm's own keys so it outlives a swarm remove. A culture
+    built with a check hands it the swarm and the caller of every write before anything is written; the swarm
+    store builds its culture with one, and a culture built with none has no swarm to ask."""
 
-    def __init__(self, redis: Any) -> None:
+    def __init__(self, redis: Any, admit: Callable[[str, str], None] | None = None) -> None:
         self.redis = redis
+        self.admit = admit
 
     def key(self, slug: str) -> str:
         return f"{CULTURE_PREFIX}:{slug}"
 
-    def set(self, slug: str, text: str) -> tuple[Outcome, ...]:
+    def set(self, slug: str, text: str, *, by: str = "") -> tuple[Outcome, ...]:
         from scripts.instruction_register.swarm import reindex_culture
 
+        if self.admit:
+            self.admit(slug, by)
         self.redis.set(self.key(slug), text)
         return reindex_culture(self, slug)
 
     def get(self, slug: str) -> str:
         return self.redis.get(self.key(slug)) or ""
 
-    def add(self, slug: str, text: str, failed: list[Outcome] | None = None) -> str:
+    def add(self, slug: str, text: str, failed: list[Outcome] | None = None, *, by: str = "") -> str:
         from redis.exceptions import WatchError
 
         from scripts.instruction_register.swarm import register_culture
 
+        if self.admit:
+            self.admit(slug, by)
         if not text.strip() or text.splitlines() != [text] or text.lstrip().startswith("#"):
             raise SeatError("culture add needs one instruction line")
         line = text if text.lstrip().startswith("- ") else f"- {text}"

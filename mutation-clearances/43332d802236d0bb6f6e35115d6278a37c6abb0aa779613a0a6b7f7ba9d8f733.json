@@ -1,0 +1,6 @@
+{
+  "scripts/hive/create_github.py:scripts.hive.create_github.x_enqueue:088dbe5c594eb484f8adfaaad9cfc5a311fc062823c2af3f7dab34f2f4e411e3": {
+    "reader": "standards-reader",
+    "reason": "The mutation runs unchanged. Its private result key is never read: the sole consumer checks waiting and returns None, so the changed key affects no command, output, error or queue effect."
+  }
+}

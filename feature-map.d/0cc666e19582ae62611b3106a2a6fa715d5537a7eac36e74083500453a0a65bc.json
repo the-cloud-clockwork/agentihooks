@@ -1,0 +1,11 @@
+{
+  "id": "memory-index-defers-a-refused-batch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-memory-index-refused-batch",
+  "behaviour": "The session memory index drain defers a batch the embedding provider is unavailable for or refuses, naming the error on each chunk and reporting deferred, and the next pass embeds chunks never tried before it retries deferred ones, so one refused chunk never stalls the rest of the corpus.",
+  "seam": "IndexWorker.drain",
+  "tests": [
+    "tests/test_memory_index_worker.py::test_a_transient_failure_keeps_earlier_batches_and_stops",
+    "tests/test_memory_index_worker.py::test_a_refused_chunk_is_deferred_and_never_stalls_later_chunks"
+  ]
+}

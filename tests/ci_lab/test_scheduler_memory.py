@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import queue, scheduler
-from tests.ci_lab.test_scheduler import HEAD_A, LOW_BUDGET, Run, _spend, plan, unit
+from tests.ci_lab.test_scheduler import HEAD_A, Run, _spend, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
@@ -16,7 +16,7 @@ def test_a_pass_and_a_load_hold_one_parsed_live_grade_at_a_time_however_many_gra
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     heads = [f"{number:x}" * 40 for number in range(1, 6)]
-    run = lab({head: plan({"lint": (unit(number),)}) for number, head in enumerate(heads, 1)}, spend=LOW_BUDGET)
+    run = lab({head: plan({"lint": (unit(number),)}) for number, head in enumerate(heads, 1)})
     _spend(run)
     for head in heads:
         run.push(head, lane=f"sweep-{head[0]}", event="backfill")

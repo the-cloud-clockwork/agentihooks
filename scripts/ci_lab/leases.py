@@ -1,12 +1,12 @@
 """Worker leases over the lab queue: long poll grants, heartbeats, completion and reaping."""
 
 import hmac
-import math
+import json
 import secrets
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-from scripts.ci_lab.delivery import CLASSES
+from scripts.ci_lab import requirements
 from scripts.ci_lab.outcomes import COMPLETED
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Queue
@@ -17,17 +17,11 @@ __all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "release", "solo"
 REQUEUES = 1
 
 Manifests = Callable[[Unit], str]
-Shed = Callable[[], Collection[str]]
 
 
 def unstored(unit: Unit) -> str:
     """The manifests port where no object store holds batch manifests: a lease carries none."""
     return ""
-
-
-def unshed() -> tuple[str, ...]:
-    """The shed port where no daily core budget sheds a class: every pending job may lease."""
-    return ()
 
 
 SOLO = frozenset({("static", "type-gate")})
@@ -50,6 +44,7 @@ class Grant:
     base: str = ""
     grader: str = ""
     graded_commit: str = ""
+    memory_bytes: int = 0
 
 
 @dataclass
@@ -64,7 +59,6 @@ class Leases:
     image: str = ""
     images: PodImages = unread
     retention_ms: int = RETENTION_MS
-    shed: Shed = unshed
 
     def stale(self, worker: str) -> bool:
         """Whether the worker's pod runs a floating image other than the one the lab wants."""
@@ -76,39 +70,58 @@ class Leases:
             return False
         return not found.running.endswith(f"@{wanted}")
 
-    def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[Grant]:
+    def lease(
+        self,
+        worker: str,
+        free_slots: int,
+        capabilities: frozenset[str],
+        wait_ms: int,
+        free_memory_bytes: int = requirements.UNBOUNDED,
+        memory_bytes: int = requirements.UNBOUNDED,
+    ) -> list[Grant]:
         """Grant fitting pending jobs, polling until some are granted or the wait ends; the worker's offer is its free
         slots while it waits and what its grants leave once it returns, and a poll that grants marks its pod busy. A
         worker that holds a solo unit is granted no other one, so its memory never holds two; the test reads the unit
-        when the lease is taken, whenever the job was enqueued. No job of a class the shed port names is granted: a take
-        stops at the first one, since every job after it in the pending order ranks at or past it."""
+        when the lease is taken, whenever the job was enqueued."""
         self.queue.offer(worker, free_slots, self.clock())
-        grants = self._poll(worker, free_slots, capabilities, wait_ms)
+        grants = self._poll(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
         self.queue.offer(worker, free_slots - sum(grant.slots for grant in grants), self.clock())
         if grants:
             self.pods(worker, True)
         return grants
 
-    def _poll(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[Grant]:
+    def _poll(
+        self,
+        worker: str,
+        free_slots: int,
+        capabilities: frozenset[str],
+        wait_ms: int,
+        free_memory_bytes: int,
+        memory_bytes: int,
+    ) -> list[Grant]:
         deadline = self.clock() + wait_ms
-        while not (grants := self._take(worker, free_slots, capabilities)):
+        while not (grants := self._take(worker, free_slots, capabilities, free_memory_bytes, memory_bytes)):
             left = deadline - self.clock()
             if left <= 0:
                 return []
             self.sleep(min(self.poll_ms, left))
         return grants
 
-    def _take(self, worker: str, free_slots: int, capabilities: frozenset[str]) -> list[Grant]:
+    def _take(
+        self,
+        worker: str,
+        free_slots: int,
+        capabilities: frozenset[str],
+        free_memory_bytes: int = requirements.UNBOUNDED,
+        memory_bytes: int = requirements.UNBOUNDED,
+    ) -> list[Grant]:
         grants: list[Grant] = []
         if free_slots <= 0:
             return grants
-        shed_from = min(map(CLASSES.index, self.shed()), default=math.inf)
         held: bool | None = None
         for job_id in self.queue.ordered():
             job = self.queue.job(job_id)
-            if job is not None and job.rank >= shed_from:
-                break
-            if job is None or job.requirement.slots > free_slots:
+            if job is None or job.requirement.slots > free_slots or job.requirement.memory_bytes > free_memory_bytes:
                 continue
             token = secrets.token_hex(16)
             now = self.clock()
@@ -120,7 +133,7 @@ class Leases:
                 if held:
                     continue
             unit = replace(job.unit, manifest=self.manifests(job.unit))
-            if not self.queue.claim(job, worker, token, expires_ms, now):
+            if not self.queue.claim(job, worker, token, expires_ms, now, memory_bytes):
                 continue
             grants.append(
                 Grant(
@@ -133,10 +146,12 @@ class Leases:
                     job.base,
                     job.grader,
                     job.graded_commit,
+                    job.requirement.memory_bytes,
                 )
             )
             held = True if solo(job.unit) else held
             free_slots -= job.requirement.slots
+            free_memory_bytes -= job.requirement.memory_bytes
             if free_slots <= 0:
                 break
         return grants
@@ -152,9 +167,9 @@ class Leases:
         return bool(stored) and hmac.compare_digest(stored.encode(), token.encode())
 
     def heartbeat(self, job: str, token: str) -> int | None:
-        """Extend the lease and return its new expiry, or None when the token does not hold it."""
-        expires_ms = self.clock() + self.ttl_ms
-        return expires_ms if self.queue.extend(job, token, expires_ms) else None
+        now_ms = self.clock()
+        expires_ms = now_ms + self.ttl_ms
+        return expires_ms if self.queue.extend(job, token, expires_ms, now_ms) else None
 
     def complete(self, job: str, token: str, outcome: str) -> bool:
         """Record the outcome of a job whose live lease the token holds, refusing an outcome no worker reports."""
@@ -173,6 +188,8 @@ class Leases:
             record = self.queue.job(job)
             if record is not None and (state := self.queue.reap(record, now_ms, REQUEUES, self.retention_ms)):
                 reaped.append((job, state))
+                if state == "lost" and (ended := self.queue.job(job)) is not None:
+                    print(f"ci-lab lost {job}: lease_history={json.dumps(ended.lease_history)}")
                 release(self.queue, self.pods, record.worker)
         return reaped
 

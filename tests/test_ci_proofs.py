@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ import yaml
 from tests.mutation_sandbox_input_proof import REPORT_ARTIFACT, SPLIT_ALGORITHM, nested_report
 
 _ROOT = Path(__file__).resolve().parents[1]
+_STATS_SETUP = ("scripts/ci_wiring.py", "tests/test_ci_gate_workflow.py", "scripts/ci_mutation/runner.py")
 
 
 def _workflow():
@@ -26,7 +28,14 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
     assert inputs["proof"]["type"] == "choice"
     assert inputs["proof"]["required"] is True
-    assert set(inputs["proof"]["options"]) - {"mutation"} == set(workflow["jobs"])
+    assert set(inputs["proof"]["options"]) - {"mutation"} == set(workflow["jobs"]) - {
+        "tests-plan",
+        "tests-leg",
+        "queue-evidence-verify",
+    }
+    verifier = workflow["jobs"]["queue-evidence-verify"]
+    assert verifier["needs"] == "queue-evidence"
+    assert verifier["if"] == "always() && inputs.proof == 'queue-evidence'"
     assert "gate plant proofs must use the full Tests dispatch" in inputs["proof"]["description"]
     assert all(job.get("name", key) != "Gate — Required" for key, job in workflow["jobs"].items())
     required = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
@@ -36,6 +45,143 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     required = ci_gate_queue.normalize({"test.yml": required})["test.yml"]
     assert required["jobs"]["gate-required"]["name"] == "Gate — Required"
     assert "proof" not in required[True]["workflow_dispatch"]["inputs"]
+
+
+@pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
+def test_the_tests_proof_keeps_one_single_job_named_tests_as_its_verdict() -> None:
+    jobs = _workflow()["jobs"]
+    assert [key for key, job in jobs.items() if job.get("name", key) == "tests"] == ["tests"]
+    verdict = jobs["tests"]
+    assert "inputs.proof == 'tests'" in verdict["if"]
+    assert {"strategy", "continue-on-error"}.isdisjoint(verdict)
+
+
+@pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
+@pytest.mark.parametrize(
+    ("name", "conclusion", "head", "admitted"),
+    [
+        ("tests", "success", "a" * 40, True),
+        ("tests leg 1", "success", "a" * 40, False),
+        ("tests (1)", "success", "a" * 40, False),
+        ("tests", "failure", "a" * 40, False),
+        ("tests", "success", "b" * 40, False),
+    ],
+)
+def test_staged_compatibility_admits_only_a_successful_job_named_exactly_tests(
+    name: str, conclusion: str, head: str, admitted: bool
+) -> None:
+    from scripts.swarm import staged_compatibility
+    from scripts.swarm.store import SwarmError
+
+    verdict = _workflow()["jobs"]["tests"]
+    job = {"id": 1, "name": name, "status": "completed", "conclusion": conclusion, "head_sha": head}
+    proof = {"contracts": [verdict.get("name", "tests")]}
+
+    def read(path: str) -> dict[str, object]:
+        return {"total_count": 1, "jobs": [job]}
+
+    if admitted:
+        staged_compatibility.contracts(proof, "repos/o/r/actions/runs/1", "a" * 40, read)
+    else:
+        with pytest.raises(SwarmError, match="missing successful contract jobs: tests$"):
+            staged_compatibility.contracts(proof, "repos/o/r/actions/runs/1", "a" * 40, read)
+
+
+@pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
+@pytest.mark.parametrize("proof", ["tests-docker", "coverage-carry"])
+def test_the_docker_and_coverage_carry_proofs_stay_single_jobs(proof: str) -> None:
+    job = _workflow()["jobs"][proof]
+    assert job["if"] == f"inputs.proof == '{proof}'"
+    assert {"strategy", "needs", "continue-on-error"}.isdisjoint(job)
+
+
+@pytest.mark.feature("proofs-shallow-checkout-without-base")
+def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
+    workflow = _workflow()
+    full_history = workflow[True]["workflow_dispatch"]["inputs"]["full_history"]
+    assert full_history["type"] == "boolean"
+    assert full_history["required"] is False
+    assert full_history["default"] is False
+    jobs = workflow["jobs"]
+    for proof in ("tests-leg", "tests-docker"):
+        job = jobs[proof]
+        assert job["env"]["PROOF_FETCH_DEPTH"] == "${{ inputs.full_history && '0' || '1' }}"
+        assert job["steps"][0]["with"]["fetch-depth"] == "${{ env.PROOF_FETCH_DEPTH }}"
+        names = [step.get("name") for step in job["steps"]]
+        history = job["steps"][names.index("Require explicit test paths") + 1]
+        assert history["name"] == "Fetch the history selected tests read"
+        assert history["env"]["FULL_HISTORY"] == "${{ inputs.full_history }}"
+    carry = jobs["coverage-carry"]
+    assert carry["env"]["PROOF_FETCH_DEPTH"] == "0"
+    assert carry["steps"] == jobs["tests-leg"]["steps"]
+    assert jobs["operations-receipts"]["steps"][0]["with"]["fetch-depth"] == 0
+    assert jobs["operations-cpu"]["steps"][0]["with"] == {"path": "head"}
+
+
+@pytest.mark.feature("proofs-shallow-checkout-without-base")
+def test_history_proofs_keep_their_pinned_coverage_and_operations_base_trees() -> None:
+    jobs = _workflow()["jobs"]
+    assert jobs["coverage-carry"]["env"]["TEST_PATHS"] == "tests/coverage_carry_replay.py"
+    for proof in ("operations-receipts", "operations-cpu"):
+        checkouts = [step for step in jobs[proof]["steps"] if step.get("uses") == "actions/checkout@v4"]
+        assert len(checkouts) == 2
+        assert checkouts[0]["with"]["path"] == "head"
+        assert checkouts[1]["with"] == {
+            "ref": "${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}",
+            "path": "base",
+        }
+
+
+@pytest.mark.feature("proofs-shallow-checkout-without-base")
+@pytest.mark.parametrize(
+    ("selected", "shallow", "fetched"),
+    [
+        ("tests/test_focus.py", "true", True),
+        ("tests/history/test_parser.py::test_namespaces_help_and_refusals_equal_recorded_base", "true", True),
+        ("tests/test_plain.py tests/history", "true", True),
+        ("tests/test_plain.py", "true", False),
+        ("tests/test_focus.py tests/history", "false", False),
+    ],
+)
+def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
+    selected: str, shallow: str, fetched: bool, tmp_path: Path
+) -> None:
+    step = next(
+        s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Fetch the history selected tests read"
+    )
+    (tmp_path / "tests/history").mkdir(parents=True)
+    shutil.copy(_ROOT / "tests/swarm_ledger/test_focus_release_cost.py", tmp_path / "tests/test_focus.py")
+    shutil.copy(_ROOT / "tests/swarm/test_parser_equivalence.py", tmp_path / "tests/history/test_parser.py")
+    shutil.copy(Path(__file__), tmp_path / "tests/test_plain.py")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "git-calls"
+    calls.touch()
+    git = bin_dir / "git"
+    git.write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "$*" >> "{calls}"\n'
+        f'[[ "$*" != "rev-parse --is-shallow-repository" ]] || echo {shallow}\n'
+    )
+    git.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "TEST_PATHS": selected,
+            "FULL_HISTORY": "false",
+            "HISTORY_READS": step["env"]["HISTORY_READS"],
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"Checkout history: shallow={shallow}, full_history=false" in result.stdout
+    fetch = "fetch --no-tags --unshallow origin +refs/heads/*:refs/remotes/origin/*"
+    assert (fetch in calls.read_text().splitlines()) is fetched
+    assert ("-f full_history=true" in result.stdout) is (shallow == "true" and not fetched)
 
 
 @pytest.mark.parametrize(
@@ -48,8 +194,10 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         ("hooks/test_a.py", 1),
     ],
 )
-def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_tests(paths, code, tmp_path):
-    step = next(s for s in _workflow()["jobs"]["tests"]["steps"] if s.get("name") == "Require explicit test paths")
+def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_tests(
+    paths: str, code: int, tmp_path: Path
+) -> None:
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     for name in ("test_a.py", "test_b.py"):
         (tmp_path / "tests" / name).touch()
@@ -62,8 +210,8 @@ def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_test
     assert result.returncode == code, result.stdout + result.stderr
 
 
-def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota():
-    step = next(s for s in _workflow()["jobs"]["tests"]["steps"] if s.get("name") == "Run selected tests")
+def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota() -> None:
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
     lines = [line.strip() for line in step["run"].splitlines() if "workers" in line]
     assert lines == [
         "workers=$(python -m scripts.ci_cpu_quota)",
@@ -88,8 +236,10 @@ def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota():
         ("=== 2 passed in 1.20s ===\n", 3, 3),
     ],
 )
-def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_error(log, exit_code, code, tmp_path):
-    step = next(s for s in _workflow()["jobs"]["tests"]["steps"] if s.get("name") == "Run selected tests")
+def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_error(
+    log: str, exit_code: int, code: int, tmp_path: Path
+) -> None:
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "pytest.log").write_text(log)
@@ -107,6 +257,7 @@ def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_erro
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "TEST_PATHS": "tests/test_a.py",
+            "TEST_LEG": "",
             "RUNNER_TEMP": str(tmp_path),
         },
         cwd=_ROOT,
@@ -116,6 +267,48 @@ def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_erro
     assert result.returncode == code, result.stdout + result.stderr
     assert (tmp_path / "focused-proof.log").read_text() == log
     assert ("::error title=Focused proof::" in result.stdout) == (code == 1 and exit_code == 0)
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+@pytest.mark.parametrize(
+    ("log", "code"),
+    [
+        ("2 workers [3 items]\n=== 3 skipped in 0.10s ===\n", 0),
+        ("2 workers [3 items]\n=== 2 skipped, 1 passed in 0.10s ===\n", 0),
+        ("2 workers [3 items]\nINTERNALERROR> KeyError\n=== 3 skipped in 0.10s ===\n", 1),
+        ("2 workers [0 items]\n=== no tests ran in 0.10s ===\n", 1),
+    ],
+)
+def test_a_leg_whose_every_case_skipped_stays_green_and_records_its_cases(log: str, code: int, tmp_path: Path) -> None:
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "pytest.log").write_text(log)
+    stub = bin_dir / "python"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        f'[[ "$1 $2" != "-m pytest" ]] || {{ cat "{tmp_path / "pytest.log"}"; exit 0; }}\n'
+        '[[ "$1 $2" != "-m scripts.ci_cpu_quota" ]] || { echo 2; exit 0; }\n'
+        f'exec "{sys.executable}" "$@"\n'
+    )
+    stub.chmod(0o755)
+    reports = tmp_path / "proof-reports"
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "TEST_PATHS": "tests/test_memory_postgres_parity.py",
+            "TEST_LEG": "2",
+            "PROOF_REPORT_DIR": str(reports),
+            "RUNNER_TEMP": str(tmp_path),
+        },
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert json.loads((reports / "focused-leg-2.json").read_text())["paths"] == ["tests/test_memory_postgres_parity.py"]
 
 
 def test_the_proof_outcome_names_why_a_run_proved_nothing(tmp_path, capsys):
@@ -178,8 +371,8 @@ def test_the_proof_outcome_reads_a_log_with_undecodable_bytes(tmp_path):
 @pytest.mark.parametrize(
     "paths", ["tests/missing.py", "tests/missing.py::test_case", "tests/existing.py tests/missing.py"]
 )
-def test_a_focused_proof_refuses_missing_paths_before_setup(paths, tmp_path):
-    steps = _workflow()["jobs"]["tests"]["steps"]
+def test_a_focused_proof_refuses_missing_paths_before_setup(paths: str, tmp_path: Path) -> None:
+    steps = _workflow()["jobs"]["tests-leg"]["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
@@ -196,8 +389,8 @@ def test_a_focused_proof_refuses_missing_paths_before_setup(paths, tmp_path):
 
 
 @pytest.mark.parametrize("paths", ["tests/missing.py tests/other.py", "tests/existing.py::test_case tests/missing.py"])
-def test_focused_proof_names_every_missing_path_before_setup(paths, tmp_path):
-    steps = _workflow()["jobs"]["tests"]["steps"]
+def test_focused_proof_names_every_missing_path_before_setup(paths: str, tmp_path: Path) -> None:
+    steps = _workflow()["jobs"]["tests-leg"]["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
@@ -244,9 +437,9 @@ def test_selected_unit_paths_are_checked_before_setup(paths, code, tmp_path):
     ],
 )
 def test_focused_proof_runs_only_existing_requests_when_explicitly_asked(
-    paths, existing_only, code, selected, tmp_path
-):
-    step = next(s for s in _workflow()["jobs"]["tests"]["steps"] if s.get("name") == "Require explicit test paths")
+    paths: str, existing_only: str, code: int, selected: str | None, tmp_path: Path
+) -> None:
+    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
     output = tmp_path / "github-env"
@@ -340,16 +533,84 @@ def test_a_nested_report_with_workflow_command_text_stays_out_of_the_log(tmp_pat
     )
 
 
-def test_focused_proofs_upload_every_nested_report():
-    steps = _workflow()["jobs"]["tests"]["steps"]
+def test_focused_proofs_upload_every_nested_report() -> None:
+    steps = _workflow()["jobs"]["tests-leg"]["steps"]
     run = next(s for s in steps if s.get("name") == "Run selected tests")
     upload = next(s for s in steps if s.get("name") == "Retain nested proof reports")
     assert steps.index(upload) == steps.index(run) + 1
     assert run["env"]["PROOF_REPORT_DIR"] == "${{ runner.temp }}/proof-reports"
     assert upload["if"] == "always()"
     assert upload["uses"] == "actions/upload-artifact@v4"
-    assert upload["with"]["name"] == REPORT_ARTIFACT
+    assert upload["with"]["name"].endswith(f" || '{REPORT_ARTIFACT}' }}}}")
     assert upload["with"]["path"] == run["env"]["PROOF_REPORT_DIR"]
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> None:
+    jobs = _workflow()["jobs"]
+    plan = jobs["tests-plan"]
+    assert (plan["if"], plan["timeout-minutes"]) == ("inputs.proof == 'tests'", 15)
+    assert "needs" not in plan
+    assert plan["env"] == {"TEST_PATHS": "${{ inputs.tests }}", "EXISTING_ONLY": "${{ inputs.existing_only }}"}
+    assert [step.get("name", step.get("uses")) for step in plan["steps"]] == [
+        "actions/checkout@v4",
+        "Require explicit test paths",
+        "actions/setup-python@v5",
+        "Split the requested tests into legs by recorded durations",
+    ]
+    assert plan["steps"][1] == next(s for s in jobs["tests-leg"]["steps"] if s.get("name") == plan["steps"][1]["name"])
+    assert plan["steps"][-1] == {
+        "name": "Split the requested tests into legs by recorded durations",
+        "id": "plan",
+        "run": "python -m scripts.ci_proof_legs plan",
+    }
+    assert plan["outputs"] == {"matrix": "${{ steps.plan.outputs.matrix }}", "paths": "${{ steps.plan.outputs.paths }}"}
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_artifacts() -> None:
+    leg = _workflow()["jobs"]["tests-leg"]
+    assert leg["name"] == "tests leg ${{ matrix.leg }}"
+    assert (leg["if"], leg["needs"], leg["timeout-minutes"]) == ("inputs.proof == 'tests'", "tests-plan", 15)
+    assert leg["strategy"] == {"fail-fast": False, "matrix": "${{ fromJSON(needs.tests-plan.outputs.matrix) }}"}
+    assert (leg["env"]["TEST_PATHS"], leg["env"]["TEST_LEG"]) == (
+        "${{ matrix.paths || inputs.tests }}",
+        "${{ matrix.leg }}",
+    )
+    uploads = {step["name"]: step["with"]["name"] for step in leg["steps"] if "upload-artifact" in step.get("uses", "")}
+    assert uploads == {
+        "Retain nested proof reports": "${{ matrix.leg && format('proof-reports-leg-{0}', matrix.leg) || 'proof-reports' }}",
+        "Retain focused browser screenshots": (
+            "${{ matrix.leg && format('focused-browser-screenshots-leg-{0}', matrix.leg) "
+            "|| 'focused-browser-screenshots' }}"
+        ),
+    }
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+def test_the_tests_verdict_grades_every_leg_record_and_republishes_their_reports() -> None:
+    verdict = _workflow()["jobs"]["tests"]
+    assert (verdict["if"], verdict["needs"], verdict["timeout-minutes"]) == (
+        "${{ !cancelled() && inputs.proof == 'tests' }}",
+        ["tests-plan", "tests-leg"],
+        15,
+    )
+    download, grade, publish = verdict["steps"][2:]
+    assert download["uses"] == "actions/download-artifact@v8.0.2"
+    assert download["with"] == {
+        "pattern": "proof-reports-leg-*",
+        "path": "${{ runner.temp }}/proof-reports",
+        "merge-multiple": True,
+    }
+    assert grade["run"] == 'python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"'
+    assert grade["env"] == {
+        "PLAN_RESULT": "${{ needs.tests-plan.result }}",
+        "LEGS_RESULT": "${{ needs.tests-leg.result }}",
+        "MATRIX": "${{ needs.tests-plan.outputs.matrix }}",
+        "REQUESTED": "${{ needs.tests-plan.outputs.paths }}",
+    }
+    assert (publish["if"], publish["uses"]) == ("always()", "actions/upload-artifact@v4")
+    assert (publish["with"]["name"], publish["with"]["path"]) == (REPORT_ARTIFACT, download["with"]["path"])
 
 
 def test_the_sandbox_proof_groups_share_the_suite_evenly():
@@ -392,3 +653,56 @@ def test_the_sandbox_proof_loads_the_file_mean_fallback():
         if isinstance(first, ast.Constant) and isinstance(second, ast.Constant)
     }
     assert ("-p", "tests.split_fallback") in pairs
+
+
+def _setup_history(workspace: Path, *versions: str) -> list[str]:
+    git = ["git", "-C", str(workspace), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    revisions: list[str] = []
+    for version in versions:
+        for path in _STATS_SETUP:
+            (workspace / path).parent.mkdir(parents=True, exist_ok=True)
+            (workspace / path).write_text(version)
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-qm", version], check=True)
+        head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+        revisions.append(head.stdout.strip())
+    return revisions
+
+
+def _select_setup(workspace: Path, variant: str, base: str) -> subprocess.CompletedProcess[str]:
+    step = next(
+        step
+        for step in _workflow()["jobs"]["mutation-stats"]["steps"]
+        if step.get("name") == "Select the measured workflow setup implementation"
+    )
+    assert f"setup=({' '.join(_STATS_SETUP)})" in step["run"]
+    env = {
+        **os.environ,
+        "MUTATION_STATS_VARIANT": variant,
+        "MUTATION_STATS_BASE": base,
+        "GITHUB_ENV": str(workspace.parent / "github.env"),
+    }
+    return subprocess.run(["bash", "-e", "-c", step["run"]], cwd=workspace, env=env, capture_output=True, text=True)
+
+
+@pytest.mark.feature("mutation-stats-proof-before-leg")
+@pytest.mark.parametrize(("variant", "code"), [("before", 1), ("after", 0)])
+def test_the_before_leg_refuses_setup_files_equal_to_head(tmp_path: Path, variant: str, code: int) -> None:
+    workspace = tmp_path / "repository"
+    workspace.mkdir()
+    (head,) = _setup_history(workspace, "merged")
+    result = _select_setup(workspace, variant, head)
+    assert result.returncode == code, result.stdout + result.stderr
+    assert ("match HEAD" in result.stdout) is (variant == "before")
+
+
+@pytest.mark.feature("mutation-stats-proof-before-leg")
+def test_the_before_leg_selects_merge_base_setup_files_that_differ(tmp_path: Path) -> None:
+    workspace = tmp_path / "repository"
+    workspace.mkdir()
+    base, _ = _setup_history(workspace, "before", "after")
+    result = _select_setup(workspace, "before", base)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [(workspace / path).read_text() for path in _STATS_SETUP] == ["before"] * len(_STATS_SETUP)
+    assert (tmp_path / "github.env").read_text() == f"MUTATION_STATS_SETUP_REF={base}\n"

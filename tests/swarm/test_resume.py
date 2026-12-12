@@ -83,6 +83,27 @@ def test_a_front_door_master_names_the_login_slots_when_none_has_room(
     )
 
 
+@pytest.mark.feature("master-login-pick-agrees-with-handoff-week-line")
+@pytest.mark.parametrize(("used", "blocked"), [(96.9, False), (97.0, True)])
+def test_a_front_door_resume_counts_a_login_at_the_hooks_week_line_as_drained(
+    monkeypatch: pytest.MonkeyPatch, used: float, blocked: bool
+) -> None:
+    from hooks import config as hooks_config
+    from scripts import master_claude_login, master_logins
+    from scripts.routing import reservation
+
+    monkeypatch.setattr(hooks_config, "QUOTA_HANDOFF_WEEK_PCT", 97.0)
+    monkeypatch.setattr(master_claude_login, "free", lambda name: ["second"])
+    monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, used, now))
+    monkeypatch.setattr(master_logins, "week_left", lambda account, now: 100.0 - used)
+    monkeypatch.setattr(reservation, "primary_login", lambda: "primary")
+    record = agent(lane=MASTER, task=MASTER, profile="master", seat="master@sw")
+    reason = resume.blocker(record, "/wt", always, lambda *_: True)
+    assert reason == (
+        "no free stored master login slot above its drain line and outside the primary reserve" if blocked else ""
+    )
+
+
 @pytest.mark.feature("operator-master-up-resume-master-login")
 @pytest.mark.parametrize(
     ("lane", "harness", "profile", "seat"),

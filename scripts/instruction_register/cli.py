@@ -7,7 +7,7 @@ from importlib import import_module
 from typing import Any
 
 from scripts.instruction_register.engine import FailFastEmbedder, Register
-from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker
+from scripts.instruction_register.gateway import ChatJudge, GatewayEmbedder, GatewayReranker, settings
 from scripts.instruction_register.model import Outcome
 from scripts.instruction_register.ports import Source
 from scripts.instruction_register.redis_store import RedisVectorStore
@@ -48,7 +48,14 @@ def build(given: Source) -> Register:
     redis: Any = import_module("redis")
     client = redis.Redis.from_url(url, decode_responses=True, socket_timeout=timeout, socket_connect_timeout=timeout)
     embedder = FailFastEmbedder(GatewayEmbedder())
-    return Register(embedder, GatewayReranker(), ChatJudge(), RedisVectorStore(client), given)
+    return Register(
+        embedder,
+        GatewayReranker(),
+        ChatJudge(),
+        RedisVectorStore(client),
+        given,
+        floors=settings().floors,
+    )
 
 
 def parser() -> argparse.ArgumentParser:
@@ -67,13 +74,23 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
+def safe_reason(reason: str, failed_stages: tuple[str, ...] = ()) -> str:
+    if failed_stages:
+        known = [
+            stage
+            for stage in failed_stages
+            if stage in ("embed", "checkpoint", "selection", "source", "vector", "store")
+        ]
+        return "; ".join(f"{stage} failed" for stage in known) or "operation failed"
+    if reason in ("", "instruction gateway is not configured", "configuration failed"):
+        return reason
+    return "operation failed"
+
+
 def output(outcome: Outcome) -> dict[str, object]:
     data = asdict(outcome)
-    if outcome.reason:
-        stage = outcome.reason.partition(" ")[0].removesuffix(":")
-        if stage not in ("embed", "checkpoint", "selection", "source", "vector", "store"):
-            stage = "operation"
-        data["reason"] = f"{stage} failed"
+    data.pop("failed_stages")
+    data["reason"] = safe_reason(outcome.reason, outcome.failed_stages)
     return data
 
 

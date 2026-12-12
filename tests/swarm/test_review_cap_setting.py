@@ -12,6 +12,8 @@ from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.events.subjects import subject
 from scripts.swarm.store import RedisStore
+from scripts.tick.adapters.fakes import fake_tools
+from scripts.tick.deadline import Deadline
 from tests.swarm import test_cli
 
 env = test_cli.env
@@ -76,9 +78,17 @@ def test_a_review_cap_set_on_a_running_swarm_lets_the_review_pass_queue(
     event = Envelope(f"pull.opened-{PULL}-{NOW}", "pull.opened", SLUG, "pull", PULL, 1, NOW, "github", {"url": PULL})
     bus.events.publish(subject(SLUG, "pull", "opened"), event)
     monkeypatch.setattr(module, "_bus", lambda: bus)
+    monkeypatch.setattr(module, "_hub_bus", lambda: bus)
     created.update(SLUG, state="running")
     ledger = SimpleNamespace(add_task=lambda slug, task, by: added.append((slug, task, by)))
-    values = {"store": created, "slug": SLUG, "doc": {"tasks": [], "phases": []}, "ledger": ledger}
+    values = {
+        "store": created,
+        "slug": SLUG,
+        "doc": {"tasks": [], "phases": []},
+        "ledger": ledger,
+        "tools": fake_tools(frozenset({"coordination"})),
+        "deadline": Deadline.after(10),
+    }
     tick = SimpleNamespace(now_ms=lambda: NOW)
     assert module._review_pass(tick, values.__getitem__) == []
     assert test_cli.run(SLUG, "set", "max-review-agents=1") == 0

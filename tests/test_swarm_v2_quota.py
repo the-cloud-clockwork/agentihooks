@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from hooks.context import quota_policy as qp
+from scripts.session_bands import OPEN
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import SwarmError
 from scripts.swarm_v2 import quota
@@ -133,7 +134,7 @@ def test_many_machines_reporting_one_account_stay_one_reading(world):
         world.publish({**INPUTS["spare"], "observed_ms": INPUTS["spare"]["observed_ms"] + offset}, account=SPARE)
     assert list(quota.latest_all(world.store.redis, HARNESS)) == [SPARE]
     assert world.quota.latest(SPARE, HARNESS).observed_ms == INPUTS["spare"]["observed_ms"] + 20
-    assert world.quota.cap(SPARE, HARNESS) == 6
+    assert world.quota.cap(SPARE, HARNESS) == OPEN
 
 
 def test_harnesses_keep_separate_readings(world):
@@ -202,7 +203,7 @@ def test_a_claude_reading_with_no_five_hour_window_routes_by_its_week(world):
         None,
         92.0,
     )
-    assert world.quota.cap(ACCOUNT, HARNESS) == 6
+    assert world.quota.cap(ACCOUNT, HARNESS) == OPEN
     assert world.quota.admit(ACCOUNT, HARNESS).action == quota.ADMIT
 
 
@@ -501,7 +502,9 @@ def test_the_default_clock_is_the_redis_server_clock(world):
 
 
 @pytest.mark.parametrize("five_used", [None, 100.0])
-@pytest.mark.parametrize("week_used, left, cap", [(27.0, 73.0, 6), (95.0, 5.0, 6), (96.0, 4.0, 0), (100.0, 0.0, 0)])
+@pytest.mark.parametrize(
+    "week_used, left, cap", [(27.0, 73.0, OPEN), (95.0, 5.0, OPEN), (96.0, 4.0, 0), (100.0, 0.0, 0)]
+)
 def test_codex_fleet_quota_uses_only_the_week(world, five_used, week_used, left, cap):
     report = {**STALE_FULL, "five_used": five_used, "week_used": week_used}
     world.publish(report, harness="codex")

@@ -5,6 +5,7 @@ import subprocess
 from collections.abc import Callable, Mapping, Sequence
 
 from scripts.hive import auth, machine
+from scripts.swarm import queue_admission
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 GH_TIMEOUT_S = 120
@@ -17,7 +18,7 @@ TRUNCATED = "truncated"
 TREE = f'if .truncated then "{TRUNCATED}" else .tree[].path end'
 REQUIRED = '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | unique'
 QUEUED = 'any(.[]; .type == "merge_queue")'
-PULL = "query($url: URI!) { resource(url: $url) { ... on PullRequest { id headRefOid mergeQueueEntry { id } } } }"
+PULL = "query($url: URI!) { resource(url: $url) { ... on PullRequest { id headRefOid baseRefName mergeQueueEntry { id } } } }"
 ENQUEUE = (
     "mutation($id: ID!, $head: GitObjectID!) "
     "{ enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) { mergeQueueEntry { id } } }"
@@ -131,11 +132,46 @@ def queued(run: Run, repo: str, base: str) -> bool:
 
 
 def enqueue(run: Run, url: str) -> None:
-    """Put the pull request into its base's merge queue at its current head, once."""
     pull = json.loads(gh(run, ["api", "graphql", "-f", f"query={PULL}", "-f", f"url={url}", "--jq", ".data.resource"]))
     if pull["mergeQueueEntry"]:
         return
-    gh(run, ["api", "graphql", "-f", f"query={ENQUEUE}", "-f", f"id={pull['id']}", "-f", f"head={pull['headRefOid']}"])
+    result = queue_admission.enqueue(
+        lambda: queue_admission.building(
+            lambda query, values: json.loads(
+                gh(
+                    run,
+                    [
+                        "api",
+                        "graphql",
+                        "-f",
+                        f"query={query}",
+                        *[part for key, value in values.items() for part in ("-f", f"{key}={value}")],
+                        "--jq",
+                        ".data",
+                    ],
+                )
+            ),
+            url,
+            pull["baseRefName"],
+        ),
+        lambda: {
+            "queued": gh(
+                run,
+                [
+                    "api",
+                    "graphql",
+                    "-f",
+                    f"query={ENQUEUE}",
+                    "-f",
+                    f"id={pull['id']}",
+                    "-f",
+                    f"head={pull['headRefOid']}",
+                ],
+            )
+        },
+    )
+    if result.get("waiting"):
+        raise auth.HiveError(f"waiting to enqueue {url}: {result['waiting']}")
 
 
 def checks_passed(run: Run, url: str, required: Sequence[str] = (), command: str = "hive create") -> bool:

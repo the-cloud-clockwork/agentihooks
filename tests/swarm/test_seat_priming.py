@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from scripts.inbox import note_age
 from scripts.swarm import cli, prompt
 from scripts.swarm.store import MASTER
 from scripts.swarm.tick import tick
@@ -146,9 +147,9 @@ def test_learned_notes_list_canon_first_then_insights_and_notes_and_count_data()
     canon, insight = "canon note entry", "insight note entry"
     hidden = ("first hidden data entry", "second hidden data entry")
     ranked = [_note(first, "note"), _note(hidden[0], "data"), _note(canon, "canon"), _note(insight, "insight")]
-    text = "\n".join(prompt.learned_lines([*ranked, _note(hidden[1], "data"), _note(second, "note")]))
+    text = "\n".join(prompt.learned_lines([*ranked, _note(hidden[1], "data"), _note(second, "note")], 0))
     order = [
-        text.index(f"- {m}: {t}")
+        text.index(f"- {m}, 0 days old: {t}")
         for m, t in (("canon", canon), ("insight", insight), ("note", first), ("note", second))
     ]
     assert order == sorted(order)
@@ -157,8 +158,29 @@ def test_learned_notes_list_canon_first_then_insights_and_notes_and_count_data()
 
 
 def test_a_seat_with_only_data_says_so_and_counts_it() -> None:
-    text = "\n".join(prompt.learned_lines([_note("only hidden data entry", "data")]))
+    text = "\n".join(prompt.learned_lines([_note("only hidden data entry", "data")], 0))
     assert "only hidden data entry" not in text and "1 data entries are kept on the seat" in text
+
+
+@pytest.mark.feature("seat-note-age")
+def test_learned_lines_prints_the_age_label_for_each_note() -> None:
+    now = 15 * 86_400_000
+    notes = [
+        {"maturity": "canon", "text": "shared canon", "at": 0},
+        {"maturity": "note", "text": "own note", "at": now},
+    ]
+    text = "\n".join(prompt.learned_lines(notes, now))
+    assert "- canon, 15 days old, check before acting: shared canon" in text
+    assert "- note, 0 days old: own note" in text
+
+
+@pytest.mark.feature("seat-note-age")
+def test_learned_lines_without_a_clock_reads_the_wall_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(note_age, "now_ms", lambda: 3 * note_age.DAY_MS)
+    assert prompt.learned_lines([{"maturity": "note", "text": "own note", "at": 0}]) == [
+        "4. Learned notes, canon first:",
+        "- note, 3 days old: own note",
+    ]
 
 
 @pytest.mark.parametrize("lane", ["eng", "ci", MASTER])
@@ -201,7 +223,8 @@ def test_learned_takes_a_maturity_and_only_the_master_writes_canon(env: tuple[An
     assert (
         run("sw", "--as", "engineer@a1b2c3-0001", "learned", "law because it always held", "--maturity", "canon") == 1
     )
-    assert run("sw", "--as", "master@a1b2c3-0001", "learned", "law because it always held", "--maturity", "canon") == 0
+    master = ("sw", "--as", "master@a1b2c3-0001", "learned", "law because it always held", "--maturity", "canon")
+    assert run(*master, "--warrant", "it held on every task") == 0
     assert [n["maturity"] for n in swarm.memory.learned("eng-1@sw")] == ["data"]
     assert [n["maturity"] for n in swarm.memory.learned("master@sw")] == ["canon"]
 
@@ -221,7 +244,8 @@ def test_promote_rules_by_caller(
     assert "only the master or the operator" in capsys.readouterr().err
     assert run("sw", "--as", "engineer@a1b2c3-0001", "promote", "eng-1", "1", "note", "--reason", "back down") == 1
     assert run("sw", "--as", "engineer@a1b2c3-0001", "promote", "eng-1@other", "1", "canon", "--reason", "x") == 1
-    assert run("sw", "--as", "master@a1b2c3-0001", "promote", "eng-1@sw", "1", "canon", "--reason", "always held") == 0
+    master = ("sw", "--as", "master@a1b2c3-0001", "promote", "eng-1@sw", "1", "canon", "--reason", "always held")
+    assert run(*master, "--warrant", "it held on every task") == 0
     (entry,) = swarm.memory.learned("eng-1@sw")
     assert entry["maturity"] == "canon"
     assert [(p["to"], p["by"]) for p in entry["promotions"]] == [
@@ -240,7 +264,8 @@ def test_the_operator_may_promote_to_canon(
     run("sw", "start")
     seat_agent(swarm, ledger, SLUG, "t1")
     run("sw", "--as", "engineer@a1b2c3-0001", "learned", "lesson one because it held")
-    assert run("sw", "promote", "eng-1", "1", "canon", "--reason", "the operator says so") == 0
+    operator = ("sw", "promote", "eng-1", "1", "canon", "--reason", "the operator says so")
+    assert run(*operator, "--warrant", 'he typed "make it canon"') == 0
     assert swarm.memory.learned("eng-1@sw")[0]["promotions"][0]["by"] == "operator"
 
 
@@ -257,8 +282,8 @@ def test_learned_without_text_lists_entries_with_seat_and_number(
     capsys.readouterr()
     assert run("sw", "learned", "--all") == 0
     assert capsys.readouterr().out.splitlines() == [
-        "eng-1@sw\t1\tnote\tlesson one because it held",
-        "eng-1@sw\t2\tinsight\tlesson two because it held twice",
+        "eng-1@sw\t1\tnote\t0 days old\tlesson one because it held\t",
+        "eng-1@sw\t2\tinsight\t0 days old\tlesson two because it held twice\t",
     ]
 
 
@@ -284,7 +309,7 @@ def test_only_the_master_or_operator_retires_a_note_and_the_listing_drops_it(
     run("sw", "--as", "engineer@a1b2c3-0001", "learned", "lesson three because it held")
     capsys.readouterr()
     assert run("sw", "learned", "--all") == 0
-    assert capsys.readouterr().out.splitlines() == ["eng-1@sw\t3\tnote\tlesson three because it held"]
+    assert capsys.readouterr().out.splitlines() == ["eng-1@sw\t3\tnote\t0 days old\tlesson three because it held\t"]
 
 
 def test_retire_reports_what_it_did_and_names_each_refusal(

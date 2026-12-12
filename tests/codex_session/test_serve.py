@@ -407,6 +407,23 @@ def test_main_supervises_the_server_until_it_exits(tmp_path, monkeypatch, capsys
     ]
 
 
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_main_watches_the_sub_agents_of_the_launch_before_the_pump_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started, seen = supervised(monkeypatch, lambda: 0)
+    watched = []
+    monkeypatch.setattr(
+        supervisor,
+        "watch_children",
+        lambda environ, record: watched.append((environ, record, list(seen["spawns"]))),
+    )
+    argv = ["serve", "--cwd", str(tmp_path), "--profile", "planner", "--seat", "plan-1@sw"]
+    assert serve.main(argv, dict(SWARM_ENV)) == 0
+    assert watched == [(dict(SWARM_ENV), started.record, [])]
+    assert len(seen["spawns"]) == 1
+
+
 @pytest.mark.parametrize(("pump_code", "exit_code"), [(9, 9), (0, 3)])
 def test_an_exited_pump_retires_the_server_and_finishes_the_execution(tmp_path, monkeypatch, pump_code, exit_code):
     started, seen = supervised(monkeypatch, lambda: pytest.fail("server must not wait without its pump"))

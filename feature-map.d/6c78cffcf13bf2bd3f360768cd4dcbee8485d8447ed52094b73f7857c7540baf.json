@@ -1,0 +1,15 @@
+{
+  "id": "seat-inbox-replay",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "A send retried after a failed publish or a lost publish response returns the first saved event with its full message and first timestamp and refuses changed content, and a confirmation whose acknowledgement failed can be retried while the confirmed work is never shown again.",
+  "seam": "scripts.inbox.bus SeatInbox.send and SeatConsumer.confirm over the in memory event bus of scripts.events.memory with a failing publish or ack injected",
+  "tests": [
+    "tests/inbox/test_bus.py::test_send_retries_keep_the_original_event_and_refuse_changed_content",
+    "tests/inbox/test_bus.py::test_a_publish_failure_can_be_retried_with_the_same_id",
+    "tests/inbox/test_bus.py::test_confirmation_survives_a_lost_ack_and_replay_is_not_shown",
+    "tests/inbox/test_bus.py::test_confirmation_can_be_retried_after_its_ack_failed",
+    "tests/inbox/test_bus.py::test_the_saved_envelope_preserves_the_full_message_and_first_timestamp",
+    "tests/inbox/test_bus.py::test_a_lost_publish_response_does_not_repeat_confirmed_work"
+  ]
+}

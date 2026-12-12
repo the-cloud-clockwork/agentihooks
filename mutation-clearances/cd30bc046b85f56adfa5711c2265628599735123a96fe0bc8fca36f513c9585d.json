@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x__ordered:40fccb515c6cc7e7391cd66758e8e5f95e2c3e550f543fab4e89ce1bdd96e773": {
+    "reader": "standards-reader",
+    "reason": "Omitting dict.get default selects None only when if is absent. Existing if values are identical, and both the old empty-string default and the new None string lack needs.queue-order. Thus no reference detection, rejection or normalization changes."
+  }
+}

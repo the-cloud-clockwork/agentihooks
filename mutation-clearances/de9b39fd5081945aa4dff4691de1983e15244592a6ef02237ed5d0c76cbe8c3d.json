@@ -1,0 +1,6 @@
+{
+  "scripts/ci_branch_lanes.py:scripts.ci_branch_lanes.x_problems:fc10951d7bd385dd76a4f20b486005f7871b7ecd83cab1ad4b29c262d887b194": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: this mutant replaces only the first argument of typing.cast from dict[Any, Any] to None. typing.cast returns the identical workflow object without checking its first argument. Constructing the built-in generic alias has no relevant side effect, and events receives the same workflow and performs the same lookups. There is no runtime behavior gap for a test to detect."
+  }
+}

@@ -35,15 +35,20 @@ def _moved(number: int, lines: dict[int, int]) -> int | None:
 
 def keep(source: Path, out: Path, tests: set[str], moved: dict[str, dict[int, int] | None]) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, out)
-    with sqlite3.connect(out) as db:
-        contexts = db.execute("select id, context from context").fetchall()
+    out.unlink(missing_ok=True)
+    with sqlite3.connect(out, uri=True) as db:
+        db.execute("attach database ? as original", (source.resolve().as_uri() + "?mode=ro",))
+        for (schema,) in db.execute("select sql from original.sqlite_master where type = 'table'").fetchall():
+            db.execute(schema)
+        contexts = db.execute("select id, context from original.context").fetchall()
         kept = [(row,) for row, context in contexts if not context or node(context.rsplit("|", 1)[0]) in tests]
         db.execute("create temp table kept (id integer primary key)")
         db.executemany("insert into kept values (?)", kept)
+        for table in ("coverage_schema", "meta", "file", "tracer"):
+            db.execute(f"insert into {table} select * from original.{table}")
+        db.execute("insert into context select * from original.context where id in (select id from kept)")
         for table in ("arc", "line_bits"):
-            db.execute(f"delete from {table} where context_id not in (select id from kept)")
-        db.execute("delete from context where id not in (select id from kept)")
+            db.execute(f"insert into {table} select * from original.{table} where context_id in (select id from kept)")
         files = dict(db.execute("select path, id from file"))
         for path, lines in moved.items():
             if path not in files:

@@ -5,6 +5,9 @@ import pytest
 from scripts.swarm import stages
 from scripts.swarm.metrics_outbox import Outbox, Settings
 from scripts.swarm.store import RedisStore, SwarmConfig
+from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
+
+published_remote = branches
 
 pytestmark = pytest.mark.unit
 SLUG = "scratch"
@@ -307,8 +310,11 @@ def test_a_task_the_tick_would_claim_waits_from_its_ready_time():
     assert found == {("seat_wait", ""): 7200.0}
 
 
-def test_a_task_stacked_on_a_claimed_branch_waits_like_the_tick_would_claim_it():
-    tasks = [{"id": "t0", "state": "claimed", "branch": "b0"}, {"id": "t3", "state": "open", "depends_on": ["t0"]}]
+def test_a_task_stacked_on_a_claimed_branch_waits_like_the_tick_would_claim_it(published_remote: Branches) -> None:
+    tasks = [
+        {"id": "t0", "state": "claimed", "branch": "feature"},
+        {"id": "t3", "state": "open", "depends_on": ["t0"], "repositories": [published_remote.repository]},
+    ]
     assert waiting_of(tasks) == {("seat_wait", ""): 7200.0}
 
 

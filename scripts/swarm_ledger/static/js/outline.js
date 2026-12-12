@@ -1,3 +1,4 @@
+import { readFailed } from "./read_state.js";
 import { $, h } from "./dom.js";
 import { itemState } from "./state.js";
 import { closedLeft, doc, pageIn, pagedOut } from "./sync.js";
@@ -122,6 +123,7 @@ function matches(i) {
 }
 
 export function completeList(list) {
+  if (readFailed(`ledger/${list}`)) return false;
   if (!["phases", "tasks", "questions", "followups"].includes(list)) return false;
   const rows = (doc[list] || []).filter((i) => !i.deleted);
   return (rows.length > 0 || closedLeft(list) > 0) && rows.every((i) => itemState(list, i) === "done");

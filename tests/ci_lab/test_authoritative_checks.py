@@ -132,7 +132,7 @@ def test_a_grade_state_stored_before_the_list_was_kept_loads_with_none_and_keeps
     run.push(HEAD_A, event="pull_request", action="synchronize")
     run.tick(1000)
     key = scheduler.GRADES + run.grade(HEAD_A).run
-    stored = json.loads(run.lab.client.get(key))
+    stored = scheduler.grade_document(run.lab.client.hgetall(key))
     del stored["authoritative"]
     run.lab.client.set(key, json.dumps(stored))
     run.lease()

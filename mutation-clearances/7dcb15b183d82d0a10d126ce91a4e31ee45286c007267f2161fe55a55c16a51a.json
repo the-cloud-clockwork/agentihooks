@@ -1,0 +1,6 @@
+{
+  "scripts/ci_lab/delivery.py:scripts.ci_lab.delivery.x_load_runtime:a72b3fa6dd3a9959c214c995cbed57a99a5149fd268b25588966f30ebce29262": {
+    "reader": "standards-reader",
+    "reason": "runtime receives the same document and its schema validation reads the content, never the cast type."
+  }
+}

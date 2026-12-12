@@ -2,6 +2,7 @@
 older than two heartbeats count as missing telemetry."""
 
 import json
+import math
 import os
 import shutil
 from pathlib import Path
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 
 # Two heartbeats of the hive daemon; kept here so readers skip the daemon's imports.
 STALE_MS = 30_000
+LOAD5_MS = 300_000
 MISSING = "headroom=missing"
 # cgroup v2 mounts the pod's own limits here; on a bare host the root cgroup carries no memory.max or cpu.max.
 CGROUP = Path("/sys/fs/cgroup")
@@ -40,11 +42,13 @@ def measure(
     except (OSError, ValueError, IndexError, KeyError, StopIteration):
         return None
     cpus = os.cpu_count() or 1
+    usage = _usage(proc, cpus, previous)
     return {
         "cpus": cpus,
         "load1": load1,
         "load5": load5,
-        **_usage(proc, cpus, previous),
+        **usage,
+        **_smoothed(usage, now_ms, previous, min(load5, cpus)),
         "available_mb": available_mb,
         "total_mb": total_mb,
         "swap_used_mb": swap_used_mb,
@@ -79,6 +83,21 @@ def _usage(proc: Path, cpus: int, previous: dict[str, Any] | None) -> dict[str, 
     if busy >= 0 and elapsed > 0:
         usage["used_cpus"] = cpus * busy / elapsed
     return usage
+
+
+def _smoothed(usage: dict[str, Any], now_ms: int, previous: dict[str, Any] | None, load: float) -> dict[str, float]:
+    """CPU used averaged with the five minute load average's time constant over the readings chained before it, so
+    one quiet reading moves it as little as it moves the load; the first reading with CPU used seeds it with the
+    higher of that CPU used and the five minute load capped at the CPUs, so a restarted chain opens no room the load
+    still holds shut."""
+    if "used_cpus" not in usage or previous is None:
+        return {}
+    used: float = usage["used_cpus"]
+    prior = previous.get("used_cpus5")
+    if prior is None:
+        return {"used_cpus5": max(used, load)}
+    decay = math.exp(-max(0, now_ms - previous["measured_at"]) / LOAD5_MS)
+    return {"used_cpus5": prior * decay + used * (1 - decay)}
 
 
 # The same folders wt.sh new measures before it refuses a worktree below WT_MIN_FREE_GB.

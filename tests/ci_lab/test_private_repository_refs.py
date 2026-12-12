@@ -248,7 +248,7 @@ def test_production_reuses_one_scoped_contents_read_auth_per_repository(
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),
         scheduler.REPOSITORY: PRIVATE,
     }
-    engine = scheduler.build(environ, fake_redis(), LocalObjects(tmp_path / "objects"), Mock(), Mock())
+    engine = scheduler.build(environ, fake_redis(), LocalObjects(tmp_path / "objects"), Mock())
     assert engine.ports.expander.reachable(PRIVATE, origin[2]) is True
     assert engine.ports.expander.groups(OTHER) == frozenset({origin[2]})
     assert auth.call_count == 2

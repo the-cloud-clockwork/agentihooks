@@ -1,0 +1,12 @@
+{
+  "id": "frozen-candidate-command-registered-files",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-frozen-candidate-python-gates",
+  "behaviour": "The frozen candidate command announces and lands a candidate for any file the frozen gate registry lists, the protected grader and reuse Python modules and the rulesets as well as workflows. Announce stores the exact bytes under their blob and appends the blob to that file's accepted list; land writes the stored bytes once the base registry accepts the blob and the bytes hash to it. The command refuses a file the registry does not list and a registered key whose path leaves the repository, passes through a symlink or names the checkout itself, and writes nothing then.",
+  "seam": "Frozen candidate command announce and land",
+  "tests": [
+    "tests/test_ci_frozen.py::test_announcement_refuses_paths_outside_the_registry_or_the_repository",
+    "tests/test_ci_frozen.py::test_landing_refuses_paths_outside_the_registry_or_the_repository",
+    "tests/test_ci_frozen.py::test_registered_gate_files_are_announced_and_landed"
+  ]
+}

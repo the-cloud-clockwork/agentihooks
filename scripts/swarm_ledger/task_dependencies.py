@@ -1,24 +1,29 @@
-from scripts.swarm_ledger import ledger_kinds
+from typing import Any
+
+from scripts.swarm_ledger import ledger_kinds, ports
 
 
-def ready(task: dict, rows: dict) -> bool:
+def ready(task: dict[str, Any], rows: dict[str, Any], slug: str = "") -> bool:
     dependencies = task.get("depends_on") or []
     measured = [dep for dep in dependencies if measures(task, rows.get(dep, {}))]
     finish = (task.get("parked_on") or []) + (dependencies if task.get("pr_url") else measured)
     if any(rows.get(dep, {}).get("state") != "done" for dep in finish):
         return False
-    return all(stackable(rows.get(dep, {})) for dep in dependencies)
+    return all(stackable(rows.get(dep, {}), task, slug) for dep in dependencies)
 
 
 def measures(task: dict, dependency: dict) -> bool:
     return task.get("kind") == "tune" and not ledger_kinds.read_only(dependency)
 
 
-def stackable(task: dict) -> bool:
-    return task.get("state") == "done" or (task.get("state") in ("claimed", "pr") and bool(task.get("branch")))
+def stackable(dependency: dict[str, Any], task: dict[str, Any], slug: str = "") -> bool:
+    return dependency.get("state") == "done" or (
+        dependency.get("state") in ("claimed", "pr")
+        and ports.swarm().dependency_branches.published(dependency, task, slug)
+    )
 
 
-def held(task: dict, op: dict, tasks: list) -> bool:
+def held(task: dict[str, Any], op: dict[str, Any], tasks: list[dict[str, Any]], slug: str = "") -> bool:
     fields = op["fields"]
     claiming = (
         op["by"] == "swarm"
@@ -26,4 +31,4 @@ def held(task: dict, op: dict, tasks: list) -> bool:
         and fields.get("state") in ("claimed", "pr")
         and bool(fields.get("claimed_by"))
     )
-    return claiming and not ready(task, {row["id"]: row for row in tasks})
+    return claiming and not ready(task, {row["id"]: row for row in tasks}, slug)

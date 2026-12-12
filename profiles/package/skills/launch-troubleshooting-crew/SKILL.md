@@ -2,12 +2,12 @@
 name: launch-troubleshooting-crew
 description: >-
   Launches the operator's brute force troubleshooting crew on a swarm: stop all other work, five
-  scouts at opus max until every cause is proven, five fixers at opus xhigh working together, three
-  critics at fable xhigh as master sub agents, then hardening with feature map, Semgrep, unit, smoke
+  scouts at opus high until every cause is proven, five fixers at opus high working together, three
+  critics at fable high as master sub agents, then hardening with feature map, Semgrep, unit, smoke
   and anti regression tests. Counts, models and efforts are overridable on the call. Use when one
   problem has stayed unsolved for two hours, or when the operator says "launch the troubleshooting
   crew", "brute force this", "send the scouts" or "launch-troubleshooting-crew".
-argument-hint: "<slug> [--scouts N] [--fixers N] [--critics N] [--<role>-model M] [--<role>-effort E]"
+argument-hint: "<slug> [--scouts N] [--fixers N] [--critics N] [--<role>-model M] [--<role>-effort E] [--effort-words W]"
 ---
 
 # Launch Troubleshooting Crew
@@ -23,8 +23,11 @@ A Codex master runs the same script under `"${CODEX_HOME:-$HOME/.codex}"/skills/
 
 Every stage takes `--dry-run`, which prints each command and writes nothing. Overrides: `--scouts N`,
 `--fixers N`, `--critics N`, `--scouts-model M`, `--scouts-effort E` (fixers and critics likewise) and
-`--no-harden`. Defaults are the operator's order: scouts 5 opus max, fixers 5 opus xhigh, critics 3 fable
-xhigh, hardening on. Later stages keep the layout saved at launch; flags given on a later call override it
+`--no-harden`. Defaults follow the operator's effort rule: scouts 5 opus high, fixers 5 opus high, critics 3
+fable high, hardening on. A stage above high runs only with the operator's own words in `--effort-words`; the
+script refuses before any write without them, raises the swarm effort range to that stage's effort, and records
+the words in the crew state, the canon seat note and the intent cron. Later stages keep the layout saved at
+launch; flags given on a later call override it
 for that call. Pass the operator's words with `--quote` when he asked for the crew; otherwise the
 script quotes his standing order for this skill.
 

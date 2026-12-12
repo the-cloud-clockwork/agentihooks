@@ -152,7 +152,7 @@ def control_argv(body: Any) -> list[str]:
 
 
 def effort_refusal(slug: str, body: dict[str, Any]) -> str | None:
-    """Why a set control's effort range does not fit the swarm's lanes, or None."""
+    """Why a set control's effort range is broken, or None; lane efforts outside it are lowered by the store."""
     if body.get("action") != "set" or not {"effort_min", "effort_max"} & set(body):
         return None
     from redis import RedisError
@@ -163,7 +163,7 @@ def effort_refusal(slug: str, body: dict[str, Any]) -> str | None:
     except (swarm.store.SwarmError, RedisError):
         return None
     bounds = (body.get("effort_min", config.effort_min), body.get("effort_max", config.effort_max))
-    return swarm.effort_range.refusal(bounds, config.lanes)
+    return swarm.effort_range.refusal(bounds, {})
 
 
 def scaling_pairs(body: dict[str, Any]) -> list[str]:
@@ -311,11 +311,16 @@ def lifecycle_control(slug: str, body: dict[str, Any], operator: bool) -> tuple[
     swarm: Any = ports.swarm()
     try:
         stamps = server.repository.read(slug, "_meta.stamps").get("_meta", {}).get("stamps", {})
+        tasks = server.repository.task_rows(slug)[2]
     except KeyError:
         return None, "no such ledger"
     try:
         swarm.lifecycle.request(
-            server.swarm_store(), slug, body, operator=operator, task_revisions=swarm.lifecycle.revisions(stamps)
+            server.swarm_store(),
+            slug,
+            body,
+            operator=operator,
+            task_revisions=swarm.lifecycle.live_revisions(stamps, tasks),
         )
     except swarm.store.SwarmError as exc:
         return None, str(exc)
@@ -449,9 +454,21 @@ def adopt_unrelayed() -> None:
     path.unlink()
 
 
+def inbox_answers() -> bool:
+    """Whether the inbox's Redis answers, so a relay replay loads no ledger while it is down."""
+    from scripts.inbox.store import connect
+
+    try:
+        return bool(connect().redis.ping())
+    except Exception:
+        return False
+
+
 def replay_unrelayed() -> None:
     """Relay again every revision the inbox could not take, from the stored ledger, once Redis answers."""
     replays: dict[str, Callable[[str, dict[str, Any]], list[Any]]] = {RELAY: relay_to_inbox, ALERTS: deliver_alerts}
+    if not inbox_answers():
+        return
     for kind, slugs in unrelayed().items():
         for slug in list(slugs):
             try:
@@ -864,7 +881,7 @@ class WriteHandler(BaseHandler, Writes):
         if not self.exists(slug):
             return self.send(404, "no such ledger", "text/plain")
         status, credential, ttl = server.page_session(slug, self.headers)
-        if credential is None:
+        if status != 200:
             return self.send(status, "no operator session", "text/plain")
         attributes = ["Path=/", "HttpOnly", "SameSite=Strict"]
         if ttl:
@@ -876,7 +893,8 @@ class WriteHandler(BaseHandler, Writes):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Set-Cookie", "; ".join([f"{server.SESSION_COOKIE}{slug}={credential}", *attributes]))
+        if credential is not None:
+            self.send_header("Set-Cookie", "; ".join([f"{server.SESSION_COOKIE}{slug}={credential}", *attributes]))
         self.end_headers()
         self.wfile.write(data)
 
@@ -978,7 +996,9 @@ def main(argv: list[str] | None = None) -> None:
     if not args.serve:
         parser.error("--serve is the only mode")
     from scripts.swarm_ledger import composition
+    from scripts.swarm_ledger.repository import postgres
 
+    postgres.serve_as("ledger-api")
     composition.wire()
     serve()
 

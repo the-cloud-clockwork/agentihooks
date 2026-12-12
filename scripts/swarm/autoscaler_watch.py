@@ -25,22 +25,25 @@ ALERT = (
 
 def reading(group: dict[str, Any]) -> dict[str, Any]:
     """Return what the watch reads of one status node group: its name, sizes, target, ready and late node counts
-    and, while its scale up backs off, the failure's transition time, message and code."""
+    and, while its scale up backs off, the failure's transition time, message and code. The autoscaler omits what it
+    would write empty: the node counts of a group at zero nodes, their registered block while no node of the group
+    registered, and a backoff's error code and message; each reads as zero or empty."""
     health = group["health"]
-    counts = health["nodeCounts"]
+    counts: dict[str, Any] = health.get("nodeCounts") or {}
+    registered: dict[str, Any] = counts.get("registered") or {}
     found: dict[str, Any] = {
         "name": group["name"],
         "low": health["minSize"],
         "high": health["maxSize"],
         "target": health["cloudProviderTarget"],
-        "ready": counts["registered"]["ready"],
-        "late": counts["longUnregistered"],
+        "ready": registered.get("ready", 0),
+        "late": counts.get("longUnregistered", 0),
         "failure": None,
     }
     scale_up = group["scaleUp"]
     if scale_up["status"] == "Backoff":
-        info = scale_up["backoffInfo"]
-        found["failure"] = [scale_up["lastTransitionTime"], info["errorMessage"], info["errorCode"]]
+        info: dict[str, Any] = scale_up.get("backoffInfo") or {}
+        found["failure"] = [scale_up["lastTransitionTime"], info.get("errorMessage") or "", info.get("errorCode") or ""]
     return found
 
 

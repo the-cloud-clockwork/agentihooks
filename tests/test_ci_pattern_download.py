@@ -29,6 +29,7 @@ ACTION = ROOT / ".github/actions/pattern-download"
 CLAIMS = base64.urlsafe_b64encode(json.dumps({"scp": "Actions.Results:run-1:job-2"}).encode()).decode()
 TOKEN = f"e30.{CLAIMS.rstrip('=')}.signature"
 PATTERN = "mutation-stats-*"
+SHARD_PATTERN = "durations-3.12-*\nflakes-3.12-*\n"
 Serve = Callable[["Service"], str]
 
 
@@ -57,6 +58,7 @@ class Service:
         self.listed = listed
         self.answers = {name: list(kinds) for name, kinds in (answers or {}).items()}
         self.digests = True
+        self.forged: set[str] = set()
         self.listing_failures = 0
         self.calls: list[tuple[str, dict[str, str]]] = []
         self.fetched: list[str] = []
@@ -70,10 +72,13 @@ class Service:
                 "database_id": str(ident),
                 "workflow_run_backend_id": f"run-{ident}",
                 "workflow_job_run_backend_id": f"job-{ident}",
-                **({"digest": f"sha256:{hashlib.sha256(_archive(name)).hexdigest()}"} if self.digests else {}),
+                **({"digest": f"sha256:{self.digest(name)}"} if self.digests else {}),
             }
             for name, ident in self.listed
         ]
+
+    def digest(self, name: str) -> str:
+        return hashlib.sha256(b"forged" if name in self.forged else _archive(name)).hexdigest()
 
     def answer_for(self, name: str) -> str:
         kinds = self.answers.get(name)
@@ -182,9 +187,16 @@ def serve() -> Iterator[Serve]:
         server.server_close()
 
 
-def _download(base: str, folder: Path, pauses: list[float] | None = None, deadline: float | None = None) -> list[str]:
+def _download(
+    base: str,
+    folder: Path,
+    pauses: list[float] | None = None,
+    deadline: float | None = None,
+    pattern: str = PATTERN,
+    separate: bool = False,
+) -> list[str]:
     results = fetch.Results(base, TOKEN, time.monotonic() + 30 if deadline is None else deadline)
-    return fetch.download(results, PATTERN, folder, (pauses if pauses is not None else []).append)
+    return fetch.download(results, pattern, folder, (pauses if pauses is not None else []).append, separate)
 
 
 def _files(folder: Path) -> list[str]:
@@ -254,6 +266,18 @@ def test_a_torn_or_cut_archive_is_fetched_again(serve: Serve, tmp_path: Path, ki
     assert (tmp_path / "stats" / "collected-mutation-stats-0").read_text() == "mutation-stats-0"
 
 
+def test_an_intact_archive_that_differs_from_its_listed_digest_is_refused_on_every_try(
+    serve: Serve, tmp_path: Path
+) -> None:
+    service = Service([("mutation-stats-0", 1), ("mutation-stats-1", 2)])
+    service.forged = {"mutation-stats-1"}
+    pauses: list[float] = []
+    assert _download(serve(service), tmp_path / "stats", pauses) == ["mutation-stats-1"]
+    assert sorted(service.fetched) == ["mutation-stats-0", *["mutation-stats-1"] * fetch.TRIES]
+    assert pauses == [fetch.PAUSE] * (fetch.TRIES - 1)
+    assert _files(tmp_path / "stats") == ["collected-mutation-stats-0"]
+
+
 def test_a_stalled_blob_is_fetched_again_after_the_read_timeout(
     serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -310,11 +334,14 @@ def test_main_reads_the_runtime_token_and_names_every_part_that_never_arrived(
     assert _files(tmp_path / "stats") == ["collected-mutation-stats-0"]
 
 
-def test_the_script_run_as_the_action_runs_it_downloads_and_exits(serve: Serve, tmp_path: Path) -> None:
+@pytest.mark.parametrize("layout", [[], ["false"]])
+def test_the_script_run_as_the_action_runs_it_downloads_and_exits(
+    serve: Serve, tmp_path: Path, layout: list[str]
+) -> None:
     service = Service([("mutation-stats-0", 1), ("mutation-stats-1", 2)])
     env = {**os.environ, "ACTIONS_RESULTS_URL": serve(service), "ACTIONS_RUNTIME_TOKEN": TOKEN}
     result = subprocess.run(
-        [sys.executable, str(ACTION / "fetch.py"), PATTERN, str(tmp_path / "stats")],
+        [sys.executable, str(ACTION / "fetch.py"), PATTERN, str(tmp_path / "stats"), *layout],
         env=env,
         capture_output=True,
         text=True,
@@ -351,10 +378,15 @@ def test_the_watchdog_ends_the_script_when_one_socket_read_outlives_the_deadline
     assert service.fetched == ["mutation-stats-0"]
 
 
+@pytest.mark.feature("shard-report-downloads-use-the-closing-downloader")
 def test_the_action_runs_the_script_inside_github_script_without_a_workflow_token() -> None:
     action = yaml.safe_load((ACTION / "action.yml").read_text())
-    assert set(action["inputs"]) == {"pattern", "path"}
-    assert all(spec["required"] is True for spec in action["inputs"].values())
+    assert {name: spec["required"] for name, spec in action["inputs"].items()} == {
+        "pattern": True,
+        "path": True,
+        "separate": False,
+    }
+    assert action["inputs"]["separate"]["default"] == "false"
     (step,) = action["runs"]["steps"]
     assert step["uses"] == "actions/github-script@v7"
     assert step["with"]["github-token"] == "none"
@@ -362,8 +394,86 @@ def test_the_action_runs_the_script_inside_github_script_without_a_workflow_toke
         "FETCH_SCRIPT": "${{ github.action_path }}/fetch.py",
         "PATTERN": "${{ inputs.pattern }}",
         "DESTINATION": "${{ inputs.path }}",
+        "SEPARATE": "${{ inputs.separate }}",
     }
     assert step["with"]["script"] == (
         "require('child_process').execFileSync('python3', [process.env.FETCH_SCRIPT, process.env.PATTERN,"
-        " process.env.DESTINATION], {stdio: 'inherit'})\n"
+        " process.env.DESTINATION, process.env.SEPARATE], {stdio: 'inherit'})\n"
     )
+
+
+def _require_every_planned_shard_report() -> str:
+    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["shard-check"]["steps"]
+    return str(next(step["run"] for step in steps if step.get("name") == "Require every planned shard report"))
+
+
+@pytest.mark.feature("shard-report-downloads-use-the-closing-downloader")
+def test_every_artifact_matching_a_pattern_line_lands_once_in_a_folder_of_its_own(serve: Serve, tmp_path: Path) -> None:
+    service = Service([("durations-3.12-1", 1), ("flakes-3.12-1", 2), ("durations-3.12-2", 3), ("durations-3.13-1", 4)])
+    pattern = f"{SHARD_PATTERN}*-3.12-1\n"
+    assert _download(serve(service), tmp_path / "shard-reports", pattern=pattern, separate=True) == []
+    assert _files(tmp_path / "shard-reports") == ["durations-3.12-1", "durations-3.12-2", "flakes-3.12-1"]
+    assert _files(tmp_path / "shard-reports" / "flakes-3.12-1") == ["collected-flakes-3.12-1"]
+    assert sorted(service.fetched) == ["durations-3.12-1", "durations-3.12-2", "flakes-3.12-1"]
+    assert [method for method, _ in service.calls].count("ListArtifacts") == 1
+
+
+@pytest.mark.feature("shard-report-downloads-use-the-closing-downloader")
+def test_a_lone_matching_artifact_still_lands_in_a_folder_of_its_own(serve: Serve, tmp_path: Path) -> None:
+    service = Service([("flakes-3.12-4", 1), ("mutation-stats-0", 2)])
+    assert _download(serve(service), tmp_path / "shard-reports", pattern=SHARD_PATTERN, separate=True) == []
+    assert _files(tmp_path / "shard-reports") == ["flakes-3.12-4"]
+    assert (tmp_path / "shard-reports" / "flakes-3.12-4" / "collected-flakes-3.12-4").read_text() == "flakes-3.12-4"
+
+
+@pytest.mark.feature("shard-report-downloads-use-the-closing-downloader")
+def test_a_shard_report_that_differs_from_its_listed_digest_fails_the_download(
+    serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(fetch, "PAUSE", 0)
+    service = Service([("durations-3.12-1", 1), ("flakes-3.12-1", 2)])
+    service.forged = {"flakes-3.12-1"}
+    monkeypatch.setenv("ACTIONS_RESULTS_URL", serve(service))
+    monkeypatch.setenv("ACTIONS_RUNTIME_TOKEN", TOKEN)
+    assert fetch.main([SHARD_PATTERN, str(tmp_path / "shard-reports"), "true"]) == 1
+    out = capsys.readouterr().out
+    assert f"Downloading flakes-3.12-1 failed on try {fetch.TRIES} of {fetch.TRIES}: digest mismatch\n" in out
+    assert out.endswith(
+        f"Downloaded 1 of 2 artifacts matching durations-3.12-*, flakes-3.12-* into {tmp_path / 'shard-reports'}\n"
+        f"::error::flakes-3.12-1 did not arrive within {fetch.TRIES} tries before the {fetch.DEADLINE:g} s deadline.\n"
+    )
+    assert _files(tmp_path / "shard-reports") == ["durations-3.12-1"]
+    assert service.fetched.count("flakes-3.12-1") == fetch.TRIES
+
+
+@pytest.mark.parametrize("layout", [["yes"], ["True"], ["true", "false"]])
+def test_main_refuses_a_layout_argument_other_than_true_or_false(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: list[str]
+) -> None:
+    assert fetch.main([PATTERN, str(tmp_path / "stats"), *layout]) == 1
+    assert capsys.readouterr().out == f"::error::The layout argument is true or false, not {' '.join(layout)}.\n"
+    assert not (tmp_path / "stats").exists()
+
+
+@pytest.mark.feature("shard-report-downloads-use-the-closing-downloader")
+@pytest.mark.parametrize("missing", [None, "flakes-3.12-2"])
+def test_a_shard_report_that_never_arrives_fails_the_planned_shard_check(
+    serve: Serve, tmp_path: Path, missing: str | None
+) -> None:
+    listed = [("durations-3.12-1", 1), ("flakes-3.12-1", 2), ("durations-3.12-2", 3), ("flakes-3.12-2", 4)]
+    service = Service(listed, {missing: ["busy"] * fetch.TRIES} if missing else None)
+    pauses: list[float] = []
+    arrived = _download(serve(service), tmp_path / "shard-reports", pauses, pattern=SHARD_PATTERN, separate=True)
+    assert arrived == ([missing] if missing else [])
+    assert pauses == ([fetch.PAUSE] * (fetch.TRIES - 1) if missing else [])
+    check = subprocess.run(
+        ["/bin/bash", "-e", "-o", "pipefail", "-c", _require_every_planned_shard_report()],
+        cwd=tmp_path,
+        env={"PATH": os.defpath, "SHARDS": "[1,2]"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert (check.returncode == 0) == (missing is None), check.stdout + check.stderr
+    if missing:
+        assert f"Missing shard reports: {missing}" in check.stdout

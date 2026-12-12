@@ -1,0 +1,11 @@
+{
+  "id": "night-watch-parent-no-legacy-decisions",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-48273621415-0",
+  "behaviour": "The health adapter contains no unused legacy night watch decisions. Worker determinism is checked against recorded actions, marks and alerts rather than a second production implementation.",
+  "seam": "scripts.swarm.health.night_watch",
+  "semgrep_rule": "feature-night-watch-parent-no-legacy-decisions",
+  "tests": [
+    "tests/tick/test_night_watch_worker.py::test_parent_has_no_unused_decision_functions"
+  ]
+}

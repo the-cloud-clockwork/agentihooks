@@ -1,0 +1,6 @@
+{
+  "scripts/ci_branch_lanes.py:scripts.ci_branch_lanes.x_problems:d0cf95ac3d2bce1383e3bc1a3fe1a65c89a881ddea041d129eac767c2ba1ca79": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: this mutant changes Any to any only inside the quoted first argument of typing.cast. The text is never evaluated, so lowercase any is not resolved or called. typing.cast returns the same on object and the list conversion and event comparison are unchanged. There is no runtime behavior gap for a test to detect."
+  }
+}

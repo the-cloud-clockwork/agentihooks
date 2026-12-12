@@ -1,0 +1,20 @@
+{
+  "id": "lab-shadow-rows-delivered",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-shadow-rows-clickhouse",
+  "behaviour": "Once AGENTIHOOKS_LAB_APP names the lab App and the metrics writer settings are present, the lab scheduler's shadow recorder delivers each lab_shadow row to ClickHouse without writing to its read only root filesystem: a completed shadow comparison reaches the swarm.lab_shadow table as one inserted row carrying its gate, head, lab verdict and Actions verdict, after the table's create and widen statements. The rows wait in memory under their event ids, at most ten thousand per table with a warning for each dropped batch, and a flush every second on the scheduler's own interval thread posts the create and widen statements until both succeed once, then the waiting rows as JSONEachRow inserts of at most a thousand rows; the first refused post ends the flush and keeps its rows for the next one, and a row replaced while its insert is posted waits for the next one. An error a flush raises is logged with its traceback and raised, which ends the flush thread. Without the writer settings the scheduler starts no flush thread and its shadow rows still land in Redis.",
+  "seam": "scripts.ci_lab.scheduler.build ticked over a fake bus consumer with the metrics writer settings pointed at a fake ClickHouse HTTP endpoint, and scripts.ci_lab.memory_sink MemorySink.append and flush over a fake metrics outbox post",
+  "tests": [
+    "tests/ci_lab/test_scheduler_shadow.py::test_the_built_scheduler_delivers_one_shadow_row_with_its_gate_head_and_both_verdicts_to_clickhouse",
+    "tests/ci_lab/test_scheduler_shadow.py::test_a_scheduler_built_without_a_metrics_writer_records_shadow_rows_and_starts_no_flush_thread",
+    "tests/ci_lab/test_memory_sink.py::test_a_flush_creates_the_table_then_inserts_each_waiting_row_once",
+    "tests/ci_lab/test_memory_sink.py::test_a_refused_create_or_widen_sends_no_insert_and_the_next_flush_creates_the_table_again",
+    "tests/ci_lab/test_memory_sink.py::test_a_refused_insert_keeps_its_rows_for_the_next_flush_without_creating_the_table_again",
+    "tests/ci_lab/test_memory_sink.py::test_a_row_appended_again_under_its_event_id_replaces_the_waiting_row",
+    "tests/ci_lab/test_memory_sink.py::test_a_row_replaced_while_its_insert_is_posted_waits_for_the_next_flush",
+    "tests/ci_lab/test_memory_sink.py::test_past_ten_thousand_waiting_rows_a_new_event_id_is_dropped_with_a_warning_and_a_waiting_one_replaced",
+    "tests/ci_lab/test_memory_sink.py::test_the_first_refused_insert_ends_the_flush_and_the_next_flush_posts_every_table",
+    "tests/ci_lab/test_memory_sink.py::test_waiting_rows_go_out_in_inserts_of_a_thousand_and_a_refused_insert_keeps_only_its_own_rows",
+    "tests/ci_lab/test_memory_sink.py::test_an_error_a_flush_raises_is_logged_with_its_traceback_and_raised_to_end_the_flush_thread"
+  ]
+}

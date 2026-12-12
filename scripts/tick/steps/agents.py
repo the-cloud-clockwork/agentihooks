@@ -383,11 +383,14 @@ def _lost(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: An
 
 
 def _watch_remote(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: Any, now_ms: Any) -> list[str]:
-    """A remote agent is judged by its own runtime, never by this host's process table: no answer keeps it suspect,
-    holding its claim, neither retired nor dropped."""
     tick.timing.timed(store.refresh, slug, agent.task, agent.name, tick.LEASE_MS)
     if runtime.observe(agent).state == "unknown":
-        if agent.state == tick.SUSPECT:
+        pending_launch = (
+            (agent.state, agent.runtime_backend, agent.harness, agent.transport) == ("starting", "local", "", "")
+            and agent.hive
+            and not (agent.runtime_target or agent.launched_at)
+        )
+        if agent.state == tick.SUSPECT or pending_launch:
             return []
         tick.timing.timed(store.put_agent, slug, tick.replace(agent, state=tick.SUSPECT))
         return [f"suspect {agent.name}: its runtime did not answer"]

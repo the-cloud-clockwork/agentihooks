@@ -1,0 +1,17 @@
+{
+  "id": "mutation-stats-inline-one-pass",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-cost",
+  "behaviour": "On the inline mutation path one stats part feeds one shard: the stats run collects without the stats cache and writes its part with the key, the split and every test of each function in its function to tests map, the shard of the same group mutates from that part, and the stats log carries one wall time line per phase it ran: workspace preparation, mutant generation and test run, plus cache graph and cache save wherever the stats cache runs.",
+  "seam": "plan.planned records the shard and stats part counts the mutation entry point reads to drop the stats cache for the inline part; runner.mutate_files over selection.load_or_collect_stats, selection.collect_file_stats, selection.collect_shard_stats and stats_cache.collect_cached_stats, read through the stats part file and the shard rows",
+  "tests": [
+    "tests/test_ci_mutation_inline_stats.py::test_a_collected_stats_part_keeps_its_key_split_and_function_to_tests_map",
+    "tests/test_ci_mutation_inline_stats.py::test_a_collected_stats_part_times_each_stats_process_phase_once_in_order",
+    "tests/test_ci_mutation_inline_stats.py::test_a_phase_line_names_its_phase_and_the_seconds_since_it_started",
+    "tests/test_ci_mutation_inline_stats.py::test_a_stats_part_without_the_stats_cache_writes_the_same_part_and_no_record",
+    "tests/test_ci_mutation_inline_stats.py::test_a_stats_part_prints_workspace_preparation_then_echoes_each_stats_process_phase_once",
+    "tests/test_ci_mutation_inline_stats.py::test_the_inline_shard_mutates_from_the_part_its_own_stats_run_wrote",
+    "tests/test_ci_mutation_inline_stats.py::test_a_stats_bucket_writes_every_test_of_each_function_into_its_function_to_tests_map",
+    "tests/test_ci_mutation_main.py::test_only_the_stats_part_feeding_the_only_shard_collects_without_the_stats_cache"
+  ]
+}

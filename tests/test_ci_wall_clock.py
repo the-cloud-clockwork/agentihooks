@@ -463,3 +463,192 @@ def test_reports_every_nested_bound_in_source_order(tmp_path, capsys):
     assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("::error::")] == [
         f"::error::tests/test_budget.py:{line}: test_budget requires pytest.mark.wall_clock" for line in (4, 6, 7)
     ]
+
+
+@pytest.mark.feature("ci-deadline-clock-bounds")
+@pytest.mark.parametrize(
+    "kind, expected",
+    [
+        ("direct", 1),
+        ("helper", 1),
+        ("injected", 0),
+        ("marked", 0),
+        ("functional", 0),
+        ("real_callable", 1),
+        ("mixed", 1),
+        ("helper_mixed", 1),
+        ("mismatched", 1),
+        ("outside_pool", 1),
+        ("outside_pool_injected", 0),
+        ("outside_pool_real_callable", 1),
+        ("port_read", 1),
+        ("port_calls", 1),
+        ("port_exact", 0),
+        ("aliased_pool", 1),
+    ],
+)
+def test_deadline_bounds_follow_the_pool_lane_clock(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str, expected: int
+) -> None:
+    from scripts.ci_wall_clock import main
+
+    prefix = "import time\nfrom scripts.tick import pool\nfrom scripts.tick.context import Context, Deadline\n"
+    helper = "def left(seen):\n    def run(ctx):\n        seen.append(ctx.deadline.remaining)\n    return run\n"
+    body = "    seen = []\n    with pool.running(critical_s=1.0) as found:\n"
+    injected = kind in {"injected", "mixed", "helper_mixed", "mismatched", "real_callable"}
+    if kind == "functional":
+        source = "def test_budget():\n    result = stock()\n    assert result.remaining < 1\n"
+    else:
+        if injected:
+            clock = "time.monotonic" if kind == "real_callable" else "lambda: 0.0"
+            body += f"        clock = {clock}\n"
+            if kind == "mismatched":
+                body += "        other = lambda: 1.0\n        found.critical.clock = other\n"
+            else:
+                body += "        found.critical.clock = clock\n"
+        if kind == "mixed":
+            body += "        safe = Context(View(), Deadline.after(10, clock=clock))\n        assert safe.deadline.remaining < 11\n"
+        deadline = "Deadline.after(10, clock=clock)" if injected and kind != "mixed" else "Deadline.after(10)"
+        body += f"        ctx = Context(View(), {deadline})\n"
+        if kind == "helper_mixed":
+            body += "        real_ctx = Context(View(), Deadline.after(10))\n"
+        if kind in {"helper", "injected", "helper_mixed"}:
+            context = "real_ctx" if kind == "helper_mixed" else "ctx"
+            body += f"        steps = (Step('spawn', 'place', left(seen)),)\n        engine.run_graph(steps, {context})\n    assert seen[0] < 0.6\n"
+        else:
+            body += "        assert ctx.deadline.remaining < 0.6\n"
+        marker = "import pytest\n@pytest.mark.wall_clock\n" if kind == "marked" else ""
+        source = prefix + helper + marker + "def test_budget():\n" + body
+    outside = {
+        "outside_pool": "ctx = Context(View(), Deadline.after(10))\n    assert 0 < ctx.deadline.remaining <= 10\n",
+        "outside_pool_injected": (
+            "ctx = Context(View(), Deadline.after(10, clock=lambda: 0.0))\n    assert 0 < ctx.deadline.remaining <= 10\n"
+        ),
+        "outside_pool_real_callable": (
+            "ctx = Context(View(), Deadline.after(10, clock=time.monotonic))\n    assert 0 < ctx.deadline.remaining <= 10\n"
+        ),
+        "port_read": "assert 19 < port.calls[0].deadline.remaining <= 20\n",
+        "port_calls": "assert all(29 < call.deadline.remaining <= 30 for call in port.calls)\n",
+        "port_exact": "assert port.calls[0].deadline.remaining == 20\n",
+    }
+    if kind in outside:
+        source = prefix + "def test_budget(port):\n    " + outside[kind]
+    if kind == "aliased_pool":
+        source = "from scripts.tick.pool import running as lane_pool\n" + source.replace("pool.running", "lane_pool")
+    target = tmp_path / "tests/test_budget.py"
+    target.parent.mkdir()
+    target.write_text(source)
+    assert main(["--root", str(tmp_path)]) == expected
+    output = capsys.readouterr().out
+    if expected:
+        assert output.count("requires pytest.mark.wall_clock") == 1
+
+
+@pytest.mark.feature("ci-deadline-clock-bounds")
+@pytest.mark.parametrize(
+    "setup, expression, expected",
+    [
+        pytest.param("ctx = Context(View(), Deadline(10, clock))", "ctx.deadline.remaining", 0, id="positional-clock"),
+        pytest.param(
+            "ctx = Context(View(), Deadline(10, clock=clock))", "ctx.deadline.remaining", 0, id="keyword-clock"
+        ),
+        pytest.param(
+            "ctx = Context(view=View(), deadline=Deadline.after(10, clock=clock))",
+            "ctx.deadline.remaining",
+            0,
+            id="keyword-context",
+        ),
+        pytest.param(
+            "deadline = Deadline.after(10, clock=clock)\nalias = deadline\nctx = Context(View(), alias)",
+            "ctx.deadline.remaining",
+            0,
+            id="deadline-aliases",
+        ),
+        pytest.param("", "ctx.deadline.remaining", 1, id="unknown-context"),
+        pytest.param("ctx = ctx", "ctx.deadline.remaining", 1, id="cyclic-context"),
+        pytest.param("ctx = Context(View(), ctx)", "ctx.deadline.remaining", 1, id="cyclic-constructor"),
+        pytest.param(
+            "ctx = Context(View(), Deadline.after(10, clock=clock))\nctx = Context(View(), Deadline.after(10, clock=other))",
+            "ctx.deadline.remaining",
+            1,
+            id="rebound-clock",
+        ),
+        pytest.param(
+            "ctx = Context(View(), Deadline.after(10, clock=clock))\nctx = unknown",
+            "ctx.deadline.remaining",
+            1,
+            id="rebound-unknown",
+        ),
+        pytest.param("record(seen)", "seen[0]", 1, id="helper-fixture-list"),
+        pytest.param(
+            "ctx = Context(View(), Deadline.after(10))\nsteps = (Step('spawn', 'place', left(seen)),)\nengine.run_graph(steps, ctx)",
+            "seen[0]",
+            1,
+            id="deadline-helper-fixture-list",
+        ),
+        pytest.param(
+            "ctx = Context(View(), Deadline.after(10))\nconstant(seen)\nengine.run_graph((), ctx)",
+            "seen[0]",
+            0,
+            id="functional-helper",
+        ),
+        pytest.param("unrelated.run_graph(())\nrecord(seen)", "seen[0]", 1, id="unrelated-graph-without-context"),
+        pytest.param(
+            "ctx = Context(View(), Deadline(10, clock))\nsecond = Context(View(), Deadline(20, clock))",
+            "ctx.deadline.remaining - second.deadline.remaining",
+            0,
+            id="injected-difference",
+        ),
+        pytest.param("ctx = Context(View(), Deadline(10))", "ctx.deadline.remaining", 1, id="default-clock"),
+        pytest.param("ctx = UnknownContext(View())", "ctx.deadline.remaining", 1, id="unknown-constructor"),
+    ],
+)
+def test_deadline_clock_provenance_across_context_forms(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], setup: str, expression: str, expected: int
+) -> None:
+    from scripts.ci_wall_clock import main
+
+    prefix = (
+        "import time\nfrom scripts.tick import pool\nfrom scripts.tick.step import Context\n"
+        "from scripts.tick.deadline import Deadline\n"
+        "def clock():\n    return 0.0\n"
+        "def other():\n    return 1.0\n"
+        "def left(seen):\n    def run(ctx):\n        seen.append(ctx.deadline.remaining)\n    return run\n"
+        "def record(seen):\n    seen.append(time.monotonic() - time.monotonic())\n"
+        "def constant(seen):\n    seen.append(1.0)\n"
+    )
+    body = (
+        "def test_budget(ctx, seen):\n    with pool.running(critical_s=1.0) as found:\n"
+        "        found.critical.clock = clock\n"
+    )
+    body += "".join(f"        {line}\n" for line in setup.splitlines())
+    body += f"        assert {expression} < 1\n"
+    target = tmp_path / "tests/test_budget.py"
+    target.parent.mkdir()
+    target.write_text(prefix + body)
+    assert main(["--root", str(tmp_path)]) == expected
+    output = capsys.readouterr().out
+    if expected:
+        assert output.count("requires pytest.mark.wall_clock") == 1
+
+
+@pytest.mark.feature("ci-deadline-clock-bounds")
+@pytest.mark.parametrize("imported", [False, True])
+def test_deadline_bounds_follow_module_aliases_in_test_helpers(tmp_path: Path, imported: bool) -> None:
+    from scripts.ci_wall_clock import main
+
+    directory = tmp_path / "tests"
+    directory.mkdir()
+    helper = (
+        "import scripts.tick.pool as lanes\nfrom scripts.tick.step import Context\n"
+        "from scripts.tick.deadline import Deadline\n"
+        "def remaining():\n    with lanes.running(critical_s=1.0):\n"
+        "        ctx = Context(View(), Deadline.after(10))\n        return ctx.deadline.remaining\n"
+    )
+    if imported:
+        (directory / "lane_helpers.py").write_text(helper)
+        source = "from tests.lane_helpers import remaining\n"
+    else:
+        source = helper
+    (directory / "test_budget.py").write_text(source + "def test_budget():\n    assert remaining() < 1\n")
+    assert main(["--root", str(tmp_path)]) == 1

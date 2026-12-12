@@ -1,0 +1,14 @@
+{
+  "id": "task-set-object-values",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-task-set-object-fields",
+  "behaviour": "Task set accepts JSON objects for authoritative task object fields and the ledger retains repository branch mappings. Invalid or nonobject JSON is refused before a write. Scalar strings, dotted objects, lists and booleans retain their command behavior.",
+  "seam": "Parsed task set command through cmd_task, ledger validation and persisted task readback",
+  "tests": [
+    "tests/swarm_ledger/test_task_repositories.py::test_task_set_persists_repository_branch_object",
+    "tests/swarm_ledger/test_task_repositories.py::test_task_set_sends_whole_object_fields",
+    "tests/swarm_ledger/test_task_repositories.py::test_task_set_refuses_invalid_object_values",
+    "tests/swarm_ledger/test_task_repositories.py::test_task_set_preserves_scalar_dotted_and_list_values",
+    "tests/swarm_ledger/test_task_repositories.py::test_task_set_combines_whole_and_dotted_object_fields"
+  ]
+}

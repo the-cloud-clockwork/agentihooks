@@ -26,6 +26,8 @@ PREFLIGHT_FETCH = 'git fetch --no-tags origin "$GITHUB_SHA"'
 SHALLOW_PREFLIGHT_FETCH = 'git fetch --no-tags --depth 1 origin "$GITHUB_SHA"'
 EQUIVALENCE = ("equivalence.yml", "ledger-equivalence")
 MUTATION_STAGES = ("mutation-refine", "mutation-probe", "mutation-replan", "mutation-shard")
+BASELINE_CANCEL = "mutation-baseline-cancel"
+BASELINE_PRODUCERS = ({"mutation-plan"}, {"mutation-plan", "mutation-stats"})
 EQUIVALENCE_WORDS = ("GRADER", "GITHUB_ENV", "GITHUB_PATH", "equivalence.sh")
 EQUIVALENCE_TUNABLE = ("steps", "timeout-minutes")
 EQUIVALENCE_DEV_PARENT = {
@@ -42,7 +44,10 @@ SONAR_SELECT_OUTPUT = {"sonar": "${{ steps.select.outputs.sonar }}"}
 LEDGER_SELECT_OUTPUT = {"ledger": "${{ steps.select.outputs.ledger }}"}
 FROZEN = "tests/registry/FROZEN_GATES.json"
 LAB_VERDICT_JOB = "lab-verdict"
+LAB_AUTHORITY_JOB = "lab-authority"
+LAB_JOBS = (LAB_VERDICT_JOB, LAB_AUTHORITY_JOB)
 LAB_CLAUSE_PREFIX = f"fromJSON(needs.{LAB_VERDICT_JOB}.outputs.authoritative || '{{}}')"
+LAB_AUTHORITY_PREFIX = f"fromJSON(needs.{LAB_AUTHORITY_JOB}.outputs.authoritative || '{{}}')"
 LAB_UPSTREAM = frozenset({"reuse", LAB_VERDICT_JOB})
 LAB_INSTALL = {
     "name": "Install the lab verdict dependencies",
@@ -55,6 +60,15 @@ LAB_PINNED_INSTALL = {
         "--constraint grader/.github/ci-tools/lint-tools.lock PyYAML==6.0.3 jsonschema==4.25.1"
     ),
 }
+LAB_CONDITION = "github.event_name == 'pull_request'"
+LAB_EVENT_CONDITION = f"{LAB_CONDITION} || github.event_name == 'merge_group'"
+LAB_BASE = "${{ github.event.pull_request.base.sha }}"
+LAB_EVENT_BASE = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
+LAB_HEAD = "${{ github.event.pull_request.head.sha }}"
+LAB_EVENT_HEAD = "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}"
+LAB_AUTHORITY = "python -m scripts.ci_lab_verdict authority . pull_request"
+LAB_EVENT_AUTHORITY = 'python -m scripts.ci_lab_verdict authority . "$EVENT"'
+LAB_EVENT_ENV = {"EVENT": "${{ github.event_name }}"}
 DOWNLOAD_ARTIFACT = "actions/download-artifact@"
 SUMMARY_DOWNLOADS = ("actions/download-artifact@v4", "actions/download-artifact@v8.0.2")
 SUMMARY_REPORTS = ("Download this run's test reports", "{durations,flakes}-3.*")
@@ -189,12 +203,87 @@ def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, spli
         for summary in (False, True)
         for watcher_loss in (False, True)
         for required in requirements
-        for lab in (list[dict[str, Any]], ci_reuse.lab_verdict)
+        for lab in (list[dict[str, Any]], ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
         for ledger in (list[dict[str, Any]], ci_reuse.ledger_required)
         for rerun in (list, ci_reuse.lost_rerun)
         for shape in (list, ci_reuse.inline_mutation)
         for finish in (list, ci_reuse.pipefail_summary)
     ]
+
+
+def _lab_refresh_steps() -> list[dict[str, Any]]:
+    condition = "${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.lab-verdict.result == 'success' && needs.lab-verdict.outputs.authoritative != '{}' && needs.lab-verdict.outputs.authoritative != '' }}"
+    return [
+        {
+            "uses": "actions/checkout@v4",
+            "if": condition,
+            "with": {
+                "ref": "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}",
+                "path": "grader",
+                "persist-credentials": False,
+            },
+        },
+        {"uses": "actions/setup-python@v5", "if": condition, "with": {"python-version": "3.12"}},
+        {
+            "name": "Install the current lab verdict dependencies",
+            "if": condition,
+            "run": "python -m pip install --quiet PyYAML==6.0.3 jsonschema==4.25.1",
+        },
+        {
+            "name": "Mint a current lab checks read token",
+            "id": "current-lab-token",
+            "if": condition,
+            "uses": "actions/create-github-app-token@v3.2.0",
+            "with": {
+                "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+                "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+                "repositories": "${{ github.event.repository.name }}",
+                "permission-checks": "read",
+            },
+        },
+        {
+            "name": "Read current authoritative lab verdicts",
+            "id": "current-lab-verdict",
+            "if": condition,
+            "working-directory": "${{ github.workspace }}/grader",
+            "env": {
+                "GH_TOKEN": "${{ steps.current-lab-token.outputs.token }}",
+                "NEEDS": "${{ toJSON(needs) }}",
+                "HEAD": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}",
+                "LAB_APP": "${{ vars.AGENTIHOOKS_LAB_APP }}",
+            },
+            "run": (
+                "python - <<'PY'\n"
+                "import json\n"
+                "import os\n"
+                "from pathlib import Path\n"
+                "from scripts.ci_lab_verdict import fetcher, lab_outputs\n"
+                "needs = json.loads(os.environ['NEEDS'])\n"
+                "outputs = needs['lab-verdict']['outputs']\n"
+                "app = os.environ['LAB_APP']\n"
+                "if not app:\n"
+                "    raise ValueError('no lab App is named')\n"
+                "current = lab_outputs(Path('.'), outputs['authoritative'], "
+                "fetcher(os.environ['GITHUB_REPOSITORY'], os.environ['HEAD']), app, 0)\n"
+                "outputs.update({key: value for key, value in current.items() if key.startswith('lab_')})\n"
+                "with Path(os.environ['GITHUB_OUTPUT']).open('a') as stream:\n"
+                "    stream.write('needs=' + json.dumps(needs, separators=(',', ':')) + '\\n')\n"
+                "PY\n"
+            ),
+        },
+    ]
+
+
+def _without_lab_refresh(steps: object) -> object:
+    prefix = _lab_refresh_steps()
+    if not isinstance(steps, list) or len(steps) != len(prefix) + 1 or steps[:-1] != prefix:
+        return steps
+    aggregate = steps[-1]
+    if not isinstance(aggregate, dict) or not isinstance(aggregate.get("env"), dict):
+        return steps
+    if aggregate["env"].get("NEEDS") != "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}":
+        return steps
+    return [{**aggregate, "env": {**aggregate["env"], "NEEDS": "${{ toJSON(needs) }}"}}]
 
 
 def _aggregator_problems(
@@ -207,6 +296,9 @@ def _aggregator_problems(
         return [f"The head moves {GATE} from {base_file}/{base_id} to {head_file}/{head_id}."]
     needs = ci_wiring.needs_of(head_job)
     split = ci_gate_queue.SPLIT & needs
+    head_steps = _without_lab_refresh(head_job.get("steps"))
+    if "sonar-prepare" in needs:
+        head_steps = ci_reuse.sonar_preparation(head_steps, reverse=True)
     problems = [
         f"The head's {GATE} drops the base need {need}."
         for need in sorted(ci_wiring.needs_of(base_job) - needs - retired)
@@ -229,8 +321,7 @@ def _aggregator_problems(
         and not (
             field == "steps"
             and base_id == "gate-required"
-            and head_job.get("steps")
-            in _accepted_steps_renderings("type-gate" in needs, postgres, "docs" in needs, bool(split))
+            and head_steps in _accepted_steps_renderings("type-gate" in needs, postgres, "docs" in needs, bool(split))
         )
         and not (field == "runs-on" and head_job.get(field) in runners(policy))
     ]
@@ -246,9 +337,14 @@ def _reuse_problems(base: dict, head: dict, policy: object = None) -> list[str]:
     return []
 
 
+def _gate_clause(prefix: str, gate: str) -> str:
+    """Return the clause that skips the gate in Actions while the authoritative output under the prefix lists it."""
+    return f"{prefix}['{gate}'] != true"
+
+
 def lab_clause(condition: str | None, gate: str) -> str:
     """Return the gate condition with the clause that skips the gate in Actions while the lab grades it."""
-    clause = f"{LAB_CLAUSE_PREFIX}['{gate}'] != true"
+    clause = _gate_clause(LAB_CLAUSE_PREFIX, gate)
     if condition is None:
         return f"${{{{ {clause} }}}}"
     if condition.startswith("${{") and condition.endswith("}}"):
@@ -270,27 +366,98 @@ def _pinned_lab_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
     return {**job, "steps": [LAB_PINNED_INSTALL if step == LAB_INSTALL else step for step in steps]}
 
 
-def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, Any]) -> list[str]:
-    """Refuse a lab verdict job or a gate condition off its reviewed form.
+def _merge_group_lab_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return the reviewed pull request lab verdict job rendered to grade merge groups too, or the job unchanged.
 
-    A gate whose base condition reads the lab verdict keeps that condition exactly. Any other gate reads the lab
-    verdict, or the needs context by a computed key or as a whole, only through its base condition plus its exact lab
-    clause. The lab verdict job may gain the grader checkout's parser and lint tool locks on its exact dependency
-    install, and never loses them.
+    The rendering runs on pull requests and merge groups, checks out the event's protected base, passes the event to
+    the authority reader and waits on the event's head. It exists only when each of those three steps is found.
+    """
+    if job is None or job.get("if") != LAB_CONDITION:
+        return job
+    rendering: dict[str, Any] = {**deepcopy(job), "if": LAB_EVENT_CONDITION}
+    steps: list[dict[str, Any]] = rendering.get("steps") or []
+    changed: list[str] = []
+    for step in steps:
+        options: dict[str, Any] = step.get("with") or {}
+        env: dict[str, Any] = step.get("env") or {}
+        if options.get("ref") == LAB_BASE:
+            step["with"] = options | {"ref": LAB_EVENT_BASE}
+            changed.append("checkout")
+        elif step.get("id") == "authority" and LAB_AUTHORITY in str(step.get("run")):
+            step["env"] = env | LAB_EVENT_ENV
+            step["run"] = step["run"].replace(LAB_AUTHORITY, LAB_EVENT_AUTHORITY)
+            changed.append("authority")
+        elif step.get("id") == "verdict" and env.get("HEAD") == LAB_HEAD:
+            step["env"] = env | {"HEAD": LAB_EVENT_HEAD}
+            changed.append("verdict")
+    return rendering if sorted(changed) == ["authority", "checkout", "verdict"] else job
+
+
+def _lab_forms(job: dict[str, Any] | None) -> list[dict[str, Any] | None]:
+    """Return every rendering of the reviewed lab verdict job the protected branch accepts."""
+    return [form for kept in (job, _pinned_lab_job(job)) for form in (kept, _merge_group_lab_job(kept))]
+
+
+def _authority_cut(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return the lab verdict job cut after its authority read with only its authoritative output, or None."""
+    reviewed: dict[str, Any] = job or {}
+    steps: list[dict[str, Any]] = reviewed.get("steps") or []
+    ends = [index + 1 for index, step in enumerate(steps) if step.get("id") == "authority"]
+    if not ends:
+        return None
+    outputs: dict[str, Any] = reviewed.get("outputs") or {}
+    kept = {key: value for key, value in outputs.items() if key == "authoritative"}
+    return {**reviewed, "outputs": kept, "steps": steps[: ends[0]]}
+
+
+def _quick_authority(base: dict[str, Any], head: dict[str, Any]) -> bool:
+    """Return whether the head's lab authority job is a reviewed lab verdict rendering cut after its authority read.
+
+    A base lab authority job that carries the grader checkout's locks keeps them in the head.
+    """
+    job = head.get(LAB_AUTHORITY_JOB)
+    wired: dict[str, Any] = base.get(LAB_AUTHORITY_JOB) or {}
+    steps: list[dict[str, Any]] = wired.get("steps") or []
+    cuts = [cut for cut in map(_authority_cut, _lab_forms(base.get(LAB_VERDICT_JOB))) if cut is not None]
+    return job in cuts and (LAB_PINNED_INSTALL in job["steps"] or LAB_PINNED_INSTALL not in steps)
+
+
+def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, Any]) -> list[str]:
+    """Refuse a lab verdict job, a lab authority job or a gate condition off its reviewed form.
+
+    A gate whose base condition reads the lab verdict keeps that condition exactly, except that while the head's lab
+    authority job is a reviewed lab verdict rendering cut after its authority read, a gate that needs that job may read
+    its own lab clause from it instead. A gate whose base condition reads its lab clause from the lab authority job may
+    read it from the lab verdict job again while it needs that job. Any other gate reads the lab verdict or the lab
+    authority job, or the needs context by a computed key or as a whole, only through its base condition plus its
+    exact lab clause, and reads the lab authority job only while the head holds that cut and the gate needs it. The lab
+    verdict job may gain the grader checkout's parser and lint tool locks on its exact dependency install, and never
+    loses them. It may also gain its exact merge group rendering, and never loses that.
     """
     problems: list[str] = []
-    if head.get(LAB_VERDICT_JOB) not in (base.get(LAB_VERDICT_JOB), _pinned_lab_job(base.get(LAB_VERDICT_JOB))):
+    if head.get(LAB_VERDICT_JOB) not in _lab_forms(base.get(LAB_VERDICT_JOB)):
         problems.append(
             "The head's lab verdict job differs from the reviewed rendering; the protected branch grades with its own."
+        )
+    quick = _quick_authority(base, head)
+    if LAB_AUTHORITY_JOB in head and not quick:
+        problems.append(
+            "The head's lab authority job differs from the reviewed lab verdict job cut after its authority read; "
+            "the protected branch grades with its own."
         )
 
     def off_base(need: str) -> bool:
         condition: str | None = head[need].get("if")
         reviewed: str | None = base[need].get("if")
+        needs = ci_wiring.needs_of(head[need])
+        verdict, authority = _gate_clause(LAB_CLAUSE_PREFIX, need), _gate_clause(LAB_AUTHORITY_PREFIX, need)
         if LAB_VERDICT_JOB in str(reviewed).lower():
-            return condition != reviewed
-        reads = LAB_VERDICT_JOB in str(condition).lower() or _reads_needs_freely(str(condition))
-        return reads and condition not in (reviewed, lab_clause(reviewed, need))
+            moved = str(reviewed).replace(verdict, authority) if quick and LAB_AUTHORITY_JOB in needs else reviewed
+            return condition not in (reviewed, moved)
+        restored = str(reviewed).replace(authority, verdict) if LAB_VERDICT_JOB in needs else reviewed
+        reads = any(job in str(condition).lower() for job in LAB_JOBS) or _reads_needs_freely(str(condition))
+        unwired = LAB_AUTHORITY_JOB in str(condition).lower() and not (quick and LAB_AUTHORITY_JOB in needs)
+        return reads and (unwired or condition not in (reviewed, lab_clause(reviewed, need), restored))
 
     return problems + [
         f"The head's {need} condition differs from its base condition plus its exact lab clause; "
@@ -375,6 +542,33 @@ def _mutation_stage_entries(
     }
 
 
+def _baseline_cancel_entries(
+    file: str, gate: dict[str, Any], jobs: dict[str, Any], head_config: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Return the head's non gate entry for the job that cancels a run after a required mutation producer fails."""
+    needs = ci_wiring.needs_of
+    key = f"{file}/{BASELINE_CANCEL}"
+    declared: dict[str, Any] = head_config.get("not_gates", {})
+    producers = needs(jobs.get(BASELINE_CANCEL) or {})
+    if key not in declared or producers not in BASELINE_PRODUCERS or producers - needs(gate):
+        return {}
+    return {key: declared[key]}
+
+
+def _authority_entries(
+    file: str,
+    base_workflows: dict[str, dict[str, Any]],
+    head_workflows: dict[str, dict[str, Any]],
+    head_config: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return the head's non gate entry for its lab authority job while that job is the reviewed cut."""
+    key = f"{file}/{LAB_AUTHORITY_JOB}"
+    declared: dict[str, Any] = head_config.get("not_gates", {})
+    base_jobs: dict[str, Any] = base_workflows[file]["jobs"]
+    head_jobs: dict[str, Any] = (head_workflows.get(file) or {}).get("jobs") or {}
+    return {key: declared[key]} if key in declared and _quick_authority(base_jobs, head_jobs) else {}
+
+
 def _pinned_names(base_workflows: dict[str, dict[str, Any]], head_workflows: dict[str, dict[str, Any]]) -> list[str]:
     from scripts import ci_gate_queue
 
@@ -454,7 +648,15 @@ def grade(
             key = f"{file}/test-summary"
             if key in head_config.get("not_gates", {}):
                 config["not_gates"].setdefault(key, head_config["not_gates"][key])
-    for key, entry in _mutation_stage_entries(file, head_gates[0][2], head_jobs, head_config).items():
+    admitted = _mutation_stage_entries(file, head_gates[0][2], head_jobs, head_config)
+    admitted |= _authority_entries(file, base_workflows, head_workflows, head_config)
+    admitted |= _baseline_cancel_entries(
+        file,
+        cast("dict[str, Any]", head_gates[0][2]),  # pragma: no mutate
+        cast("dict[str, Any]", head_jobs),  # pragma: no mutate
+        head_config,
+    )
+    for key, entry in admitted.items():
         config["not_gates"].setdefault(key, entry)
     return pinned + problems + ci_wiring.check(head_workflows, config)
 

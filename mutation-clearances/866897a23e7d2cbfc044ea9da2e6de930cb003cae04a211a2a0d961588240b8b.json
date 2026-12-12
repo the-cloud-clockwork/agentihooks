@@ -1,0 +1,6 @@
+{
+  "scripts/dep_manifest.py:scripts.dep_manifest.x_unit_dependencies:d4e08737f17a25e91e40ab371a04e282c7857dfc3e0a4bbe42d1fb7eca1235da": {
+    "reader": "standards_reader",
+    "reason": "Equivalent. The only extra element is \"\" (end=0). Every consumer drops it: affected_units intersects with changed_units names, which are unit_hashes keys (span names or <module>, never empty), and expand_tests keeps only parents that are keys of unit_hashes, so no outcome changes."
+  }
+}

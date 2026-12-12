@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_main:88f64b01c163b0163d81b420495bb4e6de1a0e19a4914aba565411076c8e3724": {
+    "reader": "standards-reader",
+    "reason": "Changing or omitting flush affects only the generic final summary; the process returns immediately afterward. It changes no admission decision, exit status or tested predecessor allocation witness. This is diagnostic-only clearance."
+  }
+}

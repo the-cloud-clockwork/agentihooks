@@ -1,0 +1,14 @@
+{
+  "id": "runner-trust-admission-queue-provenance",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "A merge group or merge queue push whose base is not a full commit falls back to hosted before any compare read. A merge group reaches the home lab, standard work on the queue pool, only when it is the admitted commit on a protected base and its commits from the base form a linear chain of at most ten, each traced through its merge queue ref and parent, or through its merge, to a same repository pull request by a trusted author. A merge queue push to dev or main reaches the home lab only when every pushed commit traces to a merged, same repository pull request by a trusted author.",
+  "seam": "scripts.ci_runner_trust._merge_group_authors, _queue_push_authors, _commits_ahead and _merged_pull through admit",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_a_trusted_merge_group_reaches_the_queue_pool",
+    "tests/test_ci_runner_trust.py::test_merge_groups_with_untrusted_or_broken_provenance_fall_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_merge_groups_off_a_linear_chain_fall_back_to_hosted",
+    "tests/test_ci_runner_trust.py::test_a_merge_group_chain_holds_at_most_the_chain_limit",
+    "tests/test_ci_runner_trust.py::test_a_queue_push_reaches_the_home_lab_only_through_merged_trusted_pull_requests"
+  ]
+}

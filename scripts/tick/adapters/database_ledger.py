@@ -80,7 +80,7 @@ def settled(exchange: Exchange, path: str, route: Callable[[], Any]) -> tuple[in
             return exchange.status, exchange.reply
         if isinstance(result, task_list.Page):
             return 200, result.text().encode()
-        if not path.endswith("export"):
+        if not api_routes.export_path(path):
             resources.bounded(result)
         status = 200
     except APIError as exc:
@@ -194,7 +194,7 @@ def exchanged(command: str, path: str, payload: dict[str, Any] | None, headers: 
     for name, value in headers.items():
         sent[name] = value
     exchange = Exchange(command, path, sent, io.BytesIO(encoded))
-    status, body = settled(exchange, urlsplit(path).path, lambda: routes.dispatch(exchange, found))
+    status, body = settled(exchange, api_routes.ledger_resource(path), lambda: routes.dispatch(exchange, found))
     if status >= 400:
         raise urllib.error.HTTPError(path, status, "ledger refused", sent, io.BytesIO(body))
     reply: dict[str, Any] = json.loads(body)

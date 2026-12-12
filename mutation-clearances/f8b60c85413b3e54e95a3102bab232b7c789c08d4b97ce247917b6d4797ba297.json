@@ -1,0 +1,6 @@
+{
+  "scripts/gates/subagents.py:scripts.gates.subagents.x_mandated_continuation:c7d08bbaf309112e861d804f2d0f4a30150bc4446ac89a6d570fae8909592bd4": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns its second argument unchanged and never evaluates or validates its first argument. These type-only mutations leave every decision, counter, ledger record and log output unchanged."
+  }
+}

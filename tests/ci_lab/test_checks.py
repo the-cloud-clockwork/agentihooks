@@ -560,6 +560,25 @@ def test_outside_actions_or_without_a_workflow_token_the_poster_keeps_the_app_to
     assert source.scope() == {"repositories": ["repo"], "permissions": {"checks": "write"}}
 
 
+@pytest.mark.feature("lab-check-app-token")
+@pytest.mark.parametrize(
+    "environ",
+    [
+        {"LAB_APP_TOKEN": "lab-app-token", "GITHUB_ACTIONS": "true", "GITHUB_TOKEN": "workflow-token"},
+        {"LAB_APP_TOKEN": "lab-app-token", "GITHUB_ACTIONS": "true"},
+        {"LAB_APP_TOKEN": "lab-app-token", "GITHUB_ACTIONS": "false", "GITHUB_TOKEN": "workflow-token"},
+        {"LAB_APP_TOKEN": "lab-app-token"},
+    ],
+)
+def test_the_poster_takes_the_minted_lab_app_token_ahead_of_the_workflow_token_and_mints_none(
+    monkeypatch: pytest.MonkeyPatch, environ: Mapping[str, str]
+) -> None:
+    minted = Mock()
+    monkeypatch.setattr(checks, "GitHubAppAuth", minted)
+    assert checks.token("example/repo", environ) == checks.Bearer("lab-app-token")
+    minted.assert_not_called()
+
+
 @pytest.mark.feature("lab-check-upsert")
 def test_an_upsert_advances_the_head_s_check_run_of_that_name_and_external_id(monkeypatch: pytest.MonkeyPatch) -> None:
     listed = {"check_runs": [{"id": 3, "external_id": "run-7"}, {"id": 9, "external_id": EXTERNAL}, {"id": 12}]}
@@ -830,3 +849,22 @@ def test_the_entry_outside_actions_posts_with_the_app_token_of_its_repository(
     assert capsys.readouterr().out == f"created lab/lint on {HEAD} as check run 1\n"
     assert minted == [("github.com/example/repo", {"checks": "write"})]
     assert runs == [{"id": 1, "name": "lab/lint", "head_sha": HEAD, **BODY}]
+
+
+@pytest.mark.feature("lab-check-app-token")
+def test_the_entry_posts_the_dispatched_check_run_with_the_minted_lab_app_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs: list[dict[str, Any]] = []
+    seen: list[str] = []
+    answering = recorded(runs)
+
+    def request(method: str, url: str, **kwargs: Any) -> Mock:
+        seen.append(kwargs["headers"]["Authorization"])
+        return answering(method, url, **kwargs)
+
+    monkeypatch.setattr(requests, "request", request)
+    environ = {**event(tmp_path, PAYLOAD), "LAB_APP_TOKEN": "lab-app-token"}
+    assert checks.main(environ, lambda: 1795161600.0) == 0
+    assert capsys.readouterr().out == f"created lab/lint on {HEAD} as check run 1\n"
+    assert seen == ["Bearer lab-app-token", "Bearer lab-app-token"]

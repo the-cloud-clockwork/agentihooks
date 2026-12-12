@@ -143,7 +143,13 @@ def test_redis_checkpoint_survives_adapter_reconstruction(decode: bool) -> None:
     import fakeredis
 
     client = fakeredis.FakeRedis(decode_responses=decode)
-    checkpoint = Registration(Instruction("ref", "new"), (0.5, 0.5), (Instruction("old", "old text"),))
+    checkpoint = Registration(
+        Instruction("ref", "new"),
+        (0.5, 0.5),
+        (Instruction("old", "old text"),),
+        reason="selection: private; store: embedded stage",
+        failed_stages=("selection",),
+    )
     first = RedisVectorStore(cast(HashClient, client))
     first.checkpoint("seat", checkpoint)
 
@@ -163,6 +169,32 @@ def test_redis_checkpoint_in_the_earlier_refs_shape_reads_as_completed_without_s
 
     assert RedisVectorStore(cast(HashClient, client)).registration("seat", "ref") == Registration(
         Instruction("ref", "new"), (0.5, 0.5), (), completed=True, reason="kept"
+    )
+    client.close()
+
+
+@pytest.mark.feature("instruction-stage-boundaries")
+@pytest.mark.parametrize("legacy_refs", [False, True])
+def test_legacy_checkpoint_error_text_does_not_define_stages(legacy_refs: bool) -> None:
+    import fakeredis
+
+    client = fakeredis.FakeRedis(decode_responses=True)
+    legacy = {
+        "text": "new",
+        "vector": [0.5, 0.5],
+        "completed": True,
+        "reason": "selection: private; store: embedded stage",
+        "refs" if legacy_refs else "superseded": [],
+    }
+    client.hset(f"{ROOT}:instruction-register:seat:registrations", "ref", json.dumps(legacy))
+    result = RedisVectorStore(cast(HashClient, client)).registration("seat", "ref")
+    assert result == Registration(
+        Instruction("ref", "new"),
+        (0.5, 0.5),
+        (),
+        completed=True,
+        reason="selection: private; store: embedded stage",
+        failed_stages=(),
     )
     client.close()
 

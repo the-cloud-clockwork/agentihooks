@@ -1,0 +1,14 @@
+{
+  "id": "paused-swarm-holds-stop-publication",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-push-stop-honors-pause",
+  "behaviour": "An ordinary pause holds automatic Stop publication before prepush or push. Clean committed work with a live inbox wait may stop without a pushed outcome; dirty work and absent or expired waits retain obligations. The same head publishes after resume; running inbox waits and another swarm pause keep normal publication.",
+  "seam": "scripts.gates.push_stop.PushStop.decide and scripts.swarm.store.RedisStore.config",
+  "tests": [
+    "tests/gates/test_push_stop.py::test_a_paused_inbox_wait_holds_publication_until_the_same_swarm_resumes",
+    "tests/gates/test_push_stop.py::test_a_paused_inbox_wait_still_requires_dirty_work_to_be_committed",
+    "tests/gates/test_push_stop.py::test_a_paused_swarm_without_a_live_wait_retains_the_work_refusal",
+    "tests/gates/test_push_stop.py::test_a_running_inbox_wait_publishes_even_when_another_swarm_is_paused",
+    "tests/gates/test_push_stop.py::test_a_pause_config_redis_error_keeps_publication_and_dirty_work_obligations"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "inbox-wake-timer-cancel",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "A message's wake timer is cancelled with a cancelled deadline event once the message is read, confirmed, done, information only or missing, or once it has been escalated to the operator.",
+  "seam": "scripts.hub.inbox_wake.InboxWake handle of an expired inbox deadline, observed through the swarm deadline cancelled events, on the in memory event bus with a fakeredis inbox store and fake herdr and ledger",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_settled_or_information_items_cancel_their_timer",
+    "tests/hub/test_inbox_wake.py::test_a_missing_message_cancels_cleanly",
+    "tests/hub/test_inbox_wake.py::test_operator_escalation_cancels_the_timer_with_a_stable_target"
+  ]
+}

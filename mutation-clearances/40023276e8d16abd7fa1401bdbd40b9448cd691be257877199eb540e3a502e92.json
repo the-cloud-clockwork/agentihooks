@@ -1,0 +1,6 @@
+{
+  "scripts/dep_manifest.py:scripts.dep_manifest.x_ambient_units:f4e9b7fa9c6a7b24fc4d49ce9b58cdda4a8e017a06a1009a6c7585b483d4a6df": {
+    "reader": "standards_reader",
+    "reason": "Equivalent. The fallback runs only when source is None or empty; both \"\" and \"XXXX\" parse without SyntaxError to a module with no ClassDef, so ambient_units returns {<module>} either way."
+  }
+}

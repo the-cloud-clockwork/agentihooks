@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x__ordered:229b19a4d46508f786227f16a89f197a5e2c25d4c4ce57c41a7d6b6fba572123": {
+    "reader": "standards-reader",
+    "reason": "Only the default for an absent if key changes from the empty string to None. For a present key the returned value is unchanged. For an absent key, neither str of the empty string nor str(None) contains needs.queue-order, so the exact reference test has the same Boolean result."
+  }
+}

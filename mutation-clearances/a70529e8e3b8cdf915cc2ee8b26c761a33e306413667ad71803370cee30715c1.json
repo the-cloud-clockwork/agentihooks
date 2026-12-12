@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__backfill:8faed415c77d614b475175f16258e4bdacd903206c0b6dbb192d9f41279f13fa": {
+    "reader": "Standards mutation reader /root/mutation_standards",
+    "reason": "The sole caller of _backfill is review_pass, which creates ReviewReads with its non-optional cached group_of callback capturing the real store and slug. _pull_of reads its slug parameter only when that callback is None, which this path never supplies. Replacing only this _pull_of slug argument with None preserves group lookups, snapshot keys and scope-out writes."
+  }
+}

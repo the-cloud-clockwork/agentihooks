@@ -1,4 +1,3 @@
-
 ### Added
 
 - An entry under a level three section heading.

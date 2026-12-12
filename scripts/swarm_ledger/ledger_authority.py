@@ -154,7 +154,7 @@ def page_credential(slug: str) -> str:
     return storage.default().token(slug) or ""
 
 
-def access_operator(assertion) -> bool:
+def access_operator(assertion: str | None) -> bool:
     team = environ.get("SWARM_ACCESS_TEAM", "").removeprefix("https://")
     audience = environ.get("SWARM_ACCESS_AUD")
     if not assertion or not team or not audience:

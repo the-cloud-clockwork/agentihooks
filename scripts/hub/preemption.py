@@ -1,18 +1,88 @@
 """Operator priority preemption for swarms on the events engine, which the legacy tick skips."""
 
+import os
 import sys
 import traceback
 from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
 
+from scripts.events import factory
 from scripts.events.config import BusConfig
-from scripts.hub import lease
+from scripts.hive import placement, registry
+from scripts.hub import admission_seats, lease
 from scripts.hub.registry import Reactor
-from scripts.swarm import preempt, readiness
+from scripts.swarm import capacity, offer_quota, preempt, readiness
 from scripts.swarm.ledger_client import LedgerClient
-from scripts.swarm.store import RedisStore, connect
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, connect
 
 # The legacy tick cadence: a waiting task is asked for only on the pass after the one that first saw it waiting.
 INTERVAL_MS = 60_000
+
+
+def _holds(holder: AgentRecord, harness: str, account: str) -> bool:
+    return harness == holder.harness and placement.account_key(account) == placement.account_key(holder.account)
+
+
+class _Slots:
+    """The account slots bucket of one preemption pass, opened on its first read and closed with the pass."""
+
+    def __init__(self) -> None:
+        self._bus: Any = None
+        self._bucket: Any
+
+    def __call__(self) -> Any:
+        if self._bus is None:
+            self._bus = factory.open_bus(BusConfig.from_environ())
+            self._bucket = self._bus.state("account-slots")
+        return self._bucket
+
+    def close(self) -> None:
+        if self._bus is not None:
+            self._bus.close()
+
+
+def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> preempt.Placement:
+    records: dict[str, Any] = {}
+    environ = dict(os.environ)
+    accounts: list[capacity.Account] | None = None
+
+    def eligible(lane: str, task: dict[str, Any], holder: AgentRecord) -> bool:
+        hive = holder.hive or readiness.ROOT
+        if hive not in records:
+            record: Any = registry.show(store.redis, hive)
+            records[hive] = record or {}
+        record = records[hive]
+        if record.get("draining") == placement.YES or not readiness.placeable(
+            task, hive, readiness.declared(store, hive)
+        ):
+            return False
+        seats: list[dict[str, Any]] = record.get("slots") or []
+        if not seats:
+            return bool(offer_quota.permitted(config, lane, task))
+
+        def account_fits(slot: dict[str, Any]) -> bool:
+            nonlocal accounts
+            if accounts is None:
+                accounts = offer_quota.accounts(environ, now / 1_000, redis=store.redis)
+            rows = [
+                replace(row, sessions=max(0, row.sessions - int(_holds(holder, row.harness, row.name))))
+                for row in accounts
+                if row.harness == slot["harness"]
+                and placement.account_key(row.name) == placement.account_key(slot["account"])
+            ]
+            return bool(offer_quota.available(config, lane, task, rows, environ))
+
+        credited = [
+            {**slot, "cap": slot["cap"] + int(_holds(holder, slot["harness"], slot["account"]))}
+            for slot in seats
+            if slot["cap"] is not None and slot["cap"] > 0 and account_fits(slot)
+        ]
+        return bool(credited) and admission_seats.available(
+            hive, credited, tuple(slot["harness"] for slot in credited), now, slots
+        )
+
+    return preempt.Placement(eligible=eligible)
 
 
 class Preemption:
@@ -58,9 +128,17 @@ class Preemption:
             return
         doc = self._source.state(slug)
         rows = {task["id"]: task for task in doc["tasks"]}
-        # The hub has no runtime to probe; hives record placement refusals in placement_waits, which the step reads.
+        slots = _Slots()
         seats = preempt.Seats(
-            rows, tick._ended, tick._current_owner, tick.ready_in_order, preempt._places, tick.claim_view
+            rows,
+            tick._ended,
+            tick._current_owner,
+            tick.ready_in_order,
+            _placement(self._store, config, now, slots),
+            tick.claim_view,
         )
-        for action in tick.skip_refused(preempt.run, slug, config, self._store, doc, now, seats):
-            print(f"hub: preemption swarm={slug}: {action}", file=sys.stderr)
+        try:
+            for action in tick.skip_refused(preempt.run, slug, config, self._store, doc, now, seats):
+                print(f"hub: preemption swarm={slug}: {action}", file=sys.stderr)
+        finally:
+            slots.close()

@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/trace_plan.py:scripts.swarm.trace_plan.x_trace:06893ce8429045a2da56af48d3f5b2763b3f243aedd3fb904438f3a0ecc55d5b": {
+    "reader": "standards_reader",
+    "reason": "The else branch is reached only when remembered is empty. With reuse_size False, _combined_sizes receives {} and slots covers every piece of a non empty parsed plan, so fresh and sized are non empty and remembered is non empty. With reuse_size True and remembered empty, the previous record has no sizes and a falsy size, because a truthy size would be stored by _combined_sizes; every recorded size is a truthy _largest dict or None, so the original returns None and the mutated lookup returns the same None. The mutated call changes no output."
+  }
+}

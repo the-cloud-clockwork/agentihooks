@@ -93,13 +93,39 @@ def test_a_target_saved_under_another_label_is_not_added_to_herdr_again(admin):
 @pytest.mark.parametrize(
     ("target", "host"),
     [
-        ("ssh://worker@10.10.30.207:2225", "10.10.30.207"),
+        ("ssh://worker@10.10.30.207:2225", "10.10.30.207:2225"),
+        ("worker@10.10.30.207:2225", "10.10.30.207:2225"),
+        ("ssh://worker@cloud.example:22", "cloud.example"),
         ("worker@cloud.example", "cloud.example"),
         ("cloud.example", "cloud.example"),
+        ("ssh://worker@[2001:db8::1]:2225", "[2001:db8::1]:2225"),
+        ("ssh://worker@[2001:db8::1]", "2001:db8::1"),
     ],
 )
-def test_the_machine_of_an_ssh_target_is_its_host(target, host):
+@pytest.mark.feature("hive-one-per-machine-by-port")
+def test_the_machine_of_an_ssh_target_is_its_host(target: str, host: str) -> None:
     assert machine.host(target) == host
+
+
+@pytest.mark.parametrize(
+    "target", ["ssh://worker@cloud.example:abc", "ssh://worker@cloud.example:99999", "ssh://worker@[2001:db8::1"]
+)
+@pytest.mark.feature("hive-one-per-machine-by-port")
+def test_a_target_with_an_invalid_port_or_address_is_refused(target: str) -> None:
+    with pytest.raises(auth.HiveError) as refused:
+        machine.host(target)
+
+    assert str(refused.value) == f"the SSH target {target!r} names no host"
+
+
+@pytest.mark.feature("hive-one-per-machine-by-port")
+def test_a_saved_machine_with_an_invalid_port_does_not_stop_the_add(admin: "FakeRedis") -> None:
+    run = Run([{"id": "a1", "label": "broken", "target": "ssh://worker@203.0.113.9:abc"}])
+
+    grant = _add(admin, run)
+
+    assert [argv[0] for argv in run.calls] == ["herdr", "ssh"]
+    assert _members(admin) == [f"{auth.PREFIX}:member:{grant['id']}"]
 
 
 def test_add_for_a_machine_that_has_its_hive_keeps_the_member_and_herdr_entry(admin):
@@ -158,8 +184,9 @@ def test_a_saved_machine_without_a_target_is_not_taken_for_the_added_host(admin)
     assert [argv[0] for argv in run.calls] == ["herdr", "ssh"]
 
 
-def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin):
-    run = Run([{"id": "a1", "label": "swarm-hive-1792604647", "target": "ssh://worker@203.0.113.9:2222"}])
+@pytest.mark.feature("hive-one-per-machine-by-port")
+def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin: "FakeRedis") -> None:
+    run = Run([{"id": "a1", "label": "swarm-hive-1792604647", "target": "ssh://worker@203.0.113.9:22"}])
 
     with pytest.raises(auth.HiveError) as refused:
         _add(admin, run)
@@ -172,7 +199,49 @@ def test_a_second_hive_on_a_machine_that_has_one_is_refused(admin):
     assert _members(admin) == []
 
 
-def test_cli_add_names_the_hive_after_its_machine_on_every_run(admin, monkeypatch, capsys):
+@pytest.mark.feature("hive-one-per-machine-by-port")
+def test_a_second_hive_on_the_default_port_of_the_same_host_is_refused(admin: "FakeRedis") -> None:
+    run = Run([{"id": "a1", "label": "swarm-hive-1792604647", "target": "ssh://worker@203.0.113.9"}])
+
+    with pytest.raises(auth.HiveError) as refused:
+        _add(admin, run)
+
+    assert str(refused.value) == (
+        "203.0.113.9 already runs hive swarm-hive-1792604647; one machine runs one hive, "
+        "so grow it with more max agents"
+    )
+    assert run.calls == []
+    assert _members(admin) == []
+
+
+@pytest.mark.feature("hive-one-per-machine-by-port")
+def test_a_second_hive_on_the_same_port_of_a_host_is_refused(admin: "FakeRedis") -> None:
+    run = Run([{"id": "a1", "label": "swarm-hive-003", "target": "ssh://worker@10.10.30.207:2225"}])
+
+    with pytest.raises(auth.HiveError) as refused:
+        _add(admin, run, target="ssh://worker@10.10.30.207:2225", label="swarm-hive-001")
+
+    assert str(refused.value) == (
+        "10.10.30.207:2225 already runs hive swarm-hive-003; one machine runs one hive, so grow it with more max agents"
+    )
+    assert run.calls == []
+    assert _members(admin) == []
+
+
+@pytest.mark.feature("hive-one-per-machine-by-port")
+def test_a_second_hive_on_another_port_of_the_same_host_is_not_refused(admin: "FakeRedis") -> None:
+    run = Run([{"id": "a1", "label": "swarm-hive-003", "target": "ssh://worker@10.10.30.207:2225"}])
+
+    grant = _add(admin, run, target="ssh://worker@10.10.30.207:2227", label="swarm-hive-001")
+
+    assert grant["name"] == "swarm-hive-001"
+    assert [argv[0] for argv in run.calls] == ["herdr", "ssh"]
+    assert _members(admin) == [f"{auth.PREFIX}:member:{grant['id']}"]
+
+
+def test_cli_add_names_the_hive_after_its_machine_on_every_run(
+    admin: "FakeRedis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     calls = []
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(machine, "add", lambda *args, **kwargs: calls.append(args[3]) or {"id": "ab12"})
@@ -182,8 +251,14 @@ def test_cli_add_names_the_hive_after_its_machine_on_every_run(admin, monkeypatc
     assert cli.main(["add", CLOUD, "--url", URL]) == 0
     assert cli.main(["add", "ssh://worker@198.51.100.4:22", "--url", URL]) == 0
     assert cli.main(["add", CLOUD, "--url", URL]) == 0
+    assert cli.main(["add", "ssh://worker@10.10.30.207:2225", "--url", URL]) == 0
 
-    assert calls == ["swarm-hive-001", "swarm-hive-002", "swarm-hive-001"]
+    assert calls == ["swarm-hive-001", "swarm-hive-002", "swarm-hive-001", "swarm-hive-003"]
+    assert admin.hgetall(machine.MACHINES) == {
+        "203.0.113.9": "swarm-hive-001",
+        "198.51.100.4": "swarm-hive-002",
+        "10.10.30.207:2225": "swarm-hive-003",
+    }
     assert (
         capsys.readouterr().out.splitlines()[0] == f"added {CLOUD} to herdr as swarm-hive-001; its hive member is ab12"
     )

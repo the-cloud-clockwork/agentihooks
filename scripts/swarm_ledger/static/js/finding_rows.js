@@ -13,8 +13,13 @@ function findingRows(f) {
   return h("li", {}, h("span", { text: head }), h("ul", {}, ...(f.rows || []).map(findingRow)));
 }
 
+let findingsSignature = null;
+
 export function renderFindingRows(open) {
   const shown = document.getElementById("alert-findings"), attached = open.filter((f) => "last_outcome" in f);
+  const signature = JSON.stringify(attached);
+  if (findingsSignature === signature) return;
+  findingsSignature = signature;
   if (!attached.length) return shown && shown.remove();
   const list = shown || $("swarm-alert").appendChild(h("ul", { class: "sw-findings", id: "alert-findings" }));
   list.replaceChildren(...attached.map(findingRows));

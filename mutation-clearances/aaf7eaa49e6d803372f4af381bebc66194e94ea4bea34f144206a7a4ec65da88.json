@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_main:6d3217620af8a0b379463a46269e513fe7bee60e11c9b58bc8a38fbacfc41f72": {
+    "reader": "standards-reader",
+    "reason": "Decorating or changing case of the final generic summary preserves its meaning and leaves the exact predecessor run/attempt/shard witness, admission decision and exit status unchanged."
+  }
+}

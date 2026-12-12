@@ -1,0 +1,33 @@
+{
+  "id": "swarm-followup-back-of-queue",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drift-followup-back",
+  "behaviour": "Follow up tasks wait behind planned work regardless of rank unless the operator orders, pins or focuses them, and deferred follow ups never request preemption.",
+  "seam": "claim_order.key, dispatcher.queue, readiness.offers and behind, preempt.preferred and fallback claims launch order",
+  "tests": [
+    "tests/swarm/test_followup_claim_order.py::test_planned_work_keeps_its_existing_order",
+    "tests/swarm/test_followup_claim_order.py::test_followups_claim_after_all_planned_work",
+    "tests/swarm/test_followup_claim_order.py::test_operator_prioritized_followups_keep_their_priority",
+    "tests/swarm/test_followup_claim_order.py::test_queued_followup_moves_behind_new_planned_work",
+    "tests/swarm/test_followup_claim_order.py::test_back_of_queue_followup_does_not_preempt",
+    "tests/swarm/test_followup_claim_order.py::test_only_operator_rank_pins_exempt_followups",
+    "tests/swarm/test_followup_claim_order.py::test_followups_inherit_operator_priority_from_their_phase",
+    "tests/swarm/test_followup_claim_order.py::test_prioritized_tasks_keep_preemption",
+    "tests/tick/steps/test_claim_order.py::test_launch_order_keeps_followups_behind_planned_work_unless_pinned",
+    "tests/swarm/test_followup_claim_order.py::test_queued_followup_stays_when_no_planned_offer_arrives",
+    "tests/swarm/test_followup_claim_order.py::test_dependency_guard_does_not_promote_a_followup",
+    "tests/swarm/test_followup_claim_order.py::test_normal_ordered_followup_leads_even_when_listed_last",
+    "tests/swarm/test_followup_claim_order.py::test_only_operator_backed_focus_exempts_followups",
+    "tests/swarm/test_followup_claim_order.py::test_preemption_classifies_followups_once_per_pass",
+    "tests/tick/steps/test_claim_order.py::test_launch_order_puts_normal_ordered_followup_first",
+    "tests/swarm/test_followup_claim_order.py::test_ordered_followups_keep_oldest_order_first",
+    "tests/swarm/test_followup_claim_order.py::test_focused_followup_with_a_missing_dependency_waits_without_crashing",
+    "tests/swarm/test_claim_view.py::test_claim_view_waits_for_a_focused_followup_with_a_missing_dependency",
+    "tests/swarm/test_followup_claim_order.py::test_an_older_ordered_planned_task_precedes_a_later_ordered_followup",
+    "tests/swarm/test_followup_claim_order.py::test_an_earlier_ordered_followup_precedes_a_later_ordered_planned_task",
+    "tests/swarm/test_followup_claim_order.py::test_preferred_planned_work_precedes_an_ordered_followup",
+    "tests/swarm/test_followup_claim_order.py::test_the_dispatcher_breaks_chain_ties_by_operator_order_after_chain_depth",
+    "tests/swarm/test_followup_claim_order.py::test_preemption_asks_a_deferred_followup_holder_before_planned_work",
+    "tests/swarm/test_claim_view.py::test_the_claim_view_reads_operator_rank_pins_from_the_document"
+  ]
+}

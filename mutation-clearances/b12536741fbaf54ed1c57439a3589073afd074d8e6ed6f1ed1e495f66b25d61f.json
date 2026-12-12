@@ -1,0 +1,6 @@
+{
+  "scripts/hive/redis_context.py:scripts.hive.redis_context.x_contextual:bea92f87c09d7e02e3cd4c046a8c955fec1b08985aaf0d5baf1e0ddcf2740766": {
+    "reader": "standards-reader",
+    "reason": "Standards reader cleared this survivor: typing.cast returns its second argument unchanged. Changing only the type argument preserves callable identity, invocation, exceptions and replies."
+  }
+}

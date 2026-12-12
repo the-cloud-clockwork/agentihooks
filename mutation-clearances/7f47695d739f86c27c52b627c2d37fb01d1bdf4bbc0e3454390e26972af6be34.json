@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/dependency_branches.py:scripts.swarm.dependency_branches.x_ahead:6bc05269b8d3d08a44965d65573439ecf49da86ce1ce91240991e8226b6f10f2": {
+    "reader": "standards_reader",
+    "reason": "Equivalent. typing.cast returns its second argument unchanged at runtime."
+  }
+}

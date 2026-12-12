@@ -1,0 +1,6 @@
+{
+  "scripts/dep_manifest.py:scripts.dep_manifest.x_unit_dependencies:76105d1d7be2a1b771066d65a408986eec1d0aa8aa00866ca0b6debc514484ca": {
+    "reader": "standards_reader",
+    "reason": "Equivalent. parts[:len(parts)+1] equals parts, so the extra element is the full unit name already present from end=len(parts); set union is idempotent, so the result is identical for every input."
+  }
+}

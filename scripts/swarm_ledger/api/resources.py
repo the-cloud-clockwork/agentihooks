@@ -156,6 +156,17 @@ def section_page(rows: list[Any], query: dict[str, Any]) -> dict[str, Any]:
     return closed_reply(selected, len(rows), offset)
 
 
+def marks_page(marks: dict[str, Any], query: dict[str, Any]) -> dict[str, Any]:
+    frozen = set(marks.get("frozen") or [])
+    held = set(marks.get("held") or [])
+    reply = section_page(sorted(frozen | held), query)
+    data = {
+        "frozen": [key for key in reply["data"] if key in frozen],
+        "held": [key for key in reply["data"] if key in held],
+    }
+    return cast(dict[str, Any], bounded({**reply, "data": data, "revision": revision(data)}))
+
+
 COLLECTIONS = models.COLLECTIONS
 THREADS = models.THREADS
 MAX_REPLY = 262144

@@ -1,5 +1,7 @@
 import io
 import json
+import os
+import re
 import shlex
 import stat
 import subprocess
@@ -23,6 +25,7 @@ HEALTHY = [
 STACK_FILES = [
     "compose.yaml",
     "deploy/compose/adopt.yaml",
+    "deploy/compose/ledger-local-front.conf.template",
     "deploy/compose/redis/healthcheck.sh",
     "deploy/compose/redis/start.sh",
     "deploy/compose/redis/users.acl.template",
@@ -268,6 +271,7 @@ def test_the_adoption_override_serves_the_host_folder_as_the_host_user():
         "HOME": "${SWARM_ADOPT_HOME}",
         "LEDGER_DIR": "${SWARM_ADOPT_LEDGER_DIR}",
         "LEDGER_HOST": "127.0.0.1",
+        "LEDGER_READ_PORT": "18765",
         "LEDGER_TLS_CERT": "${LEDGER_TLS_CERT:-}",
         "LEDGER_TLS_KEY": "${LEDGER_TLS_KEY:-}",
         "PYTHONPATH": "${SWARM_ADOPT_CODE}",
@@ -282,6 +286,89 @@ def test_the_adoption_override_serves_the_host_folder_as_the_host_user():
         "${SWARM_ADOPT_HOME}/.agentihooks:${SWARM_ADOPT_HOME}/.agentihooks",
         "${SWARM_ADOPT_CODE}:${SWARM_ADOPT_CODE}:ro",
     ]
+
+
+@pytest.mark.feature("adopted-ledger-front-and-read-port")
+@pytest.mark.parametrize("tls", [False, True])
+def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_path: Path, tls: bool) -> None:
+    settings = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "SWARM_REDIS_PASSWORD": tmp_path.name,
+        "SWARM_ADOPT_CODE": "/adopted/code",
+        "SWARM_ADOPT_UID": "1000",
+        "SWARM_ADOPT_GID": "1000",
+        "SWARM_ADOPT_HOME": "/adopted/home",
+        "SWARM_ADOPT_LEDGER_DIR": "/adopted/home/development-ledger",
+        "SWARM_ADOPT_REDIS_URL": "redis://127.0.0.1:6379/0",
+        "SWARM_PORT": "9765",
+        "LEDGER_TLS_CERT": "/adopted/home/cert.pem" if tls else "",
+        "LEDGER_TLS_KEY": "/adopted/home/key.pem" if tls else "",
+    }
+    files = (
+        "--file",
+        str(stack_init.BUNDLED / "compose.yaml"),
+        "--file",
+        str(stack_init.BUNDLED / stack_init.ADOPTION),
+    )
+    rendered = subprocess.run(
+        ["docker", "compose", *files, "config", "--format", "json"],
+        env=settings,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    services = json.loads(rendered.stdout)["services"]
+    swarm, api, front = services["swarm"], services["api"], services["front"]
+    assert swarm["network_mode"] == api["network_mode"] == front["network_mode"] == "host"
+    assert not front.get("ports")
+    public, read, write = (
+        front["environment"]["LEDGER_PORT"],
+        swarm["environment"]["LEDGER_READ_PORT"],
+        api["environment"]["LEDGER_API_PORT"],
+    )
+    assert (public, read, write) == ("8765", "18765", "8766")
+    assert (front["environment"]["LEDGER_READ_PORT"], front["environment"]["LEDGER_API_PORT"]) == (read, write)
+    assert swarm["healthcheck"]["test"] == [
+        "CMD",
+        "python",
+        "-c",
+        "import os, urllib.request; from scripts.swarm_ledger.ledger_link import scheme, transport; "
+        "urllib.request.urlopen(scheme() + '://127.0.0.1:' + os.environ['LEDGER_READ_PORT'] + '/healthz', "
+        "timeout=2, **transport()).read()",
+    ]
+    assert api["command"] == ["python", "/adopted/code/scripts/swarm_ledger/api_service.py", "--serve"]
+    assert api["environment"]["LEDGER_API_HOST"] == "127.0.0.1"
+    assert api["user"] == swarm["user"] == "1000:1000"
+    for name in ("HOME", "PYTHONPATH", "LEDGER_DIR", "AGENTIHOOKS_SWARM_REDIS_URL", "AGENTIHOOKS_BUS"):
+        assert api["environment"][name] == swarm["environment"][name], name
+    templates = {mount["target"]: mount["source"] for mount in front["volumes"]}
+    assert templates["/etc/nginx/templates/default.conf.template"] == str(
+        stack_init.BUNDLED / "deploy/compose/ledger-local-front.conf.template"
+    )
+    for filename in ("cert.pem", "key.pem"):
+        assert templates[f"/etc/nginx/tls/{filename}"] == (f"/adopted/home/{filename}" if tls else "/dev/null")
+        mount = next(mount for mount in front["volumes"] if mount["target"] == f"/etc/nginx/tls/{filename}")
+        assert mount["read_only"] is True
+    assert front["healthcheck"]["test"][0] == "CMD-SHELL"
+    assert "then scheme=https" in front["healthcheck"]["test"][1]
+    assert "127.0.0.1:$${LEDGER_PORT}/healthz" in front["healthcheck"]["test"][1]
+
+
+@pytest.mark.feature("adopted-front-template-ships-with-the-stack")
+def test_the_adopted_front_renders_every_template_variable_from_the_stack_copy() -> None:
+    front = compose_file(stack_init.BUNDLED / stack_init.ADOPTION)["services"]["front"]
+    volume = next(volume for volume in front["volumes"] if ":/etc/nginx/templates/default.conf.template" in volume)
+    source = volume.split(":")[0]
+    assert source.startswith("./"), source
+    template = (stack_init.BUNDLED / source).read_text()
+    allowed = re.compile(front["environment"]["NGINX_ENVSUBST_FILTER"].replace("$$", "$"))
+    command = "\n".join(front["command"])
+    names = sorted(set(re.findall(r"\$\{?([A-Z][A-Z0-9_]*)", template)))
+    assert names
+    for name in names:
+        assert allowed.match(name), name
+        assert name in front["environment"] or f"export {name}=" in command, name
 
 
 def test_adopt_refuses_without_a_prepared_client_and_records_nothing(home):

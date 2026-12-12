@@ -1,0 +1,20 @@
+{
+  "id": "ledger-edge-page-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hosted-page-session-503",
+  "behaviour": "In edge mode without an auth service address, a page session accepts a verified Access assertion with status 200 and no credential or cookie, and refuses absent or invalid assertions with status 403. Auth service exchange and local legacy sessions keep their existing behavior.",
+  "seam": "scripts.swarm_ledger.ledger_server.page_session and scripts.swarm_ledger.api_service.WriteHandler.post_session",
+  "tests": [
+    "tests/swarm_ledger/test_page_session.py::test_edge_mode_without_an_auth_service_refuses_a_missing_assertion",
+    "tests/swarm_ledger/test_page_session.py::test_edge_mode_without_an_auth_service_refuses_an_invalid_assertion",
+    "tests/swarm_ledger/test_page_session.py::test_edge_mode_without_an_auth_service_opens_the_access_assertion",
+    "tests/swarm_ledger/test_page_session.py::test_edge_mode_without_an_auth_service_issues_no_credential",
+    "tests/swarm_ledger/test_page_session.py::test_a_200_with_no_credential_sends_no_set_cookie_header",
+    "tests/swarm_ledger/test_page_session.py::test_local_mode_with_an_auth_service_keeps_the_page_session",
+    "tests/swarm_ledger/test_page_session.py::test_the_auth_service_issues_the_signed_operator_session",
+    "tests/swarm_ledger/test_page_session.py::test_the_auth_service_refuses_a_session_without_the_operator",
+    "tests/swarm_ledger/test_page_session.py::test_an_operator_assertion_goes_to_the_auth_service_outside_edge_mode",
+    "tests/swarm_ledger/test_page_session.py::test_the_legacy_page_session_carries_the_stored_credential",
+    "tests/swarm_ledger/test_page_session.py::test_a_session_without_an_operator_answers_in_plain_text"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_ledger/plan_ranges.py:scripts.swarm_ledger.plan_ranges.x__own_plan:d9a0ec4266a04ffdfd00b5186413f3bcb8f023a777f20f670313bd9819bcae59": {
+    "reader": "standards_reader",
+    "reason": "Equivalent, it changes no output: task_slice takes the same `if not plan_url:` branch for None and \"\" and returns the phase plan_ref slice in both cases. _own_plan is reached only when plan_ref is not None, the next() default is returned only when no plans row matched, and every matched return is a non-empty artifact string."
+  }
+}

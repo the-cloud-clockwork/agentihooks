@@ -14,6 +14,7 @@ PERSONAS = {"claude": "CLAUDE.md", "codex": "AGENTS.md"}
 FILE = ".profile-binding.json"
 HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 REPORT = "AGENTIHOOKS_PROFILE_REPORT"
+CHILDREN = ".threads"
 SHOW = "agentihooks profile binding"
 PROMPT = "Validate your mounted profile using the binding canary command in its instructions before continuing. Stop if validation fails."
 
@@ -130,6 +131,28 @@ def bind_sandbox(environ: dict[str, str], pid: int, start: int, thread: str) -> 
     _report(report, requested)
 
 
+def bind_child(report: Path, thread: dict[str, Any]) -> None:
+    """Record a sub agent thread whose parent is the recorded planner thread."""
+    planner = json.loads(report.read_text()).get("sandbox_launch", {}).get("thread")
+    known = {planner, *_children(report)}
+    if not planner or not thread.get("id") or thread["id"] in known or thread.get("parentThreadId") != planner:
+        return
+    descriptor = os.open(_children_path(report), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "a") as children:
+        children.write(f"{thread['id']}\n")
+
+
+def _children_path(report: Path) -> Path:
+    return report.with_name(report.name + CHILDREN)
+
+
+def _children(report: Path) -> set[str]:
+    try:
+        return set(_children_path(report).read_text().split())
+    except FileNotFoundError:
+        return set()
+
+
 def _sandbox_process() -> tuple[int, str, dict[str, str], str]:
     report = os.environ.get(REPORT)
     thread = os.environ.get("CODEX_THREAD_ID")
@@ -139,7 +162,7 @@ def _sandbox_process() -> tuple[int, str, dict[str, str], str]:
     if (
         not launch.get("pid")
         or not launch.get("start")
-        or launch.get("thread") != thread
+        or (launch.get("thread") != thread and thread not in _children(Path(report)))
         or launch.get("profile") != "planner"
         or launch.get("harness") != "codex"
         or launch.get("home") != os.environ.get("CODEX_HOME")
@@ -171,6 +194,7 @@ def validate(canary: str) -> dict[str, Any]:
         raise ValueError("profile canary has no launch validation request")
     report = Path(env[REPORT])
     requested = json.loads(report.read_text())
+    child = os.environ.get("CODEX_THREAD_ID") in _children(report)
     try:
         if requested["harness"] != target or requested["profile"] != env.get("AGENTIHOOKS_PROFILE"):
             raise ValueError("live harness profile mismatch with requested choice")
@@ -203,10 +227,12 @@ def validate(canary: str) -> dict[str, Any]:
         }
         requested.update(state="validated", validation=result)
     except ValueError as exc:
-        requested.update(state="failed", reason=str(exc))
-        _report(report, requested)
+        if not child:
+            requested.update(state="failed", reason=str(exc))
+            _report(report, requested)
         raise
-    _report(report, requested)
+    if not child:
+        _report(report, requested)
     return result
 
 
@@ -278,25 +304,16 @@ def continuation(args: list[str], target: str, environ: dict[str, str] | None = 
     if not model or not effort:
         raise ValueError("unsupported quota transfer: original model and effort binding unavailable")
     from scripts.swarm import effort_range
-    from scripts.swarm.store import MASTER
 
     environ = environ or {}
     named = cast(Callable[[str, str], str], effort_range.named)(target, effort)
-    flags = model_flags(target, model, named)
-    _, bounded, _ = _native_options(
-        target,
-        cast(Callable[[str, list[str], dict[str, str]], list[str]], effort_range.launch_args)(target, flags, environ),
+    flags = cast(Callable[[str, list[str], dict[str, str]], list[str]], effort_range.launch_args)(
+        target, model_flags(target, model, named), environ
     )
-    if (
-        cast(Callable[[str], int | None], effort_range.rank)(bounded)
-        != cast(Callable[[str], int | None], effort_range.rank)(named)
-        and environ.get("AGENTIHOOKS_SWARM_LANE") != MASTER
-    ):
-        raise ValueError("unsupported quota transfer: saved effort is outside the current swarm range")
     return [*flags, *remaining]
 
 
-def write(home: Path, profile: str, target: str) -> None:
+def write(home: Path, profile: str, target: str, skills: tuple[str, ...] | None = None) -> None:
     manifest = home.parent / f"{target}.sources.json"
     rows = json.loads(manifest.read_text())
     revisions: dict[str, str | None] = {}
@@ -315,6 +332,8 @@ def write(home: Path, profile: str, target: str) -> None:
         "revisions": revisions,
         "source_blobs": [row.get("locator", {}) for row in rows],
     }
+    if skills is not None:
+        data["skills"] = sorted(skills)
     (home / FILE).write_text(json.dumps(data) + "\n")
 
 
@@ -339,7 +358,7 @@ def inspect(home: Path, profile: str, target: str) -> dict[str, Any]:
 def record(home: Path | None = None) -> dict[str, Any]:
     account, report = None, None
     if home is None:
-        _, target, env, account = process()
+        _, target, env, account = _canary_process()
         if not env.get(HOMES[target]):
             raise ValueError(f"missing profile home: {HOMES[target]} is unset")
         home, report = Path(env[HOMES[target]]), env.get(REPORT)

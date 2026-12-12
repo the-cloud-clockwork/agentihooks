@@ -3,7 +3,7 @@ import subprocess
 from collections.abc import Callable, Mapping
 
 from scripts.claude_config import claude_home
-from scripts.routing import envs, master_account, native_login
+from scripts.routing import envs, launch_override, master_account, native_login
 
 
 def account(harness: str, environ: Mapping[str, str], run: Callable = subprocess.run) -> master_account.MasterAccount:
@@ -40,8 +40,6 @@ def account(harness: str, environ: Mapping[str, str], run: Callable = subprocess
 
 
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
-    import os
-
     from scripts.hive.account_slots import execute
     from scripts.install import _claude_command, _write_route_report
 
@@ -52,5 +50,5 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
         "claude",
         declared.slug,
         envs.claude_interactive_child(environ, declared.slug),
-        lambda env: os.execvpe(binary, _claude_command(binary, args), env),
+        lambda env: launch_override.execvpe("claude", _claude_command(binary, args), env),
     )

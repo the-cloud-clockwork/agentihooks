@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__github:20159aa24ea055cc9d3e98d2991fd99d50a0ffd8731fa3fbb514a775b1152f48": {
+    "reader": "standards_reader",
+    "reason": "\"authorization\".capitalize() is Authorization, the same key the original produces, so header_items() and the sent request are unchanged."
+  }
+}

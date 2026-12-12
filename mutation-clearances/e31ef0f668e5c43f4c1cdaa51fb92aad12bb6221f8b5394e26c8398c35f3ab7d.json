@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/stats_dependencies.py:scripts.ci_mutation.stats_dependencies.x_measured_dependencies:8df3ee17a5f38bcdb741f65fa65d34cd4f1075a2eb813326d65d06c1d8bccc4b": {
+    "reader": "standards_reader",
+    "reason": "SQL keyword and unquoted identifier case, and the blob prefix X'01' against x'01', are case insensitive in SQLite, so each query resolves the same tables, columns and blob value. The reader adds rows into sets and never reads column names. Verified on SQLite 3.40.1 with USE_URI: all upper and lower variants return identical rows."
+  }
+}

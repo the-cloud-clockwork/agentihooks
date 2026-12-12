@@ -1,0 +1,6 @@
+{
+  "scripts/gates/first_read.py:scripts.gates.first_read.x__result_parts:ad8b0a81feac39c3b37953b22c6afbfaed3a749b63d7d95598a89b3170c20ce4": {
+    "reader": "standards-reader",
+    "reason": "Explicit callers supply shell_page; the _saved_brief _brief_output guard guarantees return before shell_page matters. Changing the private default from False to True changes no production output."
+  }
+}

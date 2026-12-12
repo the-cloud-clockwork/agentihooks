@@ -21,11 +21,6 @@ def worker_spawn_runtime() -> Any:
     return LocalHerdrRuntime(worker_runtime())
 
 
-def own_scaled_cap(five: float, week: float, ceiling: int) -> int | None:
-    # ruleid: hive-spawn-claude-cap-one-computation
-    return session_bands.scaled_cap(five, week, ceiling)
-
-
 def own_ceiling(environ: dict[str, str]) -> int:
     # ruleid: hive-spawn-claude-cap-one-computation
     return session_bands.hive_ceiling(environ)

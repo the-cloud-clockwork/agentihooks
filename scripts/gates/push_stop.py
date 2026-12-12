@@ -1,5 +1,5 @@
-"""The Stop gate that keeps a swarm worker's work on origin: it pushes the task branch itself unless its swarm's panic
-holds or the task pull request's checks run with none red, which passes the stop naming the checks as the wait, then
+"""The Stop gate that keeps a swarm worker's work on origin: it pushes the task branch itself unless its swarm's pause
+or panic holds or the task pull request's checks run with none red, which passes the stop naming the checks as the wait, then
 refuses the stop over uncommitted changes, a push origin refused, or pushed work with no pull request and no
 ledger line since the push, unless any declared wait during that panic, a checked wait on another task not yet done,
 or one on the merge of a pull request still open, holds it."""
@@ -57,6 +57,7 @@ GATE_LATE = (
 )
 PUSH_LATE = "The stop hook had too little time left to push {path}, so it did not push it. Push it yourself."
 PANIC_HELD = "Swarm panic holds, so the stop hook pushes nothing and did not push {path}."
+PAUSED_HELD = "The swarm is paused, so the stop hook keeps committed work local and did not push {path}."
 CHECKS = (
     "Checks still run on {url} and none is red, so the stop hook did not push: a push now cancels them. "
     "Wait with agentihooks swarm {swarm} wait --on checks {url}, then push once they resolve."
@@ -242,13 +243,17 @@ class PushStop:
             return Decision()
         store, progress, failed, found = self.connect(), False, [], trees(self.root(), who.name)
         frozen, reviewing = self.frozen(store, who.swarm), self.reviewing(call.session)
+        paused = self.paused(store, who.swarm)
+        dirty = any(tree.dirty for tree in found)
         holding = [tree for tree in found if tree.unpushed and own_pull(tree, task)]
         checks = self.checks(task) if holding else ""
+        if holding and not checks:
+            checks = self.waiting_checks(store, who, task, dirty)
         held = holding if checks else []
         owed = any(tree.dirty and not reviewing for tree in held)
         for tree in [tree for tree in found if tree not in held]:
-            if tree.unpushed and frozen:
-                failed.append(PANIC_HELD.format(path=tree.path))
+            if tree.unpushed and (frozen or paused):
+                failed.append((PANIC_HELD if frozen else PAUSED_HELD).format(path=tree.path))
             elif tree.unpushed and (refused := self.held(tree)):
                 failed.append(refused)
             elif tree.unpushed and push(tree, branch := target(tree, task), self.left() + RESERVE_S - FLOOR_S):
@@ -258,7 +263,7 @@ class PushStop:
         if not (owed or progress):
             self.settle(store, who)
             return Decision(reason=CHECKS.format(url=checks, swarm=who.swarm)) if checks else Decision()
-        if self.waiting(store, who, doc, task, any(tree.dirty for tree in found), frozen):
+        if self.waiting(store, who, doc, task, dirty, frozen or (paused and not dirty)):
             return Decision()
         reason = " ".join(
             filter(None, [TEMPLATE if owed else "", PROGRESS.format(swarm=who.swarm) if progress else ""])
@@ -277,6 +282,21 @@ class PushStop:
             return ""
         return "" if never_started(pull) else url
 
+    def waiting_checks(self, store: Any, who: Who, task: Any, dirty: bool) -> str:
+        from scripts.swarm import idle
+
+        held = idle.wait(store.redis, who.swarm, who.name)
+        on = (held or {}).get("on") or {}
+        if (
+            dirty
+            or not held
+            or held["until"] <= self.now()
+            or on.get("kind") != "checks"
+            or on.get("target") != task.get("pr_url")
+        ):
+            return ""
+        return self.checks(task)
+
     def held(self, tree):
         """Why HEAD stays off origin: its pre push gate refused, or less than the reserve is left for the push."""
         return gate_refusal(tree, self.left) or (PUSH_LATE.format(path=tree.path) if self.left() < 0 else None)
@@ -292,6 +312,14 @@ class PushStop:
 
         try:
             return panic.state(store, slug) is not None
+        except RedisError:
+            return False
+
+    def paused(self, store: Any, slug: str) -> bool:
+        from redis.exceptions import RedisError
+
+        try:
+            return store.config(slug).state == "paused"
         except RedisError:
             return False
 

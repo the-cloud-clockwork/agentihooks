@@ -2,22 +2,33 @@
 sees on the events bus, keyed by the change so a repeated event adds nothing."""
 
 import hashlib
+import json
 import os
+import re
 import sys
+import uuid
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any, cast
+from urllib.parse import unquote
 
-from scripts.events.bus import Bus, Delivery
+from packaging.version import InvalidVersion, Version
+
+from scripts.events.bus import Bus, Delivery, StateStore
 from scripts.events.config import DEFAULT_BACKEND, BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.subjects import subject
+from scripts.hub import pulls
 from scripts.review import record
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import SENDER
 from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger_comments
 from scripts.tick import registry
+from scripts.tick.adapters.coordination import StoreCoordination
+from scripts.tick.deadline import Deadline
+from scripts.tick.ports.contracts import Coordination
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, hook_domains
 from scripts.tick.steps.host import held
@@ -27,8 +38,34 @@ BATCH = 50
 FETCH_MS = 100
 REPLAY_MS = 6 * 3_600_000
 BACKLOG_MS = 24 * 3_600_000
-KINDS = {"pull.opened": "pr", "merge_group.requested": "mq", "release.published": "rel"}
+KINDS = {
+    "pull.opened": "pr",
+    "merge_group.requested": "mq",
+    "release.published": "rel",
+    "pull.merged": "merged",
+    "pull.closed": "closed",
+}
 NOUNS = {"pr": "pull request", "mq": "merge queue group", "rel": "release"}
+GROUP_REASON = "A newer merge group for this pull request supersedes this review."
+
+
+@dataclass(frozen=True)
+class ReviewState:
+    snapshots: StateStore
+    coordination: Coordination
+    deadline: Deadline
+
+
+@dataclass(frozen=True)
+class ReviewReads:
+    state: ReviewState | None
+    group_of: Callable[[str], record.Group | None]
+
+
+@cache
+def _hub_bus() -> Bus:
+    config = replace(BusConfig.from_environ(os.environ), scoped=False)
+    return open_bus(config)
 
 
 @cache
@@ -106,14 +143,240 @@ def _queue(delivery: Delivery, short: str, slug: str, doc: dict[str, Any], ledge
     except LedgerRefused as exc:
         print(f"review pass: the ledger refused {task['task']}: {exc}", file=sys.stderr)
         return []
+    doc["tasks"].append({**task, "id": task["task"], "state": "open"})
     return [f"queued {task['task']} to review a {NOUNS[short]}"]
 
 
-def review_pass(bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, now_ms: int, store: RedisStore) -> list[str]:
-    """Queue one review task for each pull request opened, merge queue group and release swarm ``slug`` sees on
-    ``bus``, skipping every task id the ledger already holds and every event older than both the replay window and
-    the review consumer's creation, and record each merge queue group it sees in ``store``."""
+def _open_reviews(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        task
+        for task in doc["tasks"]
+        if task.get("lane") == "review"
+        and task.get("state") == "open"
+        and not task.get("claimed_by")
+        and not task.get("out_of_scope")
+    ]
+
+
+def _link(task: dict[str, Any]) -> str:
+    match = re.search(r"https://github\.com/[^\s]+", task.get("description", ""), re.IGNORECASE)
+    return match[0].removesuffix(".") if match else ""
+
+
+def _pull_of(
+    task: dict[str, Any],
+    store: RedisStore,
+    slug: str,
+    group_of: Callable[[str], record.Group | None] | None = None,
+) -> str:
+    link = _link(task)
+    if task["id"].startswith("review-pr-"):
+        return link
+    if task["id"].startswith("review-mq-") and "/commit/" in link:
+        head = link.rsplit("/", 1)[1]
+        group = group_of(head) if group_of is not None else record.group_of(store, slug, head)
+        if group and group.number and group.repository.lower() == link.rpartition("/commit/")[0].lower():
+            return f"{group.repository}/pull/{group.number}"
+    return ""
+
+
+def _scope_out(ledger: Any, slug: str, task_id: str, reason: str, closed: set[str]) -> list[str]:
+    if task_id in closed:
+        return []
+    try:
+        ledger._call(
+            slug,
+            [
+                {
+                    "op": "set",
+                    "id": f"review-close-{uuid.uuid4().hex}",
+                    "by": SENDER,
+                    "path": f"tasks/{task_id}/out_of_scope",
+                    "value": True,
+                    "status": reason,
+                    "if_state": ["open"],
+                    "if_match": {"claimed_by": ""},
+                }
+            ],
+        )
+    except LedgerRefused as exc:
+        print(f"review pass: the ledger refused {task_id}: {exc}", file=sys.stderr)
+        return []
+    closed.add(task_id)
+    return [f"scoped out {task_id}: {reason}"]
+
+
+def _close_pull(
+    data: dict[str, Any],
+    slug: str,
+    doc: dict[str, Any],
+    ledger: Any,
+    store: RedisStore,
+    closed: set[str],
+    group_of: Callable[[str], record.Group | None],
+) -> list[str]:
+    actions: list[str] = []
+    for task in _open_reviews(doc):
+        if _pull_of(task, store, slug, group_of).lower() == data["url"].lower():
+            actions += _scope_out(ledger, slug, task["id"], "The pull request has merged or closed.", closed)
+    return actions
+
+
+def _superseded_groups(
+    doc: dict[str, Any],
+    store: RedisStore,
+    slug: str,
+    group_of: Callable[[str], record.Group | None],
+) -> dict[str, str]:
+    """Return each open, unclaimed merge group review that a later merge group review of the same pull request follows
+    in ledger order, with that pull request link."""
+    eligible = {task["id"] for task in _open_reviews(doc) if task["id"].startswith("review-mq-")}
+    if not eligible:
+        return {}
+    seen: set[str] = set()
+    superseded: dict[str, str] = {}
+    for task in reversed(doc["tasks"]):
+        pull = _pull_of(task, store, slug, group_of).lower() if task["id"].startswith("review-mq-") else ""
+        if pull in seen and task["id"] in eligible:
+            superseded[task["id"]] = pull
+        if pull:
+            seen.add(pull)
+        eligible.discard(task["id"])
+        if not eligible:
+            break
+    return superseded
+
+
+def _close_group(
+    data: dict[str, Any],
+    slug: str,
+    doc: dict[str, Any],
+    ledger: Any,
+    store: RedisStore,
+    closed: set[str],
+    group_of: Callable[[str], record.Group | None],
+) -> list[str]:
+    pull = _change("mq", data)[2].lower()
+    actions: list[str] = []
+    for task_id, superseded in _superseded_groups(doc, store, slug, group_of).items():
+        if superseded == pull:
+            actions += _scope_out(ledger, slug, task_id, GROUP_REASON, closed)
+    return actions
+
+
+def _version(tag: str) -> Version | None:
+    try:
+        return Version(unquote(tag))
+    except InvalidVersion:
+        return None
+
+
+def _close_release(data: dict[str, Any], slug: str, doc: dict[str, Any], ledger: Any, closed: set[str]) -> list[str]:
+    current = _version(data["tag"])
+    if current is None:
+        return []
+    versions: list[tuple[dict[str, Any], Version]] = []
+    for task in doc["tasks"]:
+        repository, separator, tag = _link(task).rpartition("/releases/tag/")
+        if task["id"].startswith("review-rel-") and separator and repository.lower() == data["repository"].lower():
+            previous = _version(tag)
+            if previous is not None:
+                versions.append((task, previous))
+    newest = max([current, *(version for _, version in versions)])
+    eligible = {task["id"] for task in _open_reviews(doc)}
+    actions: list[str] = []
+    for task, version in versions:
+        if task["id"] in eligible and version < newest:
+            actions += _scope_out(ledger, slug, task["id"], "A newer release supersedes this review.", closed)
+    return actions
+
+
+def _superseded_releases(doc: dict[str, Any]) -> set[str]:
+    releases: list[tuple[str, str, Version]] = []
+    newest: dict[str, Version] = {}
+    for task in doc["tasks"]:
+        if not task["id"].startswith("review-rel-"):
+            continue
+        repository, separator, tag = _link(task).rpartition("/releases/tag/")
+        version = _version(tag)
+        if not separator or version is None:
+            continue
+        repository = repository.lower()
+        releases.append((task["id"], repository, version))
+        newest[repository] = max(version, newest.get(repository, version))
+    return {task_id for task_id, repository, version in releases if version < newest[repository]}
+
+
+def _backfill_batch(state: ReviewState, tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    after = state.coordination.marked("review-backfill", deadline=state.deadline) or ""
+    ordered = sorted(tasks, key=lambda task: task["id"])
+    batch = [task for task in ordered if task["id"] > after][:BATCH] or ordered[:BATCH]
+    state.coordination.mark("review-backfill", batch[-1]["id"], deadline=state.deadline)
+    return batch
+
+
+def _backfill(
+    bus: Bus,
+    slug: str,
+    doc: dict[str, Any],
+    ledger: Any,
+    store: RedisStore,
+    closed: set[str],
+    reads: ReviewReads,
+) -> list[str]:
+    superseded = _superseded_releases(doc)
+    candidates = [
+        task
+        for task in _open_reviews(doc)
+        if (task["id"].startswith(("review-pr-", "review-mq-")) or task["id"] in superseded)
+        and task["id"] not in closed
+    ]
+    if not candidates:
+        return []
+    state = reads.state or ReviewState(
+        bus.state(pulls.BUCKET), StoreCoordination(store, slug, SENDER), Deadline.after(60)
+    )
+    batch = _backfill_batch(state, candidates)
+    linked = [(task, _pull_of(task, store, slug, reads.group_of)) for task in batch]
+    urls = list(dict.fromkeys(url for _, url in linked if url))
+    entries = state.snapshots.get_many([pulls.key(url) for url in urls]) if urls else []
+    terminal = {
+        url.lower()
+        for url, entry in zip(urls, entries, strict=True)
+        if entry is not None and json.loads(entry.value).get("state") in pulls.TERMINAL
+    }
+    groups = _superseded_groups(doc, store, slug, reads.group_of)
+    actions: list[str] = []
+    for task, url in linked:
+        if task["id"] in superseded:
+            reason = "A newer release supersedes this review."
+        elif task["id"] in groups:
+            reason = GROUP_REASON
+        elif url.lower() in terminal:
+            reason = "The tracked pull request has merged or closed."
+        else:
+            continue
+        actions += _scope_out(ledger, slug, task["id"], reason, closed)
+    return actions
+
+
+def review_pass(
+    bus: Bus,
+    slug: str,
+    doc: dict[str, Any],
+    ledger: Any,
+    now_ms: int,
+    store: RedisStore,
+    state: ReviewState | None = None,
+) -> list[str]:
+    @cache
+    def group_of(head: str) -> record.Group | None:
+        return record.group_of(store, slug, head)
+
+    reads = ReviewReads(state, group_of)
+    doc = {**doc, "tasks": list(doc["tasks"])}
     known = {str(t["id"]) for t in doc["tasks"]}
+    closed: set[str] = set()
     actions: list[str] = []
     for kind, short in KINDS.items():
         consumer = bus.for_swarm(slug).events.consumer(_durable(slug, short), subject(slug, *kind.split(".")))
@@ -121,10 +384,18 @@ def review_pass(bus: Bus, slug: str, doc: dict[str, Any], ledger: Any, now_ms: i
         oldest = _oldest(consumer.created, now_ms)
         for delivery in deliveries:
             if delivery.event.time >= oldest:
-                _remember(store, slug, short, cast(dict[str, Any], delivery.event.data))
-                actions += _queue(delivery, short, slug, doc, ledger, known)
+                data = cast(dict[str, Any], delivery.event.data)  # pragma: no mutate
+                if kind in ("pull.merged", "pull.closed"):
+                    actions += _close_pull(data, slug, doc, ledger, store, closed, group_of)
+                else:
+                    _remember(store, slug, short, data)
+                    actions += _queue(delivery, short, slug, doc, ledger, known)
+                    if short == "rel":
+                        actions += _close_release(data, slug, doc, ledger, closed)
+                    elif short == "mq":
+                        actions += _close_group(data, slug, doc, ledger, store, closed, group_of)
             delivery.ack()
-    return actions
+    return actions + _backfill(bus, slug, doc, ledger, store, closed, reads)
 
 
 def _oldest(created: int | None, now_ms: int) -> int:
@@ -145,7 +416,8 @@ def _review_pass(tick: Any, get: Callable[[str], Any]) -> list[str]:
     config = get("store").config(get("slug"))
     if config.state not in ACTIVE or config.max_review <= 0:
         return []
-    return review_pass(bus, get("slug"), get("doc"), get("ledger"), tick.now_ms(), get("store"))
+    state = ReviewState(_hub_bus().state(pulls.BUCKET), get("tools").coordination, get("deadline"))
+    return review_pass(bus, get("slug"), get("doc"), get("ledger"), tick.now_ms(), get("store"), state)
 
 
 registry.register(
@@ -157,7 +429,7 @@ registry.register(
         reads=hook_domains("doc"),
         writes=frozenset(),
         lane=Lane("tick"),
-        effects=frozenset({"ledger"}),
+        effects=frozenset({"ledger", "coordination"}),
         feature="swarm-review-trigger",
     )
 )

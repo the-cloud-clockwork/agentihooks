@@ -2,6 +2,9 @@ import ast
 import json
 import os
 import re
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -24,6 +27,7 @@ LOCAL_ONLY = {
     ROOT / "tests/refresh_durations.py": {"_gh", "ci_run_ids", "ci_download"},
     ROOT / "scripts/swarm/prompt.py": {"issue_step", "manual_ship"},
     ROOT / ".github/coverage/queue_watch.py": {"main"},
+    ROOT / "scripts/ci_runner_trust.py": {"_github"},
 }
 METADATA_ONLY = {
     ROOT / "scripts/ci_reuse.py": {"paged_reuse_job"},
@@ -92,9 +96,37 @@ def _offends(step: dict) -> bool:
     return _holds_token(step) or (bool(API_CALL.search(step.get("run", ""))) and not on_app_quota)
 
 
-def test_no_step_on_any_event_holds_the_workflow_token_or_calls_the_api():
+def _is_cheap_cancellation(job: str, step: dict[str, object]) -> bool:
+    checks = {
+        "lint": ("${{ github.token }}", {"lint-check": "Lint check", "format-check": "Format check"}),
+        "select": (
+            "${{ steps.cancel-token.outputs.token }}",
+            {
+                "refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading": "Refuse changelog fragments named off the branch or opening without a section heading",
+            },
+        ),
+    }
+    token, titles = checks.get(job, ("", {}))
+    for ident, title in titles.items():
+        if step.get("name") != f"Cancel remaining pull request jobs after {title}":
+            continue
+        assert step.get("if") == (
+            f"${{{{ failure() && github.event_name == 'pull_request' && steps['{ident}'].outcome == 'failure' }}}}"
+        )
+        assert step.get("env") == {"GH_TOKEN": token, "CHEAP_CHECK": title}
+        assert step.get("run") == (
+            'echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."\n'
+            'gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"\n'
+        )
+        return True
+    return False
+
+
+def test_no_step_on_any_event_holds_the_workflow_token_or_calls_the_api() -> None:
     offenders = []
     for job, step, _ in _all_steps():
+        if _is_cheap_cancellation(job, step):
+            continue
         if job == "select" and step.get("id") == "select":
             env = step.get("env") or {}
             assert env["GH_TOKEN"] == "${{ steps.app-token.outputs.token || github.token }}"
@@ -121,26 +153,51 @@ def test_a_reusable_workflow_call_passing_the_workflow_token_is_an_offender(monk
     assert [job for job, step, _ in _all_steps() if _offends(step)] == offenders
 
 
-def _called(text: str, here: Path):
+class _Probes:
+    def __init__(self) -> None:
+        self.paths: dict[Path, Path] = {}
+        self.scripts: dict[Path, bool] = {}
+        self.names: dict[tuple[str, Path], Path | None] = {}
+
+    def resolve(self, path: Path) -> Path:
+        if path not in self.paths:
+            self.paths[path] = path.resolve()
+        return self.paths[path]
+
+    def script(self, path: Path) -> bool:
+        if path not in self.scripts:
+            self.scripts[path] = path.is_file() and (path.suffix in {".sh", ".py"} or os.access(path, os.X_OK))
+        return self.scripts[path]
+
+    def named(self, token: str, here: Path) -> Path | None:
+        if (token, here) not in self.names:
+            path = self.resolve(ROOT / token)
+            inside = path.is_relative_to(ROOT) or path.is_relative_to(self.resolve(here))
+            self.names[token, here] = path if inside and self.script(path) else None
+        return self.names[token, here]
+
+
+def _called(text: str, here: Path, probes: _Probes | None = None) -> Iterator[Path]:
+    probes = _Probes() if probes is None else probes
     text = WORKSPACE.sub(str(ROOT), BESIDE.sub(str(here), text))
     for module in MODULE.findall(text):
         base = ROOT / Path(*module.split("."))
-        yield from (path.resolve() for path in (base.with_suffix(".py"), base / "__main__.py") if path.is_file())
+        candidates = (base.with_suffix(".py"), base / "__main__.py")
+        yield from (probes.resolve(path) for path in candidates if probes.script(path))
     for token in re.findall(r"[\w./-]+", text):
-        path = (ROOT / token).resolve()
-        inside = path.is_relative_to(ROOT) or path.is_relative_to(here.resolve())
-        if inside and path.is_file() and (path.suffix in {".sh", ".py"} or os.access(path, os.X_OK)):
+        if (path := probes.named(token, here)) is not None:
             yield path
 
 
-def _api_calls(runs) -> dict[Path, int]:
-    pending = [path for run, here in runs for path in _called(run, here)]
-    seen = set()
+def _api_calls(runs: Iterable[tuple[str, Path]], probes: _Probes | None = None) -> dict[Path, int]:
+    probes = _Probes() if probes is None else probes
+    pending = [path for run, here in runs for path in _called(run, here, probes)]
+    seen: set[Path] = set()
     while pending:
         path = pending.pop()
         if path not in seen:
             seen.add(path)
-            pending.extend(_called(path.read_text(), path.parent))
+            pending.extend(_called(path.read_text(), path.parent, probes))
     return {path: len(API_CALL.findall(_reached_source(path))) for path in seen}
 
 
@@ -153,8 +210,14 @@ def _reached_source(path: Path) -> str:
     return "\n".join(lines)
 
 
+def _native_runs() -> list[tuple[str, Path]]:
+    return [
+        (f"{step.get('run', '')}\n{step.get('env', {}).get('BASH_ENV', '')}", here) for _, step, here in _all_steps()
+    ]
+
+
 def test_no_script_a_step_runs_calls_the_api() -> None:
-    calls = _api_calls((step.get("run", ""), here) for _, step, here in _all_steps())
+    calls = _api_calls(_native_runs())
     expected = [
         ".github/actions/browser-cache/select-artifacts.sh",
         ".github/actions/browser-cache/verify.sh",
@@ -163,10 +226,13 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/combine.sh",
         ".github/coverage/flatten.py",
         ".github/coverage/parallel_xml.py",
+        ".github/coverage/prepared_xml.py",
         ".github/coverage/proxy.py",
         ".github/coverage/queue_watch.py",
         ".github/coverage/sonar-retry.sh",
         ".github/scripts/pypi-retry.sh",
+        ".github/scripts/semgrep-concurrency.sh",
+        ".github/scripts/semgrep-parallel.sh",
         "deploy/helm/agentihooks-swarm/ci/kind-smoke.sh",
         "docker/swarm-node/base-copy.sh",
         "docker/swarm-node/pull-base.sh",
@@ -192,7 +258,10 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_lab_smoke.py",
         "scripts/ci_lab_verdict.py",
         "scripts/ci_launch_hotfix.py",
+        "scripts/ci_queue_order.py",
+        "scripts/ci_requeue_reuse.py",
         "scripts/ci_marker_vectors.py",
+        "scripts/ci_persona_room.py",
         "scripts/ci_mutation/__main__.py",
         "scripts/ci_mutation/arrival.py",
         "scripts/ci_mutation/evidence.py",
@@ -206,6 +275,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_release.sh",
         "scripts/ci_semgrep_floors.py",
         "scripts/ci_stats_seed.py",
+        "scripts/ci_thread_patches.py",
         "scripts/ci_unit_copy.py",
         "scripts/ci_unit_rerun.py",
         "scripts/ci_wiring.py",
@@ -223,6 +293,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/tick/steps/budgets.py",
         "scripts/hive/nats_grant.py",
         "scripts/hive/rollout.py",
+        "scripts/packaging/compose-effort-drill.sh",
         "scripts/packaging/compose-hive-smoke.sh",
         "scripts/packaging/compose-master-drill.sh",
         "scripts/packaging/compose-recovery-drill.sh",
@@ -230,6 +301,8 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/packaging/hive-join-smoke.sh",
         "scripts/packaging/hive-launch-attestation-proof.sh",
         "scripts/packaging/hive-launch-smoke.sh",
+        "scripts/packaging/master-reservation-smoke.sh",
+        "tests/swarm/master_reservation_probe.py",
         "scripts/packaging/pull-runtime-image.sh",
         "scripts/packaging/scheduler-cache-smoke.sh",
         "tests/ci_lab/scheduler_cache_probe.py",
@@ -269,6 +342,8 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/chart_scratch_swarms.py",
         "tests/chart_secrets.py",
         "tests/chart_workers.py",
+        "tests/ci_charts/api_checker_mutation.py",
+        "tests/ci_charts/api_rollout.py",
         "tests/ci_charts/chart_pod_templates.py",
         "tests/ci_charts/chart_timers.py",
         "tests/count_floor.py",
@@ -290,6 +365,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/ledger_load/hierarchy_probe.py",
         "tests/ledger_load/memory.py",
         "tests/ledger_load/paired.py",
+        "tests/ledger_load/source_guard_probe.py",
         "tests/ledger_load/streams.py",
         "tests/mutation_self_plant/plant.py",
         "tests/refresh_durations.py",
@@ -468,6 +544,86 @@ def test_an_api_call_planted_in_a_called_script_is_counted(tmp_path, plant, plan
     assert calls == {(tmp_path / name).resolve(): int(name == planted) for name in ("outer.sh", "inner.py")}
 
 
+def _counted(
+    probes: list[tuple[str, str]],
+    name: str,
+    probe: Callable[..., object],
+    path: object,
+    *args: object,
+    **options: object,
+) -> object:
+    probes.append((name, str(path)))
+    return probe(path, *args, **options)
+
+
+def _counting(patch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    probes: list[tuple[str, str]] = []
+    for name in ("stat", "lstat", "access"):
+        patch.setattr(os, name, partial(_counted, probes, name, getattr(os, name)))
+    return probes
+
+
+def _scanned_with_repeats(
+    tmp_path: Path,
+) -> tuple[dict[Path, int], Counter[tuple[str, str]], dict[Path, int], Counter[tuple[str, str]]]:
+    (tmp_path / "outer.sh").write_text('python "$(dirname "$0")/inner.py" missing-token\n')
+    (tmp_path / "inner.py").write_text("print('merged')\n")
+    run = 'bash "$GITHUB_ACTION_PATH/outer.sh" missing-token'
+    with pytest.MonkeyPatch.context() as patch:
+        probes = _counting(patch)
+        once = _api_calls([(run, tmp_path)])
+        once_probes = Counter(probes)
+        probes.clear()
+        repeated = _api_calls([("\n".join([run] * 20), tmp_path), (run, tmp_path)])
+        repeated_probes = Counter(probes)
+    return once, once_probes, repeated, repeated_probes
+
+
+@pytest.mark.feature("workflow-api-scan-probes-each-path-once")
+def test_a_repeated_token_keeps_the_result_and_the_probed_paths(tmp_path: Path) -> None:
+    once, once_probes, repeated, repeated_probes = _scanned_with_repeats(tmp_path)
+    expected = {(tmp_path / name).resolve(): 0 for name in ("outer.sh", "inner.py")}
+    assert repeated == once == expected
+    assert set(repeated_probes) == set(once_probes)
+    assert {str(ROOT / "missing-token"), *map(str, expected)} <= {path for _, path in once_probes}
+
+
+@pytest.mark.feature("workflow-api-scan-probes-each-path-once")
+def test_a_repeated_token_probes_no_path_again(tmp_path: Path) -> None:
+    _, once_probes, _, repeated_probes = _scanned_with_repeats(tmp_path)
+    assert repeated_probes == once_probes
+
+
+@pytest.mark.feature("workflow-api-scan-probes-each-path-once")
+def test_a_second_native_scan_in_the_same_memory_probes_nothing() -> None:
+    runs = _native_runs()
+    memory = _Probes()
+    once = _api_calls(runs, memory)
+    with pytest.MonkeyPatch.context() as patch:
+        probes = _counting(patch)
+        again = _api_calls(runs, memory)
+    assert again == once
+    assert probes == []
+
+
+def _step_probes(runs: list[tuple[str, Path]]) -> tuple[list[Path], Counter[tuple[str, str]]]:
+    memory = _Probes()
+    with pytest.MonkeyPatch.context() as patch:
+        probes = _counting(patch)
+        called = [path for text, here in runs for path in _called(text, here, memory)]
+    return called, Counter(probes)
+
+
+@pytest.mark.feature("workflow-api-scan-probes-each-path-once")
+def test_repeated_native_steps_probe_the_same_paths_once() -> None:
+    runs = _native_runs()
+    once, once_probes = _step_probes(runs)
+    twice, twice_probes = _step_probes(runs + runs)
+    assert twice == once + once
+    assert twice_probes == once_probes
+    assert str(ROOT / "python") in {path for _, path in once_probes}
+
+
 @pytest.mark.parametrize(
     ("step", "offends"),
     [
@@ -598,7 +754,16 @@ def test_a_value_without_the_workflow_token_holds_none(value):
 
 def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_upload_it() -> None:
     sonar = _jobs()["sonar"]
-    assert sonar["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect"]
+    assert sonar["needs"] == [
+        "select",
+        "reuse",
+        "admission",
+        "lab-verdict",
+        "collect",
+        "unit",
+        "unit-selected",
+        "sonar-prepare",
+    ]
     steps = sonar["steps"]
     arrivals = next(step for step in steps if step.get("name") == "Take each shard's coverage as it lands")
     merge = next(step for step in steps if step.get("name") == "Merge shard coverage")
@@ -612,7 +777,7 @@ def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_
         "SHARDS": "${{ needs.select.outputs.scope == 'selected' && needs.select.outputs.count || 20 }}",
         "SCOPE": "${{ needs.select.outputs.scope }}",
     }
-    assert merge["env"] == shards
+    assert merge["env"] == {**shards, "SOURCE_PARSE_SOCKET": "${{ steps.source-parse.outputs.socket }}"}
     assert arrivals["env"] == {**shards, "ARRIVALS": "${{ github.workspace }}/.github/coverage/arrivals.py"}
     assert 'bash .github/coverage/combine.sh --downloaded "$SHARDS" ||' in merge["run"]
     assert not API_CALL.search((ROOT / ".github/coverage/arrivals.py").read_text())
@@ -648,10 +813,12 @@ def test_a_dev_push_runs_every_step_of_the_job_itself(job):
 
 
 @pytest.mark.parametrize("job", sorted(_jobs()))
-def test_no_job_is_granted_the_actions_api(job):
+def test_no_job_is_granted_the_actions_api(job: str) -> None:
     permissions = _jobs()[job].get("permissions") or {}
     if job == "select":
         assert permissions in ({"contents": "read"}, {"contents": "read", "actions": "read"})
+    elif job == "lint":
+        assert permissions == {"contents": "read", "actions": "write"}
     else:
         assert "actions" not in permissions
 

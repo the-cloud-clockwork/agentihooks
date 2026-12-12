@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_expected_shards:031492ddba3e2df45a1831b32593ed53f31fa9469a4e56a1a5b9eab5be135de7": {
+    "reader": "standards-reader",
+    "reason": "In this workflow the queue-plan producer writes the fixed Python 3.12 version plus numeric shard, total, prediction and CPU fields. The line has only its initial equals separator, so partition and rpartition return the same JSON suffix. This ruling is restricted to that producer contract, not arbitrary supplied JSON strings."
+  }
+}

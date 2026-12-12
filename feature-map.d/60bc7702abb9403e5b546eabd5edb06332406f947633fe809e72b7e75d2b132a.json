@@ -1,0 +1,17 @@
+{
+  "id": "graders-follow-the-merge-base-of-the-graded-tree",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2775",
+  "behaviour": "The lint grader copy that lint and lint-actions share and the Semgrep scan and charts grader copies check out the dev head the pull request merge ref was built on, the same revision as the base of the graded tree, so a stale event base or a dev merge that lands while the run waits never grades the tree with another revision; the scan's allowlist comparison and the charts' guard rule floors read that revision too.",
+  "seam": "The lint base and grader checkout steps and the Semgrep grader checkout, rule exceptions and floors step run text, executed in a temporary repository whose merge ref sits between a stale event base and a newer dev tip",
+  "tests": [
+    "tests/test_ci_grader_gates.py::test_the_lint_grader_is_the_dev_head_the_merge_ref_was_built_on",
+    "tests/test_ci_grader_gates.py::test_lint_actions_checks_out_the_same_base_and_grader_as_lint",
+    "tests/test_ci_grader_gates.py::test_each_semgrep_grader_is_the_dev_head_the_merge_ref_was_built_on",
+    "tests/test_ci_grader_gates.py::test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on",
+    "tests/test_ci_grader_gates.py::test_only_the_listed_grader_checkouts_still_read_the_pull_request_event_base",
+    "tests/test_ci_grader_gates.py::test_the_event_base_grader_walk_finds_both_grader_forms_and_skips_a_base_tree",
+    "tests/test_ci_semgrep.py::test_the_exceptions_step_compares_each_allowlist_with_the_merge_base_not_a_newer_dev",
+    "tests/test_ci_semgrep.py::test_the_exceptions_step_refuses_a_head_that_grows_an_allowlist"
+  ]
+}

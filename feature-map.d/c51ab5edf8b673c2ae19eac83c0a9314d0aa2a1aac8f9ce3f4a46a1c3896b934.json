@@ -1,0 +1,11 @@
+{
+  "id": "task-branch-repository-aliases",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-task-set-object-fields",
+  "behaviour": "Both task set branch and swarm branch update every alias of the selected repository, including aliases from another workstation and mixed case names. Clearing a task branch removes its aliases. Unrelated repository entries remain unchanged even when their branch equals the prior task branch.",
+  "seam": "Parsed public task set and swarm branch commands with repository alias mappings observed after the write",
+  "tests": [
+    "tests/swarm/test_task_branches.py::test_task_branch_updates_every_repository_alias",
+    "tests/swarm/test_task_branches.py::test_swarm_branch_updates_every_repository_alias"
+  ]
+}

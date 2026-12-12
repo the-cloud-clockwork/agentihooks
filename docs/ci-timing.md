@@ -1941,6 +1941,7 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Tests | `test.yml` | `workflow_dispatch` runs |
 | Tick equivalence | `tick-equivalence.yml` | runs under its own name |
 | Tick scale | `tick-scale.yml` | every run |
+| VM release | `vm-release.yml` | every run except a push to `dev` |
 | Worker hive pod | `hive-worker.yml` | every run except a push to `dev` |
 | Worker resources | `worker-resources.yml` | `workflow_dispatch` runs |
 | Writer lock | `writer-lock.yml` | runs under its own name |
@@ -2031,6 +2032,8 @@ gh workflow run proofs.yml \
   -f proof=tests \
   -f tests='tests/test_ci_proofs.py'
 ```
+
+The `tests` and `tests-docker` proofs fetch one commit by default. After the path check they print the shallow state and the `full_history` input; when a selected test file calls `git show`, `merge-base`, `log`, `rev-list`, `cat-file` or `blame`, they fetch every branch with full history before installing dependencies. Add `-f full_history=true` to fetch full history at checkout, for tests that read history through a helper module. The `coverage-carry` proof checks out full history, and its replay fetches its pinned baseline by revision because that commit is on no branch.
 
 For browser tests, add `-f browser=true` to install Chromium before pytest. Missing requested files fail by default; `-f existing_only=true` explicitly skips missing files with warnings, but still fails if none exist. Give paths on one line without `..`. The job uses Python 3.12 and has a fifteen minute timeout. Keep the selection focused; the CPU cap does not extend that deadline.
 
@@ -2528,3 +2531,174 @@ Read the wait the swarm last captured:
 agentihooks swarm example-swarm status --json \
   | jq '.lab | {at, error, wait_s: .capacity.classes.pull_request.predicted_wait_s}'
 ```
+
+## Mutation statistics setup
+
+The controlled replay in [47066678668](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47066678668)
+reduces median complete job wall time from **216 to 123 seconds** and the maximum
+from **252 to 137 seconds**. All three pairs retain the same 110 measured nodes,
+function ownership, dependency mappings and 5611 discovered fixture inputs.
+This measures part three of a ten-part recorded workload, not whole pull request
+latency or queue wait.
+
+### Historical pull request baseline
+
+All runs below use attempt one and ten successful matrix parts on the batch
+runner class. Complete paginated metadata reconciles 88, 81 and 76 jobs. Inline
+collection in each planner is skipped and excluded. These workloads differ, so
+this table is attribution rather than a before and after comparison.
+
+| Run | Median job wall | Maximum job wall | Collection range | Median queue or provisioning |
+|---|---:|---:|---:|---:|
+| [47006564109](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47006564109) | 293.5 s | 362 s | 202 to 293 s | 31 s |
+| [47013408663](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47013408663) | 278.5 s | 291 s | 177 to 231 s | 58.5 s |
+| [47016027720](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47016027720) | 191.5 s | 228 s | 93 to 165 s | 202.5 s |
+
+Job wall is `completed_at - started_at`. Queue or provisioning is
+`started_at - created_at` and is outside that interval. Median step times follow;
+these are independent medians and must not be added to reproduce the job median.
+
+| Step category | First run | Second run | Third run |
+|---|---:|---:|---:|
+| Checkout | 15 s | 16 s | 16 s |
+| Python setup | 1.5 s | 1 s | 2 s |
+| Dependency installation | 8 s | 8.5 s | 9 s |
+| Auxiliary setup | 0 s | 0 s | 2 s |
+| Selection download | 2 s | 2 s | 2 s |
+| Duration inputs | 3.5 s | 4 s | 4 s |
+| Statistics cache restore | 14 s | 15 s | 16.5 s |
+| Collection | 237 s | 212 s | 116 s |
+| Upload and cleanup | 8 s | 11 s | 7 s |
+| Other timestamped steps | 1 s | 1 s | 2 s |
+| Unattributed job residual | 5.5 s | 6 s | 5 s |
+
+Installation ranges from 6 to 11 seconds and cache restore from 12 to 19 seconds.
+The cache logs count selectors, despite calling them test files: these runs
+collect 2474, 2806 and 795 selectors and reuse none. These runs predate the
+phase lines, so their buffered output cannot split internal collection phases.
+The earlier 185 second collection lead for the third run is refuted by its
+complete step timestamps: the maximum is 165 seconds.
+
+### Measured source changes
+
+`fixture_files` caches candidate lists by literal, then previously repeated every
+path eligibility check for each occurrence across selected test modules. A
+completed parent profile in cancelled diagnostic
+[47049325916](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47049325916)
+attributes 211.628 of 242.543 instrumented preparation seconds to fixture discovery,
+with 905485 relative path checks. The cancelled run supplies attribution only and
+is excluded from speed proof.
+
+Discovery now checks each candidate Path once per call, before the existing
+tracked-file, credential, symlink, cache and destination filters. Its candidate
+cache is typed. The same fixture outputs are retained; eligibility is not cached
+between calls. Workflow discovery and its selected test setup also use PyYAML's
+native safe loader, preserving safe values, aliases, independent mutable results
+and malformed or unsafe input rejection.
+
+### Three matched comparisons
+
+All six jobs in run 47066678668, attempt one, grade revision
+`6afccfb4a33c35993ab13bb7314ced1be39dd413`. Both variants execute the same command:
+
+```bash
+python -m pytest tests/mutation_stats_probe.py -n 0 -s --tb=short
+```
+
+The before leg selects the runner and two YAML setup files from merge base
+`a6de7227f`; the after leg selects them from the graded head through the same step.
+The step fails the before leg when its merge base holds the same three files as
+HEAD, so a dispatch on a branch that already carries the change reports no pair.
+Every other collector module retains its hash. The source under mutation is the
+unchanged `ci_gate_queue.normalize`, with SHA256
+`a92fbb9c7824247217add47dc241578f870af74b426341905f3824acb601e4ca`.
+The recorded selection has 269 selectors; part three of ten executes 110 nodes
+and exercises one nonempty normalization ownership mapping.
+
+Both variants use the existing batch runner class, Python 3.12.15, sixteen affinity CPUs with a
+three CPU quota, an eight GiB memory limit, the same dependency lock, cold
+statistics caches and the same part topology. CPU profiling is disabled. Input
+manifests record actual hashes and resource limits for every job.
+
+| Pair | Before job | After job | Whole job before / after | Preparation before / after | Worst child YAML before / after |
+|---|---|---|---:|---:|---:|
+| 1 | [144115359281](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47066678668/job/144115359281) | [144115359554](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47066678668/job/144115359554) | 205 / 115 s | 93.372 / 30.686 s | 31.444 / 9.227 s |
+| 2 | [144115359522](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47066678668/job/144115359522) | [144115359095](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47066678668/job/144115359095) | 252 / 123 s | 122.320 / 27.378 s | 32.419 / 10.724 s |
+| 3 | [144115359085](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47066678668/job/144115359085) | [144115358923](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47066678668/job/144115358923) | 216 / 137 s | 96.169 / 40.790 s | 33.129 / 8.479 s |
+| Median | | | **216 / 123 s** | **96.169 / 30.686 s** | **32.419 / 9.227 s** |
+
+Every pair has identical discovered fixture lists, selected node identities,
+function ownership and dependency mappings. All statistics buckets succeed and
+retain finite nonnegative duration and CPU values. Numeric timing samples need
+not be byte equal. The maximum job also falls, so no higher maximum needs an
+outlier explanation.
+
+Internal monotonic timers remain nested. Median node collection is 2.381 to
+3.019 seconds; splitting 0.270 to 0.333; cache collection 73.707 to 43.216;
+input bookkeeping 15.693 to 11.709; traced shard statistics 56.890 to 30.123;
+dependency extraction 2.837 to 2.245; serialization 0.0064 to 0.0061. These values
+use each phase's maximum process total, then the median across three jobs. They
+are not additive. The selection import timer begins after interpreter and probe
+imports; earlier interpreter startup and uninstrumented intervals remain unknown.
+Production statistics CPU uses process time and is not job wall time.
+
+### Retained failures and regression proof
+
+The first complete cohort,
+[47045117942](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47045117942),
+attempt one on `42071e058d512acc006b66a35511db551a5a8632`, changes only the two YAML
+setup files. It preserves statistics and reduces worst child YAML median from
+24.011 to 9.631 seconds, but whole job median rises from 199 to 213 seconds,
+maximum 214 to 219. Its before walls are 199, 214 and 174 seconds; after walls
+191, 219 and 213. Pair two after spends 21 seconds uploading versus two before;
+preparation ranges from 78 to 110 seconds. Every sample is retained. This failed
+acceptance prompted the preparation profile and source fix; it is not a retry
+selected for speed.
+
+The fixture work-count regression is red in
+[47063666490](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47063666490):
+one expected failure and one control pass, preserving both fixture outputs.
+The safe YAML work-count regression is red in
+[47040140204](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47040140204).
+The timing seam is red in
+[47034738028](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47034738028).
+Nested archive attribution and ambiguous attempts are red in
+[47049315304](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47049315304)
+and green with 28 tests in
+[47051400491](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47051400491).
+
+The source fix, safe YAML, report, fixture output, cache invalidation, failed or
+partial collection, part identities, malformed selection, planned selection and
+inline contracts pass **490 tests** in
+[47066668066](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/47066668066),
+attempt one on the same graded revision. No local test run supplies this proof.
+
+### Reproduce the timing read
+
+Save every page and the full log archive, then run the reusable report:
+
+```bash
+gh api --paginate \
+  'repos/the-cloud-clockwork/agentihooks/actions/runs/<run>/jobs?per_page=100&filter=all' \
+  | jq -s '.' > jobs.json
+gh api repos/the-cloud-clockwork/agentihooks/actions/runs/<run>/logs > logs.zip
+python -m scripts.ci_budget.mutation_stats --jobs jobs.json --logs logs.zip
+```
+
+The report requires complete unique job metadata, a single archived run attempt,
+valid timestamps and collection logs. A collection log counts when it prints the
+stats cache count line or, on the single part inline route that runs without the
+stats cache, the `Mutation stats part: 1 of 1` line and the `test run` phase
+line; that row leaves `selectors` null. `internal_collection_seconds` holds
+seconds per phase, null when the log prints no `Mutation stats phase:` line.
+Each `Mutation stats part:` line starts a part, and a part sums its own phase
+lines. An inline job with more than one part runs them in parallel inside the
+collection step, so each phase reports the longest time one part spent in it
+and stays within that step; the maxima of different phases can come from
+different parts. Every other job, a matrix job or an inline job with one part,
+reports the plain sum. It normalizes Actions nested job names, keeps variants
+and routes separate, records exclusions and leaves residual time unattributed.
+Raw pages, logs, manifests, complete part records and the exact semantic
+comparison command and output remain in the task proof folder. No pool
+expansion, test narrowing, statistics schema change or weakened verdict supplies
+the measured reduction.

@@ -57,9 +57,17 @@ class Ledger:
         self.comments.append((task_id, text, by))
 
 
+def rank_decision(
+    slug: str, config: Any, store: Any, ledger: Any, doc: dict[str, Any], now_ms: int
+) -> dispatcher.Ranking:
+    """Decide the rank pass in this process: gather, plan and build, as the tick's worker path does across its child."""
+    found = dispatcher.rank_gather(slug, config, store, doc, now_ms)
+    return dispatcher.rank_build(store, ledger, found, dispatcher.rank_plan(found))
+
+
 def rank_pass(slug: str, config: Any, store: Any, ledger: Any, doc: dict[str, Any], now_ms: int) -> list[str]:
     """Decide the rank pass and take it at once, as the tick's rank applier does when the heads hold."""
-    return dispatcher.apply_ranking(slug, store, dispatcher.rank_decision(slug, config, store, ledger, doc, now_ms))
+    return dispatcher.apply_ranking(slug, store, rank_decision(slug, config, store, ledger, doc, now_ms))
 
 
 @pytest.fixture
@@ -681,7 +689,7 @@ def test_the_default_caps_are_the_lane_maximums_without_a_quota_decision():
 def test_a_rank_decision_takes_no_step_until_it_is_applied(store, home, shipped):
     store.update(SLUG, autonomy="delegate", max_eng=2)
     ledger = Ledger()
-    decided = dispatcher.rank_decision(SLUG, store.config(SLUG), store, ledger, doc(ladder()), NOW)
+    decided = rank_decision(SLUG, store.config(SLUG), store, ledger, doc(ladder()), NOW)
     assert (decided.at_ms, decided.head) == (NOW, None)
     assert decided.landed and not any(decided.landed.values())
     assert (ledger.comments, store.redis.get(store.key(SLUG, "dispatch-head")), shipped) == ([], None, [])
@@ -694,13 +702,13 @@ def test_a_rank_decision_takes_no_step_until_it_is_applied(store, home, shipped)
     ]
     saved = store.redis.get(store.key(SLUG, "dispatch-head"))
     assert json.loads(saved)["eng"] == ["a", "b"]
-    assert dispatcher.rank_decision(SLUG, store.config(SLUG), store, ledger, doc(ladder()), NOW).head == saved
+    assert rank_decision(SLUG, store.config(SLUG), store, ledger, doc(ladder()), NOW).head == saved
 
 
 def test_a_proposing_rank_decision_lands_no_heads(store, home, shipped):
     store.update(SLUG, autonomy="assist")
     store.redis.set(store.key(SLUG, "dispatch-head"), '{"eng": ["z"]}')
-    decided = dispatcher.rank_decision(SLUG, store.config(SLUG), store, Ledger(), doc(ladder()), NOW)
+    decided = rank_decision(SLUG, store.config(SLUG), store, Ledger(), doc(ladder()), NOW)
     assert (decided.at_ms, decided.head, decided.landed) == (NOW, '{"eng": ["z"]}', None)
     dispatcher.apply_ranking(SLUG, store, decided)
     assert store.redis.get(store.key(SLUG, "dispatch-head")) == '{"eng": ["z"]}'
@@ -845,10 +853,10 @@ def documentation_wait(store, autonomy, *waiting, ranked=True):
     return config, ledger, found
 
 
-def test_a_documentation_task_ranked_above_low_keeps_its_chain_guard_place(store):
+def test_a_documentation_task_ranked_above_low_keeps_its_chain_guard_place(store: RedisStore) -> None:
     _, ledger, found = documentation_wait(store, "delegate", ranked=False)
     ledger.rows["doc-s"]["rank"] = "high"
-    found["_meta"]["stamps"]["tasks/doc-s/rank"] = {"by": MASTER_NAME}
+    found["_meta"]["stamps"]["tasks/doc-s/rank"] = {"by": "operator"}
     assert dispatcher.guarded(found, "") == {"doc-s"}
 
 
@@ -1197,12 +1205,14 @@ def test_the_tick_hands_its_clock_to_the_dispatcher_steps(monkeypatch):
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     seen = []
     monkeypatch.setattr(dispatcher, "group", lambda *a: seen.append(("group", a[-1])) or [])
-    monkeypatch.setattr(
-        dispatcher,
-        "rank_decision",
-        lambda *a: seen.append(("rank", a[-1])) or dispatcher.Ranking(a[-1], None, [], None),
-    )
-    tick.tick(SLUG, saved, FakeLedger([{"id": "a"}]), FakeRuntime(), now_ms=4_321)
+
+    def rank_gather(*args, **named):
+        seen.append(("rank", args[4]))
+        raise SwarmError("gathered")
+
+    monkeypatch.setattr(dispatcher, "rank_gather", rank_gather)
+    with pytest.raises(SwarmError, match="gathered"):
+        tick.tick(SLUG, saved, FakeLedger([{"id": "a"}]), FakeRuntime(), now_ms=4_321)
     assert seen == [("group", 4_321), ("rank", 4_321)]
 
 

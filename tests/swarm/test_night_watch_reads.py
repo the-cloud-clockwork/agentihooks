@@ -46,7 +46,7 @@ def test_no_covering_freeze_never_reads_a_target_title(monkeypatch):
     named.assert_not_called()
 
 
-def test_night_watch_read_count_ignores_unrelated_freeze_history(monkeypatch):
+def test_night_watch_read_count_ignores_unrelated_freeze_history(monkeypatch: pytest.MonkeyPatch) -> None:
     import fakeredis
 
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
@@ -71,6 +71,6 @@ def test_night_watch_read_count_ignores_unrelated_freeze_history(monkeypatch):
     )
 
     assert night_watch.run(watch) == []
-    assert night_watch.read(store, "watch") == {"at": 1_000, night_watch.SEAT: {"since": 1_000}}
+    assert night_watch.read(store, "watch") == {"at": 1_000, night_watch.SEAT: {"since": 1_000}, "generation": 1}
     reads = [args.args[1] for args in named.call_args_list]
     assert set(reads) <= {"lane:eng"} and len(reads) <= len(tasks)

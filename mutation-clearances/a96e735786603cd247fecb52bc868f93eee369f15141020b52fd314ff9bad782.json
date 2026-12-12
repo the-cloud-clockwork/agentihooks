@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x__github:3d71559111ef89462114bc88c29932888b3666ba7eb2d94ee269ee61fcb735f8": {
+    "reader": "standards_reader",
+    "reason": "\"ACCEPT\".capitalize() and \"Accept\".capitalize() both yield Accept, so the request header is identical."
+  }
+}

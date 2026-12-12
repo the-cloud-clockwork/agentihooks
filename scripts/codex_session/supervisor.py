@@ -7,10 +7,13 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
+import threading
 import time
 import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -72,6 +75,7 @@ OTHER_TRANSPORT = "swarm {} runs the {} Codex inbox transport"
 NOT_ADMITTED = "execution {} is not this seat's launching Codex app-server execution on this hive"
 EXITED_EARLY = "app-server exited with status {} before it answered"
 PID_TAKEN = "the server pid no longer belongs to the started process"
+CHILD_WATCH_ENDED = "agentihooks codex-session: the planner sub agent watch ended: {}"
 NEVER_ANSWERED = "app-server started but never answered initialize in time"
 HOOKS_MISSING = "required profile hooks are missing: {}"
 HOOKS_UNTRUSTED = "required hooks stay untrusted: {}"
@@ -433,6 +437,53 @@ def _connect_bound(
         raise LaunchFailure("protocol", str(exc)) from exc
     finally:
         connection.close()
+
+
+def record_children(record: TransportRecord, report: Path, connect: Callable[..., Any] | None = None) -> None:
+    """Record every sub agent thread under the bound planner thread until its app server connection ends."""
+    seen: set[str] = {record.thread_id}
+    pending: list[str] = []
+    connection: Any = None
+    try:
+        opener = connect or protocol.connect
+        connection = opener(record.endpoint_ref.removeprefix(UNIX), STARTUP_TIMEOUT_S)[0]
+        connection.listener = partial(_unseen, seen, pending)
+        connection.request("thread/resume", {"threadId": record.thread_id})
+        while True:
+            connection.poll(POLL_S)
+            while pending:
+                _adopt(connection, report, pending.pop(0), seen)
+    except (OSError, TimeoutError, ValueError, protocol.ProtocolError) as exc:
+        print(CHILD_WATCH_ENDED.format(exc), file=sys.stderr)
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def _unseen(seen: set[str], pending: list[str], message: dict[str, Any]) -> None:
+    params: dict[str, Any] = message.get("params") or {}
+    thread = params.get("threadId")
+    if thread and thread not in seen:
+        seen.add(thread)
+        pending.append(thread)
+
+
+def _adopt(connection: Any, report: Path, thread_id: str, seen: set[str]) -> None:
+    try:
+        thread = connection.request("thread/read", {"threadId": thread_id, "includeTurns": False}).get("thread")
+    except protocol.Refused:
+        seen.discard(thread_id)
+        return
+    binding.bind_child(report, thread or {})
+
+
+def watch_children(environ: Mapping[str, str], record: TransportRecord) -> threading.Thread | None:
+    """Start recording a sandboxed planner's sub agent threads; any other launch gets no watch."""
+    if environ.get("AGENTIHOOKS_PROFILE") != "planner" or not environ.get(binding.REPORT):
+        return None
+    watch = threading.Thread(target=record_children, args=(record, Path(environ[binding.REPORT])), daemon=True)
+    watch.start()
+    return watch
 
 
 def spawn(spec: Launch, deps: Deps, path: Path) -> subprocess.Popen:

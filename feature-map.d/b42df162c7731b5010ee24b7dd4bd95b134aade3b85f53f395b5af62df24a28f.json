@@ -49,6 +49,8 @@
     "tests/ci_lab/test_scheduler_cache.py::test_allocated_bytes_refuses_a_symlink_as_its_root",
     "tests/ci_lab/test_scheduler_cache.py::test_main_policy_refusals_name_the_failed_setting",
     "tests/ci_lab/test_scheduler_cache.py::test_a_lock_without_write_access_refuses_before_consumers",
-    "tests/ci_lab/test_scheduler_cache.py::test_allocated_bytes_refuses_a_fifo_without_waiting_for_a_writer"
+    "tests/ci_lab/test_scheduler_cache.py::test_allocated_bytes_refuses_a_fifo_without_waiting_for_a_writer",
+    "tests/ci_lab/test_scheduler_cache.py::test_probe_oversize_write_allocates_its_whole_file",
+    "tests/ci_lab/test_scheduler_cache.py::test_probe_oversize_file_keeps_its_length_when_the_budget_scan_lands_mid_write"
   ]
 }

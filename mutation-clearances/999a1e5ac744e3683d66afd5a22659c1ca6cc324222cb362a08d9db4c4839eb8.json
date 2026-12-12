@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/queue_priority.py:scripts.swarm.queue_priority.x_undefer:f14bc68108a94e05aa74dbf81584afea0fbf563cea3695204b0cb46a340ee6bd": {
+    "reader": "standards_reader",
+    "reason": "lift is only forwarded by reorder and prioritize to waiting_around and displace in merge_queue, which read it solely for truthiness as lift or the entry state check; prioritize neither returns it nor writes it to the journal on this path, so None and False give the same output and cannot raise."
+  }
+}

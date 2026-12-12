@@ -3,14 +3,20 @@
 import argparse
 import json
 import os
+import select
 import signal
+import socket
 import socketserver
 import sys
 import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from scripts.scheduler.service import ROOT, revision
 from scripts.swarm_ledger import ledger_server
+from scripts.swarm_ledger.api import routes
+from scripts.swarm_ledger.repository import postgres
 from scripts.tick.adapters import database_ledger
 from scripts.tick.adapters.writer_client import RAISED, connected, socket_path
 
@@ -26,6 +32,36 @@ def raised(exc: Exception) -> bytes:
     return RAISED + b"\n" + json.dumps(carried, default=str).encode()
 
 
+def abandon_on_hang_up(sock: socket.socket, answered: int, export: postgres.Export) -> None:
+    """Abandon ``export`` once the caller on ``sock`` hangs up, unless its answer ends first and closes the write end
+    of the pipe whose read end is ``answered``."""
+    poller = select.poll()
+    poller.register(sock, select.POLLHUP)
+    poller.register(answered)
+    if any(fd == sock.fileno() for fd, _ in poller.poll()):
+        export.abandon()
+
+
+@contextmanager
+def watched(sock: socket.socket, path: str) -> Generator[None]:
+    """Run an export answer so its database work stops once the caller on ``sock`` hangs up; run any other request
+    as it is."""
+    if not routes.export_path(path):
+        yield
+        return
+    export = postgres.Export()
+    answered, answering = os.pipe()
+    watcher = threading.Thread(target=abandon_on_hang_up, args=(sock, answered, export))
+    watcher.start()
+    try:
+        with postgres.exporting(export):
+            yield
+    finally:
+        os.close(answering)
+        watcher.join()
+        os.close(answered)
+
+
 class Answering(socketserver.StreamRequestHandler):
     """One ledger API request on the writer socket, answered as the caller it names."""
 
@@ -37,7 +73,7 @@ class Answering(socketserver.StreamRequestHandler):
         if not sent:
             return
         asked = json.loads(sent)
-        with database_ledger.acting(asked["principal"]):
+        with database_ledger.acting(asked["principal"]), watched(self.connection, asked["path"]):
             try:
                 _, status, body = database_ledger.replied(
                     asked["slug"], asked["path"], asked["payload"], asked["headers"]
@@ -101,6 +137,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run this host's warm ledger writer.")
     parser.add_argument("action", choices=["serve"])
     parser.parse_args()
+    postgres.serve_as("warm-writer")
     stopped = threading.Event()
     signal.signal(signal.SIGTERM, lambda signum, frame: stopped.set())
     return serve(socket_path(), stopped)

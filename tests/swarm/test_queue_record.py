@@ -7,6 +7,7 @@ import pytest
 from scripts.swarm import ledger_events, merge_queue, queue_record
 from scripts.swarm.store import SwarmError
 from tests.swarm.test_merge_queue_priority import URL, FakeQueue
+from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
 pytestmark = pytest.mark.unit
 NOW = datetime(2026, 10, 16, 1, 16, 43, tzinfo=UTC)

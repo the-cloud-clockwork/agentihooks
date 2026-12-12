@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/merge_queue.py:scripts.swarm.merge_queue.x_restore:9213d7f5099ba8133e804448bff20755c40445217bb0ed0c6b63ec70b66541d0": {
+    "reader": "standards-reader",
+    "reason": "Restoring is always true at this call. Shared admission short circuits before reading this callback, so changing its unused argument changes no mutation, output, error, order or displacement record."
+  }
+}

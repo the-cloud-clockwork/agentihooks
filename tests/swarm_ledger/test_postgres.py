@@ -260,6 +260,7 @@ def test_a_new_connection_bounds_lock_waits_idle_transactions_and_statements_and
             "keepalives_idle": 30,
             "keepalives_interval": 10,
             "keepalives_count": 3,
+            "fallback_application_name": postgres.application_name(),
         }
     ]
 

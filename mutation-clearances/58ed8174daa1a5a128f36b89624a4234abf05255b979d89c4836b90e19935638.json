@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/stats_dependencies.py:scripts.ci_mutation.stats_dependencies.x_measured_resource_reads:7d4fd0201d4c3af7c0e23a7726ac26d9556742391f5d59809fcfb1a7dfb3650a": {
+    "reader": "Standards",
+    "reason": "Both cast(object, reasons) and cast(None, reasons) return the identical object supplied to read_failures. Neither changes recorded reasons, completeness, diagnostic output or returned evidence."
+  }
+}

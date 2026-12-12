@@ -1,0 +1,11 @@
+{
+  "id": "branch-guard-tag-query-filters",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tag-guard-query-filters",
+  "behaviour": "The branch guard permits tag listing filters for sorting, exclusion, pointed at commits and merged or unmerged history while retaining tag mutation refusal.",
+  "seam": "hooks.context.branch_guard.check_branch_guard",
+  "tests": [
+    "tests/context/test_branch_guard_tag_filters.py::test_read_only_tag_filters_allowed",
+    "tests/context/test_branch_guard_tag_filters.py::test_tag_filter_mutation_blocked"
+  ]
+}

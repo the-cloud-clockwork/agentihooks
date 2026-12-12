@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import claim_hold, enhance_review, enhance_sweep, plan_review, prompt, slice_check
+from scripts.swarm import claim_hold, enhance_review, enhance_sweep, ledger_events, plan_review, prompt, slice_check
 from scripts.swarm import cli as swarm_cli
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger as ledger_cli
@@ -483,7 +483,7 @@ def test_a_task_update_never_writes_an_enhancement(thin: Seats) -> None:
 def test_enhances_survives_task_add_and_the_hosted_schemas_accept_the_fields(thin: Seats) -> None:
     assert task(ENHANCE)["enhances"] == TARGET
     assert "enhances" in schemas.FIELDS["task_add"].split()
-    assert schemas.FIELDS["task_enhancement"].split() == ["by", "item", "enhancement", "expected"]
+    assert schemas.FIELDS["task_enhancement"].split() == ["by", "item", "enhancement", "expected", "release"]
 
 
 @pytest.mark.feature("swarm-enhance-close")
@@ -551,8 +551,6 @@ def test_a_stale_enhancement_expectation_refuses_without_effects(held: dict[str,
         {"enhancement": None},
         {"enhancement": ""},
         {"enhancement": "needed"},
-        {"enhancement": "planned"},
-        {"enhancement": "skipped"},
     ],
 )
 def test_a_matching_enhancement_expectation_passes_the_api_and_writes(held: dict[str, Any]) -> None:
@@ -566,6 +564,227 @@ def test_a_matching_enhancement_expectation_passes_the_api_and_writes(held: dict
     assert ctx.refused == []
     ctx.stamp.assert_called_once_with(f"tasks/{TARGET}/enhancement", "swarm")
     ctx.record.assert_called_once_with("swarm", "enhancement set", f"tasks/{TARGET}", text="needed")
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("enhancement", ["planned", "skipped"])
+def test_periodic_grading_preserves_terminal_enhancement_decisions(enhancement: str) -> None:
+    row = {"id": TARGET, "enhancement": enhancement}
+    operation = {**VALID, "expected": enhancement}
+    ctx = Mock()
+    ctx.refused = []
+    assert ledger_enhancement.apply({"tasks": [row]}, operation, ctx) is False
+    assert row == {"id": TARGET, "enhancement": enhancement}
+    assert ctx.refused
+    ctx.stamp.assert_not_called()
+    ctx.record.assert_not_called()
+
+
+def grading(by: str = "swarm", item: str = TARGET) -> dict[str, Any]:
+    return {"op": "task_grade", "id": "g1", "by": by, "item": f"tasks/{item}"}
+
+
+def graded(*rows: dict[str, Any]) -> dict[str, Any]:
+    return {"tasks": list(rows), "phases": [], "plans": [], "slices": [], "freezes": []}
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("plan_state,claimant", [("open", ""), ("claimed", PLANNER), ("blocked", PLANNER)])
+def test_a_grade_of_frozen_work_withdraws_only_its_active_planning(plan_state: str, claimant: str) -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True}
+    active = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": plan_state, "claimed_by": claimant}
+    active["enhances"] = TARGET
+    done = {"id": "enhance-old", "lane": "plan", "kind": "plan", "state": "done", "enhances": TARGET}
+    other = {"id": "enhance-t2", "lane": "plan", "kind": "plan", "state": "open", "enhances": "t2"}
+    doc = graded(target, active, done, other)
+    ledger_enhancement.check(grading())
+    ctx = Mock()
+    ctx.refused = ["earlier"]
+    assert ledger_enhancement.apply(doc, grading(), ctx) is True
+    assert (active["out_of_scope"], active[ledger_enhancement.WITHDRAWN]) == (True, True)
+    assert "out_of_scope" not in done
+    assert "out_of_scope" not in other
+    assert "enhancement" not in target
+    assert ctx.refused == ["earlier"]
+    ctx.stamp.assert_called_once_with(f"tasks/{ENHANCE}/out_of_scope", "swarm")
+    ctx.record.assert_called_once_with(
+        "swarm", "enhancement withdrawn", f"tasks/{ENHANCE}", recipient=claimant, target_task=TARGET
+    )
+    assert ledger_enhancement.grade(doc, target, Mock()) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_grade_of_unfrozen_thin_work_resumes_its_planner_and_marks_it_needed() -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin."}
+    plan: dict[str, Any] = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "claimed", "claimed_by": PLANNER}
+    plan.update({"enhances": TARGET, "out_of_scope": True, ledger_enhancement.WITHDRAWN: True, "claim_generation": 2})
+    doc = graded(target, plan)
+    ctx = Mock()
+    ctx.refused = []
+    assert ledger_enhancement.apply(doc, grading(MASTER), ctx) is True
+    assert target["enhancement"] == "needed"
+    resumed = {"state": "open", "claimed_by": "", "enhances": TARGET, "out_of_scope": False, "claim_generation": 3}
+    assert plan == {"id": ENHANCE, "lane": "plan", "kind": "plan", **resumed}
+    assert [row["id"] for row in doc["tasks"]] == [TARGET, ENHANCE]
+    assert ctx.refused == []
+    stamps = [(f"tasks/{ENHANCE}/out_of_scope", "swarm"), (f"tasks/{TARGET}/enhancement", "swarm")]
+    assert [found.args for found in ctx.stamp.call_args_list] == stamps
+    assert ledger_enhancement.grade(doc, target, Mock()) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_grade_that_meets_a_foreign_planner_identity_reports_its_refusal() -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin."}
+    foreign = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": "t2"}
+    ctx = Mock()
+    ctx.refused = []
+    assert ledger_enhancement.apply(graded(target, foreign), grading("operator"), ctx) is False
+    assert ctx.refused == [f"enhancement identity for task {TARGET} is already used"]
+    assert "enhancement" not in target
+    assert "out_of_scope" not in foreign
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("by,item", [(PLANNER, TARGET), ("engineer@a1b2c3-0003", TARGET), ("swarm", "t9")])
+def test_a_grade_from_a_worker_or_for_an_unknown_task_changes_nothing(by: str, item: str) -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True}
+    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
+    ctx = Mock()
+    ctx.refused = []
+    assert ledger_enhancement.apply(graded(target, plan), grading(by, item), ctx) is False
+    assert "out_of_scope" not in plan
+    assert ctx.refused == []
+    ctx.stamp.assert_not_called()
+
+
+def staged(*names: str, **mark: Any) -> list[dict[str, Any]]:
+    final = {"op": "task_enhancement", "id": "m1", "by": "swarm", "item": f"tasks/{TARGET}"}
+    final.update({"enhancement": "needed", "expected": "", **mark})
+    return [*({"op": "task_add", "id": f"thin-{name}-{TARGET}", "by": "swarm"} for name in names), final]
+
+
+def unguarded() -> list[dict[str, Any]]:
+    rows = staged("add")
+    del rows[-1]["expected"]
+    return rows
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("ops", [staged("add"), staged("phase", "move", "add"), staged("add", expected=None)])
+def test_a_thin_planning_batch_is_snapshotted_as_one_unit(ops: list[dict[str, Any]]) -> None:
+    assert ledger_enhancement.atomic(ops) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "ops",
+    [
+        staged(),
+        staged("phase", "add"),
+        staged("phase", "move", "add", "add"),
+        staged("add")[::-1],
+        staged("add", op="task_update"),
+        staged("add", enhancement="planned"),
+        staged("add", enhancement=""),
+        unguarded(),
+        staged("add", by=MASTER),
+        [{**staged("add")[0], "by": MASTER}, staged("add")[1]],
+        staged("plan"),
+        staged("add", item="tasks/t2"),
+        staged("other", "move", "add"),
+        staged("phase", "other", "add"),
+        staged("phase", "move", "other"),
+    ],
+)
+def test_any_other_batch_is_not_snapshotted_as_thin_planning(ops: list[dict[str, Any]]) -> None:
+    assert ledger_enhancement.atomic(ops) is False
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "task,fields",
+    [
+        ({}, {"state": "claimed"}),
+        ({"state": "open"}, {"state": "claimed"}),
+        ({"state": "parked"}, {"state": "claimed"}),
+        ({}, {"claimed_by": "engineer@a1b2c3-0003"}),
+        ({"state": "claimed", "claimed_by": PLANNER}, {"claimed_by": "engineer@a1b2c3-0003"}),
+        ({"state": "open"}, {"state": "claimed", "claimed_by": PLANNER}),
+    ],
+)
+def test_a_new_claim_or_claimant_is_an_assignment(task: dict[str, Any], fields: dict[str, Any]) -> None:
+    assert ledger_enhancement.assigning(task, fields) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "task,fields",
+    [
+        ({}, {}),
+        ({}, {"state": "open"}),
+        ({"state": "claimed"}, {"state": "claimed"}),
+        ({"state": "claimed", "claimed_by": PLANNER}, {"claimed_by": PLANNER}),
+        ({}, {"claimed_by": ""}),
+        ({}, {"state": "done", "claimed_by": PLANNER}),
+        ({}, {"state": "pr", "claimed_by": PLANNER}),
+        ({}, {"state": "blocked", "claimed_by": PLANNER}),
+        ({"state": "done"}, {"claimed_by": PLANNER}),
+        ({"state": "pr"}, {"claimed_by": PLANNER}),
+        ({"state": "blocked"}, {"claimed_by": PLANNER}),
+        ({"state": "claimed"}, {"description": "Text."}),
+    ],
+)
+def test_other_task_writes_are_not_assignments(task: dict[str, Any], fields: dict[str, Any]) -> None:
+    assert ledger_enhancement.assigning(task, fields) is False
+
+
+def assigned(doc: dict[str, Any], task_id: str, fields: dict[str, Any]) -> tuple[bool, list[str]]:
+    ctx = Mock()
+    ctx.refused = []
+    task = next(row for row in doc["tasks"] if row["id"] == task_id)
+    return ledger_enhancement.assignment(doc, task, fields, ctx), ctx.refused
+
+
+CLAIM = {"state": "claimed", "claimed_by": "engineer@a1b2c3-0003"}
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("target", [{"state": "done"}, {"done": True}, {"enhancement": "skipped"}, {"frozen": True}])
+def test_assigning_a_planner_whose_target_is_settled_or_frozen_is_withdrawn(target: dict[str, Any]) -> None:
+    aim = {"id": TARGET, "lane": "eng", "state": "open", **target}
+    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
+    held, refused = assigned(graded(aim, plan), ENHANCE, {"state": "claimed", "claimed_by": PLANNER})
+    assert (held, refused) == (True, [f"task {ENHANCE} enhancement planning was withdrawn"])
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_assigning_a_planner_whose_target_still_needs_it_passes() -> None:
+    aim = {"id": TARGET, "lane": "eng", "state": "open", "enhancement": "needed"}
+    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
+    assert assigned(graded(aim, plan), ENHANCE, {"state": "claimed", "claimed_by": PLANNER}) == (False, [])
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_assigning_frozen_work_is_held() -> None:
+    doc = graded({"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True})
+    assert assigned(doc, TARGET, CLAIM) == (True, [f"task {TARGET} is frozen"])
+    assert "enhancement" not in doc["tasks"][0]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_assigning_thin_unfrozen_work_is_held_for_its_planner() -> None:
+    target = {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin."}
+    plan = {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "open", "enhances": TARGET}
+    doc = graded(target, plan)
+    assert assigned(doc, TARGET, CLAIM) == (True, [f"task {TARGET} is held for unfrozen grading"])
+    assert target["enhancement"] == "needed"
+    assert [row["id"] for row in doc["tasks"]] == [TARGET, ENHANCE]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_write_that_assigns_nobody_is_never_held() -> None:
+    doc = graded({"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True})
+    assert assigned(doc, TARGET, {"description": "Still thin."}) == (False, [])
 
 
 @pytest.mark.feature("task-enhancement-expected-value")
@@ -620,6 +839,267 @@ def test_the_master_release_frees_a_held_task_whose_spec_states_its_proof_throug
         1,
         0,
     )
-    assert [op["op"] for op in released[0]] == ["task_enhancement", "set"]
+    assert [op["op"] for op in released[0]] == ["task_enhancement"]
+    assert released[0][0]["release"] == [
+        {
+            "id": ENHANCE,
+            "enhances": TARGET,
+            "state": "open",
+            "claimed_by": "",
+            "claim_generation": 0,
+            "done": False,
+            "out_of_scope": False,
+        }
+    ]
     assert (task(TARGET)["enhancement"], task(ENHANCE)["out_of_scope"]) == ("skipped", True)
     assert hold(TARGET) == ""
+
+
+class RefusingRelease(Applying):
+    def mutate(self, operations: Sequence[Mapping[str, object]], *, deadline: Deadline) -> object:
+        ops = [dict(operation) for operation in operations]
+        core.check_body({"ops": ops})
+        found, rejected = core.sync(SLUG, ops=ops)
+        if rejected:
+            raise enhance_sweep.ledger_client.LedgerRefused("the release was refused")
+        return found
+
+
+def release_target(seats: Seats) -> Any:
+    _, ledger = seats
+    ledger.add_task(
+        SLUG, {"task": TARGET, "title": "Task t1", "lane": "eng", "phase": "p1", "description": STATED}, "swarm"
+    )
+    ledger.add_task(
+        SLUG,
+        {"task": ENHANCE, "title": "Plan the work", "lane": "plan", "kind": "plan", "phase": "p1", "enhances": TARGET},
+        "swarm",
+    )
+    ledger.set_enhancement(SLUG, TARGET, "needed", "swarm")
+    return ledger
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("by", ["engineer@abcdef-0001", "planner@abcdef-0002", "swarm", "ci@abcdef-0003"])
+def test_refused_real_release_preserves_target_and_planner(seats: Seats, by: str) -> None:
+    release_target(seats)
+    before = (dict(task(TARGET)), dict(task(ENHANCE)))
+    result = enhance_sweep.release(state(SLUG)["tasks"], lambda _: True, RefusingRelease(), by, pause=lambda _: None)
+    assert (result.released, result.failed) == (0, 1)
+    assert (task(TARGET), task(ENHANCE)) == before
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_stale_real_release_preserves_both_current_records(seats: Seats) -> None:
+    ledger = release_target(seats)
+    snapshot = state(SLUG)["tasks"]
+    ledger.set_enhancement(SLUG, TARGET, "planned", MASTER)
+    before = (dict(task(TARGET)), dict(task(ENHANCE)))
+    result = enhance_sweep.release(snapshot, lambda _: True, RefusingRelease(), MASTER, pause=lambda _: None)
+    assert (result.released, result.failed) == (0, 1)
+    assert (task(TARGET), task(ENHANCE)) == before
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("plan_state", ["claimed", "parked", "blocked"])
+def test_real_release_withdraws_non_open_associated_planning(seats: Seats, plan_state: str) -> None:
+    ledger = release_target(seats)
+    ledger.update_task(
+        SLUG,
+        ENHANCE,
+        {"state": "open", "parked_on": [TARGET]} if plan_state == "parked" else {"state": plan_state},
+        by="swarm",
+    )
+    result = enhance_sweep.release(
+        state(SLUG)["tasks"], lambda _: True, RefusingRelease(), MASTER, pause=lambda _: None
+    )
+    assert (result.released, result.failed) == (1, 0)
+    assert task(TARGET)["enhancement"] == "skipped"
+    assert task(ENHANCE)["out_of_scope"] is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("level", ["full", "delegate"])
+@pytest.mark.parametrize("decision", ["skipped", "planned"])
+def test_late_planner_settlement_preserves_the_current_target_decision(thin: Seats, level: str, decision: str) -> None:
+    _, ledger = thin
+    sliced(ledger, section())
+    closing = enhance_review.close(SLUG, task(ENHANCE), level)
+    ledger.update_task(SLUG, ENHANCE, {"state": "done", "proof": {"slice": TARGET}}, by=PLANNER)
+    ledger.set_enhancement(SLUG, TARGET, decision, MASTER)
+    inbox = Mock()
+    enhance_review.settle(ledger, inbox, SLUG, PLANNER, closing)
+    assert task(TARGET)["enhancement"] == decision
+    inbox.send.assert_not_called()
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("plan_state", ["open", "claimed", "blocked"])
+def test_the_periodic_pass_reconciles_existing_frozen_enhancement_planning(plan_state: str) -> None:
+    step = {found.name: found for found in registry.steps()}["thin task pass"]
+    writes: list[dict[str, object]] = []
+
+    class Recording(FakeLedger):
+        def mutate(self, operations: Sequence[Mapping[str, object]], *, deadline: Deadline) -> object:
+            writes.extend(dict(operation) for operation in operations)
+            return None
+
+    doc = {
+        "tasks": [
+            {"id": TARGET, "lane": "eng", "state": "open", "description": "Thin.", "frozen": True},
+            {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": plan_state, "enhances": TARGET},
+            {"id": "unrelated", "lane": "plan", "kind": "plan", "state": "claimed"},
+        ],
+        "phases": [],
+        "plans": [],
+        "slices": [],
+        "freezes": [],
+    }
+    tools = replace(fake_tools(), ledger=Recording()).for_effects(frozenset({"inbox", "ledger"}))
+    values: dict[str, Any] = {"doc": doc, "tools": tools, "deadline": Deadline.after(5), "slug": SLUG, "inbox": Mock()}
+    assert isinstance(step, CallStep)
+    step.call(None, values.__getitem__)
+    assert [(operation["op"], operation["item"]) for operation in writes] == [("task_grade", f"tasks/{TARGET}")]
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_withdrawal_notice_reaches_the_original_planner_even_after_thaw(thin: Seats) -> None:
+    store, ledger = thin
+    _, rejected = core.sync(SLUG, ops=[{"op": "join", "id": "withdraw-join", "by": MASTER, "role": "orchestrator"}])
+    assert rejected == []
+    store.redis.set(store.key(SLUG, ledger_events.EVENTS_CURSOR), state(SLUG)["_meta"]["rev"])
+    _, rejected = core.sync(
+        SLUG,
+        ops=[
+            {
+                "op": "freeze_set",
+                "id": "withdraw-freeze",
+                "by": MASTER,
+                "verb": "freeze",
+                "target": f"tasks/{TARGET}",
+            }
+        ],
+    )
+    assert rejected == []
+    _, rejected = core.sync(
+        SLUG,
+        ops=[
+            {
+                "op": "freeze_clear",
+                "id": "withdraw-thaw",
+                "by": MASTER,
+                "target": f"tasks/{TARGET}",
+            }
+        ],
+    )
+    assert rejected == []
+    assert task(ENHANCE)["claimed_by"] == ""
+    inbox = enhance_review.InboxStore(store.redis)
+    ledger_events.event_pass(inbox, store, SLUG, state(SLUG), ledger, 1, github=lambda _: None)
+    assert any("withdrawn" in item.text for item in items(store, PLANNER))
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("level", ["full", "delegate"])
+@pytest.mark.parametrize("terminal", ["done", "out of scope"])
+def test_obsolete_targets_accept_no_late_close_or_approval(thin: Seats, level: str, terminal: str) -> None:
+    _, ledger = thin
+    sliced(ledger, section())
+    closing = enhance_review.close(SLUG, task(ENHANCE), level)
+    ledger.update_task(SLUG, ENHANCE, {"state": "done", "proof": {"slice": TARGET}}, by=PLANNER)
+    if terminal == "done":
+        ledger.update_task(SLUG, TARGET, {"state": "done"}, by="swarm")
+    else:
+        found, rejected = core.sync(
+            SLUG,
+            ops=[
+                {
+                    "op": "set",
+                    "id": "target-scoped",
+                    "by": "swarm",
+                    "path": f"tasks/{TARGET}/out_of_scope",
+                    "value": True,
+                }
+            ],
+        )
+        assert rejected == []
+        assert found["tasks"]
+    before = dict(task(TARGET))
+    assert enhance_review.close(SLUG, task(ENHANCE), level) is None
+    inbox = Mock()
+    enhance_review.settle(ledger, inbox, SLUG, PLANNER, closing)
+    assert task(TARGET) == before
+    inbox.send.assert_not_called()
+
+
+def closed_plan(**fields: Any) -> dict[str, Any]:
+    return {"id": ENHANCE, "lane": "plan", "kind": "plan", "state": "done", "enhances": TARGET, **fields}
+
+
+def needed_target(**fields: Any) -> dict[str, Any]:
+    return {"id": TARGET, "lane": "eng", "phase": "p1", "enhancement": "needed", **fields}
+
+
+def reviewed(plan: dict[str, Any], target: dict[str, Any], freezes: list[dict[str, Any]]) -> Mock:
+    rows = {plan["id"]: plan, target["id"]: target}
+    ledger = Mock()
+    ledger.task.side_effect = lambda slug, task_id: rows.get(task_id)
+    ledger.freezes.return_value = freezes
+    ledger.work_tree.return_value = {}
+    return ledger
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_an_out_of_scope_closed_plan_is_not_in_review_and_reads_no_freezes() -> None:
+    ledger = reviewed(closed_plan(out_of_scope=True), needed_target(), [])
+    assert enhance_review.active(ledger, SLUG, ENHANCE, TARGET) is False
+    ledger.freezes.assert_not_called()
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize(
+    "target,freezes",
+    [(needed_target(), [{"verb": "freeze", "target": "phases/p1"}]), (needed_target(frozen=True), [])],
+)
+def test_a_closed_plan_whose_target_alone_is_frozen_is_not_in_review(
+    target: dict[str, Any], freezes: list[dict[str, Any]]
+) -> None:
+    assert enhance_review.active(reviewed(closed_plan(), target, freezes), SLUG, ENHANCE, TARGET) is False
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_merged_plan_reads_its_freeze_through_the_target_it_merged_into() -> None:
+    freezes = [{"verb": "freeze", "target": "kind:plan"}, {"verb": "focus", "target": "phases/p1"}]
+    ledger = reviewed(closed_plan(merged_into=TARGET), needed_target(), freezes)
+    assert enhance_review.active(ledger, SLUG, ENHANCE, TARGET) is True
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+@pytest.mark.parametrize("tasks", [[needed_target(enhancement="planned")], [closed_plan(), needed_target(frozen=True)]])
+def test_a_close_for_a_settled_or_frozen_target_closes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tasks: list[dict[str, Any]]
+) -> None:
+    def fetched(slug: str, environ: Mapping[str, str]) -> tuple[dict[str, Any], None]:
+        return {"tasks": tasks, "freezes": []}, None
+
+    monkeypatch.setattr(plan_read, "fetched", fetched)
+    assert enhance_review.close(SLUG, closed_plan(), "full") is None
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_master_approval_plans_the_target_only_while_it_is_still_needed() -> None:
+    ledger = reviewed(closed_plan(), needed_target(), [])
+    agent = AgentRecord(name=MASTER, lane="master", task="master")
+    decision = plan_review.Decision(action="approve", note="", override="", task=ENHANCE)
+    approved = {"task": ENHANCE, "target": TARGET, "state": "approved"}
+    assert enhance_review.review(ledger, SLUG, agent, "full", decision) == approved
+    ledger.set_enhancement.assert_called_once_with(SLUG, TARGET, "planned", MASTER, expected="needed")
+
+
+@pytest.mark.feature("swarm-unfrozen-task-grading")
+def test_a_full_autonomy_settlement_plans_the_target_only_while_it_is_still_needed() -> None:
+    ledger = reviewed(closed_plan(), needed_target(), [])
+    inbox = Mock()
+    enhance_review.settle(ledger, inbox, SLUG, PLANNER, enhance_review.Closing(ENHANCE, TARGET, "", "full"))
+    ledger.set_enhancement.assert_called_once_with(SLUG, TARGET, "planned", PLANNER, expected="needed")
+    inbox.send.assert_not_called()

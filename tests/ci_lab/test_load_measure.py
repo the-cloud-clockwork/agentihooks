@@ -106,7 +106,7 @@ def test_the_measure_sends_only_read_commands_directly_and_through_pipelines_and
     monkeypatch.setattr(client, "execute_command", direct)
     monkeypatch.setattr(client, "pipeline", piped)
     assert load_measure.main(["--builds", "2"], environ) == 0
-    assert {"SMEMBERS", "GET", "HMGET", "HGETALL"} <= set(sent) <= READS
+    assert {"SMEMBERS", "HMGET", "HGETALL"} <= set(sent) <= READS
     assert set(run.engine.queue.offers(0)) == {"fresh", "stale"}
     figures = json.loads(capsys.readouterr().out)
     assert (figures["parses"], figures["documents_fetched"]) == (2, [1, 1])

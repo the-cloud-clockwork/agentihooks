@@ -1,0 +1,16 @@
+{
+  "id": "build-gate-serena-repository-without-redis",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-build-gate-serena-repo",
+  "behaviour": "On a host without Redis the build gate names the repository a Serena edit lands in from the worktree the agent activated, kept on disk, else the worktree its parent activated: an agent whose call directory is one repository and whose Serena binding is a worktree of another has its edit matched against a plan area that names that other repository, written with a slash or a colon, while an edit outside the area stays refused, another session's activation never applies, a later activation replaces an earlier one, a sub agent's own activation names its repository without moving its parent or sibling agents, a Redis binding still comes first, a session that activated nothing keeps the call directory repository, and a kept activation older than seven days is pruned when another activation is kept, even when a kept file is removed while the prune lists the folder.",
+  "seam": "scripts.gates.build.BuildGate.decide on a Serena edit call, with the activation recorded through hooks.context.serena_binding.rewrite and hooks._redis.get_redis returning None",
+  "tests": [
+    "tests/gates/test_build.py::TestSerenaRepositoryWithoutRedis::test_a_session_without_an_activation_keeps_the_call_directory",
+    "tests/gates/test_build.py::TestSerenaRepositoryWithoutRedis::test_an_activated_worktree_of_another_repository_names_that_repository",
+    "tests/gates/test_build.py::TestSerenaRepositoryWithoutRedis::test_the_last_activation_of_a_session_names_the_repository",
+    "tests/gates/test_build.py::TestSerenaRepositoryWithoutRedis::test_a_sub_agent_activation_names_its_own_repository_and_others_keep_the_parent",
+    "tests/gates/test_build.py::TestSerenaRepositoryWithoutRedis::test_a_redis_binding_comes_before_the_kept_activation",
+    "tests/gates/test_build.py::TestSerenaRepositoryWithoutRedis::test_a_kept_activation_older_than_seven_days_is_pruned_when_another_session_activates",
+    "tests/gates/test_build.py::TestSerenaRepositoryWithoutRedis::test_a_kept_activation_removed_during_the_prune_still_keeps_the_new_one"
+  ]
+}

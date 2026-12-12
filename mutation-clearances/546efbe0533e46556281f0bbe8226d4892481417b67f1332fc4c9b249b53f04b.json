@@ -1,0 +1,6 @@
+{
+  "scripts/ci_branch_lanes.py:scripts.ci_branch_lanes.x_problems:feb3618ac77ebfcfd554dc5167a719c62abf0431ef78276d2c21a33f501abb28": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: this mutant adds XX around only the quoted type text supplied as the first argument of typing.cast. That string is neither parsed nor evaluated by typing.cast, which returns the same on object. The list conversion and target-event comparison are unchanged. There is no runtime behavior gap for a test to detect."
+  }
+}

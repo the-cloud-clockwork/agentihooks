@@ -7,7 +7,7 @@ from hooks.memory import embeddings
 from hooks.memory.api.ingest import Grant
 from hooks.memory.catalog import Catalog, Conflict
 from hooks.memory.chunking import ChunkIndex
-from hooks.memory.embeddings import Embedder, EmbeddingModel, TransientEmbeddingError
+from hooks.memory.embeddings import Embedder, EmbeddingModel, EmbeddingRefusalError, TransientEmbeddingError
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS index_generation (
@@ -55,7 +55,7 @@ PENDING = (
     "AND s.session_uid = embedding_work.session_uid AND s.chunker_version = embedding_work.chunker_version "
     "AND s.chunk_id = embedding_work.chunk_id "
     "WHERE embedding_work.access_domain = ? AND embedding_work.index_generation = ? "
-    "ORDER BY embedding_work.queued_at, embedding_work.chunk_id LIMIT ?"
+    "ORDER BY embedding_work.attempts, embedding_work.queued_at, embedding_work.chunk_id LIMIT ?"
 )
 UNCOVERED = (
     "SELECT COUNT(*) FROM search_chunk s WHERE s.access_domain = ? AND EXISTS (SELECT 1 FROM session_record r "
@@ -208,7 +208,7 @@ class IndexWorker:
             texts = [chunk["preview"] for chunk in batch]
             try:
                 vectors = embedder.embed(texts)
-            except TransientEmbeddingError as error:
+            except (TransientEmbeddingError, EmbeddingRefusalError) as error:
                 report["failed"] = self._defer((domain, generation), batch, error)
                 break
             vectors = embeddings.checked(model, texts, vectors)

@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -25,6 +26,7 @@ FIXED_NAMES = frozenset(
 ACTOR_TEST = re.compile(
     r"contains\(fromJSON\(\),\s*github\.(?:triggering_)?actor\)|github\.(?:triggering_)?actor\s*[!=]="
 )
+NEEDS_TEST = re.compile(r"needs\.[\w-]+\.outputs\.[\w-]+\s*[!=]=")
 LANE = (
     "format('hosted-lane-{0}', "
     "((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || "
@@ -47,6 +49,7 @@ TESTS_GROUPS = tuple(
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
+EXECUTOR_DIGEST = "0bbb04beff00ce6705a61f04662174a08bf34392216e331f012c82d01a5aee06"
 
 
 def git(*args: str) -> str:
@@ -226,13 +229,32 @@ def dev_push_group(block: object, workflow: object) -> bool:
     ) is not None and queue in ("max", f"${{{{ {DEV_PUSH} && 'single' || 'max' }}}}")
 
 
+def protected_executor(workflow: object) -> bool:
+    shape = {"on" if key is True else key: value for key, value in mapping(workflow).items() if key != "name"}
+    try:
+        canonical = json.dumps(shape, sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return False
+    return hashlib.sha256(canonical.encode()).hexdigest() == EXECUTOR_DIGEST
+
+
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:
     proofs: dict[Any, Any] = mapping(baseline) if dispatched_proofs(workflow) else {}
+    if protected_executor(workflow):
+        return []
     if not isinstance(workflow, dict):
         return ["is not a workflow mapping"]
     jobs = cast(dict[Any, Any], workflow).get("jobs") or cast(dict[Any, Any], {})
     if not isinstance(jobs, dict):
         return ["has no jobs mapping"]
+    found_events = events(cast(dict[Any, Any], workflow))
+    on = found_events[0] if len(found_events) == 1 else None
+    if (
+        on == "pull_request_target"
+        or isinstance(on, (list, dict))
+        and list(cast("list[Any] | dict[Any, Any]", on)) == ["pull_request_target"]
+    ):
+        return []
     trusted = (
         cast(dict[Any, Any], baseline)
         if isinstance(baseline, dict)
@@ -304,7 +326,7 @@ def runner_labels(runner: object) -> list[str]:
     found: list[str] = []
     for item in cast(list[Any], runner) if isinstance(runner, list) else cast(list[Any], []):
         text = str(item)
-        bare = ACTOR_TEST.sub("", LITERAL.sub("", text))
+        bare = NEEDS_TEST.sub("", ACTOR_TEST.sub("", LITERAL.sub("", text)))
         fixed = "[" not in bare and set(NAME.findall(bare)) <= FIXED_NAMES
         selected = SELECTED.findall(text) if "${{" in text and fixed else cast(list[Any], [])
         found += selected or [text]
@@ -316,6 +338,8 @@ def private_runners(runner: object) -> list[str]:
 
 
 def runner_problems(workflow: object) -> list[str]:
+    if protected_executor(workflow):
+        return []
     jobs = cast(dict[Any, Any], workflow).get("jobs") if isinstance(workflow, dict) else None
     return [
         f"job {name} asks for private runner label {', '.join(found)}"
@@ -414,7 +438,7 @@ def fires_on_head(head: str, path: str) -> bool:
         return True
     for on in events(cast(dict[Any, Any], workflow)):
         names = cast("list[Any] | dict[Any, Any]", on) if isinstance(on, (list, dict)) else [on]
-        if any(name in ("push", "pull_request", "pull_request_target") for name in names):
+        if any(name in ("push", "pull_request") for name in names):
             return True
     return False
 
@@ -428,7 +452,7 @@ def cancel(repo: str, head: str, paths: set[str], wait: float, step: float = 5.0
             "workflow_runs", cast(list[Any], [])
         ):
             path = run["path"].split("@")[0]
-            if path in paths:
+            if path in paths and run.get("event") != "pull_request_target":
                 seen.add(path)
                 if run["status"] != "completed" and run["id"] not in cancelled:
                     live.append(run["id"])

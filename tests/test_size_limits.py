@@ -4,7 +4,9 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Iterator
+from os import environ
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -363,7 +365,26 @@ def test_a_short_file_is_not_parsed_unless_ruff_reports_it(tmp_path: Path, monke
     assert sorted(parsed) == sorted([EIGHT_PARAMETERS, long])
 
 
+@pytest.mark.feature("size-measure-pool-children-start-fresh")
+def test_the_measure_pool_starts_its_children_with_spawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[str] = []
+    real = size_limits.ProcessPoolExecutor
+
+    def recording(**options: Any) -> Any:
+        started.append(options["mp_context"].get_start_method())
+        return real(**options)
+
+    monkeypatch.setattr(size_limits, "ProcessPoolExecutor", recording)
+    long = _function("method", size_limits.FUNCTION_LINES + 1)
+    tree = _tree(tmp_path, {"long.py": long})
+    assert size_limits.measure(tree) == {"long.py::method": {"function-lines": size_limits.FUNCTION_LINES + 1}}
+    assert started == ["spawn"]
+
+
 class _SerialPool:
+    def __init__(self, **_: object) -> None:
+        pass
+
     def __enter__(self) -> "_SerialPool":
         return self
 
@@ -466,15 +487,10 @@ def test_size_runs_in_lint_graded_by_the_base_with_the_pinned_ruff() -> None:
         == f"python -m pip install --constraint .github/ci-tools/lint-tools.lock ruff=={size_limits.RUFF_VERSION}"
     )
     assert base["run"] == 'git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base "$BASE" HEAD)"'
-    assert grader["run"] in (
-        'git fetch --no-tags origin dev\ngit worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD\n',
-        'git fetch --no-tags origin "$GRADER"\ngit worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD\n',
+    assert grader["run"] == (
+        'git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"'
     )
-    if 'origin "$GRADER"' in grader["run"]:
-        assert (
-            grader.get("env", {}).get("GRADER")
-            == "${{ github.event.pull_request.base.sha || needs.reuse.outputs.grader }}"
-        )
+    assert "env" not in grader
     assert grade["if"] == "${{ !cancelled() }}"
     assert grade["run"] == (
         'if [[ -f "$RUNNER_TEMP/grader/scripts/size_limits.py" ]]; then\n'
@@ -499,5 +515,8 @@ def test_size_refuses_a_dev_without_its_grader(tmp_path):
 
 @pytest.mark.feature("merge-queue-grades-size-limits-on-the-combined-tree")
 def test_the_checked_out_tree_holds_the_size_limits() -> None:
-    recorded = size_limits.load(_ROOT)
-    assert size_limits.grade(recorded or {}, size_limits.measure(_ROOT), recorded) == []
+    tree = _ROOT
+    if tree.name == "mutants":
+        tree = Path(environ.get("MUTATION_STATS_ROOT") or environ["GITHUB_WORKSPACE"])
+    recorded = size_limits.load(tree)
+    assert size_limits.grade(recorded or {}, size_limits.measure(tree), recorded) == []

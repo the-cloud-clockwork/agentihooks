@@ -2,13 +2,15 @@
   "id": "controller-bus-wait-survives",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-bus-wait-survives",
-  "behaviour": "Controller tick waits finish on the local clock after scheduler JetStream unavailable or NATS timeout errors with global state set to bus, Redis or unset, preserve the requested delay and accept the next scheduled wait. Standby retries after the same errors. Scheduler success, Redis fallback and propagation of unrelated failures and stop signals remain intact.",
+  "behaviour": "Controller tick waits finish on the local clock after scheduler JetStream unavailable or NATS timeout errors with global state set to bus, Redis or unset, preserve the requested delay and accept the next scheduled wait. Standby retries after the same errors. Scheduler success, Redis fallback and propagation of unrelated failures and stop signals remain intact. Explicit Redis scheduling and inherited Redis or bus scheduling select the effective scheduler backend error tuple, with unrelated Redis scheduler failures propagating without a local wait. A tick wait also survives real timer retirement after scheduler cleanup drops its abandoned entry, and the next scheduled wait still completes.",
   "seam": "controller._tick_wait and controller._took_the_lead",
   "tests": [
     "tests/swarm/test_controller_wait.py::test_tick_wait_finishes_on_the_local_clock_after_bus_unavailable",
     "tests/swarm/test_controller_wait.py::test_tick_wait_uses_the_scheduler_when_it_answers",
     "tests/swarm/test_controller_wait.py::test_tick_wait_keeps_redis_fallback_with_a_bus_backend",
     "tests/swarm/test_controller_wait.py::test_tick_wait_propagates_other_failures",
-    "tests/swarm/test_controller_wait.py::test_standby_retries_after_bus_unavailable"
+    "tests/swarm/test_controller_wait.py::test_standby_retries_after_bus_unavailable",
+    "tests/swarm/test_controller_wait.py::test_tick_wait_selects_errors_from_the_effective_scheduler_backend",
+    "tests/scheduler/test_process_timer.py::test_tick_wait_survives_retiring_a_dropped_abandoned_timer"
   ]
 }

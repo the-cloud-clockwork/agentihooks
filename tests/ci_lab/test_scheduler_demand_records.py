@@ -20,11 +20,12 @@ def grading(lab: Callable[..., Run]) -> Run:
     return run
 
 
-def stored(run: Run, name: str) -> tuple[str | None, str | None, dict[str, Any] | None]:
+def stored(run: Run, name: str) -> tuple[scheduler.StoredGrade | None, str | None, dict[str, Any] | None]:
     client = run.lab.client
     record = client.hget(scheduler.RECORDS, name)
     revision = client.hget(scheduler.REVISIONS, name)
-    return client.get(scheduler.GRADES + name), revision, None if record is None else json.loads(record)
+    document = scheduler.stored_grade(client, scheduler.GRADES + name)
+    return document, revision, None if record is None else json.loads(record)
 
 
 @pytest.mark.feature("lab-scheduler-grade-demand-records")
@@ -100,7 +101,7 @@ def test_a_save_racing_another_writer_of_the_grade_retries_and_records_the_revis
             if not raced:
                 raced.append(state.run)
                 client.hincrby(scheduler.REVISIONS, state.run, 1)
-                client.set(name, json.dumps({**json.loads(client.get(name)), "hold": 1}))
+                client.hset(name, "hold", json.dumps(1))
             multi()
 
         pipe.multi = writing
@@ -116,7 +117,8 @@ def test_a_save_racing_another_writer_of_the_grade_retries_and_records_the_revis
     assert record is not None
     assert record["revision"] == int(before) + 2
     assert document is not None
-    assert json.loads(document)["tier"] == 1
+    assert scheduler.grade_document(document)["tier"] == 1
+    assert scheduler.grade_document(document)["hold"] == state.hold
 
 
 @pytest.mark.feature("lab-scheduler-grade-demand-records")
@@ -137,7 +139,7 @@ def test_a_completed_grade_leaves_the_live_set_with_neither_revision_nor_record_
     document, revision, record = stored(run, name)
     assert (revision, record) == (None, None)
     assert document is not None
-    assert json.loads(document)["conclusion"] == "success"
+    assert scheduler.grade_document(document)["conclusion"] == "success"
 
 
 @pytest.mark.feature("lab-scheduler-grade-demand-records")
@@ -148,7 +150,7 @@ def test_a_closed_save_removes_a_revision_and_record_left_beside_its_grade(gradi
     document, revision, record = stored(grading, state.run)
     assert (revision, record) == (None, None)
     assert document is not None
-    assert json.loads(document)["conclusion"] == "success"
+    assert scheduler.grade_document(document)["conclusion"] == "success"
 
 
 @pytest.mark.feature("lab-scheduler-grade-demand-records")

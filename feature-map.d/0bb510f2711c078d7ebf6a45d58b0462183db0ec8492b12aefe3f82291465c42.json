@@ -1,0 +1,25 @@
+{
+  "id": "lab-retire-keeps-merged-groups",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-queue-grade-survives-merge",
+  "behaviour": "The CI lab scheduler keeps grading a merge group whose group merged: when the merge queue deletes its ref and dev reaches its head, the retire step keeps the grade, origin and pending jobs until its verdict. An exhausted shared daily budget and an inactive legacy queue threshold do not hold queue units or retire merged grades, including pending units, requeued started units and a grade combining started and pending units. A scheduler restart preserves that admission and units enqueue without waiting for UTC reset. A head no merge group ref carries and dev does not reach is still retired. The scheduler remembers a positive dev reachability answer, while an unavailable reachability check retires nothing of that repository and is retried on the next pass. MirrorExpander.dev_reaches answers from the fetched dev head and fails when git cannot list the repository dev branch.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store with an expander that lists merge group heads and answers whether dev reaches a head, and scripts.ci_lab.scheduler.MirrorExpander.dev_reaches over a git origin fixture",
+  "tests": [
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merge_group_grade_whose_group_merged_keeps_grading_to_its_verdict",
+    "tests/ci_lab/test_scheduler_retire.py::test_one_pass_retires_an_ejected_merge_group_grade_and_keeps_a_merged_one",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_head_is_asked_of_the_expander_once_across_passes",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_reachability_check_git_cannot_answer_retires_nothing_of_its_repository",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_head_whose_reachability_check_failed_is_retired_once_git_answers_that_no_ref_reaches_it",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_group_with_pending_units_keeps_grading_after_budget_exhaustion",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_group_enqueues_its_units_despite_a_legacy_queue_threshold",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_restarted_scheduler_keeps_a_merged_group_with_exhausted_budget",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_grade_whose_units_all_started_grades_to_its_verdict_after_budget_exhaustion",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_merge_group_grade_whose_waiting_job_a_worker_leased_since_its_summary_keeps_grading",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_group_keeps_started_and_pending_units_after_budget_exhaustion",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_carried_group_enqueues_without_waiting_for_budget_reset",
+    "tests/ci_lab/test_scheduler_retire.py::test_the_mirror_expander_says_dev_reaches_only_heads_the_dev_head_descends_from",
+    "tests/ci_lab/test_scheduler_retire.py::test_the_mirror_expander_fails_to_say_whether_dev_reaches_a_head_of_a_repository_git_cannot_list",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_merged_group_keeps_a_requeued_started_unit_after_budget_exhaustion",
+    "tests/ci_lab/test_scheduler_retire.py::test_a_live_merge_group_keeps_its_running_unit_after_budget_exhaustion"
+  ]
+}

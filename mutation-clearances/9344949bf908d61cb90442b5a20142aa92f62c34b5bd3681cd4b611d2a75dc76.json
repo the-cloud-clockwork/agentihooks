@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_ledger/ledger_server.py:scripts.swarm_ledger.ledger_server.x_page_session:cebeec895eb34b9fc4283e1ff47e965ea2e0ebd46bd72b9bb4010292037729b5": {
+    "reader": "standards-reader-14736",
+    "reason": "headers.get() on email.message.Message matches header names case-insensitively (confirmed: Message().get() returns the stored value regardless of the lookup key's case); mutating the literal case of the Cf-Access-Jwt-Assertion lookup key cannot change page_session's return value. Same equivalence already confirmed by this reader for the prior identities of this mutant before the credential literal changed from \"\" to None."
+  }
+}

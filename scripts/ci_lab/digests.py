@@ -82,6 +82,7 @@ class StatsInputs:
     sources: Mapping[str, str]
     options: tuple[str, ...]
     lockfile: str | None
+    reads: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -180,6 +181,7 @@ def stats_key(inputs: StatsInputs) -> str:
         "scope": {source: list(lines) for source, lines in inputs.scope.items()},
         "measured": inputs.measured,
         "discovery": inputs.discovery,
+        "reads": list(inputs.reads) if inputs.reads is not None else None,
     }
     return f"stats-v{schema}-{hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()}"
 

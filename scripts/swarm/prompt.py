@@ -4,10 +4,11 @@ import json
 from typing import Any
 
 from scripts.doctor import priming
+from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import MATURITIES
 from scripts.swarm import expert_launch, naming, plan_review
 from scripts.swarm.health.verdicts import VERDICTS
-from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER
+from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER, SLAVE
 from scripts.swarm_ledger import ledger_close, ledger_kinds, plan_read
 from scripts.swarm_v2 import masters
 
@@ -100,6 +101,7 @@ LANE_ROLE = {
     "ci": "a CI engineer whose only job is CI speed: find the slowest jobs and steps, fix the bottleneck so CI runs "
     "as parallel and as fast as possible, and propose each further bottleneck you find as a follow up",
     "review": "a reviewer",
+    "slave": "a slave, cloned from its master seat",
 }
 
 
@@ -151,14 +153,17 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
             if codex
             else []
         ),
-        "- Answer every operator chat message. Messages from the page reach this session as inbox messages from "
-        'operator: answer each with agentihooks msg reply <id> "<text>", which shows the answer on the page and '
-        "closes the message. Answer what the operator types in this pane here.",
+        "- For a message from ledger chat or a ledger comment, answer first on that same message with "
+        'agentihooks msg reply <id> "<text>", so the answer shows under his line.'
+        " A reply appears under the source comment or chat line.",
+        "- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.",
         "- A message that needs no work, such as a thanks, a confirmation or a reply that asks for nothing, carries "
-        '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>" or '
-        f'{me} say "<text>" --to <agent name> --fyi. Information closes on read or confirmed receipt. '
-        "After handling a confirmed work item, explicitly reply or close it with where the work went; "
-        "keep unresolved work and proof checks open.",
+        '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>". '
+        "Information closes on read or confirmed receipt. "
+        "After handling a confirmed agent work item, explicitly reply or close it with where the work went; "
+        "keep unresolved agent work and proof checks open.",
+        "- Keep acknowledgements and completion replies on the originating message or pane.",
+        "- An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.",
         f'- Record progress through the api: {led} phase <phase id> done|open, {led} comment phases/<phase id> "<status>", '
         f'{led} followup add "<text>", and {led} time-left "<duration>" whenever progress or blockers change it.',
         f"- {artifact_line(led)} When the operator asks for a file to review, add or set its task with --artifact "
@@ -196,15 +201,20 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         f"- Give every new health finding a verdict once you have checked its evidence: {me} verdict <finding id> "
         f'{"|".join(VERDICTS)} --note "<why>". {me} status lists each finding with its id. A verdicted finding '
         "stays hidden for its cooldown, an hour by default, and comes back once only if its evidence grew.",
-        f'- Talk to agents with {me} say "<text>" --to <agent name>, eng or ci, and relay operator words with '
-        f'{me} send-message "<text>".',
+        '- Talk to agents with agentihooks msg send <agent name> "<text>".',
         "- When an engineer merges work that changes a page, check it in a real browser on localhost "
         f"(the ledger page link {me} url prints) with the playwright-cmd tools, tell the operator what you "
-        "saw, then close the shared browser with browser_close.",
+        "saw only when answering an outstanding operator request; otherwise record the proof on the task. "
+        "Then close the shared browser with browser_close.",
         f'- Record a lesson the next master should know with {me} learned "<lesson because reason>".',
         f"- Raise a learned note that has held up: {me} learned --all lists every seat's notes with their numbers, and "
         f'{me} promote <seat> <number> insight|canon --reason "<why>" raises one. Only you and the operator make '
-        "a note canon.",
+        'a note canon, and only with --warrant "<the operator\'s quoted words or the evidence that earned it>".',
+        f"- Lower or retire a note that no longer holds, and say why: {me} demote <seat> <number> data|note|insight "
+        f'--reason "<why>" lowers one and records the warrant it lost; {me} retire <seat> <number> --reason "<why>" '
+        f"--successor <number> retires one and names the live note that replaces it; {me} learned --retired --all "
+        "lists every retirement with who, why and successor. Check a note marked to check, older than 14 days, "
+        "against live evidence before you act on it.",
         f"- Keep the swarm culture current: {me} culture add TEXT registers one new line and retires superseded guidance. "
         f"{me} culture show prints it; {me} culture set FILE replaces and reindexes the whole text. "
         f"Use {me} reindex for existing notes and culture. Every new occupant of every seat reads it.",
@@ -353,7 +363,52 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
     return "\n".join(lines) + "\n"
 
 
-SEATS = {MASTER: build_master, DISPATCH: build_dispatcher, expert_launch.LANE: build_expert}
+def build_slave(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
+    """The opening of a slave: its master, the master seat crons that reach it, its own report cron and the authority
+    that stays with its master. It claims no task, so it carries no task steps; the swarm's autonomy changes nothing."""
+    from scripts.swarm import seat_crons
+    from scripts.swarm_v2 import front_door, slave_seats
+
+    me, led = f"agentihooks swarm {slug}", f"agentihooks api --slug {slug} --as {name}"
+    master = f"{slave_seats.master_of_slave(task['id'])}@{slug}"
+    held = f", held by {task['master']}" if task.get("master") else ""
+    crons = ", ".join(cron.prompt.partition(" (seat cron)")[0].partition(":")[0] for cron in seat_crons.CRONS)
+    front = front_door.seat(slug)
+    taken = (
+        f"The master seat crons that reach you this way: {crons}."
+        if master == front
+        else f"The master seat crons go to the front door seat {front}, not to your master, so none reach you."
+    )
+    lines = [
+        f"You are {name}, a slave in swarm {slug}, working in the repo {repo}: {task['title']}.",
+        f"Your master seat is {master}{held}.",
+        "You are cloned from your master with its profile, model and account, and you take the seat crons and "
+        f"secondary work that reach its seat so it can stay with the operator. Run once: {led} join. {INBOX_LINE}",
+        *priming_lines(task),
+        "",
+        f"While you are live, the inbox items for {master} from workers, the tick and the seat crons reach you instead "
+        "of your master; items from the operator and from masters still reach your master. Act on each one as its "
+        f"text says. {taken}",
+        f"Your own seat cron, the Slave report, fires every 30 minutes: send {master} one report of what you handled "
+        f'since the last report with agentihooks msg send {master} --fyi "<what you handled since the last report>".',
+        "You claim no ledger task and open no pull request of your own. Propose work you find as a follow up: "
+        f'{led} followup add "<text>".',
+        "",
+        "Authority stays with your master: health finding verdicts, canon notes, operator questions, page chat and "
+        "the front door. Send what needs any of them to your master: agentihooks msg send "
+        f'{master} "<plain words>".',
+        NO_ASKS.format(slug=slug),
+        "Messages for you arrive in this session as inbox messages: answer one with agentihooks msg reply <id> "
+        '"<text>" or close it with agentihooks msg close <id> done "<where the work went>".',
+        f'Record a lesson the next occupant of your seat should know with {me} learned "<lesson because reason>".',
+        "If your context nears its limit a hook tells you to write a handoff document: use the handoff skill for the "
+        f"Handoff v2 body, run {me} handoff <doc> and stop. A successor continues your seat from it.",
+        "Write messages in plain words: no ids, paths, hashes or dashes.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+SEATS = {MASTER: build_master, DISPATCH: build_dispatcher, expert_launch.LANE: build_expert, SLAVE: build_slave}
 
 
 def build(
@@ -522,7 +577,8 @@ def continued(steps, name, task):
     return [step.replace(cut, f"{cut} --from {ref}") for step in steps]
 
 
-def learned_lines(learned):
+def learned_lines(learned: list[dict[str, Any]], now: int | None = None) -> list[str]:
+    now = note_age.now_ms() if now is None else now
     rank = {maturity: -level for level, maturity in enumerate(MATURITIES)}
     learned = [note for note in learned if not note.get("withheld") and "retired" not in note]
     shown = sorted((note for note in learned if note["maturity"] != "data"), key=lambda note: rank[note["maturity"]])
@@ -531,7 +587,7 @@ def learned_lines(learned):
     if shown:
         return [
             "4. Learned notes, canon first:",
-            *(f"- {note['maturity']}: {note['text']}" for note in shown),
+            *(f"- {note_age.label(note, now)}: {warrant.shown(note)}" for note in shown),
             *counted,
         ]
     if data:

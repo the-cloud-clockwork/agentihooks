@@ -1,0 +1,6 @@
+{
+  "hooks/context/serena_binding.py:hooks.context.serena_binding.x__kept_root:aa938ea69aafdb3d4f7b668a33a6f73ef34204d965c8d76fa9512b9664b2887d": {
+    "reader": "standards-reader",
+    "reason": "It is the mirror of the write side encoding=None: the read uses the locale encoding while the write uses utf-8. Output is identical on a UTF-8 locale. It differs only on a non-UTF-8 host with a non-ASCII root, and the suite cannot reach that locale without installing one."
+  }
+}

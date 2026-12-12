@@ -9,6 +9,7 @@ from typing import Any, cast
 from urllib.parse import urlencode
 
 from scripts.ci_budget import rate_limit
+from scripts.swarm import queue_admission
 
 gh_api = cast("Callable[..., subprocess.CompletedProcess[Any]]", rate_limit.gh_api)
 
@@ -179,13 +180,41 @@ def run_for_pull(repo: str, number: int, since: str) -> dict[str, Any] | None:
     return None
 
 
+def enqueue(repo: str, number: int, head: str) -> dict[str, Any]:
+    pull = pull_state(repo, number)
+    if pull["state"] != "OPEN" or pull["isInMergeQueue"]:
+        return {"queued": pull["isInMergeQueue"]}
+    if pull["commits"]["nodes"][-1]["commit"]["oid"] != head:
+        return {"waiting": "pull request head moved"}
+    url = f"https://github.com/{repo}/pull/{number}"
+
+    def graph(query: str, variables: dict[str, str]) -> dict[str, Any]:
+        flags = [part for key, value in variables.items() for part in ("-f", f"{key}={value}")]
+        return json.loads(_api("graphql", "-f", f"query={query}", *flags))["data"]
+
+    mutation = """mutation($id: ID!, $head: GitObjectID!) {
+        enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) { mergeQueueEntry { id } }
+    }"""
+    return queue_admission.enqueue(
+        lambda: queue_admission.building(graph, url),
+        lambda: graph(mutation, {"id": pull["id"], "head": head}),
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--run-id", type=int)
     source.add_argument("--pull", type=int)
+    parser.add_argument("--enqueue", action="store_true")
+    parser.add_argument("--head")
     args = parser.parse_args(argv)
+    if args.enqueue:
+        if args.pull is None or not args.head:
+            parser.error("--enqueue requires --pull and --head")
+        print(json.dumps(enqueue(args.repo, args.pull, args.head)))
+        return 0
     import yaml
 
     pull = None

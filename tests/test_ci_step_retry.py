@@ -484,7 +484,7 @@ def _alive(pid):
             "Upload the chosen durations",
             {
                 "name": "split-${{ matrix.python-version }}",
-                "path": ".test_durations\ndurations.sha256\n",
+                "path": ".test_durations\ndurations.sha256\nqueue-plan.txt\n",
                 "include-hidden-files": True,
                 "if-no-files-found": "error",
                 "retention-days": 7,
@@ -495,7 +495,8 @@ def _alive(pid):
             "Upload durations",
             {
                 "name": "durations-${{ matrix.python-version }}-${{ matrix.shard }}",
-                "path": "durations.json\ndurations.sha256\nelapsed.json\n",
+                "path": "durations.json\ncpu.json\ncpu.jsonl\nleg-evidence/\ndurations.sha256\nelapsed.json\n",
+                "after-cancel": "true",
                 "retention-days": 14,
             },
         ),
@@ -521,7 +522,7 @@ def _alive(pid):
         ),
     ],
 )
-def test_the_durations_uploads_retry_in_place(job, name, given):
+def test_the_durations_uploads_retry_in_place(job: str, name: str, given: dict[str, object]) -> None:
     step = next(s for s in _steps(job) if s.get("name") == name)
     assert step["uses"] == _RETRY_UPLOAD
     assert step["with"] == given

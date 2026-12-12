@@ -1,0 +1,16 @@
+{
+  "id": "hive-invite-openbao-access",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-invite-openbao",
+  "behaviour": "A hive invite adds the OpenBao address that the shared hive environment definition gives every hive, never the inviter's own OpenBao client address, and, when the hive OpenBao token record that every hive environment resolves OPENBAO_TOKEN from holds a token, an OpenBao token minted for that member alone, never the shared token value nor the inviter's own token, to the member credential. It refuses before minting when that record or the definition address cannot be read. Hive join writes both into the member environment file and a later refresh keeps them.",
+  "seam": "invite.invite record contents and join.save written keys",
+  "tests": [
+    "tests/hive/test_invite.py::test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token",
+    "tests/hive/test_invite.py::test_a_shared_definition_without_an_openbao_address_refuses_the_invite_before_any_member_is_minted",
+    "tests/hive/test_invite.py::test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is_minted",
+    "tests/hive/test_invite.py::test_an_invite_without_a_scoped_hive_token_carries_no_openbao_access",
+    "tests/hive/test_invite.py::test_an_unreadable_scoped_hive_token_refuses_the_invite_before_any_member_is_minted",
+    "tests/hive/test_join.py::test_a_joined_member_holds_the_openbao_address_and_token_of_its_invite"
+  ],
+  "semgrep_rule": "feature-hive-invite-openbao-access"
+}

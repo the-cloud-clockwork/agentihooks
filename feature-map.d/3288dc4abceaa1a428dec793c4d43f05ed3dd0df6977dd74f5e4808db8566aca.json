@@ -10,6 +10,8 @@
     "tests/instruction_register/test_workstation_route.py::test_successful_note_command_keeps_output_and_source",
     "tests/instruction_register/test_workstation_route.py::test_successful_culture_command_keeps_output_and_source",
     "tests/instruction_register/test_workstation_route.py::test_note_command_reports_configuration_skip",
-    "tests/instruction_register/test_workstation_route.py::test_culture_command_reports_configuration_skip"
+    "tests/instruction_register/test_workstation_route.py::test_culture_command_reports_configuration_skip",
+    "tests/instruction_register/test_workstation_route.py::test_note_command_reports_every_unindexed_note_on_a_configuration_skip",
+    "tests/instruction_register/test_workstation_route.py::test_culture_command_reports_every_unindexed_line_on_a_configuration_skip"
   ]
 }

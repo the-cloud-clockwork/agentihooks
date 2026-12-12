@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_admit_command:c33997042cb0e4c823f289a7e749fd948dcf633d6466b6f659b8dac47f1d5bb7": {
+    "reader": "standards_reader",
+    "reason": "source.ref is read only through source.ref not in PROTECTED in _queue_push_authors, and a None default fails that test exactly as \"\" does, so the refusal and Admission are identical."
+  }
+}

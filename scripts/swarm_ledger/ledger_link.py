@@ -150,6 +150,11 @@ def address(environ=os.environ) -> tuple[str, int]:
     return environ.get("LEDGER_HOST", "127.0.0.1"), port
 
 
+def listen_port(port: int, environ: Mapping[str, str] = os.environ) -> int:
+    """The port the ledger server binds: ``LEDGER_READ_PORT`` behind a front, else its own address ``port``."""
+    return int(environ.get("LEDGER_READ_PORT") or port)
+
+
 def public_url(environ=os.environ) -> urllib.parse.SplitResult | None:
     url = environ.get("SWARM_PUBLIC_URL")
     if not url:
@@ -164,10 +169,11 @@ def listed_hosts(environ=os.environ) -> set[str]:
     return {name.strip() for name in environ.get("SWARM_ALLOWED_HOSTS", "").split(",")} - {""}
 
 
-def allowed_hosts(environ=os.environ) -> set[str]:
+def allowed_hosts(environ: Mapping[str, str] = os.environ) -> set[str]:
     host, port = address(environ)
     public = public_url(environ)
-    hosts = {f"{name}:{port}" for name in (host, *LOOPBACK)} | listed_hosts(environ)
+    ports = {port, listen_port(port, environ)}
+    hosts = {f"{name}:{bound}" for name in (host, *LOOPBACK) for bound in ports} | listed_hosts(environ)
     return hosts | ({public.netloc} if public else set())
 
 

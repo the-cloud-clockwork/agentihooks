@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__backfill:035cd74950d5b8f8a8f7fc93394c6e9179c8cb9e4cbbf7bc31ffe5e8a3fdf23e": {
+    "reader": "Standards reader",
+    "reason": "State get_many preserves input order and cardinality, returning an entry or None for every key. Memory and NATS answer every key, so disabling zip strictness changes no result or exception for conforming stores."
+  }
+}

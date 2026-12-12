@@ -47,7 +47,7 @@ jobs:
 
       - name: Set up uv
         if: steps.key.outputs.hit != 'true'
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: ./.github/actions/setup-uv
         with:
           version: "0.12.23"
           # Published sha256 of uv-x86_64-unknown-linux-gnu.tar.gz; this setup-uv release knows checksums only up to 0.12.17.

@@ -12,6 +12,13 @@ export function h(tag, attrs, ...kids) {
   return el;
 }
 
+export function setText(el, text) {
+  if (el.textContent === text) return;
+  const node = el.firstChild;
+  if (node && node.nodeType === Node.TEXT_NODE && !node.nextSibling) node.data = text;
+  else el.textContent = text;
+}
+
 export function status(text, cls) {
   const el = $("status");
   el.textContent = text;

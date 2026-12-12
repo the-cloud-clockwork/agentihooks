@@ -89,9 +89,21 @@ def _reached(tree: Mapping[str, bytes], path: str, reached: set[str]) -> set[str
 def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes]) -> list[str | None]:
     """Return the hash of every manifest unit in the tree, None for a unit the tree no longer holds."""
     pairs = [name.split("::") for name in units]
-    sources = {pair[0] for pair in pairs}
-    hashes = {path: dep_manifest.unit_hashes(_text(tree[path])) for path in sources if path in tree}
-    return [hashes.get(path, {}).get(unit) for path, unit in pairs]
+    sources = {path: _text(tree[path]) for path in {pair[0] for pair in pairs} if path in tree}
+    hashes = {path: dep_manifest.unit_hashes(source) for path, source in sources.items()}
+    ambient = {
+        path: {name: hashes[path][name] for name in dep_manifest.ambient_units(source) if name in hashes[path]}
+        for path, source in sources.items()
+    }
+    keys: list[str | None] = []
+    for path, unit in pairs:
+        if unit not in hashes.get(path, {}):
+            keys.append(None)
+            continue
+        parents = dep_manifest.unit_dependencies(unit) - {unit}
+        scoped = {**ambient[path], **{name: hashes[path][name] for name in parents if name in hashes[path]}}
+        keys.append(_digest({"unit": hashes[path][unit], "ambient": scoped}))
+    return keys
 
 
 def broad(record: Mapping[str, Any]) -> bool:

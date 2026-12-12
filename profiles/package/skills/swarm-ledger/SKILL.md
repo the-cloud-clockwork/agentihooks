@@ -167,12 +167,17 @@ the member who `claim`ed it, else the orchestrator; chat starting `@name` belong
 - `answer added|edited on questions/<id>` — apply it to the work; reply with `comment`. An edit
   carries only the diff.
 - `checked|unchecked phases/<id>` — his ruling; unchecked means reopen.
-- `note …`, `comment …` — read and act; reply with `comment <item> <text>`.
+- `note …`, `comment …` — in a swarm, first answer the originating inbox item with `agentihooks msg reply <id> "<text>"`, then act. On a standalone watched ledger without an inbox, answer with `comment <item> <text>` on that same item first.
 - `checked followups/<id>` — he closed it; stop work on it.
 - `… deleted` — he withdrew it; stop acting on it.
-- `message added on chat` — the orchestrator answers at once with `say <text>`; the line ends with
-  `| REPLY RULES: …`, the ledger's `chat_instructions` (default: under 100 words unless the operator
-  asks in a separate message to expand). Follow it exactly.
+In a swarm, use these reply routes:
+
+- For a message from ledger chat or a ledger comment, answer first on that same message with `agentihooks msg reply <id> "<text>"`, so the answer shows under his line.
+- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.
+- Keep acknowledgements and completion replies on the originating message or pane.
+- An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.
+- `message added on chat` — follow its `| REPLY RULES: …`, the ledger's
+  `chat_instructions` (default: under 100 words unless the operator asks in a separate message to expand).
 - `sync requested` — the operator pressed Sync. It is owed by every crew member: re-read the whole
   ledger, act on every operator event you have not handled, update phase and follow-up states, your
   status comments and (orchestrator) the time left, then `ack`.

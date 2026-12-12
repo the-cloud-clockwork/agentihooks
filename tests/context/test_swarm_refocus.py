@@ -11,12 +11,11 @@ from scripts.swarm_ledger.repository.sqlite import DATABASE
 from tests.swarm_ledger import legacy_page
 
 OBLIGATIONS = (
-    "Master obligations: Troubleshoot with read diagnostics, plan with the operator, "
-    "configure the swarm, the ledger and his environment through agentihooks, "
-    "handle inbox items, keep progress current through agentihooks api and judge it; "
-    "never edit code or configs in a repository, commit, merge or claim a task.\n"
-    "Every loop run agentihooks api --slug <slug> get focus; clear or fix each focus with nothing claimable. "
-    "An operator ordered focus is never cleared without his words.\n"
+    "Master obligations: Troubleshoot with read only diagnostics, plan with the operator, "
+    "configure the swarm, the ledger and the operator's environment with him through the agentihooks commands "
+    "and tools, handle operator inbox items, keep progress current through agentihooks api and judge it; "
+    "never edit code or config files in a repository, commit, merge or claim a task.\n"
+    "Every loop run agentihooks api --slug <slug> get focus; fix idle ones; only his words clear his orders.\n"
 )
 
 LEDGER = {
@@ -365,10 +364,17 @@ def test_the_master_block_and_skill_require_the_focus_read_every_loop() -> None:
     read = "agentihooks api --slug <slug> get focus"
     block = refocus.build_block({"title": "T"}, "master", 1500).partition("\nPlan: ")[0]
     assert read in block
-    assert "An operator ordered focus is never cleared without his words." in block
+    assert "only his words clear his orders." in block
     assert read not in refocus.build_block(LEDGER, "i1", 1500)
     skill = Path(refocus.__file__).parents[2] / "profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md"
     assert f"Every loop, read every focus: `{read}`" in skill.read_text().replace("\n  ", " ")
+
+
+@pytest.mark.feature("swarm-operator-focus-sticks")
+def test_the_master_focus_read_leaves_operator_orders_to_his_words() -> None:
+    assert refocus.FOCUS_READ.endswith("; fix idle ones; only his words clear his orders.")
+    assert "clear or fix" not in refocus.FOCUS_READ
+    assert refocus.FOCUS_READ in refocus.build_block({"title": "T"}, "master", 1500)
 
 
 def test_the_ledger_read_names_intent_and_the_focus_of_the_seat(tmp_path):

@@ -112,7 +112,8 @@ def _per_agent(figure: AgentCpu) -> str:
 def _host(measured: dict[str, Any], pending: int, figure: AgentCpu) -> list[tuple[int, str, str]]:
     cpus, load5 = measured["cpus"], measured["load5"]
     held = _held(pending)
-    limits = [_host_cpu(cpus, load5, measured.get("used_cpus"), measured.get("pod_load"), pending, figure)]
+    used, used5, pod_load = (measured.get(field) for field in ("used_cpus", "used_cpus5", "pod_load"))
+    limits = [_host_cpu(cpus, load5, used, used5, pod_load, pending, figure)]
     if all(field in measured for field in RAM_FIELDS):
         available, total = measured["available_mb"], measured["total_mb"]
         limits.append(
@@ -126,11 +127,16 @@ def _host(measured: dict[str, Any], pending: int, figure: AgentCpu) -> list[tupl
 
 
 def _host_cpu(
-    cpus: float, load5: float, used: float | None, pod_load: float | None, pending: int, figure: AgentCpu
+    cpus: float,
+    load5: float,
+    used: float | None,
+    used5: float | None,
+    pod_load: float | None,
+    pending: int,
+    figure: AgentCpu,
 ) -> tuple[int, str, str]:
     """The node CPU line: CPU used when the hive reads it, the five minute load only as a fallback and a guard that
-    binds while the hive's own CPU, its pod load when it runs in a pod and else the node's CPU used, is at or above
-    the swarm share."""
+    binds while the hive's own CPU is at or above the swarm share."""
     held = _held(pending)
     loaded = f"five minute load {load5:.2f} on {cpus} CPUs"
     if used is None:
@@ -140,7 +146,7 @@ def _host_cpu(
             f"{loaded}, {_per_agent(figure)}{held}, fits {{}} more {LINE}",
         )
     shown = f"{used:.2f} of {cpus} CPUs used, {loaded}"
-    own, measure = (used, "CPU used") if pod_load is None else (pod_load, f"pod load {pod_load:.2f}")
+    own, measure = _own(used, used5, pod_load)
     if 100 * load5 > HOST_PERCENT * cpus and 100 * own >= SWARM_PERCENT * cpus:
         return 0, CPU, f"{shown} with {measure} at or above the {SWARM_PERCENT} percent swarm share, fits {{}} more"
     return (
@@ -148,6 +154,16 @@ def _host_cpu(
         CPU,
         f"{shown}, {_per_agent(figure)}{held}, fits {{}} more {LINE}",
     )
+
+
+def _own(used: float, used5: float | None, pod_load: float | None) -> tuple[float, str]:
+    """The hive's own CPU the load guard judges: its pod load when it runs in a pod, else the node's CPU used or its
+    five minute average when that is higher, so one quiet reading does not release the guard."""
+    if pod_load is not None:
+        return pod_load, f"pod load {pod_load:.2f}"
+    if used5 is not None and used5 > used:
+        return used5, f"five minute CPU used {used5:.2f}"
+    return used, "CPU used"
 
 
 def _held(pending: int) -> str:

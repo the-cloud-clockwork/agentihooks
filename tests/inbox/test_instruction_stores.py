@@ -55,7 +55,12 @@ def test_new_note_retires_judged_old_note_without_reusing_numbers(client: Any) -
     assert memory.learn("eng-1@probe", "first", "old because replaced", 10) == (1, ())
     assert memory.learn("eng-1@probe", "second", "new because current", 20) == (2, (1,))
     notes = memory.learned("eng-1@probe")
-    assert notes[0]["retired"] == {"by": "second", "reason": "superseded by learned note 2", "at": 20}
+    assert notes[0]["retired"] == {
+        "by": "second",
+        "reason": "superseded by learned note 2",
+        "at": 20,
+        "successor": 2,
+    }
     assert notes[1]["text"] == "new because current"
     assert memory.learn("eng-1@probe", "third", "unrelated because needed", 30) == (3, ())
 
@@ -67,6 +72,21 @@ def test_lower_note_preserves_canon_and_canon_can_replace_canon(client: Any) -> 
     assert memory.learn("master@probe", "master", "current because note", 20) == (2, ())
     assert "retired" not in memory.learned("master@probe")[0]
     assert memory.learn("master@probe", "master", "current because canon", 30, "canon") == (3, (1,))
+
+
+@pytest.mark.feature("loud-demotion")
+def test_a_plain_note_supersedes_canon_only_once_it_is_demoted(client: Any) -> None:
+    memory = SeatMemory(client)
+    memory.learn("master@probe", "master", "old because canon", 10, "canon")
+    assert memory.learn("master@probe", "master", "current because note", 20) == (2, ())
+    memory.demote("master@probe", 1, "note", "operator", "one incident, never an order", 25)
+    assert memory.learn("master@probe", "master", "newer because note", 30) == (3, (1,))
+    assert memory.learned("master@probe")[0]["retired"] == {
+        "by": "master",
+        "reason": "superseded by learned note 3",
+        "at": 30,
+        "successor": 3,
+    }
 
 
 @pytest.mark.feature("swarm-instruction-register-stores")
@@ -655,6 +675,61 @@ def test_missing_vectors_skip_known_and_incoming_refs_and_stop_after_a_gateway_e
     assert found == {"known": "already indexed"}
 
 
+def refuse(refused: str, embedded: list[str]) -> Callable[[GatewayEmbedder, str], Vector]:
+    def embed(self: GatewayEmbedder, text: str) -> Vector:
+        embedded.append(text)
+        if text == refused:
+            raise ValueError("instruction embedding request failed")
+        return (1.0, 0.0)
+
+    return embed
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_new_note_gets_its_own_embedding_after_an_old_note_fails_to_backfill(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = SeatMemory(client)
+    with monkeypatch.context() as unconfigured:
+        unconfigured.delenv("AGENTIHOOKS_INSTRUCTION_REGISTER_KEY")
+        assert memory.learn("eng-1@probe", "first", "refused because the model rejects it", 10) == (1, ())
+    embedded: list[str] = []
+    monkeypatch.setattr(GatewayEmbedder, "embed", refuse("refused because the model rejects it", embedded))
+    failed: list[Outcome] = []
+    assert memory.learn("eng-1@probe", "second", "new because current", 20, failed=failed) == (2, ())
+    assert memory.learn("eng-1@probe", "third", "later because needed", 30, failed=failed) == (3, ())
+    assert embedded == [
+        "refused because the model rejects it",
+        "new because current",
+        "refused because the model rejects it",
+        "later because needed",
+    ]
+    assert sorted(RedisVectorStore(client).references("swarm:probe:seat:eng-1@probe")) == ["2", "3"]
+    assert [(outcome.instruction.ref, outcome.stored) for outcome in failed] == [("1", False), ("1", False)]
+    assert all(outcome.reason.startswith("embed: ") for outcome in failed)
+
+
+@pytest.mark.feature("swarm-instruction-register-stores")
+def test_new_culture_line_gets_its_own_embedding_after_an_old_line_fails_to_backfill(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    culture = SwarmCulture(client)
+    client.set(culture.key("probe"), "# Culture\n- refused guidance\n")
+    embedded: list[str] = []
+    monkeypatch.setattr(GatewayEmbedder, "embed", refuse("- refused guidance", embedded))
+    failed: list[Outcome] = []
+    assert culture.add("probe", "new guidance", failed=failed) == "# Culture\n- refused guidance\n- new guidance\n"
+    culture.add("probe", "later guidance", failed=failed)
+    assert embedded == ["- refused guidance", "- new guidance", "- refused guidance", "- later guidance"]
+    stored = RedisVectorStore(client).nearest("swarm:probe:culture", (1.0, 0.0), 10)
+    assert sorted(item.instruction.text for item in stored) == ["- later guidance", "- new guidance"]
+    assert [(outcome.instruction.text, outcome.stored) for outcome in failed] == [
+        ("- refused guidance", False),
+        ("- refused guidance", False),
+    ]
+    assert all(outcome.reason.startswith("embed: ") for outcome in failed)
+
+
 @pytest.mark.parametrize(
     "separator", ["\n", "\r", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 )
@@ -703,8 +778,8 @@ def test_missing_vectors_report_each_line_they_could_not_index_and_index_the_res
     engine = Register(embedder, MemoryReranker(), MemoryJudge(), store, MemorySource({"namespace": entries}))
 
     assert swarm.index_missing(engine, client, "namespace", "incoming") == (
-        Outcome(entries[0], reason="embed: 'unavailable guidance'"),
-        Outcome(entries[1], reason="store: store down"),
+        Outcome(entries[0], reason="embed: 'unavailable guidance'", failed_stages=("embed",)),
+        Outcome(entries[1], reason="store: store down", failed_stages=("store",)),
     )
     assert vectors.references("namespace") == ("missing",)
 
@@ -728,8 +803,18 @@ def test_learned_and_culture_add_report_a_stored_line_whose_selection_failed(
     assert memory.learn("eng-1@probe", "second", "new because current", 20, failed=failed) == (2, ())
     assert culture.add("probe", "new guidance", failed=failed) == "- old guidance\n- new guidance\n"
     assert failed == [
-        Outcome(Instruction("2", "new because current"), stored=True, reason="selection: judge down"),
-        Outcome(culture_entries("- new guidance")[0], stored=True, reason="selection: judge down"),
+        Outcome(
+            Instruction("2", "new because current"),
+            stored=True,
+            reason="selection: judge down",
+            failed_stages=("selection",),
+        ),
+        Outcome(
+            culture_entries("- new guidance")[0],
+            stored=True,
+            reason="selection: judge down",
+            failed_stages=("selection",),
+        ),
     ]
 
 

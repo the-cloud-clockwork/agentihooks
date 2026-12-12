@@ -11,12 +11,18 @@ from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.swarm_ledger import chat_receipts
 
 
-def test_master_rule_answers_each_operator_chat_with_first_tool_call():
+def test_master_rule_answers_each_operator_chat_with_first_tool_call() -> None:
     rule = Path(__file__).resolve().parents[2] / "profiles/package/roles/master/.claude/rules/master-role.md"
     text = rule.read_text()
-    assert "Answer every operator chat message with your first tool call" in text
-    assert "say what you will do" in text
-    assert "follow with the result" in text
+    assert (
+        "For a message from ledger chat or a ledger comment, answer first on that same message with "
+        '`agentihooks msg reply <id> "<text>"`, so the answer shows under his line.'
+    ) in text
+    assert (
+        "Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger." in text
+    )
+    assert "say what you will do" not in text
+    assert "follow with the result" not in text
 
 
 def test_server_receives_master_chat_immediately_without_consuming_the_inbox(inbox):

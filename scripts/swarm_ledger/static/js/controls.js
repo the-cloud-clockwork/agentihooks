@@ -16,6 +16,7 @@ const LANE_STEP = /^(eng|ci|plan)_(up|down)$/;
 
 let models = {};
 let applied = null;
+let controlsSignature = null;
 
 async function loadModels() {
   try {
@@ -150,11 +151,20 @@ function renderFocus(config) {
   $("swarm-scaling").after(row);
 }
 
-export function renderControls() {
+function controlState() {
   const config = swarm ? swarm.config : {};
-  renderFocus(config);
   const auto = config.scaling === "auto", ceilings = swarm ? laneCeilings(swarm) : {};
   if (auto) for (const key of Object.keys(ceilings)) delete capDraft[key];
+  const signature = JSON.stringify([!!swarm, config, swarm && swarm.compact_limit, swarm && swarm.master_affinity, swarm && swarm.gate_modes,
+    swarm && swarm.commands, ceilings, capDraft, models, pageLimits(), pending, applied, doctorOn(swarm)]);
+  return { config, auto, ceilings, signature };
+}
+
+export function renderControls() {
+  const { config, auto, ceilings, signature } = controlState();
+  if (controlsSignature === signature) return;
+  controlsSignature = signature;
+  renderFocus(config);
   const changes = swarm ? capChanges(capValues(swarm), capDraft, pageLimits(), models) : { body: {}, bad: [] };
   const off = swarm ? { ...swarmControls(config.state), ...capBounds(capCurrent(), pageLimits()), apply: !unsent(changes.body) && !changes.bad.length } : swarmControls("");
   for (const btn of [...$("swarm-box").querySelectorAll("button[data-swarm]"), ...$("closed-banner").querySelectorAll("button[data-swarm]")]) {
@@ -303,8 +313,6 @@ export function wireSwarm() {
       return renderSwarm(swarm);
     }
     if (event.target.closest("#overlays-apply:not(:disabled)")) return swarmControl({ action: "set", overlays: overlayChanges(swarm) }, "overlays");
-    const recovery = event.target.closest("button[data-recovery-choice]");
-    if (recovery && !recovery.disabled) return swarmControl({ action: "restore-decision", agent: recovery.dataset.agent, choice: recovery.dataset.recoveryChoice });
     const restore = event.target.closest("button[data-restore-choice]");
     if (restore && !restore.disabled) return swarmControl({ action: "restore-decision", agent: restore.dataset.agent, choice: restore.dataset.restoreChoice });
     const btn = event.target.closest("button[data-swarm]");

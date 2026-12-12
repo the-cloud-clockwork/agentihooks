@@ -194,6 +194,22 @@ def test_an_unknown_verdict_is_refused_naming_every_verdict() -> None:
     assert str(refused.value) == f"verdict must be one of {', '.join(verdicts)}"
 
 
+@pytest.mark.feature("ledger-write-route-falls-back-to-404")
+def test_a_post_to_an_unmatched_route_is_refused_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    built, sent = handler(monkeypatch, b"", {})
+    built.path = "/not-a-version-one-route"
+    built.do_POST()
+    assert sent == [(404, "not found", "text/plain")]
+
+
+@pytest.mark.feature("ledger-write-route-falls-back-to-404")
+def test_a_put_to_an_unmatched_route_is_refused_no_such_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
+    built, sent = handler(monkeypatch, b"", {})
+    built.path = "/not-a-version-one-route"
+    built.do_PUT()
+    assert sent == [(404, "no such ledger", "text/plain")]
+
+
 def test_the_upkeep_waits_its_interval_after_each_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     stopping = threading.Event()
     waited: list[float] = []
@@ -212,6 +228,30 @@ def test_the_upkeep_waits_its_interval_after_each_pass(monkeypatch: pytest.Monke
     monkeypatch.setattr(api_service.server, "scheduled_wait", wait)
     api_service.upkeep(stopping, 7.5)
     assert waited == [7.5]
+
+
+def test_an_upkeep_pass_leaves_the_ledger_cache_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    stopping = threading.Event()
+    forgotten: list[int] = []
+
+    def idle() -> None:
+        return None
+
+    def wait(interval: float) -> None:
+        stopping.set()
+
+    def forget() -> int:
+        forgotten.append(1)
+        return 0
+
+    monkeypatch.setattr(api_service.ledger_bin, "tidy", idle)
+    monkeypatch.setattr(api_service, "bin_closed_without_swarm", idle)
+    monkeypatch.setattr(api_service, "expire_alerts", idle)
+    monkeypatch.setattr(api_service, "unrelayed", dict)
+    monkeypatch.setattr(api_service.server, "scheduled_wait", wait)
+    monkeypatch.setattr(api_service.server.stored, "forget", forget, raising=False)
+    api_service.upkeep(stopping, 1.0)
+    assert forgotten == []
 
 
 def test_the_write_handler_hands_its_request_address_and_server_to_the_http_handler(

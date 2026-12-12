@@ -15,7 +15,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from scripts.type_gate import DIRECT_IMPORTERS
+from scripts import ci_cpu_quota
+from scripts.type_gate import DIRECT_IMPORTERS, worker_count
 
 PYTHON = "3.12"
 LOCK = ".github/test-requirements.lock"
@@ -27,6 +28,8 @@ HOME = Path.home() / ".cache" / "agentihooks" / "type-env"
 READY = "ready"
 STALE_SECONDS = 7 * 24 * 3600
 MAX_ENVIRONMENTS = 3
+TYPE_WORKERS = "AGENTIHOOKS_TYPE_WORKERS"
+FLOOR = 2
 
 
 def key(root: Path) -> str:
@@ -115,17 +118,34 @@ def _prune(home: Path, keep: Path) -> None:
             lock_path.unlink()
 
 
+def workers() -> int:
+    """Return the type gate's own checker count raised to two, never above the CPUs this process may use.
+
+    Those CPUs are the allowed CPUs, or every host CPU where affinity is unavailable, bounded by the cgroup CPU quota.
+    """
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    return min(max(FLOOR, worker_count()), ci_cpu_quota.worker_count(cpus, ci_cpu_quota.quota_cpus()))
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run a type gate copy with the CI matched interpreter, forwarding every argument it does not own.
 
-    The run holds a shared lock on its environment, so a concurrent prune leaves it in place.
+    The run holds a shared lock on its environment, so a concurrent prune leaves it in place. The gate gets the count
+    `workers` returns as AGENTIHOOKS_TYPE_WORKERS unless the caller's environment sets one.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--grader", type=Path, default=Path("scripts/type_gate.py"))
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--direct-importers", action="store_true")
     args, forwarded = parser.parse_known_args(argv)
-    env = {**os.environ, DIRECT_IMPORTERS: "1"} if args.direct_importers else None
+    env = dict(os.environ)
+    if TYPE_WORKERS not in env:
+        env[TYPE_WORKERS] = str(workers())
+    if args.direct_importers:
+        env[DIRECT_IMPORTERS] = "1"
     try:
         python = environment(args.root)
         target = python.parents[1]

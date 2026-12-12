@@ -30,11 +30,21 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     jobs = workflow["jobs"]
     scan = jobs["sonar"]
-    assert scan["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect"]
+    assert scan["needs"] == [
+        "select",
+        "reuse",
+        "admission",
+        "lab-verdict",
+        "collect",
+        "unit",
+        "unit-selected",
+        "sonar-prepare",
+    ]
     merge = next(step for step in scan["steps"] if step.get("name") == "Merge shard coverage")
     assert "pytest" not in merge["run"]
     assert "combine.sh" in merge["run"]
-    assert set(merge["env"]) == {"SHARDS", "SCOPE"}
+    assert set(merge["env"]) == {"SHARDS", "SCOPE", "SOURCE_PARSE_SOCKET"}
+    assert merge["env"]["SOURCE_PARSE_SOCKET"] == "${{ steps.source-parse.outputs.socket }}"
     assert "sonar" in jobs["gate-required"]["needs"]
     assert not (ROOT / ".github/workflows/sonar-scan.yml").exists()
 
@@ -53,9 +63,9 @@ def _sonar_steps() -> tuple[list[dict], list[str | None]]:
     return steps, [step.get("name") for step in steps]
 
 
-def test_sonar_starts_beside_the_shards_and_takes_each_shards_coverage_as_it_lands() -> None:
+def test_sonar_takes_each_shards_coverage_after_the_producers_finish() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert not {"unit", "unit-selected"} & set(jobs["sonar"]["needs"])
+    assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
     steps, names = _sonar_steps()
     arrivals = steps[names.index("Take each shard's coverage as it lands")]
     assert arrivals["uses"] == "actions/github-script@v7"
@@ -71,7 +81,8 @@ def test_sonar_starts_beside_the_shards_and_takes_each_shards_coverage_as_it_lan
     }
     order = [
         "Install coverage",
-        "Carry the pull request runs' coverage of the reused tests",
+        "Download prepared pull request coverage",
+        "Verify prepared pull request coverage",
         "Take each shard's coverage as it lands",
         "Take each selected leg's latest branch coverage",
         "Merge shard coverage",
@@ -85,9 +96,9 @@ def test_sonar_starts_beside_the_shards_and_takes_each_shards_coverage_as_it_lan
 def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     sonar, after = jobs["sonar"], jobs["sonar-after-unit"]
-    assert after["needs"] == [*sonar["needs"], "unit"]
+    assert after["needs"] == ["select", "reuse", "admission", "lab-verdict", "collect", "unit"]
     assert after["steps"] == sonar["steps"]
-    shared = ("runs-on", "timeout-minutes", "outputs", "permissions")
+    shared = ("timeout-minutes", "outputs", "permissions")
     assert {key: after[key] for key in shared} == {key: sonar[key] for key in shared}
     assert after["env"] == {key: value for key, value in sonar["env"].items() if key != "SONAR_HAND_OFF"}
     assert "||" not in after["if"]
@@ -101,13 +112,16 @@ def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     assert sonar["name"] == (
         "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar' }}"
     )
-    assert ci_budget.BUDGETS["sonar-after-unit"] == ci_budget.BUDGETS["sonar"]
+    assert {key: ci_budget.BUDGETS[key] for key in ("sonar", "sonar-after-unit")} == {
+        "sonar": 240,
+        "sonar-after-unit": 570,
+    }
 
 
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
-def test_sonar_hands_a_dev_push_off_and_keeps_starting_beside_the_shards() -> None:
+def test_sonar_hands_a_dev_push_off_without_checkout_or_evidence_upload() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert not {"unit", "unit-selected"} & set(jobs["sonar"]["needs"])
+    assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
     assert (
         jobs["sonar"]["env"]["SONAR_HAND_OFF"] == "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}"
     )
@@ -178,9 +192,11 @@ def test_the_queue_watch_token_stays_under_its_one_hour_lifetime() -> None:
     assert module.BOUND < 60 * 60
 
 
-def test_sonar_waits_for_the_shards_on_a_standard_runner_so_its_scan_keeps_its_cpu() -> None:
+@pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
+def test_pr_sonar_uses_light_pool_while_dev_analysis_keeps_standard_pool() -> None:
     classes = json.loads((ROOT / ".github/runner-classes.json").read_text())
-    assert classes["test.yml/sonar"] == "standard"
+    assert classes["test.yml/sonar"] == "light"
+    assert classes["test.yml/sonar-after-unit"] == "standard"
 
 
 def test_a_shard_uploads_its_flake_report_after_its_coverage() -> None:
@@ -188,11 +204,9 @@ def test_a_shard_uploads_its_flake_report_after_its_coverage() -> None:
     unit = [step.get("name") for step in jobs["unit"]["steps"]]
     assert unit.index("Upload coverage") < unit.index("Record flaky tests") < unit.index("Upload the flake report")
     selected = [step.get("name") for step in jobs["unit-selected"]["steps"]]
-    assert (
-        selected.index("Upload this leg's branch coverage")
-        < selected.index("Upload coverage")
-        < selected.index("Upload selected test flakes")
-    )
+    assert selected.index("Record flaky tests") < selected.index("Upload selected test records")
+    upload = jobs["unit-selected"]["steps"][selected.index("Upload selected test records")]
+    assert {".coverage", "flakes.jsonl"} <= set(upload["with"]["path"].split())
 
 
 def test_combine_takes_each_report_flattened_as_it_landed(tmp_path: Path) -> None:
@@ -430,7 +444,9 @@ def _stubbed_combine_tree(
         _RENDEZVOUS
         + f"""
 if sys.argv[1] == "xml":
+    import gc
     out = Path(sys.argv[sys.argv.index("-o") + 1])
+    Path(f"{{out.stem}}.collector").write_text(str(gc.isenabled()))
     meet("xml.started", "lcov.started", "the JS conversion never ran beside the XML")
     Path(f"{{out}}.part").touch()
     deadline = time.monotonic() + 5
@@ -493,10 +509,18 @@ def test_the_python_coverage_xml_runs_in_parts_beside_each_other(tmp_path: Path)
     assert ET.parse(tmp_path / "coverage.xml").getroot().get("lines-valid") == "2"
 
 
+@pytest.mark.feature("sonar-coverage-xml-parts-without-garbage-collector")
 def test_a_failed_coverage_xml_part_fails_the_merge_with_its_code(tmp_path: Path) -> None:
     result = _stubbed_combine_tree(tmp_path, xml_exit=5, parts=2)
     assert result.returncode == 5, result.stdout + result.stderr
     assert not (tmp_path / "coverage.xml").exists()
+
+
+@pytest.mark.feature("sonar-coverage-xml-parts-without-garbage-collector")
+def test_each_coverage_xml_part_runs_without_the_cyclic_garbage_collector(tmp_path: Path) -> None:
+    result = _stubbed_combine_tree(tmp_path, parts=2)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sorted(path.read_text() for path in tmp_path.glob("*.collector")) == ["False", "False"]
 
 
 def _xml_shape(path: Path) -> tuple[dict[str, str], list[str | None], list[object]]:
@@ -512,6 +536,7 @@ def _xml_shape(path: Path) -> tuple[dict[str, str], list[str | None], list[objec
     return head, [source.text for source in root.iter("source")], packages
 
 
+@pytest.mark.feature("sonar-coverage-xml-parts-without-garbage-collector")
 def test_the_parallel_coverage_xml_equals_the_single_report_across_packages(tmp_path: Path) -> None:
     sources = {
         "hooks/__init__.py": "",
@@ -557,6 +582,17 @@ cov.save()
     joined, single = _xml_shape(tmp_path / "coverage.xml"), _xml_shape(tmp_path / "expected.xml")
     assert len(single[2]) == 4
     assert joined == single
+    one = subprocess.run(
+        [sys.executable, str(ROOT / ".github/coverage/parallel_xml.py"), config, "1", "one.xml"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert one.returncode == 0, one.stdout + one.stderr
+    stamp = re.compile(rb' timestamp="\d+"')
+    assert stamp.sub(b"", (tmp_path / "one.xml").read_bytes()) == stamp.sub(
+        b"", (tmp_path / "expected.xml").read_bytes()
+    )
 
 
 def test_the_xml_split_keeps_each_folder_whole_and_balances_the_parts_by_size(
@@ -580,11 +616,12 @@ def test_the_xml_split_keeps_each_folder_whole_and_balances_the_parts_by_size(
     assert module.split(["gone/x.py"], 4) == [["gone/x.py"]]
 
 
-def test_coverage_options_do_not_reach_nested_test_runners(tmp_path):
+def test_coverage_options_do_not_reach_nested_test_runners(tmp_path: Path) -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     step = next(step for step in workflow["jobs"]["unit"]["steps"] if step.get("name") == "Run tests")
     invocation = shlex.split(step["run"].partition("ci_cpu_quota) && ")[2].split(" tests/", 1)[0])
-    invocation[0] = sys.executable
+    assert invocation[:4] == ["env", "-u", "CI_QUEUE_TOKEN", "python"]
+    invocation[3] = sys.executable
     fixture = tmp_path / "test_environment.py"
     fixture.write_text("import os\ndef test_nested_runner_environment():\n    assert not os.getenv('PYTEST_ADDOPTS')\n")
     result = subprocess.run(

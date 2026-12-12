@@ -1,0 +1,16 @@
+rules:
+  - id: hub-deliberate-exit-record-order
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Keep deliberate exit intent until the exiting claim update succeeds. Resume classification must inspect
+      the record without consuming it so a transport failure cannot turn an intentional exit into a crash.
+    paths:
+      include:
+        - /scripts/hub/
+        - hub-deliberate-exit-record-order.py
+    patterns:
+      - pattern-inside: |
+          def _resumed(...):
+              ...
+      - pattern: deliberate_exit.take(...)

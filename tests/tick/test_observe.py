@@ -138,6 +138,7 @@ def test_the_start_and_observe_steps_sit_in_their_groups_in_legacy_order() -> No
         "track outages",
         "verify",
         "lab capacity",
+        "quota pace sample",
     ]
     assert len(observe.STEPS) == 15
 

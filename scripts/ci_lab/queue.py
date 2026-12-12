@@ -6,16 +6,19 @@ from dataclasses import dataclass
 from itertools import batched
 from typing import Any
 
+from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.outcomes import LOST, UNGRADED
 from scripts.ci_lab.units import Unit
 
-__all__ = ["BAND", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
+__all__ = ["BAND", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
 
 PREFIX = "agentihooks-ci:queue:"
 RANKS = len(CLASSES)
 UNRANKED = RANKS
 BAND = 2**40
+LAG = BAND // 2
+QUEUE = CLASSES.index("queue")
 PAGE = 64
 BATCH = 500
 RETENTION_MS = 6 * 60 * 60 * 1000
@@ -25,6 +28,11 @@ RETENTION_MS = 6 * 60 * 60 * 1000
 class Requirement:
     slots: int = 1
     capabilities: frozenset[str] = frozenset()
+    memory_bytes: int = 0
+
+
+def charged(units: Sequence[Unit]) -> dict[str, Requirement]:
+    return {unit.key: Requirement(memory_bytes=resources.memory_for(unit.kind)) for unit in units}
 
 
 DEFAULT = Requirement()
@@ -45,27 +53,34 @@ class Job:
     leased_ms: int = 0
     rank: int = UNRANKED
     graded_commit: str = ""
+    lease_history: tuple[dict[str, int | str], ...] = ()
 
 
 SCORE = f"""
 local function rank_of(job) return tonumber(redis.call('HGET', job, 'rank') or {RANKS}) end
+local function lag_of(job) return tonumber(redis.call('HGET', job, 'lag') or 0) end
 local function score(counter, rank) return counter - ({RANKS} - rank) * {BAND} end
 """
 
 RESTARTED = ", ".join(f"{outcome} = true" for outcome in sorted(UNGRADED))
+
+PULL_REQUEST = 1
 
 ENQUEUE = (
     SCORE
     + f"""
 local ungraded = {{{RESTARTED}}}
 local rank = tonumber(ARGV[3])
+local lag = tonumber(ARGV[4])
 if redis.call('HSETNX', KEYS[1], 'head', ARGV[2]) == 0 then
   if not ungraded[redis.call('HGET', KEYS[1], 'outcome')] then
     local placed = redis.call('ZSCORE', KEYS[2], ARGV[1])
     local held = rank_of(KEYS[1])
     if placed and rank < held then
       redis.call('HSET', KEYS[1], 'rank', rank)
-      redis.call('ZADD', KEYS[2], score(tonumber(placed), rank) - score(0, held), ARGV[1])
+      redis.call('ZADD', KEYS[2], score(tonumber(placed) - lag_of(KEYS[1]), rank) - score(0, held) + lag, ARGV[1])
+      if lag == 0 then redis.call('HDEL', KEYS[1], 'lag')
+      else redis.call('HSET', KEYS[1], 'lag', lag) end
     end
     return 0
   end
@@ -73,8 +88,8 @@ if redis.call('HSETNX', KEYS[1], 'head', ARGV[2]) == 0 then
   redis.call('SREM', KEYS[5], ARGV[1])
   redis.call('HSET', KEYS[1], 'head', ARGV[2])
 end
-for index = 4, #ARGV, 2 do redis.call('HSET', KEYS[1], ARGV[index], ARGV[index + 1]) end
-redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank), ARGV[1])
+for index = 5, #ARGV, 2 do redis.call('HSET', KEYS[1], ARGV[index], ARGV[index + 1]) end
+redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank) + lag, ARGV[1])
 redis.call('SADD', KEYS[4], ARGV[1])
 return 1
 """
@@ -87,9 +102,28 @@ redis.call('SREM', KEYS[3], ARGV[1])
 return 1
 """
 
-CLAIM = """
+RETIRE = """
+if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+redis.call('HSET', KEYS[1], 'retired', '1')
+if redis.call('HGET', KEYS[1], 'state') ~= 'pending' then return 0 end
 if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
-redis.call('HSET', KEYS[1], 'state', 'leased', 'worker', ARGV[2], 'token', ARGV[3], 'leased_ms', ARGV[5])
+redis.call('SREM', KEYS[3], ARGV[1])
+redis.call('DEL', KEYS[1])
+return 1
+"""
+
+CLAIM = """
+local used = 0
+for _, job in ipairs(redis.call('ZRANGE', KEYS[3], 0, -1)) do
+  local key = ARGV[8] .. job
+  if redis.call('HGET', key, 'worker') == ARGV[2] then
+    used = used + tonumber(redis.call('HGET', key, 'memory_bytes') or ARGV[9])
+  end
+end
+if used + tonumber(ARGV[7]) > tonumber(ARGV[6]) then return 0 end
+if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
+redis.call('HSET', KEYS[1], 'memory_bytes', ARGV[7])
+redis.call('HSET', KEYS[1], 'state', 'leased', 'worker', ARGV[2], 'token', ARGV[3], 'leased_ms', ARGV[5], 'heartbeat_ms', 0, 'expires_ms', ARGV[4])
 redis.call('ZADD', KEYS[3], ARGV[4], ARGV[1])
 redis.call('SMOVE', KEYS[4], KEYS[5], ARGV[1])
 return 1
@@ -104,6 +138,7 @@ EXTEND = """
 if ARGV[2] == '' or redis.call('HGET', KEYS[1], 'token') ~= ARGV[2] then return 0 end
 if not redis.call('ZSCORE', KEYS[2], ARGV[1]) then return 0 end
 redis.call('ZADD', KEYS[2], ARGV[3], ARGV[1])
+redis.call('HSET', KEYS[1], 'heartbeat_ms', ARGV[4], 'expires_ms', ARGV[3])
 return 1
 """
 
@@ -122,12 +157,20 @@ REAP = (
     + """
 local expires = redis.call('ZSCORE', KEYS[2], ARGV[1])
 if not expires or tonumber(expires) > tonumber(ARGV[2]) then return '' end
+local history = cjson.decode(redis.call('HGET', KEYS[1], 'lease_history') or '[]')
+table.insert(history, {
+  leased_ms = tonumber(redis.call('HGET', KEYS[1], 'leased_ms') or 0),
+  heartbeat_ms = tonumber(redis.call('HGET', KEYS[1], 'heartbeat_ms') or 0),
+  expires_ms = tonumber(expires), reaped_ms = tonumber(ARGV[2]),
+  worker = redis.call('HGET', KEYS[1], 'worker') or ''
+})
+redis.call('HSET', KEYS[1], 'lease_history', cjson.encode(history), 'expires_ms', expires)
 local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or 0)
 redis.call('ZREM', KEYS[2], ARGV[1])
-if attempts < tonumber(ARGV[3]) then
+if attempts < tonumber(ARGV[3]) and redis.call('HGET', KEYS[1], 'retired') ~= '1' then
   redis.call('HINCRBY', KEYS[1], 'attempts', 1)
   redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'token', '')
-  redis.call('ZADD', KEYS[3], score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])), ARGV[1])
+  redis.call('ZADD', KEYS[3], score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
   redis.call('SMOVE', KEYS[5], KEYS[6], ARGV[1])
   redis.call('PERSIST', KEYS[1])
   return 'pending'
@@ -143,12 +186,32 @@ return 'lost'
 RETRY = (
     SCORE
     + """
-if redis.call('HGET', KEYS[1], 'state') ~= 'done' then return 0 end
+if redis.call('HGET', KEYS[1], 'state') ~= 'done' or redis.call('HGET', KEYS[1], 'retired') == '1' then return 0 end
+local history = cjson.decode(redis.call('HGET', KEYS[1], 'lease_history') or '[]')
+table.insert(history, {
+  leased_ms = tonumber(redis.call('HGET', KEYS[1], 'leased_ms') or 0),
+  heartbeat_ms = tonumber(redis.call('HGET', KEYS[1], 'heartbeat_ms') or 0),
+  expires_ms = tonumber(redis.call('HGET', KEYS[1], 'expires_ms') or 0),
+  outcome = redis.call('HGET', KEYS[1], 'outcome') or '',
+  worker = redis.call('HGET', KEYS[1], 'worker') or ''
+})
+redis.call('HSET', KEYS[1], 'lease_history', cjson.encode(history))
 redis.call('HINCRBY', KEYS[1], 'attempts', 1)
 redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'outcome', '')
-redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank_of(KEYS[1])), ARGV[1])
+redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
 redis.call('SMOVE', KEYS[4], KEYS[5], ARGV[1])
 redis.call('PERSIST', KEYS[1])
+return 1
+"""
+)
+
+DEMOTE = (
+    SCORE
+    + f"""
+if rank_of(KEYS[1]) ~= {QUEUE} or redis.call('HEXISTS', KEYS[1], 'lag') == 1 then return 0 end
+redis.call('HSET', KEYS[1], 'lag', {LAG})
+local placed = redis.call('ZSCORE', KEYS[2], ARGV[1])
+if placed then redis.call('ZADD', KEYS[2], tonumber(placed) + {LAG}, ARGV[1]) end
 return 1
 """
 )
@@ -200,7 +263,11 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
             members=tuple(json.loads(record["members"])),
             manifest_digest=record.get("manifest_digest", ""),
         ),
-        requirement=Requirement(slots=int(record["slots"]), capabilities=frozenset(json.loads(record["capabilities"]))),
+        requirement=Requirement(
+            slots=int(record["slots"]),
+            capabilities=frozenset(json.loads(record["capabilities"])),
+            memory_bytes=max(int(record.get("memory_bytes", 0)), resources.memory_for(record["kind"])),
+        ),
         state=record["state"],
         attempts=int(record["attempts"]),
         worker=record["worker"],
@@ -210,6 +277,7 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
         leased_ms=int(record.get("leased_ms", 0)),
         rank=int(record.get("rank", UNRANKED)),
         graded_commit=record.get("graded_commit", ""),
+        lease_history=tuple(json.loads(record.get("lease_history", "[]"))),
     )
 
 
@@ -220,6 +288,7 @@ class Queue:
         self.client = client
         self._enqueue = client.register_script(ENQUEUE)
         self._drop = client.register_script(DROP)
+        self._retire = client.register_script(RETIRE)
         self._claim = client.register_script(CLAIM)
         self._extend = client.register_script(EXTEND)
         self._finish = client.register_script(FINISH)
@@ -228,6 +297,7 @@ class Queue:
         self._prune = client.register_script(PRUNE)
         self._tally = client.register_script(TALLY)
         self._drain = client.register_script(DRAIN)
+        self._demote = client.register_script(DEMOTE)
 
     def enqueue(
         self,
@@ -245,7 +315,8 @@ class Queue:
         known job still pending under a less urgent rank moves to this one and keeps its place by enqueue order. A
         known job that ended without a verdict, lost, crashed or unable to run, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
-        it again."""
+        it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class. A pull
+        request stats or mutant job takes that lag atomically on enqueue, replacement or rerank."""
         added: list[str] = []
         for unit in units:
             job = f"{head}:{unit.kind}:{unit.key}"
@@ -258,6 +329,7 @@ class Queue:
                 "members": json.dumps(unit.members),
                 "manifest_digest": unit.manifest_digest,
                 "slots": need.slots,
+                "memory_bytes": max(need.memory_bytes, resources.memory_for(unit.kind)),
                 "capabilities": json.dumps(sorted(need.capabilities)),
                 "state": "pending",
                 "attempts": 0,
@@ -266,9 +338,12 @@ class Queue:
                 "rank": rank,
                 "graded_commit": graded_commit,
             }
+            lag = LAG if rank == PULL_REQUEST and unit.kind in {"stats", "mutant"} else 0
+            if lag:
+                record["lag"] = lag
             fields = [item for pair in record.items() for item in pair]
             keys = [_job(job), _key("pending"), _key("seq"), _head(head, "pending"), _head(head, "done")]
-            if self._enqueue(keys=keys, args=[job, head, rank, *fields]):
+            if self._enqueue(keys=keys, args=[job, head, rank, lag, *fields]):
                 added.append(job)
         return added
 
@@ -287,6 +362,36 @@ class Queue:
         for job in jobs:
             self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
         return [job for job, dropped in zip(jobs, pipe.execute()) if dropped]
+
+    def retire(self, jobs: Sequence[str]) -> list[str]:
+        names = sorted(set(jobs))
+        pipe = self.client.pipeline()
+        for job in names:
+            head = job.partition(":")[0]
+            self._retire(keys=[_job(job), _key("pending"), _head(head, "pending")], args=[job], client=pipe)
+        return [job for job, dropped in zip(names, pipe.execute()) if dropped]
+
+    def retain(self, jobs: Sequence[str]) -> None:
+        pipe = self.client.pipeline()
+        for job in jobs:
+            pipe.hdel(_job(job), "retired")
+        pipe.execute()
+
+    def demote(self, head: str) -> list[str]:
+        """Mark every job of the head ranked in the queue class with LAG, half a class band, and move its pending
+        ones that far back now, so they lease after every unmarked queue class job and still before the next class,
+        in enqueue order among themselves; a leased or finished job carries the mark into a requeue or a retry. A job
+        already marked or ranked in another class is left as it is, so a repeat moves nothing. The head's pending,
+        leased and done sets are read in one pipeline and the jobs marked in another, neither opening a transaction;
+        return the jobs marked now."""
+        pipe = self.client.pipeline(transaction=False)
+        for state in ("pending", "leased", "done"):
+            pipe.smembers(_head(head, state))
+        jobs = sorted(set[str]().union(*pipe.execute()))
+        pipe = self.client.pipeline(transaction=False)
+        for job in jobs:
+            self._demote(keys=[_job(job), _key("pending")], args=[job], client=pipe)
+        return [job for job, marked in zip(jobs, pipe.execute()) if marked]
 
     def pending(self) -> list[str]:
         return list(self.client.zrange(_key("pending"), 0, -1))
@@ -341,18 +446,39 @@ class Queue:
     def token(self, job: str) -> str:
         return str(self.client.hget(_job(job), "token") or "")
 
-    def claim(self, job: Job, worker: str, token: str, expires_ms: int, leased_ms: int) -> bool:
-        """Lease a pending job to the worker from leased_ms; only one caller ever wins it."""
+    def claim(
+        self,
+        job: Job,
+        worker: str,
+        token: str,
+        expires_ms: int,
+        leased_ms: int,
+        memory_bytes: int = resources.UNBOUNDED,
+    ) -> bool:
         keys = [_job(job.id), _key("pending"), _key("leased"), _head(job.head, "pending"), _head(job.head, "leased")]
-        return bool(self._claim(keys=keys, args=[job.id, worker, token, expires_ms, leased_ms]))
+        return bool(
+            self._claim(
+                keys=keys,
+                args=[
+                    job.id,
+                    worker,
+                    token,
+                    expires_ms,
+                    leased_ms,
+                    memory_bytes,
+                    job.requirement.memory_bytes,
+                    _job(""),
+                    max(resources.MEMORY.values()),
+                ],
+            )
+        )
 
     def tally(self, job: Job) -> bool:
         """Mark the job's finished attempt counted; True only for the first caller of that attempt."""
         return bool(self._tally(keys=[_job(job.id)], args=[job.attempts]))
 
-    def extend(self, job: str, token: str, expires_ms: int) -> bool:
-        """Move the expiry of a lease the token holds."""
-        return bool(self._extend(keys=[_job(job), _key("leased")], args=[job, token, expires_ms]))
+    def extend(self, job: str, token: str, expires_ms: int, heartbeat_ms: int = 0) -> bool:
+        return bool(self._extend(keys=[_job(job), _key("leased")], args=[job, token, expires_ms, heartbeat_ms]))
 
     def finish(self, job: Job, token: str, outcome: str, retention_ms: int = RETENTION_MS) -> bool:
         """Record the outcome of a lease the token holds, its record and its head's done set expiring retention_ms
@@ -405,7 +531,8 @@ class Queue:
         return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms]))
 
     def retry(self, job: Job) -> bool:
-        """Move a finished job back to pending with one more attempt, its record kept with no expiry; False when it is
+        """Move a finished job back to pending with one more attempt, its record kept with no expiry and the finished
+        attempt's lease times, worker and outcome appended to its lease history in the same script; False when it is
         not finished."""
         keys = [_job(job.id), _key("pending"), _key("seq"), _head(job.head, "done"), _head(job.head, "pending")]
         return bool(self._retry(keys=keys, args=[job.id]))

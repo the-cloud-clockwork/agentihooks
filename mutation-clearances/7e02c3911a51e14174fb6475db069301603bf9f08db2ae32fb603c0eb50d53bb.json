@@ -1,0 +1,6 @@
+{
+  "scripts/master_claude_login.py:scripts.master_claude_login.x_prune:749b18d1896fbc6f8922e837f10714c5650ca208104c22a838a47f9e0f53b274": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its second argument unchanged at runtime, so replacing the target type with None leaves stored as the same holders mapping; live, the stale check, the write and the return are identical."
+  }
+}

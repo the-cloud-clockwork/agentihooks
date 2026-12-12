@@ -276,7 +276,7 @@ def test_a_head_cut_short_by_a_stop_during_its_expansion_is_started_by_the_next_
     assert run.lab.client.hlen(scheduler.WAITING) == 1
     raw = next(iter(run.lab.client.hgetall(scheduler.WAITING).values()))
     assert json.loads(raw)["starts"] == 1
-    again = Run(run.lab, run.lab.build(500, Policy(), None))
+    again = Run(run.lab, run.lab.build(500, Policy()))
     again.tick(2200)
     assert again.grade(head).run in again.lab.client.smembers(scheduler.LIVE)
     assert again.lab.client.hgetall(scheduler.WAITING) == {}

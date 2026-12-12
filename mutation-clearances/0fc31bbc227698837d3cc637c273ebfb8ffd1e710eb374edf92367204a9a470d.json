@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_main:6ef59bee6f2e9fe2586e2b18a7ea4c3fb082b3e054c86f009905379eb226daac": {
+    "reader": "standards-reader",
+    "reason": "The removed line is the final generic summary, not the tested allocation witness containing predecessor run, attempt and shard count. Exit status, admission and that witness remain intact; no downstream reader consumes this generic summary."
+  }
+}

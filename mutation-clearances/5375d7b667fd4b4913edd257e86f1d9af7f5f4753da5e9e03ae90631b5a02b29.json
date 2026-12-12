@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_v2/backup_jetstream.py:scripts.swarm_v2.backup_jetstream.x__restored:6f14c271ced045c36dbfb653ebfa49bf7aaa8906010e10ae889c67a8cbed6e61": {
+    "reader": "standards-reader",
+    "reason": "nats-py Base.as_dict skips every None field, so the staging request omits deny_purge and the server default of false applies, the same purge permission as deny_purge=False, so the gap purge and the final captured config update produce identical streams; removing the argument stays killed because the captured true would refuse the gap purge."
+  }
+}

@@ -118,6 +118,18 @@ def test_trace_plan_passes_a_grown_plan_without_a_size_answer():
     assert verdicts(trace_plan, "trace-plan", answers, params) == {"verdict": "pass"}
 
 
+@pytest.mark.feature("trace-plan-authorization-keeps-size")
+@pytest.mark.parametrize(("probabilities", "expected"), [((0.0, 0.0, 0.9), "fail"), ((0.9, 0.9, 0.9), "pass")])
+def test_trace_plan_rechecks_cuts_under_a_new_authorization_without_a_size_question(
+    probabilities: tuple[float, ...], expected: str
+) -> None:
+    plan = [trace_plan.Piece(f"piece {i}", ("src",), "needed") for i in range(3)]
+    params = trace_plan._params(plan, 0, False, ["new"], "")
+    answers = {f"piece_{i}": noul(value) for i, value in enumerate(probabilities)}
+    answers.update({f"covers_{i}_0": noul(0.0) for i in range(3)})
+    assert verdicts(trace_plan, "trace-plan", answers, params) == {"verdict": expected}
+
+
 def test_trace_plan_params_carry_each_piece_ruling():
     fresh = [
         trace_plan.Piece("tests", ("tests/test_a.py",), "proof"),

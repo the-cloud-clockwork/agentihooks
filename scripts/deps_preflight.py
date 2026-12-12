@@ -12,6 +12,8 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
+import socket
 import subprocess
 import sys
 import time
@@ -19,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hooks.context.profile_chain import layer_root
-from scripts import mcp_daemon, tool_deps
+from scripts import dependency_environment, mcp_daemon, tool_deps
 
 try:
     import fcntl
@@ -126,31 +128,81 @@ def stamp_fresh(*paths: Path) -> bool:
         stamp = json.loads(_stamp().read_text())
     except (OSError, ValueError):
         return False
-    return stamp.get("manifest_sha") == _sha(*paths) and time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
+    return (
+        stamp.get("failed") == []
+        and (not os.environ.get("AGENTIHOOKS_HIVE_ID") or stamp.get("hostname") == socket.gethostname())
+        and stamp.get("manifest_sha") == _sha(*paths)
+        and time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
+    )
 
 
 def _run(argv: tuple[str, ...], timeout: float) -> bool:
     try:
-        return subprocess.run(argv, capture_output=True, timeout=timeout, check=False).returncode == 0
+        return (
+            subprocess.run(
+                argv, capture_output=True, timeout=timeout, check=False, env=dependency_environment.environment()
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.SubprocessError):
         return False
 
 
+def _tail(text: str, lines: int = 10) -> str:
+    return "\n".join(text.splitlines()[-lines:])
+
+
+def _run_install(argv: tuple[str, ...], timeout: float) -> tuple[int, str]:
+    try:
+        result = subprocess.run(
+            argv, capture_output=True, timeout=timeout, check=False, env=dependency_environment.install_environment()
+        )
+        return result.returncode, _tail(result.stderr.decode(errors="replace"))
+    except subprocess.TimeoutExpired as exc:
+        stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        return -1, _tail(stderr) or f"timed out after {timeout}s"
+    except OSError as exc:
+        return -1, str(exc)
+
+
+_NPM_LIST_GLOBAL: tuple[str, ...] = ("npm", "ls", "--global")
+
+
+def _npm_packages(check: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    prefix_len = len(_NPM_LIST_GLOBAL)
+    if check[:prefix_len] != _NPM_LIST_GLOBAL:
+        return (), ()
+    rest = check[prefix_len:]
+    flags = tuple(token for token in rest if token.startswith("-"))
+    packages = tuple(token for token in rest if not token.startswith("-"))
+    return flags, packages
+
+
 def satisfied(dep: Dep) -> bool:
+    if dep.kind == "npm":
+        flags, packages = _npm_packages(dep.check)
+        if len(packages) > 1:
+            prefix = (*_NPM_LIST_GLOBAL, *flags)
+            results = [_run((*prefix, pkg), CHECK_TIMEOUT_SECONDS) for pkg in packages]
+            return all(results) if dep.present else not any(results)
     return _run(dep.check, CHECK_TIMEOUT_SECONDS) == dep.present
 
 
-def _record(dep: Dep, ok: bool) -> None:
+def _record(dep: Dep, ok: bool, *, exit_code: int = 0, stderr_tail: str = "") -> None:
     installs_log().parent.mkdir(parents=True, exist_ok=True)
     entry = {"ts": time.time(), "id": dep.id, "kind": dep.kind, "ok": ok, "affects_sessions": dep.affects_sessions}
+    if not ok:
+        entry["exit_code"] = exit_code
+        entry["stderr_tail"] = stderr_tail
     with installs_log().open("a") as fh:
         fh.write(json.dumps(entry) + "\n")
 
 
-def _fix(dep: Dep) -> bool:
-    ok = _run(dep.install, INSTALL_TIMEOUT_SECONDS) and satisfied(dep)
-    _record(dep, ok)
-    return ok
+def _fix(dep: Dep) -> tuple[bool, int, str]:
+    exit_code, stderr_tail = _run_install(dep.install, INSTALL_TIMEOUT_SECONDS)
+    ok = exit_code == 0 and satisfied(dep)
+    _record(dep, ok, exit_code=exit_code, stderr_tail=stderr_tail)
+    return ok, exit_code, stderr_tail
 
 
 @contextlib.contextmanager
@@ -187,19 +239,31 @@ def install_declared(*, quiet: bool) -> None:
             print(f"[agentihooks] deps: {exc}", file=sys.stderr)
 
 
-def ensure(*, quiet: bool = False) -> int:
+def _report_failure(dep: Dep, action: str, exit_code: int, stderr_tail: str, *, quiet: bool) -> None:
+    if quiet:
+        return
+    print(
+        f"[agentihooks] deps: {action} {dep.id} failed (argv={' '.join(dep.install)!r} exit={exit_code})",
+        file=sys.stderr,
+    )
+    if stderr_tail:
+        print(stderr_tail, file=sys.stderr)
+
+
+def ensure(*, quiet: bool = False, force: bool = False) -> int:
     from scripts.skill_links import repair
 
     repair()
     refresh_codex_wrapper("deps")
     paths = manifest_paths()
-    if not paths or stamp_fresh(*paths):
+    if not paths or (not force and stamp_fresh(*paths)):
         return 0
     with _lock():
-        if stamp_fresh(*paths):
+        if not force and stamp_fresh(*paths):
             return 0
         install_declared(quiet=quiet)
         missing_system = []
+        failed: list[str] = []
         for dep in declared(paths):
             if satisfied(dep):
                 continue
@@ -210,13 +274,19 @@ def ensure(*, quiet: bool = False) -> int:
             action = "removing" if not dep.present else "installing"
             if not quiet:
                 print(f"[agentihooks] deps: {action} {dep.id}", file=sys.stderr)
-            if not _fix(dep) and not quiet:
-                print(f"[agentihooks] deps: {action} {dep.id} failed", file=sys.stderr)
+            ok, exit_code, stderr_tail = _fix(dep)
+            if not ok:
+                failed.append(dep.id)
+                _report_failure(dep, action, exit_code, stderr_tail, quiet=quiet)
         for dep in missing_system:
             print(f"[agentihooks] deps: {dep.id} is missing and needs the operator: {dep.hint}", file=sys.stderr)
         if missing_system:
             return EXIT_MISSING_SYSTEM
-        _stamp().write_text(json.dumps({"manifest_sha": _sha(*paths), "ok_at": time.time()}))
+        _stamp().write_text(
+            json.dumps(
+                {"manifest_sha": _sha(*paths), "ok_at": time.time(), "failed": failed, "hostname": socket.gethostname()}
+            )
+        )
         return 0
 
 

@@ -1,0 +1,13 @@
+{
+  "id": "pr-changelog-fragment-admission-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-changelog-admission-first",
+  "behaviour": "Every pull request Tests run grades its changelog fragments once, from the protected grader, in the selection job on the light runner pool before shard admission. A bad fragment fails selection, so no test leg is admitted, and cancels the rest of the run with an actions write App token minted only after the check fails, while the selection job token stays read only.",
+  "seam": "The select job's pull request admission steps in the Tests workflow and the needs of the unit, split, shard check and selected test jobs on select",
+  "tests": [
+    "tests/test_ci_changelog_fragments.py::test_selection_grades_the_pull_request_branch_with_the_protected_grader",
+    "tests/test_ci_changelog_fragments.py::test_every_pull_request_run_grades_the_fragments_once_with_the_protected_grader",
+    "tests/test_ci_changelog_fragments.py::test_a_failed_fragment_check_admits_no_test_leg",
+    "tests/test_ci_pr_cheap_fail_fast.py::test_selection_cancels_with_a_write_token_minted_only_after_its_check_fails"
+  ]
+}

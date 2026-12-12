@@ -29,7 +29,7 @@ ROUTING = (
     "before any engineer or ci agent claims it",
     '`agentihooks api --slug <slug> --as <name> phase add <id> "<title>" --planning auto`',
     "`max-plan-agents` above zero while plan work is open",
-    "`agentihooks swarm <slug> focus tasks/plan-<id>`",
+    "`agentihooks swarm <slug> focus phases/<id> --bottom`",
     "never hand write the spec",
     "publishes it with slice markers",
     "every task built from it carries its slice",

@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions, broadcast, profile_chain
 from scripts import claude_quota_balancer as balancer
-from scripts import codex_router, github_app_cli, master_claude_login, session_bands, updater
+from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
-from scripts.hive import bundle_refresh, dispatch, quota_refresh, registry
+from scripts.hive import bundle_refresh, dispatch, master_login_recovery, quota_refresh, registry
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 BEAT_SECONDS = 15
 JOINED: set[str] = set()
+CONFIG_READS: dict[str, Exception | None] = {}
 TTL_SECONDS = BEAT_SECONDS * 3
 # A launch inside a beat can run for minutes, so headroom and the heartbeat publish on their own thread well
 # inside their stale windows.
@@ -67,6 +68,7 @@ def beat(redis: "Redis", local_id: str) -> None:
     if not member:
         _index_hive(redis, local_id)
     fields = {name: report[name] for name in ("slots", "interactive", "repos")}
+    master_claude_login.prune_all()
     logins = _master_login_inventory()
     fields["master_logins"] = logins
     fields["master_login"] = {"claude": logins[0]["account"] if logins else master_claude_login.signed_in()}
@@ -74,6 +76,8 @@ def beat(redis: "Redis", local_id: str) -> None:
     fields["version"] = updater.installed_version()
     beat_ms = int(time.time() * 1000)
     fields["heartbeat_at"] = beat_ms
+    if local_id not in JOINED:
+        fields["daemon_write_failures"] = []
     registry.beat(redis, local_id, fields)
     registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED)
     JOINED.add(local_id)
@@ -105,7 +109,7 @@ def beat(redis: "Redis", local_id: str) -> None:
     except _slot_errors() as exc:
         print(f"hive account slot heartbeat failed ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
     publish_config(redis, local_id, report["repos"])
-    close_dead_tabs(set(hosted["names"]))
+    close_dead_tabs(set(hosted["names"]), redis)
     registry.finished(redis, local_id, int(time.time() * 1000))
 
 
@@ -115,15 +119,15 @@ def _master_login_inventory() -> list[dict[str, Any]]:
 
     if master_claude_login.unusable():
         return []
-    offered = master_claude_login.logins()
-    now = time.time()
+    offered = {**master_login_recovery.logins(), **master_claude_login.logins()}
+    now, leaves = time.time(), reservation.master_leaves()
     ranks = master_claude_login.preferred()
     marker = master_claude_login.slot()
     ordered = sorted(
         offered,
         key=lambda number: (
             master_claude_login.failed(number),
-            master_logins.usage(offered[number], now)[1] >= reservation.MASTER_LEAVES,
+            master_logins.usage(offered[number], now)[1] >= leaves,
             ranks.get(offered[number], len(ranks)),
             -master_logins.left(offered[number], now),
             number != marker,
@@ -231,9 +235,15 @@ def _newer(reading: dict | None, mine: dict) -> bool:
 
 
 def publish_config(redis: "Redis", local_id: str, repos: list[str]) -> None:
+    from scripts import openbao_kv
     from scripts.hive import config
 
-    config.publish(redis, local_id, repos)
+    try:
+        config.publish(redis, local_id, repos)
+        CONFIG_READS[local_id] = None
+    except (openbao_kv.OpenBaoError, registry.HiveError) as exc:
+        CONFIG_READS[local_id] = exc
+        print(f"hive config snapshot unpublished ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
 
 
 def fence(redis: "Redis", local_id: str, runtime: "LocalHerdrRuntime") -> bool:
@@ -344,12 +354,16 @@ def refresh_ready() -> None:
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
     from redis.exceptions import ConnectionError, TimeoutError
 
+    from scripts.hive.daemon_failures import RecoveryWait, WriteFailures
+
+    writes = WriteFailures()
     lost = (ConnectionError, TimeoutError)
     loaded = revision(ROOT)
     fill_operator_env()
     carry_lab(os.environ)
     quota_refresh.refresh(os.environ)
     worker, attempted_at = None, time.time()
+    recovery_worker, recovery_at = None, -master_login_recovery.RETRY_SECONDS
     renewed = bundled = time.time()
     failures = 0
     while True:
@@ -362,18 +376,26 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 started = time.monotonic()
                 _keep_helpers(helpers, (redis, waiter, local_id, stop))
                 worker, attempted_at = quota_refresh.start(os.environ, worker, attempted_at)
+                recovery_worker, recovery_at = master_login_recovery.start(os.environ, recovery_worker, recovery_at)
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
-                beat(redis, local_id)
-                if marker := os.environ.get("HIVE_READY_FILE"):
-                    Path(marker).touch()
+                if writes.step("beat", lambda: beat(redis, local_id)):
+                    if marker := os.environ.get("HIVE_READY_FILE"):
+                        Path(marker).touch()
+                if local_id in CONFIG_READS:
+                    writes.settle("config", CONFIG_READS.pop(local_id))
                 if not dispatch.busy() and _moved(loaded):
                     return
                 elapsed = time.monotonic() - started
                 delay = max(0, BEAT_SECONDS - max(WAKE_SLACK_S, elapsed))
-                scheduled_wait(
-                    delay, state=timer_state(waiter), timeout=max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2)
+                writes.step(
+                    "timer",
+                    lambda: scheduled_wait(
+                        delay, state=timer_state(waiter), timeout=max(delay, BEAT_SECONDS - elapsed - WAKE_SLACK_S / 2)
+                    ),
+                    RecoveryWait(stop, started + BEAT_SECONDS),
                 )
+                writes.publish(redis, local_id)
                 failures = 0
         except lost as exc:
             stop.set()
@@ -413,6 +435,8 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
+    from scripts.hive.redis_context import contextual
+
     pool = source.connection_pool
     options = {
         **pool.connection_kwargs,
@@ -423,9 +447,11 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     }
     source.close()
     return tuple(
-        Redis(
-            connection_pool=ConnectionPool(
-                connection_class=pool.connection_class, **options | {"socket_timeout": timeout}
+        contextual(
+            Redis(
+                connection_pool=ConnectionPool(
+                    connection_class=pool.connection_class, **options | {"socket_timeout": timeout}
+                )
             )
         )
         for timeout in (READ_TIMEOUT_S, BEAT_SECONDS)
@@ -436,7 +462,7 @@ def unit(binary: str) -> str:
     return (
         "[Unit]\nDescription=agentihooks hive heartbeat\n\n"
         "[Service]\nType=simple\n"
-        "Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin\n"
+        f"Environment={json.dumps('PATH=' + dependency_environment.executable_path().replace('%', '%%'))}\n"
         "EnvironmentFile=-%h/.agentihooks/.env\n"
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"
@@ -807,13 +833,28 @@ def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> di
     return report
 
 
-def close_dead_tabs(live: set[str]) -> list[str]:
+def close_dead_tabs(live: set[str], redis: Any) -> list[str]:
     from scripts import herdr_gc, herdr_host
 
     environ = dict(os.environ)
     if not herdr_host.binary() or not herdr_host.server_running(environ):
         return []
     try:
-        return herdr_gc.close_dead_tabs(environ, int(time.time() * 1000), herdr_gc.Herdr(environ), live)
+        now_ms, herdr = int(time.time() * 1000), herdr_gc.Herdr(environ)
+        return herdr_gc.close_dead_tabs(environ, now_ms, herdr, live, recorded_panes(redis))
     except herdr_gc.READ_ERRORS:
         return []
+
+
+def recorded_panes(redis: Any) -> frozenset[str]:
+    """The herdr pane ids recorded on every unfinished swarm agent, the panes a reboot resume reopens its agent in."""
+    from scripts.swarm.execution import TERMINAL_STATES
+    from scripts.swarm.store import RedisStore
+
+    store = RedisStore(redis)
+    held: set[str] = set()
+    slugs: list[str] = store.slugs()
+    for slug in slugs:
+        agents = store.execution_registry.agents(slug)
+        held.update(agent.pane_id for agent in agents if agent.pane_id and agent.state not in TERMINAL_STATES)
+    return frozenset(held)

@@ -399,3 +399,92 @@ def test_unavailable_revision_is_a_cache_miss_without_redis_error(
     monkeypatch.setattr(file_read_cache, "log", lambda message, details: messages.append(message))
     assert not file_read_cache.was_file_read(session_id, path, 1, 1)
     assert messages == []
+
+
+def _delivered_again(partial_read: dict[str, Any], identity: dict[str, str]) -> dict[str, Any]:
+    """Return a Read of exactly the lines the fixture delivered, made by the given caller."""
+    return {**partial_read, **identity, "tool_input": {**partial_read["tool_input"], "offset": 1, "limit": 402}}
+
+
+@pytest.mark.feature("read-cache-per-agent")
+@pytest.mark.parametrize(
+    ("reader", "follower"),
+    [({"agent_id": "scout-one"}, {"agent_id": "scout-one"}), ({}, {"agent_id": ""})],
+    ids=["same-sub-agent", "parent-then-empty-agent-id"],
+)
+def test_the_same_reader_rereading_its_own_lines_is_still_refused(
+    partial_read: dict[str, Any], reader: dict[str, str], follower: dict[str, str]
+) -> None:
+    from hooks.hook_manager import BlockAction, on_post_tool_use, on_pre_tool_use
+
+    on_post_tool_use({**partial_read, **reader})
+    with pytest.raises(BlockAction, match="already in context"):
+        on_pre_tool_use(_delivered_again(partial_read, follower))
+
+
+@pytest.mark.feature("read-cache-per-agent")
+def test_sibling_sub_agents_of_one_session_each_read_the_same_lines(partial_read: dict[str, Any]) -> None:
+    from hooks.hook_manager import on_post_tool_use, on_pre_tool_use
+
+    on_post_tool_use({**partial_read, "agent_id": "scout-one"})
+    on_pre_tool_use(_delivered_again(partial_read, {"agent_id": "scout-two"}))
+
+
+@pytest.mark.feature("read-cache-per-agent")
+@pytest.mark.parametrize(
+    ("reader", "follower"),
+    [({}, {"agent_id": "scout-one"}), ({"agent_id": "scout-one"}, {}), ({"agent_id": "scout-one"}, {"agent_id": ""})],
+    ids=["parent-then-sub-agent", "sub-agent-then-parent", "sub-agent-then-empty-agent-id"],
+)
+def test_parent_and_sub_agent_reads_never_refuse_each_other(
+    partial_read: dict[str, Any], reader: dict[str, str], follower: dict[str, str]
+) -> None:
+    from hooks.hook_manager import on_post_tool_use, on_pre_tool_use
+
+    on_post_tool_use({**partial_read, **reader})
+    on_pre_tool_use(_delivered_again(partial_read, follower))
+
+
+@pytest.mark.feature("read-cache-per-agent")
+def test_sub_agent_read_lands_under_its_session_and_agent_key(
+    partial_read: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import fakeredis
+
+    from hooks._redis import redis_key
+    from hooks.context import file_read_cache
+
+    redis = fakeredis.FakeRedis()
+    monkeypatch.setattr(file_read_cache, "get_redis", lambda: redis)
+    file_read_cache.mark_read_result({**partial_read, "agent_id": "scout-one"})
+    path = partial_read["tool_input"]["file_path"]
+    encoded = redis.hget(redis_key("file_read_ranges", "partial-opening/scout-one"), path)
+    assert encoded is not None
+    assert json.loads(encoded) == [[1, 402]]
+    assert redis.hget(redis_key("file_read_ranges", "partial-opening"), path) is None
+
+
+@pytest.mark.feature("read-cache-per-agent")
+def test_sub_agent_read_without_session_records_nothing(
+    partial_read: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import file_read_cache
+
+    recorded: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(file_read_cache, "mark_file_read", lambda *args: recorded.append(args))
+    payload = {**partial_read, "agent_id": "scout-one"}
+    payload.pop("session_id")
+    file_read_cache.mark_read_result(payload)
+    assert recorded == []
+
+
+@pytest.mark.feature("read-cache-per-agent")
+def test_sub_agent_read_without_session_is_never_refused(partial_read: dict[str, Any]) -> None:
+    from hooks.context import file_read_cache
+
+    file_read_cache.mark_file_read("", partial_read["tool_input"]["file_path"])
+    payload = {**partial_read, "agent_id": "scout-one"}
+    payload.pop("session_id")
+    file_read_cache.check_and_block_redundant_read(payload)

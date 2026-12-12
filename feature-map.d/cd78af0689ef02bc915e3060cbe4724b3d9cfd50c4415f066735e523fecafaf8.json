@@ -1,0 +1,11 @@
+{
+  "id": "paged-done-rows-refresh-on-late-events",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-operator-reply-unseen",
+  "behaviour": "A done item the operator paged in behind the ten kept done rows refreshes when a write lands on it, because the page waits for the newest event revision it has seen rather than the revision of a stream frame whose events are stale, so his comment loses its sending mark and an answer appears without a reload.",
+  "seam": "the page sync.js keepDropped with touchedPaged and newestEvent, fed by seed.js receiveChange and refreshSummary",
+  "tests": [
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_paged_rows_wait_for_the_newest_event_revision_not_the_frame_revision",
+    "tests/swarm_ledger/test_operator_reply_thread.py::test_a_paged_done_task_refreshes_when_its_events_arrive_after_the_frame"
+  ]
+}

@@ -23,6 +23,7 @@ LOGIN_ROUTES = ("master-login", "interactive")
 FALLBACK = "fallback"
 CLAUDE_AI_LOGIN = "claude ai login"
 TOKEN_FALLBACK = "token fallback"
+API = "API"
 
 
 def seat(slug: str) -> str:
@@ -48,9 +49,34 @@ def landed(agent: AgentRecord) -> str:
 def master_route(slug: str, agent: AgentRecord, held: list[str]) -> str:
     """The route a working Claude master landed on when it holds the seat the tick lead rule names over the held master
     seats; empty for every other agent."""
-    door = agent.lane == MASTER and agent.state == "working" and agent.harness == "claude"
+    return landed(agent) if door(slug, agent, held) else ""
+
+
+def door(slug: str, agent: AgentRecord, held: list[str]) -> bool:
+    """Whether the agent is the working Claude master on the seat the tick lead rule names over the held master
+    seats."""
+    working = agent.lane == MASTER and agent.state == "working" and agent.harness == "claude"
     lead = masters.lead_of(slug, held)
-    return landed(agent) if door and lead in (agent.seat or seat(slug), agent.seat or agent.name) else ""
+    return working and lead in (agent.seat or seat(slug), agent.seat or agent.name)
+
+
+def quota(slug: str, agent: AgentRecord, held: list[str]) -> str:
+    """The quota the front door master runs on: its account when it landed on the claude ai login, the login itself
+    when that launch recorded no account, API on any token or key; empty for every other agent."""
+    if not door(slug, agent, held):
+        return ""
+    return (agent.account or CLAUDE_AI_LOGIN) if landed(agent) == CLAUDE_AI_LOGIN else API
+
+
+def quotas(store: "Swarms") -> list[dict[str, str]]:
+    """Every swarm's front door master quota by swarm name, read from the launch records the swarm store keeps."""
+    found: list[dict[str, str]] = []
+    for slug in sorted(store.slugs()):
+        held = held_seats(store, slug)
+        found += [
+            {"swarm": slug, "quota": value} for agent in store.agents(slug) if (value := quota(slug, agent, held))
+        ]
+    return found
 
 
 class Swarms(Protocol):

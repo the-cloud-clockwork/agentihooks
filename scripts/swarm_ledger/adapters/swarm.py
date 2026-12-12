@@ -59,6 +59,18 @@ class Swarm(ports.Swarm):
         return order_check
 
     @property
+    def dependency_branches(self) -> ModuleType:
+        from scripts.swarm import dependency_branches
+
+        return dependency_branches
+
+    @property
+    def orders(self) -> ModuleType:
+        from scripts.swarm import orders
+
+        return orders
+
+    @property
     def idle(self):
         from scripts.swarm import idle
 
@@ -165,18 +177,6 @@ class Swarm(ports.Swarm):
         from scripts.swarm_v2 import masters
 
         return masters
-
-    @property
-    def architecture(self):
-        from scripts.swarm_v2 import architecture
-
-        return architecture
-
-    @property
-    def operator_auth(self):
-        from scripts.swarm_v2 import operator_auth
-
-        return operator_auth
 
     @property
     def task_specs(self):

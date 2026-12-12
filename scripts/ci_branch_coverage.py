@@ -18,7 +18,7 @@ from scripts.ci_branch_plan import COMMIT, LEG
 from scripts.ci_budget import rate_limit
 from scripts.ci_test_plan import _api, _strings
 
-ARTIFACT = re.compile(rf"branch-coverage-3\.12-({LEG.pattern})-(\d+)", re.ASCII)
+ARTIFACT = re.compile(rf"(?:branch-coverage|durations)-3\.12-({LEG.pattern})-(\d+)", re.ASCII)
 PAGE = 100
 # Each download holds a shard's coverage database, about 50 MB, in memory.
 WORKERS = 4
@@ -82,7 +82,7 @@ def artifacts(repository: str, run: int, attempt: int) -> list[dict[str, Any]]:
 
 def carry(
     repository: str, artifact: dict[str, Any], tests: set[str], moved: dict[str, dict[int, int] | None], out: Path
-) -> int:
+) -> int | None:
     data = _api(f"repos/{repository}/actions/artifacts/{artifact['id']}/zip", timeout=TIMEOUT)
     with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as staged:
         try:
@@ -92,6 +92,8 @@ def carry(
             raise Unusable(f"not a readable archive ({error})") from error
         databases = sorted(Path(source).glob(".coverage*"))
         if not databases:
+            if artifact["name"].startswith("durations-"):
+                return None
             raise Unusable("no coverage data")
         for database in databases:
             if problem := coverage_check.problem(database):
@@ -117,7 +119,7 @@ def _warn(key: tuple[int, int], reason: object) -> None:
 
 def _start(
     pool: ThreadPoolExecutor, args: argparse.Namespace, key: tuple[int, int], commit: str, tests: set[str]
-) -> tuple[dict[str, dict[int, int] | None], list[tuple[str, Future[int]]]] | None:
+) -> tuple[dict[str, dict[int, int] | None], list[tuple[str, Future[int | None]]]] | None:
     run, attempt = key
     try:
         moved = _moved(args.repo, commit)
@@ -126,9 +128,9 @@ def _start(
         _warn(key, error)
         return None
     if not listed:
-        _warn(key, "it kept no unexpired branch-coverage-3.12 artifact")
+        _warn(key, "it kept no unexpired branch-coverage-3.12 or durations-3.12 bundle artifact")
         return None
-    started: list[tuple[str, Future[int]]] = []
+    started: list[tuple[str, Future[int | None]]] = []
     for item in listed:
         out = args.out / f"branch-{run}" / f"{cast('re.Match[str]', ARTIFACT.fullmatch(item['name']))[1]}-{attempt}"
         started.append((item["name"], pool.submit(carry, args.repository, item, tests, moved, out)))
@@ -140,12 +142,15 @@ def _finish(
     commit: str,
     tests: set[str],
     moved: dict[str, dict[int, int] | None],
-    started: list[tuple[str, Future[int]]],
+    started: list[tuple[str, Future[int | None]]],
 ) -> None:
     captures = used = 0
     for name, future in started:
         try:
-            captures += future.result()
+            carried = future.result()
+            if carried is None:
+                continue
+            captures += carried
         except ERRORS as error:
             _warn(key, f"{name}: {error}")
             continue

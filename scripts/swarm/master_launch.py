@@ -28,7 +28,7 @@ from scripts.swarm.snapshot import ledger_source
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm.tick import SUSPECT, placed_record, primed
-from scripts.swarm_v2 import master_fill
+from scripts.swarm_v2 import front_door, master_fill
 from scripts.swarm_v2 import masters as master_seats
 
 LAST, NEW, REPLACE = "last", "new", "replace"
@@ -168,7 +168,7 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
     return Launched(record.name, record.pane_id, seat, LAST)
 
 
-def fill(saved, config):
+def fill(saved: dict[str, Any], config: Any, front: bool = True) -> dict[str, Any]:
     """A saved launch with its empty keys filled: master profile, affinity or open seat harness, frontier model."""
     harness = saved.get("harness") or affinity.desired(config) or _open_seat()
     defaults = {"profile": _profile(config)}
@@ -176,7 +176,7 @@ def fill(saved, config):
     if harness not in effort_range.EFFORTS:
         return {**defaults, **kept}
     pick = model_pick.master(config, harness)
-    effort = effort_range.clamp(harness, kept.get("effort", pick.effort), effort_range.bounds(config, MASTER))
+    effort = effort_range.clamp(harness, pick.effort, effort_range.master(front))
     return {**defaults, "harness": harness, "model": pick.model, **kept, "effort": effort}
 
 
@@ -185,12 +185,13 @@ def _open_seat():
     return "" if reason == agent_choice.ALL_FULL else harness
 
 
-def _filled(task, config):
+def _filled(task: dict[str, Any], config: Any) -> dict[str, Any]:
+    front = front_door.holds(config.slug, task.get("seat", ""))
     if "launch_assignment" in task:
-        task = {**task, "launch_assignment": fill(task["launch_assignment"], config)}
+        task = {**task, "launch_assignment": fill(task["launch_assignment"], config, front)}
     envelope = task.get("handoff_envelope") or {}
     if task.get("handoff") or envelope.get("launch"):
-        task = {**task, "handoff_envelope": {**envelope, "launch": fill(envelope.get("launch") or {}, config)}}
+        task = {**task, "handoff_envelope": {**envelope, "launch": fill(envelope.get("launch") or {}, config, front)}}
     return task
 
 
@@ -313,6 +314,19 @@ def _seat_occupant(store: Any, seat: str) -> str:
     return store.seats.occupant(seat).occupant
 
 
+def _on_master_hive(store: RedisStore, slug: str, at: int) -> None:
+    """Refuse to start a master on this host unless it is the first live hive of the swarm's master hive list."""
+    listed = store.config(slug).master_hives
+    if not listed:
+        return
+    from scripts.hive import placement
+    from scripts.hive.launch import loaded_hives
+    from scripts.swarm.commands import hive_id
+
+    if refused := placement.master_home_refusal(loaded_hives(store), listed, hive_id(), at):
+        raise SwarmError(refused)
+
+
 def up(
     store: RedisStore,
     slug: str,
@@ -325,6 +339,7 @@ def up(
     """Launch the chosen master; ask last or new when no choice is given. Refuses beside a live master only when
     every counted master seat is held: a new master takes a free counted seat beside a live front door, and a
     replacing one retires the front door first. A forced one replaces and launches where no quota floor refuses it."""
+    _on_master_hive(store, slug, at)
     replace_live = choice in (REPLACE, FORCED)
     forced = choice == FORCED
     choice = NEW if replace_live else choice

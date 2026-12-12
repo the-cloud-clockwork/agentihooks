@@ -5,18 +5,19 @@ from collections.abc import Callable, Iterable
 
 from hooks.context import quarantine
 from scripts.inbox.seats import SeatError
+from scripts.instruction_register.cli import safe_reason
 from scripts.instruction_register.model import Outcome
 from scripts.instruction_register.swarm import fail_fast, reindex_culture
 from scripts.swarm.store import RedisStore, SwarmError
 
 
-def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, str], str]) -> None:
+def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, str], str], by: str = "") -> None:
     store.config(args.slug)
     if args.action == "set":
         text = read(args.file, "culture file")
         if refused := quarantine.patch_refusal(text):
             raise SwarmError(refused)
-        outcomes = store.culture.set(args.slug, text)
+        outcomes = store.culture.set(args.slug, text, by=by)
         print(json.dumps({"swarm": args.slug, "culture": "set", "failed": failures(outcomes)}))
         return
     if args.action == "add":
@@ -24,7 +25,7 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
             raise SwarmError(refused)
         failed: list[Outcome] = []
         try:
-            text = store.culture.add(args.slug, args.text, failed)
+            text = store.culture.add(args.slug, args.text, failed, by=by)
         except SeatError as error:
             raise SwarmError(str(error)) from error
         if failed:
@@ -59,6 +60,10 @@ def failures(outcomes: Iterable[Outcome]) -> list[dict[str, str]]:
 
 def diagnostics(outcomes: Iterable[Outcome]) -> list[dict[str, str]]:
     return [
-        {"ref": outcome.instruction.ref, "text": outcome.instruction.text, "reason": outcome.reason}
+        {
+            "ref": outcome.instruction.ref,
+            "text": outcome.instruction.text,
+            "reason": safe_reason(outcome.reason, outcome.failed_stages),
+        }
         for outcome in outcomes
     ]

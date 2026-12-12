@@ -1,0 +1,12 @@
+{
+  "id": "branch-lanes-protected-executor",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "The branch lanes grader lets the two job protected executor shape, workflow_call only with a hosted admission job and an execute job on the admitted runner and no concurrency, run without a hosted lane and counts its admitted runner as public, so parallel calls in one run are neither serialized nor cancelled. Any other shape is still graded for lanes and private runner labels.",
+  "seam": "scripts.ci_branch_lanes.protected_executor through problems and runner_problems",
+  "tests": [
+    "tests/test_ci_branch_lanes.py::test_the_protected_executor_needs_no_lane_and_asks_only_for_public_runners",
+    "tests/test_ci_branch_lanes.py::test_executor_lookalikes_are_still_graded",
+    "tests/test_ci_branch_lanes.py::test_the_lanes_exemption_digest_is_the_executor_contract_digest"
+  ]
+}

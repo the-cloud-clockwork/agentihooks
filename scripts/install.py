@@ -32,6 +32,7 @@ from scripts.cli_delegates import delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
 from scripts.profiles import bundles
+from scripts.routing.envs import claude_command as _claude_command
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
 from scripts.targets._common import LEGACY_MCP_SERVER_NAMES, MCP_SERVER_NAME
 
@@ -925,6 +926,15 @@ def _resolve_profile_chain(profile_input: str) -> list[tuple[str, Path]]:
 
     resolved = {name: path for name, path in dirs}
     return [(name, _resolve_profile_dir(name)) for name in expand_profiles(list(resolved), _resolve_profile_dir)]
+
+
+def _resolve_complete_profile_chain(profile_input: str) -> list[tuple[str, Path]]:
+    resolved = _resolve_profile_chain(profile_input)
+    requested = {name.strip() for name in profile_input.split(",") if name.strip()}
+    missing = requested - {name for name, _ in resolved}
+    if missing:
+        raise ValueError(f"Unresolved profiles in requested chain: {', '.join(sorted(missing))}")
+    return resolved
 
 
 # ---------------------------------------------------------------------------
@@ -2096,6 +2106,10 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
     install_global(global_args)
     _rerender_profile_homes(install_target)
 
+    from scripts import deps_preflight
+
+    deps_preflight.ensure(force=True)
+
     # --- Update bashrc block (agentienv + agenti alias + PATH) ---
     # Always write — the block is self-guarding (agentienv checks for the
     # env file at runtime) and the alias/PATH lines must land regardless.
@@ -2103,9 +2117,9 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
 
 def _rerender_profile_homes(target: str) -> None:
-    from scripts.profiles import render
+    from scripts import master_claude_login
 
-    render.rerender(target)
+    master_claude_login.rerender(target)
 
 
 def _remove_bashrc_block() -> bool:
@@ -2765,7 +2779,7 @@ def _install_global_inner(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     try:
-        profile_dirs = _resolve_profile_chain(profile_input)
+        profile_dirs = _resolve_complete_profile_chain(profile_input)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
@@ -2777,10 +2791,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     profile_chain = [name for name, _ in profile_dirs]
-    # In-memory chain string — used for display only. STATE persistence below
-    # uses ``profile_input`` (operator intent) so a transient missing profile
-    # source (e.g. a git checkout in the bundle repo briefly removing files)
-    # cannot shrink the persisted chain.
     profile_name = ",".join(profile_chain)
     persisted_profile = profile_input.strip() or profile_name
 
@@ -2939,11 +2949,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     print()
     runtime_env.seed(_seed_user_env_file, _ENV_FILE_DST, rendered)
 
-    # --- 12. Register install in state.json ---
-    # Persist the OPERATOR-INTENT chain (profile_input), not the shrunk
-    # runtime chain. See note above: dropping unresolvable entries from
-    # state lets a transient git operation in the bundle repo silently
-    # demote the chain to "default".
     _register_target_global(persisted_profile, settings_profile=settings_profile_name, target=install_target)
 
     # --- 12b. Target-specific ledger reconcile + snapshot ---
@@ -5309,13 +5314,6 @@ def _write_route_report(path: str, **fields: str) -> None:
     os.replace(temporary, target)
 
 
-def _claude_command(claude_bin: str, extra_args: list[str]) -> list[str]:
-    # --dangerously-skip-permissions overrides a named --permission-mode; the allow form keeps bypass reachable.
-    named = any(arg == "--permission-mode" or arg.startswith("--permission-mode=") for arg in extra_args)
-    skip = "--allow-dangerously-skip-permissions" if named else "--dangerously-skip-permissions"
-    return [claude_bin, skip, *extra_args]
-
-
 def cmd_claude(extra_args: list[str]) -> None:
     from hooks.context.account_sessions import sessions_by_account
     from scripts.claude_quota_balancer import (
@@ -5330,10 +5328,9 @@ def cmd_claude(extra_args: list[str]) -> None:
     from scripts.hive.account_slots import execute
     from scripts.master_claude_login import _token_lock
     from scripts.quick.recipe import execute_native as _exec
+    from scripts.routing import launch_preference
 
-    fallback_flag = "--agentihooks-fallback-bare"
-    fallback_bare = fallback_flag in extra_args
-    extra_args = [argument for argument in extra_args if argument != fallback_flag]
+    extra_args = [argument for argument in extra_args if argument != "--agentihooks-fallback-bare"]
     excluded, extra_args = _extract_internal_values(extra_args, "--agentihooks-exclude")
     reports, extra_args = _extract_internal_values(extra_args, "--agentihooks-report")
     report = reports[-1] if reports else ""
@@ -5345,14 +5342,9 @@ def cmd_claude(extra_args: list[str]) -> None:
     _load_claude_runtime_env()
     claude_bin = shutil.which("claude") or "claude"
     include_fable = route_requires_fable(extra_args, CLAUDE_HOME / "settings.json")
-    # Before the route lock: an install must not hold every other launch waiting.
-    try:
-        from scripts.deps_preflight import ensure as deps_ensure
-
-        deps_ensure()
-    except Exception as exc:  # noqa: BLE001 - a broken manifest must not stop a launch
-        print(f"[agentihooks] deps: preflight skipped: {exc}", file=sys.stderr)
     route_lock = _token_lock(os.environ)
+    automatic = not route
+    route = (automatic and launch_preference.resolve("claude", os.environ)) or route
     try:
         if route in ROUTE_LAUNCHERS:
             if route != "interactive":
@@ -5370,7 +5362,8 @@ def cmd_claude(extra_args: list[str]) -> None:
             )
         )
     except RoutingError as exc:
-        if fallback_bare and not route:
+        launch_preference.remember_if(automatic, "claude", "bare", os.environ)
+        if automatic:
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
             _write_route_report(report, status="bare", error=str(exc))
             os.environ.pop("AGENTIHOOKS_ROUTE_ACCOUNT", None)
@@ -5381,6 +5374,7 @@ def cmd_claude(extra_args: list[str]) -> None:
             print(render_table(exc.results, include_fable=include_fable), file=sys.stderr)
         _write_route_report(report, status="failed", error=str(exc))
         raise SystemExit(3) from exc
+    launch_preference.remember_if(automatic, "claude", "pool", os.environ)
     _write_route_report(report, status="routed", account=decision.account, placement="forced" if route else "open")
     print(
         f"[agenti] account={decision.account} route=forced" if route else format_selection(decision, include_fable),

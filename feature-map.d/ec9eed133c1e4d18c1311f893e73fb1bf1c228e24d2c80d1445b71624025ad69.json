@@ -1,0 +1,15 @@
+{
+  "id": "ci-selected-leg-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unit-select-leg-budget",
+  "behaviour": "Pull request selected unit legs carry 620 stored test seconds within the measured test step limit while retaining the twenty leg cap, dropping empty legs and keeping every selected test The measured replay preserves its calibrated worst time ratio so removing the slowest qualifying leg fails.",
+  "seam": "scripts.ci_select.decide and legs_for with the Tests workflow leg limit",
+  "tests": [
+    "tests/test_ci_select.py::test_a_selected_leg_carries_620_stored_test_seconds",
+    "tests/test_ci_select.py::test_a_selected_leg_budget_keeps_the_twenty_leg_cap",
+    "tests/test_ci_select.py::test_a_leg_with_no_file_is_dropped",
+    "tests/test_ci_select.py::test_a_selected_leg_budget_fits_its_test_step",
+    "tests/test_ci_select.py::test_a_selected_leg_budget_matches_its_documentation",
+    "tests/test_ci_select.py::test_a_selected_leg_fixture_cannot_lower_its_worst_time_ratio"
+  ]
+}

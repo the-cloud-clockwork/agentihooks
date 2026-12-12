@@ -31,7 +31,7 @@ from scripts.dep_manifest import (
     _git,
     _show,
     _spans,
-    changed_units,
+    affected_units,
     line_units,
     node,
 )
@@ -40,7 +40,7 @@ from scripts.dep_manifest import changes as recorded_changes
 # Upper quartile of measured worker seconds per mutant; stored test timings did not predict the cost.
 MUTANT_SECONDS = 5.6
 WORKERS = 4
-BATCH_RUNNERS = 6
+BATCH_RUNNERS = 12
 RUNNER_WAVES = 2
 SHARD_CEILING = BATCH_RUNNERS * RUNNER_WAVES
 SHARD_SETUP_SECONDS = 180.0
@@ -116,7 +116,9 @@ def every_test(root: Path) -> list[str]:
 
 
 def touches_code(root: Path, base: str, head: str) -> bool:
-    names = _git(root, "diff", "--name-only", "-z", f"{base}...{head}", "--", "hooks/", "scripts/").split("\0")
+    names = _git(
+        root, "diff", "--name-only", "-z", f"{base}...{head}", "--", "hooks/", "scripts/", ".github/coverage/"
+    ).split("\0")
     return any(name.endswith(".py") for name in names)
 
 
@@ -151,7 +153,6 @@ def recorded_tests(root: Path, manifest: dict, path: str, lines: set[int]) -> se
 def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[str]] | None:
     if manifest.get("commit") is None:
         return None
-    index = {unit: number for number, unit in enumerate(manifest["units"])}
     tests, units, paths = set(), set(), set()
     for path, old, new in recorded_changes(root, manifest["commit"], "HEAD"):
         if path.startswith(".github/workflows/"):
@@ -166,7 +167,7 @@ def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[st
         elif path in GLOBAL_FILES or (path.endswith(".py") and not path.startswith(MEASURED)):
             return None
         elif path.endswith(".py"):
-            units.update(index[unit] for name in changed_units(old, new) if (unit := f"{path}::{name}") in index)
+            units.update(affected_units(manifest["units"], [(path, old, new)]))
         else:
             paths.add(path)
     return tests, units, paths
@@ -582,14 +583,23 @@ def recorded_direct(root: Path, manifest: dict[str, Any] | None, changes: dict[s
 def first_tests(
     root: Path, changes: dict[str, set[int]], direct: dict[str, list[str]], known: set[str] = frozenset()
 ) -> dict[str, list[str]]:
-    """Name each changed file's direct tests, adding any test module importing it the manifest never named."""
+    """Name each changed file's direct tests, adding the test modules and cases the manifest never named.
+
+    known holds the recorded test ids without parameters: a module none of them belongs to is added whole when it
+    imports the file, and a module some belong to adds each case it defines whose id is not known, also when it
+    reaches the file only through other test modules.
+    """
+    modules = {test_file(test) for test in known}
     found = {}
     for path in changes:
         recorded = direct.get(path)
         if not recorded:
             found[path] = scope.select_tests(root, Path(path), helpers=False)
             continue
-        added = [test for test in scope.select_tests(root, Path(path), helpers=False) if test not in known]
+        added = [test for test in scope.select_tests(root, Path(path), helpers=False) if test not in modules]
+        for test in scope.select_tests(root, Path(path), helpers=True):
+            if test in modules:
+                added.extend({f"{test}::{name.replace('.', '::')}" for name in defined_tests(root / test)} - known)
         found[path] = sorted({*recorded, *added})
     return found
 
@@ -703,7 +713,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     selection: dict[str, list[str]] = {}
     direct: dict[str, list[str]] = {}
     seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct)
-    known = {test_file(test) for test in manifest.get("tests", {})} if manifest else set()
+    known = {node(test).partition("[")[0] for test in manifest.get("tests", {})} if manifest else set()
     direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)
     validate_tests(root, tests)
     browser = str(needs_browser(root, sorted({test_file(test) for test in tests}))).lower()
@@ -711,6 +721,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     (root / ".mutation-direct.json").write_text(json.dumps(direct) + "\n")
     count = shard_count(seconds, mutants, args.target, args.limit)
     parts, stats = stats_part_count(root, tests, args.stats_target, args.limit)
+    (root / ".mutation-plan.json").write_text(json.dumps({"shards": count, "stats_parts": parts}) + "\n")
     print(
         f"Changed line mutants: {mutants}\nEstimated mutation seconds: {seconds:.0f}, slowest stats bucket: {stats:.0f}"
     )

@@ -1,0 +1,6 @@
+{
+  "scripts/hive/spoke.py:scripts.hive.spoke.xǁSpokeǁ_spawn:564afa0022bdcb123d02992c3a4ef98595260fea662c9075aece6d36a53b4db2": {
+    "reader": "standards_reader",
+    "reason": "In Spoke._spawn, take only reaches Committed.pending, where it appears once in (self.held(spoke) if take else 0); None and False are both falsy, so the mutant returns the same value for every input. Spoke._room passes take to pending and never stores, compares or forwards it elsewhere, and admission.room receives only the pending integer."
+  }
+}

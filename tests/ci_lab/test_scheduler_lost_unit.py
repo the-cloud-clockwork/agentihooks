@@ -124,7 +124,10 @@ def test_a_failed_gate_keeps_the_required_check_failed_beside_a_gate_that_only_l
 
     run.tick(1100)
 
-    note = f"1 units ended without a verdict, lost by the lab: {lost.key}. A rerequest of this check grades them again."
+    note = (
+        f"1 units ended without a verdict, lost by the lab: {lost.key}. "
+        "Run agentihooks ci lab rerequest on this check run url to grade them again."
+    )
     assert last(run, "lint") == ("completed", "neutral")
     assert last(run, "semgrep") == ("completed", "failure")
     assert last(run, scheduler.REQUIRED) == ("completed", "failure")
@@ -147,7 +150,7 @@ def test_the_checks_of_a_grade_that_lost_units_name_how_many_their_keys_and_the_
 
     note = (
         f"2 units ended without a verdict, lost by the lab: {first.key}, {second.key}. "
-        "A rerequest of this check grades them again."
+        "Run agentihooks ci lab rerequest on this check run url to grade them again."
     )
     assert shown(run, "lint").summary == f"3 units of lint on {HEAD_A} against {BASE}\n{note}"
     assert shown(run, scheduler.REQUIRED).summary == f"4 units of required on {HEAD_A} against {BASE}\n{note}"

@@ -1,0 +1,17 @@
+rules:
+  - id: feature-hive-config-managed-artifacts
+    languages: [python]
+    severity: ERROR
+    message: Grade source traced global artifacts through the inventory collector; home folder names alone include unmanaged and role output.
+    patterns:
+      - pattern-inside: |
+          def snapshot(...):
+              ...
+      - pattern-either:
+          - pattern: _names($HOME / "rules")
+          - pattern: _names($HOME / "skills")
+          - pattern: _names($BUNDLE / "profiles")
+    paths:
+      include:
+        - /scripts/hive/config.py
+        - '*.test.py'

@@ -4,8 +4,10 @@ Every pull request records its changelog entry in its own file here, named from
 its branch with any `/` replaced by `-`: `changelog.d/<branch>.md`. One file per pull request means parallel
 pull requests never edit the same lines, so they merge without conflict.
 
-Use the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) section
-headings, and only the ones the change needs:
+The first physical line of each new or changed Markdown fragment must be a
+level three [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) section
+heading: `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security`.
+Start directly with the heading and use only the sections the change needs:
 
 ```markdown
 ### Added

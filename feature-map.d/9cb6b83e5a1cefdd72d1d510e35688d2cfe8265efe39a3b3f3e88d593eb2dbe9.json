@@ -1,0 +1,15 @@
+{
+  "id": "shard-report-downloads-use-the-closing-downloader",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-shard-report-download-closing",
+  "behaviour": "The shard check job downloads the durations and flakes reports of every planned shard through the pattern download action taken from the workflow revision, one folder per artifact, so the step ends with its download instead of idling up to three minutes on an unread non-200 blob answer; a report whose archive differs from its listed digest is refused and fails the download, and a report that never arrives still fails the planned shard check.",
+  "seam": "The pattern download action's several patterns and per artifact folder layout, and the shard report download steps of the shard check job in the Tests workflow",
+  "tests": [
+    "tests/test_ci_pattern_download.py::test_the_action_runs_the_script_inside_github_script_without_a_workflow_token",
+    "tests/test_ci_pattern_download.py::test_every_artifact_matching_a_pattern_line_lands_once_in_a_folder_of_its_own",
+    "tests/test_ci_pattern_download.py::test_a_lone_matching_artifact_still_lands_in_a_folder_of_its_own",
+    "tests/test_ci_pattern_download.py::test_a_shard_report_that_differs_from_its_listed_digest_fails_the_download",
+    "tests/test_ci_pattern_download.py::test_a_shard_report_that_never_arrives_fails_the_planned_shard_check",
+    "tests/test_ci_shard_grading.py::test_shard_reports_download_through_the_closing_downloader_from_the_workflow_revision"
+  ]
+}

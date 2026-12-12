@@ -58,10 +58,11 @@ from scripts.hive import scope
 from scripts.inbox import exits, outbox
 from scripts.inbox import relay as relay
 from scripts.inbox import wake as wake
-from scripts.inbox.seats import CANON, SeatError, is_seat, seat_address
+from scripts.inbox.seats import CANON
 from scripts.inbox.seats import DEFAULT_MATURITY as DEFAULT_MATURITY
 from scripts.inbox.seats import MATURITIES as MATURITIES
 from scripts.inbox.store import InboxError, InboxStore
+from scripts.review import gate as review_gate
 from scripts.swarm import (
     affinity,
     agent_up,
@@ -81,6 +82,7 @@ from scripts.swarm import (
     expert_commands,
     expert_launch,
     failed_panes,
+    focus_push,
     git_https,
     handoff_commands,
     hive_release,
@@ -130,9 +132,7 @@ from scripts.swarm import (
     waits,
 )
 from scripts.swarm import ledger_client as ledger_client
-from scripts.swarm import (
-    queue_exit as queue_exit,
-)
+from scripts.swarm import queue_exit as queue_exit
 from scripts.swarm import refresh_job as refresh_job
 from scripts.swarm import snapshot_job as snapshot_job
 from scripts.swarm.cli_parser import build_parser
@@ -141,7 +141,7 @@ from scripts.swarm.health import findings as health
 from scripts.swarm.ledger_client import FreezeWords, LedgerClient, LedgerGone, LedgerRefused
 from scripts.swarm.pull_head import PULL_SECONDS as PULL_SECONDS
 from scripts.swarm.pull_head import PullHead, pull_branch
-from scripts.swarm.runtime import REPO_VARIABLE, HerdrRuntime, deferring
+from scripts.swarm.runtime import MASTER_LANES, REPO_VARIABLE, HerdrRuntime, deferring
 from scripts.swarm.status import (
     agent_hive,
     auto_snapshot,
@@ -166,6 +166,7 @@ from scripts.swarm.store import (
     EVENTS_ENGINE,
     FULL,
     MASTER,
+    ONLY_MASTER_CULTURE,
     AgentRecord,
     RedisStore,
     SwarmConfig,
@@ -181,6 +182,7 @@ from scripts.swarm_ledger import (
     ledger_route,
     ledger_workspace,
     plan_shape,
+    task_branches,
     workflow_task,
 )
 from scripts.swarm_v2 import front_door, master_scale, masters
@@ -220,6 +222,7 @@ SETTABLE = {
     "focus-weight": "focus_weight",
     "review-share": "review_share",
     "focus-push-minutes": "focus_push_minutes",
+    "merge-groups": "merge_groups",
 }
 LANE_KEYS = {f"{lane}-{key}": (lane, key) for lane in templates.LANES for key in templates.LANE_FIELDS}
 EFFORT_KEYS = {"effort-min": "effort_min", "effort-max": "effort_max"}
@@ -234,11 +237,11 @@ SCALING_KEYS = {
 LAB_URL = "lab-url"
 ADDRESS_KEYS = {LAB_URL: "lab_url"}
 TOP_LEVEL = ("list", "tick", "templates", "rename", "waker", "prober", "waits", "tick-watch", "spoke")
-NO_LAB_ADDRESS = "lab-url takes an http or https address with a host and no credentials"
 TRANSPORT_KEYS = {"codex-inbox-transport": "codex_inbox_transport"}
 HIVE_PLACEMENT = "hive-placement"
 ON_OFF = {"on": True, "off": False}
 PLACEMENT_NODES = "placement-nodes"
+TEXT_KEYS = ("engine", "tick-mode", "watchdog-address", "placement-mode", "master-hives")
 WRAPPER_PREFIX = (
     "wrapper probes",
     "wrapper health",
@@ -280,6 +283,7 @@ CONFIG_KEYS = {
     "watchdog-address": "watchdog_address",
     "placement-mode": "placement_mode",
     PLACEMENT_NODES: "placement_nodes",
+    "master-hives": "master_hives",
 }
 GATE_KEYS = {f"{name}-gate": name for name in catalog.defaults()}
 RETIRES_MASTER = frozenset({"stop now", "close ledger"})
@@ -707,12 +711,12 @@ def run_tick(
         )
         timing.keep()
         budgets.resolve(store, slug)
-        run_group("before")
         if store.config(slug).state == "stopped":
             actions, doc = _stopped_tick(store, slug, ledger, held)
             return actions
         state = {"store": store, "slug": slug, "runtime": runtime, "box": box, "ledger": ledger}
         state |= {"inbox": InboxStore(store.redis), "scheduled": scheduled}
+        before = run_group("before", **state)
         ticks = TickSites(state, box, task_steps.appliers(state), now_ms, scanning=True)
         wrapper = _Wrapper(held, beating, state, box, ticks)
         gate = engine.SiteGate(wrapper.hooks() | ticks.hooks(), wrapper.shut, wrapper.seen, sites=PASS_SITES)
@@ -726,10 +730,10 @@ def run_tick(
         finally:
             host_steps.raise_held(wrapper.judging)
         if "stop" in box or wrapper.ended is not None:
-            return box.get("stop") or wrapper.ended or []
+            return [*before, *(box.get("stop") or wrapper.ended or [])]
         doc = timing.call(ledger_client.pass_state, ledger, slug)
         ended = report_steps.FULL
-        return wrapper.actions(records)
+        return [*before, *wrapper.actions(records)]
     except Left as missing:
         ended = report_steps.EARLY
         return report_steps.early_end(store, slug, missing, box.left)
@@ -738,7 +742,7 @@ def run_tick(
         return host_steps.held_failure(exc, box, getattr(wrapper, "judging", {}))
     finally:
         try:
-            published: dict[str, Any] = PassBox()
+            published: dict[str, Any] = PassBox({key: box.get(key) for key in ("health attempted", "health failure")})
             closing: dict[str, Any] = {
                 "store": store,
                 "slug": slug,
@@ -1343,11 +1347,7 @@ def api_address(value: str, refusal: str) -> str:
 
 
 def config_value(key: str, value: str) -> str | bool | int | float:
-    if (
-        key in default_models.KEYS
-        or key in TRANSPORT_KEYS
-        or key in ("engine", "tick-mode", "watchdog-address", "placement-mode")
-    ):
+    if key in default_models.KEYS or key in TRANSPORT_KEYS or key in TEXT_KEYS:
         return value
     if key == HIVE_PLACEMENT:
         return on_off(value)
@@ -1356,7 +1356,7 @@ def config_value(key: str, value: str) -> str | bool | int | float:
             raise SwarmError("placement-nodes takes a whole number of hives, 0 for no limit")
         return int(value)
     if key == LAB_URL:
-        return api_address(value, NO_LAB_ADDRESS)
+        return api_address(value, "lab-url takes an http or https address with a host and no credentials")
     return scaling_value(key, value)
 
 
@@ -1453,7 +1453,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
         changes[SETTABLE[key]] = int(value)
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
-    config = store.update(args.slug, **{**changes, **_pinned(changes), **restored})
+    config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)
     asked = any(pair.startswith("master-agent=") for pair in args.pairs)
@@ -1488,6 +1488,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 "hive_placement": config.hive_placement,
                 "placement_mode": config.placement_mode,
                 "placement_nodes": config.placement_nodes,
+                "master_hives": config.master_hives,
                 "local_max_agents": config.local_max_agents,
                 "api_url": config.api_url,
                 "codex_inbox_transport": config.codex_inbox_transport,
@@ -1629,9 +1630,11 @@ def cmd_status(store: Any, args: Any) -> None:
     held = spawn_holds(store, args.slug) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug)
     from scripts.hive import admission, placement_waits
+    from scripts.hub import exit_holds
 
     held += admission.status_lines(placement_waits.read(store, args.slug))
     held += master_refusals.status_lines(store, args.slug, now_ms())
+    held += exit_holds.status_lines(store, args.slug, now_ms())
     held += section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"])
     for line in ledger_freezes.lines(doc) + quota + held + outbox.status_lines():
         print(line)
@@ -1681,7 +1684,7 @@ def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
             "below full autonomy the master writes freezes only with the operator's words: pass them with --quote"
         )
     given: dict[str, Any] = vars(args)
-    queue = {key: given[key] for key in ("position", "only", "as_by", "as_at") if given.get(key)}
+    queue = {key: given[key] for key in ("position", "only", "lock") if given.get(key)}
     words = FreezeWords(reason=args.reason or "", quote=args.quote or "", **queue)
     LedgerClient().freeze(args.slug, args.command, args.target, by=by, words=words)
     print(json.dumps({args.command: args.target, "by": writer, **queue}))
@@ -1813,7 +1816,9 @@ def _caller(args):
     return args.name or Who.from_env().name
 
 
-def _master_or_operator(store, args, message):
+def _master_or_operator(
+    store: RedisStore, args: argparse.Namespace, message: str, lanes: frozenset[str] = frozenset({MASTER})
+) -> str:
     store.config(args.slug)
     name = _caller(args)
     if name in ("", "operator"):
@@ -1822,7 +1827,7 @@ def _master_or_operator(store, args, message):
             return "operator"
         name = session.name
     agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if agent is None or agent.lane != MASTER:
+    if agent is None or agent.lane not in lanes:
         raise SwarmError(message)
     return name
 
@@ -2082,12 +2087,12 @@ def cmd_publish(store, args):
     print(json.dumps(publication_command(store, args)))
 
 
-def cmd_branch(store, args):
+def cmd_branch(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
     row = ledger.task(args.slug, agent.task) or {}
     branch = worktree_branch(row.get("branch"))
-    fields = {"branch": branch, "branch_repo": origin_repo()}
+    fields = task_branches.branch_fields(row, branch, origin_repo(), lambda: store.config(args.slug).repo)
     ledger.update_task(args.slug, agent.task, fields, by=agent.name)
     carried = {"pr_url": row["pr_url"]} if row.get("pr_url") else {}
     print(json.dumps({"task": agent.task, **fields, **carried}))
@@ -2189,8 +2194,6 @@ def _require_target(store: object, args: argparse.Namespace, agent: AgentRecord)
 
 
 def cmd_merge(store: Any, args: argparse.Namespace) -> None:
-    from scripts.review import gate as review
-
     if args.action == "priority":
         sender = _master_or_operator(store, args, "only the master or the operator prioritizes the merge queue")
         tasks = LedgerClient().tasks(args.slug)
@@ -2202,23 +2205,25 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
         caller = _me(store, args) if args.action != "state" and not hotfix else None
         master = args.action == "queue" and caller is not None and caller.lane == MASTER
         stalled = master_queue.route(store, args.slug, args.url, LedgerClient()) if master else None
-        hotfix = hotfix or stalled is not None
-        tasked = caller is not None and not hotfix and caller.lane != expert_launch.LANE
+        tasked = caller is not None and not hotfix and stalled is None and caller.lane != expert_launch.LANE
         agent = _worker(store, args) if tasked else None
+        context = {"swarm": args.slug, **(stalled or {"task": agent.task})} if agent or stalled else None
         if agent is not None:
             done_gate.require_local(store, args.slug, agent.task)
             _require_target(store, args, agent)
         if args.action == "queue":
-            result = merge_queue.operate(
-                args.action,
-                args.url,
-                admit=lambda head: review.queue_admit(
-                    store, args, agent, _me(store, args), head, _queue_intent, stalled
-                ),
-                journal=queue_record.Journal(args.url, context=stalled or (agent and {"task": agent.task})),
-                attempts=merge_queue.ATTEMPTS,
-                priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
-            )
+            with merge_queue.queue_admission.using(store.config(args.slug).merge_groups):
+                result = merge_queue.operate(
+                    args.action,
+                    args.url,
+                    admit=lambda head: review_gate.queue_admit(
+                        store, args, agent, _me(store, args), head, _queue_intent, stalled
+                    ),
+                    journal=queue_record.Journal(args.url, context=context),
+                    attempts=merge_queue.ATTEMPTS,
+                    priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
+                )
+            ready.queue_hold(store, args.slug, agent, args.url, result, LedgerClient, now_ms)
         else:
             result = merge_queue.operate(args.action, args.url, journal=queue_record.Journal(args.url))
     print(json.dumps(result))
@@ -2624,69 +2629,64 @@ def _own_rows(ledger, slug, task_id):
 def cmd_learned(store: Any, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
+    if args.retired and (args.text or args.prune):
+        raise SwarmError(learned_cli.RETIRED_LISTS)
     if args.prune:
         _master_or_operator(store, args, "only the master or the operator prunes learned notes")
         learned_cli.prune(store, args, now_ms())
         return
     if not args.text:
         seat = "" if args.all else _seat(_me(store, args))
-        _list_learned(store, args.slug, seat, all_seats=args.all)
+        _list_learned(store, args.slug, seat, all_seats=args.all, retired=args.retired)
         return
     agent = _me(store, args)
-    if args.maturity == CANON and agent.lane != MASTER:
+    if args.maturity == CANON and agent.lane not in MASTER_LANES:
         raise SwarmError(ONLY_MASTER_CANON)
     if not re.fullmatch(r".*\w.*\bbecause\b.*\w.*", args.text, re.IGNORECASE | re.DOTALL):
         raise SwarmError("a learned note needs a because clause with a reason")
     if refused := quarantine.patch_refusal(args.text):
         raise SwarmError(refused)
-    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms())
+    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms(), args.warrant)
 
 
-def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
+def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool, retired: bool) -> None:
+    from scripts.swarm import learned_cli
+
     store.config(slug)
-    for note in store.memory.scoped(slug, seat, all_seats=all_seats):
-        print(f"{note['seat']}\t{note['number']}\t{note['maturity']}\t{note['text']}")
+    learned_cli.listing(store.memory.scoped(slug, seat, all_seats=all_seats, retired=retired), now_ms(), retired)
 
 
-def cmd_promote(store, args):
+def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
+    canon = args.maturity == CANON
+    lanes = frozenset({MASTER})
+    name = _master_or_operator(store, args, ONLY_MASTER_CANON, lanes) if canon else _caller(args) or "operator"
     store.config(args.slug)
-    name = _caller(args)
-    agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if args.maturity == CANON and agent is not None and agent.lane != MASTER:
-        raise SwarmError(ONLY_MASTER_CANON)
-    seat = _swarm_seat(args.slug, args.seat)
-    try:
-        entry = store.memory.promote(seat, args.number, args.maturity, name or "operator", args.reason, now_ms())
-    except SeatError as exc:
-        raise SwarmError(str(exc)) from exc
-    print(json.dumps({"seat": seat, "number": args.number, "maturity": entry["maturity"]}))
+    learned_cli.promote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
 
-def cmd_retire(store, args):
-    store.config(args.slug)
-    name = _caller(args) or "operator"
-    agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if agent is not None and agent.lane != MASTER:
-        raise SwarmError(ONLY_MASTER_RETIRE)
-    seat = _swarm_seat(args.slug, args.seat)
-    try:
-        store.memory.retire(seat, args.number, name, args.reason, now_ms())
-    except SeatError as exc:
-        raise SwarmError(str(exc)) from exc
-    print(json.dumps({"seat": seat, "number": args.number, "retired": True}))
+def cmd_retire(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
+    name = _master_or_operator(store, args, ONLY_MASTER_RETIRE, MASTER_LANES)
+    learned_cli.retire(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
 
-def _swarm_seat(slug, seat):
-    address = seat if is_seat(seat) else seat_address(slug, seat)
-    if not address.endswith(f"@{slug}"):
-        raise SwarmError(f"{seat} is not a seat of swarm {slug}")
-    return address
+def cmd_demote(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
+    name = _master_or_operator(store, args, learned_cli.ONLY_MASTER_DEMOTE, MASTER_LANES)
+    learned_cli.demote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
 
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import instruction_cli
 
-    instruction_cli.culture(store, args, _read)
+    by = ""
+    if args.action != "show":
+        by = _master_or_operator(store, args, ONLY_MASTER_CULTURE, MASTER_LANES)
+    instruction_cli.culture(store, args, _read, by)
 
 
 def cmd_reindex(store: RedisStore, args: argparse.Namespace) -> None:

@@ -1,0 +1,12 @@
+{
+  "id": "lab-pull-mutation-frame",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-pr-mutation-units",
+  "behaviour": "A hotfix or pull request plan of the CI lab, plant pull requests included, requires mutation-plan, mutation-stats and mutation after the pull request jobs and its select scope jobs, keeps the units filed under them and carries the mutation flag true, so the lab's Gate Required fold requires those three jobs as the Actions fold does on a normal plan. A job with no units passes; a mutant unit that fails turns the mutation check and the required check red. Until delivery.yaml lists mutation as authoritative the check posts as lab-shadow.",
+  "seam": "scripts.ci_lab.scheduler.frame and _frame_required, and Scheduler.tick posting a pull request grade over fakeredis",
+  "tests": [
+    "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_hotfix_or_pull_request_frame_requires_the_mutation_jobs_under_the_mutation_flag",
+    "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_pull_request_grade_posts_its_mutation_check_and_folds_it_into_required",
+    "tests/ci_lab/test_scheduler.py::test_a_tier_frame_requires_the_jobs_its_rules_name_and_keeps_only_the_lab_gates_they_grade"
+  ]
+}

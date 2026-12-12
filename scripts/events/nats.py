@@ -69,6 +69,8 @@ STATE_LIMITS = {"hub-timers": {"history": 1, "max_bytes": 1 << 30}}
 MIN_FETCH_MS = 10
 LOOP_START_S = 5
 LOOP_STOP_S = 5
+LOOP_RUN_S = 30
+TERM_CONFIRM_S = 5
 FIRST_CONNECT_S = 2
 _log = logging.getLogger(__name__)
 ATTEMPT_BASE = "AgentiHooks-Delivery-Base"
@@ -152,7 +154,12 @@ class _Loop:
         if self.closed:
             coro.close()
             raise RuntimeError("bus is closed")
-        return asyncio.run_coroutine_threadsafe(coro, self._loop).result()
+        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        try:
+            return future.result(timeout=LOOP_RUN_S)
+        except TimeoutError:
+            future.cancel()
+            raise
 
     def submit(self, coro: Coroutine[Any, Any, Any]) -> None:
         """Runs ``coro`` on the bus loop without waiting for it, logging the error it ends with."""
@@ -184,16 +191,14 @@ def _consumer_config(durable: str, subject: str, policy: QueuePolicy) -> api.Con
     )
 
 
-async def _pull(
+async def _ensure_consumer(
     js: JetStreamContext,
     stream: str,
     durable: str,
     subject: str,
     policy: QueuePolicy,
     provision: bool,
-    legacy: str | None = None,
-) -> tuple[JetStreamContext.PullSubscription, int | None]:
-    durable = await existing_consumer(js, stream, durable, durable if legacy is None else legacy)
+) -> api.ConsumerInfo | None:
     wanted = legacy_filters(subject) if stream in {EVENT_STREAM, "AGENTIHOOKS_EVENTS"} else [subject]
     info: api.ConsumerInfo | None = None
     try:
@@ -212,6 +217,20 @@ async def _pull(
         if stream.endswith(("-DEAD", "_DEAD")):
             config.max_deliver = policy.max_deliver
         info = await js.add_consumer(stream, config=config)
+    return info
+
+
+async def _pull(
+    js: JetStreamContext,
+    stream: str,
+    durable: str,
+    subject: str,
+    policy: QueuePolicy,
+    provision: bool,
+    legacy: str | None = None,
+) -> tuple[JetStreamContext.PullSubscription, int | None]:
+    durable = await existing_consumer(js, stream, durable, durable if legacy is None else legacy)
+    info = await _ensure_consumer(js, stream, durable, subject, policy, provision)
     subscription = await js.pull_subscribe_bind(durable=durable, stream=stream)
     return subscription, None if info is None else int(info.created.timestamp() * 1000)
 
@@ -264,6 +283,13 @@ def _undecodable(message: Msg) -> Envelope:
     )
 
 
+async def _term(message: Msg) -> None:
+    """Terminates ``message`` and returns once the server has applied the termination. ``Msg.term`` only publishes it,
+    and the server applies acks from a queue of their own, so consumer state read right after could still count the
+    message pending."""
+    await message._client.request(message.reply, Msg.Ack.Term, timeout=TERM_CONFIRM_S)
+
+
 class NatsConsumer:
     def __init__(
         self,
@@ -309,7 +335,7 @@ class NatsConsumer:
                         and msg.metadata.stream in dead_streams
                     ):
                         if delivery.event.type == "dead_payload_chunk":
-                            await msg.term()
+                            await _term(msg)
                             parts += 1
                             continue
                         delivery.event = await _hydrate_dead(self._js, msg, delivery.event)
@@ -323,7 +349,7 @@ class NatsConsumer:
                     event = delivery.event
                     attempts = self._policy.max_deliver
                 await _publish_dead(self._js, event, self._identity, attempts, self._swarm, self._credentials)
-                await msg.term()
+                await _term(msg)
             if deliveries or not parts:
                 return deliveries
             timeout = max(deadline - loop.time(), 0.001)
@@ -415,7 +441,7 @@ class NatsEventLog:
         provision: bool,
         swarm: str | None = None,
         credentials: str | None = None,
-    ):
+    ) -> None:
         self._loop, self._js, self._policy = loop, js, policy
         self._credentials = credentials
         self._stream, self._provision, self._swarm = stream, provision, swarm
@@ -423,6 +449,8 @@ class NatsEventLog:
             nkey.claims(nkey.parse_creds(credentials)[0])["nats"].get("pub", {}) if credentials is not None else {}
         )
         self._policies: dict[str, QueuePolicy] = {}
+        self._consumers: dict[tuple[str, str], NatsConsumer] = {}
+        self._lock = threading.Lock()
 
     def publish(self, subject: str, event: Envelope) -> bool:
         target = (
@@ -433,17 +461,33 @@ class NatsEventLog:
         return self._loop.run(_publish(self._js, target, self._stream, event))
 
     def consumer(self, durable: str, subject: str, policy: QueuePolicy | None = None) -> NatsConsumer:
-        policy = policy or self._policy
-        if self._policies.setdefault(durable, policy) != policy:
-            raise ValueError(f"durable consumer {durable!r} already has another policy")
-        subscription, created = self._loop.run(
-            _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable)
-        )
-        consumer = NatsConsumer(
-            self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
-        )
-        consumer.created = created
-        return consumer
+        """Return the consumer of ``durable`` on ``subject``, binding its pull subscription on the first call only, so
+        a caller that asks again on every pass keeps one subscription on the connection."""
+        with self._lock:
+            policy = policy or self._policy
+            if self._policies.setdefault(durable, policy) != policy:
+                raise ValueError(f"durable consumer {durable!r} already has another policy")
+            bound = self._consumers.get((durable, subject))
+            if bound is not None:
+                self._loop.run(self._recover(bound, subject, policy))
+                return bound
+            subscription, created = self._loop.run(
+                _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable)
+            )
+            consumer = NatsConsumer(
+                self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
+            )
+            consumer.created = created
+            self._consumers[(durable, subject)] = consumer
+            return consumer
+
+    async def _recover(self, consumer: NatsConsumer, subject: str, policy: QueuePolicy) -> None:
+        durable = consumer._subscription._consumer
+        try:
+            info = await self._js.consumer_info(self._stream, durable)
+        except NotFoundError:
+            info = await _ensure_consumer(self._js, self._stream, durable, subject, policy, self._provision)
+        consumer.created = None if info is None else int(info.created.timestamp() * 1000)
 
 
 @dataclass(frozen=True)

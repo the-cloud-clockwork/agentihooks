@@ -115,4 +115,4 @@ def test_with_inspection_off_the_panel_and_its_grip_are_hidden(open_page):
     page = open_page(status(context=None))
     assert page.tab.locator("#context-box").is_hidden()
     assert page.tab.locator('[data-row="context-box"]').is_hidden()
-    assert page.tab.locator("#recovery-box").is_visible()
+    assert page.tab.locator("#handoff-box").is_visible()

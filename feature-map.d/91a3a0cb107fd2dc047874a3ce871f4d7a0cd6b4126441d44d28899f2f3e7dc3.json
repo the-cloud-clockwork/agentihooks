@@ -1,0 +1,16 @@
+{
+  "id": "subagent-budget-keeps-readers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-subagent-budget-keeps-readers",
+  "behaviour": "A swarm task whose sub agent launch budget is spent may still launch each review reader the ready check requires once, when the launch names that one reader, this machine never counted it and the ledger task does not record it; that launch is counted under its reader, recorded on the ledger task and given a count row, so the one push gate then opens the pull request. Every other launch past the cap stays refused: a reader already counted here or recorded on the ledger, a second launch of the same reader, a reader another launch claimed while this one read the ledger, a launch naming both readers, and any launch naming no reader. An unreadable ledger leaves this machine's reader count as the only guard, so two machines that each read the reader as absent may each launch it once. A spent continuation budget refusal explains that one fresh launch remains allowed for each still-owed standards-reader or spec-reader, launched separately.",
+  "seam": "scripts.gates.subagents.SubagentBudget.decide through Budget.spend on each reader counter and scripts.swarm.review_rounds readers and record_reader, read by scripts.gates.one_push.OnePush.opening",
+  "tests": [
+    "tests/gates/test_subagents.py::test_a_spent_budget_launches_each_reader_the_task_lacks_once_and_nothing_else",
+    "tests/gates/test_subagents.py::test_a_spent_budget_refuses_a_reader_the_ledger_task_already_records",
+    "tests/gates/test_subagents.py::test_a_spent_budget_refuses_a_launch_naming_both_readers",
+    "tests/gates/test_subagents.py::test_a_spent_budget_with_an_unreadable_ledger_launches_a_reader_this_machine_lacks_once",
+    "tests/gates/test_subagents.py::test_a_spent_budget_refuses_a_reader_another_launch_claimed_while_the_ledger_was_read",
+    "tests/gates/test_one_push.py::test_a_spent_budget_still_opens_the_pull_request_through_the_reader_it_lacked",
+    "tests/gates/test_subagents.py::test_a_continuation_refusal_names_each_owed_readers_fresh_launch"
+  ]
+}

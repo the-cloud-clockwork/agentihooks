@@ -2,8 +2,10 @@ import json
 
 import pytest
 
+from scripts.doctor import loop as doctor_loop
 from scripts.inbox import cli
 from scripts.inbox.store import ROW_BATCH, InboxStore, Item, _fields
+from scripts.swarm_ledger import ledger_alerts
 
 
 @pytest.fixture
@@ -203,6 +205,20 @@ def test_a_reply_to_a_swarm_notice_closes_it_without_sending_a_reply(store, caps
     assert out.err == ""
     assert store.get(notice.id).state == "done"
     assert store.inbox("swarm") == []
+
+
+@pytest.mark.feature("inbox-close-outcomes")
+@pytest.mark.parametrize("sender", [ledger_alerts.SENDER, doctor_loop.SENDER])
+def test_a_reply_to_a_ledger_or_doctor_timer_notice_closes_it_without_an_address_check(
+    store: InboxStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, sender: str
+) -> None:
+    monkeypatch.setattr("scripts.inbox.addresses.check_address", lambda *args: pytest.fail(f"address check {args}"))
+    notice = store.send(sender, "alice", "an alert on your task")
+    assert run("reply", notice.id, "seen") == 0
+    out = capsys.readouterr()
+    assert json.loads(out.out) == {"id": notice.id, "state": "done", "reason": "done: seen"}
+    assert out.err == ""
+    assert store.inbox(sender) == []
 
 
 @pytest.mark.parametrize("words", [["Fixed checks and pushed"], ["Fixed checks and pushed", "--fyi"]])

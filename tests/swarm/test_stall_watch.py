@@ -699,7 +699,7 @@ def test_an_alert_for_a_second_seat_whose_master_never_launched_lands_in_the_fro
 def test_the_tick_stall_step_tells_the_front_door_when_the_second_seat_never_launched(monkeypatch):
     from types import SimpleNamespace
 
-    from scripts.tick.steps import report
+    from scripts.tick.steps import live_agents, report
 
     swarm = Swarm(GREEN, task={"phase": "p2"})
     swarm.ledger.phases = [{"id": "p1"}, {"id": "p2"}]
@@ -731,6 +731,7 @@ def test_the_tick_stall_step_tells_the_front_door_when_the_second_seat_never_lau
             "doc": swarm.ledger.state(SLUG),
             "config": SimpleNamespace(repo="/repo"),
         }
+        live_agents._live_agents(cli, values.__getitem__)
         return report._stall_watch(cli, values.__getitem__)
 
     step()

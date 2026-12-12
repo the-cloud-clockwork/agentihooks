@@ -2,12 +2,14 @@ import io
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from scripts.swarm import command_runner, commands, lifecycle
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import api_service, ledger_server
+from scripts.swarm_ledger.api import task_list
 
 
 def queue_class():
@@ -370,11 +372,16 @@ def test_the_status_report_publishes_each_task_state_revision(store, monkeypatch
     assert status.status_report(store, SLUG, {"tasks": []})["task_revisions"] == {}
 
 
-def test_the_ledger_server_queues_through_lifecycle_and_returns_fresh_status(store, monkeypatch):
+def test_the_ledger_server_queues_through_lifecycle_and_returns_fresh_status(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     agent = kube(store)
     publish(store, {"t1": 3})
     stamps = {"_meta": {"stamps": {"tasks/t1/state": {"rev": 5}}}}
     monkeypatch.setattr(ledger_server.repository, "read", lambda slug, *keys: {(SLUG, STAMPS): stamps}[(slug, keys)])
+    monkeypatch.setattr(
+        ledger_server.repository, "task_rows", lambda slug: {SLUG: (1, {}, [{"id": "t1", "state": "claimed"}])}[slug]
+    )
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
     assert api_service.lifecycle_control(SLUG, body(agent, "drain", revisions={"t1": 5}), True) == (
@@ -394,6 +401,104 @@ def test_the_ledger_server_queues_through_lifecycle_and_returns_fresh_status(sto
 
     monkeypatch.setattr(ledger_server.repository, "read", missing)
     assert api_service.lifecycle_control(SLUG, body(agent, "drain"), True) == (None, "no such ledger")
+
+
+@pytest.mark.feature("lifecycle-control-live-task-revisions")
+@pytest.mark.parametrize(
+    "dropped",
+    [{"state": "done", "done": True}, {"state": "claimed", "out_of_scope": True}],
+    ids=["done", "out_of_scope"],
+)
+def test_the_ledger_server_admits_the_offer_the_published_status_gave_an_agent_on_a_done_task(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, dropped: dict[str, Any]
+) -> None:
+    from scripts.swarm import status
+
+    monkeypatch.setattr(status, "page_quota", lambda: {})
+    finished, current = kube(store, "eng-1@life", "t-done"), kube(store, "eng-3@life", "t-open")
+    stamps = {"tasks/t-done/state": {"rev": 7}, "tasks/t-open/state": {"rev": 3}}
+    tasks = [{"id": "t-done", **dropped}, {"id": "t-open", "state": "claimed"}]
+    publish(store, status.status_report(store, SLUG, {"tasks": tasks, "_meta": {"stamps": stamps}})["task_revisions"])
+    offers = commands.view(store, SLUG)["lifecycle"]["agents"]
+    monkeypatch.setattr(
+        ledger_server.repository,
+        "read",
+        lambda slug, *keys: {(SLUG, STAMPS): {"_meta": {"stamps": stamps}}}[(slug, keys)],
+    )
+    monkeypatch.setattr(ledger_server.repository, "task_rows", lambda slug: {SLUG: (1, {}, tasks)}[slug])
+    monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
+    monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
+
+    def send(agent: AgentRecord, op: str) -> tuple[dict[str, Any] | None, str]:
+        sent = {"action": "lifecycle", "control": "drain", "agent": agent.name, "op": op}
+        return api_service.lifecycle_control(
+            SLUG, {**sent, **{key: offers[agent.name][key] for key in lifecycle.SEEN}}, True
+        )
+
+    assert offers[finished.name]["task_revision"] == 0
+    assert send(finished, "op-done-1") == ({"swarm": SLUG}, "")
+    assert len(queued(store)) == 1
+    stamps["tasks/t-open/state"] = {"rev": 4}
+    with pytest.raises(lifecycle.Refused) as caught:
+        send(current, "op-open-1")
+    assert str(caught.value) == STALE
+
+
+@pytest.mark.feature("lifecycle-control-live-task-revisions")
+def test_a_lifecycle_control_leaves_no_task_rows_in_the_api_cache_after_its_hold(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    agent = kube(store)
+    publish(store, {"t1": 3})
+    tasks = [{"id": "t1", "state": "claimed"}]
+    stamps = {"_meta": {"stamps": {"tasks/t1/state": {"rev": 3}}}}
+    monkeypatch.setattr(ledger_server.repository, "read", lambda slug, *keys: {(SLUG, STAMPS): stamps}[(slug, keys)])
+    monkeypatch.setattr(ledger_server.repository, "task_rows", lambda slug, kept=None: {SLUG: (1, {}, tasks)}[slug])
+    monkeypatch.setattr(task_list, "HELD", {})
+    monkeypatch.setattr(ledger_server, "stored", SimpleNamespace(forget=lambda: 0))
+    monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
+    monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
+    assert api_service.lifecycle_control(SLUG, body(agent, "drain", revisions={"t1": 3}), True) == (
+        {"swarm": SLUG},
+        "",
+    )
+    assert task_list.HELD == {}
+
+
+@pytest.mark.feature("lifecycle-control-live-task-revisions")
+def test_lifecycle_controls_read_task_rows_from_the_requested_ledger(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stamps = {SLUG: {"tasks/t1/state": {"rev": 3}}, "other": {"tasks/t1/state": {"rev": 9}}}
+    tasks = {SLUG: [{"id": "t1", "state": "done"}], "other": [{"id": "t1", "state": "claimed"}]}
+    seen: list[tuple[str, dict[str, int]]] = []
+
+    def request(
+        current: RedisStore,
+        slug: str,
+        sent: dict[str, Any],
+        *,
+        operator: bool,
+        task_revisions: dict[str, int],
+    ) -> None:
+        seen.append((slug, task_revisions))
+
+    monkeypatch.setattr(
+        ledger_server.repository,
+        "read",
+        lambda slug, *keys: {(name, STAMPS): {"_meta": {"stamps": rows}} for name, rows in stamps.items()}[
+            (slug, keys)
+        ],
+    )
+    monkeypatch.setattr(ledger_server.repository, "task_rows", lambda slug: (1, {}, tasks[slug]))
+    monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
+    monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
+    monkeypatch.setattr(lifecycle, "request", request)
+    for slug in (SLUG, "other"):
+        assert api_service.lifecycle_control(slug, {}, True) == ({"swarm": slug}, "")
+    assert seen == [(SLUG, {}), ("other", {"t1": 9})]
 
 
 def test_submit_still_queues_one_pending_row(store):
@@ -668,10 +773,14 @@ def test_the_runner_runs_lifecycle_commands_with_the_page_environment(store, mon
     assert [env["AGENTIHOOKS_CONTROL_SOURCE"] for env in envs] == ["page", "page"]
 
 
-def test_the_ledger_server_reads_the_stamps_of_its_own_ledger(store, monkeypatch):
+def test_the_ledger_server_reads_the_stamps_of_its_own_ledger(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm.store import SwarmError
 
     first, second = kube(store), kube(store, "eng-3@life", "t3")
+    tasks = [{"id": "t1", "state": "claimed"}, {"id": "t3", "state": "claimed"}]
+    monkeypatch.setattr(ledger_server.repository, "task_rows", lambda slug: {SLUG: (1, {}, tasks)}[slug])
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug: {"swarm": slug})
     for agent, stored in ((first, {}), (second, {"_meta": {}})):

@@ -63,7 +63,9 @@ def test_a_file_with_no_baseline_entry_above_zero_errors_is_red(
 def test_a_file_at_or_below_its_entry_is_green_with_no_drift_or_rewrite(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    head = _tree(tmp_path, {"hooks/planted.py": ILL_TYPED}, {"hooks/planted.py": 2, "hooks/other.py": 5})
+    head = _tree(
+        tmp_path, {"hooks/planted.py": ILL_TYPED, "hooks/other.py": ""}, {"hooks/planted.py": 2, "hooks/other.py": 5}
+    )
     baseline = (head / type_gate.BASELINE).read_bytes()
     _fake_checker(monkeypatch, [{"file": str(head / "hooks/planted.py"), "severity": "error"}])
     code = type_gate.main(["--tree", "--head", str(head)])

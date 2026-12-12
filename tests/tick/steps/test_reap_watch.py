@@ -637,6 +637,37 @@ def test_a_suspect_remote_agent_that_answers_again_is_watched_as_working(monkeyp
     ]
 
 
+@pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"state": "working"},
+        {"state": "launching"},
+        {"hive": ""},
+        {"harness": "codex"},
+        {"transport": "app_server"},
+        {"runtime_target": {"pid": 7}},
+        {"launched_at": 1},
+        {"runtime_backend": "kubernetes"},
+    ],
+)
+def test_an_unknown_remote_runtime_still_marks_an_agent_outside_the_pending_admission_shape_suspect(
+    fields: dict[str, Any],
+) -> None:
+    calls = Calls()
+    store = SimpleNamespace(refresh=calls.fn("refresh"), put_agent=calls.fn("put_agent"))
+    runtime = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
+    agent = _agent(**({"state": "starting", "hive": "hive-a"} | fields))
+
+    assert agents._watch_remote("sw", store, "ledger", runtime, {}, agent, NOW) == [
+        f"suspect {agent.name}: its runtime did not answer"
+    ]
+    assert calls == [
+        ("refresh", ("sw", "t1", "eng@1-1", tick.LEASE_MS)),
+        ("put_agent", ("sw", replace(agent, state=tick.SUSPECT))),
+    ]
+
+
 def _freeing(monkeypatch: pytest.MonkeyPatch, calls: Calls, retired: bool) -> tuple[Any, Any]:
     """Patch the seams freeing an agent reads and return its store and runtime."""
     monkeypatch.setattr(tick, "reaper", SimpleNamespace(scratch_homes=lambda slug, task: (slug, task, "homes")))

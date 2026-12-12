@@ -1,0 +1,11 @@
+{
+  "id": "seat-consumer-successor-reuse",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2938",
+  "behaviour": "All sessions of one seat share a single durable inbox consumer, while every other seat and every other swarm keeps its own consumer and never receives that seat's mail, and an item id sent in one swarm is refused in another.",
+  "seam": "scripts.inbox.bus SeatInbox.consumer and SeatInbox.send over the in memory event bus of scripts.events.memory",
+  "tests": [
+    "tests/inbox/test_bus.py::test_one_consumer_is_shared_by_successor_sessions_and_seats_are_isolated",
+    "tests/inbox/test_bus.py::test_swarms_have_distinct_durables_and_send_ids_cannot_cross_swarms"
+  ]
+}

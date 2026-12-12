@@ -160,7 +160,7 @@ def test_hive_heartbeat_keeps_beating_when_the_account_slot_publish_fails(redis,
     monkeypatch.setattr(daemon, "close_dead_tabs", close_dead_tabs)
     daemon.beat(redis, "machine")
     publish_config.assert_called_once_with(redis, "machine", [])
-    close_dead_tabs.assert_called_once_with({"kept"})
+    close_dead_tabs.assert_called_once_with({"kept"}, redis)
     assert "account slot heartbeat failed" in capsys.readouterr().err
 
 
@@ -320,6 +320,18 @@ def test_beat_publishes_the_master_login_account(redis, monkeypatch, account, en
     daemon.beat(redis, "machine")
     assert registry.show(redis, "machine")["master_login"] == {"claude": account}
     assert registry.show(redis, "machine")["master_login_enabled"] == ("yes" if enabled else "no")
+
+
+@pytest.mark.feature("master-login-owner-drops-dead-holders")
+def test_each_beat_prunes_dead_master_login_holders(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
+    )
+    pruned = Mock(return_value={})
+    monkeypatch.setattr(daemon.master_claude_login, "prune_all", pruned)
+    daemon.beat(redis, "machine")
+    daemon.beat(redis, "machine")
+    assert pruned.call_count == 2
 
 
 @pytest.mark.parametrize(("member", "indexed", "ttl"), [("machine", set(), 10), ("other", {"machine"}, 45)])
@@ -1288,11 +1300,12 @@ def test_missing_claude_binary_is_not_an_interactive_login(monkeypatch):
     assert daemon.claude_signed_in() is False
 
 
-def test_service_contract():
+def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/managed/bin:/usr/bin")
     assert daemon.unit("/bin/agentihooks") == (
         "[Unit]\nDescription=agentihooks hive heartbeat\n\n"
         "[Service]\nType=simple\n"
-        "Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin\n"
+        'Environment="PATH=/managed/bin:/usr/bin"\n'
         "EnvironmentFile=-%h/.agentihooks/.env\n"
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"
@@ -1300,6 +1313,12 @@ def test_service_contract():
         "Restart=always\nRestartSec=5\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
+
+
+@pytest.mark.feature("dependency-executable-resolution")
+def test_service_path_quotes_spaces_and_escapes_systemd_specifiers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/home/a b/%literal/bin:/usr/bin")
+    assert 'Environment="PATH=/home/a b/%%literal/bin:/usr/bin"\n' in daemon.unit("/bin/agentihooks")
 
 
 def test_cli_help_describes_run_and_install():
@@ -1664,8 +1683,10 @@ def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(monkey
     assert capsys.readouterr().err == ""
 
 
-def test_default_install_location_and_executable_discovery(monkeypatch, tmp_path):
-    monkeypatch.setattr(daemon.shutil, "which", lambda binary: "/bin/agentihooks" if binary == "agentihooks" else None)
+def test_default_install_location_and_executable_discovery(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(
+        daemon.shutil, "which", lambda binary, path=None: "/bin/agentihooks" if binary == "agentihooks" else None
+    )
     monkeypatch.setattr(daemon.Path, "home", lambda: tmp_path)
     run = Mock(return_value=Mock(returncode=0))
     assert daemon.install(run=run)
@@ -1741,12 +1762,12 @@ def test_subscription_records_include_caps_unknown_readings_and_login(observatio
         {"harness": "claude", "account": name, "kind": kind, "cap": cap}
         for name, kind, cap in sorted(
             [
-                ("one", "subscription", 4),
+                ("one", "subscription", 12),
                 ("unobserved", "subscription", 0),
                 (daemon.account_sessions.UNROUTED, "interactive", 0),
             ]
         )
-    ] + [{"harness": "codex", "account": "two", "kind": "subscription", "cap": 6}]
+    ] + [{"harness": "codex", "account": "two", "kind": "subscription", "cap": session_bands.OPEN}]
     assert quota["claude:unobserved"] == {
         "five_hour": {"used": None, "resets_at": None},
         "seven_day": {"used": None, "resets_at": None},
@@ -1790,36 +1811,36 @@ def test_stale_claude_reading_does_not_advertise_capacity(observations):
 @pytest.mark.parametrize(
     ("environ", "high", "near"),
     [
-        ({"AH_CC_TOKEN_high": "first", "AH_CC_TOKEN_near": "second"}, 11, 2),
+        ({"AH_CC_TOKEN_high": "first", "AH_CC_TOKEN_near": "second"}, 12, 0),
         (
             {"AH_CC_TOKEN_high": "first", "AH_CC_TOKEN_near": "second", "AGENTIHOOKS_HIVE_SESSION_CEILING": "8"},
-            7,
-            2,
+            8,
+            0,
         ),
     ],
 )
-def test_hive_worker_caps_admit_more_at_high_quota_and_fewer_near_a_limit(
-    observations, monkeypatch, environ, high, near
-):
+@pytest.mark.feature("worker-cap-exhaustion")
+def test_hive_worker_caps_run_to_the_ceiling_until_exhausted(
+    observations: Any, monkeypatch: pytest.MonkeyPatch, environ: dict[str, str], high: int, near: int
+) -> None:
     monkeypatch.setattr(daemon.balancer.operator_env, "block_tokens", lambda: {})
     window = observations.QuotaWindow
     observations.cached_observations.return_value = [
         (120, observations.ProbeResult("high", "allowed", "OK", 60, window(4, 1000), window(2, 2000))),
-        (120, observations.ProbeResult("near", "allowed", "OK", 60, window(92, 1000), window(2, 2000))),
+        (120, observations.ProbeResult("near", "allowed", "OK", 60, window(96, 1000), window(2, 2000))),
     ]
     slots, _ = daemon._subscriptions(environ, {"claude": {}, "codex": {}}, 122)
     assert slots == [
         {"harness": "claude", "account": "high", "kind": "subscription", "cap": high},
         {"harness": "claude", "account": "near", "kind": "subscription", "cap": near},
     ]
-    assert high > session_bands.TOP_BAND > near
 
 
 @pytest.mark.parametrize(
     ("environ", "expected"),
     [
-        ({"AH_CC_TOKEN_one": "same", "AH_CC_TOKEN_two": "same"}, [("one", 4)]),
-        ({"AH_CC_TOKEN_one": "first", "AH_CC_TOKEN_two": "second"}, [("one", 4), ("two", 0)]),
+        ({"AH_CC_TOKEN_one": "same", "AH_CC_TOKEN_two": "same"}, [("one", 12)]),
+        ({"AH_CC_TOKEN_one": "first", "AH_CC_TOKEN_two": "second"}, [("one", 12), ("two", 0)]),
     ],
 )
 def test_token_names_holding_one_token_report_one_slot(observations, monkeypatch, environ, expected):
@@ -2488,12 +2509,12 @@ def test_each_beat_closes_dead_tabs_against_the_reported_live_names(redis, monke
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
     seen = []
-    monkeypatch.setattr(daemon, "close_dead_tabs", lambda live: seen.append(live) or [])
+    monkeypatch.setattr(daemon, "close_dead_tabs", lambda live, store: seen.append(live) or [])
     daemon.beat(redis, "machine")
     assert seen == [{"engineer@323133-2505"}]
 
 
-def test_closing_dead_tabs_asks_the_local_herdr_with_the_beat_time(monkeypatch):
+def test_closing_dead_tabs_asks_the_local_herdr_with_the_beat_time(redis, monkeypatch):
     import os
 
     from scripts import herdr_gc, herdr_host
@@ -2505,11 +2526,13 @@ def test_closing_dead_tabs_asks_the_local_herdr_with_the_beat_time(monkeypatch):
     monkeypatch.setattr(
         herdr_gc,
         "close_dead_tabs",
-        lambda environ, now_ms, herdr, live: calls.append((environ, now_ms, herdr.environ, live)) or ["w1:t1"],
+        lambda environ, now_ms, herdr, live, recorded: (
+            calls.append((environ, now_ms, herdr.environ, live, recorded)) or ["w1:t1"]
+        ),
     )
-    assert daemon.close_dead_tabs({"ci@323133-1356"}) == ["w1:t1"]
+    assert daemon.close_dead_tabs({"ci@323133-1356"}, redis) == ["w1:t1"]
     assert checked == [dict(os.environ)]
-    assert calls == [(dict(os.environ), 123456, dict(os.environ), {"ci@323133-1356"})]
+    assert calls == [(dict(os.environ), 123456, dict(os.environ), {"ci@323133-1356"}, frozenset())]
 
 
 @pytest.mark.parametrize("binary,running", [(None, True), ("/bin/herdr", False)])
@@ -2519,16 +2542,43 @@ def test_closing_dead_tabs_skips_a_hive_without_a_running_herdr(monkeypatch, bin
     monkeypatch.setattr(herdr_host, "binary", lambda: binary)
     monkeypatch.setattr(herdr_host, "server_running", lambda environ: running)
     monkeypatch.setattr(herdr_gc, "close_dead_tabs", Mock(side_effect=AssertionError("asked herdr")))
-    assert daemon.close_dead_tabs(set()) == []
+    assert daemon.close_dead_tabs(set(), Mock(side_effect=AssertionError("read the store"))) == []
 
 
-def test_a_herdr_read_error_leaves_the_beat_running(monkeypatch):
+def test_a_herdr_read_error_leaves_the_beat_running(redis, monkeypatch):
     from scripts import herdr_gc, herdr_host
 
     monkeypatch.setattr(herdr_host, "binary", lambda: "/bin/herdr")
     monkeypatch.setattr(herdr_host, "server_running", lambda environ: True)
     monkeypatch.setattr(herdr_gc, "close_dead_tabs", Mock(side_effect=herdr_gc.HerdrError("socket gone")))
-    assert daemon.close_dead_tabs(set()) == []
+    assert daemon.close_dead_tabs(set(), redis) == []
+
+
+@pytest.mark.feature("herdr-dead-master-tab-sweep")
+def test_the_sweep_holds_the_panes_recorded_on_unfinished_agents(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import herdr_gc, herdr_host
+    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+
+    store = RedisStore(redis)
+    store.create(SwarmConfig("swarm", "repo", 8, 0))
+    held = [
+        ("master", "w1:p1", "working"),
+        ("eng-1", "w1:p2", "finished"),
+        ("eng-2", "", "working"),
+        ("eng-3", "w1:p3", "ended"),
+    ]
+    for seat, pane, state in held:
+        lane = seat.split("-")[0]
+        agent = AgentRecord(store.next_name("swarm", lane), lane, "", pane_id=pane, state=state, seat=f"{seat}@swarm")
+        store.put_agent("swarm", agent)
+    passed: list[frozenset[str]] = []
+    monkeypatch.setattr(herdr_host, "binary", lambda: "/bin/herdr")
+    monkeypatch.setattr(herdr_host, "server_running", lambda environ: True)
+    monkeypatch.setattr(
+        herdr_gc, "close_dead_tabs", lambda environ, now_ms, herdr, live, recorded: passed.append(recorded) or []
+    )
+    assert daemon.close_dead_tabs(set(), redis) == []
+    assert passed == [frozenset({"w1:p1"})]
 
 
 @pytest.mark.feature("hive-release-report")

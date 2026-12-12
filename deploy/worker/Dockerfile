@@ -31,6 +31,10 @@ RUN python -c "import tomllib; print(*tomllib.load(open('pyproject.toml', 'rb'))
 FROM mirror.gcr.io/library/python:3.12-slim-bookworm AS gh
 RUN apt-get update && apt-get install -y --no-install-recommends gh
 
+FROM mirror.gcr.io/library/python:3.12-slim-bookworm AS gws
+ADD --checksum=sha256:4db473dde4b1ab872e4ff35d769b0d4af1f1a6441a605e79d5cf8ada9c87e920 https://github.com/googleworkspace/cli/releases/download/v0.22.5/google-workspace-cli-x86_64-unknown-linux-musl.tar.gz /gws.tar.gz
+RUN tar -xzf /gws.tar.gz -C /usr/local/bin ./gws
+
 FROM mirror.gcr.io/library/python:3.12-slim-bookworm AS browser-libs
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN dpkg-query -W -f='${Package}\n' | sort > /base-packages \
@@ -62,10 +66,12 @@ COPY --link=true --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --link=true --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --link=true --from=uv /uv /uvx /usr/local/bin/
 COPY --link=true --from=gh /usr/bin/gh /usr/bin/gh
+COPY --link=true --from=gws /usr/local/bin/gws /usr/local/bin/gws
 COPY --link=true --from=overlay /links/ /usr/local/bin/
 COPY --link=true --from=overlay /opt/venv/ /opt/venv/
 ENV NPM_CONFIG_PREFIX=/home/worker/.local \
-    PATH=/home/worker/.local/bin:$PATH
+    GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file \
+    PATH=/opt/venv/bin:/home/worker/.local/bin:$PATH
 COPY --link=true --chmod=0755 deploy/worker/start.sh /opt/worker-hive/start.sh
 COPY --link=true --chmod=0755 deploy/worker/gh /usr/local/bin/gh
 USER 10001:10001

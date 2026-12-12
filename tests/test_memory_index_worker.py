@@ -8,7 +8,7 @@ import pytest
 from hooks.memory import embeddings, index_worker
 from hooks.memory.archive import EvidenceRefused
 from hooks.memory.catalog import Catalog, Conflict
-from hooks.memory.embeddings import EmbeddingModel
+from hooks.memory.embeddings import EmbeddingModel, EmbeddingRefusalError
 from hooks.memory.index_worker import BACKLOG, IndexWorker, Limits, Target
 from tests import sv2_idx03_cases
 from tests.sv2_idx02_cases import grant
@@ -43,6 +43,18 @@ def chunk_ids(index):
 
 def work(index):
     return index.worker.snapshot()["embedding_work"]
+
+
+class RefusingEmbedder(FixtureEmbedder):
+    def __init__(self, model: EmbeddingModel, refused: set[str]) -> None:
+        super().__init__(model)
+        self.refused = refused
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if self.refused & set(texts):
+            self.calls += 1
+            raise EmbeddingRefusalError("embedding provider refused this input")
+        return super().embed(texts)
 
 
 def test_a_model_needs_an_identity_and_a_positive_dimension():
@@ -261,7 +273,8 @@ def test_a_commit_writes_the_rest_of_a_batch_after_a_taken_chunk(inputs, tmp_pat
     assert written == [chunk["chunk_id"] for chunk in batch[1:]] and len(batch) == 2
 
 
-def test_a_transient_failure_keeps_earlier_batches_and_stops(inputs, tmp_path):
+@pytest.mark.feature("memory-index-defers-a-refused-batch")
+def test_a_transient_failure_keeps_earlier_batches_and_stops(inputs: dict, tmp_path: Path) -> None:
     index = indexed(inputs, tmp_path)
     index.enqueue(10.0)
     ordered = sorted(chunk_ids(index))
@@ -280,6 +293,29 @@ def test_a_transient_failure_keeps_earlier_batches_and_stops(inputs, tmp_path):
     assert index.coverage() == {"state": "incomplete", "chunks": len(ordered), "embedded": 2}
     index.drain(FixtureEmbedder(MODEL), 31.0)
     assert index.coverage() == {"state": "indexed", "chunks": len(ordered), "embedded": len(ordered)}
+
+
+@pytest.mark.feature("memory-index-defers-a-refused-batch")
+def test_a_refused_chunk_is_deferred_and_never_stalls_later_chunks(inputs: dict, tmp_path: Path) -> None:
+    index = indexed(inputs, tmp_path)
+    index.enqueue(10.0)
+    ordered = sorted(chunk_ids(index))
+    index.worker.limits = Limits(1, 64000, len(ordered) + 1)
+    previews = {chunk["chunk_id"]: chunk["preview"] for chunk in index.session.chunks("current")}
+    embedder = RefusingEmbedder(MODEL, {previews[ordered[0]]})
+    report = index.drain(embedder, 30.0)
+    assert report == {
+        "state": "deferred",
+        "embedded": [],
+        "failed": ordered[:1],
+        "pending": len(ordered),
+        BACKLOG: 20.0,
+    }
+    rows = {row[2]: row[7:] for row in work(index)}
+    assert rows == {cid: ((1, "EmbeddingRefusalError") if cid == ordered[0] else (0, None)) for cid in ordered}
+    later = index.drain(embedder, 31.0)
+    assert later == {"state": "deferred", "embedded": ordered[1:], "failed": ordered[:1], "pending": 1, BACKLOG: 21.0}
+    assert {row[2]: row[7:] for row in work(index)} == {ordered[0]: (2, "EmbeddingRefusalError")}
 
 
 def test_a_mismatched_model_or_dimension_writes_nothing(inputs, tmp_path):

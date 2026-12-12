@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/dependency_branches.py:scripts.swarm.dependency_branches.x_ahead:3d2a5bdbd5824f827a5cc445c6db3f639de8860f4d988979f24aad3b611a9a3a": {
+    "reader": "standards_reader",
+    "reason": "Equivalent. urllib.parse.quote never encodes ASCII letters, so adding X to safe changes no output, and / and other reserved characters stay encoded."
+  }
+}

@@ -70,7 +70,7 @@ def test_fake_ports_run_a_complete_registration_search_and_reindex() -> None:
     source = MemorySource({"seat": [Instruction("old", "old"), Instruction("new", "new")]})
     store = MemoryVectorStore()
     engine = Register(
-        MemoryEmbedder({"old": (1.0, 0.0), "new": (0.0, 1.0)}), MemoryReranker(), MemoryJudge(["old"]), store, source
+        MemoryEmbedder({"old": (0.0, 1.0), "new": (0.0, 1.0)}), MemoryReranker(), MemoryJudge(["old"]), store, source
     )
 
     assert all(result.stored for result in engine.reindex("seat"))

@@ -1,0 +1,16 @@
+{
+  "id": "sonar-coverage-source-preparation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-coverage-parse-overlap",
+  "behaviour": "Pull request Sonar parses Python sources while coverage arrives, reuses those parsers for byte identical reports, propagates failures and stops the preparer on every outcome.",
+  "seam": ".github/coverage/prepared_xml.py and pull request Sonar coverage preparation",
+  "tests": [
+    "tests/test_sonar_source_prepare.py::test_sources_are_parsed_before_any_coverage_database_exists",
+    "tests/test_sonar_source_prepare.py::test_retained_parsers_preserve_exact_xml_without_parsing_again",
+    "tests/test_sonar_source_prepare.py::test_a_source_parse_error_is_reported_before_coverage_arrives",
+    "tests/test_sonar_source_prepare.py::test_preparation_runs_only_on_pull_requests_before_coverage_is_collected",
+    "tests/test_sonar_source_prepare.py::test_the_parser_waits_for_coverage_and_returns_the_worker_status",
+    "tests/test_sonar_source_prepare.py::test_a_failed_prepared_worker_fails_the_report",
+    "tests/test_sonar_source_prepare.py::test_a_parser_that_returns_no_status_fails_the_finish"
+  ]
+}

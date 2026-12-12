@@ -61,9 +61,9 @@ def _master_login_blocker(name: str) -> str:
     from scripts import master_claude_login, master_logins
     from scripts.routing import reservation
 
-    now = time.time()
+    now, leaves = time.time(), reservation.master_leaves()
     if any(
-        master_logins.usage(account, now)[1] < reservation.MASTER_LEAVES
+        master_logins.usage(account, now)[1] < leaves
         and not reservation.primary_reserved(account, master_logins.week_left(account, now), os.environ)
         for account in master_claude_login.free(name)
     ):

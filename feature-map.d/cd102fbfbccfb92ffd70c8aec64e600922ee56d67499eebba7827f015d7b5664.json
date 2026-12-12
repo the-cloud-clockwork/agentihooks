@@ -1,0 +1,24 @@
+{
+  "id": "dotenv-keys-skip-multiline-values",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dotenv-keys-multiline-leak",
+  "behaviour": "The env key name reader returns only real key names. A single or double quoted value that spans lines, such as a private key whose base64 line ends in an equals sign, is consumed whole, escaped quotes included, so none of its continuation lines is reported as a key; a quote closes a value only where the rest of its line is blank or a comment, as python-dotenv reads the same file, and an opening quote that no such line closes ends at its own line. The credential guard block message, the hive config snapshot settings and hive setup read names through it.",
+  "seam": "hooks.context.credential_guard.dotenv_keys, read by hooks.context.credential_guard.block, scripts.hive.config and scripts.hive.setup",
+  "tests": [
+    "tests/test_credential_guard.py::test_dotenv_keys_reads_every_single_line_dialect",
+    "tests/test_credential_guard.py::test_dotenv_keys_of_a_missing_file_is_empty",
+    "tests/test_credential_guard.py::test_dotenv_keys_stops_at_the_key_cap",
+    "tests/test_credential_guard.py::test_a_double_quoted_multi_line_private_key_yields_only_real_keys",
+    "tests/test_credential_guard.py::test_a_single_quoted_multi_line_private_key_yields_only_real_keys",
+    "tests/test_credential_guard.py::test_an_escaped_quote_does_not_end_a_multi_line_value",
+    "tests/test_credential_guard.py::test_an_unterminated_quote_does_not_hide_the_next_key",
+    "tests/test_credential_guard.py::test_the_dotenv_block_lists_only_real_keys",
+    "tests/test_credential_guard.py::test_an_escape_inside_a_quoted_value_keeps_it_open",
+    "tests/test_credential_guard.py::test_dotenv_keys_reads_only_the_first_bytes_of_a_file",
+    "tests/test_credential_guard.py::test_dotenv_keys_expands_a_home_path",
+    "tests/test_credential_guard.py::test_dotenv_keys_reads_a_file_with_invalid_utf8"
+  ],
+  "rules": [
+    "dotenv-keys-per-physical-line"
+  ]
+}

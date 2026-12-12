@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__close_pull:d4587010f50666c8054246de3102ef392f01b3549dedc1faa589fd2be0163420": {
+    "reader": "Standards mutation reader /root/mutation_reader",
+    "reason": "The sole caller of _close_pull is review_pass, which always supplies its non-optional cached group_of callback. _pull_of reads its store parameter only when group_of is None; the supplied closure captures the real outer store and slug. Replacing only this nested store argument with None cannot change group lookup, matching or scope-out actions."
+  }
+}

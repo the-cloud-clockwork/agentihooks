@@ -4,6 +4,7 @@ import re
 import subprocess
 import threading
 import zipfile
+from pathlib import Path
 
 import pytest
 from coverage import CoverageData
@@ -186,6 +187,26 @@ def test_the_reused_tests_coverage_and_captures_are_carried_onto_this_heads_line
     assert "The branch coverage carry made " in output.err
 
 
+@pytest.mark.feature("small-reuse-import-coverage")
+def test_an_artifact_without_reused_tests_keeps_its_unique_import_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, commit = _repo(tmp_path)
+    imports = tmp_path / "imports.coverage"
+    data = CoverageData(basename=str(imports))
+    data.set_context("")
+    data.add_arcs({"hooks/imported.py": [(-1, 1), (1, -1)]})
+    data.write()
+    _github(
+        monkeypatch,
+        {1: [_item(11, "durations-3.12-1-1"), _item(12, "durations-3.12-2-1")]},
+        {11: _archive({".coverage": _database(tmp_path)}), 12: _archive({".coverage": imports.read_bytes()})},
+    )
+    status, out = _carry(tmp_path, repo, commit, tests=(REUSED,), branch=(REUSED,))
+    assert status == 0
+    assert _arcs(out / "branch-5" / "2-1" / ".coverage") == {"hooks/imported.py": {(-1, 1), (1, -1)}}
+
+
 def test_only_the_planned_attempts_coverage_is_carried_from_a_rerun(tmp_path, monkeypatch, capsys):
     repo, commit = _repo(tmp_path)
     failed = _archive({".coverage": _database(tmp_path, {f"{REUSED}|run": [(-5, 5), (5, -5)]})})
@@ -257,14 +278,61 @@ def test_each_unusable_artifact_is_named_and_the_usable_ones_add_up(tmp_path, mo
     assert _arcs(out / "branch-5" / "5-1" / ".coverage.w2") == {"hooks/a.py": {(-4, 5), (5, -4)}}
 
 
-def test_a_run_without_coverage_artifacts_is_warned_and_carries_nothing(tmp_path, monkeypatch, capsys):
+@pytest.mark.feature("selected-bundle-review-regressions")
+def test_a_terminal_selected_bundle_neither_warns_nor_counts_as_carried(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, commit = _repo(tmp_path)
+    names = ["durations-3.12-1-1", "durations-3.12-2-1", "branch-coverage-3.12-3-1"]
+    archives = {
+        1: _archive({".coverage": _database(tmp_path)}),
+        2: _archive({"flakes.jsonl": b""}),
+        3: _archive({"flakes.jsonl": b""}),
+    }
+    _github(monkeypatch, {1: [_item(ident, name) for ident, name in enumerate(names, 1)]}, archives)
+    status, out = _carry(tmp_path, repo, commit)
+    assert status == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{WARNING}{names[2]}: no coverage data{NOT_CARRIED}",
+        _summary(commit, 0, 1, 3),
+    ]
+    assert _legs(out) == ["1-1"]
+    assert _arcs(out / "branch-5/1-1/.coverage") == CARRIED
+
+
+@pytest.mark.feature("selected-bundle-review-regressions")
+def test_corrupt_selected_bundle_coverage_still_warns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, commit = _repo(tmp_path)
+    name = "durations-3.12-1-1"
+    _github(monkeypatch, {1: [_item(1, name)]}, {1: _archive({".coverage": b"broken"})})
+    status, out = _carry(tmp_path, repo, commit)
+    assert status == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert f"{WARNING}{name}: .coverage is unusable" in lines[0]
+    assert lines[1] == _summary(commit, 0, 0, 1)
+    assert not list(out.glob("branch-*"))
+
+
+def test_a_run_without_coverage_artifacts_is_warned_and_carries_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     repo, commit = _repo(tmp_path)
     items = [_item(11, "branch-coverage-3.12-2-1", expired=True), _item(12, "coverage-3.12-2")]
     _github(monkeypatch, {1: items}, {})
     status, out = _carry(tmp_path, repo, commit)
     assert status == 0
     assert not out.exists()
-    assert capsys.readouterr().out == f"{WARNING}it kept no unexpired branch-coverage-3.12 artifact{NOT_CARRIED}\n"
+    assert (
+        capsys.readouterr().out
+        == f"{WARNING}it kept no unexpired branch-coverage-3.12 or durations-3.12 bundle artifact{NOT_CARRIED}\n"
+    )
 
 
 def test_a_commit_that_cannot_be_fetched_skips_its_run(tmp_path, monkeypatch, capsys):

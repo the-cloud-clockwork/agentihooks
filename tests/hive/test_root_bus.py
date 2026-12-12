@@ -445,7 +445,7 @@ def test_hive_revoke_root_removes_the_root_bus_files(tmp_path, monkeypatch, caps
     monkeypatch.setattr(cli, "_signer", lambda: None)
     monkeypatch.setattr(cli, "_unlist", lambda member: [])
     revoked: list[str] = []
-    monkeypatch.setattr(auth, "revoke", lambda redis, member: revoked.append(member))
+    monkeypatch.setattr(auth, "revoke", lambda redis, member, bao: revoked.append(member))
 
     assert cli.main(["revoke", "root"]) == 0
     assert cli.main(["revoke", "hive-7"]) == 0

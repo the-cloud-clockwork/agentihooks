@@ -1,5 +1,6 @@
 server {
-    listen 127.0.0.1:${LEDGER_PORT};
+    listen 127.0.0.1:${LEDGER_PORT}${LEDGER_TLS_LISTEN};
+    ${LEDGER_TLS_CONFIG}
     client_max_body_size 64m;
     location / {
         set $upstream ${LEDGER_SCHEME}://127.0.0.1:${LEDGER_READ_PORT};

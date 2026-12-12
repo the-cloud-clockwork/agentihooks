@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 image=$1
 locked() { python3 -c 'import functools, json, sys; print(functools.reduce(lambda found, key: found[key], sys.argv[2:], json.load(open(sys.argv[1]))))' docker/swarm-node/versions.lock "$@"; }
-expected="$(locked tools herdr version_output)"
+expected="$(python3 -c 'import json; print(json.load(open("scripts/packaging/herdr.json"))["artifact"]["version_output"])')"
 observed="$(docker run --rm --entrypoint herdr "$image" --version 2>&1)" || true
 if [[ $observed != "$expected" ]]; then
   printf 'the swarm image herdr client answered %s; the worker lock pins %s\n' "$observed" "$expected" >&2

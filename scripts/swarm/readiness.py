@@ -7,14 +7,14 @@ import threading
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any, NamedTuple
+from typing import Any
 
 from scripts.events import subjects
 from scripts.events.bus import Bus, Delivery, WorkQueue
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.scope import LANES
-from scripts.swarm import apply_wait, claim_hold, fleet_red, freeze, offer_quota, release_wait
+from scripts.swarm import apply_wait, claim_hold, claim_order, fleet_red, freeze, offer_quota, release_wait
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.probe import ROOT
 from scripts.swarm.store import EVENTS_ENGINE, RedisStore, SwarmError, connect
@@ -22,17 +22,13 @@ from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "readiness"
 UNFIT_NAK_MS = 5_000
-PREFERRED, ORDERED, REST = range(3)
-LAST: tuple[int, ...] = (REST + 1,)
+ORDERED = claim_order.ORDERED
+REST = claim_order.REST
+FOLLOWUP = claim_order.FOLLOWUP
+LAST: tuple[int, ...] = (FOLLOWUP + 1,)
 
 
-class Classes(NamedTuple):
-    """The focus rank of each task of a snapshot, the rank of a task no focus covers, and the one function that gives
-    a task's offer its class with the keys that order offers inside it."""
-
-    focus: dict[str, int]
-    unfocused: int
-    band: Callable[[dict[str, Any]], tuple[int, ...]]
+Classes = claim_order.Priority
 
 
 @dataclass(frozen=True)
@@ -53,25 +49,17 @@ class Snapshot:
     @cached_property
     def admitted(self) -> frozenset[str] | None:
         """The focus queue of the snapshot's document, worked out once for every claimable check over it."""
-        return freeze.admitted(self.doc, self.graph)
+        admitted = freeze.admitted(self.doc, self.graph)
+        if admitted and all(
+            task_id in self.rows and self.classes.band(self.rows[task_id])[0] == FOLLOWUP for task_id in admitted
+        ):
+            return None
+        return admitted
 
 
 def _classes(doc: dict[str, Any]) -> Classes:
-    """Class each task of the document: urgent or under a focus first, then under an operator order, oldest order
-    first, then the rest, each by ledger rank band."""
-    from scripts.swarm import focus_budget, orders, preempt
-    from scripts.swarm_ledger import ledger_rank
-
-    focus, unfocused, stamped = focus_budget.ranks(doc), focus_budget.outside(doc), orders.stamps(doc)
-
-    def band(task: dict[str, Any]) -> tuple[int, ...]:
-        rank = ledger_rank.order(task)
-        if focus[task["id"]] != unfocused or task.get("rank") == preempt.URGENT:
-            return PREFERRED, rank
-        at = stamped.get(task["id"])
-        return (REST, rank) if at is None else (ORDERED, at, rank)
-
-    return Classes(focus, unfocused, band)
+    """Class tasks with the shared claim priority decision."""
+    return claim_order.priority(doc)
 
 
 def _on_events(store: RedisStore, slug: str) -> bool:
@@ -135,19 +123,21 @@ class Source:
         )
 
 
-def ready(task: dict, rows: dict, doc: dict, graph: dict, fix: str, admitted_queue: Any = freeze.UNCACHED) -> bool:
+def ready(
+    task: dict, rows: dict, doc: dict, graph: dict, fix: str, admitted_queue: Any = freeze.UNCACHED, slug: str = ""
+) -> bool:
     return (
         task.get("state") == "open"
         and not task.get("out_of_scope")
         and not task.get("merged_into")
-        and not claim_hold.holds(task, rows, doc, graph, fix, admitted_queue)  # pyright: ignore[reportUnknownArgumentType]
+        and not claim_hold.holds(task, rows, doc, graph, fix, admitted_queue, slug)  # pyright: ignore[reportUnknownArgumentType]
     )
 
 
 def claimable(task: dict, lane: str, view: Snapshot) -> bool:
     return (
         task.get("lane") == lane
-        and ready(task, view.rows, view.doc, view.graph, view.fix, admitted_queue=view.admitted)
+        and ready(task, view.rows, view.doc, view.graph, view.fix, admitted_queue=view.admitted, slug=view.slug)
         and not view.claimed(task["id"])
         and view.admits(task)
     )
@@ -244,7 +234,8 @@ def anywhere(event: Envelope) -> bool:
 
 def offers(view: Snapshot, now_ms: int) -> list[Envelope]:
     """Each claimable task's offer: focused and urgent tasks first, then the tasks under an operator order, oldest
-    order first, then the rest, each by ledger rank band and focused tasks by focus record order."""
+    order first, then the rest, then the follow ups no operator order, rank pin or backed focus lifts, each by ledger
+    rank band and focused tasks by focus record order."""
     from scripts.swarm import focus_budget
 
     rows: Any = view.rows
@@ -300,17 +291,19 @@ def _sweep(queue: WorkQueue, view: Snapshot) -> list[Envelope]:
 def behind(kept: list[Envelope], fresh: list[Envelope], view: Snapshot, now_ms: int) -> set[str]:
     """The ids of one lane's waiting offers that sit ahead of an offer the hub would offer before them, waiting or
     about to be offered, and are at least one dedupe window old, so offering one again behind it is never dropped by
-    the bus dedupe and moves it at most once per window. An offer is graded by the key it is offered by wherever that
-    key is the whole order: one under an operator order by its order time then its rank, one of the rest by its rank.
-    The urgent or focused offers share one grade, so none of them moves behind another."""
-    band = view.classes.band
+    the bus dedupe and moves it at most once per window. An offer is graded by the key it is offered by, short of the
+    focus record order: first whether no focus covers it, then one urgent or focused by its ledger rank, one under an
+    operator order by its order time then its rank, one of the rest by its rank, and a follow up no operator lifts
+    behind all of them by its rank. So a focused offer raised to urgent passes the focused offers of a lower rank
+    queued before it, and offers apart only by focus record order never move behind each other."""
+    classes = view.classes
 
-    def grade(event: Envelope) -> tuple[int, ...]:
-        found = band(view.rows[event.key])
-        return found[:1] if found[0] == PREFERRED else found
+    def grade(event: Envelope) -> tuple[bool, tuple[int, ...]]:
+        unfocused, found, _ = classes.key(view.rows[event.key])
+        return unfocused, found
 
     window = BusConfig().dedupe_window_ms
-    best = min(map(grade, fresh), default=LAST)
+    best = min(map(grade, fresh), default=(True, LAST))
     moving: set[str] = set()
     for event in reversed(kept):
         own = grade(event)
@@ -338,8 +331,8 @@ def withdrawal(event: Envelope, view: Snapshot) -> str:
         return f"it is at generation {generation(task)}"
     if task.get("lane") != event.data["lane"]:
         return f"it moved to lane {task.get('lane')}"
-    if not ready(task, view.rows, view.doc, view.graph, view.fix):
-        return claim_hold.hold(task, view.rows, view.doc, view.graph, view.fix) or "it is not ready"
+    if not ready(task, view.rows, view.doc, view.graph, view.fix, slug=view.slug):
+        return claim_hold.hold(task, view.rows, view.doc, view.graph, view.fix, view.slug) or "it is not ready"
     return "" if view.admits(task) else "a release or apply wait holds it"
 
 
@@ -350,10 +343,15 @@ def take(
     fit: Callable[[Envelope], bool] = anywhere,
 ) -> Delivery | None:
     """A view that yields no snapshot leaves the recheck to the hub, which admits the offer; an offer this hive may
-    not take goes back to the queue for another hive without spending one of its deliveries."""
+    not take goes back to the queue for another hive without spending one of its deliveries, and the take ends once
+    an offer it handed back comes round again, so one pass over the lane's unfit offers returns the poll."""
+    handed: set[str] = set()
     while (delivery := queue.take(timeout_ms)) is not None:
         if not fit(delivery.event):
             queue.release(delivery, UNFIT_NAK_MS)
+            if delivery.event.id in handed:
+                return None
+            handed.add(delivery.event.id)
             continue
         current = view() if callable(view) else view
         if current is None or not withdrawal(delivery.event, current):

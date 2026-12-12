@@ -58,6 +58,20 @@ def _refusal(parser: argparse.ArgumentParser, argv: list[str]) -> dict[str, Any]
     return {"argv": argv, "code": code, "stdout": stdout.getvalue(), "stderr": stderr.getvalue()}
 
 
+def _stale_builder(builder: str) -> str:
+    return builder.replace(
+        'frozen.add_argument("--lock", choices=("on", "off"), default="")',
+        'frozen.add_argument("--as-by", default="", help=argparse.SUPPRESS)\n'
+        '            frozen.add_argument("--as-at", type=int, default=0, help=argparse.SUPPRESS)',
+    )
+
+
+def _first_mismatch(head: bytes, base: bytes) -> str:
+    limit = min(len(head), len(base))
+    offset = next((index for index in range(limit) if head[index] != base[index]), limit)
+    return f"parser snapshot differs from its recorded base at byte {offset} of {len(base)}"
+
+
 def _snapshot(parser: argparse.ArgumentParser, records: dict[str, Any]) -> bytes:
     result = {
         "namespaces": [{"argv": argv, "namespace": vars(parser.parse_args(argv))} for argv in records["arguments"]],
@@ -106,9 +120,70 @@ def test_namespaces_help_and_refusals_equal_recorded_base(records: dict[str, Any
             f"base={hashlib.sha256(base).hexdigest()}, head={hashlib.sha256(head).hexdigest()}",
             stacklevel=1,
         )
-    assert head == base
+    equal = head == base
+    assert equal, _first_mismatch(head, base)
     for argv in records["arguments"]:
         assert vars(head_parser.parse_args(argv)) == vars(base_parser.parse_args(argv))
+
+
+@pytest.mark.feature("swarm-parser-extraction")
+@pytest.mark.parametrize("reporting", [False, True], ids=["reporting-off", "reporting-on"])
+@pytest.mark.parametrize("recording", ["current", "stale-builder", "stale-source"])
+def test_equivalence_reporting_accepts_current_and_rejects_stale_records(
+    records: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reporting: bool, recording: str
+) -> None:
+    candidate = records.copy()
+    stale_builder = _stale_builder(records["builder"])
+    assert stale_builder != records["builder"]
+    if recording == "stale-builder":
+        candidate["builder"] = stale_builder
+    if reporting:
+        history = tmp_path / "history"
+        source = history / records["source"]
+        source.parent.mkdir(parents=True)
+        source.write_text(stale_builder if recording == "stale-source" else records["builder"])
+        for arguments in (
+            ["init", "--initial-branch=proof", str(history)],
+            ["-C", str(history), "add", "."],
+            [
+                "-C",
+                str(history),
+                "-c",
+                "user.name=Proof",
+                "-c",
+                "user.email=proof@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-m",
+                "Record parser source",
+            ],
+        ):
+            subprocess.run(["git", *arguments], check=True, capture_output=True)
+        candidate["base"] = "HEAD"
+        monkeypatch.setattr(f"{__name__}.ROOT", history)
+        monkeypatch.setenv("PROOF_REPORT_DIR", str(tmp_path))
+    else:
+        monkeypatch.delenv("PROOF_REPORT_DIR", raising=False)
+    rejects = recording == "stale-builder" or (recording == "stale-source" and reporting)
+    with pytest.raises(AssertionError) if rejects else contextlib.nullcontext():
+        test_namespaces_help_and_refusals_equal_recorded_base(candidate)
+    if reporting and not rejects:
+        assert (tmp_path / "swarm-parser-base.json").read_bytes() == (tmp_path / "swarm-parser-head.json").read_bytes()
+    elif not reporting:
+        assert not (tmp_path / "swarm-parser-base.json").exists()
+        assert not (tmp_path / "swarm-parser-head.json").exists()
+
+
+@pytest.mark.feature("swarm-parser-extraction")
+def test_a_stale_builder_refusal_names_the_first_differing_byte_and_stays_short(records: dict[str, Any]) -> None:
+    candidate = records.copy()
+    candidate["builder"] = _stale_builder(records["builder"])
+    with pytest.raises(AssertionError) as caught:
+        test_namespaces_help_and_refusals_equal_recorded_base(candidate)
+    message = str(caught.value)
+    assert message.startswith("parser snapshot differs from its recorded base at byte ")
+    assert len(message) < 200
 
 
 @pytest.mark.feature("swarm-parser-extraction")

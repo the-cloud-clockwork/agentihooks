@@ -1,0 +1,11 @@
+{
+  "id": "read-only-seats-query-tag-containment",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-readonly-seat-tag-contains",
+  "behaviour": "Read only reviewer and qa seats may list tags and the tags containing a commit through the shell, while tag creation, deletion and a tag operand holding a command substitution, a variable or a brace expansion stay refused.",
+  "seam": "hooks.context.read_only_shell.write_reason, called by profiles.package.roles._guards.no_code_edits.deny_reason for Bash payloads",
+  "tests": [
+    "tests/profiles/test_read_only_shell_tags.py::test_a_read_only_seat_lists_tags_and_the_tags_containing_a_commit",
+    "tests/profiles/test_read_only_shell_tags.py::test_a_read_only_seat_refuses_tag_writes_and_substituted_operands"
+  ]
+}

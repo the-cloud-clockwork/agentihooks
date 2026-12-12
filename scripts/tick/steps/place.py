@@ -17,7 +17,7 @@ from scripts.tick.adapters.calls import (
     MetricsCalls,
 )
 from scripts.tick.engine import SLOW
-from scripts.tick.steps import AGENTS, TASKS, CallStep, pass_domains
+from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_domains
 from scripts.tick.steps.tasks import RANK, WriteStep, held, rank_writes
 
 Who: Any = import_module("scripts.gates").Who
@@ -32,6 +32,7 @@ Get = Callable[[str], Any]
 NOTICES = "placement notices"
 ACKS = "placement acks"
 PLACEMENT = "placement"
+RANK_PASS = "rank pass"
 RESUMED = frozenset({"drained resume"})
 CONFIG_DOC = pass_domains("config", "doc")
 PLACED = frozenset({AGENTS, TASKS})
@@ -42,7 +43,8 @@ PASS_METRICS: ContextVar[MetricsCalls | None] = ContextVar("spawn_pass_metrics",
 
 def _quota_notice(tick: Any, get: Get) -> Any:
     keys = ("slug", "config", "store", "ledger", "runtime", "now_ms")
-    return tick.skip_refused(quota_notice.refresh, *map(get, keys))
+    deadline = get(DEADLINE).child(budgets.floored("quota notice", budgets.floor_of("quota notice")))
+    return tick.skip_refused(quota_notice.refresh, *map(get, keys), deadline)
 
 
 def _lost_runner(tick: Any, get: Get) -> Any:
@@ -62,8 +64,8 @@ def _codex_hook_order(tick: Any, get: Get) -> Any:
 
 
 def _rank_pass(tick: Any, get: Get) -> Any:
-    keys = ("slug", "config", "store", "ledger", "doc", "now_ms")
-    return tick.skip_refused(rank_writes, tick, *map(get, keys))
+    deadline = get(DEADLINE).child(budgets.floored(RANK_PASS, budgets.floor_of(RANK_PASS)))
+    return tick.skip_refused(rank_writes, tick, get, deadline)
 
 
 def _bottleneck_remedy(tick: Any, get: Get) -> Any:
@@ -222,7 +224,14 @@ def placed_record(record: Any, placed: Any) -> Any:
 
 
 STEPS = (
-    CallStep("quota notice", NOTICES, held(_quota_notice), RESUMED, CONFIG_DOC, placing=True),
+    CallStep(
+        "quota notice",
+        NOTICES,
+        held(_quota_notice),
+        RESUMED | {"codex hook order", "master down", "tick master", "master scale", "seat alarm"},
+        CONFIG_DOC,
+        feature="quota-compute-on-a-bounded-cpu-worker",
+    ),
     CallStep("lost runner", NOTICES, held(_lost_runner), RESUMED, pass_domains("config"), lane=SLOW),
     CallStep("time left", NOTICES, held(_time_left), RESUMED, CONFIG_DOC, lane=SLOW),
     CallStep(
@@ -243,8 +252,7 @@ STEPS = (
         needs=RESUMED,
         reads=CONFIG_DOC,
         kept=True,
-        placing=True,
-        feature="kept-placing-steps-first-on-the-placement-worker",
+        feature="rank-compute-on-a-bounded-cpu-worker",
     ),
     CallStep(
         "bottleneck remedy", PLACEMENT, held(_bottleneck_remedy), frozenset({"ledger state"}), pass_domains("doc")

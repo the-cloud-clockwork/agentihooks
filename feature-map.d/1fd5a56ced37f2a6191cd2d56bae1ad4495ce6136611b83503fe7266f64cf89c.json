@@ -1,0 +1,10 @@
+{
+  "id": "sonar-pr-jvm-quota",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-scan-phase-cost",
+  "behaviour": "Pull request Sonar scans size JVM processor reporting to the measured CPU limit while push and dispatch analyses keep their existing JVM options. Source, rules, coverage, Python threads and quality gate behavior stay unchanged.",
+  "seam": "The shared SonarQube Scan shell command and its JVM environment for each event",
+  "tests": [
+    "tests/test_ci_sonar_phase_proof.py::test_only_pull_request_scans_size_jvm_processors_to_the_cpu_limit"
+  ]
+}

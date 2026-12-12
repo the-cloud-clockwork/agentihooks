@@ -1,0 +1,29 @@
+{
+  "id": "swarm-operator-focus-hold",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drift-operator-focus-hold",
+  "behaviour": "A freeze set op takes no author or time override, so no writer can store the operator as the author of a row. A lock claim on a freeze set op is on or off: on is refused unless the write carries the operator's hand or his verified words, off writes an unlocked row without a quote. The troubleshooting crew restore writes each earlier focus back with the fresh restore words and a lock claim matching its earlier lock state, so his locked row comes back locked with his words and an unlocked one comes back unlocked. A freeze on a target beneath an operator ordered focus needs his verified words; for a lane or kind focus that is a task the focus selects or any plan, phase or slice above one. A write that displaces or clears an operator ordered row passes only with the operator's own hand or his words recorded after that row was written, from a recorded message that holds no other row's quote and that no row's quote already holds. The crew scout stage stops before any write when an earlier focus is operator ordered and only the default launch quote is given.",
+  "seam": "scripts.swarm_ledger.ledger_freezes.check, _set and _clear and scripts.swarm_ledger.ledger_relay.recorded through ledger_core.check_op and sync; scripts.swarm_ledger.api.schemas.check_operations; scripts.swarm.cli.cmd_freeze with the swarm parser; scripts.swarm.troubleshooting_crew.restore_commands and main",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_master_holding_verified_words_cannot_store_the_operator_as_author_of_a_new_row",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_crew_restore_through_the_freeze_path_keeps_his_locked_row_locked_with_his_words",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_crew_restore_through_the_freeze_path_keeps_every_rows_lock_state",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_lock_claim_without_verified_words_is_refused_and_writes_nothing",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_lock_claim_off_writes_an_unlocked_row_even_with_his_words",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_lock_claim_is_on_or_off",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_the_api_takes_a_lock_claim_of_on_or_off_only",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_freeze_beneath_an_operator_ordered_focus_needs_his_words",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_words_recorded_before_an_operator_ordered_row_cannot_clear_it",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_already_ordering_one_focus_cannot_clear_another",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_words_already_on_a_row_match_whatever_their_case",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_span_of_another_rows_quote_counts_as_that_rows_order",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_the_window_after_his_row_is_read_on_one_clock",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_freeze_on_work_his_lane_or_kind_focus_selects_needs_his_words",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_masters_freeze_on_work_outside_his_lane_focus_needs_no_words",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_a_longer_span_of_the_message_that_ordered_another_focus_cannot_clear_his_row",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_the_recorded_message_is_the_whole_order_that_holds_his_quoted_words",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_the_operator_rewrites_his_own_locked_focus_when_he_moves_it",
+    "tests/swarm_ledger/test_ledger_freezes.py::test_his_fresh_words_let_a_master_rewrite_his_locked_focus_when_it_moves",
+    "tests/swarm/test_swarm_freeze_cli.py::test_the_focus_command_passes_a_lock_claim_and_takes_no_author_override"
+  ]
+}

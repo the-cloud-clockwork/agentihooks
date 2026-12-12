@@ -1,0 +1,15 @@
+{
+  "id": "merge-priority-scoped-entitlement-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-priority-scoped-read",
+  "behaviour": "Automatic merge queue priority after an accepted enqueue decides whether a task naming the pull request is urgent or focused with no nearer freeze from the hierarchy rows above that task, and above the task it merged into, one ancestors read per task node, never by paging the whole ledger hierarchy; urgency and a ledger without a focus decide with no hierarchy read, a node the hierarchy lacks refuses the read instead of answering empty, and every entitlement rule holds: focus on the task, slice, phase or plan, lane and kind selectors, explicit frozen values, the nearest freeze over the nearest focus and the merged into chain.",
+  "seam": "scripts.swarm.queue_priority.automatic and entitled run by scripts.swarm.merge_queue.operate queue; scripts.swarm.ledger_client.LedgerClient.ancestors over the ledger API hierarchy ancestors read",
+  "tests": [
+    "tests/swarm/test_queue_priority_scoped_read.py::test_entitlement_keeps_every_priority_semantic",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_urgency_or_no_focus_decides_without_a_hierarchy_read",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_one_queue_call_reads_the_hierarchy_once_per_task_naming_the_pull_request",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_a_merged_task_adds_one_read_for_the_task_it_merged_into",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_the_ancestors_read_answers_the_rows_above_a_node",
+    "tests/swarm/test_queue_priority_scoped_read.py::test_the_ancestors_read_of_a_node_the_hierarchy_lacks_is_refused"
+  ]
+}

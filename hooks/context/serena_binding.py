@@ -7,27 +7,74 @@ cannot tell them apart. PreToolUse records the worktree root each agent activate
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import subprocess
+import time
+from pathlib import Path
 from typing import Any
 
-from hooks import _redis
+from hooks import _redis, config
 from hooks.serena_router.binding import ROOT_ARG, BindingError, resolve
 
 PREFIX = "mcp__serena__"
 ACTIVATE = f"{PREFIX}activate_project"
 TTL_SECONDS = 7 * 24 * 3600
+ROOT_FOLDER = "serena_root"
 
 
 def _key(session_id: str) -> str:
     return _redis.redis_key("serena_root", session_id)
 
 
+def _root_file(session_id: str, agent_id: str) -> Path:
+    key = f"{session_id}\n{agent_id}".encode()
+    return config.AGENTIHOOKS_HOME / ROOT_FOLDER / f"{hashlib.sha256(key).hexdigest()}.root"
+
+
+def _prune(folder: Path) -> None:
+    cutoff = time.time() - TTL_SECONDS
+    for kept in folder.glob("*.root*"):
+        with contextlib.suppress(OSError):
+            if kept.stat().st_mtime < cutoff:
+                kept.unlink()
+
+
+def remember(session_id: str, agent_id: str, root: str) -> None:
+    """Keep the root an agent activated on disk, so a host without Redis still knows where its edits land."""
+    path = _root_file(session_id, agent_id)
+    temporary = path.with_name(f"{path.name}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _prune(path.parent)
+        temporary.write_text(root, encoding="utf-8")
+        temporary.replace(path)
+    except OSError:
+        return
+
+
+def _kept_root(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def activated_root(session_id: str, agent_id: str) -> str:
+    """The root an agent activated, else its parent's, read from disk, or an empty string when neither activated one."""
+    return _kept_root(_root_file(session_id, agent_id)) or _kept_root(_root_file(session_id, ""))
+
+
 def record(session_id: str, agent_id: str, project: str) -> None:
-    """Store the checkout root an agent activated under its own agent id; a path outside a checkout is not stored."""
+    """Store the checkout root an agent activated under its own agent id, on disk and in Redis when it is reachable.
+
+    A path outside a checkout is not stored. The disk copy keeps the binding readable when Redis is missing.
+    """
     try:
         root, _kind = resolve(project)
     except (BindingError, OSError, subprocess.SubprocessError):
         return
+    remember(session_id, agent_id, str(root))
     client = _redis.get_redis()
     if client is None:
         return

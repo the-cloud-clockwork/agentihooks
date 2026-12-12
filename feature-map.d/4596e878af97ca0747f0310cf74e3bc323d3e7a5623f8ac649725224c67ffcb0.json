@@ -1,0 +1,23 @@
+{
+  "id": "lab-rerun-flake-rows",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-rerun-flake-rows",
+  "behaviour": "A test unit that fails and passes on a rerun the lab retry policy allows is stored flaky, and its flakes object holds one flake row per batch test naming the failed lab attempt, with the unit key as run and the number of runs as attempts and run_attempt; a rerun report that carries its own flake rows writes those rows instead. A test unit red on its rerun stores a red verdict that is not flaky, and a test unit whose lease was lost or whose worker crashed before it passed, with no failed run before, stores a verdict that is not flaky; neither writes a flakes object. A lost lease keeps no rows of its own, so a pass after a failed run and a lost rerun writes the failed run's rows. Each failed run stores its rows, in place of the rows an earlier failed run kept, before the job goes back to pending, so a pass after two failed runs writes the rows of the last one a store that refuses the write leaves the failed job for the next pass, and a move the queue refuses keeps no rows. A job that ran again drops its kept rows once it ends with a result, and the scheduler drops them for every rerun test job it drops, for a newer head, a retired merge group or a closed pull request, so a fresh job under the same id never reads them. The scheduler lists kept rows only for a passed job that ran again and removes them only for a test job that ran again. The flake budget counts each test of a rerun flake once with source lab.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store under a retry policy that reruns a failed unit, with a newer head push, a merge group ejection and a pull request close, scripts.ci_lab.flakes.export and tests.flake_budget.gather and budget",
+  "tests": [
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_test_unit_red_on_its_rerun_stores_a_red_verdict_and_writes_no_flake_rows",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_red_rerun_reads_no_kept_rows_and_removes_them_once",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_test_unit_whose_lease_is_lost_before_it_passes_writes_no_flake_rows",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_test_unit_whose_worker_crashed_before_it_passes_writes_no_flake_rows",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_test_unit_that_passes_on_its_rerun_is_stored_flaky_with_one_flake_row_per_batch_test",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_pass_after_two_failed_runs_writes_the_rows_of_the_last_failed_run",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_pass_after_a_failed_run_and_a_lost_rerun_is_flaky_with_the_failed_runs_rows",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_failed_write_of_the_kept_rows_leaves_the_failed_job_for_the_next_pass",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_rerun_the_queue_refuses_to_move_keeps_no_rows_and_stores_the_red_verdict",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_newer_head_that_drops_a_rerun_test_job_removes_its_kept_rows",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_an_ejected_merge_group_removes_the_kept_rows_of_its_rerun_test_job",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_closed_pull_request_removes_the_kept_rows_of_its_rerun_test_job",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_a_rerun_pass_whose_report_carries_its_own_flake_rows_writes_those_rows",
+    "tests/ci_lab/test_scheduler_rerun_flakes.py::test_the_flake_budget_counts_each_test_of_a_rerun_flake_once_with_source_lab"
+  ]
+}

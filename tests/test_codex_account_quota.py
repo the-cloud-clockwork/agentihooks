@@ -13,7 +13,7 @@ import pytest
 from hooks.classifier import fallbacks
 from hooks.classifier.errors import BackendFailure
 from hooks.context import account_sessions
-from scripts import agents_quota, codex_quota, codex_router
+from scripts import agents_quota, codex_quota, codex_router, session_bands
 from scripts.claude_quota_balancer import QuotaWindow
 from scripts.codex_quota import CodexQuota
 from scripts.codex_router import CodexAccount
@@ -216,9 +216,9 @@ def test_an_old_reading_keeps_its_week_state_and_cap_without_its_old_five_hour_w
     accounts = [CodexAccount("default"), CodexAccount("alpha", "AH_CX_TOKEN_alpha"), CodexAccount("beta", "x")]
     rows = agents_quota.codex_rows(accounts, {"default": hot, "alpha": reset, "beta": fresh}, {}, NOW)
     assert [(row.account, row.state, row.cap) for row in rows] == [
-        ("default", "OPEN", 6),
-        ("alpha", "OPEN", 6),
-        ("beta", "OPEN", 6),
+        ("default", "OPEN", session_bands.OPEN),
+        ("alpha", "OPEN", session_bands.OPEN),
+        ("beta", "OPEN", session_bands.OPEN),
     ]
     assert fresh.state_at(NOW) != "NORMAL"
     assert [row.five_hour_left for row in rows] == [None, None, 5.0]
@@ -259,9 +259,9 @@ def test_two_accounts_render_both_windows_their_resets_and_the_reading_age():
         agents_quota.NEXT_MARK,
         "subscription",
         "OPEN",
-        "2/6",
+        "2/none",
         "-",
-        "6",
+        "none",
         "60%",
         "30%",
         "30m",
@@ -305,7 +305,9 @@ def test_next_account_is_open_placement_over_unrefused_accounts():
     pool = [CodexAccount("alpha", "AH_CX_TOKEN_alpha"), CodexAccount("beta", "AH_CX_TOKEN_beta")]
     quotas = {name: CodexQuota(NOW, "pro", seven_day=QuotaWindow(10.0, NOW + 6000)) for name in ("alpha", "beta")}
     assert agents_quota.next_account(pool, quotas, {"beta": 5}, NOW, env) == "beta"
-    assert agents_quota.next_account(pool, quotas, {"beta": 6}, NOW, env) == ""
+    assert agents_quota.next_account(pool, quotas, {"beta": 6}, NOW, env) == "beta"
+    spent = {**quotas, "beta": CodexQuota(NOW, "pro", seven_day=QuotaWindow(96.0, NOW + 6000))}
+    assert agents_quota.next_account(pool, spent, {}, NOW, env) == ""
     assert agents_quota.next_account(pool, {}, {}, NOW, env) == ""
 
 

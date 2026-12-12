@@ -1,11 +1,13 @@
-"""Remove retired hive machines while allowing fifteen minutes for a hive restart."""
+"""Remove retired hive machines after fifteen minutes for a hive restart, keep live hives' machines, and add a live
+hive's machine back from the target and host keys saved while herdr held it."""
 
 import re
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from scripts.hive import machine, registry
 from scripts.hive.auth import HiveError
@@ -15,6 +17,7 @@ if TYPE_CHECKING:
     from redis import Redis
 
 UNREACHABLE_MS = 15 * 60 * 1000
+RESTORE_RETRY_MS = 5 * 60 * 1000
 MANAGED = re.compile(r"swarm-hive-[0-9]+")
 
 
@@ -22,6 +25,13 @@ MANAGED = re.compile(r"swarm-hive-[0-9]+")
 class Outage:
     target: str
     since_ms: int
+
+
+@dataclass(frozen=True)
+class SavedMachine:
+    target: str
+    host_keys: tuple[str, ...]
+    failed_at: int | None
 
 
 def reachable(label: str, run: Callable[..., subprocess.CompletedProcess[str]]) -> bool:
@@ -58,23 +68,101 @@ def reason(
     return ""
 
 
+def _lines(known_hosts: Path) -> list[str]:
+    return known_hosts.read_text().splitlines() if known_hosts.is_file() else []
+
+
+def _hosts(line: str) -> list[str]:
+    fields = line.split()
+    return fields[0].split(",") if fields else []
+
+
+def host_keys(known_hosts: Path, target: str) -> tuple[str, ...]:
+    host = machine.known_host(target)
+    return tuple(line for line in _lines(known_hosts) if host in _hosts(line))
+
+
+def record(saved: dict[str, SavedMachine], targets: dict[str, str], known: set[str], known_hosts: Path) -> None:
+    for label in set(saved) - known:
+        del saved[label]
+    for label in known & targets.keys():
+        saved[label] = SavedMachine(targets[label], host_keys(known_hosts, targets[label]), None)
+
+
+def trust(known_hosts: Path, keys: tuple[str, ...]) -> None:
+    present = _lines(known_hosts)
+    missing = [key for key in keys if key not in present]
+    if missing:
+        with known_hosts.open("a") as trusted:
+            trusted.writelines(f"{key}\n" for key in missing)
+
+
+def _host(target: str) -> str | None:
+    return urlsplit(target if "://" in target else f"ssh://{target}").hostname
+
+
+def waiting(entry: SavedMachine, now_ms: int) -> bool:
+    return entry.failed_at is not None and now_ms - entry.failed_at < RESTORE_RETRY_MS
+
+
+def by_label(redis: "Redis", records: list[dict[str, Any]], labels: set[str]) -> dict[str, dict[str, Any]]:
+    ids = {hive["id"]: hive for hive in records}
+    named = {hive["name"]: hive for hive in records}
+    members = {
+        label: ids[member]
+        for label in labels - named.keys()
+        if (member := machine.named_member(redis, label)) is not None and member in ids
+    }
+    return {**named, **members}
+
+
+def restore(
+    live: dict[str, dict[str, Any]],
+    targets: dict[str, str],
+    retired: dict[str, str],
+    saved: dict[str, SavedMachine],
+    known_hosts: Path,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+    now_ms: int,
+) -> list[str]:
+    held = {_host(target) for target in targets.values()}
+    lines: list[str] = []
+    for label in sorted((live.keys() & saved.keys()) - targets.keys() - retired.keys()):
+        entry = saved[label]
+        if live[label].get("draining") == "yes" or _host(entry.target) in held or waiting(entry, now_ms):
+            continue
+        add = ["herdr", "machine", "add", "--label", label, "--remote-session", machine.REMOTE_SESSION, entry.target]
+        try:
+            trust(known_hosts, entry.host_keys)
+            machine.run_checked(run, add, None, machine.HERDR_TIMEOUT_S)
+        except HiveError as failed:
+            saved[label] = replace(entry, failed_at=now_ms)
+            lines.append(f"could not restore herdr machine {label}: {failed}")
+            continue
+        lines.append(f"restored herdr machine {label} from {entry.target}")
+    return lines
+
+
 def reconcile(
     redis: "Redis",
     known_hosts: Path,
     run: Callable[..., subprocess.CompletedProcess[str]],
     now_ms: int,
     outages: dict[str, Outage],
+    saved: dict[str, SavedMachine],
 ) -> list[str]:
-    hives = {hive["name"] for hive in registry.hives(redis)}
     retired = machine.removed(redis)
     targets = machine.targets(run)
+    hives = by_label(redis, registry.hives(redis), targets.keys() | saved.keys())
+    live = {label: hive for label, hive in hives.items() if registry.live(hive, now_ms)}
+    record(saved, targets, set(hives), known_hosts)
     for label in set(outages) - targets.keys():
         del outages[label]
     lines: list[str] = []
     for label, target in sorted(targets.items()):
         registered = label in hives or machine.named_member(redis, label) is not None
         why = reason(label, target, registered, retired, now_ms, run, outages)
-        if why:
+        if why and (label in retired or label not in live):
             lines.extend(machine.forget(label, known_hosts, run, False, why))
             outages.pop(label, None)
-    return lines
+    return [*lines, *restore(live, targets, retired, saved, known_hosts, run, now_ms)]

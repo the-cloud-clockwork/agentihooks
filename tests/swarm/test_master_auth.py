@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -6,8 +7,10 @@ import pytest
 @pytest.mark.parametrize("quota_handoff", [False, True])
 @pytest.mark.parametrize("lane", ["master", "eng"])
 @pytest.mark.parametrize("five_left,week_left,cap", [(90, 25, 6), (90, 9, 6), (4, 25, 0), (90, 25, None), (90, 25, 0)])
-def test_only_the_master_can_use_reserved_room(tmp_path, lane, five_left, week_left, cap, quota_handoff):
-    from scripts.routing.reservation import Reservation
+def test_only_the_master_can_use_reserved_room(
+    tmp_path: Path, lane: str, five_left: float, week_left: float, cap: int | None, quota_handoff: bool
+) -> None:
+    from scripts.routing.reservation import SlotGate
     from scripts.swarm.capacity import Account, reserve
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.tick import SpawnError
@@ -24,7 +27,7 @@ def test_only_the_master_can_use_reserved_room(tmp_path, lane, five_left, week_l
     state = "UNKNOWN" if cap is None else "OPEN" if cap else "CLOSED"
     runtime._quota_accounts = reserve(
         [Account("claude", "reserved", state, 0, five_left, week_left, cap)],
-        Reservation("claude", "reserved", 1),
+        SlotGate("claude", frozenset({"reserved"})),
     )
     config = SimpleNamespace(
         slug="proof",
@@ -34,7 +37,7 @@ def test_only_the_master_can_use_reserved_room(tmp_path, lane, five_left, week_l
         lanes={lane: {"agent": "claude"}},
         autonomy="delegate",
     )
-    task = {"id": lane, "title": "proof", "seat": "master-2@proof", "route_kind": "subscription"}
+    task: dict[str, object] = {"id": lane, "title": "proof", "seat": "master-2@proof", "route_kind": "subscription"}
     if quota_handoff:
         task["handoff"] = "Continue the task after quota handoff."
         task["handoff_envelope"] = {
@@ -162,18 +165,19 @@ def test_fallback_finding_reads_every_agent_and_names_an_unrecorded_route_as_sub
     assert found[0].threshold == "the master desires interactive authentication but runs on fallback authentication"
 
 
-def test_unreserved_rows_regain_the_state_of_their_original_cap():
-    from scripts.routing.reservation import Reservation
-    from scripts.swarm.capacity import Account, reserve, unreserved
+@pytest.mark.feature("hive-launch-master-lane-unreserved")
+@pytest.mark.parametrize(
+    ("harness", "five", "week", "cap", "state"),
+    [("claude", 90.0, 25.0, 6, "OPEN"), ("claude", 8.0, 25.0, 6, "DRAIN"), ("codex", 5.0, 25.0, 2, "OPEN")],
+)
+def test_unreserved_rows_regain_the_state_of_their_original_cap(
+    harness: str, five: float, week: float, cap: int, state: str
+) -> None:
+    from scripts.swarm.capacity import Account, unreserved
 
-    held = reserve([Account("claude", "reserved", "OPEN", 0, 90, 25, 6)], Reservation("claude", "reserved", 1))
-    assert (held[0].cap, held[0].state) == (0, "CLOSED")
-    row = unreserved(held)[0]
-    assert (row.cap, row.state, row.reserved) == (6, "OPEN", "")
-    drained = unreserved(reserve([Account("claude", "low", "DRAIN", 0, 8, 25, 6)], Reservation("claude", "low", 1)))
-    assert drained[0].state == "DRAIN"
-    codex = unreserved(reserve([Account("codex", "weekly", "UNKNOWN", 0, 5, 25, 2)], Reservation("codex", "weekly", 1)))
-    assert codex[0].state == "OPEN"
+    held = Account(harness, "held", "CLOSED", 0, five, week, 0, reserved="held", unreserved_cap=cap)
+    row = unreserved([held])[0]
+    assert (row.cap, row.state, row.reserved) == (cap, state, "")
 
 
 def _master_spawn(tmp_path, login, task):

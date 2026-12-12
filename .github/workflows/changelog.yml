@@ -69,10 +69,13 @@ jobs:
         with:
           python-version: '3.12'
 
-      - uses: actions/download-artifact@v8.0.2
+      - uses: ./.github/actions/retry-download
         with:
           name: changelog-section
           path: ${{ runner.temp }}
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          verify: test -s "$RUNNER_TEMP/section.md"
 
       - name: Insert the release into the changelog branch
         run: |

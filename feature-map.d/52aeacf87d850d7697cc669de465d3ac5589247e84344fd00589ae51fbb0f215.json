@@ -1,0 +1,14 @@
+{
+  "id": "ledger-connection-names-role-and-host",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-db-application-name",
+  "behaviour": "Every ledger Postgres connection names its role and host as role@host in the libpq fallback application name, so the Postgres activity view traces each session to the process that opened it: the ledger server, the ledger API service and the warm writer register their roles before they serve, any other process is named by its program, and an application name set in the database address or the environment still wins.",
+  "seam": "The keyword arguments the Postgres repository pool passes to psycopg2.connect when it opens a connection, and the role each of the three service entry points registers before it serves",
+  "tests": [
+    "tests/swarm_ledger/test_postgres_application_name.py::test_a_new_connection_sends_the_shared_session_settings_unchanged",
+    "tests/swarm_ledger/test_postgres_application_name.py::test_a_connection_with_no_registered_role_names_the_program_and_the_host",
+    "tests/swarm_ledger/test_postgres_application_name.py::test_the_ledger_server_names_its_connections_by_its_role_and_host",
+    "tests/swarm_ledger/test_postgres_application_name.py::test_the_ledger_api_service_names_its_connections_by_its_role_and_host",
+    "tests/swarm_ledger/test_postgres_application_name.py::test_the_warm_writer_names_its_connections_by_its_role_and_host"
+  ]
+}

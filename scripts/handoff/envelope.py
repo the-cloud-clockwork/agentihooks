@@ -15,6 +15,7 @@ from scripts.swarm.health import order_check
 from scripts.swarm.ledger_events import RED
 from scripts.swarm.naming import plain
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
+from scripts.swarm_v2 import front_door
 
 REASONS = ("recycle", "quota", "succession", "takeover", "reopen", "restore", "inbox", "exit", "operator")
 UNKNOWN, NONE = "unknown", "none"
@@ -73,19 +74,21 @@ def with_orders(built: dict[str, Any], store: RedisStore, ledger: Any, agent: Ag
         return unread
     slug: str = built["ledger"]
     try:
-        found = order_check.read(ledger.state(slug), freeze.fix_phase(store.config(slug)))
+        found = order_check.read(ledger.state(slug), freeze.fix_phase(store.config(slug)), slug)
     except SwarmError:
         return unread
     return {**unread, "orders": [entry["line"] for entry in found]}
 
 
-def _launch(store, slug, agent):
+def _launch(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
     if agent.lane != MASTER and not (agent.profile and agent.harness):
         return {}
     launch = {key: getattr(agent, key) for key in LAUNCH}
     if agent.lane == MASTER and agent.harness in effort_range.EFFORTS:
         launch["effort"] = effort_range.clamp(
-            agent.harness, agent.effort, effort_range.bounds(store.config(slug), MASTER)
+            agent.harness,
+            agent.effort,
+            effort_range.master(front_door.holds(slug, agent.seat)),
         )
     return launch
 

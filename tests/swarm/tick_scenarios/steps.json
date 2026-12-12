@@ -19,7 +19,13 @@
   "focus unclaimed": [
    "running"
   ],
+  "health findings": [
+   "running"
+  ],
   "hive drain notice": [
+   "running"
+  ],
+  "hive rollout halt": [
    "running"
   ],
   "hive sweep": [
@@ -31,6 +37,12 @@
   "lab capacity": [
    "running"
   ],
+  "live agents": [
+   "running"
+  ],
+  "master loop": [
+   "running"
+  ],
   "master scale": [
    "running"
   ],
@@ -40,19 +52,29 @@
   "orphans": [
    "orphan"
   ],
+  "page relay": [
+   "running"
+  ],
   "progress heads": [
+   "running"
+  ],
+  "quota pace sample": [
    "running"
   ],
   "rank pass": [
    "running"
   ],
   "reap": [
-   "hive-roll"
+   "hive-roll",
+   "running"
   ],
   "review pass": [
    "running"
   ],
   "seat alarm": [
+   "running"
+  ],
+  "slave-seats": [
    "running"
   ],
   "status publish": [
@@ -97,7 +119,6 @@
   "fleet red notice",
   "grouping release",
   "handoff transfers",
-  "health findings",
   "heartbeat",
   "hive ledger",
   "host pressure",
@@ -125,7 +146,6 @@
   "outage probes",
   "outbox migration",
   "overrun pass",
-  "page relay",
   "pane evidence",
   "pass budget",
   "planning after phase",

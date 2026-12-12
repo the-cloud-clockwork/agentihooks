@@ -1,0 +1,81 @@
+"""The lab scheduler's ClickHouse table sink: rows wait in memory and each flush posts them.
+
+The scheduler's root filesystem is read only, so it cannot spool through the metrics outbox's file. `append` keeps a
+table's rows under their event ids, never waits on ClickHouse, and drops a new event id once `CAP` rows of its table
+wait. `flush`, which the scheduler runs every `FLUSH_S` seconds on its own thread, posts a table's create and widen
+statements until both succeed once, then its waiting rows as JSONEachRow inserts of at most `metrics_outbox.BATCH`
+rows, and keeps the rows of a refused post for the next flush. An error a flush raises is logged with its traceback
+before it ends that thread. Rows still waiting when the process ends are lost; Redis and the object store keep every
+shadow row.
+"""
+
+import json
+import logging
+from threading import Lock
+
+from scripts.swarm import metrics_outbox
+
+CAP = 10_000
+FLUSH_S = 1.0
+
+
+class MemorySink:
+    """A metrics sink keeping each table's rows in memory until a flush posts them to ClickHouse."""
+
+    def __init__(self, settings: metrics_outbox.Settings) -> None:
+        self.settings = settings
+        self.lock = Lock()
+        self.waiting: dict[metrics_outbox.Table, dict[str, dict[str, object]]] = {}
+        self.created: set[metrics_outbox.Table] = set()
+
+    def append(self, table: metrics_outbox.Table, rows: list[dict[str, object]]) -> None:
+        """Keep each row under its event id until a flush posts it; once CAP rows of the table wait, a row with a new
+        event id is dropped with a warning while a waiting one is still replaced."""
+        dropped = 0
+        with self.lock:
+            waiting = self.waiting.setdefault(table, {})
+            for row in rows:
+                event = str(row["event_id"])
+                if event in waiting or len(waiting) < CAP:
+                    waiting[event] = row
+                else:
+                    dropped += 1
+        if dropped:
+            logging.getLogger(__name__).warning("dropped %d %s rows past %d waiting", dropped, table.name, CAP)
+
+    def flush(self) -> None:
+        """Post the waiting rows; an error the posting raises is logged with its traceback, then raised, which ends the
+        scheduler's flush interval, so no row reaches ClickHouse until the scheduler restarts."""
+        try:
+            self._post_waiting()
+        except Exception:
+            logging.getLogger(__name__).exception("flush failed; rows stop reaching ClickHouse until a restart")
+            raise
+
+    def _post_waiting(self) -> None:
+        """Post each table's waiting rows in inserts of at most `metrics_outbox.BATCH` rows once the table exists; a
+        row replaced while its insert is posted waits for the next flush, and the first refused post ends the flush."""
+        with self.lock:
+            tables = [(table, list(rows.items())) for table, rows in self.waiting.items() if rows]
+        for table, rows in tables:
+            query = f"INSERT INTO {metrics_outbox.DATABASE}.{table.name} FORMAT JSONEachRow"
+            for start in range(0, len(rows), metrics_outbox.BATCH):
+                batch = rows[start : start + metrics_outbox.BATCH]
+                body = "\n".join(json.dumps(row) for _, row in batch).encode()
+                if not (self._created(table) and self._post(query, body)):
+                    return
+                with self.lock:
+                    waiting = self.waiting[table]
+                    for event, row in batch:
+                        if waiting.get(event) is row:
+                            del waiting[event]
+
+    def _created(self, table: metrics_outbox.Table) -> bool:
+        """Whether the table exists, posting its create and widen statements until both succeed once."""
+        if table not in self.created and self._post(table.ddl(), b"") and self._post(table.widen(), b""):
+            self.created.add(table)
+        return table in self.created
+
+    def _post(self, query: str, body: bytes) -> bool:
+        """Post one statement with its body to ClickHouse; False when it is refused or cannot be reached."""
+        return metrics_outbox.post(self.settings, query, body)  # pyright: ignore[reportUnknownMemberType]

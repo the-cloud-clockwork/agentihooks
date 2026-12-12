@@ -1,10 +1,77 @@
 import json
 import sys
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
 
 from scripts.swarm_ledger import ledger_agent_ops, ledger_core  # noqa: E402
+from scripts.swarm_ledger.api import schemas  # noqa: E402
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"state": "open", "claimed_by": ""}, True),
+        ({}, True),
+        ({"claimed_by": ""}, True),
+        ({"state": "open"}, True),
+        ({"state": "claimed", "claimed_by": "reviewer"}, False),
+        ({"state": "open", "claimed_by": "reviewer"}, False),
+        ({"state": "done", "claimed_by": ""}, False),
+    ],
+)
+def test_scope_write_checks_open_and_unclaimed_at_write_time(fields: dict[str, Any], expected: bool) -> None:
+    task = {"id": "review", "comments": [], **fields}
+    operation = {
+        "op": "set",
+        "id": "close-review",
+        "by": "swarm",
+        "path": "tasks/review/out_of_scope",
+        "value": True,
+        "if_state": ["open"],
+        "if_match": {"claimed_by": ""},
+        "status": "The pull request has merged or closed.",
+    }
+    assert schemas.check_operations(
+        {"operation_id": "scope-review", "ops": [operation], "guards": {}}, ledger_core, ("review",)
+    ) == [operation]
+    ledger_agent_ops.check(operation)
+    ctx = ledger_core.Context(meta(), 1)
+    assert ledger_agent_ops.apply({"tasks": [task]}, operation, ctx) is expected
+    assert task.get("out_of_scope", False) is expected
+
+
+@pytest.mark.feature("swarm-review-close")
+@pytest.mark.parametrize("guard", [{"if_state": "open"}, {"if_match": {"description": "changed"}}])
+def test_scope_write_rejects_invalid_task_guards(guard: dict[str, Any]) -> None:
+    operation = {
+        "op": "set",
+        "id": "close-review",
+        "by": "swarm",
+        "path": "tasks/review/out_of_scope",
+        "value": True,
+        **guard,
+    }
+    with pytest.raises(ValueError):
+        ledger_agent_ops.check(operation)
+
+
+@pytest.mark.feature("swarm-review-close")
+def test_scope_write_guards_require_a_task_path() -> None:
+    operation = {
+        "op": "set",
+        "id": "close-review",
+        "by": "swarm",
+        "path": "phases/phase/out_of_scope",
+        "value": True,
+        "if_state": ["open"],
+    }
+    with pytest.raises(ValueError, match=r"^set guards require a task path$"):
+        ledger_agent_ops.check(operation)
 
 
 def meta():

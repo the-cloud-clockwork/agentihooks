@@ -1,0 +1,6 @@
+{
+  "scripts/routing/quota_pool.py:scripts.routing.quota_pool.x_enabled:65a2eca98e5111d92a4f7313ab77f03e620ccfb775ca5e534c7dab31edb3aa2e": {
+    "reader": "standards_reader",
+    "reason": "environ.get(ENV, \"\") default is only used when ENV is absent from environ. _OFF only contains false/0/no, so any other fallback string (here XXXX) is also 'not in _OFF', giving enabled=True either way. The mutation cannot change enabled()'s return value for any input."
+  }
+}

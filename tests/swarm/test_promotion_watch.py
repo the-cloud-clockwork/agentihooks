@@ -1,6 +1,8 @@
 import json
 import os
 import subprocess
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -8,7 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import promotion_watch, release_wait
+from scripts.swarm import promotion_owner, promotion_watch, release_wait
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import PREFIX, RedisStore, SwarmConfig
@@ -528,7 +530,7 @@ def test_a_run_already_handled_is_not_read_for_jobs_again(store):
     store.redis.set(promotion_watch.key(SLUG, "seen"), 900)
     calls, ledger = [], Ledger()
     assert refresh(store, ledger, gh([RED], JOBS, calls)) == []
-    assert len(calls) == 1 and ledger.added == [] and ledger.raised == []
+    assert [argv for argv, _ in calls if "/jobs" in argv[2]] == [] and ledger.added == [] and ledger.raised == []
 
 
 def test_a_run_read_again_after_the_master_closed_its_alert_raises_no_fresh_alert(store):
@@ -616,9 +618,9 @@ def test_the_watch_reads_at_most_once_per_refresh_window(store):
     calls = []
     refresh(store, Ledger(), gh([GREEN], calls=calls))
     refresh(store, Ledger(), gh([GREEN], calls=calls), NOW + promotion_watch.REFRESH_MS - 1)
-    assert len([argv for argv, _ in calls if "/jobs" not in argv[2]]) == 1
+    assert len([argv for argv, _ in calls if argv[2] == RUNS]) == 1
     refresh(store, Ledger(), gh([GREEN], calls=calls), NOW + promotion_watch.REFRESH_MS)
-    assert len([argv for argv, _ in calls if "/jobs" not in argv[2]]) == 2
+    assert len([argv for argv, _ in calls if argv[2] == RUNS]) == 2
 
 
 def test_a_green_run_closes_open_and_blocked_promotion_tasks_and_the_alert(store):
@@ -766,7 +768,7 @@ def test_a_ledger_without_task_or_alert_lists_still_files_and_closes(store):
 def test_the_first_window_reads_once_the_refresh_interval_has_passed_since_zero(store):
     calls = []
     refresh(store, Ledger(), gh([GREEN], calls=calls), promotion_watch.REFRESH_MS)
-    assert len([argv for argv, _ in calls if "/jobs" not in argv[2]]) == 1
+    assert len([argv for argv, _ in calls if argv[2] == RUNS]) == 1
 
 
 def test_a_run_numbered_one_is_handled_on_a_fresh_watch(store):
@@ -1790,3 +1792,231 @@ def test_a_green_promotion_with_no_red_before_it_still_tells_the_master_of_its_r
     actions = promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), NOW, gh([GREEN]))
     assert ledger.closed == [] and actions == ["told the master to check the rollout of v2.17.901"]
     assert len(master_items(store)) == 1
+
+
+UNTAKEN_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=push&per_page=100"
+MINUTE = 60_000
+UNTAKEN_CHECK_MS = 10 * MINUTE
+
+
+def stamp(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def lane_run(run_id: int, status: str, conclusion: str | None, age_minutes: int) -> dict[str, Any]:
+    return {
+        "id": run_id,
+        "status": status,
+        "conclusion": conclusion,
+        "head_sha": SHA,
+        "html_url": f"https://github.com/o/r/actions/runs/{run_id}",
+        "created_at": stamp(NOW - age_minutes * MINUTE),
+    }
+
+
+def lane_job(
+    job_id: int, name: str, status: str, conclusion: str | None, runner: str | None, queued: int, ended: int | None
+) -> dict[str, Any]:
+    return {
+        "id": job_id,
+        "name": name,
+        "status": status,
+        "conclusion": conclusion,
+        "runner_name": runner,
+        "labels": ["anton-oss"],
+        "created_at": stamp(NOW - queued * MINUTE),
+        "completed_at": None if ended is None else stamp(NOW - ended * MINUTE),
+    }
+
+
+def lanes(
+    runs: list[dict[str, Any]], jobs_by_run: dict[int, list[dict[str, Any]]], calls: list[str]
+) -> Callable[..., subprocess.CompletedProcess[str]]:
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        endpoint = argv[2]
+        calls.append(endpoint)
+        if endpoint == UNTAKEN_RUNS:
+            body = runs
+        elif "/jobs" in endpoint:
+            body = jobs_by_run[int(endpoint.split("/runs/")[1].split("/")[0])]
+        else:
+            body = [GREEN]
+        return subprocess.CompletedProcess(argv, 0, "\n".join(json.dumps(item) for item in body), "")
+
+    return run
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_a_cancelled_run_whose_job_no_runner_took_files_one_urgent_ci_task_naming_job_and_label(
+    store: RedisStore,
+) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    jobs = [
+        lane_job(7001, "sonar", "completed", "cancelled", None, 180, 60),
+        lane_job(7002, "lint", "completed", "success", "anton-oss-light-runner", 180, 170),
+        lane_job(7003, "smoke", "completed", "skipped", None, 180, 60),
+    ]
+    calls: list[str] = []
+    ledger: Any = Ledger()
+    actions = refresh(store, ledger, lanes([lane_run(950, "completed", "cancelled", 180)], {950: jobs}, calls))
+    url = "https://github.com/o/r/actions/runs/950"
+    why = "no runner with the label anton-oss took it in 120 minutes"
+    assert [fields for _, fields, _ in ledger.added] == [
+        {
+            "task": "promo-950-7001",
+            "title": "Promotion red: sonar",
+            "lane": "ci",
+            "kind": "ci",
+            "rank": "urgent",
+            "description": (
+                f"The dev push run 950 of Tests failed in the job sonar at commit {SHA}: {url}. Its cause: {why}. "
+                "Fix it on dev; the swarm closes this task when a later dev push run passes."
+            ),
+            "not_duplicate": NOT_DUPLICATE,
+        }
+    ]
+    assert ledger.raised == [
+        (SLUG, "promotion", f"Dev promotion is red: push run 950 at commit {SHA} failed in sonar: {why}. {url}")
+    ]
+    assert actions == [
+        "filed promo-950-7001 for the failed dev job sonar",
+        "raised the promotion alert for dev push run 950",
+        "told the master about the new promotion causes of dev push run 950",
+    ]
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_an_unfinished_run_with_a_job_queued_past_the_window_files_once_while_its_task_is_open(
+    store: RedisStore,
+) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    runs = [lane_run(960, "in_progress", None, 120)]
+    jobs = {960: [lane_job(8001, "refresh-durations", "queued", None, None, 90, None)]}
+    ledger: Any = Ledger()
+    refresh(store, ledger, lanes(runs, jobs, []))
+    assert [(fields["task"], fields["title"]) for _, fields, _ in ledger.added] == [
+        ("promo-960-8001", "Promotion red: refresh-durations")
+    ]
+    assert "no runner with the label anton-oss took it in 90 minutes" in ledger.added[0][1]["description"]
+    later = NOW + UNTAKEN_CHECK_MS
+    assert refresh(store, ledger, lanes(runs, jobs, []), later) == []
+    assert len(ledger.added) == 1 and len(ledger.raised) == 1
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_a_short_wait_a_job_with_a_runner_and_a_young_run_file_nothing_and_read_no_young_jobs(
+    store: RedisStore,
+) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    runs = [lane_run(971, "queued", None, 30), lane_run(970, "in_progress", None, 120)]
+    jobs = {
+        970: [
+            lane_job(9001, "sonar", "queued", None, None, 30, None),
+            lane_job(9002, "unit (3.12, 1)", "in_progress", None, "anton-oss-runner", 110, None),
+        ]
+    }
+    calls: list[str] = []
+    ledger: Any = Ledger()
+    assert refresh(store, ledger, lanes(runs, jobs, calls)) == []
+    assert [endpoint for endpoint in calls if "/jobs" in endpoint] == [
+        "repos/{owner}/{repo}/actions/runs/970/jobs?per_page=100"
+    ]
+    assert ledger.added == [] and ledger.raised == []
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_a_cancelled_run_already_inspected_is_not_read_again(store: RedisStore) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    runs = [lane_run(980, "completed", "cancelled", 400)]
+    calls: list[str] = []
+    refresh(store, Ledger(), lanes(runs, {980: []}, calls))
+    refresh(store, Ledger(), lanes(runs, {980: []}, calls), NOW + UNTAKEN_CHECK_MS)
+    assert [endpoint for endpoint in calls if "/jobs" in endpoint] == [
+        "repos/{owner}/{repo}/actions/runs/980/jobs?per_page=100"
+    ]
+    assert calls.count(UNTAKEN_RUNS) == 2
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_a_covered_newer_run_does_not_hide_an_older_cancelled_run_no_runner_took(store: RedisStore) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    runs = [lane_run(991, "in_progress", None, 120), lane_run(990, "completed", "cancelled", 300)]
+    jobs = {
+        991: [lane_job(9101, "sonar", "queued", None, None, 100, None)],
+        990: [lane_job(9001, "helm-kind", "completed", "cancelled", None, 300, 200)],
+    }
+    ledger: Any = Ledger(
+        tasks=[{"id": "promo-991-9101", "title": "Promotion red: sonar", "state": "open"}],
+        alerts=[{"id": "al-0", "source": "promotion", "text": "Dev promotion is red: push run 991", "state": "open"}],
+    )
+    refresh(store, ledger, lanes(runs, jobs, []))
+    assert [fields["task"] for _, fields, _ in ledger.added] == ["promo-990-9001"]
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_the_untaken_pass_keeps_its_own_window_and_skips_a_tick_where_a_red_run_filed(store: RedisStore) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    calls: list[str] = []
+    refresh(store, Ledger(), lanes([], {}, calls))
+    refresh(store, Ledger(), lanes([], {}, calls), NOW + UNTAKEN_CHECK_MS - 1)
+    assert calls.count(UNTAKEN_RUNS) == 1
+    fresh: list[tuple[list[str], dict[str, Any]]] = []
+    store.redis.delete(
+        promotion_watch.key(SLUG, "seen"),
+        promotion_watch.key(SLUG, "untaken-checked"),
+        promotion_owner.key("/repo"),
+    )
+    ledger: Any = Ledger()
+    refresh(store, ledger, gh([RED], JOBS, fresh), NOW * 2)
+    assert ledger.added and all(argv[2] != UNTAKEN_RUNS for argv, _ in fresh)
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_the_first_untaken_read_happens_once_ten_minutes_have_passed_since_zero(store: RedisStore) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    calls: list[str] = []
+    refresh(store, Ledger(), lanes([], {}, calls), UNTAKEN_CHECK_MS)
+    assert calls.count(UNTAKEN_RUNS) == 1
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_the_untaken_pass_reads_through_the_swarm_origin_prunes_stale_marks_and_files_a_run_one_window_old(
+    store: RedisStore,
+) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    read = promotion_watch.key(SLUG, "untaken-read")
+    store.redis.sadd(read, "111")
+    job = {**lane_job(7101, "sonar", "completed", "cancelled", None, 60, 0), "labels": ["anton-oss", "anton-batch"]}
+    runs = [lane_run(996, "completed", "success", 200), lane_run(995, "completed", "cancelled", 60)]
+    fake = lanes(runs, {995: [job]}, [])
+    seen: list[tuple[list[str], dict[str, Any]]] = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.append((argv, kwargs))
+        return fake(argv, **kwargs)
+
+    ledger: Any = Ledger()
+    config: Any = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
+    promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), NOW, run)
+    jobs_url = "repos/{owner}/{repo}/actions/runs/995/jobs?per_page=100"
+    assert [
+        (argv[2], "--paginate" in argv, argv[argv.index("--jq") + 1], kwargs.get("env", {}).get("GH_REPO"))
+        for argv, kwargs in seen
+        if argv[2] == UNTAKEN_RUNS or "/jobs" in argv[2]
+    ] == [
+        (UNTAKEN_RUNS, False, promotion_watch.UNTAKEN_RUNS_JQ, "o/r"),
+        (jobs_url, True, promotion_watch.UNTAKEN_JOBS_JQ, "o/r"),
+    ]
+    assert store.redis.smembers(read) == {"995"}
+    assert [fields["task"] for _, fields, _ in ledger.added] == ["promo-995-7101"]
+    assert "no runner with the label anton-oss, anton-batch took it in 60 minutes" in ledger.added[0][1]["description"]
+
+
+@pytest.mark.feature("promotion-untaken-job-files-fixer")
+def test_a_cancelled_job_a_runner_had_taken_files_nothing(store: RedisStore) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    runs = [lane_run(997, "completed", "cancelled", 180)]
+    jobs = {997: [lane_job(7201, "sonar", "completed", "cancelled", "anton-oss-batch-runner", 180, 60)]}
+    ledger: Any = Ledger()
+    assert refresh(store, ledger, lanes(runs, jobs, [])) == []
+    assert ledger.added == [] and ledger.raised == []

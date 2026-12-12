@@ -1,0 +1,11 @@
+{
+  "id": "compose-smoke-seed-grading",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-46459512860-0",
+  "behaviour": "Every task the compose task smoke and the compose recovery drill seed carries a description the claim hold grades as complete, so the stand in hive spoke's claim of each seeded task is accepted instead of refused as held for unfrozen grading, while the hold keeps refusing thin tasks on real ledgers.",
+  "seam": "the content the embedded Python of scripts/packaging/compose-task-smoke.sh and scripts/packaging/compose-recovery-drill.sh passes to create, built into ledger rows by new_ledger.build_doc, graded by claim_hold.grading and claimed through ledger_enhancement.assignment",
+  "tests": [
+    "tests/test_compose_task_smoke.py::test_the_compose_task_smoke_seeds_a_task_its_spoke_may_claim",
+    "tests/test_compose_recovery_drill.py::test_the_recovery_drill_seeds_tasks_its_spoke_may_claim"
+  ]
+}

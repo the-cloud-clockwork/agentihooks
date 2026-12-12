@@ -15,7 +15,7 @@ LAUNCHED = 900_000
 
 
 @pytest.fixture
-def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
+def rig(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
     import fakeredis
 
     from hooks.context import context_recycle
@@ -36,8 +36,19 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     store.create(SwarmConfig("rig", "/repo", max_eng=1, max_ci=0, engine="events", repo_origin="/hive/repo"))
     name = store.next_name("rig", "eng")
     assert store.claim("rig", "task", name, 600_000)
+    target_only = getattr(request, "param", False)
     admitted = store.start_execution(
-        "rig", AgentRecord(name, "eng", "task", seat="eng-1@rig", state="starting", started_at=LAUNCHED, hive=HIVE)
+        "rig",
+        AgentRecord(
+            name,
+            "eng",
+            "task",
+            seat="eng-1@rig",
+            state="starting",
+            started_at=LAUNCHED,
+            hive="" if target_only else HIVE,
+            runtime_target={"host_id": HIVE} if target_only else {},
+        ),
     )
     store.seats.occupy(admitted.seat, name, LAUNCHED)
     agent = replace(
@@ -302,6 +313,43 @@ def test_a_deliberately_ended_hub_agent_is_not_resumed(rig: SimpleNamespace) -> 
     assert not deliberate_exit.recorded(rig.store, "rig", rig.agent.name)
 
 
+@pytest.mark.feature("hub-deliberate-exit-retry")
+@pytest.mark.parametrize("landed", [False, True], ids=["before-write", "after-write"])
+def test_a_deliberate_exit_is_not_resumed_after_an_exit_mark_transport_error(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, landed: bool
+) -> None:
+    from scripts.events import memory
+    from scripts.swarm import deliberate_exit
+
+    saved = memory.MemoryStateStore.update
+
+    def update(self: memory.MemoryStateStore, key: str, value: bytes, revision: int) -> int:
+        if json.loads(value).get("state") == "exiting":
+            if landed:
+                saved(self, key, value, revision)
+            raise ConnectionError("exit mark transport failed")
+        return saved(self, key, value, revision)
+
+    deliberate_exit.record(rig.store, "rig", rig.agent.name, NOW)
+    event = _ended(rig, "retry", NOW)
+    with monkeypatch.context() as patch:
+        patch.setattr(memory.MemoryStateStore, "update", update)
+        with pytest.raises(ConnectionError, match="exit mark transport failed"):
+            rig.life.handle(event)
+    rig.life.handle(event)
+    rig.life.handle(event)
+    assert _sent(rig) == []
+    assert rig.row["state"] == "open"
+    assert rig.row["claimed_by"] == ""
+    assert len(rig.returned) == 1
+    assert rig.returned[0][1:] == ("rig", rig.agent)
+    assert len(rig.ledger.writes) == 1
+    assert rig.store.redis.get(rig.store.key("rig", "claim", "task")) is None
+    assert rig.store.redis.hget(rig.store.key("rig", "agents"), rig.agent.name) is None
+    assert rig.store.execution_registry.get("rig", rig.agent.execution_id).state == "ended"
+    assert not deliberate_exit.recorded(rig.store, "rig", rig.agent.name)
+
+
 @pytest.mark.feature("hub-dead-resume")
 @pytest.mark.parametrize("reason", ["lost", "hive-lost", "stopped"])
 def test_an_agent_on_a_lost_hive_is_handed_to_a_fresh_agent(rig: SimpleNamespace, reason: str) -> None:
@@ -483,17 +531,20 @@ def test_the_legacy_gate_admits_a_dead_agent_that_still_holds_its_seat_and_claim
 
 
 @pytest.mark.feature("hub-dead-resume")
+@pytest.mark.parametrize("rig", [True], indirect=True, ids=["runtime-target"])
 def test_the_hub_finds_the_hive_of_a_record_placed_by_runtime_target(rig: SimpleNamespace) -> None:
     from scripts.swarm import deliberate_exit
-    from scripts.swarm.store import AgentRecord
 
-    name = rig.store.next_name("rig", "eng")
-    record = AgentRecord(name, "eng", "other", seat="eng-2@rig", state="working", runtime_target={"host_id": HIVE})
-    placed = rig.store.start_execution("rig", record)
-    deliberate_exit.record(rig.store, "rig", placed.name, NOW)
-    exited = replace(rig.started, type="execution.exited", key=placed.execution_id, version=placed.generation)
-    assert rig.life._resumed(exited, placed, rig.bus.state("spoke-work"), "claim", {"state": "started"}, 1) is False
-    assert not deliberate_exit.recorded(rig.store, "rig", placed.name)
+    assert (rig.agent.hive, rig.agent.runtime_target) == ("", {"host_id": HIVE})
+    exited = _ended(rig, "runtime-target", NOW)
+    rig.life.handle(exited)
+    [order] = _commands(rig)
+    assert (order.action, order.name, order.execution_id) == ("resume", rig.agent.name, rig.agent.execution_id)
+    deliberate_exit.record(rig.store, "rig", rig.agent.name, NOW)
+    rig.life.handle(exited)
+    assert len(_sent(rig)) == 1
+    assert rig.row["state"] == "open"
+    assert not deliberate_exit.recorded(rig.store, "rig", rig.agent.name)
 
 
 @pytest.mark.feature("hub-dead-resume")

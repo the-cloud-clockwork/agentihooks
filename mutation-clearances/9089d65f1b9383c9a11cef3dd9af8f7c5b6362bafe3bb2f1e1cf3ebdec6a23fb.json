@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__backfill:6fc6ff63f3c81b380f95b6219cf5f94cc24f6fc2d2761fb5d82dbe0b6bf8db61": {
+    "reader": "Standards reader",
+    "reason": "This StoreCoordination instance is used only by marked and mark. Those methods derive keys from store and slug, check the deadline and never read owner. Lease consumes owner but is not invoked, so None preserves every observed call."
+  }
+}

@@ -44,6 +44,7 @@ LAUNCH_QUOTE = (
 HARDENING = ("feature map tests", "Semgrep rules", "unit tests", "smoke tests", "anti regression tests")
 CRON = "*/30 * * * *"
 EFFORT_RANK = ("low", "medium", "high", "xhigh", "max")
+CEILING = "high"
 STATE_NAME = "troubleshooting-crew.json"
 ARCHIVE_NAME = "troubleshooting-crew-{crew}.json"
 ROLES = ("scouts", "fixers", "critics")
@@ -94,9 +95,13 @@ OPEN_SCOUTS = "the scouts {scouts} are not done: keep scouting until every cause
 NO_FIXERS = "no fixer tasks yet: run the fix stage once every cause is proven"
 NO_HARDEN = "this crew was launched with --no-harden"
 NO_AGENTS = "every crew stage needs at least one agent"
+NO_WORDS = "a crew stage above high needs the operator's own words in --effort-words; nothing was written"
 NO_PROBLEM = "state the problem with --problem"
 NO_NAME = "name this session with --as or AGENTIHOOKS_AGENT_NAME"
 REFUSED_TITLE = "the ledger would refuse the title of crew task {task}: {reasons}; nothing was written"
+HIS_FOCUS = (
+    "the earlier focus {targets} is operator ordered: pass his words for this crew with --quote; nothing was written"
+)
 
 Runner = Callable[[list[str]], str]
 
@@ -116,12 +121,13 @@ class Stage:
 
 @dataclass(frozen=True)
 class Crew:
-    """The crew layout, the operator's order by default."""
+    """The crew layout: every stage at high unless the operator's words raise one."""
 
-    scouts: Stage = Stage(5, "opus", "max")
-    fixers: Stage = Stage(5, "opus", "xhigh")
-    critics: Stage = Stage(3, "fable", "xhigh")
+    scouts: Stage = Stage(5, "opus", "high")
+    fixers: Stage = Stage(5, "opus", "high")
+    critics: Stage = Stage(3, "fable", "high")
     harden: bool = True
+    effort_words: str = ""
 
 
 @dataclass
@@ -172,8 +178,9 @@ def ledger_get(slug: str, item: str) -> list[str]:
 
 
 def lane_commands(slug: str, stage: Stage) -> list[list[str]]:
-    """Set the eng lane to the stage's model and effort, raising the swarm effort ceiling for max."""
-    ceiling = ["effort-max=max"] if stage.effort == "max" else []
+    """Set the eng lane to the stage's model and effort, raising the swarm effort ceiling for a stage above high."""
+    above = EFFORT_RANK.index(stage.effort) > EFFORT_RANK.index(CEILING)
+    ceiling = [f"effort-max={stage.effort}"] if above else []
     return [swarm(slug, "set", f"eng-model={stage.model}", f"eng-effort={stage.effort}", *ceiling)]
 
 
@@ -215,14 +222,16 @@ def harden_task(slug: str, who: str, task: str, causes: Sequence[str]) -> list[s
 
 
 def layout(crew: Crew) -> str:
-    """This run's crew layout in plain words."""
+    """This run's crew layout in plain words, with the operator's words when they raise a stage above high."""
     stages = zip(ROLES, (crew.scouts, crew.fixers, crew.critics))
-    return ", ".join(f"{role} {stage.count} at {stage.model} {stage.effort}" for role, stage in stages)
+    text = ", ".join(f"{role} {stage.count} at {stage.model} {stage.effort}" for role, stage in stages)
+    return f"{text}, above high on the operator's words: {crew.effort_words}" if crew.effort_words else text
 
 
-def canon_note(slug: str, crew: Crew) -> list[str]:
-    """Record the crew order verbatim and this run's layout as a canon seat note."""
-    return swarm(slug, "learned", CANON_TEXT.format(order=ORDER, layout=layout(crew)), "--maturity", "canon")
+def canon_note(slug: str, crew: Crew, quote: str) -> list[str]:
+    """Record the crew order verbatim and this run's layout as a canon seat note warranted by the operator's words."""
+    text = CANON_TEXT.format(order=ORDER, layout=layout(crew))
+    return swarm(slug, "learned", text, "--maturity", "canon", "--warrant", quote)
 
 
 def cron(slug: str, crew: Crew) -> dict[str, Any]:
@@ -249,7 +258,7 @@ def stop_commands(slug: str, state: State) -> list[list[str]]:
 
 
 def restore_commands(slug: str, state: State, quote: str) -> list[list[str]]:
-    """Put the eng lane back, unfocus the crew and focus the earlier targets in their order, never re-authored."""
+    """Put the eng lane back, unfocus the crew and focus the earlier targets in their order with their earlier lock."""
     settings = [f"{LANE_KEYS[key]}={value}" for key, value in state.earlier_lane.items() if key in LANE_KEYS]
     commands = [swarm(slug, "set", *settings)] if settings else []
     crew_tasks = [*state.scout_tasks, *state.fixer_tasks, *[t for t in [state.harden_task] if t]]
@@ -259,23 +268,9 @@ def restore_commands(slug: str, state: State, quote: str) -> list[list[str]]:
 
 
 def restore_focus(slug: str, row: dict[str, Any], quote: str) -> list[str]:
-    """Restore one earlier focus row; an operator ordered row keeps its author, time and quote, never re-authored."""
-    if not row.get("locked"):
-        return swarm(slug, "focus", row["target"], "--bottom", "--reason", RESTORE_REASON, "--quote", quote)
-    return swarm(
-        slug,
-        "focus",
-        row["target"],
-        "--bottom",
-        "--reason",
-        RESTORE_REASON,
-        "--quote",
-        row.get("quote") or quote,
-        "--as-by",
-        row["by"],
-        "--as-at",
-        str(row["at"]),
-    )
+    """Restore one earlier focus row with the fresh restore words, locked only when it was locked before."""
+    lock = "on" if row.get("locked") else "off"
+    return swarm(slug, "focus", row["target"], "--bottom", "--reason", RESTORE_REASON, "--quote", quote, "--lock", lock)
 
 
 def plan(slug: str, crew: Crew, problem: str, hypotheses: Sequence[str], now: float) -> dict[str, Any]:
@@ -288,7 +283,14 @@ def plan(slug: str, crew: Crew, problem: str, hypotheses: Sequence[str], now: fl
         {"stage": "critics", **asdict(crew.critics), "as": "master sub agents"},
     ]
     stages += [{"stage": "harden", "task": f"{cid}-harden", "locks": list(HARDENING)}] if crew.harden else []
-    return {"slug": slug, "crew": cid, "problem": problem, "stages": stages, "cron": cron(slug, crew)}
+    return {
+        "slug": slug,
+        "crew": cid,
+        "problem": problem,
+        "stages": stages,
+        "cron": cron(slug, crew),
+        "effort_words": crew.effort_words,
+    }
 
 
 def state_path(slug: str) -> Path:
@@ -391,6 +393,9 @@ def stage_scout(args: argparse.Namespace, crew: Crew, runner: Runner) -> dict[st
     """
     state = launched(args, crew, runner)
     first = not state.launched
+    held = [row["target"] for row in state.earlier_focus if row.get("locked")]
+    if first and held and args.quote == LAUNCH_QUOTE:
+        sys.exit(HIS_FOCUS.format(targets=", ".join(held)))
     scouts = numbered(state.crew_id, "scout", crew.scouts.count, 0 if first else len(state.scout_tasks))
     hypotheses = zip(scouts, hypotheses_for(len(scouts), args.hypothesis))
     commands = lane_commands(args.slug, crew.scouts)
@@ -398,7 +403,7 @@ def stage_scout(args: argparse.Namespace, crew: Crew, runner: Runner) -> dict[st
         scout_task(args.slug, args.who, t, args.problem, h) for t, h in hypotheses if t not in state.scout_tasks
     ]
     commands += focus_commands(args.slug, scouts, args.quote, "--only" if first else "--bottom")
-    commands += [canon_note(args.slug, crew), *stop_commands(args.slug, state)] if first else []
+    commands += [canon_note(args.slug, crew, args.quote), *stop_commands(args.slug, state)] if first else []
     if not args.dry_run:
         save_state(args.slug, state)
     execute(commands, runner, args.dry_run, recorder(args.slug, state))
@@ -501,6 +506,7 @@ def parser() -> argparse.ArgumentParser:
     parse.add_argument("--hypothesis", action="append", default=[])
     parse.add_argument("--cause", action="append", default=[])
     parse.add_argument("--quote", default=LAUNCH_QUOTE)
+    parse.add_argument("--effort-words", default="")
     parse.add_argument("--as", dest="who", default=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""))
     parse.add_argument("--dry-run", action="store_true")
     parse.add_argument("--no-harden", action="store_true")
@@ -512,15 +518,27 @@ def parser() -> argparse.ArgumentParser:
 
 
 def crew_from(args: argparse.Namespace, saved: dict[str, Any] | None) -> Crew:
-    """The crew layout: the running crew's saved layout or the operator's default, with the call's flags on top."""
-    base = Crew() if saved is None else Crew(**{r: Stage(**saved[r]) for r in ROLES}, harden=saved["harden"])
+    """The crew layout: the running crew's saved layout or the default, with the call's flags on top.
+
+    A stage above high needs the operator's words in --effort-words, kept with the crew.
+    """
+    base = (
+        Crew()
+        if saved is None
+        else Crew(
+            **{r: Stage(**saved[r]) for r in ROLES}, harden=saved["harden"], effort_words=saved.get("effort_words", "")
+        )
+    )
     stages: dict[str, Stage] = {}
     for role in ROLES:
         given = (getattr(args, role), getattr(args, f"{role}_model"), getattr(args, f"{role}_effort"))
         stages[role] = Stage(*(old if new is None else new for new, old in zip(given, astuple(getattr(base, role)))))
     if min(stage.count for stage in stages.values()) < 1:
         sys.exit(NO_AGENTS)
-    return Crew(**stages, harden=base.harden and not args.no_harden)
+    words = args.effort_words or base.effort_words
+    if not words and any(EFFORT_RANK.index(s.effort) > EFFORT_RANK.index(CEILING) for s in stages.values()):
+        sys.exit(NO_WORDS)
+    return Crew(**stages, harden=base.harden and not args.no_harden, effort_words=words)
 
 
 def main(argv: Sequence[str] | None = None, runner: Runner = run, now: float | None = None) -> int:

@@ -8,7 +8,7 @@ import ledger_comments
 import ledger_kinds
 
 from scripts.forge.remote import CHANGE_LINK
-from scripts.swarm_ledger import ledger_plans, ledger_rank, ports, task_dependencies
+from scripts.swarm_ledger import ledger_enhancement, ledger_plans, ledger_rank, ports, task_dependencies
 from scripts.swarm_ledger.op_context import OpContext
 
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
@@ -67,7 +67,7 @@ UPDATABLE = (
     "review_rounds",
     "review_readers",
 )
-BOOL_FIELDS = ("artifact", "follow_up", "workstation")
+BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
 DIFFICULTIES = ("S", "M", "L")
 DIFFICULTY_SOURCES = ("operator", "rule", "classifier", "default")
@@ -168,8 +168,10 @@ def check(op: dict[str, Any]) -> None:
             raise ValueError("not_duplicate must say in plain words why the task differs from the one it resembles")
         if not isinstance(op.get("covers_job", ""), str):
             raise ValueError("covers_job must be a string naming the failed dev job the task covers")
+        check_filing_quote(op)
         check_lists(op)
         check_bools(op)
+        check_critical(op)
         check_profile(op)
         check_requires_harness(op)
         check_urls(op)
@@ -249,6 +251,16 @@ def _guarded(task: dict[str, Any], op: dict[str, Any]) -> bool:
     return (bool(op.get("if_state")) and task.get("state", "open") not in op["if_state"]) or any(
         task.get(key, MATCHED[key]) != value for key, value in expected.items()
     )
+
+
+def check_filing_quote(op: dict[str, Any]) -> None:
+    if "quote" in op and not (isinstance(op["quote"], str) and op["quote"].strip()):
+        raise ValueError("task_add quote must be the operator words as nonempty text")
+
+
+def check_critical(op: dict[str, Any]) -> None:
+    if op.get("critical") and not op.get("follow_up"):
+        raise ValueError("task_add critical applies only to a follow up task")
 
 
 def check_quote(op: dict) -> None:
@@ -442,7 +454,7 @@ def check_task(task):
 
 
 def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
-    op = ledger_plans.with_slice(doc, ledger_plans.with_plan_slice(doc, op))
+    sent, op = op, ledger_plans.with_slice(doc, ledger_plans.with_plan_slice(doc, op))
     tasks = doc.setdefault("tasks", [])
     if taken := next((t for t in tasks if t["id"] == op["task"]), None):
         ctx.refused.append(
@@ -491,6 +503,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "repository_branches",
         "slice",
         "follow_up",
+        "critical",
         "workstation",
         "requires_harness",
         "needs",
@@ -515,9 +528,11 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
             ctx.refused.append(str(exc))
             return False
         task["plan_slice"] = op["plan_slice"]
+    from scripts.swarm_ledger import ledger_freezes
+
     if refusal := (
         ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or ledger_rank.urgent_refusal(task, doc)
-    ):
+    ) or (task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, sent, ctx)):
         ctx.refused.append(refusal)
         return False
     tasks.append(task)
@@ -610,12 +625,16 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
     return park_refusal(op, task) or urgent_update_refusal(op, task, doc)
 
 
-def urgent_update_refusal(op: dict, task: dict, doc: dict) -> str:
+def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[str, Any]) -> str:
     fields = op["fields"]
     if "rank" not in fields and "phase" not in fields:
         return ""
     rank = fields.get("rank", task.get("rank"))
-    return ledger_rank.urgent_refusal({**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}, doc)
+    ranked = {**task, **fields, "rank": ledger_rank.ALIASES.get(rank, rank)}
+    held = {**ranked, "follow_up": task.get("follow_up") or fields.get("follow_up")}
+    relay = ledger_rank.rank_route(op["item"].removeprefix("tasks/"))
+    promoted = "rank" in fields and ledger_rank.urgent_promotion_refusal(held, op["by"] == ledger_rank.OPERATOR, relay)
+    return promoted or ledger_rank.urgent_refusal(ranked, doc)
 
 
 def park_refusal(op: dict, task: dict) -> str:
@@ -707,7 +726,7 @@ def _update_fields(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, An
 def _block_author(by: str) -> bool:
     lane_of = ports.swarm().naming.lane_of
 
-    return by == "operator" or lane_of(by) == "master"
+    return by == "operator" or lane_of(by) in ("master", "slave")
 
 
 def _held_block(task: dict, op: dict, ctx: OpContext) -> bool:
@@ -769,7 +788,7 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
     others = [t for t in doc["tasks"] if t["id"] != op["item"].split("/")[1]]
     if task is None or not _known(others, op["fields"].get("depends_on", []) + op["fields"].get("parked_on", [])):
         return False
-    if _held_block(task, op, ctx) or _guarded(task, op) or task_dependencies.held(task, op, doc["tasks"]):
+    if _held_block(task, op, ctx) or _guarded(task, op) or task_dependencies.held(task, op, doc["tasks"], ctx.slug):
         return True
     if refusal := update_refusal(doc, op, ctx.meta):
         ctx.refused.append(refusal)
@@ -777,11 +796,34 @@ def _gated(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, task: dict[s
     return None
 
 
+def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> None:
+    if not ledger_enhancement.assigning(task, fields):
+        return
+    names = (
+        "description",
+        "territory",
+        "kind",
+        "contract",
+        "lane",
+        "phase",
+        "slice",
+        "plan_slice",
+        "branch",
+        "pr_url",
+        "merged_into",
+    )
+    staged = {key: value for key, value in fields.items() if key in names and task.get(key) != value}
+    _apply_update(task, {**task, **staged}, staged, op, ctx)
+
+
 def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     task_id = op["item"].split("/")[1]
     task = next((t for t in doc.get("tasks", []) if t["id"] == task_id), None)
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
+    if task.get("enhances") and task.get("out_of_scope") and op["fields"].get("state") == "done":
+        ctx.refused.append(f"{op['item']} enhancement planning was withdrawn")
+        return False
     op = _normalized(op)
     fields = _update_fields(task, op["fields"])
     after = {**task, **fields}
@@ -789,7 +831,10 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if refusal := _done_refusal(doc, op, after):
         ctx.refused.append(refusal)
         return False
-    _apply_update(task, after, _changed(task, fields, op, ctx), op, ctx)
+    _stage_grading(task, fields, op, ctx)
+    if ledger_enhancement.assignment(doc, task, fields, ctx):
+        return False
+    _apply_update(task, {**task, **fields}, _changed(task, fields, op, ctx), op, ctx)
     return True
 
 

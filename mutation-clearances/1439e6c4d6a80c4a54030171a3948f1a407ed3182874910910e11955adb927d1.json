@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_admit_command:a3e806a303e3a2fd98b6e9da975241fb6ca5fa1d095a89eec861d4df9af48d96": {
+    "reader": "standards_reader",
+    "reason": "_refusal compares source.workflow_ref != EXECUTOR (None and \"\" both differ) and renders source.workflow_ref or 'an unnamed workflow', so the refusal string and the Admission are identical for None and \"\"."
+  }
+}

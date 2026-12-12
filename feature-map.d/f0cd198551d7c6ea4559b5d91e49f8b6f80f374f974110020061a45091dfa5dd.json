@@ -1,0 +1,17 @@
+{
+  "id": "queue-shards-balance-cpu-seconds",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-shard-cpu-fit",
+  "behaviour": "Every unit shard records each test's CPU seconds, the worker's own plus the child processes it waited for, summed over setup, call, teardown and reruns, and uploads them beside its durations. The dev durations refresh keeps each test's median CPU seconds of the kept runs beside the merged durations, and the queue split adopts them with the restored durations. The queue planner no longer balances on them: it balances on stored wall seconds, see queue-shards-balance-wall-seconds.",
+  "seam": "tests.cpu_record plugin and its --cpu-path file, tests.refresh_durations.main, tests.dev_durations.main, the unit Run tests step and its Upload durations path list",
+  "tests": [
+    "tests/test_cpu_record.py::test_each_test_records_its_own_and_its_childrens_cpu_seconds_summed_over_reruns",
+    "tests/test_cpu_record.py::test_a_run_without_a_cpu_path_writes_no_cpu_file",
+    "tests/test_queue_shards.py::test_the_refresh_keeps_the_median_cpu_seconds_of_the_kept_runs",
+    "tests/test_queue_shards.py::test_the_refresh_writes_no_cpu_seconds_when_no_kept_run_measured_any",
+    "tests/test_queue_shards.py::test_every_module_the_queue_split_runs_imports_without_site_packages",
+    "tests/test_dev_durations.py::test_main_adopts_the_restored_cpu_seconds_with_the_restored_durations",
+    "tests/test_dev_durations.py::test_main_refuses_torn_restored_cpu_seconds_and_keeps_the_restored_durations",
+    "tests/test_ci_workflow.py::test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations"
+  ]
+}

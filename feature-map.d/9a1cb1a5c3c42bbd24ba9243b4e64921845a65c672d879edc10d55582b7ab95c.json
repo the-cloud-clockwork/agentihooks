@@ -1,0 +1,14 @@
+{
+  "id": "mutation-stats-dependency-map-one-query",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stats-dependency-map-one-query",
+  "behaviour": "Mutation statistics read file and context associations in one coverage query and resolve each distinct path once per bucket while preserving the previous dependency map, including line and arc contexts with no executed lines.",
+  "seam": "scripts.ci_mutation.stats_dependencies.measured_dependencies",
+  "tests": [
+    "tests/test_ci_mutation_dependency_map.py::test_dependency_map_matches_the_previous_reader",
+    "tests/test_ci_mutation_dependency_map.py::test_dependency_map_reads_all_file_contexts_in_one_query",
+    "tests/test_ci_mutation_dependency_map.py::test_dependency_map_opens_coverage_read_only",
+    "tests/test_ci_mutation_dependency_map.py::test_dependency_map_resolves_each_path_once",
+    "tests/test_ci_mutation_dependency_map.py::test_dependency_map_keeps_empty_coverage_empty"
+  ]
+}

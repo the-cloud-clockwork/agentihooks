@@ -1,6 +1,7 @@
 import hashlib
 import signal
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,7 @@ import pytest
 
 from scripts import cli_delegates
 from scripts.events import memory
-from scripts.events.bus import StateEntry
+from scripts.events.bus import Bus, StateEntry
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.hub import lease, registry, runner
@@ -373,6 +374,264 @@ def test_the_lease_keeper_holds_the_lease_while_the_loop_is_blocked(bus, clock):
     assert clock.now == 1_300
 
 
+class Counted(Clock):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    def __call__(self) -> int:
+        self.calls += 1
+        return self.now
+
+
+def _waiting() -> registry.Reactor:
+    return registry.Reactor("wait-ends-checks", "swarm.*.checks.completed", lambda _: None, singleton=True)
+
+
+@pytest.mark.feature("hub-wait-ends-own-loop")
+def test_a_held_poll_never_holds_a_wait_end_delivery(bus: Bus) -> None:
+    held, polling, delivered = threading.Event(), threading.Event(), threading.Event()
+
+    def poll(guard: Callable[[], bool]) -> None:
+        polling.set()
+        held.wait(60)
+
+    reactors = registry.Registry(
+        [registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, poll=poll)],
+        own_loop=[
+            registry.Reactor("wait-ends-checks", "swarm.*.checks.completed", lambda _: delivered.set(), singleton=True)
+        ],
+    )
+    hosted = runner.HubRunner(bus, reactors, "a", clock=Clock(), lease_ttl_ms=100)
+    passes: list[dict[str, list[str]]] = []
+    serving = threading.Thread(target=lambda: passes.append(hosted.run_once(timeout_ms=50)), daemon=True)
+    serving.start()
+    try:
+        assert polling.wait(10)
+        bus.events.publish("swarm.s.checks.completed", event("e1", 1))
+        assert delivered.wait(10)
+    finally:
+        held.set()
+        serving.join(10)
+    assert not serving.is_alive()
+    assert passes == [{"pulls": [], "wait-ends-checks": ["handled"]}]
+
+
+@pytest.mark.feature("hub-wait-ends-own-loop")
+def test_an_own_loop_reactor_on_standby_reports_standby_once_across_its_rounds(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.001)
+    leader = runner.HubRunner(bus, registry.Registry(own_loop=[_waiting()]), "b", clock=Clock(), lease_ttl_ms=100)
+    leader.run_once(timeout_ms=0)
+    rested = Counted()
+
+    def poll(guard: Callable[[], bool]) -> None:
+        deadline = time.monotonic() + 10
+        while rested.calls < 3 and time.monotonic() < deadline:
+            time.sleep(0.001)
+
+    reactors = registry.Registry(
+        [registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, poll=poll)], own_loop=[_waiting()]
+    )
+    standby = runner.HubRunner(bus, reactors, "a", clock=rested, lease_ttl_ms=100)
+    assert standby.run_once(timeout_ms=0) == {"pulls": [], "wait-ends-checks": ["standby"]}
+    assert rested.calls >= 3
+
+
+@pytest.mark.feature("hub-wait-ends-own-loop")
+def test_an_own_loop_on_standby_rests_the_idle_wait_and_ends_with_the_main_lane(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 60)
+    leader = runner.HubRunner(bus, registry.Registry(own_loop=[_waiting()]), "b", clock=Clock(), lease_ttl_ms=100)
+    leader.run_once(timeout_ms=0)
+    rested = Counted()
+
+    def poll(guard: Callable[[], bool]) -> None:
+        deadline = time.monotonic() + 10
+        while not rested.calls and time.monotonic() < deadline:
+            time.sleep(0.001)
+        time.sleep(0.2)
+
+    reactors = registry.Registry(
+        [registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, poll=poll)], own_loop=[_waiting()]
+    )
+    standby = runner.HubRunner(bus, reactors, "a", clock=rested, lease_ttl_ms=100)
+    passes: list[dict[str, list[str]]] = []
+    serving = threading.Thread(target=lambda: passes.append(standby.run_once(timeout_ms=0)), daemon=True)
+    serving.start()
+    serving.join(30)
+    assert not serving.is_alive()
+    assert passes == [{"pulls": [], "wait-ends-checks": ["standby"]}]
+    assert rested.calls == 1
+
+
+MAIN_LANE = {
+    "inbox-wake": "swarm.*.inbox-wake.requested",
+    "claim-lives": "swarm.*.execution.started",
+    "hive-loss": "swarm.*.execution.started",
+    "lifecycle": "swarm.*.execution.exited",
+}
+MAIN_SUBJECTS = ("swarm.s.inbox-wake.requested", "swarm.s.execution.started", "swarm.s.execution.exited")
+
+
+def _held_reconciler(held: threading.Event, polling: threading.Event) -> registry.Reactor:
+    def poll(guard: Callable[[], bool]) -> None:
+        polling.set()
+        held.wait(60)
+
+    return registry.Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=poll)
+
+
+def _bounded_pass(hosted: runner.HubRunner) -> dict[str, list[str]]:
+    passes: list[dict[str, list[str]]] = []
+    serving = threading.Thread(target=lambda: passes.append(hosted.run_once(timeout_ms=50)), daemon=True)
+    serving.start()
+    serving.join(10)
+    assert not serving.is_alive()
+    return passes[0]
+
+
+def _detached_alive() -> bool:
+    return any(thread.name == runner.DETACHED_THREAD and thread.is_alive() for thread in threading.enumerate())
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_the_configured_hub_serves_the_reconciler_off_the_main_lane(bus: Bus) -> None:
+    reactors = registry.configured(bus)
+    main = {reactor.name for reactor in reactors} - reactors.own_loop - reactors.detached
+    assert reactors.detached == frozenset({"reconciler"})
+    assert {"inbox-wake", "inbox-wake-expiry", "claim-lives", "hive-loss", "lifecycle"} <= main
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_a_held_detached_poll_never_holds_a_main_lane_pass(bus: Bus) -> None:
+    held, polling = threading.Event(), threading.Event()
+    seen: dict[str, list[str]] = {name: [] for name in MAIN_LANE}
+    main = [
+        registry.Reactor(name, subject, lambda e, name=name: seen[name].append(e.id), singleton=True)
+        for name, subject in MAIN_LANE.items()
+    ]
+    reactors = registry.Registry(main, detached=[_held_reconciler(held, polling)])
+    hosted = runner.HubRunner(bus, reactors, "a", clock=Clock(), lease_ttl_ms=100)
+    try:
+        _bounded_pass(hosted)
+        assert polling.wait(10)
+        for n in range(1, 4):
+            for subject in MAIN_SUBJECTS:
+                bus.events.publish(subject, event(f"{subject}-{n}", n, key=f"k{n}"))
+            passes = _bounded_pass(hosted)
+            assert {name: passes[name] for name in MAIN_LANE} == {name: ["handled"] for name in MAIN_LANE}
+            assert "reconciler" not in passes
+        assert all(len(ids) == 3 for ids in seen.values())
+        assert sum(thread.name == runner.DETACHED_THREAD for thread in threading.enumerate()) == 1
+    finally:
+        held.set()
+        hosted.stop()
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_stop_ends_the_detached_loop_and_its_outcomes_reach_a_pass(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 60)
+    polled = threading.Event()
+    reconciler = registry.Reactor(
+        "reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=lambda _: polled.set()
+    )
+    hosted = runner.HubRunner(bus, registry.Registry(detached=[reconciler]), "a", clock=Clock(), lease_ttl_ms=100)
+    bus.events.publish("swarm.s.reconcile.requested", event("r1", 1))
+    reported: list[str] = []
+    deadline = time.monotonic() + 10
+    try:
+        while "handled" not in reported and time.monotonic() < deadline:
+            reported.extend(hosted.run_once(timeout_ms=50).get("reconciler", []))
+        assert polled.is_set()
+        assert reported[0] == "handled"
+        bus.events.publish("swarm.s.reconcile.requested", event("r2", 1, key="t2"))
+        deadline = time.monotonic() + 10
+        later: list[str] = []
+        while "handled" not in later and time.monotonic() < deadline:
+            later.extend(hosted.run_once(timeout_ms=50).get("reconciler", []))
+        assert later == ["handled"]
+        assert _detached_alive()
+        assert all(thread.daemon for thread in threading.enumerate() if thread.name == runner.DETACHED_THREAD)
+    finally:
+        hosted.stop()
+    assert not _detached_alive()
+    assert lease.read(bus.state(lease.BUCKET), "reactor.reconciler") == lease.LeaseState("a", 0)
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_a_detached_reactor_on_standby_reports_standby_once_per_pass(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.001)
+    reconciler = registry.Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True)
+    leader = runner.HubRunner(bus, registry.Registry(detached=[reconciler]), "b", clock=Clock(), lease_ttl_ms=100)
+    standby = runner.HubRunner(bus, registry.Registry(detached=[reconciler]), "a", clock=Clock(), lease_ttl_ms=100)
+    try:
+        leader.run_once(timeout_ms=0)
+        reported: list[str] = []
+        deadline = time.monotonic() + 10
+        while not reported and time.monotonic() < deadline:
+            time.sleep(0.2)
+            reported = standby.run_once(timeout_ms=0).get("reconciler", [])
+        assert reported == ["standby"]
+    finally:
+        standby.stop()
+        leader.stop()
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_a_hub_without_detached_reactors_starts_no_detached_loop(bus: Bus) -> None:
+    hosted = hub(bus, [registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None)])
+    assert hosted.run_once(timeout_ms=0) == {"pulls": []}
+    assert not _detached_alive()
+    hosted.stop()
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_stop_keeps_the_lease_of_a_detached_poll_still_running(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.01)
+    held, polling = threading.Event(), threading.Event()
+    pulls = registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, singleton=True)
+    reactors = registry.Registry([pulls], detached=[_held_reconciler(held, polling)])
+    hosted = runner.HubRunner(bus, reactors, "a", clock=Clock(), lease_ttl_ms=100)
+    leases = bus.state(lease.BUCKET)
+    try:
+        hosted.run_once(timeout_ms=0)
+        assert polling.wait(10)
+        hosted.stop()
+        assert lease.read(leases, "reactor.reconciler") == lease.LeaseState("a", Clock().now + 100)
+        assert lease.read(leases, "reactor.pulls") == lease.LeaseState("a", 0)
+    finally:
+        held.set()
+
+
+@pytest.mark.feature("hub-reconciler-detached-loop")
+def test_a_single_pass_hub_serves_its_detached_reactors_inside_the_pass(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    handler = Recorder()
+    declared = registry.Registry(detached=[registry.Reactor("reconciler", "swarm.*.task.>", handler, singleton=True)])
+    opened = memory.open_bus(BusConfig())
+    opened.events.publish(SUBJECT, event("e1", 1))
+    monkeypatch.setattr(registry, "configured", lambda bus, source=None: declared)
+    monkeypatch.setattr(runner, "open_bus", lambda config: opened)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
+    monkeypatch.delenv("AGENTIHOOKS_BUS_URL", raising=False)
+    monkeypatch.setenv("HOSTNAME", "hub-0")
+    from scripts.hive import buckets
+
+    monkeypatch.setattr(buckets, "provision", lambda bus: None)
+    built: list[dict[str, Any]] = []
+    hosted = runner.HubRunner
+    monkeypatch.setattr(runner, "HubRunner", lambda *args, **options: built.append(options) or hosted(*args, **options))
+    assert runner.main(["run", "--once"]) == 0
+    assert built == [{"detach": False}]
+    assert handler.seen == [("e1", 1)]
+    assert "reconciler: handled\n" in capsys.readouterr().out
+    assert not _detached_alive()
+
+
 def test_a_running_hub_keeps_its_leases_on_a_scheduled_interval(monkeypatch, hive):
     kept = []
 
@@ -552,6 +811,25 @@ def test_the_hub_loop_idles_only_after_a_pass_with_every_reactor_on_standby(monk
             raise Stop from None
 
     slept = []
+    monkeypatch.setattr(runner.HubRunner, "run_once", run_once)
+    monkeypatch.setattr(runner, "scheduled_wait", slept.append)
+    monkeypatch.setattr(runner, "open_bus", lambda config: memory.open_bus(BusConfig()))
+    with pytest.raises(Stop):
+        runner.main(["run"])
+    assert slept == [runner.IDLE_S]
+
+
+@pytest.mark.feature("hub-wait-ends-own-loop")
+def test_the_hub_loop_idles_after_a_pass_in_which_a_reactor_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    passes = iter([{"page": ["handled"], "pulls": ["failed"]}, {"page": ["handled"], "pulls": []}])
+
+    def run_once(self: runner.HubRunner) -> dict[str, list[str]]:
+        try:
+            return next(passes)
+        except StopIteration:
+            raise Stop from None
+
+    slept: list[float] = []
     monkeypatch.setattr(runner.HubRunner, "run_once", run_once)
     monkeypatch.setattr(runner, "scheduled_wait", slept.append)
     monkeypatch.setattr(runner, "open_bus", lambda config: memory.open_bus(BusConfig()))

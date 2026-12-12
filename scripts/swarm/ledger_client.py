@@ -54,6 +54,9 @@ EXPORT_TIMEOUT_S = 30.0
 CLEAR_BATCH = 200
 
 
+_UNSET = object()
+
+
 def offline() -> bool:
     """Whether the pass runs from its last good view, set at its start or by any step that saw the server stop."""
     from scripts.tick import view
@@ -138,8 +141,7 @@ class FreezeWords:
     quote: str = ""
     position: str = ""
     only: bool = False
-    as_by: str = ""
-    as_at: int = 0
+    lock: str = ""
 
 
 class LedgerClient:
@@ -252,6 +254,24 @@ class LedgerClient:
         """The ledger's freeze and focus records, read without its tasks."""
         return self._resource(slug, "freezes", collection=True)
 
+    def freezes_covering(self, slug: str, task: str) -> list[dict[str, Any]]:
+        """The freeze and focus records whose target covers one task, read by a scoped query.
+
+        A ledger server older than the task query refuses it as schema_invalid; only then is the whole freezes
+        collection read, which holds every covering record.
+        """
+        rows: list[dict[str, Any]]
+        try:
+            rows = self._resource(slug, f"freezes?{urlencode({'task': task})}")
+        except urllib.error.HTTPError as exc:
+            from scripts.swarm_ledger.api.client import failure
+
+            replay, error = failure(exc)
+            if exc.code != 400 or error.get("code") != "schema_invalid":
+                raise replay from None
+            rows = self.freezes(slug)
+        return rows
+
     def work_tree(self, slug: str) -> dict[str, list[dict[str, Any]]]:
         """The ledger's plans, phases and slices keyed by collection, read without its tasks."""
         return {name: self._resource(slug, name, collection=True) for name in ("plans", "phases", "slices")}
@@ -309,6 +329,11 @@ class LedgerClient:
     def hierarchy(self, slug):
         return self._resource(slug, "hierarchy", collection=True)
 
+    def ancestors(self, slug: str, node: str) -> list[dict[str, Any]]:
+        """The hierarchy rows above one node, farthest first; a node the hierarchy lacks is refused, never empty."""
+        rows: list[dict[str, Any]] = self._resource(slug, f"hierarchy/ancestors/{quote(node)}")
+        return rows
+
     def update_task(self, slug, task_id, fields, by="swarm", if_state=(), if_match=None):
         guard = {"if_state": list(if_state)} if if_state else {}
         if if_match is not None:
@@ -316,8 +341,11 @@ class LedgerClient:
         state = self._call(slug, [_op("task_update", by, item=f"tasks/{task_id}", fields=fields, **guard)])
         return next((t for t in state.get("tasks", []) if t["id"] == task_id), {})
 
-    def set_enhancement(self, slug: str, task_id: str, value: str, by: str) -> None:
-        self._call(slug, [_op("task_enhancement", by, item=f"tasks/{task_id}", enhancement=value)])
+    def set_enhancement(self, slug: str, task_id: str, value: str, by: str, *, expected: object = _UNSET) -> None:
+        fields: dict[str, Any] = {"item": f"tasks/{task_id}", "enhancement": value}
+        if expected is not _UNSET:
+            fields["expected"] = expected
+        self._call(slug, [_op("task_enhancement", by, **fields)])
 
     def rename_agent(self, slug, old, new):
         self._call(slug, [_op("agent_rename", "swarm", old=old, new=new)])
@@ -392,8 +420,10 @@ class LedgerClient:
             op["reply_to"] = reply_to
         _accepted(slug, LedgerClient(service=True)._call(slug, [op]))
 
-    def relay_comment(self, slug, entry, text, by, op_id):
+    def relay_comment(self, slug: str, entry: str, text: str, by: str, op_id: str, reply_to: str = "") -> None:
         op = {**_op("add", by, thread=f"{entry}/comments", text=text, to="operator"), "id": op_id}
+        if reply_to:
+            op["reply_to"] = reply_to
         _accepted(slug, LedgerClient(service=True)._call(slug, [op]))
 
     def notify(self, slug, text):

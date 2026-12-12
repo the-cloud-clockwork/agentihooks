@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/swarm.py:scripts.instruction_register.swarm.x_configuration_outcomes:3ab787c9e0d396eb4a9130efb77ab583d3a95d49b2d1e7e25f00092a92da04b2": {
+    "reader": "standards-reader",
+    "reason": "source.entries(None) in configuration_outcomes is an equivalent mutant. NoteSource.entries and CultureSource.entries ignore their namespace argument and read only from the bound source, so the mutated call returns identical entries."
+  }
+}

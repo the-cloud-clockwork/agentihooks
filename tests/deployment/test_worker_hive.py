@@ -1,8 +1,10 @@
 import json
 import os
+import re
 import signal
 import ssl
 import subprocess
+import sys
 import time
 from contextlib import suppress
 from pathlib import Path
@@ -76,6 +78,10 @@ def startup(
         "  exit 8\nfi\n"
         'printf "%s\\n" "$*" >> "$COMMAND_LOG"\n'
         'if [[ "$*" == "bundle unlink" ]]; then rm -f "$AGENTIHOOKS_HOME/linked-bundle"; fi\n'
+        'if [[ "$1" == init || "$*" == --query ]]; then\n'
+        '  printf "%s|%s|%s|%s|%s" "${AGENTIHOOKS_PROFILE:+set}" "${AGENTIHOOKS_SWARM:+set}" '
+        '"${CLAUDE_CONFIG_DIR:+set}" "${CODEX_HOME:+set}" "${COPILOT_HOME:+set}" '
+        '> "$AGENTIHOOKS_HOME/session-env-at-${1#--}"\nfi\n'
         'if [[ "$1" == init ]]; then\n'
         '  [[ -f "$AGENTIHOOKS_HOME/state-at-init.json" || ! -f "$AGENTIHOOKS_HOME/state.json" ]] || '
         'cp "$AGENTIHOOKS_HOME/state.json" "$AGENTIHOOKS_HOME/state-at-init.json"\n'
@@ -83,12 +89,17 @@ def startup(
         '  [[ "$*" != "init --bundle "* ]] || printf %s "$3" > "$AGENTIHOOKS_HOME/linked-bundle"\n'
         '  [[ "$*" != "init --bundle "* ]] || git -C "$3" rev-parse HEAD > "$AGENTIHOOKS_HOME/bundle-head-at-init"\n'
         '  [[ "$REFUSE" != init ]] || exit 7\n'
-        '  [[ "$REFUSE" != bundle-init || "$*" == init ]] || exit 7\nfi\n'
+        '  [[ "$REFUSE" != bundle-init || "$*" != *" --bundle "* ]] || exit 7\n'
+        '  printf %s "${AGENTIHOOKS_PROFILE:-}" > "$AGENTIHOOKS_HOME/profile-env-at-init"\nfi\n'
+        'if [[ "$*" == --query ]]; then\n'
+        '  [[ "$REFUSE" != query ]] || exit 6\n'
+        '  printf "%s\\n" "${WORKER_QUERY_OUTPUT-default (global)}"\nfi\n'
         'if [[ "$1 ${2:-}" == "hive join" ]]; then\n'
         '  printf %s "${LEDGER_CA_PEM:+set}" > "$AGENTIHOOKS_HOME/hive-join-ca-pem"\n'
         '  [[ ! -f "$AGENTIHOOKS_HOME/ledger-ca.pem" ]] || cp "$AGENTIHOOKS_HOME/ledger-ca.pem" "$AGENTIHOOKS_HOME/hive-join-ca-file"\n'
         '  [[ "$REFUSE" != join ]] || exit 9\nfi\n'
         'if [[ "$*" == "deps ensure" ]]; then [[ "$REFUSE" != deps ]] || exit 4; fi\n'
+        'if [[ "$1" == gws ]]; then [[ "$REFUSE" != gws ]] || exit 1; fi\n'
         'if [[ "$*" == "hive run" ]]; then printf %s "${LEDGER_CA_PEM:+set}" > "$AGENTIHOOKS_HOME/hive-run-ca-pem"; fi\n'
         'if [[ "$*" == "hive run" && "${GH_TOKEN:-}" == "$GITHUB_PERSONAL_ACCESS_TOKEN" ]]; then\n'
         '  touch "$AGENTIHOOKS_HOME/gh-token-matches"\nfi\n'
@@ -234,8 +245,13 @@ def test_a_container_restart_clears_the_previous_readiness_marker(tmp_path, monk
 
 RUN = [
     "bundle unlink",
-    "init",
+    "init --profile default",
+    "--query",
+    "herdr configure",
+    "herdr check",
     "deps ensure",
+    "gws install",
+    "gws check",
     "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= prefer=",
     "hive set --reason the chart sets the agent cap worker-member max-agents=auto",
     "hive run",
@@ -408,6 +424,21 @@ def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monk
     assert {name: saved.get(name) for name in brain} == brain
 
 
+@pytest.mark.feature("hive-container-env-mcp-keys")
+def test_the_container_env_carries_mcp_gateway_keys_to_sshd_sessions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dotenv import dotenv_values
+
+    keys = {"MCP_KEY_GATEWAY": "fixture-gateway", "MCP_KEY_GATEWAY_MASTER": "fixture-gateway-master"}
+    for name, value in keys.items():
+        monkeypatch.setenv(name, value)
+    result, _, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    saved = dotenv_values(home / "hive-container.env")
+    assert {name: saved.get(name) for name in keys} == keys
+
+
 def test_a_delivered_hive_env_runs_without_waiting(tmp_path):
     result, commands, home, _ = startup(tmp_path, credential="delivered")
     assert result.returncode == 0, result.stderr
@@ -471,7 +502,7 @@ def test_ssh_serves_the_mounted_keys_before_waiting_for_a_delivered_credential(t
     assert commands.splitlines() == [f"sshd -t -f {state}/sshd_config", f"sshd -D -e -f {state}/sshd_config"]
 
 
-def test_ssh_checks_its_config_then_serves_the_mounted_keys_before_init(tmp_path):
+def test_ssh_checks_its_config_then_serves_the_mounted_keys_before_init(tmp_path: Path) -> None:
     result, commands, home, _ = startup(tmp_path, ssh=True)
     assert result.returncode == 0, result.stderr
     state = home / "ssh"
@@ -481,7 +512,7 @@ def test_ssh_checks_its_config_then_serves_the_mounted_keys_before_init(tmp_path
         f"sshd -D -e -f {state}/sshd_config",
         f"hive join {home / 'hive.env'}",
         "bundle unlink",
-        "init",
+        "init --profile default",
     ]
     assert (state / "host_key").stat().st_mode & 0o777 == 0o600
     assert f"AuthorizedKeysFile {tmp_path}/keys/authorized_keys\n" in config
@@ -490,50 +521,203 @@ def test_ssh_checks_its_config_then_serves_the_mounted_keys_before_init(tmp_path
     assert "PasswordAuthentication no\n" in config
 
 
-def test_an_sshd_that_dies_at_start_never_runs_the_worker(tmp_path):
+@pytest.mark.feature("hive-worker-runs-its-image-release")
+def test_ssh_sessions_resolve_the_image_release_cli_before_the_persistent_home(tmp_path: Path) -> None:
+    result, _, home, _ = startup(tmp_path, ssh=True)
+    assert result.returncode == 0, result.stderr
+    config = (home / "ssh" / "sshd_config").read_text()
+    path = next(word for word in config.split() if word.startswith("PATH="))
+    folders = path.removeprefix("PATH=").split(":")
+    assert folders[:2] == ["/opt/venv/bin", f"{tmp_path / 'home'}/.local/bin"]
+
+
+def test_an_sshd_that_dies_at_start_never_runs_the_worker(tmp_path: Path) -> None:
     result, commands, _, _ = startup(tmp_path, ssh=True, sshd_dies=True)
     assert result.returncode != 0
-    assert "init" not in commands.splitlines()
+    assert not any(line.startswith("init") for line in commands.splitlines())
 
 
-def test_failed_profile_init_never_runs_the_worker(tmp_path):
+@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.parametrize("profile", ["coding,memory", "custom"])
+@pytest.mark.parametrize(("bundle", "refuse"), [(False, ""), (True, ""), (True, "bundle-init")])
+def test_the_hive_environment_profile_is_installed_and_verified_before_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str, bundle: bool, refuse: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", profile)
+    for variable in ("AGENTIHOOKS_SWARM", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"):
+        monkeypatch.setenv(variable, str(tmp_path / variable))
+    names = profile.split(",")
+    installed = f"chain: [{', '.join(names)}]" if len(names) > 1 else profile
+    monkeypatch.setenv("WORKER_QUERY_OUTPUT", f"{installed} (global)\ncodex: {installed} (global)")
+    result, commands, home, _ = startup(tmp_path, bundle=bundle, refuse=refuse)
+    assert result.returncode == 0, result.stderr
+    lines = commands.splitlines()
+    installs = [line for line in lines if line.startswith("init")]
+    assert len(installs) == (2 if refuse else 1)
+    assert all(line.endswith(f"--profile {profile}") for line in installs)
+    assert (home / "profile-env-at-init").read_text() == ""
+    assert (home / "session-env-at-init").read_text() == "||||"
+    assert (home / "session-env-at-query").read_text() == "||||"
+    assert lines.index(installs[-1]) < lines.index("--query") < lines.index("herdr configure")
+    assert commands.endswith("hive run\n")
+
+
+@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.parametrize("reported", ["default (global)", "chain: [memory, coding] (global)", "not installed", ""])
+def test_a_mismatched_installed_profile_refuses_hive_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reported: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", "coding,memory")
+    monkeypatch.setenv("WORKER_QUERY_OUTPUT", reported)
+    result, commands, _, _ = startup(tmp_path)
+    assert result.returncode != 0
+    assert "installed profile" in result.stderr
+    assert "--query" in commands.splitlines()
+    assert "herdr configure" not in commands
+    assert "hive set" not in commands
+    assert "hive run" not in commands
+
+
+@pytest.mark.feature("hive-worker-profile-chain")
+def test_a_failed_profile_query_refuses_hive_start(tmp_path: Path) -> None:
+    result, commands, _, _ = startup(tmp_path, refuse="query")
+    assert result.returncode == 6
+    assert commands.splitlines()[-1] == "--query"
+    assert "herdr configure" not in commands
+    assert "hive run" not in commands
+
+
+@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.parametrize("profile", [None, ""])
+@pytest.mark.parametrize("bundle", [False, True])
+def test_an_absent_or_empty_hive_profile_installs_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str | None, bundle: bool
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_PROFILE", raising=False)
+    if profile is not None:
+        monkeypatch.setenv("AGENTIHOOKS_PROFILE", profile)
+    result, commands, _, _ = startup(tmp_path, bundle=bundle)
+    assert result.returncode == 0, result.stderr
+    lines = commands.splitlines()
+    installs = [line for line in lines if line.startswith("init")]
+    assert len(installs) == 1
+    assert installs[0].endswith("--profile default")
+    assert lines.index(installs[0]) < lines.index("--query") < lines.index("herdr configure")
+    assert lines[-1] == "hive run"
+
+
+@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.parametrize("profile", ["missing-profile", "coding,", ",coding", "coding,,memory", "   "])
+def test_an_invalid_hive_profile_refuses_install_and_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", profile)
     result, commands, _, _ = startup(tmp_path, refuse="init")
     assert result.returncode == 7
-    assert commands.splitlines()[-1] == "init"
+    assert commands.splitlines()[-1] == f"init --profile {profile}"
+    assert "--query" not in commands.splitlines()
+    assert "herdr configure" not in commands
+    assert "hive set" not in commands
+    assert "hive run" not in commands
 
 
-def test_failed_init_with_the_bundle_runs_again_on_the_package_roles(tmp_path):
+@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.parametrize(
+    "reported",
+    [
+        "chain: [coding, memory] (global)\ncodex: default (global)",
+        "chain: [coding, memory] (global)\ncopilot: chain: [memory, coding] (global)",
+        "chain: [coding, memory] (global)\ncodex:",
+        "chain: [coding, memory] (global)\ncodex: not installed",
+        "chain: [coding, memory] (global)\ncodex: chain: [coding, memory] (local)",
+        "chain: [coding, memory] (global)\nunknown: chain: [coding, memory] (global)",
+        "chain: [coding, memory] (global) trailing",
+        "chain: [coding,, memory] (global)",
+        "settings: custom",
+        "coding,memory (global)",
+    ],
+)
+def test_every_reported_target_must_have_a_matching_global_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reported: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", "coding,memory")
+    monkeypatch.setenv("WORKER_QUERY_OUTPUT", reported)
+    result, commands, _, _ = startup(tmp_path)
+    assert result.returncode != 0
+    assert "installed profile" in result.stderr
+    assert "--query" in commands.splitlines()
+    assert "herdr configure" not in commands
+    assert "hive set" not in commands
+    assert "hive run" not in commands
+
+
+@pytest.mark.feature("hive-worker-profile-chain")
+@pytest.mark.parametrize("settings", [False, True])
+def test_matching_target_queries_allow_whitespace_between_chain_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: bool
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PROFILE", "coding,memory")
+    records = [
+        "claude: chain: [ coding ,memory ] (global)",
+        "codex: chain: [coding, memory] (global)",
+        "copilot: chain: [coding,memory] (global)",
+    ]
+    if settings:
+        records += ["settings: custom", "codex: settings: custom", "copilot: settings: custom"]
+    monkeypatch.setenv("WORKER_QUERY_OUTPUT", "\n".join(records))
+    result, commands, _, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert commands.splitlines().index("--query") < commands.splitlines().index("herdr configure")
+    assert commands.endswith("hive run\n")
+
+
+def test_failed_profile_init_never_runs_the_worker(tmp_path: Path) -> None:
+    result, commands, _, _ = startup(tmp_path, refuse="init")
+    assert result.returncode == 7
+    assert commands.splitlines()[-1] == "init --profile default"
+
+
+def test_failed_init_with_the_bundle_runs_again_on_the_package_roles(tmp_path: Path) -> None:
     result, commands, home, repo = startup(tmp_path, refuse="bundle-init", bundle=True)
     assert result.returncode == 0, result.stderr
     assert (
         "worker-hive: agentihooks init with the bundle failed; init runs on the package roles alone\n" in result.stderr
     )
-    assert commands.splitlines()[0:5] == [
+    assert commands.splitlines()[0:8] == [
         f"hive join {home / 'hive.env'}",
-        f"init --bundle {repo.parent / 'agentihooks-bundle'}",
+        f"init --bundle {repo.parent / 'agentihooks-bundle'} --profile default",
         "bundle unlink",
-        "init",
+        "init --profile default",
+        "--query",
+        "herdr configure",
+        "herdr check",
         "deps ensure",
     ]
     assert not (home / "linked-bundle").exists()
     assert commands.endswith("hive run\n")
 
 
-def test_failed_init_with_the_bundle_and_on_the_package_roles_never_runs_the_worker(tmp_path):
+def test_failed_init_with_the_bundle_and_on_the_package_roles_never_runs_the_worker(tmp_path: Path) -> None:
     result, commands, _, _ = startup(tmp_path, refuse="init", bundle=True)
     assert result.returncode == 7
-    assert commands.splitlines()[-1] == "init"
+    assert commands.splitlines()[-1] == "init --profile default"
     assert "hive set" not in commands
 
 
-def test_bundle_is_cloned_beside_the_repos_and_linked_by_init(tmp_path):
+def test_bundle_is_cloned_beside_the_repos_and_linked_by_init(tmp_path: Path) -> None:
     result, commands, _, repo = startup(tmp_path, bundle=True)
     assert result.returncode == 0, result.stderr
     bundle = repo.parent / "agentihooks-bundle"
     assert (bundle / ".git").is_dir()
     branch = subprocess.run(["git", "-C", str(bundle), "branch", "--show-current"], capture_output=True, text=True)
     assert branch.stdout == "dev\n"
-    assert commands.splitlines()[1:3] == [f"init --bundle {bundle}", "deps ensure"]
+    assert commands.splitlines()[1:6] == [
+        f"init --bundle {bundle} --profile default",
+        "--query",
+        "herdr configure",
+        "herdr check",
+        "deps ensure",
+    ]
     assert (repo.parent.parent / "state/linked-bundle").read_text() == str(bundle)
     assert commands.endswith("hive run\n")
 
@@ -574,7 +758,9 @@ def kept_bundle(tmp_path, ref="dev"):
     return origin, kept
 
 
-def test_a_kept_bundle_clone_is_fast_forwarded_to_its_origin_ref_before_init(tmp_path, monkeypatch):
+def test_a_kept_bundle_clone_is_fast_forwarded_to_its_origin_ref_before_init(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     origin, kept = kept_bundle(tmp_path, ref="release")
     new = commit(origin, "new doctrine")
     monkeypatch.setenv("HIVE_BUNDLE_REF", "release")
@@ -582,10 +768,16 @@ def test_a_kept_bundle_clone_is_fast_forwarded_to_its_origin_ref_before_init(tmp
     assert result.returncode == 0, result.stderr
     assert (home / "bundle-head-at-init").read_text() == new
     assert head(kept) == new
-    assert commands.splitlines()[1:3] == [f"init --bundle {kept}", "deps ensure"]
+    assert commands.splitlines()[1:6] == [
+        f"init --bundle {kept} --profile default",
+        "--query",
+        "herdr configure",
+        "herdr check",
+        "deps ensure",
+    ]
 
 
-def test_a_kept_bundle_clone_that_cannot_fast_forward_is_logged_and_kept(tmp_path):
+def test_a_kept_bundle_clone_that_cannot_fast_forward_is_logged_and_kept(tmp_path: Path) -> None:
     origin, kept = kept_bundle(tmp_path)
     commit(origin, "new doctrine")
     local = commit(kept, "local only")
@@ -594,7 +786,60 @@ def test_a_kept_bundle_clone_that_cannot_fast_forward_is_logged_and_kept(tmp_pat
     assert "worker-hive: bundle fast forward failed; init runs on the kept clone\n" in result.stderr
     assert (home / "bundle-head-at-init").read_text() == local
     assert head(kept) == local
-    assert commands.splitlines()[1:3] == [f"init --bundle {kept}", "deps ensure"]
+    assert commands.splitlines()[1:6] == [
+        f"init --bundle {kept} --profile default",
+        "--query",
+        "herdr configure",
+        "herdr check",
+        "deps ensure",
+    ]
+
+
+INSTALL_ENV_TARGET = re.compile(
+    r"(?m)^(?![ \t]*(?:#|echo|printf)\b)[^\n]*\b(?:scripts\.hive\.linked_profiles|agentihooks[ \t]+init|scripts\.install)\b[^\n]*$"
+)
+
+
+@pytest.mark.feature("hive-worker-start-install-env-scrub")
+def test_every_global_install_path_runs_through_install_env_defined_first() -> None:
+    text = START.read_text()
+    matches = list(INSTALL_ENV_TARGET.finditer(text))
+    assert matches
+    defined_at = text.index("install_env=(")
+    for match in matches:
+        assert match.start() > defined_at, match.group(0)
+        assert '"${install_env[@]}"' in match.group(0), match.group(0)
+
+
+def _install_env_words() -> list[str]:
+    text = START.read_text()
+    start = text.index("install_env=(")
+    end = text.index(")", start) + 1
+    assignment = text[start:end]
+    script = f'{assignment}\nprintf "%s\\0" "${{install_env[@]}}"\n'
+    result = subprocess.run(["bash", "-c", script], capture_output=True, check=True)
+    return result.stdout.decode().split("\0")[:-1]
+
+
+@pytest.mark.feature("hive-worker-start-install-env-scrub")
+def test_install_env_keeps_the_rendered_home_guard_passing_with_a_profile_carrying_environment(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "agentihooks-home"
+    home.mkdir()
+    (home / "hive-container.env").write_text("AGENTIHOOKS_PROFILE=probe-profile\nAGENTIHOOKS_SWARM=probe-swarm\n")
+    env = dict(os.environ)
+    env["AGENTIHOOKS_PROFILE"] = "probe-profile"
+    env["AGENTIHOOKS_SWARM"] = "probe-swarm"
+    command = [
+        *_install_env_words(),
+        f"AGENTIHOOKS_HOME={home}",
+        sys.executable,
+        "-c",
+        "import scripts.install as i; i._refuse_inside_rendered_home()",
+    ]
+    result = subprocess.run(command, env=env, cwd=ROOT, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_linked_profiles_are_cloned_and_registered_before_init(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -633,18 +878,18 @@ def test_linked_profiles_are_cloned_and_registered_before_init(tmp_path: Path, m
     assert (cloned / "profile.yml").read_text() == "name: memory\n"
     registered = json.loads((home / "state-at-init.json").read_text())["linked_profiles"]
     assert [(entry["name"], Path(entry["path"]).resolve()) for entry in registered] == [("memory", cloned.resolve())]
-    assert "init" in commands.splitlines()
+    assert "init --profile default" in commands.splitlines()
     assert "HIVE_LINKED_PROFILES=" in (home / "hive-container.env").read_text()
 
 
-def test_a_failed_linked_profile_clone_refuses_hive_start(tmp_path, monkeypatch):
+def test_a_failed_linked_profile_clone_refuses_hive_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(
         "HIVE_LINKED_PROFILES",
         json.dumps([{"name": "memory", "url": str(tmp_path / "absent"), "ref": "dev", "path": "."}]),
     )
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode != 0
-    assert "init" not in commands.splitlines()
+    assert not any(line.startswith("init") for line in commands.splitlines())
     assert "hive run" not in commands.splitlines()
 
 
@@ -676,22 +921,54 @@ def test_failed_deps_ensure_still_runs_the_hive(tmp_path):
     assert commands.endswith("hive run\n")
 
 
-def test_a_failed_bundle_clone_is_logged_and_the_hive_runs_on_the_package_roles(tmp_path):
+@pytest.mark.feature("gws-hive-signed-in")
+def test_every_start_delivers_and_checks_gws_after_deps_ensure(tmp_path: Path) -> None:
+    result, commands, _, _ = startup(tmp_path, bundle=True)
+    assert result.returncode == 0, result.stderr
+    lines = commands.splitlines()
+    assert lines[lines.index("deps ensure") + 1 : lines.index("deps ensure") + 3] == ["gws install", "gws check"]
+    assert "worker-hive: gws" not in result.stderr
+
+
+@pytest.mark.feature("gws-hive-signed-in")
+def test_a_failed_gws_delivery_and_check_still_run_the_hive(tmp_path: Path) -> None:
+    result, commands, _, _ = startup(tmp_path, bundle=True, refuse="gws")
+    assert result.returncode == 0, result.stderr
+    assert "worker-hive: agentihooks gws install failed; gws keeps the credentials it has\n" in result.stderr
+    assert "worker-hive: gws is not signed in; agents cannot read Google documents\n" in result.stderr
+    assert commands.endswith("hive run\n")
+
+
+def test_a_failed_bundle_clone_is_logged_and_the_hive_runs_on_the_package_roles(tmp_path: Path) -> None:
     result, commands, _, repo = startup(tmp_path, bundle_url=str(tmp_path / "missing-bundle"))
     assert result.returncode == 0, result.stderr
     assert "worker-hive: bundle clone failed; init runs on the package roles alone\n" in result.stderr
     assert not (repo.parent / "agentihooks-bundle").exists()
-    assert commands.splitlines()[1:4] == ["bundle unlink", "init", "deps ensure"]
+    assert commands.splitlines()[1:7] == [
+        "bundle unlink",
+        "init --profile default",
+        "--query",
+        "herdr configure",
+        "herdr check",
+        "deps ensure",
+    ]
     assert commands.endswith("hive run\n")
 
 
-def test_an_emptied_origin_unlinks_the_bundle_a_persistent_home_kept(tmp_path):
+def test_an_emptied_origin_unlinks_the_bundle_a_persistent_home_kept(tmp_path: Path) -> None:
     kept = tmp_path / "repos/agentihooks-bundle"
     (kept / ".git").mkdir(parents=True)
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert f"init --bundle {kept}" not in commands
-    assert commands.splitlines()[1:4] == ["bundle unlink", "init", "deps ensure"]
+    assert f"init --bundle {kept} --profile default" not in commands
+    assert commands.splitlines()[1:7] == [
+        "bundle unlink",
+        "init --profile default",
+        "--query",
+        "herdr configure",
+        "herdr check",
+        "deps ensure",
+    ]
 
 
 def test_the_mounted_ledger_ca_replaces_the_one_init_wrote_with_the_system_roots_kept(tmp_path, monkeypatch, cert):

@@ -654,3 +654,101 @@ def test_a_worker_collects_only_the_shard_files_it_owns(tmp_path):
 
     assert ignored({"owned_files": ["tests/test_b.py"]}) == [True, None]
     assert ignored({}) == [None, None]
+
+
+def _handoff_config(root: Path, shard: str) -> SimpleNamespace:
+    config = SimpleNamespace(
+        rootpath=root,
+        stash=pytest.Stash(),
+        getoption=lambda name: shard,
+        option=SimpleNamespace(numprocesses=None),
+    )
+    config.stash[conftest.REUSED] = (frozenset(), frozenset())
+    config.stash[conftest.REUSED_SOURCE] = ""
+    return config
+
+
+def _handoff_files(root: Path) -> list[str]:
+    (root / "tests").mkdir()
+    (root / "tests/test_group.py").write_text('import pytest\npytestmark = pytest.mark.xdist_group("serial")\n')
+    (root / "tests/test_other.py").write_text("pass\n")
+    (root / "tests/test_new.py").write_text("pass\n")
+    nodes = [f"tests/test_group.py::test_{number}" for number in range(8)]
+    durations = dict(zip(nodes, range(16, 8, -1)))
+    durations["tests/test_other.py::test_existing"] = 2
+    (root / ".test_durations").write_text(json.dumps(durations))
+    return [
+        *nodes,
+        "tests/test_group.py::test_new[a@b]",
+        "tests/test_other.py::test_existing",
+        "tests/test_new.py::test_new",
+    ]
+
+
+def _handoff_selected(config: SimpleNamespace, nodes: list[str]) -> list[str]:
+    files = conftest._shard_files(config)
+    items = [SimpleNamespace(nodeid=node) for node in nodes if node.split("::", 1)[0] in files]
+    conftest.pytest_collection_modifyitems(config, items)
+    return [item.nodeid for item in items]
+
+
+@pytest.mark.feature("queue-worker-shard-plan-handoff")
+@pytest.mark.parametrize("shard", ["1/2", "2/2"])
+def test_workers_without_a_handoff_keep_current_shard_selection(tmp_path: Path, shard: str) -> None:
+    nodes = _handoff_files(tmp_path)
+    controller = _handoff_config(tmp_path, shard)
+    controller.workerinput = {}
+    expected = _handoff_selected(controller, nodes)
+    worker = _handoff_config(tmp_path, shard)
+    worker.workerinput = {}
+    assert _handoff_selected(worker, nodes) == expected
+
+
+@pytest.mark.feature("queue-worker-shard-plan-handoff")
+@pytest.mark.parametrize("shard", ["1/2", "2/2"])
+@pytest.mark.parametrize("worker_id", ["gw0", "gw9"])
+def test_the_worker_handoff_keeps_selection_and_unknown_case_fallback(
+    tmp_path: Path, shard: str, worker_id: str
+) -> None:
+    nodes = _handoff_files(tmp_path)
+    controller = _handoff_config(tmp_path, shard)
+    controller.workerinput = {}
+    expected = _handoff_selected(controller, nodes)
+    controller.stash[conftest.WORKER_FILES] = {"gw0": sorted(conftest._shard_files(controller))}
+    node = SimpleNamespace(config=controller, gateway=SimpleNamespace(id=worker_id), workerinput={})
+    conftest.pytest_configure_node(node)
+    worker = _handoff_config(tmp_path, shard)
+    worker.workerinput = json.loads(json.dumps(node.workerinput))
+    assert _handoff_selected(worker, nodes) == expected
+    assert ("owned_files" in worker.workerinput) == (worker_id == "gw0")
+
+
+@pytest.mark.feature("queue-worker-shard-plan-handoff")
+@pytest.mark.parametrize("shard", ["1/2", "2/2"])
+@pytest.mark.parametrize("worker_id", ["gw0", "gw9"])
+def test_workers_receive_the_controller_plan_without_rebuilding_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shard: str, worker_id: str
+) -> None:
+    _handoff_files(tmp_path)
+    controller = _handoff_config(tmp_path, shard)
+    expected = conftest._shard_files(controller)
+    controller.stash[conftest.WORKER_FILES] = {"gw0": sorted(expected)}
+    node = SimpleNamespace(config=controller, gateway=SimpleNamespace(id=worker_id), workerinput={})
+    conftest.pytest_configure_node(node)
+    worker = _handoff_config(tmp_path, shard)
+    worker.workerinput = json.loads(json.dumps(node.workerinput))
+
+    def rediscovered(root: Path) -> list[str]:
+        pytest.fail("worker rebuilt the controller shard plan")
+
+    monkeypatch.setattr(conftest, "discover_test_files", rediscovered)
+    assert conftest._shard_files(worker) == expected
+    assert conftest._shard_files(worker) == expected
+    assert worker.stash[conftest.NODE_SHARDS] == {
+        name: owner
+        for name, owner in controller.stash[conftest.NODE_SHARDS].items()
+        if name.split("::", 1)[0] in expected
+    }
+    assert worker.stash[conftest.FILE_SHARDS] == {
+        name: owners for name, owners in controller.stash[conftest.FILE_SHARDS].items() if name in expected
+    }

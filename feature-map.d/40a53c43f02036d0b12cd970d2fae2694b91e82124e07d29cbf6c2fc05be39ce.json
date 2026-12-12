@@ -1,0 +1,22 @@
+{
+  "id": "ledger-stream-swarm-parts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stream-swarm-per-part",
+  "behaviour": "The page event stream reads the swarm from one view while it answers. When the view fails, the stream reads each page swarm part on its own with the swarm part reader, so a failing part keeps its last streamed value or is left out while every other part is still sent; a missing swarm, a swarm whose config neither answers nor is kept, or one where no part answers streams nothing. The page merges an empty or partial stream swarm into the parts it already read, showing the swarm lost note for an empty one.",
+  "seam": "ledger server stream_swarm and sample_streams, and the page events open frame, whole value and granular patches, and independent HTTP part replies in either arrival order with exact read invalidation",
+  "tests": [
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_healthy_view_streams_every_part_from_one_view_read",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_missing_swarm_streams_nothing",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_one_failing_source_leaves_every_other_page_part_in_the_stream",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_failing_part_keeps_the_value_the_stream_last_published",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_swarm_streams_only_while_its_config_answers_or_is_kept",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_swarm_whose_every_part_fails_streams_nothing_even_with_kept_values",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_the_stream_part_names_are_the_page_swarm_parts",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_fallback_reads_only_page_parts_and_keeps_unused_previous_values",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_remove_them",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_a_stream_deletion_invalidates_a_pending_part_reply",
+    "tests/swarm_ledger/test_stream_swarm_parts.py::test_one_failed_source_keeps_the_other_parts_on_the_scratch_page"
+  ]
+}

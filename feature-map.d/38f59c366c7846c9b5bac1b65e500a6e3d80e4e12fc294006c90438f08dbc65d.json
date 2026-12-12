@@ -1,0 +1,18 @@
+{
+  "id": "runner-trust-executor-calls",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "A job may call the protected executor only at the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main, the branch form GitHub loads and reports to admission as refs/heads/main, with a mapping of only its declared inputs, a light, standard or batch pool and the App secrets passed by inherit or by their exact secret references. A local, other branch, refs/heads form (which GitHub refuses to load), longer name, SHA, other owner or case variant call, or a call passing a runner, a ref, a boolean, an unknown or non text pool, inputs that are not a mapping, or missing, partial or other secrets, is red and reported with every other problem of the tree. A workflow with a pull_request_target trigger never reaches it, directly or through the local reusable workflows it calls, whose jobs that run neither on a hosted runner nor on a selector are refused like its own, guarded or not; a workflow without triggers or a target workflow without jobs hides no other problem, and every other job of the calling workflow is still graded.",
+  "seam": "scripts.ci_runner_trust._calls_executor, _executor_call and _targeted through check",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_protected_execution_calls_pass_at_the_exact_identity",
+    "tests/test_ci_runner_trust.py::test_protected_execution_lookalike_calls_are_red",
+    "tests/test_ci_runner_trust.py::test_jobs_after_a_protected_execution_call_are_still_graded",
+    "tests/test_ci_runner_trust.py::test_a_target_workflow_never_calls_protected_execution",
+    "tests/test_ci_runner_trust.py::test_a_malformed_protected_execution_call_hides_no_other_problem",
+    "tests/test_ci_runner_trust.py::test_a_workflow_without_triggers_hides_no_other_problem",
+    "tests/test_ci_runner_trust.py::test_a_target_workflow_never_reaches_protected_execution_through_local_workflows",
+    "tests/test_ci_runner_trust.py::test_a_target_workflow_calling_a_missing_local_workflow_names_it",
+    "tests/test_ci_runner_trust.py::test_a_target_workflow_without_jobs_hides_no_other_problem"
+  ]
+}

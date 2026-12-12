@@ -93,3 +93,9 @@ def codex_interactive_child(environ: Mapping[str, str], slug: str) -> dict[str, 
     child = codex_subscription_child(environ)
     child[f"{INTERACTIVE_PREFIX}{slug}"] = "1"
     return child
+
+
+def claude_command(claude_bin: str, extra_args: list[str]) -> list[str]:
+    named = any(arg == "--permission-mode" or arg.startswith("--permission-mode=") for arg in extra_args)
+    skip = "--allow-dangerously-skip-permissions" if named else "--dangerously-skip-permissions"
+    return [claude_bin, skip, *extra_args]

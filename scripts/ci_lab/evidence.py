@@ -9,12 +9,13 @@ import json
 import os
 import sys
 import time
+import urllib.request
 from collections import Counter
 from collections.abc import Sequence, Set
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from scripts.ci_lab import flakes
+from scripts.ci_lab import flakes, rerequest
 from scripts.ci_lab.digests import GradeInputs
 from scripts.ci_lab.objects import ROOT, LocalObjects, Objects, grade_prefix, unit_path
 
@@ -148,7 +149,8 @@ def main(argv: Sequence[str]) -> int:
 
 
 def ci(argv: Sequence[str]) -> int:
-    """Run agentihooks ci lab show SHA --objects ROOT, printing a head's grades in run order, or ci lab flakes."""
+    """Run agentihooks ci lab show SHA --objects ROOT, printing a head's grades in run order, ci lab flakes, or ci lab
+    rerequest CHECK_RUN_URL, which grades a neutral lab check's head again."""
     parser = argparse.ArgumentParser(prog="agentihooks ci")
     lab = parser.add_subparsers(dest="group", required=True).add_parser("lab")
     commands = lab.add_subparsers(dest="command", required=True)
@@ -156,9 +158,12 @@ def ci(argv: Sequence[str]) -> int:
     show_parser.add_argument("sha")
     show_parser.add_argument("--objects", type=Path, required=True)
     flakes.declare(commands.add_parser("flakes"))
+    rerequest.declare(commands.add_parser("rerequest"))
     arguments = parser.parse_args(argv)
     if arguments.command == "flakes":
         return flakes.command(arguments, os.environ, time.time())
+    if arguments.command == "rerequest":
+        return rerequest.command(arguments, os.environ, rerequest.read, urllib.request.urlopen)
     objects = LocalObjects(arguments.objects)
     prefix = head_prefix(arguments.sha)
     runs = sorted((path.removeprefix(prefix) for path in objects.keys(prefix)), key=lambda run: (len(run), run))

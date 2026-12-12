@@ -3,10 +3,12 @@ from collections.abc import Callable, Mapping
 from io import StringIO
 from pathlib import Path
 from threading import Event, Thread
+from typing import Any
 
 import pytest
 
 from scripts.ci_lab import cache, contract, scheduler
+from tests.ci_lab import scheduler_cache_probe
 
 FIRST_POD = "11111111-1111-4111-8111-111111111111"
 SECOND_POD = "22222222-2222-4222-8222-222222222222"
@@ -1016,3 +1018,59 @@ def test_allocated_bytes_refuses_a_fifo_without_waiting_for_a_writer(tmp_path: P
             process.kill()
             process.join(timeout=10)
         process.close()
+
+
+@pytest.mark.feature("lab-scheduler-cache-policy")
+def test_probe_oversize_write_allocates_its_whole_file(tmp_path: Path) -> None:
+    scheduler_cache_probe.write_oversize(tmp_path)
+    assert (tmp_path / "oversize").stat().st_size == scheduler_cache_probe.OVERSIZE
+    assert cache.allocated_bytes(tmp_path) >= scheduler_cache_probe.OVERSIZE
+
+
+@pytest.mark.feature("lab-scheduler-cache-policy")
+def test_probe_oversize_file_keeps_its_length_when_the_budget_scan_lands_mid_write(
+    policy: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = Path(policy[cache.ROOT])
+    generation = root / FIRST_POD
+    opened = Path.open
+
+    class ScannedMidway:
+        def __init__(self, stream: Any) -> None:
+            self.stream = stream
+
+        def __enter__(self) -> "ScannedMidway":
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            self.stream.close()
+
+        def truncate(self, size: int) -> int:
+            return self.stream.truncate(size)
+
+        def write(self, data: bytes) -> int:
+            half = len(data) // 2
+            self.stream.write(data[:half])
+            self.stream.flush()
+            cache._check_budget(root, generation, int(policy[cache.LIMIT]))
+            return half + self.stream.write(data[half:])
+
+    def open_scanned(path: Path, *args: Any, **kwargs: Any) -> Any:
+        stream = opened(path, *args, **kwargs)
+        return ScannedMidway(stream) if path.name == "oversize" else stream
+
+    def breach(found: Mapping[str, str]) -> int:
+        scheduler_cache_probe.write_oversize(Path(found["CI_LAB_MIRROR_STORE"]))
+        return 0
+
+    def terminate(status: int) -> None:
+        raise SystemExit(status)
+
+    monkeypatch.setattr(cache, "SCAN_SECONDS", 3600.0)
+    monkeypatch.setattr(cache, "_terminate", terminate)
+    monkeypatch.setattr(Path, "open", open_scanned)
+    with pytest.raises(SystemExit) as exited:
+        cache.run(breach, policy)
+    assert exited.value.code == 1
+    assert (generation / ".invalid").read_text().startswith("allocated ")
+    assert (generation / "store" / "oversize").stat().st_size == scheduler_cache_probe.OVERSIZE

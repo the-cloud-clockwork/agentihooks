@@ -1,0 +1,11 @@
+{
+  "id": "frozen-candidate-command-gate-file-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ci-frozen-clearances-names",
+  "behaviour": "The frozen candidate command describes its inputs as gate files in its top level help and names the positional gate_file in both action help pages. Announce and land accept the gate_file keyword and preserve the registered file until the accepted candidate is landed from committed bytes.",
+  "seam": "Frozen candidate helper keywords and command help",
+  "tests": [
+    "tests/test_ci_frozen.py::test_cli_help_names_gate_files",
+    "tests/test_ci_frozen.py::test_helpers_accept_gate_file_keyword"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "selected-bundle-review-regressions",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unit-leg-bundle-review-fixes",
+  "behaviour": "Selected bundles identify attempts through artifact names, omit dead attempt stamps, skip terminal bundles without coverage without weakening legacy warnings, and stop branch reuse when a started leg bundle lacks its record.",
+  "seam": "Selected bundle preparation, Sonar normalization, prior run coverage carry and planner record barriers",
+  "tests": [
+    "tests/test_ci_selected_bundle.py::test_selected_records_use_the_artifact_attempt_without_a_stamp",
+    "tests/test_ci_branch_reuse_workflow.py::test_a_selected_leg_prepares_its_branch_record_for_the_bundle",
+    "tests/test_ci_branch_coverage.py::test_a_terminal_selected_bundle_neither_warns_nor_counts_as_carried",
+    "tests/test_ci_branch_coverage.py::test_corrupt_selected_bundle_coverage_still_warns",
+    "tests/test_ci_branch_plan.py::test_a_selected_bundle_missing_its_record_blocks_its_run_and_every_older_run"
+  ],
+  "rules": []
+}

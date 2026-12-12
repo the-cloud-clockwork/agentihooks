@@ -451,7 +451,8 @@ def test_a_tick_value_left_drops_the_tick_actions_and_the_wrapper_goes_on(
     )
     groups = _groups(monkeypatch)
     monkeypatch.setattr(sites, "TICK_KEYS", frozenset({"config", "doc", "rows", "never stored"}))
-    assert cli.run_tick(swarm, "sw", ledger, rt, FakeHerdr({})) == []
+    actions = cli.run_tick(swarm, "sw", ledger, rt, FakeHerdr({}))
+    assert [action for action in actions if not action.startswith("sent the master loop duties")] == []
     assert later == ["wrapper relay", "wrapper view", "wrapper events", "wrapper metrics"]
     assert [name for name, _ in groups][-1] == "closing"
 

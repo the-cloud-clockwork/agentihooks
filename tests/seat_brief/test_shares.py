@@ -8,6 +8,7 @@ import pytest
 
 from scripts import seat_brief
 from scripts.handoff import check
+from scripts.inbox import note_age
 from scripts.quick import member, paths, registry
 from scripts.seat_brief import sources
 from scripts.swarm.store import AgentRecord, RedisStore
@@ -21,6 +22,11 @@ CLIP = re.compile(r"(?m)^(Culture|Handoff|Latest recap) clipped: (\d+) bytes dro
 FOOTER = re.compile(r"\n(\d+) notes omitted; read them with agentihooks seat notes\.\n\Z")
 PAGE = re.compile(r"\nPage (\d+) of (\d+)(?:; read the next with agentihooks seat notes --page (\d+))?\.\n\Z")
 HELD = "Held whole in the handoff above."
+
+
+@pytest.fixture(autouse=True)
+def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(note_age, "now_ms", lambda: 0)
 
 
 @pytest.fixture
@@ -80,16 +86,16 @@ def sized_handoff(handoff_bytes: int, recap_bytes: int) -> tuple[str, str]:
 
 @pytest.mark.feature("seat-brief-budget")
 def test_live_sizes_show_the_newest_canon_and_own_notes(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
-    store.culture.set("sw", culture_of(21880))
+    store.culture.set("sw", culture_of(21880), by="operator")
     for number in range(147):
         store.memory.learn("master@sw", "earlier", f"canon-{number:03d} " + "c" * 360, number, "canon")
     for number in range(154):
         store.memory.learn(SEAT, "earlier", f"own-{number:03d} " + "o" * 140, number, "note")
     out = run(capsys, ["brief"], ENVIRON)
     assert len(out.encode()) <= 16000
-    assert f"- canon: canon-146 {'c' * 360}" in part(out, "Canon notes")
-    assert f"- note: own-153 {'o' * 140}" in part(out, "Learned notes")
-    shown = len(re.findall(r"(?m)^- (?:canon|note): (?:canon|own)-\d{3} ", out))
+    assert f"- canon, 0 days old: canon-146 {'c' * 360}" in part(out, "Canon notes")
+    assert f"- note, 0 days old: own-153 {'o' * 140}" in part(out, "Learned notes")
+    shown = len(re.findall(r"(?m)^- (?:canon|note), 0 days old: (?:canon|own)-\d{3} ", out))
     assert omitted_count(out) == 147 + 154 - shown
     assert ("Culture", "agentihooks swarm sw culture show") in [(m[0], m[2]) for m in CLIP.findall(out)]
 
@@ -101,7 +107,7 @@ def test_an_oversized_handoff_leaves_culture_its_share(store: RedisStore, capsys
     assert (len(handoff.encode()), len(recap.encode()), len(culture.encode())) == (15711, 7834, 1720)
     store.put_handoff("sw", "task", handoff, seat=SEAT)
     store.memory.add_recap(SEAT, "earlier", "task", recap, at=1)
-    store.culture.set("sw", culture)
+    store.culture.set("sw", culture, by="operator")
     out = run(capsys, ["brief"], ENVIRON)
     assert len(out.encode()) <= 16000
     assert part(out, "Culture") == culture
@@ -138,8 +144,10 @@ def test_a_note_larger_than_a_page_prints_alone_on_its_page(
     assert omitted_count(run(capsys, ["brief"], environ)) == 2
     first = run(capsys, ["notes", "--page", "1"], environ)
     second = run(capsys, ["notes", "--page", "2"], environ)
-    assert first == f"- note: large {'l' * 3000}\nPage 1 of 2; read the next with agentihooks seat notes --page 2.\n"
-    assert second == "- note: small older note\nPage 2 of 2.\n"
+    assert first == (
+        f"- note, 0 days old: large {'l' * 3000}\nPage 1 of 2; read the next with agentihooks seat notes --page 2.\n"
+    )
+    assert second == "- note, 0 days old: small older note\nPage 2 of 2.\n"
     assert seat_brief.main(["notes", "--page", "3"], environ) == 1
     assert "page 3 does not exist" in capsys.readouterr().err
 
@@ -171,7 +179,7 @@ def test_the_footer_count_equals_the_notes_its_command_prints(
     shown = [line for line in out.splitlines() if line.startswith("- ")]
     assert not set(shown) & set(listed)
     assert len(shown) + len(listed) == 71
-    assert "- data: raw figure" in listed
+    assert "- data, 0 days old: raw figure" in listed
     assert not [line for line in listed if "foreign insight" in line]
 
 
@@ -226,7 +234,7 @@ def test_a_clipped_part_names_its_bytes_dropped_and_read_command(
 ) -> None:
     full = culture_of(6000)
     if label == "Culture":
-        store.culture.set("sw", full)
+        store.culture.set("sw", full, by="operator")
     elif label == "Handoff":
         store.put_handoff("sw", "task", full, seat=SEAT)
     else:

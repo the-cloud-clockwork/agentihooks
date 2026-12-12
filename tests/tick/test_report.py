@@ -1,6 +1,8 @@
 """The report steps run the tick wrapper's event, watch, findings, metrics, wake, snapshot, heartbeat and status calls."""
 
 import os
+from collections.abc import Mapping
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -26,17 +28,18 @@ from scripts.swarm import (
     timing,
     waits,
 )
-from scripts.swarm.status import findings
-from scripts.tick import engine, registry
+from scripts.tick import cpu_worker, engine, registry
+from scripts.tick.adapters.fakes import fake_tools
+from scripts.tick.adapters.host import JobHost
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain
-from scripts.tick.steps import PASS, CallStep, actions, actions_of, budgets, host, report
+from scripts.tick.steps import PASS, CallStep, actions, actions_of, budgets, declared_keys, host, report
 
 pytestmark = pytest.mark.unit
 
 STORE = SimpleNamespace(redis="redis")
 DOC = {"tasks": ["t"], "_meta": {"events": ["e"]}}
-CONFIG = SimpleNamespace(repo="/repo", watchdog_address="wd")
+CONFIG = SimpleNamespace(repo="/repo", watchdog_address="wd", merge_groups=2)
 REREAD = ("reread", "view", "redis")
 AGENTS = [SimpleNamespace(name="b", runtime_backend="remote"), SimpleNamespace(name="c", runtime_backend="local")]
 
@@ -95,7 +98,7 @@ def _run(group: str, calls: list[tuple[Any, ...]], state: dict[str, Any], monkey
     )
     monkeypatch.setattr(host, "import_module", lambda name: cli)
     monkeypatch.setattr(timing, "call", call)
-    monkeypatch.setattr(ready, "Pass", lambda *args: ("pass", *args))
+    monkeypatch.setattr(ready, "Pass", lambda *args, **kwargs: ("pass", *args, kwargs))
     monkeypatch.setattr(ledger_events, "fresh_reader", lambda earlier, cache=None: ("reread", earlier, cache))
     monkeypatch.setattr(stall_watch, "Watch", lambda *args, **kwargs: ("stall watch", args, kwargs))
     monkeypatch.setattr(stall_watch, "ready_lanes", lambda *args: ("lanes", *args))
@@ -105,7 +108,23 @@ def _run(group: str, calls: list[tuple[Any, ...]], state: dict[str, Any], monkey
     monkeypatch.setattr(wake, "window_ms", lambda environ: ("window", environ is os.environ))
     monkeypatch.setattr(reaper, "scratch_homes", lambda slug, task: ("homes", slug, task))
     monkeypatch.setattr(tick_heartbeat, "write", lambda *args: calls.append(("heartbeat", *args)))
-    return actions(engine.run_group(group, Context(_State(state), Deadline.after(60.0))))
+
+    def health_gather(request: Mapping[str, object]) -> object:
+        calls.append(("health gather", request["config"], request["tasks"], request["events"], request["view"]))
+        return SimpleNamespace(snapshot="snapshot")
+
+    def health_apply(request: Mapping[str, object]) -> object:
+        calls.append(("health apply", request["found"]))
+        return ["health finding"]
+
+    def health_worker(name: str, payload: Any, deadline: Deadline) -> cpu_worker.Reply:
+        calls.append(("health worker", name, payload))
+        return cpu_worker.Reply(["raw finding"], 1, 0.0)
+
+    tools = replace(fake_tools(), host=JobHost({}, {"health gather": health_gather, "health apply": health_apply}))
+    monkeypatch.setattr(cpu_worker.WORKER, "run", health_worker)
+    report_steps = (*report.STEPS, next(step for step in registry.steps() if step.name == "progress heads"))
+    return actions(engine.run_group(group, Context(_State(state), Deadline.after(60.0), tools), steps=report_steps))
 
 
 def test_the_report_steps_sit_at_their_sites_in_legacy_order() -> None:
@@ -161,40 +180,76 @@ def test_a_call_step_keeps_the_lane_it_is_given() -> None:
 
 def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
-    box: dict[str, Any] = {}
+    box: dict[str, Any] = {"live": {"a", "b"}}
     monkeypatch.setattr(progress, "origin", lambda path: ("origin", path))
     found = _run("wrapper events", calls, _pass(box), monkeypatch)
-    assert found == [f"ran {n}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13)]
+    assert found == [f"ran {n}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15)]
     assert calls[:5] == [
         ("skip", ledger_events.event_pass, "inbox", STORE, "sw", DOC, "ledger", 7, "view"),
         ("skip", done_gate.recheck_pass, STORE, "sw", DOC, "ledger", 7, "view"),
         ("skip", progress.checks_pass, "redis", "sw", ["t"], "view", 7),
         ("skip", waits.end_pass, STORE, "sw", "rows", "inbox", "view", 7, REREAD),
-        ("skip", ready.merge_pass, ("pass", STORE, "sw", "ledger", "view", REREAD, 7), "rows"),
+        ("skip", ready.merge_pass, ("pass", STORE, "sw", "ledger", "view", REREAD, 7, {"room": ready.Room(2)}), "rows"),
     ]
     assert calls[7:] == [
         ("skip", quiet.quiet_pass, STORE, "sw", "rows", 7),
         ("skip", doc_report.report_pass, "inbox", "ledger", "sw", ["t"], 7, "wd"),
         ("skip", dispatcher.priorities, STORE, "sw", DOC, "ledger", "view", 7),
-        ("call", findings, STORE, "sw", CONFIG, ["t"], ["e"], "view"),
-        ("skip", ledger_events.findings_pass, "inbox", STORE, "sw", ["ran 11"], DOC),
+        ("health gather", CONFIG, ["t"], ["e"], "view"),
+        ("health worker", cpu_worker.HEALTH, "snapshot"),
+        ("health apply", ["raw finding"]),
+        ("skip", ledger_events.findings_pass, "inbox", STORE, "sw", ["health finding"], DOC),
         ("skip", progress.heads_pass, "redis", "sw", ["t"], "view", 7, ("origin", "/repo")),
     ]
-    assert box == {"live": {"a", "b"}, "found": ["ran 11"]}
+    assert box == {"live": {"a", "b"}, "health attempted": True, "found": ["health finding"]}
+
+
+@pytest.mark.feature("merge-pass-queue-group-limit")
+def test_the_merge_pass_step_builds_its_room_from_the_swarm_merge_group_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger_events, "fresh_reader", lambda earlier, cache=None: ("reread", earlier, cache))
+    cli = SimpleNamespace(now_ms=lambda: 7, skip_refused=lambda function, *args: (function, *args))
+    config = SimpleNamespace(merge_groups=3)
+    called = report._merge_pass(cli, _pass(config=config).get)  # pyright: ignore[reportPrivateUsage]
+    assert (called[0], called[2]) == (ready.merge_pass, "rows")
+    run = called[1]
+    assert (run.store, run.slug, run.ledger, run.github, run.reread, run.now_ms) == (
+        STORE,
+        "sw",
+        "ledger",
+        "view",
+        REREAD,
+        7,
+    )
+    assert run.room == ready.Room(3)
+    step = next(step for step in report.STEPS if step.name == "merge pass")
+    assert "config" in declared_keys(step.reads)
 
 
 def test_the_health_findings_read_no_tasks_or_events_from_an_empty_doc(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(timing, "call", lambda function, *args: calls.append((function, *args)) or ["f"])
+    calls: list[dict[str, Any]] = []
+    jobs: list[tuple[Any, ...]] = []
+    deadline = Deadline.after(10)
+
+    def run(request: dict[str, Any], *, deadline: Deadline) -> Any:
+        calls.append(request)
+        return SimpleNamespace(snapshot="snapshot") if request["job"] == "health gather" else ["f"]
+
+    tools = SimpleNamespace(host=SimpleNamespace(run=run), coordination=object(), inbox=object())
+    monkeypatch.setattr(cpu_worker.WORKER, "run", lambda *args: jobs.append(args) or cpu_worker.Reply([], 1, 0.0))
     box: dict[str, Any] = {}
-    assert report._health_findings(SimpleNamespace(), _pass(box, doc={}).get) is None  # pyright: ignore[reportPrivateUsage]
-    assert calls == [(findings, STORE, "sw", CONFIG, [], [], "view")]
-    assert box == {"found": ["f"]}
+    assert report._health_findings(SimpleNamespace(), _pass(box, doc={}, tools=tools, deadline=deadline).get) is None
+    assert calls[0]["job"] == "health gather"
+    assert calls[0]["tasks"] == calls[0]["events"] == []
+    assert calls[0]["config"] is CONFIG
+    assert calls[0]["view"] == "view"
+    assert calls[1]["job"] == "health apply"
+    assert jobs == [(cpu_worker.HEALTH, "snapshot", deadline)]
+    assert box == {"health attempted": True, "found": ["f"]}
 
 
 def test_the_stall_and_overrun_watches_share_the_live_agents(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
-    state = _pass()
+    state = _pass({"live": {"a", "b"}})
     _run("wrapper events", calls, state, monkeypatch)
     stall, overrun_call = calls[5], calls[6]
     assert (stall[0], stall[1], stall[3]) == ("skip", stall_watch.stall_pass, DOC)
@@ -250,8 +305,8 @@ def test_the_watches_and_findings_declare_the_steps_they_need() -> None:
         "progress checks": viewed,
         "waits end": viewed,
         "merge pass": viewed,
-        "stall watch": viewed | {"page relay"},
-        "overrun pass": frozenset({"stall watch"}),
+        "stall watch": viewed | {"live agents"},
+        "overrun pass": frozenset({"live agents"}),
         "priorities sweep": viewed,
         "health findings": viewed,
         "findings pass": frozenset({"health findings"}),
@@ -260,6 +315,8 @@ def test_the_watches_and_findings_declare_the_steps_they_need() -> None:
         "status publish": frozenset({"health findings"}),
     }
     assert {step.name: step.needs for step in host.STEPS if step.needs} == {
+        "ledger watchdog": frozenset({"ledger health"}),
+        "ledger probe": frozenset({"ledger watchdog"}),
         "planning after phase": frozenset({"planning and phase pass"}),
         "tick view": frozenset({"view wait"}),
     }

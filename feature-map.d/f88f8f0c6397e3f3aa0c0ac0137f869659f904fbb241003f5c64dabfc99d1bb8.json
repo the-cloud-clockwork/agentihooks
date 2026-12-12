@@ -1,0 +1,24 @@
+{
+  "id": "chaos-restore-drill-verdict",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/drill-restore-reconcile-ci",
+  "behaviour": "The restore drill's audit passes only when every restore stage was journalled in drill order (capture, wipe, restore, verify, reconcile request, reconciler pass) with no restore error and the set verified, work was offered and launched, and every offered task completed once with no task claimed twice, launched again after it completed or left with an exit no hub handled; it records the restore duration, the capture age, any restore error and how long after the request the reconciler pass was observed.",
+  "seam": "tests.chaos.audit restore_report over the merged drill journals, the record set the Chaos workflow restore job audits",
+  "tests": [
+    "tests/chaos/test_audit.py::test_a_clean_restore_meets_the_contract_with_every_measure_recorded",
+    "tests/chaos/test_audit.py::test_work_launched_again_after_it_completed_is_duplicated_work",
+    "tests/chaos/test_audit.py::test_a_task_claimed_twice_after_the_restore_is_duplicated_work",
+    "tests/chaos/test_audit.py::test_work_offered_before_the_restore_and_never_launched_is_lost",
+    "tests/chaos/test_audit.py::test_a_restore_with_no_observed_reconcile_pass_fails",
+    "tests/chaos/test_audit.py::test_a_restore_the_manifest_did_not_verify_fails",
+    "tests/chaos/test_audit.py::test_a_drill_that_never_captured_or_restored_fails",
+    "tests/chaos/test_audit.py::test_an_exit_the_restored_hub_never_handled_fails",
+    "tests/chaos/test_audit.py::test_a_drill_that_offered_and_launched_no_work_fails",
+    "tests/chaos/test_audit.py::test_a_restore_that_raised_reports_its_error_and_fails",
+    "tests/chaos/test_audit.py::test_a_restore_error_fails_even_when_the_set_verified",
+    "tests/chaos/test_audit.py::test_an_offered_task_still_running_when_the_drill_ends_is_lost",
+    "tests/chaos/test_audit.py::test_a_drill_missing_any_restore_stage_fails",
+    "tests/chaos/test_audit.py::test_a_reconcile_pass_journalled_before_the_request_fails",
+    "tests/chaos/test_audit.py::test_a_capture_stamped_after_its_restore_fails"
+  ]
+}

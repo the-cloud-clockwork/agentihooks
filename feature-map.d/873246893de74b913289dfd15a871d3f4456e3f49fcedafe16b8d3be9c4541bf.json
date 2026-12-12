@@ -1,0 +1,15 @@
+{
+  "id": "codex-subagent-continuations",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-subagent-continuations",
+  "behaviour": "Both observed Codex continuation tools spend the shared sub agent continuation budget and write gate count records while launches and waits retain their behavior.",
+  "seam": "hooks.targets.normalizer.normalize_payload through scripts.gates.entry.main",
+  "tests": [
+    "tests/gates/test_codex_subagent_continuations.py::test_codex_continuation_is_normalized_and_counted",
+    "tests/gates/test_codex_subagent_continuations.py::test_codex_continuation_tools_share_the_cap",
+    "tests/gates/test_codex_subagent_continuations.py::test_codex_launch_mapping_preserves_reader_names",
+    "tests/gates/test_codex_subagent_continuations.py::test_codex_wait_does_not_spend_subagent_budget",
+    "tests/gates/test_codex_subagent_continuations.py::test_other_targets_keep_codex_tool_names",
+    "tests/gates/test_codex_subagent_continuations.py::test_unobserved_codex_aliases_are_not_mapped"
+  ]
+}

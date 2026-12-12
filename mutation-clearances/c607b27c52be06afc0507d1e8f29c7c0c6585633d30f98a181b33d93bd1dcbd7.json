@@ -1,0 +1,6 @@
+{
+  "scripts/gates/subagents.py:scripts.gates.subagents.x_mandated_continuation:fde4b2c4f1ac3600e65e343f7f2a5fd8550e6dca78b299c1af85ba0867ea2c04": {
+    "reader": "standards-reader",
+    "reason": "Only calls lacking every recipient identity use this default. Empty string, XXXX and None all match no exempt identity, return the same empty exemption without reading recon state, and follow the same ordinary counter path."
+  }
+}

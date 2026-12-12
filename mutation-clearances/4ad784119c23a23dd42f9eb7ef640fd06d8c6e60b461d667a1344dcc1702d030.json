@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__link:52d0e1de855b76216afc1fc0a1f1dbee3172339a0dd03808c9472dec492a344f": {
+    "reader": "Standards reader",
+    "reason": "Only ASCII literal URL letters change case while re.IGNORECASE remains. The character class and escape are unchanged, so matched language, span and returned source substring are identical."
+  }
+}

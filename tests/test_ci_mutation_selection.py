@@ -175,7 +175,9 @@ def _assert_units_run_their_own_tests(monkeypatch, selection, runner, test_calls
 @pytest.mark.parametrize(
     "header", ["", '"""sample contract"""\n', '"""sample contract"""\nfrom __future__ import annotations\n']
 )
-def test_selection_passes_exact_lines_before_generation_and_reloads_source_packages(tmp_path, monkeypatch, header):
+def test_selection_passes_exact_lines_before_generation_and_reloads_source_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, header: str
+) -> None:
     from mutmut import configuration as engine_config
 
     from scripts.ci_mutation import selection as selection_module
@@ -310,6 +312,12 @@ def test_selection_passes_exact_lines_before_generation_and_reloads_source_packa
         engine_config.Config.reset()
         exec(stream.getvalue(), inner)
         assert engine_config.Config.get().source_paths == [Path("scripts/")]
+        with monkeypatch.context() as child:
+            child.setitem(sys.modules, "mutmut.__main__", SimpleNamespace(_mutmut_light=True))
+            engine_config.Config.reset()
+            namespace = {"__file__": str(project / "scripts/sample.py"), "observe": lambda: None}
+            exec(stream.getvalue(), namespace)
+            assert engine_config._config is None
         assert Path.cwd() == cwd
         assert calls == [("scripts/sample.py", "source", {2, 5})]
         assert runner.PytestRunner().run_tests(mutant_name=None, tests=[]) == 9
@@ -468,6 +476,97 @@ def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(tmp_path, 
     with pytest.raises(SystemExit) as error:
         run_selected(selection, (0, 1), *stats)
     assert error.value.code == 7
+
+
+def _reuse_engine(saved):
+    from collections import defaultdict
+
+    engine = SimpleNamespace(tests_by_mangled_function_name=defaultdict(set), duration_by_test={}, stats_time=None)
+
+    def save_stats():
+        tests = {function: sorted(names) for function, names in engine.tests_by_mangled_function_name.items()}
+        summary = {"tests_by_mangled_function_name": tests, "duration_by_test": engine.duration_by_test}
+        saved.append(json.dumps({**summary, "stats_time": engine.stats_time}, indent=4) + "\n")
+
+    data = SimpleNamespace(exit_code_by_key={"m": None}, load=lambda: None)
+    return SimpleNamespace(SourceFileMutationData=lambda *, path: data, mutmut=engine, save_stats=save_stats)
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_the_reuse_path_folds_the_recorded_shared_stats_into_the_recorded_mutmut_stats():
+    from scripts.ci_mutation.selection import load_or_collect_stats
+
+    recorded = Path(__file__).parent / "fixtures/mutation_stats_recorded/expected"
+    saved = []
+    shared = (str(recorded / "shared-stats.json"),)
+    assert load_or_collect_stats(_reuse_engine(saved), object(), ["scripts/sample.py"], "reuse", shared) is None
+    assert saved == [(recorded / "mutmut-stats.json").read_text()]
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_the_reuse_path_keeps_each_last_duration_first_order_and_the_float_sum(tmp_path):
+    from scripts.ci_mutation.selection import load_or_collect_stats
+
+    results = [
+        {"tests": {"f": ["a", "b"]}, "durations": {"b": 1.0, "a": 2.0}, "cpu": 0.1},
+        {"tests": {"g": ["a"]}, "durations": {"c": 3.0, "a": 4.0}, "cpu": 0.1},
+        *[{"tests": {"f": ["c"]}, "durations": {}, "cpu": 0.1}] * 8,
+    ]
+    shared = tmp_path / "shared-stats.json"
+    shared.write_text(json.dumps(results))
+    saved = []
+    runner = _reuse_engine(saved)
+    load_or_collect_stats(runner, object(), ["scripts/sample.py"], "reuse", (str(shared),))
+    assert list(runner.mutmut.duration_by_test.items()) == [("b", 1.0), ("a", 4.0), ("c", 3.0)]
+    assert list(runner.mutmut.tests_by_mangled_function_name.items()) == [("f", {"a", "b", "c"}), ("g", {"a"})]
+    assert runner.mutmut.stats_time == sum([0.1] * 10) == 1.0
+    assert len(saved) == 1
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_the_reuse_path_refuses_stats_where_no_selected_test_reaches_a_mutated_function(tmp_path, capsys):
+    from scripts.ci_mutation.selection import load_or_collect_stats
+
+    shared = tmp_path / "shared-stats.json"
+    shared.write_text(json.dumps([{"tests": {"scripts.sample.x_f": []}, "durations": {"t": 1.5}, "cpu": 2.0}]))
+    saved = []
+    runner = _reuse_engine(saved)
+    with pytest.raises(SystemExit) as stop:
+        load_or_collect_stats(runner, object(), ["scripts/sample.py"], "reuse", (str(shared),))
+    assert stop.value.code == 1
+    assert (saved, runner.mutmut.stats_time) == ([], None)
+    assert "no selected test reaches a mutated function" in capsys.readouterr().out
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_the_reuse_path_folds_shared_stats_without_holding_the_whole_file(tmp_path, monkeypatch):
+    import tracemalloc
+
+    from scripts.ci_mutation.selection import load_or_collect_stats
+
+    monkeypatch.setattr("scripts.ci_mutation.stats.SHARED_CHUNK", 1 << 16, raising=False)
+    paths = [f"hooks/module_{number:03}.py" for number in range(300)]
+    results = []
+    for index in range(20):
+        tests = [f"tests/test_{index:02}.py::test_{number:02}" for number in range(40)]
+        durations = dict.fromkeys(tests, 0.25)
+        results.append(
+            {"dependencies": dict.fromkeys(tests, paths), "tests": {"f": tests}, "durations": durations, "cpu": 0.5}
+        )
+    shared = tmp_path / "shared-stats.json"
+    shared.write_text(json.dumps(results))
+    total = shared.stat().st_size
+    del results
+    saved = []
+    runner = _reuse_engine(saved)
+    tracemalloc.start()
+    try:
+        load_or_collect_stats(runner, object(), ["scripts/sample.py"], "reuse", (str(shared),))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert (len(saved), len(runner.mutmut.duration_by_test), runner.mutmut.stats_time) == (1, 800, 10.0)
+    assert peak < total / 2
 
 
 def test_selection_refuses_an_unknown_stats_mode_before_touching_mutmut():

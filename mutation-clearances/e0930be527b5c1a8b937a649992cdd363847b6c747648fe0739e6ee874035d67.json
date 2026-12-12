@@ -1,0 +1,6 @@
+{
+  "scripts/type_gate.py:scripts.type_gate.x_write_scoped:8002e94db0174b6d0e0e16d839d368c7f1ccde6a655552deaf3795fbb97a1a46": {
+    "reader": "standards_reader",
+    "reason": "Equivalent: importers tests transitive only through if not transitive, and not None equals not False, so transitive=False and transitive=None behave identically at every call site; no test can distinguish the mutant."
+  }
+}

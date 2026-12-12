@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:d27bd82446fdbebb0b2af19492c69774acdce9a2844779499d2fabae987fefc3": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns the baseline unchanged regardless of its first argument."
+  }
+}

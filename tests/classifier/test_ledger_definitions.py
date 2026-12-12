@@ -14,9 +14,9 @@ from scripts.swarm_ledger import ledger_duplicates
 
 SIZES = ["trivial", "one pull request", "several pull requests", "a whole phase"]
 TRACE_SIZE = (
-    "How much source work is the plan's slice in {repo}? Judge only that repository's pieces with nonempty areas; "
-    "a piece without a repo field belongs to the task's own repository. Test only pieces and the shared mutation "
-    "clearance file are supporting proof, not additional scope."
+    "How much source work is the plan's slice in {repo}? Judge only pieces {numbers} in that repository "
+    "with nonempty areas; a piece without a repo field belongs to the task's own repository. Test only pieces and the "
+    "shared mutation clearance file are supporting proof, not additional scope."
 )
 CASES = [
     (
@@ -68,7 +68,10 @@ CASES = [
         {
             "pieces": [{"slot": 2, "number": 3, "what": "a light"}],
             "covers": [],
-            "sized": [{"repo": "the task's own repository", "suffix": ""}, {"repo": "kernel", "suffix": "_1"}],
+            "sized": [
+                {"repo": "the task's own repository", "suffix": "", "numbers": [3]},
+                {"repo": "kernel", "suffix": "_1", "numbers": [4]},
+            ],
         },
         {
             "piece_2": YesNo(
@@ -79,8 +82,8 @@ CASES = [
                 "the task needs it",
                 "it serves something else",
             ),
-            "size": Score(TRACE_SIZE.format(repo="the task's own repository"), SIZES),
-            "size_1": Score(TRACE_SIZE.format(repo="kernel"), SIZES),
+            "size": Score(TRACE_SIZE.format(repo="the task's own repository", numbers=[3]), SIZES),
+            "size_1": Score(TRACE_SIZE.format(repo="kernel", numbers=[4]), SIZES),
         },
     ),
 ]

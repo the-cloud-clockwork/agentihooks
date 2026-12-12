@@ -16,7 +16,8 @@ def _state(live: int, done: int) -> dict:
     return {"tasks": tasks, "_meta": {"stamps": stamps, "events": []}}
 
 
-def test_live_revisions_keeps_only_tasks_that_are_not_done_or_out_of_scope():
+@pytest.mark.feature("lifecycle-control-live-task-revisions")
+def test_live_revisions_keeps_only_tasks_that_are_not_done_or_out_of_scope() -> None:
     tasks = [
         {"id": "t-open", "state": "open"},
         {"id": "t-done", "state": "done", "done": True},

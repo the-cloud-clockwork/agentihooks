@@ -1,0 +1,11 @@
+rules:
+  - id: feature-swarm-image-shell-packages
+    languages: [generic]
+    severity: ERROR
+    message: Assign the locked shell package list to a variable before apt-get install, so a lock that cannot load fails the image build instead of installing nothing.
+    paths:
+      include:
+        - /Dockerfile
+        - /deploy/helm/agentihooks-swarm/ci/terminal-worker.Dockerfile
+        - swarm-image-shell-packages.Dockerfile
+    pattern-regex: 'apt-get install(?:[^\n$]|\\\n)*\$\(python [^)]*shell-packages'

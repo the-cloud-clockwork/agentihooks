@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -19,12 +20,19 @@ from scripts.ci_mutation.mutant_shards import holds, split_names, unit_cost
 from scripts.ci_mutation.probe import mark_probe_results, probe_results
 from scripts.ci_mutation.report import evaluate, survivor_text
 from scripts.ci_mutation.scope import select_tests
-from scripts.ci_mutation.stats import SharedStats, load_parts, stats_key
+from scripts.ci_mutation.stats import SharedStats, stats_key, write_shared
+from scripts.ci_mutation.stats_cache import PHASE, phase
 
 IDENTITY = "scripts/ci_mutation/identity.py"
 
 
 def run_process(command: list[str], cwd: Path, timeout: float, log: Path) -> int | None:
+    return measure_process(command, cwd, timeout, log)[0]
+
+
+def measure_process(command: list[str], cwd: Path, timeout: float, log: Path) -> tuple[int | None, int]:
+    """Run command like run_process and also return the peak resident bytes of the largest process its tree reaped,
+    as wait4 reports it for the child."""
     with log.open("w") as stream:
         process = subprocess.Popen(
             command,
@@ -34,14 +42,19 @@ def run_process(command: list[str], cwd: Path, timeout: float, log: Path) -> int
             start_new_session=True,
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         )
+        reaped: list[tuple[int, int, Any]] = []
+        reaper = threading.Thread(target=lambda: reaped.append(os.wait4(process.pid, 0)))
+        reaper.start()
         try:
-            return process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return None
+            reaper.join(timeout)
         finally:
+            ended = not reaper.is_alive()
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+            reaper.join()
+        _, status, usage = reaped[0]
+        process.returncode = os.waitstatus_to_exitcode(status)
+        return (process.returncode if ended else None), usage.ru_maxrss * 1024
 
 
 def failing_tests(log: Path) -> list[str]:
@@ -58,7 +71,7 @@ def failing_tests(log: Path) -> list[str]:
 
 def echo_cache_report(log: Path) -> None:
     for line in log.read_text(errors="replace").splitlines() if log.is_file() else []:
-        if line.startswith("Mutation stats cache:"):
+        if line.startswith(("Mutation stats cache:", PHASE)):
             print(line)
 
 
@@ -179,7 +192,8 @@ def fixture_files(root: Path, work: Path, tests: list[str]) -> list[str]:
         else None
     )
     files = set()
-    candidates = {}
+    checked: set[Path] = set()
+    candidates: dict[str, list[Path]] = {}
     for source in sorted(sources):
         if not source.is_file():
             continue
@@ -187,6 +201,9 @@ def fixture_files(root: Path, work: Path, tests: list[str]) -> list[str]:
             if literal not in candidates:
                 candidates[literal] = fixture_candidates(root, work, literal)
             for candidate in candidates[literal]:
+                if candidate in checked:
+                    continue
+                checked.add(candidate)
                 name = candidate.relative_to(root)
                 if tracked is not None and name.as_posix() not in tracked:
                     continue
@@ -290,7 +307,11 @@ def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]
         pytest_args += ["-p", "scripts.ci_mutation.identity", *(f"--mutated-path={path}" for path in paths)]
     project = tomlkit.parse((root / "pyproject.toml").read_text())
     project["tool"]["mutmut"] = {
-        "source_paths": ["hooks/", "scripts/"],
+        "source_paths": [
+            "hooks/",
+            "scripts/",
+            *([".github/coverage/"] if any(path.startswith(".github/coverage/") for path in paths) else []),
+        ],
         "only_mutate": paths,
         "also_copy": [
             "profiles/",
@@ -340,6 +361,7 @@ def mutate_files(
     first: tuple[str, ...] = (),
 ) -> tuple[dict[str, list[dict]], str]:
     tests = sorted({test for _, chosen in selected.values() for test in chosen})
+    started = time.monotonic()
     prepare_workspace(root, work, list(selected), tests)
     selection = work / "changed-lines.json"
     direct_path = root / ".mutation-direct.json"
@@ -363,15 +385,16 @@ def mutate_files(
     if stats:
         key = stats_key(stats.head, selected)
         if stats.part:
+            phase("workspace preparation", started)
             stats_args = ["collect", str(stats.folder / f"part-{stats.part[0]}.json"), key, *map(str, stats.part)]
         else:
-            results, reason = load_parts(stats.folder, key)
-            if reason:
+            shared = work / "shared-stats.json"
+            if reason := write_shared(stats.folder, key, shared):
                 return {}, reason
             if reason := seed_measured_shard(stats, key, work):
+                shared.unlink()
                 return {}, reason
-            (work / "shared-stats.json").write_text(json.dumps(results))
-            stats_args = ["reuse", str(work / "shared-stats.json")]
+            stats_args = ["reuse", str(shared)]
     status = run_process(
         [sys.executable, "-m", "scripts.ci_mutation.selection", str(selection), *shard_args, *stats_args],
         work,

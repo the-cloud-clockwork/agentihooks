@@ -2,6 +2,7 @@
 
 import os
 import sys
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -211,3 +212,61 @@ class TestMultilineEnvValues:
             assert os.environ["AGENTIHOOKS_MULTILINE_REPORTED"] == marked
         err = capsys.readouterr().err
         assert err.count("[agentihooks] these values span several lines") == 1
+
+    @pytest.mark.feature("env-file-multiline-quoted-values-load-whole")
+    @pytest.mark.parametrize("quote", ["'", '"'])
+    def test_loader_keeps_every_line_of_a_quoted_multiline_value(self, tmp_path: Path, quote: str) -> None:
+        from hooks.config import _parse_env_file
+
+        value = "-----BEGIN FAKE KEY-----\nZmFrZS0wMDAw\n-----END FAKE KEY-----"
+        env_file = tmp_path / "x.env"
+        env_file.write_text(f"FAKE_PEM_0001={quote}{value}{quote}\nAFTER_NAME_0002=yes\n")
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FAKE_PEM_0001", None)
+            os.environ.pop("AFTER_NAME_0002", None)
+            multiline = _parse_env_file(env_file)
+            loaded = (os.environ.get("FAKE_PEM_0001"), os.environ.get("AFTER_NAME_0002"))
+        assert loaded == (value, "yes")
+        assert multiline == {"FAKE_PEM_0001"}
+
+    @pytest.mark.feature("env-file-multiline-quoted-values-load-whole")
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ('# NOTE_0003="open\nAFTER_NAME_0003=yes\n', {"AFTER_NAME_0003": "yes"}),
+            ('a " quote\nAFTER_NAME_0003=yes\n', {"AFTER_NAME_0003": "yes"}),
+            ('ONE_0003="it\'s"\nAFTER_NAME_0003=yes\n', {"ONE_0003": "it's", "AFTER_NAME_0003": "yes"}),
+            ("ONE_0003='say \"hi\"'\nAFTER_NAME_0003=yes\n", {"ONE_0003": 'say "hi"', "AFTER_NAME_0003": "yes"}),
+            (
+                'AFTER_NAME_0003=yes\nOPEN_0003="first\nsecond\n',
+                {"AFTER_NAME_0003": "yes", "OPEN_0003": "first\nsecond"},
+            ),
+        ],
+    )
+    def test_loader_joins_only_values_whose_quote_stays_open(
+        self, tmp_path: Path, text: str, expected: dict[str, str]
+    ) -> None:
+        from hooks.config import _parse_env_file
+
+        env_file = tmp_path / "x.env"
+        env_file.write_text(text)
+        names = ("NOTE_0003", "AFTER_NAME_0003", "ONE_0003", "OPEN_0003")
+        with patch.dict(os.environ, {}, clear=False):
+            for name in names:
+                os.environ.pop(name, None)
+            _parse_env_file(env_file)
+            loaded = {name: os.environ[name] for name in names if name in os.environ}
+        assert loaded == expected
+
+    @pytest.mark.feature("env-file-multiline-quoted-values-load-whole")
+    def test_loader_numbers_a_bad_name_after_a_multiline_value_by_its_own_line(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from hooks.config import _parse_env_file
+
+        env_file = tmp_path / "x.env"
+        env_file.write_text('FAKE_PEM_0004="a\nb\nc"\nbad-name-0004=x\n')
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FAKE_PEM_0004", None)
+            _parse_env_file(env_file)
+        assert f"{env_file} line 4:" in capsys.readouterr().err

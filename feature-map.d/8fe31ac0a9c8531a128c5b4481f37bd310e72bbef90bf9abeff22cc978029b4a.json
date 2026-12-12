@@ -1,0 +1,19 @@
+{
+  "id": "prepush-feature-markers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-feature-map-changed",
+  "behaviour": "The prepush gate runs a feature markers step over the test files added, changed, renamed or deleted since the merge base when the repository holds feature-map.json and scripts/feature_map.py. The step gives the verdicts the full feature map validator gives for those files: a marker naming a constant or an empty id, a marker on a class, a marked test no entry owns, an entry test gone from the file, from a renamed file or from a deleted file, or carrying another marker, and a mapped test that is skipped or returns early are refused, and a quoted id its entry lists passes. With no changed test file the plan holds no such step, and one file is checked in under a second.",
+  "seam": "scripts.ci_prepush.plan with its feature markers step run on a temporary git repository, scripts.feature_map.main with --files against scripts.feature_map.validate on a temporary tree, and python -m scripts.feature_map --files on the repository",
+  "tests": [
+    "tests/test_ci_prepush.py::test_the_feature_marker_step_refuses_a_changed_test_whose_marker_names_a_constant",
+    "tests/test_ci_prepush.py::test_the_feature_marker_step_passes_a_changed_test_with_a_quoted_known_id",
+    "tests/test_ci_prepush.py::test_the_feature_marker_step_runs_only_when_a_test_file_changed",
+    "tests/test_ci_prepush.py::test_plan_adds_no_feature_marker_step_without_both_the_map_and_its_validator",
+    "tests/test_ci_prepush.py::test_the_feature_marker_step_refuses_a_deleted_or_renamed_test_file_an_entry_lists",
+    "tests/test_feature_map.py::test_the_file_check_refuses_a_test_file_with_the_verdict_of_the_full_validator",
+    "tests/test_feature_map.py::test_the_file_check_passes_a_quoted_known_id_and_reads_only_the_named_files",
+    "tests/test_feature_map.py::test_the_file_check_refuses_a_deleted_test_file_an_entry_lists_as_the_full_validator_does",
+    "tests/test_feature_map.py::test_the_file_check_reads_the_entry_tests_of_the_file_as_the_full_validator_does",
+    "tests/test_feature_map.py::test_the_files_option_checks_one_repository_test_file_in_under_a_second"
+  ]
+}

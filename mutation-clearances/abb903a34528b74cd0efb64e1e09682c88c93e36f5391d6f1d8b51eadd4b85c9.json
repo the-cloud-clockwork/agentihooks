@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x__ordered:50f3ab0d081c932769a67625028a3043f5ca9b805995a97c8a60fe9f515c3865": {
+    "reader": "standards-reader",
+    "reason": "The exact reviewed-job comparison and its ValueError rejection are unchanged. Only the diagnostic text changes, including its omission in the None variant. Both public graders catch ValueError and emit a nonempty problem string; they do not parse this wording or turn any altered job green."
+  }
+}

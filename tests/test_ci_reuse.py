@@ -254,13 +254,16 @@ def test_overwritten_metadata_cannot_claim_the_planted_tree_passed(full_source, 
     assert "Refused run 7: its reuse log does not attest the record\n" in result.stdout
 
 
-def test_the_required_workflow_uses_the_protected_canonical_aggregation():
+def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> None:
     from scripts import ci_reuse, gate_protected
 
     root = PROGRAM.parents[1]
     workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
     policy = json.loads((root / ".github/workflows/trusted-actors.json").read_text())
     steps = workflow["jobs"]["gate-required"]["steps"]
+    if "sonar-prepare" in workflow["jobs"]["gate-required"]["needs"]:
+        steps = ci_reuse.sonar_preparation(steps, reverse=True)
+        assert steps is not None
     steps[0]["run"] = steps[0]["run"].replace('"docs", "semgrep"', '"semgrep"')
     forms = (
         ({"selected": True}, {}, {"queue_tier": True}, {"queue_tier": True, "promotion": True})
@@ -297,7 +300,7 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation():
         for watcher_loss in (False, True)
         for rerun in (list, ci_reuse.lost_rerun)
         for finish in (list, ci_reuse.pipefail_summary)
-        for lab in (list, ci_reuse.lab_verdict)
+        for lab in (list, ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
     ]
     assert steps in [ci_reuse.split_required(rendering) for rendering in unsplit if ci_reuse.split_lists(rendering)]
     [collected, *collected_rest] = ci_reuse.collected_stats(steps)
@@ -534,12 +537,14 @@ def test_an_identical_queue_tree_prints_the_source_run_outputs(full_source, tmp_
     assert destination.read_text() == "earlier=kept\n" + outputs
 
 
-def test_the_record_names_every_trusted_grading_input(reuse_repo, tmp_path, monkeypatch):
+def test_the_record_names_every_trusted_grading_input(
+    reuse_repo: tuple[Path, str, str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts import ci_reuse
 
     class Clock:
         @staticmethod
-        def now(zone):
+        def now(zone: Any) -> datetime:
             return datetime(2026, 1, 2, tzinfo=UTC) if zone is UTC else datetime(1999, 1, 1)
 
     root, base, head, _ = reuse_repo
@@ -569,6 +574,33 @@ def test_the_record_names_every_trusted_grading_input(reuse_repo, tmp_path, monk
         result.stdout
         == f"required-tree-sha256={digest}\nreused=false\nrun=\nattempt=\ngrader={grader}\nrecorded=true\n"
     )
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_workflow_only_tested_tree_change_refuses_requeue_reuse(
+    reuse_repo: tuple[Path, str, str, str], tmp_path: Path
+) -> None:
+    from scripts.ci_requeue_reuse import same_inputs
+
+    root, base, head, _ = reuse_repo
+    original = tmp_path / "original.json"
+    assert invoke(root, base, head, "merge_group", original).returncode == 0
+    git(root, "read-tree", head)
+    (root / ".github/extra.yml").write_text("changed: true\n")
+    git(root, "add", ".github/extra.yml")
+    tested = git(root, "commit-tree", git(root, "write-tree"), "-p", head, input="workflow change\n")
+    assert git(root, "diff", "--name-only", head, tested) == ".github/extra.yml"
+    output = tmp_path / "workflow-change.json"
+    result = invoke(root, base, tested, "merge_group", output)
+    assert result.returncode == 0, result.stdout + result.stderr
+    earlier = json.loads(original.read_text())
+    current = json.loads(output.read_text())
+    assert current["tree"] == git(root, "rev-parse", f"{tested}^{{tree}}")
+    assert earlier["tree"] != current["tree"]
+    assert earlier["inputs"] == current["inputs"]
+    assert current["inputs"]["workflow"] == git(root, "rev-parse", "HEAD:.github")
+    assert same_inputs(earlier, earlier)
+    assert not same_inputs(current, earlier)
 
 
 def test_a_pull_request_record_names_the_merge_base_with_current_dev_not_the_frozen_event_base(reuse_repo, tmp_path):

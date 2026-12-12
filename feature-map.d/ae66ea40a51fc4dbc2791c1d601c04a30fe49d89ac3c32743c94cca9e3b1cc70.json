@@ -1,0 +1,23 @@
+{
+  "id": "quota-pool-toggle",
+  "origin": "operator",
+  "operator_words": "AGENTIHOOKS_QUOTA_POOL, default true; false skips every registered quota account and launches the harness with its default authentication.",
+  "ordered_at": "2026-12-02",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-pool-toggle",
+  "behaviour": "AGENTIHOOKS_QUOTA_POOL, default true, switches the registered AH_CC_TOKEN_*/AH_CX_TOKEN_* quota accounts on or off. Set to false, 0 or no, every agentihooks claude and agentihooks codex launch skips the whole router and launches the harness on its own default authentication, API keys included, through the existing native-default route. An explicit --route still wins over the toggle.",
+  "seam": "scripts.routing.quota_pool.enabled, scripts.install.cmd_claude, scripts.codex_router.main",
+  "semgrep_rule": "quota-pool-toggle",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.routing.quota_pool"
+  ],
+  "tests": [
+    "tests/routing/test_quota_pool.py::test_the_pool_is_on_by_default_and_on_any_other_value",
+    "tests/routing/test_quota_pool.py::test_the_pool_is_off_only_on_a_recognised_falsy_value",
+    "tests/routing/test_quota_pool.py::test_a_claude_launch_with_the_pool_off_uses_the_bare_login_without_probing_the_pool",
+    "tests/routing/test_quota_pool.py::test_an_explicit_claude_route_wins_over_the_pool_off_toggle",
+    "tests/test_codex_router.py::test_a_codex_launch_with_the_pool_off_uses_the_bare_login_without_probing_the_pool",
+    "tests/test_codex_router.py::test_an_explicit_codex_route_wins_over_the_pool_off_toggle"
+  ]
+}

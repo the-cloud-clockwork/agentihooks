@@ -3,7 +3,7 @@
     "busy": {
       "accounts": [
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 90.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -14,7 +14,7 @@
           "week_resets_at": 1900003600
         },
         {
-          "cap": 4,
+          "cap": 1000000,
           "five_left": 50.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -36,7 +36,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -58,7 +58,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -69,7 +69,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -102,7 +102,7 @@
           "week_resets_at": null
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 3.0,
           "five_resets_at": 1900001000,
           "harness": "codex",
@@ -113,7 +113,7 @@
           "week_resets_at": 1900004000
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": null,
           "harness": "codex",
@@ -188,8 +188,8 @@
         "review": 0
       },
       "placeable": {
-        "claude": 24,
-        "codex": 10
+        "claude": 4999996,
+        "codex": 1999998
       },
       "placements": {
         "ci": [
@@ -225,12 +225,12 @@
         ],
         "review": []
       },
-      "reason": "accounts are closed, unknown; Claude has 24 free seats and Codex has 10 free seats"
+      "reason": "accounts are closed, unknown; Claude has 4999996 free seats and Codex has 1999998 free seats"
     },
     "claude_only": {
       "accounts": [
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 90.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -241,7 +241,7 @@
           "week_resets_at": 1900003600
         },
         {
-          "cap": 4,
+          "cap": 1000000,
           "five_left": 50.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -263,7 +263,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -285,7 +285,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -296,7 +296,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -318,7 +318,7 @@
           "week_resets_at": null
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 80.0,
           "five_resets_at": 1900001000,
           "harness": "codex",
@@ -360,8 +360,8 @@
         "review": 0
       },
       "placeable": {
-        "claude": 28,
-        "codex": 6
+        "claude": 5000000,
+        "codex": 1000000
       },
       "placements": {
         "ci": [
@@ -432,12 +432,12 @@
         ],
         "review": []
       },
-      "reason": "accounts are closed; Claude has 28 free seats and Codex has 6 free seats"
+      "reason": "accounts are closed; Claude has 5000000 free seats and Codex has 1000000 free seats"
     },
     "demand": {
       "accounts": [
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 90.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -448,7 +448,7 @@
           "week_resets_at": 1900003600
         },
         {
-          "cap": 4,
+          "cap": 1000000,
           "five_left": 50.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -470,7 +470,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -492,7 +492,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -503,7 +503,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -525,7 +525,7 @@
           "week_resets_at": null
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 3.0,
           "five_resets_at": 1900001000,
           "harness": "codex",
@@ -536,7 +536,7 @@
           "week_resets_at": 1900004000
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": null,
           "harness": "codex",
@@ -600,8 +600,8 @@
         "review": 0
       },
       "placeable": {
-        "claude": 28,
-        "codex": 12
+        "claude": 5000000,
+        "codex": 2000000
       },
       "placements": {
         "ci": [
@@ -636,12 +636,12 @@
         "plan": [],
         "review": []
       },
-      "reason": "eng, ci and plan have no more ready tasks; accounts are closed, unknown; Claude has 28 free seats and Codex has 12 free seats"
+      "reason": "eng, ci and plan have no more ready tasks; accounts are closed, unknown; Claude has 5000000 free seats and Codex has 2000000 free seats"
     },
     "lane_agent": {
       "accounts": [
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 90.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -652,7 +652,7 @@
           "week_resets_at": 1900003600
         },
         {
-          "cap": 4,
+          "cap": 1000000,
           "five_left": 50.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -674,7 +674,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -696,7 +696,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -707,7 +707,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -729,7 +729,7 @@
           "week_resets_at": null
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 3.0,
           "five_resets_at": 1900001000,
           "harness": "codex",
@@ -740,7 +740,7 @@
           "week_resets_at": 1900004000
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": null,
           "harness": "codex",
@@ -804,8 +804,8 @@
         "review": 0
       },
       "placeable": {
-        "claude": 28,
-        "codex": 12
+        "claude": 5000000,
+        "codex": 2000000
       },
       "placements": {
         "ci": [
@@ -861,12 +861,12 @@
         ],
         "review": []
       },
-      "reason": "accounts are closed, unknown; Claude has 28 free seats and Codex has 12 free seats"
+      "reason": "accounts are closed, unknown; Claude has 5000000 free seats and Codex has 2000000 free seats"
     },
     "no_refresh": {
       "accounts": [
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 90.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -877,7 +877,7 @@
           "week_resets_at": 1900003600
         },
         {
-          "cap": 4,
+          "cap": 1000000,
           "five_left": 50.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -899,7 +899,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 70.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -921,7 +921,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -932,7 +932,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 100.0,
           "five_resets_at": null,
           "harness": "claude",
@@ -954,7 +954,7 @@
           "week_resets_at": null
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 3.0,
           "five_resets_at": 1900001000,
           "harness": "codex",
@@ -965,7 +965,7 @@
           "week_resets_at": 1900004000
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": null,
           "harness": "codex",
@@ -1029,8 +1029,8 @@
         "review": 0
       },
       "placeable": {
-        "claude": 28,
-        "codex": 12
+        "claude": 5000000,
+        "codex": 2000000
       },
       "placements": {
         "ci": [
@@ -1066,12 +1066,12 @@
         ],
         "review": []
       },
-      "reason": "accounts are closed, unknown; Claude has 28 free seats and Codex has 12 free seats"
+      "reason": "accounts are closed, unknown; Claude has 5000000 free seats and Codex has 2000000 free seats"
     },
     "open": {
       "accounts": [
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 90.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -1082,7 +1082,7 @@
           "week_resets_at": 1900003600
         },
         {
-          "cap": 4,
+          "cap": 1000000,
           "five_left": 50.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -1104,7 +1104,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -1126,7 +1126,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -1137,7 +1137,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -1159,7 +1159,7 @@
           "week_resets_at": null
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 3.0,
           "five_resets_at": 1900001000,
           "harness": "codex",
@@ -1170,7 +1170,7 @@
           "week_resets_at": 1900004000
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": null,
           "harness": "codex",
@@ -1234,8 +1234,8 @@
         "review": 0
       },
       "placeable": {
-        "claude": 28,
-        "codex": 12
+        "claude": 5000000,
+        "codex": 2000000
       },
       "placements": {
         "ci": [
@@ -1271,12 +1271,12 @@
         ],
         "review": []
       },
-      "reason": "accounts are closed, unknown; Claude has 28 free seats and Codex has 12 free seats"
+      "reason": "accounts are closed, unknown; Claude has 5000000 free seats and Codex has 2000000 free seats"
     },
     "requirements": {
       "accounts": [
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 90.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -1287,7 +1287,7 @@
           "week_resets_at": 1900003600
         },
         {
-          "cap": 4,
+          "cap": 1000000,
           "five_left": 50.0,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -1309,7 +1309,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -1331,7 +1331,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": 1900001800,
           "harness": "claude",
@@ -1342,7 +1342,7 @@
           "week_resets_at": 1900007200
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 75.0,
           "five_resets_at": 1900000600,
           "harness": "claude",
@@ -1364,7 +1364,7 @@
           "week_resets_at": null
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": 3.0,
           "five_resets_at": 1900001000,
           "harness": "codex",
@@ -1375,7 +1375,7 @@
           "week_resets_at": 1900004000
         },
         {
-          "cap": 6,
+          "cap": 1000000,
           "five_left": null,
           "five_resets_at": null,
           "harness": "codex",
@@ -1439,8 +1439,8 @@
         "review": 0
       },
       "placeable": {
-        "claude": 28,
-        "codex": 12
+        "claude": 5000000,
+        "codex": 2000000
       },
       "placements": {
         "ci": [
@@ -1491,7 +1491,7 @@
         ],
         "review": []
       },
-      "reason": "accounts are closed, unknown; Claude has 28 free seats and Codex has 12 free seats"
+      "reason": "accounts are closed, unknown; Claude has 5000000 free seats and Codex has 2000000 free seats"
     }
   },
   "codex_select": {
@@ -1505,7 +1505,16 @@
       "error": "Codex account 'zulu' not found; available: default, alpha, beta, gamma, delta"
     },
     "full": {
-      "error": "no signed in Codex account has a fresh reading and a free session under its quota band"
+      "account": "default",
+      "env_name": "",
+      "placement": "open",
+      "seat": [
+        "codex",
+        "default",
+        1000000,
+        6,
+        1900005000
+      ]
     },
     "open": {
       "account": "default",
@@ -1514,7 +1523,7 @@
       "seat": [
         "codex",
         "default",
-        6,
+        1000000,
         0,
         1900005000
       ]
@@ -1526,7 +1535,7 @@
       "seat": [
         "codex",
         "alpha",
-        6,
+        1000000,
         0,
         null
       ]
@@ -1538,7 +1547,7 @@
       "seat": [
         "codex",
         "beta",
-        6,
+        1000000,
         0,
         null
       ]
@@ -1550,7 +1559,7 @@
       "seat": [
         "codex",
         "alpha",
-        6,
+        1000000,
         0,
         null
       ]
@@ -1562,7 +1571,7 @@
       "seat": [
         "codex",
         "default",
-        6,
+        1000000,
         1,
         1900005000
       ]
@@ -1572,7 +1581,7 @@
     "exclude": {
       "account": "ALPHA",
       "env_name": "AH_CC_TOKEN_ALPHA",
-      "max_sessions": 6,
+      "max_sessions": 1000000,
       "sessions": 0,
       "source": "cached"
     },
@@ -1586,14 +1595,14 @@
     "fable": {
       "account": "GOLF",
       "env_name": "AH_CC_TOKEN_GOLF",
-      "max_sessions": 6,
+      "max_sessions": 1000000,
       "sessions": 0,
       "source": "cached"
     },
     "full": {
       "account": "FOXTROT",
       "env_name": "AH_CC_TOKEN_FOXTROT",
-      "max_sessions": 6,
+      "max_sessions": 1000000,
       "sessions": 0,
       "source": "cached"
     },
@@ -1604,7 +1613,7 @@
     "open": {
       "account": "ALPHA",
       "env_name": "AH_CC_TOKEN_ALPHA",
-      "max_sessions": 6,
+      "max_sessions": 1000000,
       "sessions": 0,
       "source": "cached"
     },
@@ -1618,35 +1627,35 @@
     "reserve": {
       "account": "ALPHA",
       "env_name": "AH_CC_TOKEN_ALPHA",
-      "max_sessions": 6,
+      "max_sessions": 1000000,
       "sessions": 0,
       "source": "cached"
     },
     "reserve_fallback": {
-      "account": "DELTA",
-      "env_name": "AH_CC_TOKEN_DELTA",
-      "max_sessions": 6,
-      "sessions": 0,
+      "account": "ALPHA",
+      "env_name": "AH_CC_TOKEN_ALPHA",
+      "max_sessions": 1000000,
+      "sessions": 6,
       "source": "cached"
     },
     "sessions": {
       "account": "BRAVO",
       "env_name": "AH_CC_TOKEN_BRAVO",
-      "max_sessions": 4,
+      "max_sessions": 1000000,
       "sessions": 0,
       "source": "cached"
     },
     "subset": {
       "account": "FOXTROT",
       "env_name": "AH_CC_TOKEN_FOXTROT",
-      "max_sessions": 6,
+      "max_sessions": 1000000,
       "sessions": 0,
       "source": "cached"
     },
     "tie": {
       "account": "FOXTROT",
       "env_name": "AH_CC_TOKEN_FOXTROT",
-      "max_sessions": 6,
+      "max_sessions": 1000000,
       "sessions": 0,
       "source": "cached"
     }

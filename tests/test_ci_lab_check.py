@@ -26,11 +26,11 @@ def test_the_lab_check_workflow_runs_only_on_the_lab_check_dispatch() -> None:
 
 
 @pytest.mark.feature("lab-check-workflow")
-def test_the_post_job_alone_holds_checks_write_beside_contents_read() -> None:
+def test_the_post_job_holds_contents_read_alone() -> None:
     parsed = workflow()
     assert parsed["permissions"] == {"contents": "read"}
     assert list(parsed["jobs"]) == ["post"]
-    assert parsed["jobs"]["post"]["permissions"] == {"checks": "write", "contents": "read"}
+    assert parsed["jobs"]["post"]["permissions"] == {"contents": "read"}
 
 
 @pytest.mark.feature("lab-check-workflow")
@@ -52,9 +52,22 @@ def test_the_post_job_waits_on_the_shared_hosted_lane_and_the_branch_lane_gate_p
     assert ci_branch_lanes.grade((ROOT / ".github/workflows/lab-check.yml").read_text()) == []
 
 
-@pytest.mark.feature("lab-check-workflow")
-def test_the_post_step_runs_the_poster_entry_with_the_workflow_token() -> None:
+@pytest.mark.feature("lab-check-app-token")
+def test_the_post_step_hands_the_poster_a_minted_lab_app_token_and_never_the_workflow_token() -> None:
     steps = workflow()["jobs"]["post"]["steps"]
+    mint, post = steps[-2], steps[-1]
     assert steps[0]["with"] == {"persist-credentials": False}
-    assert steps[-1]["run"] == "python -m scripts.ci_lab.checks"
-    assert steps[-1]["env"] == {"GITHUB_TOKEN": "${{ github.token }}"}
+    assert mint.get("id") == "app-token"
+    assert mint.get("uses") == "actions/create-github-app-token@v3.2.0"
+    assert mint.get("with") == {
+        "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+        "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+        "owner": "${{ github.repository_owner }}",
+        "repositories": "${{ github.event.repository.name }}",
+        "permission-checks": "write",
+    }
+    assert post["run"] == "python -m scripts.ci_lab.checks"
+    assert post["env"] == {"LAB_APP_TOKEN": "${{ steps.app-token.outputs.token }}"}
+    text = (ROOT / ".github/workflows/lab-check.yml").read_text()
+    assert "github.token" not in text
+    assert "GITHUB_TOKEN" not in text

@@ -1,6 +1,0 @@
-{
-  "scripts/swarm_ledger/ledger_freezes.py:scripts.swarm_ledger.ledger_freezes.x__set:5016184323d14e82f91e0f90cc4e6dda3605d9f0b40986cf41e0781fdeb9f3e4": {
-    "reader": "Standards",
-    "reason": "row.pop(\"quote\", None) runs only inside the elif at _set's line 122 (existing is not None and existing.get(\"locked\") and not write_ordered), and write_ordered = ordered(by, words) = (by == \"operator\") or bool(words). row only gains a \"quote\" key two lines above when words is truthy (the preceding **({\"quote\": words} if words else {})), and a truthy words forces write_ordered True by ordered()'s own definition, which excludes the elif. So whenever the elif body runs, row never holds a \"quote\" key to begin with: swapping the popped key to None changes no output under any input that can reach this branch."
-  }
-}

@@ -1,0 +1,11 @@
+{
+  "id": "codex-reader-launch-recorded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-reader-launch-record",
+  "behaviour": "A Codex engineer's review reader launch records its reader on the ledger task. Codex hands the hook its sub-agent launch as collaborationspawn_agent and accepts only lowercase letters, digits and underscores in the launch's task_name. The Codex normalizer maps that tool to Agent and copies task_name into name with underscores turned into hyphens, keeping the original. A launch named standards_reader or spec_reader therefore reaches the sub-agent gate as standards-reader or spec-reader and lands in the task's review_readers.",
+  "seam": "hooks.targets.normalizer.normalize_payload for the Codex target, read by scripts.gates.entry.main and scripts.gates.subagents.SubagentBudget.decide, which records readers through scripts.swarm.review_rounds.record_reader",
+  "tests": [
+    "tests/gates/test_subagents.py::test_a_codex_reader_launch_records_its_reader_on_the_ledger_task",
+    "tests/test_hook_targets.py::TestCodexToolNames::test_sub_agent_launch_maps_to_agent_with_the_names_the_gates_read"
+  ]
+}

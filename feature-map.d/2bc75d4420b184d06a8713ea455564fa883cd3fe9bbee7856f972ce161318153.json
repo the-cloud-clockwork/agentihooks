@@ -1,0 +1,13 @@
+{
+  "id": "runner-trust-executor-contract",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2940",
+  "behaviour": "The runner trust gate accepts the protected execution workflow only when it equals its exact contract: a hosted admission job that reads its code and the protected actor list from the agentihooks commit of the workflow itself and decides from event and API provenance, and one execute job that runs on the admitted runner, checks out the admitted repository and commit without persisted credentials and refuses any other HEAD. The runner class gate gives the admitted class only to that execute job.",
+  "seam": "scripts.ci_runner_trust.executor_contract through check, and scripts.ci_runner_classes._runner_problem",
+  "tests": [
+    "tests/test_ci_runner_trust.py::test_the_protected_executor_contract_passes",
+    "tests/test_ci_runner_trust.py::test_executor_plants_are_red",
+    "tests/test_ci_runner_classes.py::test_the_admitted_class_holds_only_the_protected_executor_job",
+    "tests/test_ci_runner_trust.py::test_the_admission_runs_from_its_sparse_policy_checkout_alone"
+  ]
+}

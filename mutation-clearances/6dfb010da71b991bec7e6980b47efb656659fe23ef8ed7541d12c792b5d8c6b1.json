@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_assigned:2930d4861b2d7a335392abdaf1a0ebbffdb5e66268590d416bd74cfb0d2e54fb": {
+    "reader": "standards-reader",
+    "reason": "Jobs in the support completeness set have the current single-delimiter matrix names or the bare test-count name. rsplit and split therefore yield the same first component under the reviewed workflow naming contract."
+  }
+}

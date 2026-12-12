@@ -2,6 +2,7 @@
 port with the daily core budget; kept out of tests/ci_lab/test_scheduler.py, which is at the file-lines cap."""
 
 import ssl
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NamedTuple
@@ -9,24 +10,20 @@ from typing import Any, NamedTuple
 import pytest
 import yaml
 
-from scripts.ci_lab import budget, pods, relay, scheduler
+from scripts.ci_lab import pods, relay, scheduler
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.leases import Leases
-from tests.ci_lab.test_scheduler import APP_SETTINGS, Expander, Inbox, Poster, RelayBuilds, fake_redis
+from tests.ci_lab.test_scheduler import APP_SETTINGS, HEAD_A, Expander, Inbox, Poster, RelayBuilds, fake_redis, unit
 
 DAY_MS = 1_795_700_000_000
 
 
 class Served(NamedTuple):
     leases: Leases
-    spending: budget.Budget
 
 
-def run_main(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, managed: pods.Pods, shed: dict[str, float], image: str = ""
-) -> Served:
-    """Run scheduler main with build and listen faked and its clock pinned to one UTC day; return the leases it serves
-    and the budget it builds."""
+def run_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, managed: pods.Pods, image: str = "") -> Served:
+    """Run scheduler main with build and listen faked and return the leases it serves."""
     import boto3  # pyright: ignore[reportMissingTypeStubs]
     import redis
 
@@ -34,13 +31,11 @@ def run_main(
 
     client = fake_redis()
     served: list[Leases] = []
-    spent: list[budget.Budget] = []
     bus = SimpleNamespace(lab_heads=SimpleNamespace(consumer=lambda durable, subject: "consumer"))
 
-    def build(environ: Any, redis_client: Any, objects: Any, consumer: Any, spending: Any) -> scheduler.Scheduler:
-        spent.append(spending)
+    def build(environ: Any, redis_client: Any, objects: Any, consumer: Any) -> scheduler.Scheduler:
         ports = scheduler.Ports(Inbox(), Expander({}), lambda repo: Poster(), frozenset[str], managed)
-        return scheduler.Scheduler(redis_client, objects, ports, scheduler.Settings(frozenset()), spending)
+        return scheduler.Scheduler(redis_client, objects, ports, scheduler.Settings(frozenset()))
 
     def listen(found: Any, leases: Leases, *rest: Any) -> list[Any]:
         served.append(leases)
@@ -51,7 +46,6 @@ def run_main(
         yaml.safe_dump(
             {
                 "classes": list(CLASSES),
-                "budget": {"coreMinutesPerDay": 600, "shed": shed},
                 "backfill": {"auditShare": 0.1, "moduleSweeps": False},
             }
         )
@@ -81,7 +75,7 @@ def run_main(
     monkeypatch.setattr(relay, "build", RelayBuilds())
 
     assert scheduler.main([], environ | APP_SETTINGS) == 7
-    return Served(served[0], spent[0])
+    return Served(served[0])
 
 
 @pytest.mark.feature("lab-worker-seat-keeping-restart")
@@ -90,7 +84,7 @@ def test_main_builds_leases_with_the_wanted_image_and_the_pods_port_image_reader
 ) -> None:
     kube = pods.KubePods("https://api:6443", "ci-lab", tmp_path / "token", ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
 
-    leases = run_main(tmp_path, monkeypatch, kube, {"backfill": 0.5}, "ghcr.io/lab-worker@sha256:wanted").leases
+    leases = run_main(tmp_path, monkeypatch, kube, "ghcr.io/lab-worker@sha256:wanted").leases
 
     assert leases.image == "ghcr.io/lab-worker@sha256:wanted"
     assert leases.images == kube.images
@@ -100,20 +94,23 @@ def test_main_builds_leases_with_the_wanted_image_and_the_pods_port_image_reader
 def test_main_gives_leases_the_unmanaged_image_reader_outside_a_cluster(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    leases = run_main(tmp_path, monkeypatch, pods.unmanaged, {"backfill": 0.5}).leases
+    leases = run_main(tmp_path, monkeypatch, pods.unmanaged).leases
 
     assert leases.image == ""
     assert leases.images is pods.unread
 
 
-@pytest.mark.feature("lab-lease-shed-class")
-def test_main_gives_leases_the_classes_its_daily_core_budget_sheds(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.feature("lab-slot-admission")
+@pytest.mark.parametrize("cls", ["promotion", "backfill"])
+def test_main_leases_work_after_the_legacy_daily_budget_was_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cls: str
 ) -> None:
-    leases, spending = run_main(tmp_path, monkeypatch, pods.unmanaged, {"backfill": 0.5, "promotion": 0.75})
-
-    assert tuple(leases.shed()) == ()
-    spending.charge(1, 300 * 60)
-    assert tuple(leases.shed()) == ("backfill",)
-    spending.charge(1, 150 * 60)
-    assert tuple(leases.shed()) == ("backfill", "promotion")
+    leases = run_main(tmp_path, monkeypatch, pods.unmanaged).leases
+    legacy = "agentihooks-ci:budget:" + time.strftime("%Y-%m-%d", time.gmtime(DAY_MS / 1000))
+    leases.queue.client.set(legacy, "1000000", ex=172800)
+    checked = unit(1)
+    leases.queue.enqueue([checked], HEAD_A, {}, rank=CLASSES.index(cls))
+    (grant,) = leases.lease("worker", 1, frozenset(), 0)
+    assert grant.unit == checked
+    assert grant.slots == 1
+    assert leases.queue.client.get(legacy) == "1000000"

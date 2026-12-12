@@ -158,7 +158,7 @@ def test_old_records_without_identity_are_parsed_then_refused_after_claiming(
     if old == "grade":
         for state in run.grades():
             key = scheduler.GRADES + state.run
-            raw = json.loads(run.lab.client.get(key))
+            raw = scheduler.grade_document(run.lab.client.hgetall(key))
             for slot in raw["units"].values():
                 slot.pop("manifest_digest", None)
             run.lab.client.set(key, json.dumps(raw))

@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_assigned:2dc35a8c09609bda20d83a5a22955c38a069d02909e65944ade4f31abc06e997": {
+    "reader": "standards-reader",
+    "reason": "The completeness set uses only split element zero. Raising maxsplit from one to two leaves every consumed prefix unchanged."
+  }
+}

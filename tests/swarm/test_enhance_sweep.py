@@ -95,21 +95,24 @@ def _mark(tid: str) -> dict[str, object]:
         "item": f"tasks/{tid}",
         "expected": "needed",
         "enhancement": "skipped",
+        "release": [_linked(task) for task in HELD_TASKS if task.get("enhances") == tid],
     }
 
 
-def _scope(tid: str) -> dict[str, object]:
+def _linked(task: dict[str, Any]) -> dict[str, object]:
     return {
-        "op": "set",
-        "id": f"thin-scope-{tid}",
-        "by": MASTER,
-        "path": f"tasks/enhance-{tid}/out_of_scope",
-        "value": True,
+        "id": task["id"],
+        "enhances": task["enhances"],
+        "state": task.get("state", "open"),
+        "claimed_by": task.get("claimed_by") or "",
+        "claim_generation": task.get("claim_generation") or 0,
+        "done": bool(task.get("done")),
+        "out_of_scope": bool(task.get("out_of_scope")),
     }
 
 
 RELEASE_CALLS = [
-    ("mutate", ([_mark("r1"), _scope("r1")],)),
+    ("mutate", ([_mark("r1")],)),
     ("mutate", ([_mark("r4")],)),
     ("mutate", ([_mark("r5")],)),
     ("mutate", ([_mark("r8")],)),
@@ -509,6 +512,7 @@ def test_a_held_task_a_freeze_holds_is_never_released() -> None:
 
 
 @pytest.mark.feature("swarm-enhance-release")
+@pytest.mark.usefixtures("frozen_deadlines")
 def test_the_release_skips_each_released_mark_and_scopes_out_its_open_plan_task_by_its_author() -> None:
     ledger = FakeLedger(dict(ANSWERS))
     pauses: list[float] = []
@@ -517,7 +521,7 @@ def test_the_release_skips_each_released_mark_and_scopes_out_its_open_plan_task_
     assert (result.released, result.failed) == (4, 0)
     assert _calls(ledger) == RELEASE_CALLS
     assert pauses == [3.0, 3.0, 3.0]
-    assert all(29 < call.deadline.remaining <= 30 for call in ledger.calls)
+    assert {call.deadline.remaining for call in ledger.calls} == {30.0}
 
 
 @pytest.mark.feature("swarm-enhance-release")
@@ -604,7 +608,7 @@ def test_the_command_releases_as_the_swarm_when_no_agent_is_pinned(
     capsys.readouterr()
     [call] = ledger.calls
     operations = cast(list[dict[str, object]], call.args[0])
-    assert (call.operation, [op["by"] for op in operations]) == ("mutate", ["swarm", "swarm"])
+    assert (call.operation, [op["by"] for op in operations]) == ("mutate", ["swarm"])
 
 
 @pytest.mark.feature("swarm-enhance-release")

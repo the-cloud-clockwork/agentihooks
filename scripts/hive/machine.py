@@ -80,7 +80,15 @@ def host(target: str) -> str:
 
 
 def _hostname(target: str) -> str | None:
-    return urlsplit(target if "://" in target else f"ssh://{target}").hostname
+    try:
+        parsed = urlsplit(target if "://" in target else f"ssh://{target}")
+        port = parsed.port
+    except ValueError:
+        return None
+    if not parsed.hostname:
+        return None
+    name = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+    return f"{name}:{port}" if port not in (None, 22) else parsed.hostname
 
 
 def add(

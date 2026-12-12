@@ -5,6 +5,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -40,10 +41,10 @@ ACTIONS_SETUP = [
 ]
 
 
-def _workflow():
-    from scripts import ci_gate_queue
+def _workflow() -> dict[Any, Any]:
+    from scripts import ci_gate_queue, ci_wiring
 
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = yaml.load((_ROOT / ".github/workflows/test.yml").read_text(), Loader=ci_wiring.LOADER)
     return ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]
 
 
@@ -145,10 +146,11 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
             "lab-verdict",
             "docs",
             "type-gate",
+            "sonar-prepare",
         }
     )
     assert gate["if"] == "${{ always() }}"
-    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-verdict"]
+    assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority"]
     assert jobs["split"]["needs"] in (
         ["durations", "select", "reuse", "admission"],
         ["select", "reuse", "admission"],
@@ -194,7 +196,7 @@ def test_lint_actions_grades_dashboard_columns_with_the_antoncore_dev_checker() 
     steps = _workflow()["jobs"]["lint-actions"]["steps"]
     token = next((s for s in steps if s.get("id") == "app-token"), None)
     assert token is not None
-    assert token["with"]["repositories"] == "antoncore"
+    assert token["with"]["repositories"] == "antoncore,agentihooks-bundle"
     assert token["with"]["permission-contents"] == "read"
     checkout = next((s for s in steps if s.get("env", {}).get("REPOSITORY") == "the-cloud-clockwork/antoncore"), None)
     assert checkout is not None
@@ -610,7 +612,7 @@ def test_coverage_ratchet_grades_the_merged_shards_from_the_base_copy():
     assert report["with"]["path"] == "coverage-ratchet/report.txt"
 
 
-def test_coverage_ratchet_downloads_only_the_executed_lines_summaries_a_base_grader_reads():
+def test_coverage_ratchet_downloads_only_the_executed_lines_summaries_a_base_grader_reads() -> None:
     jobs = _workflow()["jobs"]
     unit = [step.get("name") for step in jobs["unit"]["steps"]]
     summarize = _step("unit", "Summarize the executed lines")
@@ -619,7 +621,8 @@ def test_coverage_ratchet_downloads_only_the_executed_lines_summaries_a_base_gra
     assert "python -m tests.coverage_summary --out executed-lines.json" in summarize["run"]
     assert upload["with"]["name"] == "executed-lines-${{ matrix.python-version }}-${{ matrix.shard }}"
     assert upload["with"]["path"].split() == ["executed-lines.json", "statement-lines.json"]
-    assert '--statements statement-lines.json --slice "$SHARD/20"' in summarize["run"]
+    assert '--statements statement-lines.json --slice "$SHARD/$TOTAL_SHARDS"' in summarize["run"]
+    assert summarize["env"]["TOTAL_SHARDS"] == "${{ matrix.total || 20 }}"
     assert summarize["env"]["SHARD"] == "${{ matrix.shard }}"
     steps = [step.get("name") for step in jobs["coverage-ratchet"]["steps"]]
     grader = _step("coverage-ratchet", "Check out the base grader")
@@ -1128,7 +1131,7 @@ def test_chart_proof_input_key_covers_every_file_the_swarm_image_copies():
     )
 
 
-def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate():
+def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate() -> None:
     jobs = _workflow()["jobs"]
     every_event = "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}"
     expected = {
@@ -1138,8 +1141,9 @@ def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate():
     }
     for name in ("unit", "lint"):
         job = jobs[name]
+        authority = "lab-authority" if name == "unit" else "lab-verdict"
         assert job["if"].replace(
-            f" && fromJSON(needs.lab-verdict.outputs.authoritative || '{{}}')['{name}'] != true", ""
+            f" && fromJSON(needs.{authority}.outputs.authoritative || '{{}}')['{name}'] != true", ""
         ) in (
             expected[name],
             "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",

@@ -113,6 +113,35 @@ def test_a_master_spoke_spawns_offered_master_work_on_the_workstation(monkeypatc
     assert (request.lane, request.name, request.task["execution_id"]) == ("master", "master@rig-1", "execution-a")
 
 
+@pytest.mark.feature("hive-spoke-launch-time-room")
+def test_a_master_spoke_launches_on_its_take_reading_with_no_second_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
+    from scripts.hive import spoke
+    from scripts.swarm import readiness
+    from scripts.swarm_v2.runtime.base import Outcome, Status
+    from tests.swarm.test_readiness import doc, snapshot, task
+
+    readings = iter([reading(), {**reading(), "load5": 64.0}])
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: next(readings))
+    view = snapshot(doc([task("master", lane="master")]))
+    monkeypatch.setattr(readiness.Source, "snapshot", lambda self, slug: view)
+    bus = open_bus(BusConfig())
+    bus.queue("swarm.rig.ready.master", spoke.QueuePolicy()).offer(master_event())
+    runtime = Mock()
+    runtime.spawn.return_value = Outcome(
+        "spawn",
+        Status.OK,
+        "local",
+        SimpleNamespace(pane_id="pane-m", harness="claude", account="slot-a", launched_at=0),
+    )
+    store = SimpleNamespace(slugs=lambda: ["rig"], config=lambda slug: SimpleNamespace(slug=slug))
+
+    assert workstation.run_once(store, bus, runtime, "workstation-1", 0, {}) == ["started"]
+    runtime.spawn.assert_called_once()
+    assert next(readings)["load5"] == 64.0
+
+
 def test_each_pass_polls_every_spoke_with_the_given_timeout(monkeypatch):
     polled = [Mock(**{"poll.return_value": "empty"}), Mock(**{"poll.return_value": "held"})]
     monkeypatch.setattr(workstation, "spokes", lambda *args: polled)

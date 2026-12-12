@@ -61,7 +61,7 @@ def test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume(
     thread.start()
     try:
         client = worker.Client(f"http://127.0.0.1:{server.server_address[1]}")
-        leases = client.lease("worker", 4, frozenset(), 0)
+        leases = client.lease("worker", 4, frozenset(), 0, free_memory_bytes=100 * 1024**3, memory_bytes=100 * 1024**3)
     finally:
         server.shutdown()
         server.server_close()
@@ -92,7 +92,7 @@ def test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume(
 def store_old_schema(run: Run, manifests: dict[str, dict[str, Any]], carried: bool) -> None:
     for state in run.grades():
         key = scheduler.GRADES + state.run
-        raw = json.loads(run.lab.client.get(key))
+        raw = scheduler.grade_document(run.lab.client.hgetall(key))
         for slot in raw["units"].values():
             slot["manifest"] = ""
             if slot["kind"] == expand_tests.KIND:

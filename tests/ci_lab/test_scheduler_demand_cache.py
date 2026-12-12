@@ -52,7 +52,7 @@ def _fetched(client: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], l
         name, key = str(args[0]).upper(), str(args[1])
         if name == "HMGET" and key == scheduler.RECORDS:
             records.extend(str(run) for run in args[2:])
-        if name == "GET" and key.startswith(scheduler.GRADES):
+        if name in {"GET", "HGETALL"} and key.startswith(scheduler.GRADES):
             documents.append(key.removeprefix(scheduler.GRADES))
 
     def direct(*args: Any, **options: Any) -> Any:
@@ -80,7 +80,7 @@ def test_an_unchanged_load_equals_a_fresh_build_without_parsing_grades(
     grades: Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = grades.engine.load(1000)
-    fresh = grades.lab.build(0, Policy(), None).load(1000)
+    fresh = grades.lab.build(0, Policy()).load(1000)
     calls = _reads(monkeypatch)
 
     assert grades.engine.load(1000) == first == fresh
@@ -176,7 +176,7 @@ def test_cached_contributions_preserve_duplicate_slots_and_the_most_urgent_share
     assert first.cache_misses == {"promotion": 2, "pull_request": 1}
     assert first.pending_slots == {"pull_request": 1}
     assert grades.engine.load(1000) == first
-    assert grades.lab.build(0, Policy(), None).load(1000) == first
+    assert grades.lab.build(0, Policy()).load(1000) == first
 
     urgent_slot.job = ""
     grades.engine.save(urgent)
@@ -185,7 +185,7 @@ def test_cached_contributions_preserve_duplicate_slots_and_the_most_urgent_share
     assert updated.cache_misses == {"promotion": 2}
     assert updated.pending_slots == {"promotion": 1}
     assert grades.engine.load(1000) == updated
-    assert grades.lab.build(0, Policy(), None).load(1000) == updated
+    assert grades.lab.build(0, Policy()).load(1000) == updated
     assert first.cache_misses == {"promotion": 2, "pull_request": 1}
 
     urgent.tier = other.tier
@@ -205,7 +205,7 @@ def test_a_load_with_demand_records_equals_a_fresh_load_from_the_grade_documents
     first = grades.engine.load(1000)
     grades.lab.client.delete(scheduler.REVISIONS, scheduler.RECORDS)
 
-    assert grades.lab.build(0, Policy(), None).load(1000) == first
+    assert grades.lab.build(0, Policy()).load(1000) == first
     assert first.cache_hits == {"pull_request": 1}
     assert first.cache_misses == {"promotion": 1, "pull_request": 1}
 
@@ -227,14 +227,14 @@ def test_a_moved_revision_reads_only_that_run_s_record_and_no_grade_document(
 ) -> None:
     changed = grades.grade(HEAD_A)
     grades.engine.load(1000)
-    records, documents = _fetched(grades.lab.client, monkeypatch)
     changed.tier = 1
     grades.engine.save(changed)
+    records, documents = _fetched(grades.lab.client, monkeypatch)
 
     updated = grades.engine.load(1000)
     assert (records, documents) == ([changed.run], [])
     assert updated.cache_misses == {"promotion": 1, "pull_request": 1}
-    assert updated == grades.lab.build(0, Policy(), None).load(1000)
+    assert updated == grades.lab.build(0, Policy()).load(1000)
 
 
 @pytest.mark.feature("lab-scheduler-grade-demand-cache")
@@ -265,7 +265,7 @@ def test_a_cold_build_reads_every_live_run_s_record_and_no_grade_document_when_e
 ) -> None:
     runs = sorted(grades.grade(head).run for head in (HEAD_A, HEAD_B))
     first = grades.engine.load(1000)
-    cold = grades.lab.build(0, Policy(), None)
+    cold = grades.lab.build(0, Policy())
     records, documents = _fetched(grades.lab.client, monkeypatch)
 
     assert cold.load(1000) == first

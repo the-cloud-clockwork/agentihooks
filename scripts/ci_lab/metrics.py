@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from scripts.ci_lab import budget, caches, contract
-from scripts.ci_lab.capacity import Load, document, predicted_wait
+from scripts.ci_lab import caches, contract
+from scripts.ci_lab.capacity import Load, document, predicted_wait, slots_wanted
 from scripts.ci_lab.delivery import CLASSES
 from scripts.swarm import metrics_outbox
 
@@ -67,14 +67,13 @@ HELP = {
     contract.SLOTS_WANTED: "Slots the queue asks the autoscaler for.",
     contract.QUEUE_WAIT_SECONDS: "Predicted queue wait per class.",
     contract.UNIT_DURATION_SECONDS: "Last unit duration per kind.",
+    contract.UNIT_PEAK_MEMORY_BYTES: "Last unit peak resident memory per kind.",
     contract.CACHE_HITS_TOTAL: "Cache hits per cache.",
     contract.CACHE_MISSES_TOTAL: "Cache misses per cache.",
     contract.MIRROR_AGE_SECONDS: "Age of the git mirror.",
     contract.NODE_MIRROR_AGE_SECONDS: "Age of the node cache git mirror per node.",
     contract.CORE_SECONDS_TOTAL: "Core seconds spent per class.",
     contract.HEADS_GRADED_TOTAL: "Heads graded per class and conclusion.",
-    contract.BUDGET_FRACTION: "Fraction of the daily core budget left.",
-    contract.CLASS_SHED: "One when a class is shed.",
     contract.UNITS_REDELIVERED_TOTAL: "Units requeued after an expired lease.",
     contract.UNITS_LOST_TOTAL: "Units lost after a second expired lease.",
     contract.UNITS_OVERDUE: "Leased units past their estimate.",
@@ -200,7 +199,7 @@ class Registry:
 
 
 def observe_load(registry: Registry, load: Load) -> None:
-    """Set the queue, slot, predicted wait, budget, shed, wanted slot, ready worker and overdue unit gauges from one
+    """Set the queue, slot, predicted wait, wanted slot, ready worker and overdue unit gauges from one
     load snapshot."""
     free = load.slots_free
     for name in CLASSES:
@@ -209,23 +208,24 @@ def observe_load(registry: Registry, load: Load) -> None:
         wait = predicted_wait(pending, free, load.frees_in)
         registry.set("ci_lab_units_queued", len(pending), labels)
         registry.set("ci_lab_units_running", load.running.get(name, 0), labels)
-        registry.set("ci_lab_class_shed", 1.0 if name in load.shed else 0.0, labels)
         registry.set("ci_lab_queue_wait_seconds", inf if wait is None else wait, labels)
     registry.set("ci_lab_slots_total", load.slots_total)
     registry.set("ci_lab_slots_busy", load.slots_busy)
-    registry.set("ci_lab_budget_fraction", load.budget_fraction)
-    registry.set(contract.SLOTS_WANTED, budget.slots_wanted(load.running_slots, load.pending_slots, load.shed))
+    registry.set(contract.SLOTS_WANTED, slots_wanted(load.running_slots, load.pending_slots))
     registry.set(contract.WORKERS_READY, load.workers_ready)
     registry.set(contract.UNITS_OVERDUE, load.overdue)
 
 
 def observe_unit(registry: Registry, priority: str, kind: str, slots: int, report: Mapping[str, Any]) -> None:
     """Count a finished attempt's core seconds in its class and the worker cache lookups its report carries, and set
-    its kind's last duration when the report measured one."""
+    its kind's last duration and last peak memory when the report measured them."""
     seconds = report.get("seconds")
     registry.inc(contract.CORE_SECONDS_TOTAL, slots * float(seconds or 0.0), {"class": priority})
     if seconds is not None:
         registry.set(contract.UNIT_DURATION_SECONDS, float(seconds), {"kind": kind})
+    peak = int(report.get("peak_memory_bytes") or 0)
+    if peak > 0:
+        registry.set(contract.UNIT_PEAK_MEMORY_BYTES, float(peak), {"kind": kind})
     for cache, (hits, misses) in caches.read(report).items():
         registry.inc(contract.CACHE_HITS_TOTAL, hits, {"cache": cache})
         registry.inc(contract.CACHE_MISSES_TOTAL, misses, {"cache": cache})

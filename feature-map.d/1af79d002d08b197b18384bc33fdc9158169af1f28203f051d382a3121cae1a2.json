@@ -1,0 +1,13 @@
+{
+  "id": "hive-required-env-both-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-required-env-both-names",
+  "semgrep_rule": "feature-hive-required-env-both-names",
+  "behaviour": "A published required environment report reads complete only when it reports both the OpenBao address and the OpenBao token as set: each OpenBao name the report leaves out counts missing ahead of every reported name that is not set, so agentihooks hive compare --required prints the missing names and exits 1 for an empty, address only or token only report, and prints complete and exits 0 when both are set. A hive the controller's member records list as joined is graded against the hive join keys too, so a member that publishes only the OpenBao names reads missing them.",
+  "seam": "scripts.hive.config.missing and agentihooks hive compare --required",
+  "tests": [
+    "tests/hive/test_required_env.py::test_a_report_misses_each_openbao_name_it_leaves_out",
+    "tests/hive/test_required_env.py::test_compare_required_reads_complete_only_when_both_openbao_names_are_reported",
+    "tests/hive/test_required_env.py::test_compare_required_grades_a_joined_member_against_the_join_keys"
+  ]
+}

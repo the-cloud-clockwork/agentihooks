@@ -1,0 +1,12 @@
+{
+  "id": "lab-static-coordinator-worker-gates",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-semgrep-scans-parallel",
+  "behaviour": "CI lab static gate discovery turns a step that runs a known coordinator in parallel mode into one gate per worker mode, named, keyed and tree classified as the gate step that mode stands for, running the grader's copy of the coordinator in that mode with only that mode's env, the step's condition and the earlier steps that env reads; the own rules gate runs offline from the grader and fails on a planted fixture.",
+  "seam": "scripts.ci_lab.static_gates.discover over a step running .github/scripts/semgrep-parallel.sh parallel, and scripts.ci_lab.run_static.run of the own rules gate",
+  "tests": [
+    "tests/ci_lab/test_static_gates.py::test_a_step_running_the_semgrep_coordinator_yields_one_gate_per_worker_under_its_original_step",
+    "tests/ci_lab/test_static_gates.py::test_each_worker_gate_carries_only_the_env_its_mode_reads_and_the_steps_that_env_reads",
+    "tests/ci_lab/test_run_static.py::test_the_own_rules_gate_runs_offline_from_the_grader_and_fails_on_a_planted_fixture"
+  ]
+}

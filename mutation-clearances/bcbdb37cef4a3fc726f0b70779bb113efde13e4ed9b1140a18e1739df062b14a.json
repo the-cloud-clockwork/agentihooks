@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/dependency_branches.py:scripts.swarm.dependency_branches.x_published:6eeb8426f075411f02c6b4eb6b2183fd5758139096c35583ec43eb5cd39988e5": {
+    "reader": "standards_reader",
+    "reason": "Equivalent in effect, not strictly for every float. window is only the lru_cache key for default_origin and ahead, so the mutant can only shift a cache bucket boundary, never the boolean published returns for a given remote. The one theoretical gap is a monotonic reading one ulp below a multiple of 30 that / rounds up, which changes when a fresh remote read happens, not what it returns."
+  }
+}

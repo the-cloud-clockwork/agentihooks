@@ -1,0 +1,13 @@
+{
+  "id": "swarm-park-branchless-dependency-on-dev",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-park-on-branchless-dependency",
+  "behaviour": "Swarm park accepts a task whose open dependencies record no branch, whatever their kind, such as a task of any ledger kind alone, several read only tasks, or a plan, code or ci task beside an ops task: it records dev's merge base as the stacked base, lists every open dependency in parked_on, saves the handoff, finishes the agent and removes the worktree, and the claim gate holds the task until every parked dependency is done.",
+  "seam": "swarm park in scripts.swarm.stack, and scripts.swarm_ledger.task_dependencies.ready on the parked task",
+  "tests": [
+    "tests/swarm/test_stack.py::test_park_stacks_on_dev_when_the_only_open_dependency_is_a_branchless_plan_task",
+    "tests/swarm/test_stack.py::test_park_stacks_on_dev_when_the_only_open_dependency_is_a_branchless_task_of_any_kind",
+    "tests/swarm/test_stack.py::test_park_stacks_on_dev_when_every_open_dependency_is_a_branchless_non_code_task",
+    "tests/swarm/test_stack.py::test_park_stacks_on_dev_with_a_branchless_code_ci_or_plan_dependency_beside_a_branchless_ops_one"
+  ]
+}

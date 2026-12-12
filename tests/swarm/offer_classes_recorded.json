@@ -52,12 +52,18 @@
       "t7"
     ],
     "behind with every offer waiting": [
-      "ready:sw:t7:0"
+      "ready:sw:t10:0",
+      "ready:sw:t2:0",
+      "ready:sw:t6:0",
+      "ready:sw:t7:0",
+      "ready:sw:t8:0"
     ],
     "behind with every second offer new": [
+      "ready:sw:t2:0",
       "ready:sw:t7:0"
     ],
     "placed after a plain pass": [
+      "ready:sw:t2:0",
       "ready:sw:t7:0"
     ],
     "queued in eng": [
@@ -65,9 +71,9 @@
       "t8"
     ],
     "queued in ci": [
-      "t2",
       "t6",
       "t10",
+      "t2",
       "t7"
     ]
   },
@@ -95,7 +101,8 @@
     "behind with every offer waiting": [
       "ready:sw:t10:0",
       "ready:sw:t6:0",
-      "ready:sw:t7:0"
+      "ready:sw:t7:0",
+      "ready:sw:t8:0"
     ],
     "behind with every second offer new": [
       "ready:sw:t6:0",
@@ -126,13 +133,20 @@
       "t6"
     ],
     "behind with every offer waiting": [
+      "ready:sw:t10:0",
+      "ready:sw:t11:0",
+      "ready:sw:t2:0",
       "ready:sw:t6:0",
-      "ready:sw:t7:0"
+      "ready:sw:t7:0",
+      "ready:sw:t8:0"
     ],
     "behind with every second offer new": [
+      "ready:sw:t11:0",
+      "ready:sw:t2:0",
       "ready:sw:t6:0"
     ],
     "placed after a plain pass": [
+      "ready:sw:t2:0",
       "ready:sw:t7:0",
       "ready:sw:t6:0"
     ],
@@ -140,10 +154,10 @@
       "t8"
     ],
     "queued in ci": [
-      "t2",
       "t3",
       "t10",
       "t11",
+      "t2",
       "t7",
       "t6"
     ]
@@ -159,10 +173,14 @@
       "t10"
     ],
     "behind with every offer waiting": [
-      "ready:sw:t10:0"
+      "ready:sw:t10:0",
+      "ready:sw:t11:0",
+      "ready:sw:t6:0",
+      "ready:sw:t7:0"
     ],
     "behind with every second offer new": [
-      "ready:sw:t10:0"
+      "ready:sw:t10:0",
+      "ready:sw:t7:0"
     ],
     "placed after a plain pass": [
       "ready:sw:t10:0"
@@ -188,17 +206,28 @@
       "t11",
       "t10"
     ],
-    "behind with every offer waiting": [],
-    "behind with every second offer new": [],
-    "placed after a plain pass": [],
+    "behind with every offer waiting": [
+      "ready:sw:t10:0",
+      "ready:sw:t11:0",
+      "ready:sw:t2:0",
+      "ready:sw:t6:0",
+      "ready:sw:t7:0"
+    ],
+    "behind with every second offer new": [
+      "ready:sw:t10:0",
+      "ready:sw:t2:0"
+    ],
+    "placed after a plain pass": [
+      "ready:sw:t2:0"
+    ],
     "queued in eng": [],
     "queued in ci": [
-      "t2",
       "t3",
       "t6",
       "t7",
       "t10",
-      "t11"
+      "t11",
+      "t2"
     ]
   },
   "lane:": {
@@ -294,8 +323,13 @@
       "t6",
       "t7"
     ],
-    "behind with every offer waiting": [],
-    "behind with every second offer new": [],
+    "behind with every offer waiting": [
+      "ready:sw:t6:0",
+      "ready:sw:t7:0"
+    ],
+    "behind with every second offer new": [
+      "ready:sw:t7:0"
+    ],
     "placed after a plain pass": [],
     "queued in eng": [
       "t4",
@@ -315,21 +349,25 @@
       "t7"
     ],
     "behind with every offer waiting": [
+      "ready:sw:t10:0",
+      "ready:sw:t2:0",
       "ready:sw:t7:0"
     ],
     "behind with every second offer new": [
+      "ready:sw:t2:0",
       "ready:sw:t7:0"
     ],
     "placed after a plain pass": [
+      "ready:sw:t2:0",
       "ready:sw:t7:0"
     ],
     "queued in eng": [
       "t8"
     ],
     "queued in ci": [
-      "t2",
       "t6",
       "t10",
+      "t2",
       "t7"
     ]
   },

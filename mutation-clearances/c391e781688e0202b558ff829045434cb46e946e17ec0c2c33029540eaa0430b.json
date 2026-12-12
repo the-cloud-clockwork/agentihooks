@@ -1,0 +1,6 @@
+{
+  "hooks/context/serena_binding.py:hooks.context.serena_binding.x_remember:4116b4f709e16c79acc54b311c6801a9ef5c0e48f64320af1fb2f19ee28dcb57": {
+    "reader": "standards-reader",
+    "reason": "write_text(root) defaults encoding to None, so it is the same change as encoding=None, with the same reason: On the UTF-8 locales of CI and the worker image (PEP 538/540), this writes the same bytes as utf-8. It differs only on a non-UTF-8 host whose root path contains non-ASCII characters. No test in the suite can reach that locale, because TextIOWrapper reads the locale encoding at C level and a monkeypatch cannot change it. The clearance assumes a UTF-8 host locale, as precedents 193708b8 and 213b6124 do."
+  }
+}

@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import pytest
 
 from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
@@ -13,6 +15,7 @@ from scripts.swarm import (
     trace_plan,
 )
 from scripts.tick import engine
+from scripts.tick.deadline import Deadline
 
 
 @pytest.fixture(autouse=True)
@@ -101,3 +104,14 @@ def bounded_fencing_retry(monkeypatch: pytest.MonkeyPatch) -> None:
         return original(low, high)
 
     monkeypatch.setattr(fencing, "uniform", bounded_uniform)
+
+
+@pytest.fixture
+def frozen_deadlines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default the clock of every Deadline.after in the test to zero, so a deadline reads its seconds."""
+    original = Deadline.after
+
+    def after(seconds: float, *, clock: Callable[[], float] = lambda: 0.0) -> Deadline:
+        return original(seconds, clock=clock)
+
+    monkeypatch.setattr(Deadline, "after", after)

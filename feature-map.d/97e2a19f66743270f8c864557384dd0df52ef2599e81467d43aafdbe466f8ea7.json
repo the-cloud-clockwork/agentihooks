@@ -1,0 +1,14 @@
+{
+  "id": "init-master-login-settings",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-init-master-login-settings",
+  "behaviour": "agentihooks init rewrites settings.json in every existing master login home from the freshly rendered profile home named by that home's profile binding, so a settings change installed after a master launched, such as turning automatic compaction off, reaches every master. The rendered document wins; only the named runtime keys Claude Code writes, such as modelSettings, survive from the home, and a key the render dropped is removed. Slots without a master login home get no folder, and a home whose render cannot be read is left as it was. The main Claude home settings, the master login credentials and its .claude.json are left as they were.",
+  "seam": "install._rerender_profile_homes(\"claude\") delegating to master_claude_login.rerender, which re-renders the profile homes and calls master_claude_login.refresh_settings()",
+  "tests": [
+    "tests/test_master_claude_login_isolation.py::test_init_leaves_the_main_claude_settings_unchanged",
+    "tests/test_master_claude_login_isolation.py::test_init_keeps_the_master_login_and_its_own_settings_keys",
+    "tests/test_master_claude_login_isolation.py::test_init_brings_new_rendered_settings_into_every_master_login_home",
+    "tests/test_master_claude_login_isolation.py::test_an_unreadable_render_leaves_the_master_login_settings_alone",
+    "tests/test_master_claude_login_isolation.py::test_each_master_login_home_refreshes_on_its_own"
+  ]
+}

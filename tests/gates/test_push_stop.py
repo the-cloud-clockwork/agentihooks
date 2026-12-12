@@ -54,7 +54,7 @@ class FakeLedger:
 
 
 @pytest.fixture
-def rig(tmp_path):
+def rig(tmp_path: Path) -> Any:
     import fakeredis
 
     origin, seed, root = tmp_path / "origin.git", tmp_path / "seed", tmp_path / "worktrees"
@@ -70,6 +70,10 @@ def rig(tmp_path):
     git(seed, "remote", "set-url", "--push", "origin", str(origin))
     git(seed, "remote", "set-url", "origin", "https://github.com/o/r.git")
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.redis.hset(
+        store.key(SLUG, "config"),
+        mapping={"slug": SLUG, "repo": str(seed), "max_eng": 1, "max_ci": 0, "state": "running"},
+    )
     ledger = FakeLedger({"id": "t1", "state": "claimed", "claimed_by": ME, "pr_url": "", "kind": "code"})
     ticks = []
     gate = PushStop(
@@ -1037,6 +1041,117 @@ def wait_on(rig, on, at=NOW, until=NOW + 60_000):
     idle.declare_wait(rig.store.redis, SLUG, ME, until, "waiting", at, on=on)
 
 
+@pytest.mark.feature("paused-swarm-holds-stop-publication")
+def test_a_paused_inbox_wait_holds_publication_until_the_same_swarm_resumes(rig: SimpleNamespace) -> None:
+    from unittest.mock import patch
+
+    rig.ledger.task["pr_url"] = RUNNING_URL
+    rig.commit()
+    log = install_gate(rig, 0)
+    head = git(rig.tree, "rev-parse", "HEAD")
+    rig.store.redis.hset(rig.store.key(SLUG, "config"), "state", "paused")
+    wait_on(rig, None)
+    with patch("scripts.gates.push_stop.push", wraps=push_stop.push) as publication:
+        assert rig.stop().allowed
+        publication.assert_not_called()
+    assert not log.exists()
+    assert rig.remote_head() == ""
+    assert rig.ledger.comments == []
+    assert Progress(rig.store.redis, SLUG).read(ME).outcome != "pushed"
+    rig.store.redis.hset(rig.store.key(SLUG, "config"), "state", "running")
+    assert rig.stop().allowed
+    assert log.exists()
+    assert rig.remote_head() == head
+    assert Progress(rig.store.redis, SLUG).read(ME).outcome == "pushed"
+    assert len(rig.ledger.comments) == 1
+
+
+@pytest.mark.feature("paused-swarm-holds-stop-publication")
+@pytest.mark.parametrize("dirty", ["work", "untracked"])
+def test_a_paused_inbox_wait_still_requires_dirty_work_to_be_committed(rig: SimpleNamespace, dirty: str) -> None:
+    from unittest.mock import patch
+
+    rig.commit()
+    log = install_gate(rig, 0)
+    (rig.tree / dirty).write_text("uncommitted")
+    rig.store.redis.hset(rig.store.key(SLUG, "config"), "state", "paused")
+    wait_on(rig, None)
+    with patch("scripts.gates.push_stop.push", wraps=push_stop.push) as publication:
+        result = rig.stop()
+        assert not result.allowed
+        publication.assert_not_called()
+    assert TEMPLATE in result.reason
+    assert not log.exists()
+    assert rig.remote_head() == ""
+    assert rig.ledger.comments == []
+    assert Progress(rig.store.redis, SLUG).read(ME).outcome != "pushed"
+
+
+@pytest.mark.feature("paused-swarm-holds-stop-publication")
+@pytest.mark.parametrize("until", [None, NOW, NOW - 1])
+def test_a_paused_swarm_without_a_live_wait_retains_the_work_refusal(rig: SimpleNamespace, until: int | None) -> None:
+    from unittest.mock import patch
+
+    rig.commit()
+    log = install_gate(rig, 0)
+    rig.store.redis.hset(rig.store.key(SLUG, "config"), "state", "paused")
+    if until is not None:
+        wait_on(rig, None, at=NOW - 60_000, until=until)
+    with patch("scripts.gates.push_stop.push", wraps=push_stop.push) as publication:
+        result = rig.stop()
+        assert not result.allowed
+        publication.assert_not_called()
+    assert TEMPLATE in result.reason
+    assert "paused" in result.reason
+    assert not log.exists()
+    assert rig.remote_head() == ""
+    assert rig.ledger.comments == []
+    assert Progress(rig.store.redis, SLUG).read(ME).outcome != "pushed"
+
+
+@pytest.mark.feature("paused-swarm-holds-stop-publication")
+@pytest.mark.parametrize("another_paused", [False, True])
+def test_a_running_inbox_wait_publishes_even_when_another_swarm_is_paused(
+    rig: SimpleNamespace, another_paused: bool
+) -> None:
+    if another_paused:
+        rig.store.redis.hset(
+            rig.store.key("other", "config"),
+            mapping={"slug": "other", "repo": "/other", "max_eng": 1, "max_ci": 0, "state": "paused"},
+        )
+    rig.ledger.task["pr_url"] = RUNNING_URL
+    head = rig.commit()
+    wait_on(rig, None)
+    assert rig.stop().allowed
+    assert rig.remote_head() == head
+    assert Progress(rig.store.redis, SLUG).read(ME).outcome == "pushed"
+    assert len(rig.ledger.comments) == 1
+
+
+@pytest.mark.feature("paused-swarm-holds-stop-publication")
+@pytest.mark.parametrize("dirty", [False, True])
+def test_a_pause_config_redis_error_keeps_publication_and_dirty_work_obligations(
+    monkeypatch: pytest.MonkeyPatch, rig: SimpleNamespace, dirty: bool
+) -> None:
+    from redis.exceptions import RedisError
+
+    def broken(slug: str) -> NoReturn:
+        raise RedisError("configuration unavailable")
+
+    monkeypatch.setattr(rig.store, "config", broken)
+    rig.ledger.task["pr_url"] = RUNNING_URL
+    head = rig.commit()
+    if dirty:
+        (rig.tree / "work").write_text("uncommitted")
+    result = rig.stop()
+    assert result.allowed is not dirty
+    if dirty:
+        assert TEMPLATE in result.reason
+    assert rig.remote_head() == head
+    assert Progress(rig.store.redis, SLUG).read(ME).outcome == "pushed"
+    assert len(rig.ledger.comments) == 1
+
+
 def with_task(rig, state):
     rig.ledger.state = lambda slug: {
         "tasks": [rig.ledger.task, {"id": "t2", "state": state}],
@@ -1291,6 +1406,68 @@ def test_running_checks_on_a_pull_request_in_another_repo_still_demand_the_push(
     rig.ledger.task["pr_url"] = "https://github.com/o/elsewhere/pull/3"
     rig.gate._github = lambda url: running_pull()
     assert rig.stop().reason == TEMPLATE
+
+
+@pytest.mark.feature("declared-checks-wait-stop-push")
+def test_a_declared_checks_wait_holds_publication_after_an_unavailable_first_view(rig: SimpleNamespace) -> None:
+    from unittest.mock import patch
+
+    from scripts.gates.one_push import OnePush
+
+    rig.ledger.task.update(pr_url=RUNNING_URL, branch=BRANCH)
+    rig.commit()
+    wait_on(rig, {"kind": "checks", "target": RUNNING_URL})
+    views = iter((None, running_pull()))
+    rig.gate._github = lambda url: next(views)
+    with patch("scripts.gates.push_stop.push", return_value=False) as publication:
+        assert rig.stop().allowed
+        publication.assert_not_called()
+    assert rig.remote_head() == ""
+    current = running_pull()
+    gate = OnePush(
+        ledger=lambda: SimpleNamespace(task=lambda swarm, task: rig.ledger.task),
+        github=lambda url: current,
+    )
+    call = Call("Bash", {"command": f"git push origin {BRANCH}"}, cwd=str(rig.tree))
+    assert not gate.decide(call, WHO, None).allowed
+    current = running_pull(running=False)
+    assert gate.decide(call, WHO, None).allowed
+
+
+@pytest.mark.feature("declared-checks-wait-stop-push")
+@pytest.mark.parametrize(
+    "changes,target,until,dirty",
+    [
+        ({}, RUNNING_URL, NOW, False),
+        ({}, "https://github.com/o/r/pull/999", NOW + 60_000, False),
+        ({}, RUNNING_URL, NOW + 60_000, True),
+        ({"missing": True}, RUNNING_URL, NOW + 60_000, False),
+        ({"running": False}, RUNNING_URL, NOW + 60_000, False),
+        ({"red": True}, RUNNING_URL, NOW + 60_000, False),
+        ({"state": "CLOSED"}, RUNNING_URL, NOW + 60_000, False),
+        ({"queued": True}, RUNNING_URL, NOW + 60_000, False),
+        ({"started": False}, RUNNING_URL, NOW + 60_000, False),
+        ({"head_red": True}, RUNNING_URL, NOW + 60_000, False),
+        ({"mergeable": "CONFLICTING"}, RUNNING_URL, NOW + 60_000, False),
+    ],
+)
+def test_a_declared_checks_wait_preserves_publication_and_commit_obligations(
+    rig: SimpleNamespace, changes: dict[str, object], target: str, until: int, dirty: bool
+) -> None:
+    from unittest.mock import patch
+
+    rig.ledger.task["pr_url"] = RUNNING_URL
+    rig.commit()
+    if dirty:
+        (rig.tree / "dirty").write_text("uncommitted")
+    wait_on(rig, {"kind": "checks", "target": target}, at=NOW - 60_000, until=until)
+    pull = None if changes.get("missing") else running_pull(**changes)
+    views = iter((None, pull, pull))
+    rig.gate._github = lambda url: next(views)
+    with patch("scripts.gates.push_stop.push", return_value=False) as publication:
+        assert not rig.stop().allowed
+        publication.assert_called_once()
+    assert rig.remote_head() == ""
 
 
 @pytest.mark.feature("reviewer-worker-gates")

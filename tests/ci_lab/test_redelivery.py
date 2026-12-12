@@ -17,7 +17,7 @@ from tests.ci_lab.test_scheduler import HEAD_A, Expander, Inbox, Lab, Run, fake_
 def test_a_worker_killed_mid_unit_is_redelivered_once_and_its_verdict_posts_once(tmp_path: Path) -> None:
     item = unit(1)
     state = Lab(fake_redis(), LocalObjects(tmp_path / "objects"), Inbox(), Expander({HEAD_A: plan({"lint": (item,)})}))
-    run = Run(state, state.build(0, Policy(), None))
+    run = Run(state, state.build(0, Policy()))
     run.push(HEAD_A)
     run.tick(1000)
     killed = run.lease(ttl_ms=100)[0]

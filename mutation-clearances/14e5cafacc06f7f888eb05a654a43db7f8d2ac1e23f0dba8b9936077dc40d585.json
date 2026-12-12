@@ -1,0 +1,6 @@
+{
+  "scripts/ci_mutation/stats_cache.py:scripts.ci_mutation.stats_cache.x\u01c1StatsInputs\u01c1for_test:f93817ca7d4fe640aa4150d6d07c93af79216ee32259df12f38b569326436c97": {
+    "reader": "standards-reader",
+    "reason": "At this call extra contains only non Python resources; Python observations already entered covered and inputs. The resource argument and dynamic import setting do not affect test_inputs results here."
+  }
+}

@@ -193,7 +193,7 @@ def test_a_selected_scope_takes_each_legs_coverage_and_branch_coverage(tmp_path:
     service = Service([listing])
     left, _ = _arrive(tmp_path, service, 2, scope="selected")
     assert left == []
-    assert service.fetched == ["branch-coverage-3.12-1-1", "branch-coverage-3.12-1-2", "coverage-3.12-2"]
+    assert sorted(service.fetched) == ["branch-coverage-3.12-1-1", "branch-coverage-3.12-1-2", "coverage-3.12-2"]
 
 
 def test_a_full_scope_waits_for_coverage_and_never_takes_branch_coverage(tmp_path: Path) -> None:
@@ -201,6 +201,112 @@ def test_a_full_scope_waits_for_coverage_and_never_takes_branch_coverage(tmp_pat
     left, _ = _arrive(tmp_path, service, 1, seconds=arrivals.INTERVAL)
     assert left == [1]
     assert service.fetched == []
+
+
+class Overlapping(Service):
+    """Hold each fetch until the pool's whole width is in flight, counting the most fetches seen at once."""
+
+    def __init__(self, rounds: list[dict[str, str] | None], width: int) -> None:
+        super().__init__(rounds)
+        self.width = width
+        self.flying = 0
+        self.most = 0
+        self.gave_up = False
+        self.gate = threading.Condition()
+
+    def fetch(self, name: str, folder: Path) -> bool:
+        with self.gate:
+            self.flying += 1
+            self.most = max(self.most, self.flying)
+            self.gate.notify_all()
+            if not self.gate.wait_for(lambda: self.most >= self.width or self.gave_up, timeout=30):
+                self.gave_up = True
+        try:
+            return super().fetch(name, folder)
+        finally:
+            with self.gate:
+                self.flying -= 1
+
+
+class RefusedOnce(Service):
+    """Refuse the first fetch of each named artifact, then unpack it."""
+
+    def __init__(self, rounds: list[dict[str, str] | None], once: frozenset[str]) -> None:
+        super().__init__(rounds)
+        self.once = set(once)
+        self.tries: list[str] = []
+
+    def fetch(self, name: str, folder: Path) -> bool:
+        self.tries.append(name)
+        if name in self.once:
+            self.once.discard(name)
+            return False
+        return super().fetch(name, folder)
+
+
+class Raising(Service):
+    """Raise on fetching one named artifact and unpack the rest."""
+
+    def __init__(self, rounds: list[dict[str, str] | None], broken: str) -> None:
+        super().__init__(rounds)
+        self.broken = broken
+
+    def fetch(self, name: str, folder: Path) -> bool:
+        if name == self.broken:
+            raise ValueError(name)
+        return super().fetch(name, folder)
+
+
+def _coverage(shards: int) -> dict[str, str]:
+    return {f"coverage-3.12-{shard}": str(shard) for shard in range(1, shards + 1)}
+
+
+@pytest.mark.feature("dev-push-coverage-fetch-bounded-workers")
+def test_one_listing_pass_fetches_side_by_side_within_the_worker_bound(tmp_path: Path) -> None:
+    shards = 2 * arrivals.WORKERS + 1
+    service = Overlapping([_coverage(shards)], arrivals.WORKERS)
+    left, clock = _arrive(tmp_path, service, shards)
+    assert left == []
+    assert service.most == arrivals.WORKERS
+    assert service.listings == 1
+    assert clock.pauses == []
+    assert sorted(service.fetched) == sorted(_coverage(shards))
+
+
+@pytest.mark.feature("dev-push-coverage-fetch-bounded-workers")
+def test_each_artifact_of_a_full_pass_unpacks_into_its_own_folder(tmp_path: Path) -> None:
+    listing = _coverage(20)
+    left, _ = _arrive(tmp_path, Service([listing]), 20)
+    assert left == []
+    assert sorted(path.name for path in (tmp_path / "shards").iterdir()) == sorted(listing)
+    assert all((tmp_path / "shards" / name / ".coverage").read_text() == name for name in listing)
+
+
+@pytest.mark.feature("dev-push-coverage-fetch-bounded-workers")
+def test_a_fetch_refused_once_is_taken_on_the_next_pass_beside_the_rest_of_its_pass(tmp_path: Path) -> None:
+    service = RefusedOnce([_coverage(3)], frozenset({"coverage-3.12-2"}))
+    left, clock = _arrive(tmp_path, service, 3)
+    assert left == []
+    assert service.listings == 2
+    assert clock.pauses == [arrivals.INTERVAL]
+    assert sorted(service.tries) == ["coverage-3.12-1", "coverage-3.12-2", "coverage-3.12-2", "coverage-3.12-3"]
+    assert (tmp_path / "shards/coverage-3.12-2/.coverage").read_text() == "coverage-3.12-2"
+
+
+@pytest.mark.feature("dev-push-coverage-fetch-bounded-workers")
+def test_a_shard_whose_fetch_keeps_failing_is_left_while_the_rest_of_its_pass_is_taken(tmp_path: Path) -> None:
+    service = Service([_coverage(3)], refused=frozenset({"coverage-3.12-2"}))
+    left, clock = _arrive(tmp_path, service, 3, seconds=2 * arrivals.INTERVAL)
+    assert left == [2]
+    assert sorted(service.fetched) == ["coverage-3.12-1", "coverage-3.12-3"]
+    assert clock.pauses == [arrivals.INTERVAL, arrivals.INTERVAL]
+    assert not (tmp_path / "shards/coverage-3.12-2").exists()
+
+
+@pytest.mark.feature("dev-push-coverage-fetch-bounded-workers")
+def test_a_fetch_that_raises_still_fails_the_wait(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="coverage-3.12-2"):
+        _arrive(tmp_path, Raising([_coverage(3)], "coverage-3.12-2"), 3)
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,6 @@
+{
+  "scripts/reused_coverage.py:scripts.reused_coverage.x_keep:004f9c06fca9a9d3a9037efc646e6497634e2c6dabd21d6f4e6de25d5f528851": {
+    "reader": "Standards",
+    "reason": "Standards cleared SQLite SQL keyword and unquoted identifier case changes. This mutant changes only those case insensitive tokens and leaves SQL literal values unchanged. Independent verdict: master message 0d2541f6a864; exact identity supplied in message 20eb83e60a6f."
+  }
+}

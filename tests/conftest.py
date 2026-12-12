@@ -14,7 +14,7 @@ from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -22,6 +22,7 @@ for _redis_name in list(os.environ):
     if "REDIS" in _redis_name.upper():
         os.environ.pop(_redis_name)
 
+from scripts.ci_cpu_quota import request_workers, requested_cpus
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard, swarm_v2_isolation
 from tests.flake_ledger import WORKER_FILES
@@ -94,12 +95,23 @@ def _reused(config) -> tuple[frozenset[str], frozenset[str]]:
 
 
 @pytest.hookimpl(optionalhook=True)
-def pytest_configure_node(node):
+def pytest_configure_node(node: Any) -> None:
     node.workerinput["ci_reused"] = node.config.stash[REUSED_SOURCE]
     # A replacement worker gets a new id and no share, so it collects the whole shard and can run any test.
     shares = node.config.stash.get(WORKER_FILES, None)
     if shares and node.gateway.id in shares:
         node.workerinput["owned_files"] = shares[node.gateway.id]
+    if SHARD_FILES in node.config.stash:
+        files = node.config.stash[SHARD_FILES]
+        node.workerinput["shard_plan"] = {
+            "files": sorted(files),
+            "nodes": {
+                nodeid: shard
+                for nodeid, shard in node.config.stash[NODE_SHARDS].items()
+                if nodeid.split("::", 1)[0] in files
+            },
+            "owners": {path: owners for path, owners in node.config.stash[FILE_SHARDS].items() if path in files},
+        }
 
 
 def pytest_collection_modifyitems(config, items):
@@ -133,7 +145,11 @@ def pytest_addoption(parser):
     parser.addoption("--shard", default=None, metavar="N/M", help="collect only the test files of shard N of M")
 
 
-def _shard_files(config) -> frozenset[str]:
+def _shard_files(config: Any) -> frozenset[str]:
+    if SHARD_FILES not in config.stash and (plan := getattr(config, "workerinput", {}).get("shard_plan")) is not None:
+        config.stash[SHARD_FILES] = frozenset(plan["files"])
+        config.stash[NODE_SHARDS] = plan["nodes"]
+        config.stash[FILE_SHARDS] = plan["owners"]
     if SHARD_FILES not in config.stash:
         index, shards = (int(part) for part in config.getoption("shard").split("/"))
         durations = json.loads((config.rootpath / ".test_durations").read_text())
@@ -147,7 +163,8 @@ def _shard_files(config) -> frozenset[str]:
             if node.split("::", 1)[0] in files and re.sub(r"@[^\[\]]*$", "", node) not in reused
         }
         sizes = source_sizes(config.rootpath, files)
-        parts = assign_nodes(measured, shards, grouped_files(config.rootpath, files), 4, sizes=sizes)
+        workers = request_workers(requested_cpus()) if os.environ.pop("QUEUE_SHARDS", "") else 4
+        parts = assign_nodes(measured, shards, grouped_files(config.rootpath, files), workers, sizes=sizes)
         config.stash[NODE_SHARDS] = {node: shard for shard, part in enumerate(parts) for node in part}
         owners = {}
         for node, shard in config.stash[NODE_SHARDS].items():
@@ -262,6 +279,7 @@ def _isolate_real_user_paths(
     monkeypatch.setenv("HERDR_SOCKET_PATH", str(tmp_path / "_run" / "herdr.sock"))
     monkeypatch.delenv("HERDR_CONFIG_PATH", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(fake_home / ".config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(fake_home / ".cache"))
     monkeypatch.setenv("KUBECONFIG", str(tmp_path / "_kube" / "config"))
     monkeypatch.delenv("VAULT_ROOT", raising=False)
     monkeypatch.setattr(swarm_v2_isolation, "FIXTURE_ROOT", tmp_path.resolve())
@@ -463,10 +481,11 @@ def _isolate_real_user_paths(
         ("herdr config", herdr_config_path()),
         ("kubeconfig", Path(os.environ["KUBECONFIG"])),
     ):
-        assert not any(value.resolve().is_relative_to(root) for root in installer_isolation.PROTECTED_PATHS), (
+        resolved = Path(value).resolve()
+        assert not any(resolved.is_relative_to(root) for root in installer_isolation.PROTECTED_PATHS), (
             f"{label}() still resolves to a live install path ({value}) — refusing to run"
         )
-        swarm_v2_isolation.confine(tmp_path, label, value)
+        swarm_v2_isolation.confine_resolved(tmp_path, label, resolved)
     before = swarm_v2_isolation.REJECTIONS.copy()
     yield
     delta = swarm_v2_isolation.REJECTIONS - before
@@ -586,10 +605,27 @@ def _seat_crons_stay_off_the_host_scheduler(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.fixture(autouse=True)
+def _cpu_worker_reopened() -> Iterator[None]:
+    """A test that runs the controller main closes the process wide CPU worker; the next test finds it open."""
+    from scripts.tick import cpu_worker
+
+    worker = cpu_worker.WORKER
+    yield
+    worker.open()
+
+
+@pytest.fixture(autouse=True)
 def _switch_interval_restored():
     before = sys.getswitchinterval()
     yield
     sys.setswitchinterval(before)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_config_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config_probes
+
+    monkeypatch.setattr(config_probes, "RUNNING", {})
 
 
 @pytest.fixture(autouse=True)
@@ -676,6 +712,14 @@ def _swarm_snapshot_job_runs_inline(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _swarm_master_launch_runs_inline(request: Any, monkeypatch: Any) -> None:
+    from scripts.swarm import master_tick_launch, tick
+
+    if not getattr(request.module, "MASTER_TICK_SPAWN", False):
+        monkeypatch.setattr(master_tick_launch, "start", lambda *args: tick._master(*args))
+
+
+@pytest.fixture(autouse=True)
 def _swarm_refresh_job_never_spawns(request, monkeypatch):
     from scripts.swarm import refresh_job
 
@@ -705,6 +749,22 @@ def _github_status_offline(request, monkeypatch):
 
     if not getattr(request.module, "GITHUB_STATUS_READ", False):
         monkeypatch.setattr(github_status, "_fetch", lambda url: b'{"incidents": []}')
+
+
+@pytest.fixture
+def tick_github() -> Iterator[Mock]:
+    from contextlib import ExitStack
+
+    from scripts.swarm import github_reads
+
+    fake = Mock()
+    with ExitStack() as stack:
+        for name in ("rest", "snapshot", "conditional_pages", "job_log", "run"):
+            boundary = stack.enter_context(
+                patch.object(github_reads, name, side_effect=FileNotFoundError("GitHub is offline in tick tests"))
+            )
+            fake.attach_mock(boundary, name)
+        yield fake
 
 
 @pytest.fixture(autouse=True)

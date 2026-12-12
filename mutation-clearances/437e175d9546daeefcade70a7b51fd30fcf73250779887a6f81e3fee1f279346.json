@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__link:37fff631507e5c4852230dc27f56f1f29b1c9fae58d58748dfd621194cae8840": {
+    "reader": "Standards reader",
+    "reason": "The changed default applies only when description is absent. Neither empty text nor XXXX contains the required GitHub URL prefix, so both produce no match and return the unchanged empty string."
+  }
+}

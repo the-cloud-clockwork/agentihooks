@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_frozen, ci_runner_trust, ci_wiring, gate_protected
+from tests.ci.lab_wiring import legacy_lab_wiring
 
 pytestmark = pytest.mark.unit
 
@@ -33,6 +34,8 @@ def grader() -> Grade:
 @pytest.fixture(params=["full", "small"])
 def forms(request: pytest.FixtureRequest) -> Forms:
     workflows = ci_wiring.load(ROOT)
+    config = json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    legacy_lab_wiring(workflows, config)
     if request.param == "small":
         workflows["test.yml"]["jobs"]["lab-verdict"] = {
             "runs-on": "reviewed-runner",
@@ -43,7 +46,7 @@ def forms(request: pytest.FixtureRequest) -> Forms:
         }
     return (
         workflows,
-        json.loads((ROOT / ci_wiring.CONFIG).read_text()),
+        config,
         json.loads((ROOT / ci_runner_trust.ACTORS).read_text()),
     )
 

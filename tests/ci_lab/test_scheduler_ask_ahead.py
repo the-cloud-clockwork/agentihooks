@@ -13,7 +13,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from scripts.ci_lab import budget, control, merges, scheduler
+from scripts.ci_lab import control, merges, scheduler
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.webhooks import HeadEvent
@@ -426,7 +426,6 @@ def test_build_wires_the_ask_ahead_port_to_the_background_it_reads_merges_throug
         scheduler.IMAGE: "image",
     }
     client = fake_redis()
-    spending = budget.Budget(client, lambda: 0, budget.Policy(100.0, {}))
-    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]), spending)
+    built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([]))
     assert isinstance(built.ports.merges, merges.Background)
     assert built.ports.ahead == built.ports.merges.ask

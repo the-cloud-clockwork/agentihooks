@@ -551,6 +551,25 @@ def test_a_signed_head_notice_is_published_as_a_lab_head():
     ]
 
 
+@pytest.mark.feature("lab-rerequest-notice")
+def test_a_signed_rerequest_notice_is_published_as_the_rerequested_check_run_of_its_head() -> None:
+    ingress, swarm, lab = lab_setup()
+    assert send_notice(ingress, {**NOTICE, "action": "rerequested", "pull_number": 7}) == 200
+    assert drain(swarm) == []
+    published = [(e.type, e.key, e.author, e.data["base"], e.data["action"], e.data["pull_number"]) for e in drain(lab)]
+    assert published == [("ci.lab.head.check_run", f"{REPO}@a1", "agenticore-app[bot]", "b0", "rerequested", 7)]
+
+
+@pytest.mark.feature("lab-rerequest-notice")
+@pytest.mark.parametrize("changes", [{"action": "synchronize"}, {"action": "rerequested"}])
+def test_a_signed_notice_with_another_action_or_no_pull_request_number_is_a_bad_request(
+    changes: dict[str, Any],
+) -> None:
+    ingress, _, lab = lab_setup()
+    assert send_notice(ingress, {**NOTICE, **changes}) == 400
+    assert drain(lab) == []
+
+
 @pytest.mark.parametrize(
     "signature", ["", "sha256=" + "0" * 64, sign(json.dumps(NOTICE).encode()), sign(b"other", NOTICE_SECRET)]
 )

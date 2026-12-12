@@ -1,0 +1,6 @@
+{
+  "hooks/hook_manager.py:hooks.hook_manager.x_on_pre_tool_use:de13dc773d0a2223ca77de5593a282d884b10cdaba3ba164f2f85d5fdf99dac1": {
+    "reader": "standards_reader",
+    "reason": "Missing agent_id changes from empty string to None; directive consumes it only by truth testing, so both take the identical main thread path. Standards reader ruled equivalent against run 47801141354."
+  }
+}

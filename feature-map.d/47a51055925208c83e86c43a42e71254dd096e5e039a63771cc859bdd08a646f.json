@@ -1,0 +1,10 @@
+{
+  "id": "proofs-tests-job-runs-on-the-light-pool",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proofs-tests-light-pool",
+  "behaviour": "The Proofs workflow's focused tests job runs on the anton-oss-light pool for trusted actors and on a hosted runner for any other actor or triggering actor, so a full anton-oss pool never holds a focused proof dispatch.",
+  "seam": "Proofs workflow tests job runs-on expression",
+  "tests": [
+    "tests/test_ci_anton_runners.py::test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors"
+  ]
+}

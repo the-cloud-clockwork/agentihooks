@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_admitted:3482388e30a5ea9389f23ef9fb6f6d8749ff9ed89527bd3f760f1ea36ae882da": {
+    "reader": "standards-reader",
+    "reason": "A completed predecessor whose listed conclusion is not success still raises ValueError. The change only decorates or lowercases the rejection text; no guard or evidence witness is removed."
+  }
+}

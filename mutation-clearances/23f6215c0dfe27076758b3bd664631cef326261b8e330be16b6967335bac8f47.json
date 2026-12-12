@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_order.py:scripts.ci_queue_order.x_expected_shards:db3523e58b982416a13be2a7f9ef54f2e7c000f59918e3c73169be885e22c2e4": {
+    "reader": "standards-reader",
+    "reason": "The exactly-one-plan guard still raises ValueError on the same malformed input. Only its diagnostic argument changes; no caller or evidence parser consumes this exception text, and it cannot grant admission."
+  }
+}

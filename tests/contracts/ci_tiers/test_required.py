@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -40,11 +41,16 @@ TIERS = [
 ]
 
 
-def _gate_steps(*, docs: bool = False, typing: bool = False) -> list[dict]:
+def _gate_steps(*, docs: bool = False, typing: bool = False, preparation: bool = False) -> list[dict[str, Any]]:
     options = {"consolidated": True} if DURATION_JOB == "select" else {}
     steps = ci_reuse.postgres_required(ci_reuse.gate_steps(queue_tier=True, promotion=True, docs=docs, **options))
     steps = ci_reuse.typing_required(steps) if typing else steps
-    return ci_reuse.split_required(steps)
+    steps = ci_reuse.split_required(steps)
+    if preparation:
+        prepared = ci_reuse.sonar_preparation(steps)
+        assert prepared is not None
+        return prepared
+    return steps
 
 
 def gate(event, needs, mutation="true", scope="full"):
@@ -205,12 +211,13 @@ def test_duration_provenance_reads_the_base_and_records_the_queue_head():
 
 
 @pytest.mark.parametrize("forged", [False, True])
-def test_skipping_reuse_requires_protected_duration_provenance(forged):
+def test_skipping_reuse_requires_protected_duration_provenance(forged: bool) -> None:
     base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["gate-required"]["steps"] = _gate_steps(
         docs="docs" in head["test.yml"]["jobs"]["gate-required"]["needs"],
         typing=True,
+        preparation="sonar-prepare" in head["test.yml"]["jobs"]["gate-required"]["needs"],
     )
     head["test.yml"]["jobs"]["reuse"]["if"] = (
         "github.event_name != 'merge_group' && github.event_name != 'pull_request'"
@@ -227,12 +234,13 @@ def test_skipping_reuse_requires_protected_duration_provenance(forged):
     assert any("provenance" in problem for problem in problems), problems
 
 
-def test_the_protected_grader_accepts_only_the_exact_tiered_aggregation_and_reuse_condition():
+def test_the_protected_grader_accepts_only_the_exact_tiered_aggregation_and_reuse_condition() -> None:
     base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["gate-required"]["steps"] = _gate_steps(
         docs="docs" in head["test.yml"]["jobs"]["gate-required"]["needs"],
         typing=True,
+        preparation="sonar-prepare" in head["test.yml"]["jobs"]["gate-required"]["needs"],
     )
     head["test.yml"]["jobs"]["reuse"]["if"] = (
         "github.event_name != 'merge_group' && github.event_name != 'pull_request'"
@@ -241,13 +249,15 @@ def test_the_protected_grader_accepts_only_the_exact_tiered_aggregation_and_reus
         ci_reuse.duration_provenance_steps() + head["test.yml"]["jobs"][DURATION_JOB]["steps"]
     )
     head["test.yml"]["jobs"][DURATION_JOB]["if"] = (
-        "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}"
+        "${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && "
+        "(github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}"
     )
     head["test.yml"]["jobs"][DURATION_JOB]["runs-on"] = "ubuntu-latest"
+    head["test.yml"]["jobs"]["queue-order"]["runs-on"] = "ubuntu-latest"
     config = json.loads((ROOT / ".github/gate-wiring.json").read_text())
     policy = json.loads((ROOT / ".github/workflows/trusted-actors.json").read_text())
 
-    def grade():
+    def grade() -> list[str]:
         return gate_protected.grade(base, config, head, config, policy)
 
     assert grade() == []
@@ -256,6 +266,7 @@ def test_the_protected_grader_accepts_only_the_exact_tiered_aggregation_and_reus
     head["test.yml"]["jobs"]["gate-required"]["steps"] = _gate_steps(
         docs="docs" in head["test.yml"]["jobs"]["gate-required"]["needs"],
         typing=True,
+        preparation="sonar-prepare" in head["test.yml"]["jobs"]["gate-required"]["needs"],
     )
     head["test.yml"]["jobs"]["reuse"]["if"] = "false"
     assert grade() == ["The early queue gate requires the existing whole queue reuse exclusion"]
@@ -312,7 +323,7 @@ def test_duration_provenance_keeps_the_global_execution_context(field, value):
 
 
 @pytest.mark.parametrize("missing", ["base-job", "head-job", "steps"])
-def test_missing_duration_definitions_are_reported_without_trusting_the_producer(missing):
+def test_missing_duration_definitions_are_reported_without_trusting_the_producer(missing: str) -> None:
     base = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["reuse"]["if"] = (
@@ -321,6 +332,14 @@ def test_missing_duration_definitions_are_reported_without_trusting_the_producer
     head["test.yml"]["jobs"][DURATION_JOB]["steps"] = (
         ci_reuse.duration_provenance_steps() + head["test.yml"]["jobs"][DURATION_JOB]["steps"]
     )
+    for workflows in (base, head):
+        jobs = workflows["test.yml"]["jobs"]
+        jobs.pop("queue-order")
+        for name in ("select", "collect", "test-count", "split", "unit"):
+            jobs[name]["needs"].remove("queue-order")
+            jobs[name]["if"] = jobs[name]["if"].replace(
+                "(github.event_name != 'merge_group' || needs.queue-order.result == 'success') && ", "", 1
+            )
     if missing == "base-job":
         del base["test.yml"]["jobs"][DURATION_JOB]
     elif missing == "head-job":

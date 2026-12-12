@@ -1,0 +1,6 @@
+{
+  "scripts/ci_gate_queue.py:scripts.ci_gate_queue.x__ordered:e4b66e8347d4e2eeb3de6c31eb4ed19ba085698706d12bc181635c121e837345": {
+    "reader": "standards-reader",
+    "reason": "All prerequisite type, count, position and predicate checks still reject the same inputs with ValueError. Only the error text changes. Public callers catch that exception type and return a nonempty problem list without matching the message; no malformed prerequisite is admitted."
+  }
+}

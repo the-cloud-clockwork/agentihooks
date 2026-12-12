@@ -1,8 +1,10 @@
+import os
 import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -29,23 +31,45 @@ def test_missing_tests_fails_closed(tmp_path):
     assert report["not_mutated"] == [{"path": "hooks/unknown.py", "reason": "no matching or importing test modules"}]
 
 
-def test_process_timeout_returns_no_status_and_records_output(tmp_path, monkeypatch):
+def test_process_timeout_returns_no_status_and_records_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     log = tmp_path / "process.log"
-    wait = subprocess.Popen.wait
-    started = []
+    made: list[subprocess.Popen[bytes]] = []
 
-    def wait_for_output(process, timeout=None):
-        started.append(process)
-        deadline = time.monotonic() + 10
-        while timeout is not None and not log.read_text() and process.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.01)
-        return wait(process, timeout)
+    class Recorded(subprocess.Popen[bytes]):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
 
-    monkeypatch.setattr(subprocess.Popen, "wait", wait_for_output)
-    code = "import time; time.sleep(0.5); print('started', flush=True); time.sleep(60)"
-    assert run_process([sys.executable, "-c", code], tmp_path, 0.2, log) is None
+    monkeypatch.setattr(subprocess, "Popen", Recorded)
+    assert run_process(["sh", "-c", "echo started; exec sleep 60"], tmp_path, 2, log) is None
     assert log.read_text() == "started\n"
-    assert started[0].returncode == -signal.SIGKILL
+    assert made[0].returncode == -signal.SIGKILL
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_process_peak_is_the_reaped_rusage_maxrss_in_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wait4 = os.wait4
+
+    def reported(pid: int, options: int) -> tuple[int, int, SimpleNamespace]:
+        found, status, _ = wait4(pid, options)
+        return found, status, SimpleNamespace(ru_maxrss=3)
+
+    monkeypatch.setattr(os, "wait4", reported)
+    assert runner.measure_process(["true"], tmp_path, 10, tmp_path / "log") == (0, 3 * 1024)
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_process_exit_records_its_status_on_the_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    made: list[subprocess.Popen[bytes]] = []
+
+    class Recorded(subprocess.Popen[bytes]):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.setattr(subprocess, "Popen", Recorded)
+    assert run_process([sys.executable, "-c", "raise SystemExit(7)"], tmp_path, 10, tmp_path / "log") == 7
+    assert made[0].returncode == 7
 
 
 def test_process_exit_status_is_preserved(tmp_path):
@@ -367,7 +391,6 @@ def test_workspace_carries_the_repository_root_files_into_the_mutants_copy(tmp_p
     ],
 )
 def test_selected_test_clean_baseline_reads_only_its_extra_repository_fixtures(tmp_path, fixture):
-    import os
     import shutil
     import subprocess
     import sys
@@ -537,7 +560,6 @@ def test_workspace_extra_inputs_preserve_templates_and_exclude_credentials_cache
 
 
 def test_workspace_does_not_enumerate_fixture_directories_outside_the_repository(tmp_path, monkeypatch):
-    import os
     from pathlib import Path
 
     from scripts.ci_mutation.runner import prepare_workspace
@@ -801,7 +823,6 @@ def test_workspace_preserves_git_reads_without_copying_repository_configuration(
 
 @pytest.mark.parametrize("operation", ["init", "config"])
 def test_workspace_reports_a_failed_git_metadata_command(tmp_path, monkeypatch, operation):
-    import os
     import shlex
     import shutil
     import subprocess
@@ -1218,6 +1239,120 @@ def test_shards_reuse_exact_measured_plan_and_refuse_independently_stale_inputs(
         assert json.loads((tmp_path / "work/shard-plan.json").read_text()) == plan
         assert commands[0][-4:] == ["2", "4", "reuse", str(tmp_path / "work/shared-stats.json")]
         assert kept == {"head": ["a"], "slices": [["b"], ["c"]]}
+
+
+RECORDED_STATS = Path(__file__).parent / "fixtures/mutation_stats_recorded"
+
+
+def _recorded_stats(tmp_path):
+    import shutil
+
+    from scripts.ci_mutation.stats import SharedStats
+
+    folder = tmp_path / "stats/group-0"
+    shutil.copytree(RECORDED_STATS / "parts", folder)
+    selected = {"scripts/ci_mutation/selection.py": ({44}, ["tests/test_ci_mutation_selection.py"])}
+    return SharedStats(folder, "f214d319342380121929d48ffbd458e20ab32d93"), selected
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_a_shard_writes_the_recorded_parts_as_the_recorded_shared_stats_bytes(tmp_path, monkeypatch):
+    from scripts.ci_mutation.runner import mutate_files
+
+    commands = _stats_run(tmp_path, monkeypatch, [0, 0])
+    stats, selected = _recorded_stats(tmp_path)
+    rows, error = mutate_files(tmp_path, tmp_path / "work", selected, 20, (0, 2), stats)
+    assert (rows, error) == ({"hooks/sample.py": [{"status": "killed"}]}, "")
+    assert commands[0][-2:] == ["reuse", str(tmp_path / "work/shared-stats.json")]
+    shared = (tmp_path / "work/shared-stats.json").read_bytes()
+    assert shared == (RECORDED_STATS / "expected/shared-stats.json").read_bytes()
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ("empty", "mutation stats missing: no stats part in {folder}"),
+        ("stale", "mutation stats stale: parts [1] were collected for another commit or selection"),
+        ("missing", "mutation stats missing: found parts [0, 2] of [3]"),
+        ("split", "mutation stats split differs: the parts divided the tests on different timings"),
+    ],
+)
+def test_a_refused_stats_input_writes_no_shared_stats(tmp_path, monkeypatch, change, reason):
+    import json
+
+    from scripts.ci_mutation.runner import mutate_files
+
+    commands = _stats_run(tmp_path, monkeypatch, [0, 0])
+    stats, selected = _recorded_stats(tmp_path)
+    part = stats.folder / "part-1.json"
+    if change == "empty":
+        for path in stats.folder.glob("part-*.json"):
+            path.unlink()
+    elif change == "missing":
+        part.unlink()
+    else:
+        document = json.loads(part.read_text())
+        document["key" if change == "stale" else "split"] = "other"
+        part.write_text(json.dumps(document))
+    rows, error = mutate_files(tmp_path, tmp_path / "work", selected, 20, (0, 2), stats)
+    assert (rows, error, commands) == ({}, reason.format(folder=stats.folder), [])
+    assert not (tmp_path / "work/shared-stats.json").exists()
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_a_stale_measured_plan_writes_no_shared_stats(tmp_path, monkeypatch):
+    import json
+
+    from scripts.ci_mutation.runner import mutate_files
+
+    commands = _stats_run(tmp_path, monkeypatch, [0, 0])
+    stats, selected = _recorded_stats(tmp_path)
+    (stats.folder.parent / "plan.json").write_text(json.dumps({"head": "other", "keys": []}))
+    rows, error = mutate_files(tmp_path, tmp_path / "work", selected, 20, (0, 2), stats)
+    assert (rows, error, commands) == ({}, "measured mutation plan stale for this commit or selection", [])
+    assert not (tmp_path / "work/shared-stats.json").exists()
+
+
+def _wide_results(index, count):
+    paths = [f"hooks/module_{number:03}.py" for number in range(300)]
+    tests = [f"tests/test_{index:02}.py::test_{number:02}" for number in range(count)]
+    durations = dict.fromkeys(tests, 0.25)
+    return [
+        {
+            "dependencies": dict.fromkeys(tests, paths),
+            "status": 0,
+            "cpu": 0.5,
+            "tests": {"f": tests},
+            "durations": durations,
+        }
+    ]
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_a_shard_streams_its_stats_parts_into_shared_stats_without_holding_them_all(tmp_path, monkeypatch):
+    import tracemalloc
+
+    from scripts.ci_mutation.runner import mutate_files
+    from scripts.ci_mutation.stats import SharedStats, stats_key, write_part
+
+    _stats_run(tmp_path, monkeypatch, [0, 0])
+    selected = {"hooks/sample.py": ({2}, ["tests/test_sample.py"])}
+    key = stats_key("abc", selected)
+    for index in range(20):
+        write_part(tmp_path / f"stats/part-{index}.json", key, (index, 20), _wide_results(index, 40))
+    total = sum(path.stat().st_size for path in (tmp_path / "stats").glob("part-*.json"))
+    tracemalloc.start()
+    try:
+        _, error = mutate_files(
+            tmp_path, tmp_path / "work", selected, 20, (0, 2), SharedStats(tmp_path / "stats", "abc")
+        )
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert error == ""
+    assert (tmp_path / "work/shared-stats.json").stat().st_size > total * 0.9
+    assert peak < total / 2
 
 
 @pytest.mark.parametrize("kept", [True, False])

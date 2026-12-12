@@ -29,6 +29,8 @@ BOX_KEYS = frozenset(
         "doc",
         "finished",
         "found",
+        "health attempted",
+        "health failure",
         "judged",
         "live",
         "phase changed",
@@ -315,6 +317,9 @@ MODULES = (
     "scripts.tick.steps.review",
     "scripts.tick.steps.thin",
     "scripts.tick.steps.focus_push",
+    "scripts.tick.steps.master_loop",
+    "scripts.tick.steps.live_agents",
+    "scripts.tick.steps.hive_rollout_halt",
 )
 
 for _module in MODULES:

@@ -1,0 +1,18 @@
+{
+  "id": "hive-spoke-trailing-minute-room",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-spawn-room-recheck",
+  "behaviour": "Every room reading a hive's lane spoke takes, before a take and right before every spawn, whether the hub answered in time or the spoke asked again after a late answer, judges the pod CPU line on the higher of the spoke's own pod load and the pod load since the newest pod CPU sample at least a minute old that every spoke of the hive shares, a window longer than a minute only when no reading fell inside the last minute, and charges the launches the hive started inside the window that reading covers as still starting, so a short quiet reading never opens room the trailing minute does not hold and a launch counts until its CPU can show. Each reading right before a spawn on a spoke that shares its hive's count logs one line naming the swarm, the lane, the pod load judged, the trailing figure and its window, the launches still starting and the room with its reason and detail.",
+  "seam": "Spoke._room and Committed on the hive, reached from Spoke._poll and from Spoke._spawn through Spoke._apply and Spoke._ask_again",
+  "tests": [
+    "tests/hive/test_spoke.py::test_an_admission_answered_in_time_is_given_back_when_the_trailing_minute_pod_load_has_no_room",
+    "tests/hive/test_spoke.py::test_an_admission_asked_again_is_given_back_when_the_trailing_minute_pod_load_has_no_room",
+    "tests/hive/test_spoke.py::test_a_launch_inside_the_trailing_minute_still_counts_as_starting_after_the_spoke_has_read_since",
+    "tests/hive/test_spoke.py::test_a_launch_reading_shows_its_trailing_window_as_the_seconds_since_its_oldest_sample",
+    "tests/hive/test_spoke.py::test_every_launch_reading_logs_the_pod_load_it_judged_the_starting_launches_and_the_room",
+    "tests/hive/test_spoke.py::test_a_spoke_without_its_hive_count_spawns_with_no_launch_reading_line",
+    "tests/hive/test_spoke.py::test_the_trailing_minute_starts_at_the_newest_sample_a_minute_old_or_else_the_oldest",
+    "tests/hive/test_spoke.py::test_a_trailing_reading_keeps_a_higher_own_pod_load_and_takes_the_trailing_one_when_it_has_none",
+    "tests/hive/test_spoke.py::test_a_reading_without_an_older_sample_or_a_pod_counter_keeps_its_own_pod_load"
+  ]
+}

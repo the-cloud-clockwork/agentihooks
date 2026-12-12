@@ -307,6 +307,127 @@ forge error naming the tag. GitLab has no promotion flow, so its release
 links stay refused as links that name no change request. A merge queue link
 names a commit, not a change request, and stays refused.
 
+## Automatic review cleanup
+
+The review pass retires generated reviews whose subject no longer needs review.
+It sets `out_of_scope` to `true` and records a reason. The task is retained;
+automatic cleanup does not mark it `done` or waive the
+[manual completion requirements](#add-and-inspect-a-review-task).
+
+Only open tasks on the `review` lane with no claimant and no existing scope out
+qualify. The write checks that the task is still open and unclaimed, so a
+reviewer who claims it after the pass reads it keeps ownership. Claimed reviews
+remain with their reviewer, even after their pull request closes or their
+release is superseded.
+
+### Pull requests and merge groups
+
+A hub `pull.merged` or `pull.closed` event scopes out the matching open,
+unclaimed pull request and merge group review tasks. A merge group review's
+commit link must resolve to a stored group record for that repository and pull
+request. An unresolved group or a link to another repository is left unchanged.
+
+A newer merge group of the same repository and pull request scopes out its older
+open, unclaimed merge group reviews, newer meaning later in ledger order.
+
+For example, a pull request has an open pull review and an open merge group
+review. When the pull merges, both become out of scope. If a reviewer already
+claimed the group review, only the unclaimed pull review is scoped out. Closing
+the pull without merging produces the same cleanup for unclaimed reviews.
+
+### Superseded release reviews
+
+A newer valid release version scopes out older open, unclaimed release reviews
+of the same repository. Tags are URL decoded and compared using Python
+`packaging.version.Version` ordering; publication time and event arrival order
+do not decide which version is newer. An invalid version tag is left unchanged.
+
+For example, a repository has an open, unclaimed review of `v1.2.0`. Learning
+about `v1.3.0` retires that older review. A `v1.2.0` review from another repository
+and a claimed `v1.2.0` review are preserved. If the `v1.2.0` event arrives after
+`v1.3.0`, reconciliation still recognizes the older version. A persisted newer
+release review can establish supersession even when it is claimed or done.
+
+### Recovery after missed events or refused cleanup
+
+Each pass also reconciles existing review tasks. Pull and merge group reviews
+are checked against retained hub pull tracking state for `merged` or `closed`
+pulls. Merge group reviews also reconcile against newer persisted reviews of the
+same pull. Release reviews are compared with versions known from
+persisted release review tasks. This recovery path makes no GitHub API polling
+loop and leaves a review unchanged when its pull cannot be resolved or tracking
+state is missing.
+
+Reconciliation handles at most **50 candidates per pass**, shared across pull,
+merge group and superseded release reviews. A saved cursor advances past pulls
+that remain open and wraps at the end, allowing later tasks to be checked on
+subsequent passes. Event cleanup is separate from this limit: one terminal pull
+or newer release event can retire more than fifty matching reviews.
+
+If a cleanup write is refused, stderr names the task and refusal:
+
+```text
+review pass: the ledger refused <task>: <reason>
+```
+
+For example, cleanup of an older release review can be refused during a service
+failure. Once writes recover, a later reconciliation pass uses the persisted
+newer release review to retry it, without another release event. Recovery can
+take several passes because the batch and the tick deadline bound the work.
+
+### Configuration and inspection
+
+Automatic cleanup uses the existing review pass. It runs while the swarm is
+`running` or `drained`, the stored review cap is above zero, and the tick has a
+shared event bus. There is no separate cleanup switch. The default
+`AGENTIHOOKS_BUS=memory` disables this pass.
+
+For an existing NATS deployment, the tick process needs its bus connection and
+an already provisioned credential. These environment examples use references
+to the deployment's existing values:
+
+```bash
+export AGENTIHOOKS_BUS=nats
+export AGENTIHOOKS_BUS_URL="$NATS_URL"
+export AGENTIHOOKS_BUS_CREDENTIALS="$NATS_CREDENTIALS"
+```
+
+See [Swarm scoped bus settings](swarm-bus-scope.md#settings) for credential
+scope, binding and hub provisioning. Set these values where the tick runs;
+changing only a client shell does not configure a running service.
+
+Enable review capacity on an existing swarm, then inspect its status and review
+tasks. Replace `<slug>` with the swarm name:
+
+```bash
+agentihooks swarm <slug> set \
+  max-review-agents=1
+
+agentihooks swarm <slug> status
+
+agentihooks ledger \
+  --slug <slug> \
+  tasks \
+  --lane review
+```
+
+An older stored configuration without `max_review` defaults to zero. Editing a
+template does not change an existing swarm; see
+[Existing configurations and autoscale](#existing-configurations-and-autoscale).
+
+Inspect one task's recorded state, claimant and scope out reason with a filtered
+read, replacing `<review-task>` with its task id:
+
+```bash
+agentihooks ledger \
+  --slug <slug> \
+  get tasks/<review-task>
+```
+
+A cleaned up review has `out_of_scope: true`; it need not have `done: true`.
+A claimed review remains the reviewer's responsibility. Do not use `done` to
+force automatic cleanup past its proof checks.
+
 ## Where reviewers launch
 
 A review task launches a reviewer on every path an engineering task takes. The
@@ -398,6 +519,9 @@ or a reviewer is live, and only under auto scaling.
 |---|---|
 | Task creation says review tasks must use the review lane | Supply `--lane review --kind review` together. A review kind on another lane, or another kind on the review lane, is refused. |
 | `swarm done` says a review task is done only after it posts at least one finding | The task has no finding counted for this swarm and task. Post the findings with `agentihooks review post <url> --slug <slug> --finding <text>` as the reviewer seat, then repeat `done`. |
+| A merged or closed pull still has an open review | Inspect its claimant and `out_of_scope` field. Claimed reviews are preserved. For unclaimed reviews, check the running or drained swarm, positive review cap, shared bus, retained hub tracking state and stored group identity; reconciliation may need several passes. |
+| An older release review remains open | Check that the newer version belongs to the same repository and has a persisted release review. Invalid version tags and claimed tasks remain unchanged. Refused writes retry through bounded reconciliation after recovery. |
+| Stderr says `review pass: the ledger refused` | Read the named task and refusal. Restore the refused write's prerequisite and allow later reconciliation to retry; a new release event is unnecessary when the newer release review is persisted. |
 | A template has no visible review entry | Check the installed version and the configuration home used by `swarm templates`. Parsed templates include review even when the JSON omits it. |
 | An older swarm has zero reviewer capacity | Configurations missing `max_review` default to zero. Editing a template or repeating `init` does not migrate that stored cap; raise it with `agentihooks swarm <slug> set max-review-agents=N`. |
 | Autoscale changes the other ceilings but leaves review unchanged | Autoscale holds review seats only while a review task waits or a reviewer is live, and only with `scaling=auto`. List open review tasks with the ledger read above and check the scaling mode in `agentihooks swarm <id> status`; otherwise review keeps its configured cap. |

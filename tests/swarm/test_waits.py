@@ -5,7 +5,7 @@ import pytest
 
 from scripts.gates import intent
 from scripts.gates.verdicts import Verdicts
-from scripts.inbox.store import InboxError, InboxStore
+from scripts.inbox.store import Gone, InboxError, InboxStore, Item
 from scripts.swarm import cli, idle, merge_queue, waits
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.ledger_events import head as github_head
@@ -2232,6 +2232,94 @@ def test_a_member_scoped_tick_holds_a_reply_wait_on_an_item_its_world_cannot_see
 
     assert waits.end_pass(store, "sw", {}, member, {}.get, 5_000, {}.get) == []
     assert (held := idle.wait(store.redis, "sw", ME)) is not None and held["on"] == {"kind": "reply", "target": item.id}
+
+
+def _relayed_ask(monkeypatch: pytest.MonkeyPatch) -> tuple[RedisStore, str, Item]:
+    import fakeredis
+
+    from scripts.hive import auth, scope
+    from scripts.inbox import relay
+    from scripts.swarm.store import SwarmConfig
+
+    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store.create(SwarmConfig("sw", "agentihooks", 2, 0))
+    for member in ("m1", "m2"):
+        store.redis.hset(f"{auth.PREFIX}:member:{member}", mapping={"name": member, "ledger": "digest"})
+        store.redis.sadd(auth.INDEX, member)
+    master, waiter = store.next_name("sw", "master"), store.next_name("sw", "eng")
+    store.start_execution("sw", AgentRecord(master, "master", "master", seat="master@sw", hive="m2"))
+    store.start_execution("sw", AgentRecord(waiter, "eng", "t1", seat="eng-1@sw", hive="m1"))
+    InboxStore(store.redis).seats.occupy("master@sw", master, 1)
+    with monkeypatch.context() as sender:
+        sender.setattr(scope, "member", lambda environ=None: "m1")
+        item = InboxStore(store.redis).send(waiter, "master@sw", "which way")
+    assert relay.relay(store.redis) == [item.id]
+    copy, receiving = (InboxStore(store.redis, world=world).get(item.id) for world in ("m1", "m2"))
+    assert (copy.state, copy.reason, receiving.state) == ("cancelled", relay.RELAYED, "pending")
+    idle.declare_wait(store.redis, "sw", waiter, 10_000_000, "", 1, on={"kind": "reply", "target": item.id})
+    return store, waiter, item
+
+
+@pytest.mark.feature("reply-wait-reads-every-inbox-world")
+def test_a_reply_wait_on_an_ask_relayed_to_a_master_on_another_hive_holds_until_the_master_replies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, waiter, item = _relayed_ask(monkeypatch)
+    tick_inbox = InboxStore(store.redis, world="")
+
+    assert waits.end_pass(store, "sw", {}, tick_inbox, {}.get, 5_000, {}.get) == []
+    held = idle.wait(store.redis, "sw", waiter)
+    assert held is not None and held["on"] == {"kind": "reply", "target": item.id}
+
+    InboxStore(store.redis, world="m2").reply(item.id, "master@sw", "left")
+    assert waits.end_pass(store, "sw", {}, tick_inbox, {}.get, 6_000, {}.get) == [
+        f"ended the wait of {waiter}: message {item.id}, now done"
+    ]
+    assert idle.wait(store.redis, "sw", waiter) is None
+
+
+@pytest.mark.feature("reply-wait-reads-every-inbox-world")
+def test_a_member_scoped_waits_pass_holds_a_reply_wait_whose_only_copy_it_sees_was_relayed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import scope
+
+    store, waiter, item = _relayed_ask(monkeypatch)
+    monkeypatch.setattr(scope, "member", lambda environ=None: "m1")
+    member = InboxStore(store.redis)
+    with pytest.raises(Gone, match=f"^no message {item.id}$"):
+        member.receiving(item.id)
+
+    assert waits.end_pass(store, "sw", {}, member, {}.get, 5_000, {}.get) == []
+    held = idle.wait(store.redis, "sw", waiter)
+    assert held is not None and held["on"] == {"kind": "reply", "target": item.id}
+
+
+@pytest.mark.feature("reply-wait-reads-every-inbox-world")
+def test_a_reply_wake_on_an_ask_relayed_to_another_hive_is_redelivered_until_the_receiving_item_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.events.envelope import Envelope
+    from scripts.hub import wait_ends
+
+    store, waiter, item = _relayed_ask(monkeypatch)
+    receiving = InboxStore(store.redis, world="m2")
+    answer = receiving.send("master@sw", waiter, "left", ref=item.id)
+    wake = Envelope(
+        f"wake-{answer.id}", "inbox.wake", "sw", "inbox-wake", answer.id, 1, 5_000, "swarm", {"address": waiter}
+    )
+    react = wait_ends.WaitEnds(store, SimpleNamespace(task=lambda slug, task_id: None), clock=lambda: 5_000)
+
+    with pytest.raises(wait_ends.AnswerPending, match=item.id):
+        react.replied(wake)
+    held = idle.wait(store.redis, "sw", waiter)
+    assert held is not None and held["on"] == {"kind": "reply", "target": item.id}
+
+    receiving.close(item.id, "master@sw", "done", "replied")
+    react.replied(wake)
+    assert idle.wait(store.redis, "sw", waiter) is None
 
 
 JOURNALED = (

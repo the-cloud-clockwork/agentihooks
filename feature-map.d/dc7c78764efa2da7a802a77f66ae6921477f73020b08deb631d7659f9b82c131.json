@@ -1,0 +1,26 @@
+{
+  "id": "prepush-changelog-fragments",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-fragment-heading",
+  "behaviour": "The prepush gate runs the changelog fragment check the base tip holds, as the pull request lint job runs the dev tip copy, against the merge base fragments before a push: it refuses a fragment the branch adds under another name or one opening without a section heading and passes a well formed one; it names the fragment after the branch --branch gives, which swarm publish sets to the branch it pushes, else the remote branch the checkout tracks unless that is the base, else the checked out branch; it counts as base a fragment HEAD adds under the name of an open dependency, an origin branch the base has not merged other than the pushed and the tracked branch, as the merge base of HEAD and that branch holds it, so a dependency that took commits after the cut still counts; with --require-fragment, which swarm publish passes, it refuses a branch that adds no fragment of its own, and otherwise passes one even when a pull request event name is inherited, until a pull request is open from the branch; it leaves the step out with a notice where the merge base holds no changelog folder and on a detached HEAD, and silently where the base holds no check; the reference page shows every gate stage in plan order.",
+  "seam": "scripts.ci_prepush.main, run and plan on a temporary git repository, and scripts.swarm.publish.publish handing the gate its pushed branch and the require option when the worktree gate declares them",
+  "tests": [
+    "tests/test_ci_prepush.py::test_run_refuses_a_fragment_named_off_the_branch_or_opening_without_a_section_heading",
+    "tests/test_ci_prepush.py::test_run_passes_a_fragment_named_from_the_branch_under_a_section_heading",
+    "tests/test_ci_prepush.py::test_run_ignores_an_inherited_pull_request_event_name",
+    "tests/test_ci_prepush.py::test_run_refuses_with_the_base_tip_checker_a_fragment_the_branch_point_checker_accepts",
+    "tests/test_ci_prepush.py::test_plan_grades_fragments_with_the_base_tip_checker_over_the_merge_base_fragments",
+    "tests/test_ci_prepush.py::test_plan_names_the_fragment_from_the_remote_branch_the_checkout_tracks_unless_it_is_the_base",
+    "tests/test_ci_prepush.py::test_plan_leaves_out_the_fragment_step_on_a_detached_head",
+    "tests/test_ci_prepush.py::test_plan_leaves_out_the_fragment_step_where_the_base_holds_no_checker",
+    "tests/test_ci_prepush.py::test_main_runs_in_the_repository_top_level",
+    "tests/test_ci_prepush.py::test_run_counts_the_fragment_of_an_open_dependency_as_base",
+    "tests/test_ci_prepush.py::test_plan_writes_into_the_base_only_the_own_fragments_of_open_dependencies",
+    "tests/test_ci_prepush.py::test_run_names_the_fragment_after_the_pushed_branch_over_the_one_the_checkout_continues",
+    "tests/test_ci_prepush.py::test_run_requires_the_fragment_of_the_named_branch_when_asked",
+    "tests/test_ci_prepush.py::test_run_leaves_out_the_fragment_step_where_the_merge_base_holds_no_changelog_folder",
+    "tests/test_ci_prepush.py::test_the_reference_shows_every_stage_in_plan_order",
+    "tests/swarm/test_publish.py::test_publish_uses_its_current_branch_over_inherited_tracking",
+    "tests/swarm/test_publish.py::test_publish_runs_a_gate_that_lacks_the_fragment_options_without_them"
+  ]
+}

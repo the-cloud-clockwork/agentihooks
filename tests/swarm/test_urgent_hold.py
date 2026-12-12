@@ -5,6 +5,9 @@ import pytest
 from scripts.swarm.store import RedisStore
 from tests.swarm.test_cli import env as env
 from tests.swarm.test_cli import run
+from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
+
+published_remote = branches
 
 pytestmark = pytest.mark.unit
 
@@ -168,13 +171,15 @@ def test_a_release_wait_is_named_ahead_of_the_hive_admission_hold(
 
 
 @pytest.mark.feature("swarm-claim-dependencies")
-def test_stacking_on_a_live_dependency_is_claimable_but_parked_work_waits(store):
+def test_stacking_on_a_live_dependency_is_claimable_but_parked_work_waits(
+    store: RedisStore, published_remote: Branches
+) -> None:
     from scripts.swarm.health import urgent_hold
 
     found = doc(
         [
-            task("dependency", state="claimed", branch="engineer-live"),
-            task("stackable", rank="urgent", depends_on=["dependency"]),
+            task("dependency", state="claimed", branch="feature"),
+            task("stackable", rank="urgent", depends_on=["dependency"], repositories=[published_remote.repository]),
             task("parked", rank="urgent", parked_on=["dependency"]),
             task("frozen", rank="urgent"),
         ],

@@ -21,6 +21,8 @@ SLUG = "sw"
 MINUTE = 60_000
 START = 1_800_000_000_000
 REFUSED = "^focus push minutes must be 0 to turn the push off or a whole number of 30 or more$"
+HEADING = "Focused, urgent and operator ordered task ids. A seat holding a claimed task keeps working it."
+KEPT = json.dumps({"at": START, "found": ["t1"], "recipients": ["engineer@two"]})
 
 
 def configured(value: int) -> SwarmConfig:
@@ -70,6 +72,49 @@ def test_swarm_set_stores_the_focus_push_minutes_and_refuses_one_to_twenty_nine(
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_swarm_set_of_a_nonzero_period_or_another_key_keeps_the_kept_push(env: tuple[Any, ...]) -> None:
+    saved = env[0]
+    run(SLUG, "create", "--repo", "/repo")
+    saved.redis.set(saved.key(SLUG, "focus-push-pending"), KEPT)
+    assert run(SLUG, "set", "focus-push-minutes=30") == 0
+    assert run(SLUG, "set", "max-eng-agents=3") == 0
+    assert run(SLUG, "set", "focus-push-minutes=1") == 1
+    assert saved.redis.get(saved.key(SLUG, "focus-push-pending")) == KEPT
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_swarm_set_of_zero_drops_the_kept_push_at_once(env: tuple[Any, ...]) -> None:
+    saved = env[0]
+    run(SLUG, "create", "--repo", "/repo")
+    saved.redis.set(saved.key(SLUG, "focus-push-pending"), KEPT)
+    saved.redis.set(saved.key(SLUG, "focus-push-pending-off"), "1")
+    assert run(SLUG, "set", "focus-push-minutes=0") == 0
+    assert saved.redis.get(saved.key(SLUG, "focus-push-pending")) is None
+    assert saved.redis.get(saved.key(SLUG, "focus-push-pending-off")) is None
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_each_swarm_set_of_zero_moves_the_focus_push_off_mark(env: tuple[Any, ...]) -> None:
+    saved = env[0]
+    run(SLUG, "create", "--repo", "/repo")
+    assert run(SLUG, "set", "focus-push-minutes=30") == 0
+    assert saved.redis.get(saved.key(SLUG, "focus-push-off")) is None
+    assert run(SLUG, "set", "focus-push-minutes=0") == 0
+    assert run(SLUG, "set", "focus-push-minutes=60") == 0
+    assert run(SLUG, "set", "focus-push-minutes=0") == 0
+    assert saved.redis.get(saved.key(SLUG, "focus-push-off")) == "2"
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_swarm_set_of_another_key_while_the_push_is_off_leaves_the_off_mark(env: tuple[Any, ...]) -> None:
+    saved = env[0]
+    run(SLUG, "create", "--repo", "/repo")
+    assert run(SLUG, "set", "focus-push-minutes=0") == 0
+    assert run(SLUG, "set", "max-eng-agents=3") == 0
+    assert saved.redis.get(saved.key(SLUG, "focus-push-off")) == "1"
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_focused_ids_come_first_then_urgent_and_ordered_ids_once_each_skipping_finished_work() -> None:
     tasks = [
         task("t1", phase="p2", rank="urgent"),
@@ -111,20 +156,22 @@ def test_a_push_is_due_once_the_push_is_on_and_a_whole_period_passed_since_the_k
 
 
 @pytest.mark.feature("swarm-focus-id-push")
-def test_push_gives_each_live_agent_one_information_only_item_of_the_ids_named_by_its_push_time() -> None:
+def test_push_gives_each_live_unclaimed_agent_one_information_only_item_of_the_headed_ids_named_by_its_push_time() -> (
+    None
+):
     import fakeredis
 
     inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
     port = StoreInbox(inbox, "tick@sw")
     agents = [
-        AgentRecord("engineer@ended", "eng", "t2", state="ended"),
-        AgentRecord("engineer@one", "eng", "t1"),
-        AgentRecord("engineer@gone", "eng", "t3", state="finished"),
-        AgentRecord("engineer@two", "eng", "t4"),
+        AgentRecord("engineer@ended", "eng", "", state="ended"),
+        AgentRecord("engineer@one", "eng", ""),
+        AgentRecord("engineer@gone", "eng", "", state="finished"),
+        AgentRecord("engineer@two", "eng", ""),
     ]
     lines = push(port, Deadline.after(5), agents, ["t1", "t2"], 5)
     [item] = inbox.inbox("engineer@one")
-    assert (item.sender, item.text, item.ref, item.fyi) == ("tick@sw", "t1 t2", "focus-push:5", True)
+    assert (item.sender, item.text, item.ref, item.fyi) == ("tick@sw", f"{HEADING}\nt1 t2", "focus-push:5", True)
     assert len(inbox.inbox("engineer@two")) == 1
     assert inbox.inbox("engineer@ended") == inbox.inbox("engineer@gone") == []
     assert lines == ["pushed the focus ids to engineer@one", "pushed the focus ids to engineer@two"]
@@ -140,7 +187,33 @@ def test_push_reports_a_refused_agent_and_still_sends_to_the_agents_after_it() -
         sent.append(address)
         return None
 
-    agents = [AgentRecord("engineer@one", "eng", "t1"), AgentRecord("engineer@two", "eng", "t2")]
+    agents = [AgentRecord("engineer@one", "eng", ""), AgentRecord("engineer@two", "eng", "")]
     lines = push(cast(Any, SimpleNamespace(send=send)), Deadline.after(5), agents, ["t1"], 5)
     assert sent == ["engineer@two"]
     assert lines == ["could not push the focus ids to engineer@one: refused", "pushed the focus ids to engineer@two"]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_push_heads_the_ids_once_in_order_for_each_master_and_unclaimed_agent_and_skips_claimed_and_ended_ones() -> (
+    None
+):
+    import fakeredis
+
+    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    agents = [
+        AgentRecord("master@sw", "master", "master"),
+        AgentRecord("master@two", "master", ""),
+        AgentRecord("master@ended", "master", "", state="ended"),
+        AgentRecord("engineer@claimed", "eng", "t9"),
+        AgentRecord("ci@claimed", "ci", "t8"),
+        AgentRecord("engineer@idle", "eng", ""),
+        AgentRecord("engineer@gone", "eng", "", state="finished"),
+    ]
+    lines = push(StoreInbox(inbox, "tick@sw"), Deadline.after(5), agents, ["t3", "t1", "t2"], 7)
+    for name in ("master@sw", "master@two", "engineer@idle"):
+        [item] = inbox.inbox(name)
+        heading, found = item.text.split("\n")
+        assert (heading, found.split(" "), item.fyi) == (HEADING, ["t3", "t1", "t2"], True)
+    for name in ("master@ended", "engineer@claimed", "ci@claimed", "engineer@gone"):
+        assert inbox.inbox(name) == []
+    assert lines == [f"pushed the focus ids to {name}" for name in ("master@sw", "master@two", "engineer@idle")]

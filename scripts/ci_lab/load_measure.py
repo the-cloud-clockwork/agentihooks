@@ -35,11 +35,11 @@ def prune_nothing(since_ms: int) -> int:
 class Parses:
     """The scheduler's grade parser, counting the parses it runs."""
 
-    def __init__(self, parse: Callable[[str | bytes], scheduler.State]) -> None:
+    def __init__(self, parse: Callable[[scheduler.StoredGrade], scheduler.State]) -> None:
         self.parse = parse
         self.count = 0
 
-    def __call__(self, raw: str | bytes) -> scheduler.State:
+    def __call__(self, raw: scheduler.StoredGrade) -> scheduler.State:
         """Count one parse and return the grade it parsed."""
         self.count += 1
         return self.parse(raw)
@@ -52,7 +52,7 @@ class Reads:
     def __init__(
         self,
         records: Callable[[Any, Sequence[str]], list[str | None]],
-        document: Callable[[Any, str], str | None],
+        document: Callable[[Any, str], scheduler.StoredGrade | None],
     ) -> None:
         self.records = records
         self.document = document
@@ -70,7 +70,7 @@ class Reads:
         self.record_bytes[-1] += sum(len(record) for record in found if record is not None)
         return found
 
-    def fetch_document(self, client: Any, run: str) -> str | None:
+    def fetch_document(self, client: Any, run: str) -> scheduler.StoredGrade | None:
         """Read a run's grade document and count it in the current build when it exists."""
         document = self.document(client, run)
         self.documents[-1] += document is not None

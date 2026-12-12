@@ -1,0 +1,6 @@
+{
+  "scripts/master_login_provenance.py:scripts.master_login_provenance.x__write:3c65a3c6d04ef1fa3771ff888cee20d34aa3925aa7ab722eb53608f2db972876": {
+    "reader": "standards-reader",
+    "reason": "None and False both disable automatic temporary file deletion; all outputs and cleanup are unchanged."
+  }
+}

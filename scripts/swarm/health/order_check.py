@@ -55,10 +55,10 @@ def open_order(name: str, row: dict[str, Any], at: int, seen: focus_check.View) 
     return {**entry, "line": line(entry)}
 
 
-def read(doc: dict[str, Any], fix: str) -> list[dict[str, Any]]:
+def read(doc: dict[str, Any], fix: str, slug: str = "") -> list[dict[str, Any]]:
     """The ledger API's orders read: every phase or task that carries the operator's order and is neither done nor
     out of scope, oldest order first."""
-    seen = focus_check.view(doc, fix)
+    seen = focus_check.view(doc, fix, slug)
     found: list[dict[str, Any]] = []
     for name in LISTS:
         rows: list[dict[str, Any]] = seen.doc.get(name) or []

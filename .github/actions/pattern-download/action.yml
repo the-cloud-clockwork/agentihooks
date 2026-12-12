@@ -1,12 +1,16 @@
 name: Pattern artifact download
-description: Download every artifact of this run whose name matches a pattern into one folder through the results service, closing each answer before the next try, so the step ends with its download. download-artifact 8.0.2 keeps the socket of an unread non-200 blob answer open for three minutes after it finished.
+description: Download every artifact of this run whose name matches a line of the pattern into one folder, or a folder each, through the results service, closing each answer before the next try, so the step ends with its download. download-artifact 8.0.2 keeps the socket of an unread non-200 blob answer open for three minutes after it finished.
 inputs:
   pattern:
-    description: Glob the artifact names match
+    description: Globs the artifact names match, one per line
     required: true
   path:
-    description: Folder every matching artifact is extracted into
+    description: Folder the matching artifacts are extracted into
     required: true
+  separate:
+    description: true extracts each artifact into a folder of the path named after it
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -16,7 +20,8 @@ runs:
         FETCH_SCRIPT: ${{ github.action_path }}/fetch.py
         PATTERN: ${{ inputs.pattern }}
         DESTINATION: ${{ inputs.path }}
+        SEPARATE: ${{ inputs.separate }}
       with:
         github-token: none
         script: |
-          require('child_process').execFileSync('python3', [process.env.FETCH_SCRIPT, process.env.PATTERN, process.env.DESTINATION], {stdio: 'inherit'})
+          require('child_process').execFileSync('python3', [process.env.FETCH_SCRIPT, process.env.PATTERN, process.env.DESTINATION, process.env.SEPARATE], {stdio: 'inherit'})

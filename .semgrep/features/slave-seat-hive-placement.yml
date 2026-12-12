@@ -1,0 +1,21 @@
+rules:
+  - id: feature-slave-seat-hive-placement
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hive controller must admit the slave lane beside its master and route it through the hive backend.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              def $F(...):
+                  ...
+          - metavariable-regex:
+              metavariable: $F
+              regex: .*_hive_lane$
+          - pattern: $LANE == "master"
+      - pattern: Placement(HIVE, lanes=HIVE_LANES, ...)
+    paths:
+      include:
+        - /scripts/swarm/controller.py
+        - /scripts/swarm_v2/runtime/routed.py
+        - slave-seat-hive-placement.test.py

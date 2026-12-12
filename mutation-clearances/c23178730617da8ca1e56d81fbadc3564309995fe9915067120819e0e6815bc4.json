@@ -1,0 +1,6 @@
+{
+  "scripts/ci_lab/delivery.py:scripts.ci_lab.delivery.x_load_runtime:819ed655e78153505bb1f8a74bdd53fdd7134fd8ad4717761d7f33edceb9bc8a": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns its value and never reads its type argument, so the pop runs on the same dict either way."
+  }
+}

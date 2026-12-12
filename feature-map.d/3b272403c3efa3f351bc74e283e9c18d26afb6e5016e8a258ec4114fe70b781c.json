@@ -1,0 +1,12 @@
+{
+  "id": "branch-lanes-preserve-target-grades",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-branch-lanes-target-trigger",
+  "behaviour": "Pull request target never counts as executing the branch copy. Cancellation ignores target event runs even when a branch run shares their workflow path and head, and waits for an actual head run.",
+  "seam": "ci_branch_lanes.fires_on_head and cancel",
+  "tests": [
+    "tests/test_ci_branch_lanes.py::test_only_head_triggers_fire_on_the_head",
+    "tests/test_ci_branch_lanes.py::test_cancel_never_stops_a_target_run_on_a_refused_head_workflow",
+    "tests/test_ci_branch_lanes.py::test_target_run_does_not_finish_waiting_for_a_head_run"
+  ]
+}

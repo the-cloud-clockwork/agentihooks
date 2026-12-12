@@ -1,0 +1,11 @@
+{
+  "id": "branch-lanes-trust-target-base",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-branch-lanes-trust-pr-target",
+  "behaviour": "Branch lane validation admits workflows triggered only by pull request target because GitHub runs the base copy, including trigger and job edits. Mixed or missing triggers still require a shared hosted lane.",
+  "seam": "ci_branch_lanes.problems",
+  "tests": [
+    "tests/test_ci_branch_lanes.py::test_a_target_only_workflow_trusts_the_base_execution_context",
+    "tests/test_ci_branch_lanes.py::test_target_with_head_events_keeps_lane_validation"
+  ]
+}

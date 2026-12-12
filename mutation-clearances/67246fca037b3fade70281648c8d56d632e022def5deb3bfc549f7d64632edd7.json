@@ -1,0 +1,6 @@
+{
+  "scripts/ci_reuse.py:scripts.ci_reuse.x_sonar_preparation:46a79bfcddc56fe52ed93f297992278b0c348f262ea2499b4eeee9e63c904744": {
+    "reader": "Independent Standards reader via master@323133-1217",
+    "reason": "Independent ruling relayed in inbox 24443a42b908 on PR 14715 run 46848334936 at ffdb21f: each loop checks run.count(old) equals one on the same value before replacement, so a count of one, two or all occurrences makes the same single substitution."
+  }
+}

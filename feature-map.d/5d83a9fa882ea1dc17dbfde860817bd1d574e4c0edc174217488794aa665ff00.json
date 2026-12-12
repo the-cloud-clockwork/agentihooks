@@ -1,0 +1,18 @@
+{
+  "id": "instruction-register-workstation-key",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ire-workstation-key",
+  "behaviour": "Workstation sessions reach the instruction register gateway. The workstation OpenBao export evaluated by every init-agent launcher and the managed shell block also exports AGENTIHOOKS_INSTRUCTION_REGISTER_KEY from record k8s/gateway-tools field LITELLM_KEY, the reference the cluster uses; an explicit key skips the read, the access and gateway records are independent and an unreachable OpenBao is asked once. Embedding, rerank and judge requests to the built in HTTPS gateway host carry the Cloudflare Access service token headers when both SWARM_ACCESS variables are set, and none to any other host, over HTTP or with one part missing; the shared embedding provider keeps its default headers and hides extra headers from its repr.",
+  "seam": "access env values, gateway access headers on GatewayEmbedder.embed and gateway._post, Provider.headers",
+  "tests": [
+    "tests/test_access_env.py::test_values_export_the_instruction_key_from_the_gateway_record",
+    "tests/test_access_env.py::test_an_explicit_instruction_key_skips_the_gateway_read",
+    "tests/test_access_env.py::test_a_partial_access_record_still_exports_the_instruction_key",
+    "tests/test_access_env.py::test_a_refused_access_record_still_exports_the_instruction_key",
+    "tests/test_access_env.py::test_a_gateway_record_without_a_usable_key_exports_no_instruction_key",
+    "tests/test_access_env.py::test_an_unreachable_openbao_is_asked_once",
+    "tests/instruction_register/test_workstation_route.py::test_instruction_requests_carry_the_access_service_token",
+    "tests/instruction_register/test_workstation_route.py::test_instruction_requests_send_no_access_headers_off_the_built_in_gateway_or_without_both_parts",
+    "tests/instruction_register/test_workstation_route.py::test_provider_repr_hides_its_extra_headers"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "scripts/hive/spoke.py:scripts.hive.spoke.xǁSpokeǁ_spawn:50067423549d54b16e1da503adb0eae2c158d465f8c55d519be90fe583f16d5e": {
+    "reader": "standards_reader",
+    "reason": "SpawnUnavailable.reason has one reader, the module function refusal, whose result reaches Spoke._give_back from Spoke._apply and Spoke._ask_again; _give_back only tests it for truth (if refused: reopen(event, refused) else reopen(event)), and None and the empty string are both falsy, so the reopen is the same. The poll failed log prints str(exc), the first constructor argument, never reason. No other reader of reason or caller of refusal exists in scripts or tests."
+  }
+}

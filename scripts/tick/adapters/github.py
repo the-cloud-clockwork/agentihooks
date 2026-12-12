@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from scripts.swarm import github_reads
+from scripts.swarm import github_reads, queue_admission
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import Unsupported
 from scripts.tick.ports.source_control import (
@@ -264,7 +264,15 @@ class GitHubSourceControl:
         if repository["mergeQueue"] is None:
             return Unsupported("enqueue")
         pull = repository["pullRequest"]
-        data = self._graphql(_ENQUEUE, {"id": pull["id"], "head": pull["headRefOid"]}, deadline)
+        url = f"https://github.com/{reference.repository}/pull/{reference.number}"
+        data = queue_admission.enqueue(
+            lambda: queue_admission.building(
+                lambda query, values: self._graphql(query, values, deadline), url, self.base
+            ),
+            lambda: self._graphql(_ENQUEUE, {"id": pull["id"], "head": pull["headRefOid"]}, deadline),
+        )
+        if data.get("waiting"):
+            raise RuntimeError(f"waiting to enqueue {url}: {data['waiting']}")
         return QueueEntry(reference, data["enqueuePullRequest"]["mergeQueueEntry"]["position"])
 
     def merge(self, reference: ChangeRef, *, deadline: Deadline) -> Merged:

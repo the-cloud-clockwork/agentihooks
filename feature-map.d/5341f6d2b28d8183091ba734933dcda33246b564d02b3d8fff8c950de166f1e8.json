@@ -1,0 +1,14 @@
+{
+  "id": "hub-exit-hold-release-on-drop",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-exit-hold-review-findings",
+  "behaviour": "Each five minute hub reconciler pass releases, at the pass time or at the hold's begin when another hub noted it after the pass clock, every open hold in the swarm's exit hold record whose agent the swarm no longer lists: a decision another hub pod noted after the exit settled and the agent was dropped, which no later lifecycle decision reaches, so swarm status stops showing it as a held exit within one five minute pass. A released hold of a dropped agent keeps its release time, a held exit of a listed agent stays open, and a decision another hub writes between the release's read and its write is read again before the release lands.",
+  "seam": "scripts.hub.reconciler.Reconciler.poll over scripts.hub.exit_holds.release_dropped and the swarm's listed agents",
+  "tests": [
+    "tests/hub/test_exit_holds.py::test_a_stale_hold_another_hub_notes_after_the_agent_dropped_releases_at_the_next_pass",
+    "tests/hub/test_exit_holds.py::test_a_released_hold_of_a_dropped_agent_keeps_its_release_through_a_pass",
+    "tests/hub/test_exit_holds.py::test_a_held_exit_of_a_listed_agent_stays_held_through_a_pass",
+    "tests/hub/test_exit_holds.py::test_a_decision_another_hub_writes_between_the_release_read_and_write_is_read_again",
+    "tests/hub/test_exit_holds.py::test_a_stale_hold_noted_after_the_pass_clock_releases_at_its_begin"
+  ]
+}

@@ -35,7 +35,7 @@ def _run(capsys: pytest.CaptureFixture[str], agentihooks: Path, antoncore: Path)
 
 
 def test_the_reader_finds_the_planner_constant_in_this_head() -> None:
-    assert ceiling.planner_ceiling(ROOT) == plan.BATCH_RUNNERS
+    assert ceiling.planner_ceiling(ROOT) == plan.BATCH_RUNNERS == 12
 
 
 def test_equal_ceilings_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

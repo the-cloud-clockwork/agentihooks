@@ -1,0 +1,6 @@
+{
+  "scripts/tick/cpu_measure.py:scripts.tick.cpu_measure.x__window:19f1c57602f58309f99eeb29eabb8edeb454dab6a0bfb9e1341f7967f805e2c1": {
+    "reader": "standards-reader",
+    "reason": "Changing the fallback sorting position for absent start_ms cannot change output: _selected excludes those rows before samples, counters or child CPU observations are appended; relative ordering of retained numeric-start rows is unchanged. measure independently emits missing_pass_start."
+  }
+}

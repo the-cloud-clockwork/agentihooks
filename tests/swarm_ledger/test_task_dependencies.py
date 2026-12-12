@@ -7,6 +7,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_
 
 from scripts.swarm_ledger import ledger_kinds, ledger_tasks, task_dependencies  # noqa: E402
 from scripts.swarm_ledger.ledger_core import Context  # noqa: E402
+from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
+
+published_remote = branches
 
 
 def claim(doc: dict, state: str = "claimed", by: str = "swarm") -> tuple[dict, Context]:
@@ -41,10 +44,13 @@ def claim(doc: dict, state: str = "claimed", by: str = "swarm") -> tuple[dict, C
         ("done", "", True),
     ],
 )
-def test_claim_checks_dependencies_added_after_selection(field, target, state, branch, eligible):
+def test_claim_checks_dependencies_added_after_selection(
+    field: str, target: str, state: str, branch: str, eligible: bool, published_remote: Branches
+) -> None:
     work = {
         "id": "work",
         "title": "repair",
+        "repositories": [published_remote.repository],
         "description": "word " * 40 + "\nProof: the stored outcome passes.",
         "lane": "eng",
         "state": "open",
@@ -91,8 +97,18 @@ def test_a_tune_task_waits_for_its_code_dependency_to_be_done(kind, state, eligi
 @pytest.mark.parametrize(
     ("work_kind", "dep_kind"), [("tune", "tune"), ("tune", "research"), ("tune", "ops"), ("code", "code")]
 )
-def test_other_kind_pairs_still_stack_on_a_claimed_dependency_branch(work_kind, dep_kind):
-    work = {"id": "work", "title": "x", "lane": "eng", "kind": work_kind, "state": "open", "claimed_by": ""}
+def test_other_kind_pairs_still_stack_on_a_claimed_dependency_branch(
+    work_kind: str, dep_kind: str, published_remote: Branches
+) -> None:
+    work = {
+        "id": "work",
+        "title": "x",
+        "lane": "eng",
+        "kind": work_kind,
+        "state": "open",
+        "claimed_by": "",
+        "repositories": [published_remote.repository],
+    }
     dep = {"id": "dep", "state": "claimed", "branch": "feature", "kind": dep_kind}
     work["depends_on"] = ["dep"]
 

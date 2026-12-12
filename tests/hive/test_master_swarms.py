@@ -82,7 +82,7 @@ def test_hive_launch_places_a_master_of_a_named_swarm_on_a_headless_hive(setup):
     assert (selected.hive, selected.route_kind) == ("remote", "subscription")
 
 
-@pytest.mark.feature("fleet-worker-reserved-master-ceiling")
+@pytest.mark.feature("hive-launch-master-lane-unreserved")
 @pytest.mark.parametrize(("lane", "placed"), [("master", True), ("eng", False)])
 def test_hive_launch_offers_the_reserved_account_to_the_master_lane_only(setup, lane: str, placed: bool) -> None:
     from scripts.hive.launch import Selection
@@ -113,13 +113,12 @@ def test_hive_launch_keeps_masters_of_an_unnamed_swarm_off_a_headless_hive(setup
 
 
 def test_a_master_moves_only_to_a_hive_that_names_its_swarm(setup):
-    from types import SimpleNamespace
-
     from scripts.swarm import lease, master_move
+    from scripts.swarm.store import MASTER, AgentRecord
 
     now = lease.now_ms(setup.store)
     write_hive(setup, excluded=["master"], master_swarms=[setup.config.slug])
-    master = SimpleNamespace(harness="claude", account="account", route_kind="subscription")
+    master = AgentRecord("master-1", MASTER, MASTER, harness="claude", account="account", route_kind="subscription")
 
     assert master_move.target(setup.store, setup.config, master, now) == "remote"
     write_hive(setup, excluded=["master"], master_swarms=[SCRATCH])

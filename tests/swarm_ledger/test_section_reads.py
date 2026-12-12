@@ -7,7 +7,7 @@ import pytest
 from scripts.swarm import commands
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import resources, routes, summary
-from tests.swarm_ledger.test_api_v1 import authority_live, live, request, stored
+from tests.swarm_ledger.test_api_v1 import SLUG, authority_live, live, request, stored
 from tests.swarm_ledger.test_summary_read import document
 
 __all__ = ["authority_live", "live", "commands", "routes"]
@@ -16,12 +16,11 @@ __all__ = ["authority_live", "live", "commands", "routes"]
 @pytest.mark.feature("ledger-section-reads")
 def test_summary_reply_preserves_the_complete_existing_shape() -> None:
     parts = {"title": "Report", "overview": "Intent", "sources": ["plan.md"], "questions": [], "_meta": {"rev": 9}}
-    assert summary.build(parts, [], ("", False), ledger_server.PAGE_LIMITS) == {
+    assert summary.build(parts, [], ledger_server.PAGE_LIMITS) == {
         "title": "Report",
         "overview": "Intent",
         "sources": ["plan.md"],
         "questions": [],
-        "marks": {"frozen": [], "held": []},
         "phase_status": {},
         "sections": {name: {"open": 0, "states": {}} for name in summary.PAGED},
         "_meta": {"rev": 9, "closed": {}, "limits": ledger_server.PAGE_LIMITS, "events": []},
@@ -54,6 +53,10 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
     status, aggregate = request(live, "GET", "summary")
     assert status == 200
     expected = aggregate["data"].get(name)
+    if name == "marks":
+        assert name not in aggregate["data"]
+        expected = summary.marks_part(state, ledger_server.doctor_holds(SLUG))
+        assert expected == ledger_server.page_view(document(), "", False)["marks"]
     if name == "meta":
         expected = {
             key: value
@@ -68,13 +71,16 @@ def test_each_summary_object_has_its_own_read(live: dict[str, Any], monkeypatch:
                 "artifact_trash",
                 "sources",
                 "plans",
-                "marks",
                 "phase_status",
             }
         }
     status, reply = request(live, "GET", f"sections/{name}")
     assert status == 200
-    assert reply == {"data": expected, "revision": resources.revision(expected)}
+    assert reply["data"] == expected
+    assert reply["revision"] == resources.revision(expected)
+    if name == "marks":
+        assert reply["total"] == len(set(expected["frozen"]) | set(expected["held"]))
+        assert reply["next_offset"] is None
 
 
 @pytest.mark.feature("ledger-section-reads")
@@ -268,6 +274,7 @@ def test_section_cache_tracks_the_ledger_generation(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(routes.task_list, "HELD", {})
     monkeypatch.setattr(ledger_server.repository, "task_rows", task_rows(lambda: entry))
+    monkeypatch.setattr(ledger_server.repository, "generation", lambda slug: entry.generation)
     read = Mock(side_effect=lambda slug, *keys: {key: entry.state[key] for key in keys})
     monkeypatch.setattr(ledger_server.repository, "read", read)
     builder = Mock(wraps=summary.list_part)
@@ -297,7 +304,6 @@ def test_question_part_keeps_the_same_closed_window(monkeypatch: pytest.MonkeyPa
     built = summary.build(
         {key: value for key, value in state.items() if key != "tasks"},
         state["tasks"],
-        ("", False),
         ledger_server.PAGE_LIMITS,
     )
     stored(monkeypatch, state)
@@ -366,7 +372,7 @@ def test_missing_and_empty_list_parts_remain_empty(monkeypatch: pytest.MonkeyPat
     stored(monkeypatch, {})
     assert ledger_server.ledger_section("proof", "notes") == []
     assert ledger_server.ledger_section("proof", "questions") == []
-    assert summary.build({"notes": None}, [], ("", False), {})["notes"] is None
+    assert summary.build({"notes": None}, [], {})["notes"] is None
 
 
 @pytest.mark.feature("ledger-section-reads")
@@ -549,13 +555,13 @@ def test_concurrent_section_reads_at_one_generation_share_one_read_and_build(mon
     stored(monkeypatch, document())
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(ledger_server, "SUMMARY_BUILDS", {})
-    rows = routes.task_list.rows
-    rows(ledger_server.repository, "proof")
+    routes.task_list.rows(ledger_server.repository, "proof")
+    generation = ledger_server.repository.generation
     arrived: list[str] = []
     everyone = threading.Event()
 
-    def counted(repository: object, slug: str) -> tuple[Any, ...]:
-        found = rows(repository, slug)
+    def counted(slug: str) -> int:
+        found = generation(slug)
         arrived.append(slug)
         if len(arrived) >= readers:
             everyone.set()
@@ -583,7 +589,7 @@ def test_concurrent_section_reads_at_one_generation_share_one_read_and_build(mon
         assert everyone.wait(10)
         return original(name, parts, limits)
 
-    monkeypatch.setattr(routes.task_list, "rows", counted)
+    monkeypatch.setattr(ledger_server.repository, "generation", counted)
     monkeypatch.setattr(ledger_server.repository, "read", counted_read)
     monkeypatch.setattr(resources, "revision", counted_revision)
     monkeypatch.setattr(summary, "part", build)
