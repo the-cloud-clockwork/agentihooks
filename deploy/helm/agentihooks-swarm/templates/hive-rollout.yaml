@@ -11,7 +11,7 @@
 {{- $windowSeconds := 0 }}
 {{- if and $window.schedule (not $window.overrun) }}
 {{- $duration := toString $window.duration }}
-{{- if not (regexMatch "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$" $duration) }}
+{{- if or (not $duration) (not (regexMatch "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$" $duration)) }}
 {{- fail "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" }}
 {{- end }}
 {{- $windowSeconds = add (mul (int (trimSuffix "h" (regexFind "[0-9]+h" $duration))) 3600) (mul (int (trimSuffix "m" (regexFind "[0-9]+m" $duration))) 60) (int (trimSuffix "s" (regexFind "[0-9]+s" $duration))) }}

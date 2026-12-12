@@ -3,11 +3,11 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 Json = dict[str, Any]
 LEASE_SECONDS = 3600
@@ -47,17 +47,29 @@ class SyncWindow:
 
 
 def window_room(window: SyncWindow, now: float) -> float:
-    """Seconds left at now in the latest opening of window's schedule, negative once that opening has closed."""
+    """Seconds left at now in the latest opening of window's schedule at or before now, negative once it has
+    closed."""
     from croniter import croniter
 
     start = datetime.fromtimestamp(now, ZoneInfo(window.time_zone))
-    opened: datetime = croniter(window.schedule, start).get_prev(datetime)
+    opened: datetime = croniter(window.schedule, start + timedelta.resolution).get_prev(datetime)
     return opened.timestamp() + window.seconds - now
 
 
 def has_room(window: SyncWindow | None, now: float) -> bool:
     """Tell whether a rollout started at now finishes inside window; always True with no window."""
     return window is None or window_room(window, now) >= window.budget
+
+
+def readable_window(schedule: str, time_zone: str) -> bool:
+    """Tell whether schedule is a five field cron expression and time_zone a known time zone."""
+    from croniter import croniter
+
+    try:
+        ZoneInfo(time_zone)
+    except (ValueError, ZoneInfoNotFoundError):
+        return False
+    return len(schedule.split()) == 5 and croniter.is_valid(schedule)
 
 
 @dataclass(frozen=True)
@@ -507,8 +519,15 @@ def main() -> None:
     parser.add_argument("--sync-window-time-zone", default="UTC")
     parser.add_argument("--rollout-seconds", type=int, default=0)
     args = parser.parse_args()
-    if args.sync_window_schedule and (args.sync_window_seconds <= 0 or args.rollout_seconds <= 0):
-        parser.error("--sync-window-schedule needs a positive --sync-window-seconds and --rollout-seconds")
+    if args.sync_window_schedule and (
+        args.sync_window_seconds <= 0
+        or args.rollout_seconds <= 0
+        or not readable_window(args.sync_window_schedule, args.sync_window_time_zone)
+    ):
+        parser.error(
+            "--sync-window-schedule needs a five field cron schedule, a known --sync-window-time-zone and a positive "
+            "--sync-window-seconds and --rollout-seconds"
+        )
     if args.action == "ready":
         raise SystemExit(0 if ready(Path(os.environ["HIVE_READY_FILE"]), time.time()) else 1)
     api = Kubernetes()

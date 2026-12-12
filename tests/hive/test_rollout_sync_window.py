@@ -12,6 +12,7 @@ from tests.hive.test_rollout import Cluster, rollout, wall_clock
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "deploy" / "helm" / "agentihooks-swarm"
 OPENED = datetime(2026, 12, 12, 6, 0, tzinfo=UTC).timestamp()
+WINDOW_FLAGS = ["--sync-window-schedule", "0 */3 * * *", "--sync-window-seconds", "2400", "--rollout-seconds", "2100"]
 
 
 def window(budget: int = 2100) -> Any:
@@ -37,7 +38,7 @@ def writes(cluster: Cluster) -> list[tuple[str, str]]:
 
 
 @pytest.mark.feature("hive-rollout-acquire-window-room")
-def test_the_twelve_december_ten_minute_window_takes_no_lease_while_hive_three_cools_off(
+def test_a_ten_minute_window_takes_no_lease_while_the_last_hive_cools_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = rollout()
@@ -142,6 +143,8 @@ def test_the_window_room_counts_from_the_schedule_in_its_own_time_zone() -> None
     assert module.window_room(eastern, now) == 1800
     assert module.has_room(eastern, now)
     assert not module.has_room(eastern, now + 1)
+    assert module.window_room(window(), OPENED) == 2400
+    assert module.window_room(window(), OPENED - 1) == 2400 - 3 * 3600 + 1
 
 
 @pytest.mark.feature("hive-rollout-acquire-window-room")
@@ -187,6 +190,9 @@ def test_the_acquire_hook_flags_build_its_sync_window(
         ["--sync-window-schedule", "0 */3 * * *"],
         ["--sync-window-schedule", "0 */3 * * *", "--rollout-seconds", "2100"],
         ["--sync-window-schedule", "0 */3 * * *", "--sync-window-seconds", "2400"],
+        [*WINDOW_FLAGS, "--sync-window-time-zone", "Mars/Olympus"],
+        ["--sync-window-schedule", "0 0 */3 * * *", *WINDOW_FLAGS[2:]],
+        ["--sync-window-schedule", "61 */3 * * *", *WINDOW_FLAGS[2:]],
     ],
 )
 def test_a_window_schedule_without_its_length_or_rollout_is_refused_before_kubernetes(
@@ -201,20 +207,23 @@ def test_a_window_schedule_without_its_length_or_rollout_is_refused_before_kuber
 
 
 @pytest.mark.feature("hive-rollout-window-budget-refusal")
-def test_the_chart_refuses_a_window_shorter_than_the_rollout_and_passes_a_fitting_one() -> None:
+def test_the_pull_request_chart_job_renders_the_window_refusal_and_flags() -> None:
     template = (CHART / "templates" / "hive-rollout.yaml").read_text()
     values = (CHART / "values.yaml").read_text()
     smoke = (CHART / "ci" / "kind-smoke.sh").read_text()
     rendered = (ROOT / "tests" / "chart_hive_rollout.py").read_text()
+    pull_request_charts = (ROOT / ".github" / "workflows" / "semgrep.yml").read_text()
 
     assert "{{- $budget := add $drain $progress 300 }}" in template
     assert '{{- $progress := int (include "swarm.workerProgressDeadlineSeconds" .) }}' in template
     worker = (CHART / "templates" / "worker-hive.yaml").read_text()
     assert 'progressDeadlineSeconds: {{ include "swarm.workerProgressDeadlineSeconds" $root }}' in worker
     assert "is shorter than the %d second rollout" in template
+    assert "{{- if or (not $duration) (not (regexMatch" in template
     assert "- --sync-window-schedule" in template
     assert "- --rollout-seconds" in template
     assert '    syncWindow:\n      schedule: ""\n' in values
     assert "python3 tests/chart_hive_rollout.py" in smoke
+    assert "        run: python tests/chart_hive_rollout.py\n" in pull_request_charts
     assert "    test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused()\n" in rendered
     assert "    test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none()\n" in rendered

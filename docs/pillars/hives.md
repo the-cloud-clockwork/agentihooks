@@ -5920,7 +5920,8 @@ a <budget>s rollout; no lease was taken`, so the SyncFail hook runs and the next
 window without overrun shorter than the budget fails the render with
 `workers.rollout.syncWindow.duration <duration> is shorter than the <budget> second rollout`. With `overrun: true` a
 started sync runs to its PostSync after the window closes, so the chart passes no window and the acquire behaves as
-with no window.
+with no window. Set a schedule that holds a comma, such as `0 6 1,15 * *`, in a values file or with
+`--set-string`, because `--set` splits on commas.
 
 Hives in separate releases roll in turn when they share one `namespace` and `leaseName`: the second release's
 PreSync waits until the first release's PostSync finds its hive serving and frees the Lease. The hive drained during

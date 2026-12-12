@@ -316,6 +316,12 @@ def test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused() -> 
         assert "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" in error.stderr
     else:
         raise AssertionError("an unreadable window duration must not render")
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *")
+    except subprocess.CalledProcessError as error:
+        assert "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" in error.stderr
+    else:
+        raise AssertionError("a window with no duration must not render")
 
 
 def test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none() -> None:

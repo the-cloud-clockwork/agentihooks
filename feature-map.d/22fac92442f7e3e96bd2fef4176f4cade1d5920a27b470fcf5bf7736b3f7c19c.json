@@ -3,9 +3,9 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-acquire-window-guard",
   "behaviour": "With a sync window and no overrun, scripts.hive.rollout.acquire takes the shared hive rollout lease only while the latest opening of the window's cron schedule, in its own time zone, still has at least the rollout budget left; once that room is gone it stops waiting, writes nothing and raises WindowClosed naming the window, so the SyncFail abandon runs and no lease is stranded through a blocked sync as on 12 December. A halted lease still raises Halted first, and with no window acquire behaves as before.",
-  "seam": "scripts.hive.rollout.acquire hive=Hive(window=SyncWindow), scripts.hive.rollout.window_room, scripts.hive.rollout.has_room, scripts.hive.rollout main --sync-window-schedule --sync-window-seconds --sync-window-time-zone --rollout-seconds",
+  "seam": "scripts.hive.rollout.acquire hive=Hive(window=SyncWindow), scripts.hive.rollout.window_room, scripts.hive.rollout.has_room, scripts.hive.rollout.readable_window, scripts.hive.rollout main --sync-window-schedule --sync-window-seconds --sync-window-time-zone --rollout-seconds",
   "tests": [
-    "tests/hive/test_rollout_sync_window.py::test_the_twelve_december_ten_minute_window_takes_no_lease_while_hive_three_cools_off",
+    "tests/hive/test_rollout_sync_window.py::test_a_ten_minute_window_takes_no_lease_while_the_last_hive_cools_off",
     "tests/hive/test_rollout_sync_window.py::test_a_window_that_closes_during_the_cool_off_takes_no_lease_once_its_room_is_gone",
     "tests/hive/test_rollout_sync_window.py::test_a_window_with_room_for_the_rollout_hands_the_lease_over_as_before",
     "tests/hive/test_rollout_sync_window.py::test_room_one_second_short_of_the_rollout_takes_nothing",

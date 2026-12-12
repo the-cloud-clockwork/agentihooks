@@ -6,8 +6,8 @@ rules:
       The hive rollout acquire writes its holderIdentity only inside a branch whose condition checks has_room, or after a
       not has_room check that raises, so a
       PreSync acquire never takes the shared lease once its Argo CD sync window has no room left for the rollout
-      (hive-acquire-window-guard, 12 December stranding: the lease was taken after the window closed, PostSync never
-      ran and every other hive halted).
+      (hive-acquire-window-guard: a lease taken after the window closed has no PostSync to free it and halts
+      every other hive).
     patterns:
       - pattern-inside: |
           def acquire(...):
