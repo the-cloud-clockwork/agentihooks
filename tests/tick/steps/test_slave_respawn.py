@@ -287,7 +287,7 @@ def test_a_refused_alert_is_retried_at_the_next_failed_launch_until_the_ledger_t
 @pytest.mark.feature("slave-respawn-alert")
 def test_with_no_ledger_client_the_alert_stays_unraised_until_a_ledger_takes_it(swarm: RedisStore) -> None:
     runtime, ledger = Runtime(["fail"] * 4), Ledger()
-    now = START_MS
+    now, actions = START_MS, list[str]()
     for _ in range(3):
         actions = slave_seats.run(SLUG, swarm.config(SLUG), swarm, runtime, {}, now, None)
         now = _record(swarm)["next_ms"]
