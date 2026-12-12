@@ -6,6 +6,8 @@
   "seam": "scripts.hive.rollout.main clear and Kubernetes transport",
   "tests": [
     "tests/hive/test_rollout_kubectl_clear.py::test_clear_uses_the_available_cluster_transport",
-    "tests/hive/test_rollout_kubectl_clear.py::test_off_cluster_clear_preserves_api_failures"
+    "tests/hive/test_rollout_kubectl_clear.py::test_off_cluster_clear_preserves_api_failures",
+    "tests/hive/test_rollout_kubectl_clear.py::test_off_cluster_clear_never_hides_a_failed_write",
+    "tests/hive/test_rollout_kubectl_clear.py::test_off_cluster_clear_keeps_the_owner_and_stuck_guards"
   ]
 }

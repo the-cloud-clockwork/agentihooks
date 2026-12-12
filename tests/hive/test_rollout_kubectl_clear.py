@@ -88,3 +88,50 @@ def test_off_cluster_clear_preserves_api_failures(monkeypatch: pytest.MonkeyPatc
         with pytest.raises(rollout.Conflict if status == "Conflict" else RuntimeError):
             rollout.main()
     assert len(calls) == 1
+
+
+@pytest.mark.feature("hive-rollout-clear-off-cluster")
+@pytest.mark.parametrize("status", ["NotFound", "Conflict", "Forbidden", "unreachable"])
+def test_off_cluster_clear_never_hides_a_failed_write(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
+    calls: list[list[str]] = []
+    lease = {
+        "metadata": {"resourceVersion": "9", "annotations": {rollout.RELEASE_FAILED_ANNOTATION: "1"}},
+        "spec": {"holderIdentity": "first"},
+    }
+
+    def request(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        if argv[1] == "get":
+            return subprocess.CompletedProcess(argv, 0, json.dumps(lease), "")
+        assert json.loads(kwargs["input"])["metadata"]["resourceVersion"] == "9"
+        return subprocess.CompletedProcess(argv, 1, "", f"Error from server ({status}): refused")
+
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.setattr(subprocess, "run", request)
+    monkeypatch.setattr(sys, "argv", ["rollout", "clear", "--owner", "first"])
+    with pytest.raises(rollout.Conflict if status == "Conflict" else RuntimeError):
+        rollout.main()
+    assert [call[1] for call in calls] == ["get", "replace"]
+
+
+@pytest.mark.feature("hive-rollout-clear-off-cluster")
+@pytest.mark.parametrize("owner,marked", [("second", True), ("first", False), ("", True)])
+def test_off_cluster_clear_keeps_the_owner_and_stuck_guards(
+    monkeypatch: pytest.MonkeyPatch, owner: str, marked: bool
+) -> None:
+    calls: list[list[str]] = []
+    lease = {
+        "metadata": {"annotations": {rollout.RELEASE_FAILED_ANNOTATION: "1"} if marked else {}},
+        "spec": {"holderIdentity": owner},
+    }
+
+    def request(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(lease), "")
+
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    monkeypatch.setattr(subprocess, "run", request)
+    monkeypatch.setattr(sys, "argv", ["rollout", "clear", "--owner", "first"])
+    with pytest.raises(RuntimeError, match="refusing to clear"):
+        rollout.main()
+    assert [call[1] for call in calls] == ["get"]

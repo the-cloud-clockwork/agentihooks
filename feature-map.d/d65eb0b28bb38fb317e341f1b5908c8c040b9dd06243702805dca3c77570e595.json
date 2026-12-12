@@ -12,5 +12,6 @@
     "tests/hive/test_rollout_keep_reason.py::test_keep_explains_a_failed_pause",
     "tests/hive/test_rollout_keep_reason.py::test_keep_explains_a_failed_restamp_and_still_unpauses",
     "tests/hive/test_rollout_keep_reason.py::test_keep_reports_kept_and_skipped_workers_together"
-  ]
+  ],
+  "semgrep_rule": "feature-hive-rollout-keep-reason"
 }
