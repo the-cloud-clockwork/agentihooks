@@ -443,3 +443,21 @@ def test_alert_does_not_retell_the_master_once_told_already_succeeded(
     actions = slave_seats._alert(SLUG, swarm, ledger, SLAVE_FRONT, master)
     assert ledger.raised
     assert slave_seats.ALERTED.format(seat=SLAVE_FRONT, master=FRONT) in actions
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_alert_does_not_reraise_once_the_ledger_already_took_it(swarm: RedisStore) -> None:
+    record = {"failures": 3, "since_ms": START_MS, "error": "x", slave_seats.RAISED: True}
+    swarm.redis.hset(swarm.key(SLUG, slave_seats.RESPAWN), SLAVE_FRONT, json.dumps(record))
+    master = AgentRecord("sw-master-1", "master", "master", seat=FRONT)
+
+    class RefusingLedger(Ledger):
+        def raise_alert(self, slug: str, source: str, text: str, item: str | None = None) -> None:
+            raise AssertionError("raise should not run again once the ledger already took it")
+
+    ledger = RefusingLedger()
+    actions = slave_seats._alert(SLUG, swarm, ledger, SLAVE_FRONT, master)
+    assert ledger.raised == []
+    [message] = InboxStore(swarm.redis).inbox(FRONT)
+    assert SLAVE_FRONT in message.text
+    assert slave_seats.ALERTED.format(seat=SLAVE_FRONT, master=FRONT) in actions

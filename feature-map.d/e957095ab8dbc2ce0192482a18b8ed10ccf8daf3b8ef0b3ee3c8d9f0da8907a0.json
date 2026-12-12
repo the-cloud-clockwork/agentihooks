@@ -22,6 +22,7 @@
     "tests/tick/steps/test_slave_respawn.py::test_tell_names_the_paired_master_when_the_inbox_refuses",
     "tests/tick/steps/test_slave_respawn.py::test_alert_does_nothing_once_both_the_raise_and_the_tell_already_succeeded",
     "tests/tick/steps/test_slave_respawn.py::test_alert_computes_the_item_id_from_the_seat_and_since_ms",
-    "tests/tick/steps/test_slave_respawn.py::test_alert_does_not_retell_the_master_once_told_already_succeeded"
+    "tests/tick/steps/test_slave_respawn.py::test_alert_does_not_retell_the_master_once_told_already_succeeded",
+    "tests/tick/steps/test_slave_respawn.py::test_alert_does_not_reraise_once_the_ledger_already_took_it"
   ]
 }
