@@ -108,6 +108,7 @@ def quick_notes(text: str) -> Learned:
     )
 
 
+@dataclass(frozen=True)
 class RedisSeat:
     """A swarm seat, read from the swarm Redis store through the agent record of the session's name."""
 
