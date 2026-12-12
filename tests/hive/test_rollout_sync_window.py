@@ -167,7 +167,7 @@ def test_the_chart_refuses_a_window_shorter_than_the_rollout_and_passes_a_fittin
     assert "is shorter than the %d second rollout" in template
     assert "- --sync-window-schedule" in template
     assert "- --rollout-seconds" in template
-    assert "    syncWindow:\n      schedule: \"\"\n" in values
+    assert '    syncWindow:\n      schedule: ""\n' in values
     assert "python3 tests/chart_hive_rollout.py" in smoke
     assert "    test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused()\n" in rendered
     assert "    test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none()\n" in rendered

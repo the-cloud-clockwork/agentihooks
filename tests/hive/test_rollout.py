@@ -664,7 +664,10 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
     module.main()
     defaults = (api, "default", "agentihooks-hive-rollout", "")
     if action == "acquire":
-        expected = (defaults, {"cool_off_seconds": module.DEFAULT_COOL_OFF_SECONDS, "hive_namespace": "", "window": None})
+        expected = (
+            defaults,
+            {"cool_off_seconds": module.DEFAULT_COOL_OFF_SECONDS, "hive_namespace": "", "window": None},
+        )
     elif action == "release":
         expected = ((*defaults, "", ""), {})
     else:

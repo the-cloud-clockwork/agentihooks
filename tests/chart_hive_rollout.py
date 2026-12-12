@@ -302,7 +302,7 @@ def test_worker_sandbox_profiles_require_a_pair() -> None:
 
 def test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused() -> None:
     try:
-        render('workers.rollout.syncWindow.schedule=0 */3 * * *', "workers.rollout.syncWindow.duration=10m")
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=10m")
     except subprocess.CalledProcessError as error:
         assert (
             "workers.rollout.syncWindow.duration 10m is shorter than the 2100 second rollout "
@@ -311,7 +311,7 @@ def test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused() -> 
     else:
         raise AssertionError("a ten minute window without overrun must not render")
     try:
-        render('workers.rollout.syncWindow.schedule=0 */3 * * *', "workers.rollout.syncWindow.duration=ten")
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=ten")
     except subprocess.CalledProcessError as error:
         assert "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" in error.stderr
     else:
@@ -326,7 +326,7 @@ def test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none
             if item["kind"] == "Job"
         }
 
-    window = ('workers.rollout.syncWindow.schedule=0 */3 * * *', "workers.rollout.syncWindow.duration=1h5m")
+    window = ("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h5m")
     fitting = hooks(*window, "workers.rollout.syncWindow.timeZone=Europe/Madrid")
     acquire = fitting["acquire"]
     assert acquire[acquire.index("--sync-window-schedule") :] == [
