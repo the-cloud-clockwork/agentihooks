@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,6 +20,9 @@ ACQUIRE_SECONDS = LEASE_SECONDS + 1800
 
 
 DEFAULT_COOL_OFF_SECONDS = 1800
+DEFAULT_START_PROBE_SECONDS = 120
+PROBE_INTERVAL_SECONDS = 5
+PROBE_FAILED = "replacement hive failed its start probe; rollout ownership retained"
 HEALTHY_ANNOTATION = "agentihooks.io/healthy-at"
 RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
 WAITERS_ANNOTATION = "agentihooks.io/rollout-waiters"
@@ -37,6 +41,27 @@ class Conflict(Exception):
 
 class Halted(Exception):
     """A hive's rollout lease sat past its lease limit with no confirmed healthy release; the rollout stops here."""
+
+
+def kubectl_send(method: str, path: str, body: Json | None = None) -> tuple[int, Json]:
+    command = ["kubectl", {"GET": "get", "PUT": "replace"}[method], "--raw", path, "--request-timeout=10s"]
+    if body is not None:
+        command.extend(["-f", "-"])
+    result = subprocess.run(
+        command,
+        input=json.dumps(body) if body is not None else None,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if result.returncode:
+        if "(NotFound)" in result.stderr:
+            return 404, {}
+        if "(Conflict)" in result.stderr:
+            return 409, {}
+        raise RuntimeError("kubectl refused rollout request")
+    return 200, json.loads(result.stdout)
 
 
 class WindowClosed(Exception):
@@ -91,13 +116,15 @@ NO_HIVE = Hive()
 
 
 class Kubernetes:
-    def __init__(self):
+    def __init__(self, *, local: bool = False) -> None:
         from scripts.swarm_v2.kubernetes.client import KubeHttp
 
-        self.api = KubeHttp.in_cluster(os.environ)
+        self.send: Callable[[str, str, Json | None], tuple[int, Json]] = (
+            kubectl_send if local else KubeHttp.in_cluster(os.environ).send
+        )
 
     def request(self, method: str, path: str, body: Json | None = None) -> Json | None:
-        status, result = self.api.send(method, path, body)
+        status, result = self.send(method, path, body)
         if status == 409:
             raise Conflict()
         if status == 404 and method == "GET":
@@ -316,15 +343,25 @@ def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
 
 
 @retry_conflicts
-def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespace: str, deployment: str) -> None:
-    """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving; any
-    failure before that, including a failed status read, marks the lease release-failed and keeps ownership
-    instead of freeing it, so a SyncFail abandon can never free a hive this never confirmed healthy."""
+def release(
+    api: Kubernetes,
+    namespace: str,
+    name: str,
+    owner: str,
+    hive_namespace: str,
+    deployment: str,
+    start_probe_seconds: float = 0,
+) -> None:
+    """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving and has held
+    its start probe for start_probe_seconds; any failure before that, including a failed status read, marks the
+    lease release-failed and keeps ownership instead of freeing it, so a SyncFail abandon can never free a hive this
+    never confirmed healthy."""
     path = lease_path(namespace, name)
     lease = api.request("GET", path)
     if lease is None or lease["spec"].get("holderIdentity") != owner:
         raise RuntimeError("only the rollout owner can release the lease")
     try:
+        workloads: list[Json] = []
         for worker in deployment.split(","):
             workload = api.request(
                 "GET",
@@ -332,6 +369,9 @@ def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespa
             )
             if workload is None or not serving(workload):
                 raise RuntimeError("replacement hive is not serving; rollout ownership retained")
+            workloads.append(workload)
+        if start_probe_seconds > 0:
+            start_probe(api, hive_namespace, workloads, start_probe_seconds)
     except Exception as failure:
         try:
             lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = "1"
@@ -442,6 +482,52 @@ def runs_release(api: Kubernetes, namespace: str, deployment: Json, replica_set:
     )
 
 
+def started(pod: Json, owner: str) -> bool:
+    """Tell whether pod is a live pod of the ReplicaSet whose uid is owner, Running with every container ready."""
+    status: Json = pod.get("status") or {}
+    containers: list[Json] = status.get("containerStatuses") or []
+    return (
+        live_pod(pod, owner)
+        and status.get("phase") == "Running"
+        and bool(containers)
+        and all(item.get("ready") is True for item in containers)
+    )
+
+
+def restarts(pod: Json) -> int:
+    """Count every restart of pod's containers."""
+    status: Json = pod.get("status") or {}
+    containers: list[Json] = status.get("containerStatuses") or []
+    return sum(int(item.get("restartCount", 0)) for item in containers)
+
+
+def probe_reading(api: Kubernetes, namespace: str, deployment: Json) -> dict[str, int]:
+    """Read the restart count of every pod of deployment's current ReplicaSet by pod name; raises unless that
+    ReplicaSet has pods and every one of them is started."""
+    replica_set = current_replica_set(api, namespace, deployment)
+    if replica_set is None:
+        raise RuntimeError(PROBE_FAILED)
+    uid = replica_set["metadata"]["uid"]
+    listed: Json = api.request("GET", core_path(namespace, "pods") + selected(deployment)) or {}
+    items: list[Json] = listed.get("items") or []
+    pods = [pod for pod in items if owned(pod, uid)]
+    if not pods or not all(started(pod, uid) for pod in pods):
+        raise RuntimeError(PROBE_FAILED)
+    return {pod["metadata"]["name"]: restarts(pod) for pod in pods}
+
+
+def start_probe(api: Kubernetes, namespace: str, deployments: list[Json], seconds: float) -> None:
+    """Hold the start probe for seconds, reading the pods of every deployment's current ReplicaSet every
+    PROBE_INTERVAL_SECONDS and once more at the end; raises once any pod is no longer started, is replaced or has
+    restarted."""
+    first = [probe_reading(api, namespace, item) for item in deployments]
+    deadline = time.monotonic() + seconds
+    while (left := deadline - time.monotonic()) > 0:
+        time.sleep(min(PROBE_INTERVAL_SECONDS, left))
+        if [probe_reading(api, namespace, item) for item in deployments] != first:
+            raise RuntimeError(PROBE_FAILED)
+
+
 def stale_stamp(deployment: Json, release: str) -> bool:
     """Tell whether deployment's pod template carries a release stamp other than release."""
     annotations: Json = deployment["spec"]["template"]["metadata"].get("annotations") or {}
@@ -519,31 +605,49 @@ def restamp(
     ReplicaSet. Any other worker, or a failure before the pause, gets no write and rolls as before; a failure after
     the pause still unpauses with the stamp, so the worker rolls as before. When that unpause itself cannot be
     written the error is raised, failing the sync so the SyncFail hook unpauses the marked Deployment. Returns True
-    only when the worker is kept."""
+    only when the worker is kept.
+    """
     path = apps_path(namespace, "deployments", name)
     try:
         deployment = api.request("GET", path)
-        if deployment is None or deployment["spec"].get("paused") or not serving(deployment):
+        if deployment is None:
+            print(f"hive worker {name} not kept: deployment is missing")
+            return False
+        if deployment["spec"].get("paused"):
+            print(f"hive worker {name} not kept: deployment is paused")
+            return False
+        if not serving(deployment):
+            print(f"hive worker {name} not kept: deployment is not serving")
             return False
         if not stale_stamp(deployment, release):
+            print(f"hive worker {name} not kept: release stamp is missing or already current")
             return False
         replica_set = current_replica_set(api, namespace, deployment)
-        if replica_set is None or not runs_release(api, namespace, deployment, replica_set, image):
+        if replica_set is None:
+            print(f"hive worker {name} not kept: current ReplicaSet is unknown")
+            return False
+        if not runs_release(api, namespace, deployment, replica_set, image):
+            reason = "worker pods do not all prove the release image" if image else "hook release image is unknown"
+            print(f"hive worker {name} not kept: {reason}")
             return False
     except (RuntimeError, Conflict, OSError, KeyError):
+        print(f"hive worker {name} not kept: worker state could not be read")
         return False
     try:
         update(api, path, pause_for_restamp(release))
     except Conflict:
+        print(f"hive worker {name} not kept: deployment pause conflicted")
         return False
     except (RuntimeError, OSError):
         unpause_restamped(api, namespace, name)
+        print(f"hive worker {name} not kept: deployment could not be paused")
         return False
     kept = True
     try:
         settled(api, path, settle)
         update(api, apps_path(namespace, "replicasets", replica_set["metadata"]["name"]), release_stamped(release))
     except (RuntimeError, Conflict, OSError, TimeoutError, KeyError):
+        print(f"hive worker {name} not kept: paused worker could not be restamped")
         kept = False
     update(api, path, resumed_from_restamp(release))
     return kept
@@ -604,6 +708,7 @@ def main() -> None:
     parser.add_argument("--hive-namespace", default="")
     parser.add_argument("--deployment", default="")
     parser.add_argument("--cool-off-seconds", type=int, default=DEFAULT_COOL_OFF_SECONDS)
+    parser.add_argument("--start-probe-seconds", type=int, default=DEFAULT_START_PROBE_SECONDS)
     parser.add_argument("--release")
     parser.add_argument("--sync-window-schedule")
     parser.add_argument("--sync-window-seconds", type=int, default=0)
@@ -621,7 +726,11 @@ def main() -> None:
         )
     if args.action == "ready":
         raise SystemExit(0 if ready(Path(os.environ["HIVE_READY_FILE"]), time.time()) else 1)
-    api = Kubernetes()
+    api = (
+        Kubernetes(local=True)
+        if args.action == "clear" and not os.environ.get("KUBERNETES_SERVICE_HOST")
+        else Kubernetes()
+    )
     if args.action == "acquire":
         acquire(
             api,
@@ -651,7 +760,15 @@ def main() -> None:
     elif args.action == "clear":
         clear(api, args.namespace, args.name, args.owner)
     else:
-        release(api, args.namespace, args.name, args.owner, args.hive_namespace, args.deployment)
+        release(
+            api,
+            args.namespace,
+            args.name,
+            args.owner,
+            args.hive_namespace,
+            args.deployment,
+            start_probe_seconds=args.start_probe_seconds,
+        )
 
 
 if __name__ == "__main__":
