@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
@@ -137,3 +139,26 @@ def test_slave_records_do_not_consume_worker_lane_or_total_reservations() -> Non
         local_slots.Budget("mine:successor-admission:eng", "eng lane", 1, frozenset()),
         local_slots.Budget("mine:successor-admission:total", "swarm max agents", 1, frozenset()),
     )
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_init_agent_import_does_not_require_ledger_serialization_dependencies() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            'import sys; sys.modules["orjson"] = None; from scripts import init_agent; assert callable(init_agent.main)',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_admission_resolves_the_same_hive_identity_as_first_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import commands
+
+    monkeypatch.setattr(commands, "hive_id", lambda: "registered-host")
+    assert guard.hive_id() == "registered-host"

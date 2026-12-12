@@ -13,7 +13,6 @@ from scripts.quick import registry as quick_registry
 from scripts.quick.member import DIR_ENV, SEAT_ENV
 from scripts.swarm import lease, local_slots
 from scripts.swarm import store as swarm_store
-from scripts.swarm.commands import hive_id
 from scripts.swarm.store import DEFAULT_LOCAL_MAX_AGENTS, AgentRecord, RedisStore
 from scripts.terminate_agent import Session, agent_environ
 
@@ -57,6 +56,12 @@ class Scope:
     predecessor: str = ""
 
 
+def hive_id() -> str:
+    from scripts.swarm.commands import hive_id as current_hive
+
+    return current_hive()
+
+
 def require_room(limits: Sequence[Limit]) -> None:
     for limit in limits:
         used = limit.used - limit.replacement
@@ -88,10 +93,10 @@ def _records(store: RedisStore, live: Sequence[Session]) -> list[tuple[str, Agen
 
 
 def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> list[Limit]:
-    if not scope.slug or scope.lane == "master":
+    if not scope.slug or scope.lane in ("master", "slave"):
         return []
     config = store.config(scope.slug)
-    agents = [record for slug, record in records if slug == scope.slug and record.lane != "master"]
+    agents = [record for slug, record in records if slug == scope.slug and record.lane not in ("master", "slave")]
     lane = [record for record in agents if record.lane == scope.lane]
     result = [
         Limit(
@@ -131,7 +136,7 @@ def _host_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
         raise RuntimeError(f"hive room cap: {found.reason}: {found.detail}")
     if hive is not None:
         names = {
-            row.name for _, row in records if row.lane != "master" and _host_member(row, scope.machine)
+            row.name for _, row in records if row.lane not in ("master", "slave") and _host_member(row, scope.machine)
         } | local_slots.live()
         cap = hive["max_agents"]
         if cap is not None:
@@ -180,7 +185,7 @@ def _budgets(store: RedisStore, scope: Scope, records: list[tuple[str, AgentReco
     if not scope.slug:
         return ()
     config = store.config(scope.slug)
-    workers = [row for slug, row in records if slug == scope.slug and row.lane != "master"]
+    workers = [row for slug, row in records if slug == scope.slug and row.lane not in ("master", "slave")]
     prefix = store.key(scope.slug, "successor-admission")
     budgets = [
         local_slots.Budget(
@@ -232,7 +237,7 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
         if old is not None:
             environ[SESSION] = old.session_id
     scope = _scope(environ, name, live)
-    if scope.lane != "master":
+    if scope.lane not in ("master", "slave"):
         records = _records(store, live)
         limits, maximum = _host_limits(store, scope, records)
         require_room([*limits, *_lane_limits(store, scope, records)])

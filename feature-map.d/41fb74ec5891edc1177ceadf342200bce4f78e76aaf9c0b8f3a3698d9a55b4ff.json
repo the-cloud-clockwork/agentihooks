@@ -55,6 +55,8 @@
     "tests/hive/test_successor_reservations.py::test_local_account_report_identifies_only_the_requested_live_execution",
     "tests/hive/test_successor_reservations.py::test_handoff_passes_the_reserved_execution_to_the_successor",
     "tests/hive/test_successor_accounting.py::test_successor_admission_preserves_non_worker_lane_exemptions",
-    "tests/hive/test_successor_accounting.py::test_slave_records_do_not_consume_worker_lane_or_total_reservations"
+    "tests/hive/test_successor_accounting.py::test_slave_records_do_not_consume_worker_lane_or_total_reservations",
+    "tests/hive/test_successor_accounting.py::test_init_agent_import_does_not_require_ledger_serialization_dependencies",
+    "tests/hive/test_successor_accounting.py::test_admission_resolves_the_same_hive_identity_as_first_launch"
   ]
 }
