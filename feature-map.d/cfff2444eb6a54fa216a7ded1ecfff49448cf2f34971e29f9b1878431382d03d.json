@@ -1,0 +1,23 @@
+{
+  "id": "slave-revives-master",
+  "origin": "regression",
+  "operator_words": "protect the slave against regression and give slaves retries so a slave is never down, the same as the master. When a master is down, the slave's first priority is to bring its master back.",
+  "ordered_at": "2026-12-12",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-revive-by-slave",
+  "behaviour": "A master seat that is configured but empty with its slave live is revived first: the master revive command, taken only from the paired slave or the operator, respawns that front door or numbered seat under the tick lock; the slave seats step revives it itself two minutes after waking the slave; a spent respawn budget raises one alert, mailed only for the front door, closed when the master is held again; the slave prompt puts the revive command first.",
+  "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats.revive_target, scripts.swarm_v2.slave_seats.revive_command, scripts.tick.steps.masters.revive_master, scripts.tick.steps.masters.respawn_seat, scripts.swarm.cli.cmd_master, scripts.swarm.prompt.build_slave",
+  "tests": [
+    "tests/tick/steps/test_master_revive.py::test_the_tick_revives_the_master_two_minutes_after_the_wake_item",
+    "tests/tick/steps/test_master_revive.py::test_the_tick_revives_a_numbered_master_seat",
+    "tests/tick/steps/test_master_revive.py::test_a_spent_budget_raises_one_alert_and_mail_and_holding_the_master_closes_it",
+    "tests/tick/steps/test_master_revive.py::test_a_spent_numbered_seat_budget_raises_its_alert_with_no_mail",
+    "tests/tick/steps/test_master_revive.py::test_the_revive_target_is_the_callers_paired_master_or_any_seat_for_the_operator",
+    "tests/tick/steps/test_master_revive.py::test_the_revive_command_refuses_a_caller_that_is_not_a_slave_or_the_operator",
+    "tests/tick/steps/test_master_revive.py::test_the_revive_command_revives_the_paired_master_and_prints_the_actions",
+    "tests/tick/steps/test_master_revive.py::test_the_revive_command_prints_that_nothing_ran_when_the_tick_lock_is_held",
+    "tests/tick/steps/test_master_revive.py::test_revive_master_takes_the_budget_and_respawns_the_seat_under_the_tick_lock",
+    "tests/tick/steps/test_master_revive.py::test_respawn_seat_fills_an_empty_numbered_seat_and_leaves_a_taken_one",
+    "tests/tick/steps/test_master_revive.py::test_respawn_seat_drops_the_gone_front_door_master_and_forces_its_launch",
+    "tests/tick/steps/test_master_revive.py::test_the_slave_prompt_puts_the_revive_command_first_when_its_master_is_down"
+  ]
+}
