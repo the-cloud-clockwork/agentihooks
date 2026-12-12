@@ -343,7 +343,24 @@ def test_without_a_ledger_the_master_is_still_told_once_per_episode(swarm: Redis
         now = _record(swarm)["next_ms"]
     [message] = InboxStore(swarm.redis).inbox(FRONT)
     assert message.id == _record(swarm)["item"] and len(message.id) == 12
-    assert _record(swarm)[slave_seats.RAISED] is True
+    assert (_record(swarm)[slave_seats.RAISED], _record(swarm)[slave_seats.TOLD]) == (False, True)
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_a_recovery_without_a_ledger_client_keeps_the_record_until_the_ledger_closes_the_alert(
+    swarm: RedisStore,
+) -> None:
+    runtime, ledger = Runtime(["fail", "fail", "fail", "ok"]), Ledger()
+    now, _ = _fail_until_alerted(swarm, runtime, ledger)
+    _pass(swarm, runtime, ledger, now)
+    actions = slave_seats.run(SLUG, swarm.config(SLUG), swarm, runtime, {}, now + MINUTE_MS, None)
+    assert slave_seats.NO_CLOSE.format(seat=SLAVE_FRONT, error=slave_seats.NO_LEDGER) in actions
+    assert (_record(swarm)[slave_seats.RAISED], _record(swarm)[slave_seats.TOLD]) == (True, False)
+    assert ledger.closed == []
+    actions = _pass(swarm, runtime, ledger, now + 2 * MINUTE_MS)
+    assert actions == [slave_seats.RECOVERED.format(seat=SLAVE_FRONT, outcome=slave_seats.LIVE_AGAIN)]
+    assert ledger.closed == [(SLUG, SLAVE_FRONT, slave_seats.LIVE_AGAIN)]
+    assert _record(swarm) == {}
 
 
 def _seed(swarm: RedisStore, seat: str) -> None:

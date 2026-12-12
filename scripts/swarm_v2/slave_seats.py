@@ -96,9 +96,10 @@ def _raise(slug: str, ledger: Any, seat: str, text: str) -> str:
 
 def _close(slug: str, ledger: Any, seat: str, outcome: str) -> str:
     """'' once the ledger closed the slave down alert of the seat, else why it did not."""
+    if ledger is None:
+        return NO_CLOSE.format(seat=seat, error=NO_LEDGER)
     try:
-        if ledger is not None:
-            ledger.close_item_alerts(slug, seat, outcome)
+        ledger.close_item_alerts(slug, seat, outcome)
     except (SwarmError, OSError) as error:
         return NO_CLOSE.format(seat=seat, error=error)
     return ""
