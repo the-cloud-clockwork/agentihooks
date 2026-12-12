@@ -2200,6 +2200,35 @@ def test_init_rerenders_every_existing_profile_home(world, monkeypatch, capsys):
     assert f"{install._GREEN}[OK]{install._RESET} Re-rendered the rb-role profile home" in lines
 
 
+@pytest.mark.feature("profile-home-retire-unshipped")
+def test_init_retires_a_home_whose_profile_the_bundle_stopped_shipping(world, monkeypatch, capsys):
+    from argparse import Namespace
+
+    from scripts.profiles import homes, render
+
+    install = world["install"]
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    monkeypatch.setattr(install, "install_global", lambda args: None)
+    monkeypatch.setattr(install, "_update_bashrc_block", lambda: None)
+    monkeypatch.setattr(homes, "GRACE_SECONDS", 0)
+    monkeypatch.setattr(homes, "live_homes", lambda: [])
+    render.render_claude("rb-role")
+    render.render_claude("rb-other")
+    _git(world["bundle"], "rm", "-rq", "profiles/rb-other")
+    _commit(world["bundle"], "drop rb-other")
+    (world["bundle"] / "profiles" / "rb-other" / ".claude" / "agents").mkdir(parents=True)
+
+    install.cmd_init_unified(Namespace(profile="rb-role"))
+
+    assert render.profile_dir("rb-other") is None
+    assert not (render.rendered_root() / homes.HOMES / "rb-other").exists()
+    assert render.profile_dir("rb-role") is not None
+    lines = capsys.readouterr().out.splitlines()
+    retired = "Retired the rb-other profile home: its profile is no longer shipped"
+    assert f"{install._GREEN}[OK]{install._RESET} {retired}" in lines
+    assert f"{install._GREEN}[OK]{install._RESET} Re-rendered the rb-role profile home" in lines
+
+
 @pytest.mark.parametrize("target", ["claude", "codex"])
 @pytest.mark.parametrize("validated", [False, True])
 def test_running_profile_validates_its_launched_persona_after_other_profile_render(

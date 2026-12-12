@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +45,39 @@ def collect(home: Path, state: Path, installed: dict[str, Any]) -> dict[str, lis
 
     (state / "state.json").write_text(json.dumps(installed))
     return config.snapshot({}, home, state, [])
+
+
+def _git(root: Path, *args: str) -> None:
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t"}
+    env |= {"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+    subprocess.run(["git", *args], cwd=root, env=env, check=True, capture_output=True)
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
+def test_a_profile_the_git_bundle_no_longer_ships_shows_no_difference(
+    installation: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    from hooks.context import profile_chain
+
+    home, state, installed = installation
+    bundle = Path(installed["bundle"]["path"])
+    smith = bundle / "profiles" / "smith"
+    smith.mkdir()
+    (smith / "CLAUDE.md").write_text("smith")
+    _git(bundle, "init", "-q")
+    _git(bundle, "add", "-A")
+    _git(bundle, "commit", "-qm", "one")
+    _git(bundle, "rm", "-rq", "profiles/smith")
+    _git(bundle, "commit", "-qm", "drop smith")
+    (smith / ".claude" / "agents").mkdir(parents=True)
+    scoped = state / "profiles" / "smith" / "claude"
+    (scoped / "skills").mkdir(parents=True)
+    (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["smith"]}))
+    found = collect(home, state, installed)
+    assert found["profiles"] == ["anton"]
+    assert found["unmanaged"] == []
+    assert found["role_installs"] == []
+    assert found["artifact_errors"] == []
 
 
 @pytest.mark.feature("hive-config-managed-artifacts")

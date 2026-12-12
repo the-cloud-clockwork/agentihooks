@@ -1,0 +1,18 @@
+{
+  "id": "profile-home-retire-unshipped",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-root-smith-onboard-skill",
+  "behaviour": "A profile counts as shipped only when a built in profile, package role, linked profile or a folder the linked bundle tracks in git supplies it. A profile no source ships that the bundle git history once held is retired: agentihooks init removes its compiled homes and named link instead of rendering them again, keeps its codex rollouts, and spares a home a live process uses or one inside the launch grace. Bundles outside git never retire a profile.",
+  "seam": "scripts.profiles.shipped.tracked and retired, scripts.profiles.homes.retire, scripts.profiles.render.rerender from scripts.install.cmd_init_unified",
+  "tests": [
+    "tests/test_profile_shipped.py::test_tracked_lists_only_the_profile_folders_git_tracks",
+    "tests/test_profile_shipped.py::test_tracked_is_unknown_outside_a_git_checkout_or_below_its_top",
+    "tests/test_profile_shipped.py::test_a_profile_the_bundle_history_held_and_no_source_ships_is_retired",
+    "tests/test_profile_shipped.py::test_built_in_package_and_linked_profiles_are_never_retired",
+    "tests/test_profile_shipped.py::test_a_bundle_outside_git_never_retires_a_profile",
+    "tests/test_profile_homes.py::test_retire_removes_every_home_and_the_name_and_keeps_codex_rollouts",
+    "tests/test_profile_homes.py::test_retire_removes_a_legacy_folder",
+    "tests/test_profile_homes.py::test_retire_spares_a_home_in_use_or_inside_the_launch_grace",
+    "tests/test_profile_render.py::test_init_retires_a_home_whose_profile_the_bundle_stopped_shipping"
+  ]
+}

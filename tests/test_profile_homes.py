@@ -139,3 +139,41 @@ def test_a_legacy_folder_goes_once_unused_and_the_name_links_to_the_current_home
 
     assert (root / "eng").is_symlink() and (root / "eng").resolve() == second.resolve()
     assert not first.exists()
+
+
+@pytest.mark.feature("profile-home-retire-unshipped")
+def test_retire_removes_every_home_and_the_name_and_keeps_codex_rollouts(root):
+    current = homes.fresh(root, "smith", {"n": 1})
+    homes.promote(root, "smith", current)
+    _write(current / "codex" / "sessions" / "rollout-1-abc.jsonl", "{}")
+    stale = homes.fresh(root, "smith", {"n": 2})
+
+    assert homes.retire(root, "smith")
+
+    assert not (root / "smith").exists() and not (root / "smith").is_symlink()
+    assert not (root / homes.HOMES / "smith").exists() and not stale.exists()
+    assert (homes.rollouts(root, "smith") / "sessions" / "rollout-1-abc.jsonl").is_file()
+
+
+@pytest.mark.feature("profile-home-retire-unshipped")
+def test_retire_removes_a_legacy_folder(root):
+    legacy = _write(root / "smith" / "claude" / "settings.json", "{}").parent.parent
+
+    assert homes.retire(root, "smith")
+
+    assert not legacy.exists()
+
+
+@pytest.mark.feature("profile-home-retire-unshipped")
+@pytest.mark.parametrize("held", ["live", "grace"])
+def test_retire_spares_a_home_in_use_or_inside_the_launch_grace(root, monkeypatch, held):
+    home = homes.fresh(root, "smith", {})
+    homes.promote(root, "smith", home)
+    if held == "live":
+        monkeypatch.setattr(homes, "live_homes", lambda: [(home / "claude").resolve()])
+    else:
+        monkeypatch.setattr(homes, "GRACE_SECONDS", 600)
+
+    assert not homes.retire(root, "smith")
+
+    assert (root / "smith").resolve() == home.resolve()
