@@ -311,8 +311,7 @@ def test_release_keeps_waiter_renewals_and_checks_ownership_after_the_probe(
 
     def request(method: str, path: str, body: Any = None) -> Any:
         if method == "PUT" and (
-            cluster.lease is None
-            or body["metadata"]["resourceVersion"] != cluster.lease["metadata"]["resourceVersion"]
+            cluster.lease is None or body["metadata"]["resourceVersion"] != cluster.lease["metadata"]["resourceVersion"]
         ):
             raise module.Conflict()
         return original(method, path, body)
