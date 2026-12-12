@@ -17,6 +17,11 @@
     "tests/tick/steps/test_slave_respawn.py::test_without_a_ledger_the_master_is_still_told_once_per_episode",
     "tests/tick/steps/test_slave_respawn.py::test_a_refused_item_close_keeps_the_record_until_the_master_item_closes",
     "tests/tick/steps/test_slave_respawn.py::test_one_pass_reports_every_retired_orphan_and_every_settled_seat",
-    "tests/tick/steps/test_slave_respawn.py::test_a_dead_slave_awaiting_resume_keeps_its_alert_open"
+    "tests/tick/steps/test_slave_respawn.py::test_a_dead_slave_awaiting_resume_keeps_its_alert_open",
+    "tests/tick/steps/test_slave_respawn.py::test_tell_returns_empty_once_the_item_already_reached_the_master",
+    "tests/tick/steps/test_slave_respawn.py::test_tell_names_the_paired_master_when_the_inbox_refuses",
+    "tests/tick/steps/test_slave_respawn.py::test_alert_does_nothing_once_both_the_raise_and_the_tell_already_succeeded",
+    "tests/tick/steps/test_slave_respawn.py::test_alert_computes_the_item_id_from_the_seat_and_since_ms",
+    "tests/tick/steps/test_slave_respawn.py::test_alert_does_not_retell_the_master_once_told_already_succeeded"
   ]
 }

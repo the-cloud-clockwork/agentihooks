@@ -378,3 +378,68 @@ def test_a_dead_slave_awaiting_resume_keeps_its_alert_open(swarm: RedisStore) ->
     assert _pass(swarm, runtime, ledger, START_MS) == []
     assert ledger.closed == [] and runtime.spawned == []
     assert _record(swarm)[slave_seats.RAISED] is True
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_tell_returns_empty_once_the_item_already_reached_the_master(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox.store import DuplicateItem, InboxStore
+
+    def duplicate(*args: Any, **kwargs: Any) -> None:
+        raise DuplicateItem("dup")
+
+    monkeypatch.setattr(InboxStore, "send", duplicate)
+    assert slave_seats._tell(swarm, SLUG, SLAVE_FRONT, "text", "item-1") == ""
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_tell_names_the_paired_master_when_the_inbox_refuses(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox.store import InboxError, InboxStore
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise InboxError("inbox down")
+
+    monkeypatch.setattr(InboxStore, "send", refuse)
+    result = slave_seats._tell(swarm, SLUG, SLAVE_FRONT, "text", "item-1")
+    assert result == slave_seats.NO_ITEM.format(master=FRONT, seat=SLAVE_FRONT, error="inbox down")
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_alert_does_nothing_once_both_the_raise_and_the_tell_already_succeeded(swarm: RedisStore) -> None:
+    record = {"failures": 3, "since_ms": START_MS, "error": "x", slave_seats.RAISED: True, slave_seats.TOLD: True}
+    swarm.redis.hset(swarm.key(SLUG, slave_seats.RESPAWN), SLAVE_FRONT, json.dumps(record))
+    master = AgentRecord("sw-master-1", "master", "master", seat=FRONT)
+    assert slave_seats._alert(SLUG, swarm, Ledger(), SLAVE_FRONT, master) == []
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_alert_computes_the_item_id_from_the_seat_and_since_ms(swarm: RedisStore) -> None:
+    since_ms = START_MS + 12345
+    record = {"failures": 3, "since_ms": since_ms, "error": "x"}
+    swarm.redis.hset(swarm.key(SLUG, slave_seats.RESPAWN), SLAVE_FRONT, json.dumps(record))
+    master = AgentRecord("sw-master-1", "master", "master", seat=FRONT)
+    slave_seats._alert(SLUG, swarm, Ledger(), SLAVE_FRONT, master)
+    assert _record(swarm)["item"] == slave_seats._item_id(SLAVE_FRONT, since_ms)
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_alert_does_not_retell_the_master_once_told_already_succeeded(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox.store import InboxStore
+
+    record = {"failures": 3, "since_ms": START_MS, "error": "x", slave_seats.TOLD: True}
+    swarm.redis.hset(swarm.key(SLUG, slave_seats.RESPAWN), SLAVE_FRONT, json.dumps(record))
+    master = AgentRecord("sw-master-1", "master", "master", seat=FRONT)
+
+    def fail_if_called(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("tell should not run again once told already succeeded")
+
+    monkeypatch.setattr(InboxStore, "send", fail_if_called)
+    ledger = Ledger()
+    actions = slave_seats._alert(SLUG, swarm, ledger, SLAVE_FRONT, master)
+    assert ledger.raised
+    assert slave_seats.ALERTED.format(seat=SLAVE_FRONT, master=FRONT) in actions
