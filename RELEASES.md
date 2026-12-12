@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1474 · 2026-12-12
+
+### 2026-12-12 · 3b50b02d4a01 · #15777 · @agenticore-app
+
+**Restore report crons for existing slave seats**
+
+This change fixes a gap where slaves placed before report scheduling existed would never get a report cron restored after a controller upgrade, because the controller skipped already-owned seats before checking for the cron. Now, on every controller pass, the existing locked scheduler helper is called for already-owned slave seats too, ensuring each paired slave and its master has exactly one report cron, deduplicated and with stable job identity. This matters because it lets operators repair missing report jobs on older slaves without re-placing them, restoring the required thirty-minute report cadence to masters without risking duplicate or misdirected jobs.
+
 ## v2.17.1473 · 2026-12-12
 
 ### 2026-12-12 · 26069033afe7 · #14394 · @nestorcolt
