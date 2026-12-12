@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import capacity, cli, commands
+from scripts.swarm import autoscale, capacity, cli, commands, plan_cap_floor
 from scripts.swarm.store import RedisStore, SwarmConfig
 from tests.swarm.test_capacity import account
 from tests.swarm.test_cli import env, run
@@ -52,6 +52,20 @@ def test_a_pinned_zero_plan_cap_still_gets_one_seat_while_plan_work_is_ready() -
     config = SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, max_plan=0, scaling="auto", caps_pinned=True)
     last = decisions(config, {**DEMAND, "plan": 2})[-1]
     assert (last.max_plan, last.max_eng <= 2, last.max_ci <= 1) == (1, True, True)
+
+
+@pytest.mark.feature("swarm-tab-caps-hold-in-auto")
+def test_held_bounds_each_stored_lane_and_passes_other_lanes_through() -> None:
+    config = SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, max_plan=0, max_review=1, caps_pinned=True)
+    caps = {"eng": 5, "ci": 4, "plan": 3, autoscale.REVIEW: 3, "other": 7}
+    held = plan_cap_floor.held(config, caps, {"eng": 0, "ci": 0, "plan": 2})
+    assert held == {"eng": 2, "ci": 1, "plan": 1, autoscale.REVIEW: 1, "other": 7}
+
+
+def test_held_leaves_unpinned_ceilings_alone() -> None:
+    config = SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, max_plan=0, caps_pinned=False)
+    caps = {"eng": 5, "ci": 4, "plan": 3}
+    assert plan_cap_floor.held(config, caps, {"plan": 2}) == caps
 
 
 @pytest.mark.feature("swarm-tab-caps-hold-in-auto")
