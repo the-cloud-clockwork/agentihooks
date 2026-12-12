@@ -801,7 +801,7 @@ def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> di
     hosted = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 
-    report = {"names": sorted(herdr.live_names()), "panes": {}, "executions": {}}
+    report = {"names": sorted(herdr.live_names(others=False)), "panes": {}, "executions": {}}
     report["observed_at"] = int(time.time() * 1000)
     report["started_at"] = started_ms()
     admitted = [agent for _, agent in records if not agent.runtime_target and agent.hive == local_id]

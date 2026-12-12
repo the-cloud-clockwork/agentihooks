@@ -648,3 +648,56 @@ def test_a_process_absence_another_hive_observed_keeps_that_hive_and_the_transpo
             "threshold": "assigned launch must match",
         }
     ]
+
+
+@pytest.mark.feature("hive-names-own-codex-agents")
+def test_a_managed_server_on_another_host_is_not_live_on_this_host(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("socket.gethostname", lambda: "new-pod")
+    rig.bindings.put(SLUG, replace(rig.record, state=CONNECTED, host_id="old-pod"))
+    assert rig.agent.name not in rig.runner.live_names()
+
+    rig.bindings.put(SLUG, replace(rig.record, state=CONNECTED, host_id="new-pod"))
+    assert rig.agent.name in rig.runner.live_names()
+
+
+@pytest.mark.feature("hive-names-own-codex-agents")
+def test_a_managed_server_on_another_host_stays_live_only_while_another_hive_lists_it(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import hive_state, reports
+
+    monkeypatch.setattr("socket.gethostname", lambda: "root-pod")
+    monkeypatch.setenv("SWARM_HIVE_ID", "root")
+    rig.bindings.put(SLUG, replace(rig.record, state=CONNECTED, host_id="hive-b-pod"))
+    for hive, names in (("root", [rig.agent.name]), ("hive-b", [])):
+        hive_state.indexed(rig.store.redis, hive, True)
+        rig.store.redis.set(reports.key(hive), json.dumps({"names": names}))
+    assert rig.agent.name not in rig.runner.live_names()
+
+    rig.store.redis.set(reports.key("hive-b"), json.dumps({"names": [rig.agent.name]}))
+    assert rig.agent.name in rig.runner.live_names()
+
+
+@pytest.mark.feature("hive-names-own-codex-agents")
+def test_smoke_a_codex_agent_whose_hive_pod_restarted_vanishes_from_its_hive_report(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import daemon, hive_state, reports
+
+    launched = 1_000_000
+    rig.store.put_agent(SLUG, replace(rig.agent, hive="hive-a", launched_at=launched))
+    rig.bindings.put(SLUG, replace(rig.record, state=CONNECTED, host_id="old-pod"))
+    monkeypatch.setattr("socket.gethostname", lambda: "new-pod")
+    monkeypatch.setattr("scripts.swarm_v2.runtime.process.started_ms", lambda: launched + 60_000)
+    monkeypatch.setenv("SWARM_HIVE_ID", "hive-a")
+    hive_state.indexed(rig.store.redis, "hive-b", True)
+    rig.store.redis.set(reports.key("hive-b"), json.dumps({"names": [rig.agent.name]}))
+
+    report = daemon.execution_report(rig.store.redis, "hive-a", rig.runner)
+    assert rig.agent.name not in report["names"]
+
+    rig.store.redis.set(reports.key("hive-a"), json.dumps(report))
+    agent = next(a for a in rig.store.agents(SLUG) if a.name == rig.agent.name)
+    assert reports.Reports(rig.store.redis).vanished(agent, launched + reports.STARTUP_MS)
