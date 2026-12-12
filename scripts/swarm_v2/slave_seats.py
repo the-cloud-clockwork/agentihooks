@@ -18,6 +18,16 @@ SPAWNED = "spawned slave {name} in seat {seat}"
 FAILED = "slave spawn failed in seat {seat}: {error}"
 RETIRED = "retired orphaned slave {name} in seat {seat}: its master seat is no longer live"
 STUCK = "could not retire orphaned slave {name}, retrying next tick"
+RESPAWN = "slave-respawn"
+ALERT_SOURCE = "slave"
+WAITING = "slave seat {seat} waits for its relaunch until {at} after {failures} failed launches"
+ALERTED = "raised the slave down alert for seat {seat} and told {master}"
+RECOVERED = "slave seat {seat} is live again: closed its slave down alert"
+
+
+def backoff_ms(failures: int) -> int:
+    """The wait before the next launch of a slave seat after its given count of consecutive failed launches."""
+    return 0
 
 
 def launch_front(slug: str, lane: str, seat: str) -> bool:
@@ -111,7 +121,15 @@ def taken_slave_seats(store: RedisStore, slug: str, live_names: set[str]) -> set
     return {a.seat for a in store.agents(slug) if a.lane == SLAVE and (a.state != "finished" or a.name in live_names)}  # pyright: ignore[reportUnknownMemberType]
 
 
-def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int) -> list[str]:
+def run(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    runtime: Any,
+    doc: dict[str, Any],
+    now_ms: int,
+    ledger: Any = None,
+) -> list[str]:
     """Keep exactly one slave per live master seat: retire a slave whose master seat is no longer live, then launch
     one for every paired master seat still without a slave; resuming a dead slave in its own conversation runs
     through the generic dead agent pass, since a slave counts as owned the same as a master there."""
