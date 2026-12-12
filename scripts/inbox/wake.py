@@ -414,9 +414,9 @@ def _wake(redis: Any, slug: str, herdr: Any, agent: Any, tried: dict[str, str | 
 
 
 def _try_wake(redis: Any, slug: str, herdr: Any, agent: Any) -> str | None:
-    host = ""
+    host = reports.host(agent) or reports.admitted(agent)
     try:
-        if host := reports.host(agent) or reports.admitted(agent):
+        if host:
             if reports.Reports(redis).read(host) is None:
                 return f"hive {host} is not reporting"
             if why := _hive_wake(redis, host, slug, agent):
@@ -440,8 +440,8 @@ def _hive_wake(redis: Any, host: str, slug: str, agent: Any) -> str | None:
 
     orders, key = Orders(redis), idle.key(slug, HIVE_WAKE, agent.name)
     prefix = f"wake:{agent.execution_id}:{agent.generation}:"
-    last = redis.get(key) or ""
-    if last.startswith(prefix):
+    last = redis.get(key)
+    if last and last.startswith(prefix):
         ack = orders.command_ack(host, last)
         if ack is None or ack.status != DONE:
             redis.delete(key)

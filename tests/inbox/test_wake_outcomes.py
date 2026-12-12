@@ -34,8 +34,8 @@ def outcomes(inbox: InboxStore, item: Item) -> list[tuple[str, str]]:
     return [(e["event"], e["reason"]) for e in inbox.history(item.id) if e.get("event") in wake.OUTCOMES]
 
 
-def stamps(inbox: InboxStore, item: Item) -> list[int]:
-    return [e["at"] for e in inbox.history(item.id) if e.get("event") in wake.OUTCOMES]
+def stamps(inbox: InboxStore, item: Item) -> list[tuple[str, int]]:
+    return [(e["by"], e["at"]) for e in inbox.history(item.id) if e.get("event") in wake.OUTCOMES]
 
 
 def woken(inbox: InboxStore, item: Item) -> int:
@@ -61,7 +61,7 @@ def test_a_hive_that_stopped_reporting_records_why_the_wake_failed(
     redis.delete(reports.key("m1"))
     actions = run(redis, [remote], item.created_at + 1)
     assert outcomes(member, item) == [(wake.WAKE_FAILED, "hive m1 is not reporting")]
-    assert stamps(member, item) == [item.created_at + 1]
+    assert stamps(member, item) == [(wake.BY, item.created_at + 1)]
     assert f"wake of {remote.name} for message {item.id} failed: hive m1 is not reporting" in actions
     assert woken(member, item) == 0
 
@@ -92,9 +92,26 @@ def test_a_codex_pane_that_cannot_be_prompted_when_mail_lands_records_why() -> N
     actions = wake.wake_now(inbox, "sw", [codex], Broken({"p2": "idle"}), item.created_at + 1, W)
     reason = f"herdr could not prompt {codex.name}: herdr hung"
     assert outcomes(inbox, item) == [(wake.WAKE_FAILED, reason)]
-    assert stamps(inbox, item) == [item.created_at + 1]
+    assert stamps(inbox, item) == [(wake.BY, item.created_at + 1)]
     assert f"wake of {codex.name} for message {item.id} failed: {reason}" in actions
     assert woken(inbox, item) == 0
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_an_immediate_wake_and_a_failed_one_both_reach_the_tick_log() -> None:
+    import fakeredis
+
+    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    ready = AgentRecord("sw-eng-2", "eng", "t2", pane_id="p2", harness="codex")
+    hung = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1", harness="codex")
+    first = inbox.send(MASTER_NAME, ready.name, "review mine")
+    second = inbox.send(MASTER_NAME, hung.name, "review my diff")
+    herdr = PaneOneHung({"p1": "idle", "p2": "idle"})
+    actions = wake.wake_now(inbox, "sw", [ready, hung], herdr, second.created_at + 1, W)
+    assert f"woke {ready.name} for message {first.id}" in actions
+    assert (
+        f"wake of {hung.name} for message {second.id} failed: herdr could not prompt {hung.name}: herdr hung" in actions
+    )
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
@@ -114,18 +131,16 @@ def test_a_failed_wake_and_a_wake_in_one_pass_both_reach_the_tick_log() -> None:
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
-def test_a_hive_lookup_that_raises_names_the_local_prompt_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_prompt_failure_with_no_message_is_named_by_its_type() -> None:
     import fakeredis
 
-    def lookup_fails(agent: Any) -> str:
-        raise RuntimeError("hive id unreadable")
+    class Silent(FakeHerdr):
+        def prompt(self, agent: Any, text: str) -> None:
+            raise TimeoutError
 
-    monkeypatch.setattr(reports, "host", lookup_fails)
     local = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1")
-    herdr = FakeHerdr({"p1": "idle"})
-    why = wake._try_wake(fakeredis.FakeRedis(decode_responses=True), "sw", herdr, local)
-    assert why == f"herdr could not prompt {local.name}: hive id unreadable"
-    assert herdr.prompts == []
+    why = wake._try_wake(fakeredis.FakeRedis(decode_responses=True), "sw", Silent({"p1": "idle"}), local)
+    assert why == f"herdr could not prompt {local.name}: TimeoutError"
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
@@ -148,8 +163,28 @@ def test_a_hive_pane_with_no_hook_beat_records_the_skipped_wake(
     actions = run(redis, [remote], item.created_at + 1)
     reason = f"no hook beat from {remote.name}, read as working"
     assert outcomes(member, item) == [(wake.WAKE_SKIPPED, reason)]
+    assert stamps(member, item) == [(wake.BY, item.created_at + 1)]
     assert f"wake of {remote.name} for message {item.id} skipped: {reason}" in actions
     assert hive_wakes(redis) == []
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_two_skipped_wakes_in_one_pass_both_reach_the_tick_log(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    _, item = mail
+    first = remote_codex(redis, agent)
+    second = remote_codex(redis, AgentRecord("sw-eng-7", "eng", "t7"))
+    other = InboxStore(redis).send(MASTER_NAME, second.name, "second contract")
+    actions = run(redis, [first, second], other.created_at + 1)
+    assert (
+        f"wake of {first.name} for message {item.id} skipped: no hook beat from {first.name}, read as working"
+        in actions
+    )
+    assert (
+        f"wake of {second.name} for message {other.id} skipped: no hook beat from {second.name}, read as working"
+        in actions
+    )
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
