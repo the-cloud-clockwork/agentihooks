@@ -168,6 +168,7 @@ def test_a_hive_pane_with_no_hook_beat_records_the_skipped_wake(
     assert hive_wakes(redis) == []
 
 
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
 def test_two_skipped_wakes_in_one_pass_both_reach_the_tick_log(
     redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
 ) -> None:
