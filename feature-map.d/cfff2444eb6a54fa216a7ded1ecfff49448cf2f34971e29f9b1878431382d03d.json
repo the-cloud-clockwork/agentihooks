@@ -18,6 +18,7 @@
     "tests/tick/steps/test_master_revive.py::test_revive_master_takes_the_budget_and_respawns_the_seat_under_the_tick_lock",
     "tests/tick/steps/test_master_revive.py::test_respawn_seat_fills_an_empty_numbered_seat_and_leaves_a_taken_one",
     "tests/tick/steps/test_master_revive.py::test_respawn_seat_drops_the_gone_front_door_master_and_forces_its_launch",
-    "tests/tick/steps/test_master_revive.py::test_the_slave_prompt_puts_the_revive_command_first_when_its_master_is_down"
+    "tests/tick/steps/test_master_revive.py::test_the_slave_prompt_puts_the_revive_command_first_when_its_master_is_down",
+    "tests/tick/steps/test_master_revive.py::test_a_refused_alert_is_raised_on_the_next_pass_and_a_refused_close_is_retried"
   ]
 }

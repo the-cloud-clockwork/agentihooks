@@ -384,9 +384,9 @@ SLAVE_SEATS = CallStep(
     _slave_seats,
     needs=RESUMED,
     reads=pass_domains("config", "doc"),
-    writes=frozenset({Domain("slave respawn")}),
+    writes=frozenset({Domain("slave respawn"), Domain("master down")}),
     lane=Lane("tick"),
-    effects=frozenset({"inbox", "ledger"}),
+    effects=frozenset({"inbox", "ledger", "runtime", "processes", "source_control"}),
     feature="slave-seat-tick-step",
     kept=True,
     placing=True,
@@ -542,24 +542,48 @@ def respawn_master(slug: Any, store: Any, runtime: Any, now_ms: Any) -> Any:
 
     def respawn(config: Any, held: Any) -> Any:
         fenced = tools.runtime.fence(held, controller.LOCAL, deadline=_lease_deadline())
-        live, actions = fenced.live_names(), []
-        for agent in store.agents(slug):
-            gone = agent.state not in ("finished", "starting") and agent.name not in live
-            if agent.lane == tick.MASTER and gone and tick.master_seats.is_lead(slug, agent):
-                tools.coordination.store_write("drop_agent", (slug, agent.name), {}, deadline=_lease_deadline())
-                actions.append(f"dropped the gone master {agent.name}")  # pyright: ignore[reportUnknownMemberType]
-        return actions + (
-            tick._recover_master(slug, config, store, fenced, now_ms)
-            or tick._master(slug, config, store, fenced, now_ms)
-        )
+        return _respawn_front(slug, config, store, fenced, now_ms, _coordinated_drop(slug, tools))
 
     return tick._under_tick_lock(slug, store, respawn, "respawn master", tools.coordination)
+
+
+def _coordinated_drop(slug: str, tools: Any) -> Callable[[str], Any]:
+    """Drop a gone master record through the coordination port of a master placement."""
+    return lambda name: tools.coordination.store_write("drop_agent", (slug, name), {}, deadline=_lease_deadline())
+
+
+def _respawn_front(
+    slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any, drop: Callable[[str], Any], forced: bool = False
+) -> Any:
+    """Drop the front door's gone lead masters, then adopt a live one or launch the next."""
+    live, actions = runtime.live_names(), []
+    for agent in store.agents(slug):
+        gone = agent.state not in ("finished", "starting") and agent.name not in live
+        if agent.lane == tick.MASTER and gone and tick.master_seats.is_lead(slug, agent):
+            drop(agent.name)
+            actions.append(f"dropped the gone master {agent.name}")  # pyright: ignore[reportUnknownMemberType]
+    launch = partial(tick._master, forced=True) if forced else tick._master
+    return actions + (
+        tick._recover_master(slug, config, store, runtime, now_ms) or launch(slug, config, store, runtime, now_ms)
+    )
 
 
 def revive_master(slug: str, store: RedisStore, runtime: Any, now_ms: int, seat: str) -> list[str]:
     """Respawn master seat ``seat`` for its slave or the operator under the tick lock, through the respawn budget the
     night watch shares."""
-    raise NotImplementedError(seat)
+    from scripts.swarm import controller
+    from scripts.swarm_v2 import slave_seats
+
+    tools = _master_tools(slug, store, runtime)
+
+    def revive(config: Any, held: Any) -> list[str]:
+        fenced = tools.runtime.fence(held, controller.LOCAL, deadline=_lease_deadline())
+        drop = _coordinated_drop(slug, tools)
+        return slave_seats.revive(
+            store, slug, seat, now_ms, lambda: respawn_seat(slug, store, fenced, seat, now_ms, {}, drop)
+        )
+
+    return tick._under_tick_lock(slug, store, revive, "revive master", tools.coordination)
 
 
 def respawn_seat(
@@ -573,7 +597,14 @@ def respawn_seat(
 ) -> list[str]:
     """Respawn one master seat inside a held tick lock: the front door by adoption or a forced launch once its gone
     masters are dropped, a numbered seat through the seat fill when nobody holds it."""
-    raise NotImplementedError(seat)
+    from scripts.swarm_v2 import master_fill
+
+    config = store.config(slug)
+    if seat == tick.MASTER:
+        return _respawn_front(slug, config, store, runtime, now_ms, drop or partial(store.drop_agent, slug), True)
+    if tick.seat_address(slug, seat) in master_fill.taken_seats(store, slug, runtime.live_names()):  # pyright: ignore[reportUnknownMemberType]
+        return []
+    return [master_fill._place(slug, config, store, runtime, seat, now_ms, doc)]  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
 
 
 def place_master(slug: Any, store: Any, runtime: Any, now_ms: Any) -> Any:

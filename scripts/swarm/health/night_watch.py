@@ -217,23 +217,35 @@ def read(store, slug: str) -> dict:
 
 def respawn_key(seat: str) -> str:
     """The night watch state key of a master seat's respawn times; the front door keeps the night watch's own list."""
-    raise NotImplementedError(seat)
+    return "respawns" if seat == MASTER else f"respawns {seat}"
 
 
 def recent_respawns(state: dict[str, Any], seat: str, now_ms: int) -> list[int]:
     """The respawn times of a master seat inside the rolling hour."""
-    raise NotImplementedError(seat)
+    return [at for at in state.get(respawn_key(seat), []) if now_ms - at < RESPAWN_WINDOW_MS]
 
 
 def next_respawn_ms(recent: list[int], now_ms: int) -> int:
     """0 when the shared budget allows a respawn now, else the earliest time it does."""
-    raise NotImplementedError(now_ms)
+    if len(recent) >= RESPAWNS:
+        return min(recent) + RESPAWN_WINDOW_MS
+    if recent and now_ms - max(recent) < REVIVE_GAP_MS:
+        return max(recent) + REVIVE_GAP_MS
+    return 0
 
 
 def take_respawn(store: Any, slug: str, seat: str, now_ms: int) -> int:
     """Record one respawn of a master seat in the budget the night watch shares: 0 when taken, else the next allowed
     time."""
-    raise NotImplementedError(seat)
+    key = store.key(slug, KEY)
+    raw = store.redis.get(key)
+    state = json.loads(raw) if raw else {}
+    recent = recent_respawns(state, seat, now_ms)
+    if wait := next_respawn_ms(recent, now_ms):
+        return wait
+    state[respawn_key(seat)] = [*recent, now_ms]
+    state["generation"] = state.get("generation", 0) + 1
+    return 0 if store.redis.eval(CAS, 1, key, raw or "", json.dumps(state)) else now_ms
 
 
 def run(watch: Watch) -> list[str]:
