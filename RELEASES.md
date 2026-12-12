@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1479 · 2026-12-12
+
+### 2026-12-12 · c64f79888f3f · #15372 · @agenticore-app
+
+**List only a hive's own Codex agents in its live names**
+
+This change fixes a bug where every hive listed every hub-admitted Codex agent as live, even ones bound to another host's pod, because `live_names` treated a foreign-host transport record as live. Now a managed Codex agent only counts as live on its own host, so when a Codex agent's hive pod restarts, it correctly disappears from that hive's report and the existing vanished/reap logic can retire its stale claim, seat and inbox instead of leaving them stuck for hours. This directly addresses the ci 12711 incident where an agent sat stale for 4.2 hours with undelivered nudges.
+
 ## v2.17.1477 · 2026-12-12
 
 ### 2026-12-12 · 5f1f68615cbd · #15784 · @nestorcolt
