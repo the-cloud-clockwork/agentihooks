@@ -217,7 +217,7 @@ def checkpoint_text(args: argparse.Namespace, environ: Mapping[str, str]) -> str
     seat = sources.address(environ)
     if not seat.startswith("master@"):
         return NONE
-    return checkpoints.latest(seat.split("@", 1)[1], args.limit) or NONE
+    return checkpoints.latest(seat.removeprefix("master@"), args.limit) or NONE
 
 
 def brief_text(brief: sources.Brief, max_bytes: int, *_: object) -> str:
@@ -225,7 +225,7 @@ def brief_text(brief: sources.Brief, max_bytes: int, *_: object) -> str:
         return render(brief, max_bytes)
     from scripts.swarm import checkpoints
 
-    records = checkpoints.latest(brief.seat.split("@", 1)[1])
+    records = checkpoints.latest(brief.seat.removeprefix("master@"))
     if not records:
         return render(brief, max_bytes)
     part = Part("Checkpoints", records, "agentihooks seat checkpoints")

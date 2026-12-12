@@ -40,7 +40,7 @@ def pending(slug: str, session: str) -> Turn | None:
     path = pending_path(slug, session)
     if not path.exists():
         return None
-    return Turn(**json.loads(path.read_text()))
+    return Turn(**json.loads(path.read_bytes()))
 
 
 def begin(slug: str, session: str, words: str, transcript: str = "") -> None:
@@ -48,12 +48,12 @@ def begin(slug: str, session: str, words: str, transcript: str = "") -> None:
     root = directory(slug)
     root.mkdir(parents=True, exist_ok=True)
     record = f"{stamp.replace(':', '')}-{uuid4().hex}.md"
-    (root / record).write_text(f"# Checkpoint {stamp}\n\n## Operator\n{words}\n", encoding="utf-8")
+    (root / record).write_bytes(f"# Checkpoint {stamp}\n\n## Operator\n{words}\n".encode())
     path = pending_path(slug, session)
     path.parent.mkdir(parents=True, exist_ok=True)
     source = Path(transcript) if transcript else None
     offset = source.stat().st_size if source is not None and source.exists() else 0
-    path.write_text(json.dumps(asdict(Turn(record, transcript, offset))), encoding="utf-8")
+    path.write_bytes(json.dumps(asdict(Turn(record, transcript, offset))).encode())
 
 
 def forget(slug: str, session: str) -> None:
@@ -64,11 +64,11 @@ def finish(slug: str, session: str, answer: str) -> None:
     turn = pending(slug, session)
     if turn is None:
         return
-    with (directory(slug) / turn.record).open("a", encoding="utf-8") as target:
-        target.write(f"\n## Master\n{answer}\n")
+    with (directory(slug) / turn.record).open("ab") as target:
+        target.write(f"\n## Master\n{answer}\n".encode())
     forget(slug, session)
 
 
 def latest(slug: str, limit: int = 3) -> str:
     paths = sorted(directory(slug).glob("*.md"), reverse=True)[:limit]
-    return "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
+    return "\n\n".join(path.read_bytes().decode() for path in paths)

@@ -20,17 +20,19 @@ def slug_for(session: str) -> str:
 
 
 def prompt(payload: Mapping[str, Any], typed: bool) -> None:
-    session = payload.get("session_id", "")
+    session = payload.get("session_id")
+    if not session:
+        return
     slug = slug_for(session)
-    if not slug or not session:
+    if not slug:
         return
     from scripts.swarm import checkpoints
 
     with checkpoints.locked(slug, session):
         checkpoints.forget(slug, session)
-        words = payload.get("prompt", "")
+        words = payload.get("prompt")
         if typed and words and not scan(words, mode="strict"):
-            checkpoints.begin(slug, session, words, payload.get("transcript_path", ""))
+            checkpoints.begin(slug, session, words, payload.get("transcript_path") or "")
 
 
 def final_text(entry: dict[str, Any]) -> str | None:
@@ -71,9 +73,11 @@ def transcript_answer(path: str, offset: int) -> str:
 
 
 def stop(payload: Mapping[str, Any]) -> None:
-    session = payload.get("session_id", "")
+    session = payload.get("session_id")
+    if not session:
+        return
     slug = slug_for(session)
-    if not slug or not session:
+    if not slug:
         return
     from scripts.swarm import checkpoints
 

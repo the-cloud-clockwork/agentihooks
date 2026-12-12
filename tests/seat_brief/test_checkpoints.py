@@ -67,3 +67,43 @@ def test_checkpoint_command_reports_an_empty_store(home: Path, capsys: pytest.Ca
     assert seat_brief.main(["checkpoints"], environ()) == 0
     assert "none" in capsys.readouterr().out.lower()
     assert not (home / "sw" / "master" / "checkpoints").exists()
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_checkpoint_help_limit_errors_and_default_three_records(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exited:
+        seat_brief.main(["--help"], environ())
+    assert exited.value.code == 0
+    assert "Print newest master interaction records" in capsys.readouterr().out
+    for limit in ("0", "-1"):
+        assert seat_brief.main(["checkpoints", "--limit", limit], environ()) == 1
+        assert capsys.readouterr().err == "seat brief: checkpoint limit must be positive\n"
+    for index in range(4):
+        record(home, f"2026-12-1{index}.md", f"operator {index}\nmaster {index}")
+    assert seat_brief.main(["checkpoints"], environ()) == 0
+    output = capsys.readouterr().out
+    assert "operator 0" not in output
+    assert all(f"operator {index}" in output for index in (1, 2, 3))
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_master_brief_keeps_small_checkpoints_whole_and_reserves_room_for_other_sections(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from dataclasses import replace
+
+    record(home, "2026-12-12.md", "operator asks\nmaster " + "x" * 320)
+    assert seat_brief.main(["brief"], environ(AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES="1200")) == 0
+    output = capsys.readouterr().out
+    assert "x" * 320 in output
+    source = sources.find(environ())
+    assert source is not None
+    brief = source.brief()
+    assert brief is not None
+    brief = replace(brief, culture="culture\n" + "é" * 10000, handoff="handoff\n" + "é" * 10000)
+    text = seat_brief.brief_text(brief, 1600)
+    assert len((text + "\n").encode()) <= 1600
+    record(home, "2026-12-13.md", "operator\nmaster\n" + "é" * 10000)
+    text = seat_brief.brief_text(brief, 1600)
+    assert "Checkpoints clipped:" in text
+    assert "; read it whole with agentihooks seat checkpoints." in text

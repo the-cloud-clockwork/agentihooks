@@ -20,6 +20,10 @@
     "tests/context/test_master_checkpoints.py::test_secret_scan_excludes_prompt_and_answer_before_persistence",
     "tests/context/test_master_checkpoints.py::test_transcript_fallback_captures_each_supported_harness_final",
     "tests/context/test_master_checkpoints.py::test_nonfinal_transcript_messages_do_not_become_checkpoint_answers",
-    "tests/context/test_master_checkpoints.py::test_missing_transcript_does_not_prevent_completing_a_checkpoint"
+    "tests/context/test_master_checkpoints.py::test_missing_transcript_does_not_prevent_completing_a_checkpoint",
+    "tests/swarm/test_checkpoints.py",
+    "tests/context/test_checkpoint_helpers.py",
+    "tests/seat_brief/test_checkpoints.py::test_checkpoint_help_limit_errors_and_default_three_records",
+    "tests/seat_brief/test_checkpoints.py::test_master_brief_keeps_small_checkpoints_whole_and_reserves_room_for_other_sections"
   ]
 }
