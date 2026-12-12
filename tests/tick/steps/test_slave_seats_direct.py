@@ -591,11 +591,39 @@ def test_a_slave_successor_is_told_to_confirm_the_transfer_it_took(
     assert f"confirm-handoff {row['id']}" in texts[0]
 
 
-@pytest.mark.feature("slave-successor-transfer")
-def test_a_failed_slave_spawn_leaves_the_transfer_for_the_next_placement(
+def test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_the_retry(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     row = _slave_transfer(swarm)
+    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, RuntimeError("the launch broke"))
+
+    confirmed = transfers.confirm(swarm, SLUG, task["transfer"]["id"], _placed_slave(swarm), "Read the inbox.", 900)
+
+    assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
+    assert confirmed["retry_of"] == row["id"]
+    assert confirmed["successor"] == name
+    assert confirmed["continuity"]["state"] == "confirmed"
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_capacity_refused_slave_spawn_hands_its_transfer_to_the_next_placement(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _slave_transfer(swarm)
+    refusal = tick.SpawnError("no listed master hive is live: root", "unavailable")
+    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, refusal)
+
+    confirmed = transfers.confirm(swarm, SLUG, row["id"], _placed_slave(swarm), "Read the inbox.", 900)
+
+    assert task["transfer"]["id"] == row["id"]
+    assert confirmed["binding"] == {"state": "pending"}
+    assert confirmed["successor"] == name
+    assert len(transfers.list_transfers(swarm, SLUG)) == 1
+
+
+def _place_after_one_failed_spawn(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> tuple[str, dict[str, Any]]:
     master_agent = AgentRecord(
         "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", account="acc-1", effort="high"
     )
@@ -608,17 +636,10 @@ def test_a_failed_slave_spawn_leaves_the_transfer_for_the_next_placement(
     def failing_once(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> tick.Placed:
         spawns.append((name, task))
         if len(spawns) == 1:
-            raise RuntimeError("the launch broke")
+            raise error
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
     runtime = SimpleNamespace(spawn=failing_once, retire=lambda agent: None)
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 888)
-    name, task = spawns[1]
-
-    confirmed = transfers.confirm(swarm, SLUG, task["transfer"]["id"], _placed_slave(swarm), "Read the inbox.", 900)
-
-    assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
-    assert confirmed["retry_of"] == row["id"]
-    assert confirmed["successor"] == name
-    assert confirmed["continuity"]["state"] == "confirmed"
+    return spawns[1]
