@@ -17,7 +17,3 @@ def own_image(api, namespace, attempts=30):
             return image
     return ""
 
-
-def runs_release(pods, image):
-    # ok: feature-hive-rollout-hook-own-image-waits
-    return all(image_id(pod, "worker-hive") == image for pod in pods)

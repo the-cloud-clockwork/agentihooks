@@ -5,7 +5,7 @@ rules:
     message: >-
       The acquire hook's own rollout image digest is read only through scripts.hive.rollout.own_image, which rereads the
       hook's pod until the kubelet posts the digest. A single read right after the container starts finds no digest yet,
-      so the hook keeps no worker and a stamp only sync recreates a hive already on its release (issue 15798).
+      so the hook keeps no worker and a stamp only sync recreates a hive already on its release.
     patterns:
       - pattern: image_id($POD, "rollout")
       - pattern-not-inside: |
