@@ -8187,14 +8187,23 @@
       ]
     },
     {
+      "id": "lab-manifest-read-unlisted-folder",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-hang",
+      "behaviour": "A stored manifest read at grade start checks each wanted commit's manifest key on its own and lists only the notes folder of the commit it returns, so the scheduler never lists or parses the whole manifest folder of a repository, which held 56293 keys on 12 December and starved the lease handler.",
+      "seam": "scripts.ci_lab.scheduler.StoredManifests over the local object store, Objects.exists",
+      "tests": [
+        "tests/ci_lab/test_scheduler.py::test_a_manifest_read_looks_up_its_commits_and_never_lists_the_manifest_folder"
+      ]
+    },
+    {
       "id": "lab-outside-notes-per-commit",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-outside-notes-per-commit",
-      "behaviour": "A lab grade keeps the dev commit of the dependency manifest its test units were keyed on, and a graded job's outside note is stored under that commit in its repository's manifest folder. A stored manifest read merges only the notes of the returned manifest's commit, so a note written while grades keyed on an older manifest leaves the outside lists and test unit keys of a newer commit unchanged. Every read removes the notes of commits with no stored manifest, including notes written before notes carried a commit, and keeps the notes of stored commits and of other repositories.",
+      "behaviour": "A lab grade keeps the dev commit of the dependency manifest its test units were keyed on, and a graded job's outside note is stored under that commit in its repository's manifest folder. A stored manifest read merges only the notes of the returned manifest's commit, so a note written while grades keyed on an older manifest leaves the outside lists and test unit keys of a newer commit unchanged.",
       "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand, scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store, scripts.ci_lab.scheduler.StoredManifests and scripts.ci_lab.expand_tests.units",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_note_of_an_older_manifest_commit_leaves_a_newer_commit_key_unchanged",
-        "tests/ci_lab/test_scheduler.py::test_a_manifest_read_removes_the_notes_of_commits_with_no_stored_manifest",
         "tests/ci_lab/test_scheduler.py::test_a_grade_that_keyed_no_manifest_writes_no_outside_note",
         "tests/ci_lab/test_store.py::test_objects_remove_one_path_and_take_a_missing_one_as_gone"
       ]

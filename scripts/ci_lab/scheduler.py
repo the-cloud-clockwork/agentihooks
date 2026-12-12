@@ -2222,38 +2222,28 @@ class StoredManifests:
 
     def __call__(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         """Return the manifest of the first commit that has one stored, with the notes of its commit merged into its
-        test records, or among the newest one fetched, which no note names yet; None when none has. Every call first
-        removes the notes of commits with no stored manifest."""
+        test records, or among the newest one fetched, which no note names yet; None when none has. Each commit's
+        manifest key is looked up on its own, so a read never lists the whole folder."""
         slug = _slug(repo)
         folder = manifest_folder(slug)
-        stored = frozenset(self.objects.keys(folder))
-        self._prune(folder, stored)
         for index, commit in enumerate(commits):
             path = f"{folder}{commit}.json"
-            if path in stored:
-                return self._merged(UNPACK(json.loads(self.objects.read(path))), folder, stored)
+            if self.objects.exists(path):
+                return self._merged(UNPACK(json.loads(self.objects.read(path))), folder)
             packed = self.fetch(slug, commit) if index < MANIFEST_DEPTH else None
             if packed is not None:
                 self.objects.write_once(path, packed)
                 return UNPACK(json.loads(packed))
         return None
 
-    def _prune(self, folder: str, stored: frozenset[str]) -> None:
-        """Remove each note whose commit folder names no stored manifest, a note written without a commit folder
-        included."""
-        notes = folder + NOTES
-        for name in [path for path in stored if path.startswith(notes)]:
-            if f"{folder}{PurePosixPath(name).parent.name}.json" not in stored:
-                self.objects.remove(name)
-
-    def _merged(self, manifest: dict[str, Any], folder: str, stored: frozenset[str]) -> dict[str, Any]:
+    def _merged(self, manifest: dict[str, Any], folder: str) -> dict[str, Any]:
         """Return the manifest with the files of each note of its commit added to the outside list of every test record
         the note names, and of every test module the note names that no record holds to that module's list under
         `expand_tests.UNLISTED`, present only when a note names such a module."""
         records: dict[str, dict[str, Any]] = manifest["tests"]
         unlisted: dict[str, list[str]] = {}
         notes = f"{folder}{NOTES}{manifest['commit']}/"
-        for name in sorted(path for path in stored if path.startswith(notes)):
+        for name in self.objects.keys(notes):
             note = json.loads(self.objects.read(name))
             for test in note["tests"]:
                 if test in records:

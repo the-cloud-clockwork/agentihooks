@@ -38,6 +38,8 @@ class Objects(Protocol):
 
     def read(self, path: str) -> bytes: ...
 
+    def exists(self, path: str) -> bool: ...
+
     def keys(self, prefix: str) -> list[str]: ...
 
     def remove(self, path: str) -> None: ...
@@ -110,6 +112,10 @@ class LocalObjects:
         """Return an object's bytes."""
         return contain(self.root, path).read_bytes()
 
+    def exists(self, path: str) -> bool:
+        """Return whether an object is stored at the path."""
+        return self.backend.size(path) is not None
+
     def keys(self, prefix: str) -> list[str]:
         """Return the sorted paths under a prefix."""
         return self.backend.keys(prefix)
@@ -139,6 +145,10 @@ class S3Objects:
     def read(self, path: str) -> bytes:
         """Return an object's bytes."""
         return self.client.get_object(Bucket=self.bucket, Key=self.prefix + path)["Body"].read()
+
+    def exists(self, path: str) -> bool:
+        """Return whether an object is stored at the path, read with one HEAD request."""
+        return self.backend.size(path) is not None
 
     def keys(self, prefix: str) -> list[str]:
         """Return the sorted paths under a prefix."""
