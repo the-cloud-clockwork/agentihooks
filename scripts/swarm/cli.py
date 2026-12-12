@@ -2660,7 +2660,8 @@ def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
     canon = args.maturity == CANON
-    name = _master_or_operator(store, args, ONLY_MASTER_CANON, MASTER_LANES) if canon else _caller(args) or "operator"
+    lanes = frozenset({MASTER})
+    name = _master_or_operator(store, args, ONLY_MASTER_CANON, lanes) if canon else _caller(args) or "operator"
     store.config(args.slug)
     learned_cli.promote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
