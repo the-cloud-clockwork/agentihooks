@@ -1,0 +1,12 @@
+{
+  "id": "slave-successor-transfer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-successor-transfer",
+  "behaviour": "The slave seats step attaches the pending handoff transfer of the slave seat to the slave it places, carries it on the spawn task so the prompt names the confirm handoff command, and hands it back when the spawn fails, so the placed successor's confirm handoff is accepted.",
+  "seam": "scripts.swarm_v2.slave_seats._place, scripts.handoff.transfers.attach, scripts.handoff.transfers.confirm",
+  "tests": [
+    "tests/tick/steps/test_slave_seats_direct.py::test_a_placed_slave_successor_confirms_the_handoff_its_predecessor_left",
+    "tests/tick/steps/test_slave_seats_direct.py::test_a_slave_successor_is_told_to_confirm_the_transfer_it_took",
+    "tests/tick/steps/test_slave_seats_direct.py::test_a_failed_slave_spawn_leaves_the_transfer_for_the_next_placement"
+  ]
+}
