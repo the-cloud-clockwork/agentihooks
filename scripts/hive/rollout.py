@@ -1,6 +1,7 @@
 import argparse
 import os
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,11 @@ ACQUIRE_SECONDS = LEASE_SECONDS + 1800
 DEFAULT_COOL_OFF_SECONDS = 1800
 HEALTHY_ANNOTATION = "agentihooks.io/healthy-at"
 RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
+RELEASE_ANNOTATION = "agentihooks.io/release"
+REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
+RESTAMP_PAUSED_ANNOTATION = "agentihooks.io/restamp-paused"
+SETTLE_ATTEMPTS = 60
+WRITE_ATTEMPTS = 3
 
 
 class Conflict(Exception):
@@ -221,6 +227,222 @@ def ready(marker: Path, now: float) -> bool:
     return marker.is_file() and 0 <= now - marker.stat().st_mtime < 60
 
 
+def apps_path(namespace: str, kind: str, name: str = "") -> str:
+    """Name an apps/v1 collection in namespace, or one object of it when name is given."""
+    path = f"/apis/apps/v1/namespaces/{quote(namespace, safe='')}/{kind}"
+    return f"{path}/{quote(name, safe='')}" if name else path
+
+
+def core_path(namespace: str, kind: str, name: str = "") -> str:
+    """Name a core v1 collection in namespace, or one object of it when name is given."""
+    path = f"/api/v1/namespaces/{quote(namespace, safe='')}/{kind}"
+    return f"{path}/{quote(name, safe='')}" if name else path
+
+
+def selected(deployment: Json) -> str:
+    """Render the label selector query that lists the objects deployment selects."""
+    labels: Json = deployment["spec"]["selector"]["matchLabels"]
+    return "?labelSelector=" + quote(",".join(f"{key}={value}" for key, value in sorted(labels.items())), safe="")
+
+
+def image_id(pod: Json, container: str) -> str:
+    """Return the image digest the named container of pod runs, empty when unknown."""
+    status: Json = pod.get("status") or {}
+    statuses: list[Json] = status.get("containerStatuses") or []
+    return next((item.get("imageID") or "" for item in statuses if item.get("name") == container), "")
+
+
+def owned(item: Json, owner: str) -> bool:
+    """Tell whether item is owned by the object whose uid is owner."""
+    references: list[Json] = item["metadata"].get("ownerReferences") or []
+    return any(reference.get("uid") == owner for reference in references)
+
+
+def live_pod(pod: Json, owner: str) -> bool:
+    """Tell whether pod is a ready, not terminating pod of the ReplicaSet whose uid is owner."""
+    status: Json = pod.get("status") or {}
+    conditions: list[Json] = status.get("conditions") or []
+    return (
+        not pod["metadata"].get("deletionTimestamp")
+        and owned(pod, owner)
+        and any(item.get("type") == "Ready" and item.get("status") == "True" for item in conditions)
+    )
+
+
+def revision_of(item: Json) -> str | None:
+    """Return the Deployment revision a Deployment or ReplicaSet records, None when it records none."""
+    annotations: Json = item["metadata"].get("annotations") or {}
+    revision: str | None = annotations.get(REVISION_ANNOTATION)
+    return revision
+
+
+def current_replica_set(api: Kubernetes, namespace: str, deployment: Json) -> Json | None:
+    """Return the one ReplicaSet of deployment at its current revision, None when there is not exactly one."""
+    revision = revision_of(deployment)
+    listed: Json = api.request("GET", apps_path(namespace, "replicasets") + selected(deployment)) or {}
+    items: list[Json] = listed.get("items") or []
+    matches = [item for item in items if owned(item, deployment["metadata"]["uid"]) and revision_of(item) == revision]
+    return matches[0] if revision and len(matches) == 1 else None
+
+
+def runs_release(api: Kubernetes, namespace: str, deployment: Json, replica_set: Json, image: str) -> bool:
+    """Tell whether every worker pod is a live pod of replica_set whose worker container runs image."""
+    listed: Json = api.request("GET", core_path(namespace, "pods") + selected(deployment)) or {}
+    pods: list[Json] = listed.get("items") or []
+    uid = replica_set["metadata"]["uid"]
+    return (
+        bool(image)
+        and len(pods) == deployment["spec"]["replicas"]
+        and all(live_pod(pod, uid) and image_id(pod, "worker-hive") == image for pod in pods)
+    )
+
+
+def stale_stamp(deployment: Json, release: str) -> bool:
+    """Tell whether deployment's pod template carries a release stamp other than release."""
+    annotations: Json = deployment["spec"]["template"]["metadata"].get("annotations") or {}
+    return RELEASE_ANNOTATION in annotations and annotations[RELEASE_ANNOTATION] != release
+
+
+def update(api: Kubernetes, path: str, change: Callable[[Json], None]) -> None:
+    """Read the object at path, apply change and write it back, rereading after a write another writer raced."""
+    for _ in range(WRITE_ATTEMPTS):
+        item = api.request("GET", path)
+        if item is None:
+            raise RuntimeError(f"{path} is gone")
+        change(item)
+        try:
+            api.request("PUT", path, item)
+            return
+        except Conflict:
+            continue
+    raise Conflict()
+
+
+def pause_for_restamp(release: str) -> Callable[[Json], None]:
+    """Pause a Deployment so a template change creates no ReplicaSet, marking the pause with the release it stamps."""
+
+    def change(deployment: Json) -> None:
+        deployment["spec"]["paused"] = True
+        deployment["metadata"].setdefault("annotations", {})[RESTAMP_PAUSED_ANNOTATION] = release
+
+    return change
+
+
+def release_stamped(release: str) -> Callable[[Json], None]:
+    """Write release into the pod template stamp of a Deployment or ReplicaSet."""
+
+    def change(item: Json) -> None:
+        item["spec"]["template"]["metadata"].setdefault("annotations", {})[RELEASE_ANNOTATION] = release
+
+    return change
+
+
+def resumed_from_restamp(release: str) -> Callable[[Json], None]:
+    """Unpause a Deployment the restamp paused and drop its marker, stamping release into its pod template in the
+    same write when release is given."""
+
+    def change(deployment: Json) -> None:
+        deployment["spec"]["paused"] = False
+        annotations: Json = deployment["metadata"].get("annotations") or {}
+        annotations.pop(RESTAMP_PAUSED_ANNOTATION, None)
+        if release:
+            release_stamped(release)(deployment)
+
+    return change
+
+
+def settled(api: Kubernetes, path: str, attempts: int) -> None:
+    """Wait, reading once a second for at most attempts reads, until the Deployment controller has observed the
+    Deployment's latest generation."""
+    for _ in range(attempts):
+        deployment = api.request("GET", path)
+        if (
+            deployment is not None
+            and deployment["status"].get("observedGeneration", 0) >= deployment["metadata"]["generation"]
+        ):
+            return
+        time.sleep(1)
+    raise TimeoutError("the worker deployment never observed its pause")
+
+
+def restamp(
+    api: Kubernetes, namespace: str, name: str, release: str, image: str, settle: int = SETTLE_ATTEMPTS
+) -> bool:
+    """Write release into a serving worker's pod template stamp without recreating it, when every worker pod is a
+    live pod of its current ReplicaSet running image, the digest of the hook's own release image. Pauses the
+    Deployment, stamps the ReplicaSet, then stamps and unpauses the Deployment, so the controller adopts the existing
+    ReplicaSet. Any other worker, or a failure before the pause, gets no write and rolls as before; a failure after
+    the pause still unpauses with the stamp, so the worker rolls as before. When that unpause itself cannot be
+    written the error is raised, failing the sync so the SyncFail hook unpauses the marked Deployment. Returns True
+    only when the worker is kept."""
+    path = apps_path(namespace, "deployments", name)
+    try:
+        deployment = api.request("GET", path)
+        if deployment is None or deployment["spec"].get("paused") or not serving(deployment):
+            return False
+        if not stale_stamp(deployment, release):
+            return False
+        replica_set = current_replica_set(api, namespace, deployment)
+        if replica_set is None or not runs_release(api, namespace, deployment, replica_set, image):
+            return False
+    except (RuntimeError, Conflict, OSError, KeyError):
+        return False
+    try:
+        update(api, path, pause_for_restamp(release))
+    except Conflict:
+        return False
+    except (RuntimeError, OSError):
+        unpause_restamped(api, namespace, name)
+        return False
+    kept = True
+    try:
+        settled(api, path, settle)
+        update(api, apps_path(namespace, "replicasets", replica_set["metadata"]["name"]), release_stamped(release))
+    except (RuntimeError, Conflict, OSError, TimeoutError, KeyError):
+        kept = False
+    update(api, path, resumed_from_restamp(release))
+    return kept
+
+
+def unpause_restamped(api: Kubernetes, namespace: str, deployments: str) -> None:
+    """Unpause each named worker Deployment the restamp paused and could not unpause, stamping the release its pause
+    marker names, and leave a Deployment paused by anyone else as it is; the SyncFail hook runs this so a failed sync
+    never leaves a hive paused. Every name is tried before the first failure is raised."""
+    failures: list[Exception] = []
+    for name in filter(None, deployments.split(",")):
+        path = apps_path(namespace, "deployments", name)
+        try:
+            deployment = api.request("GET", path)
+            annotations: Json = (deployment or {}).get("metadata", {}).get("annotations") or {}
+            if RESTAMP_PAUSED_ANNOTATION in annotations:
+                update(api, path, resumed_from_restamp(annotations[RESTAMP_PAUSED_ANNOTATION]))
+        except (RuntimeError, Conflict, OSError, KeyError) as failure:
+            failures.append(failure)
+    if failures:
+        raise failures[0]
+
+
+def own_image(api: Kubernetes, namespace: str) -> str:
+    """Return the image digest the hook's own rollout container runs, empty when its pod, named by POD_NAME, cannot
+    be read."""
+    pod_name = os.environ.get("POD_NAME")
+    if not pod_name:
+        return ""
+    try:
+        return image_id(api.request("GET", core_path(namespace, "pods", pod_name)) or {}, "rollout")
+    except (RuntimeError, OSError):
+        return ""
+
+
+def keep(api: Kubernetes, namespace: str, deployments: str, release: str) -> None:
+    """Restamp each named worker hive already running the hook's own release image instead of letting the sync
+    recreate it."""
+    image = own_image(api, namespace)
+    for name in filter(None, deployments.split(",")):
+        if restamp(api, namespace, name, release, image):
+            print(f"hive worker {name} already runs release {release}; kept without a restart")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["acquire", "release", "abandon", "ready", "clear"])
@@ -230,6 +452,7 @@ def main() -> None:
     parser.add_argument("--hive-namespace", default="")
     parser.add_argument("--deployment", default="")
     parser.add_argument("--cool-off-seconds", type=int, default=DEFAULT_COOL_OFF_SECONDS)
+    parser.add_argument("--release")
     args = parser.parse_args()
     if args.action == "ready":
         raise SystemExit(0 if ready(Path(os.environ["HIVE_READY_FILE"]), time.time()) else 1)
@@ -243,8 +466,13 @@ def main() -> None:
             cool_off_seconds=args.cool_off_seconds,
             hive_namespace=args.hive_namespace,
         )
+        if args.release:
+            keep(api, args.hive_namespace, args.deployment, args.release)
     elif args.action == "abandon":
-        abandon(api, args.namespace, args.name, args.owner)
+        try:
+            unpause_restamped(api, args.hive_namespace, args.deployment)
+        finally:
+            abandon(api, args.namespace, args.name, args.owner)
     elif args.action == "clear":
         clear(api, args.namespace, args.name, args.owner)
     else:

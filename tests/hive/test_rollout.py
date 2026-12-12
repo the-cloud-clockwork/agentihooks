@@ -659,6 +659,7 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
     api, calls = object(), []
     monkeypatch.setattr(module, "Kubernetes", lambda: api)
     monkeypatch.setattr(module, action, lambda *args, **kwargs: calls.append((args, kwargs)))
+    monkeypatch.setattr(module, "unpause_restamped", lambda *args: None)
     monkeypatch.setattr(sys, "argv", ["rollout", action])
     module.main()
     defaults = (api, "default", "agentihooks-hive-rollout", "")
