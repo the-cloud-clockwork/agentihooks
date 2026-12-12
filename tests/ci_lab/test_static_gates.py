@@ -215,7 +215,7 @@ EXPECTED = (
     ),
     ("semgrep/scan/own-rules-hold", "semgrep/scan", "Own rules hold", ("semgrep",), (), WHOLE_TREE, WHOLE_TREE),
     (
-        "semgrep/gates/rule-exceptions-only-shrink",
+        "semgrep/scan/rule-exceptions-only-shrink",
         "semgrep/scan",
         "Rule exceptions only shrink",
         ("python",),
@@ -577,8 +577,8 @@ def test_the_real_workflow_s_only_gates_that_rewrite_their_tree_are_its_two_base
     workflow = (ROOT / static_gates.WORKFLOW).read_text()
     gates = static_gates.discover(workflow, registry, ci_wiring.load(ROOT))
     assert [gate.name for gate in gates if gate.rewrites_tree] == [
-        "semgrep/gates/new-test-waits-keep-a-bound-of-ten-seconds-or-more",
         "semgrep/scan/fail-on-findings-new-against-the-base",
+        "semgrep/gates/new-test-waits-keep-a-bound-of-ten-seconds-or-more",
     ]
 
 
