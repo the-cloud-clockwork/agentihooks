@@ -155,7 +155,7 @@ def live_config(status: dict[str, Any], config: SwarmConfig) -> dict[str, Any]:
     back at once."""
     stored = config.__dict__
     published = status.get("config", stored)
-    live = {key: stored[key] for key in LIVE_FIELDS if key in published} | {
+    live = {key: stored[key] for key in LIVE_FIELDS if key in published and key in stored} | {
         "state": config.state,
         "autonomy": config.autonomy,
     }
