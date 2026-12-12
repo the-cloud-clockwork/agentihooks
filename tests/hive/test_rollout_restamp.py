@@ -85,6 +85,7 @@ class Hive:
         self.observes = True
         self.refuse: str = ""
         self.budget: int | None = None
+        self.lost: str = ""
         self.conflicts = 0
 
     def reconcile(self) -> None:
@@ -128,6 +129,13 @@ class Hive:
             assert unquote(query) == f"labelSelector={SELECTOR}"
         if method == "PUT":
             self.admit(route, body)
+        answer = self.answer(method, route, body)
+        if method == "PUT" and self.lost and self.lost in route:
+            self.lost = ""
+            raise OSError("timed out after the write was applied")
+        return answer
+
+    def answer(self, method: str, route: str, body: Any) -> Any:
         if route.startswith("/apis/apps/v1/namespaces/hive/deployments/"):
             return self.deployment_route(method, route, body)
         if route.startswith("/apis/apps/v1/namespaces/hive/replicasets"):
@@ -367,20 +375,25 @@ def test_syncfail_leaves_a_worker_paused_by_anyone_else_paused() -> None:
     assert hive.deployment["spec"]["paused"] is True
 
 
-@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
-def test_the_syncfail_hook_unpauses_restamped_workers_after_abandoning(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_syncfail_hook_unpauses_restamped_workers_even_when_abandon_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
     api = object()
+
+    def unpause(*args: Any) -> None:
+        calls.append(("unpause", *args))
+        raise RuntimeError("Kubernetes refused rollout request: 500")
+
     monkeypatch.setattr(rollout, "Kubernetes", lambda: api)
     monkeypatch.setattr(rollout, "abandon", lambda *args: calls.append(("abandon", *args)))
-    monkeypatch.setattr(rollout, "unpause_restamped", lambda *args: calls.append(("unpause", *args)))
+    monkeypatch.setattr(rollout, "unpause_restamped", unpause)
     monkeypatch.setattr(
         sys, "argv", ["rollout", "abandon", "--owner", "hive/app", "--hive-namespace", "hive", "--deployment", "a,b"]
     )
-    rollout.main()
+    with pytest.raises(RuntimeError, match="^Kubernetes refused rollout request: 500$"):
+        rollout.main()
     assert calls == [
-        ("abandon", api, "default", "agentihooks-hive-rollout", "hive/app"),
         ("unpause", api, "hive", "a,b"),
+        ("abandon", api, "default", "agentihooks-hive-rollout", "hive/app"),
     ]
 
 
@@ -392,3 +405,32 @@ def test_an_empty_deployment_list_restamps_nothing(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("POD_NAME", "hook")
     rollout.keep(hive, "hive", ",worker,", "2.17.1460")
     assert names == ["worker"]
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_a_pause_lost_after_it_was_applied_is_undone_before_the_sync() -> None:
+    hive = Hive()
+    hive.lost = "/deployments/"
+    assert rollout.restamp(hive, "hive", "worker", "2.17.1460", IMAGE) is False
+    assert hive.deployment["spec"]["paused"] is False
+    assert rollout.RESTAMP_PAUSED_ANNOTATION not in hive.deployment["metadata"]["annotations"]
+    assert len(hive.writes) == 2
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_syncfail_unpauses_every_marked_worker_before_raising_the_first_failure() -> None:
+    hive = Hive()
+    hive.deployment["spec"]["paused"] = True
+    hive.deployment["metadata"]["annotations"][rollout.RESTAMP_PAUSED_ANNOTATION] = "2.17.1459"
+    original = hive.request
+
+    def broken(method: str, path: str, body: Any = None) -> Any:
+        if path.endswith("/deployments/first"):
+            raise OSError("connection reset")
+        return original(method, path, body)
+
+    hive.request = broken
+    with pytest.raises(OSError, match="^connection reset$"):
+        rollout.unpause_restamped(hive, "hive", "first,worker")
+    assert hive.deployment["spec"]["paused"] is False
+    assert hive.created == []

@@ -378,8 +378,14 @@ def restamp(api: Kubernetes, namespace: str, name: str, release: str, image: str
         replica_set = current_replica_set(api, namespace, deployment)
         if replica_set is None or not runs_release(api, namespace, deployment, replica_set, image):
             return False
-        update(api, path, pause_for_restamp(release))
     except (RuntimeError, Conflict, OSError, KeyError):
+        return False
+    try:
+        update(api, path, pause_for_restamp(release))
+    except (RuntimeError, Conflict, KeyError):
+        return False
+    except OSError:
+        unpause_restamped(api, namespace, name)
         return False
     kept = True
     try:
@@ -394,13 +400,19 @@ def restamp(api: Kubernetes, namespace: str, name: str, release: str, image: str
 def unpause_restamped(api: Kubernetes, namespace: str, deployments: str) -> None:
     """Unpause each named worker Deployment the restamp paused and could not unpause, stamping the release its pause
     marker names, and leave a Deployment paused by anyone else as it is; the SyncFail hook runs this so a failed sync
-    never leaves a hive paused."""
+    never leaves a hive paused. Every name is tried before the first failure is raised."""
+    failures: list[Exception] = []
     for name in filter(None, deployments.split(",")):
         path = apps_path(namespace, "deployments", name)
-        deployment = api.request("GET", path)
-        annotations: Json = (deployment or {}).get("metadata", {}).get("annotations") or {}
-        if RESTAMP_PAUSED_ANNOTATION in annotations:
-            update(api, path, resumed_from_restamp(annotations[RESTAMP_PAUSED_ANNOTATION]))
+        try:
+            deployment = api.request("GET", path)
+            annotations: Json = (deployment or {}).get("metadata", {}).get("annotations") or {}
+            if RESTAMP_PAUSED_ANNOTATION in annotations:
+                update(api, path, resumed_from_restamp(annotations[RESTAMP_PAUSED_ANNOTATION]))
+        except (RuntimeError, Conflict, OSError) as failure:
+            failures.append(failure)
+    if failures:
+        raise failures[0]
 
 
 def keep(api: Kubernetes, namespace: str, deployments: str, release: str) -> None:
@@ -445,8 +457,10 @@ def main() -> None:
         if args.release:
             keep(api, args.hive_namespace, args.deployment, args.release)
     elif args.action == "abandon":
-        abandon(api, args.namespace, args.name, args.owner)
-        unpause_restamped(api, args.hive_namespace, args.deployment)
+        try:
+            unpause_restamped(api, args.hive_namespace, args.deployment)
+        finally:
+            abandon(api, args.namespace, args.name, args.owner)
     elif args.action == "clear":
         clear(api, args.namespace, args.name, args.owner)
     else:

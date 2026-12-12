@@ -18,8 +18,10 @@
     "tests/hive/test_rollout_restamp.py::test_a_kept_worker_carries_no_restamp_pause_marker",
     "tests/hive/test_rollout_restamp.py::test_an_unwritable_unpause_fails_the_sync_and_syncfail_unpauses_the_marked_worker",
     "tests/hive/test_rollout_restamp.py::test_syncfail_leaves_a_worker_paused_by_anyone_else_paused",
-    "tests/hive/test_rollout_restamp.py::test_the_syncfail_hook_unpauses_restamped_workers_after_abandoning",
-    "tests/hive/test_rollout_restamp.py::test_an_empty_deployment_list_restamps_nothing"
+    "tests/hive/test_rollout_restamp.py::test_the_syncfail_hook_unpauses_restamped_workers_even_when_abandon_fails",
+    "tests/hive/test_rollout_restamp.py::test_an_empty_deployment_list_restamps_nothing",
+    "tests/hive/test_rollout_restamp.py::test_a_pause_lost_after_it_was_applied_is_undone_before_the_sync",
+    "tests/hive/test_rollout_restamp.py::test_syncfail_unpauses_every_marked_worker_before_raising_the_first_failure"
   ],
   "semgrep_rule": "feature-hive-release-restamp-only"
 }
