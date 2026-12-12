@@ -39,7 +39,7 @@
     ['[data-gate-name="push-stop"]', "Pushes the task branch when an agent stops, and checks for uncommitted work or pushed work with no pull request or ledger line."],
     ['[data-gate-name="claims"]', "Counts agent lives claiming each task against the limit of {claims} claims."],
     ['[data-gate-name="talk"]', "Counts engineer and CI ledger talk writes since their last outcome against the talk budget."],
-    ['[data-gate-name="master-warrant"]', "Refuses master notes, comments and follow ups that name no operator words, merged pull request, release or proven cause."],
+    ['[data-gate-name="master-warrant"]', "Checks that master notes, comments and follow ups name operator words, a merged pull request, a release or a proven cause."],
     ['[data-gate-name="watch"]', "Counts watch calls since the last action against the count and watch to action ratio limits."],
     ['[data-gate-name="reruns"]', "Counts CI reruns per pull request head against the limit of {reruns} reruns; jobs cancelled before reaching a runner are exempt."],
     ['[data-gate-name="recon"]', "Checks code edits and commits for a valid recon plan in the task work folder."],
