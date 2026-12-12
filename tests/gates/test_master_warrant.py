@@ -44,11 +44,12 @@ def rows(home: Path | None = None, slug: str = SWARM) -> list[tuple[str, str, st
         "Keep caps at four because the operator ordered “caps stay at four”",
         MERGED,
         "Queue fixes first because https://github.com/o/r/pull/12 was merged",
-        "Queue fixes first because #15790 merged",
+        "Sync by hand because on 9 December the operator typed in the master pane: sync it by hand",
         "Queue fixes first because pull request #15790 merged",
         RELEASED,
         "Sync by hand because releases 1447 to 1449 left it behind",
         "Sync by hand because release v3.1 left it behind",
+        "Sync by hand because released v1.4.2 fixed it",
         TWICE,
         "Sync by hand because it stalled on 9 December and December 10",
         "Sync by hand because it stalled on 2026-12-09 and 2026-12-10",
@@ -70,6 +71,10 @@ def test_a_note_with_a_warrant_passes(text: str) -> None:
         "Queue fixes first because it merged",
         "Sync by hand because the next release left it behind",
         "Sync by hand because release 7 left it behind",
+        "Sync by hand because release 500 rows left it behind",
+        'Use "--lift" because the operator wants speed',
+        "Queue fixes first because #15790 merged",
+        "Queue fixes first because they merged the cache keys, see pull request 12",
         CAUSE,
     ],
 )
@@ -85,6 +90,8 @@ def test_a_note_without_a_warrant_is_refused(text: str) -> None:
         "Sync by hand because it stalled on 9 December and again on 9 December",
         "Sync by hand because it stalled on 9th December and December 9",
         "Sync by hand because it stalled on 2026-12-09",
+        "Sync by hand because it stalled on 9 December (2026-12-09)",
+        "Sync by hand because it may 3 times stall, as on 9 December",
     ],
 )
 def test_a_note_naming_one_incident_is_refused_with_that_reason(text: str) -> None:
@@ -96,6 +103,8 @@ def test_incidents_count_each_distinct_day_once() -> None:
     assert master_warrant.incidents("9 December, December 10, 2026-12-11 and 9 december") == 3
     assert master_warrant.incidents("on 31 May and May 30th") == 2
     assert master_warrant.incidents("no date here, only 12 items") == 0
+    assert master_warrant.incidents("9 December (2026-12-09) and 2026-01-09") == 2
+    assert master_warrant.incidents("it may 3 times") == 0
 
 
 @pytest.mark.feature("master-warrant")
@@ -111,6 +120,9 @@ def test_a_comment_with_a_warrant_passes(text: str) -> None:
         "Watching the queue",
         "The cause is the stale lease",
         "The log shows the lease held for an hour",
+        "The cause is unknown, the logs show nothing",
+        "The likely cause is the lease, the log shows it",
+        "We suspect the cause is the lease, the log shows it",
         QUOTED,
         TWICE,
     ],
@@ -384,9 +396,10 @@ def test_a_reply_to_the_operator_is_exempt(redis: Any, tmp_path: Path) -> None:
     inner = Passed()
     reply = comment(LEDGER_MASTER, "It waits on the queue", "c2")
     write(redis, tmp_path, reply, inner)
-    answer = comment(LEDGER_MASTER, "It waits on the queue", "c3", to="operator")
-    write(redis, tmp_path, answer, inner)
-    assert inner.ops == [reply, answer]
+    unanswered = comment(LEDGER_MASTER, "It waits on the queue", "c3", to="operator")
+    _, rejected = write(redis, tmp_path, unanswered, inner)
+    assert rejected == ["c3"]
+    assert inner.ops == [reply]
     assert rows(tmp_path, LEDGER) == []
 
 
@@ -407,6 +420,9 @@ def test_a_reply_by_id_to_an_operator_line_is_exempt(redis: Any, tmp_path: Path)
     gone = {"phases": [{"id": "p1", "comments": [{"id": "o1", "by": "operator", "deleted": True}]}]}
     assert not master_warrant.replies(gone, op)
     assert not master_warrant.replies({"phases": []}, op)
+    unnamed = {"phases": [{"id": "p1", "comments": [{"by": "operator"}, {"id": "a1", "by": LEDGER_ENGINEER}]}]}
+    assert not master_warrant.replies(unnamed, comment(LEDGER_MASTER, "It waits", "c2"))
+    assert master_warrant.replies(unnamed, op) is False
 
 
 @pytest.mark.feature("master-warrant")

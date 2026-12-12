@@ -49,6 +49,17 @@ def test_status_report_counts_the_master_warrant_refusals_per_master(monkeypatch
     assert status.status_report(saved(), "sw", {"tasks": []})["warrant_refusals"] == {"master@1-1": 2}
 
 
+@pytest.mark.feature("master-warrant")
+def test_status_text_prints_each_masters_warrant_refusals(monkeypatch, capsys):
+    from tests.swarm.test_tick import FakeLedger
+
+    monkeypatch.setattr(cli, "warrant_refusals", lambda slug: {"master@1-1": 2, "slave@1-2": 1})
+    monkeypatch.setattr(cli, "LedgerClient", lambda: FakeLedger([]))
+    cli.cmd_status(saved(), SimpleNamespace(slug="sw", json=False))
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("warrant refusals")]
+    assert lines == ["warrant refusals  master@1-1  2", "warrant refusals  slave@1-2  1"]
+
+
 def test_status_text_prints_one_line_per_recent_gate_row(monkeypatch, capsys):
     from tests.swarm.test_tick import FakeLedger
 

@@ -5,7 +5,7 @@
   "ordered_at": "2026-12-12",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-note-warrant-gate",
   "behaviour": "A master or slave seat's learned note is refused unless its text or warrant carries the operator's quoted words, a merged pull request, a release, or two or more dated incidents; a note naming one incident is refused with that reason. The ledger API refuses a master or slave comment or follow up that names no merged pull request, release, or proven cause with its evidence, unless it answers the operator's own message. Each refusal is a master-warrant row in the swarm gate log, and swarm status counts the last day's refusals per master. The mode is the swarm gates entry master-warrant: enforce by default, observe or off.",
-  "seam": "scripts.gates.master_warrant.note_refusal, scripts.gates.master_warrant.talk_refusal, scripts.gates.master_warrant.held_note, scripts.gates.master_warrant.Gate.apply, scripts.gates.master_warrant.refusals, scripts.swarm.learned_cli.learn, scripts.swarm.status.warrant_refusals",
+  "seam": "scripts.gates.master_warrant.note_refusal, scripts.gates.master_warrant.talk_refusal, scripts.gates.master_warrant.held_note, scripts.gates.master_warrant.Gate.apply, scripts.gates.master_warrant.refusals, scripts.swarm.learned_cli.learn, scripts.swarm.status.warrant_refusals, scripts.swarm.cli.cmd_status",
   "semgrep_rule": "feature-master-warrant",
   "live_check": [
     "python",
@@ -43,6 +43,7 @@
     "tests/gates/test_master_warrant.py::test_a_swarm_without_a_config_lets_the_write_through",
     "tests/gates/test_master_warrant.py::test_the_ledger_write_chain_holds_the_gate_inside_the_blocker_protocol",
     "tests/gates/test_status_rows.py::test_status_report_counts_the_master_warrant_refusals_per_master",
+    "tests/gates/test_status_rows.py::test_status_text_prints_each_masters_warrant_refusals",
     "tests/test_master_warrant_check.py::test_the_shipped_build_holds_every_part",
     "tests/test_master_warrant_check.py::test_a_part_that_no_longer_holds_fails_by_name",
     "tests/test_master_warrant_check.py::test_run_as_a_program_the_check_exits_with_its_status"

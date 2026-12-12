@@ -32,35 +32,56 @@ TALK_NEEDS = (
     "master warrant refused: a master comment or follow up names a merged pull request, a release, "
     "or a proven cause with its evidence; a reply to the operator's own message is exempt"
 )
-MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december"
-ORDINAL = r"(\d{1,2})(?:st|nd|rd|th)?"
-DATED = re.compile(rf"\b(?:{ORDINAL} ({MONTHS})|({MONTHS}) {ORDINAL}|(\d{{4}}-\d{{2}}-\d{{2}}))\b", re.I)
-OPERATOR = re.compile(r"\boperator\b", re.I)
-QUOTE = re.compile(r"[\"“][^\"“”]+[\"”]|\b(?:typed|said|wrote|ordered|ruled)\s*:\s*\S", re.I)
-MERGED = re.compile(r"\bmerged\b", re.I)
-CHANGE = re.compile(r"(?:/pull/|/merge_requests/|#|\bpull request\s+#?)\d+", re.I)
-RELEASE = re.compile(r"\breleases?\s+(?:v?\d+(?:\.\d+)+|\d{3,})\b", re.I)
+MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+MONTH = "|".join(MONTHS)
+DATED = re.compile(
+    rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)? ({MONTH})|({MONTH}) (\d{{1,2}})(?:st|nd|rd|th)?|\d{{4}}-(\d{{2}})-(\d{{2}}))\b"
+)
+OPERATOR_WORDS = re.compile(
+    r"\boperator\b(?:'s)?(?:\W+\w+){0,3}?\W+(?:typed|said|wrote|ordered|ruled|asked)\b[^:\"“.]{0,40}?(?::\s*\S|[\"“])",
+    re.I,
+)
+CHANGE = r"(?:https?://\S+?/(?:pull|merge_requests)/\d+|\b(?:pull request|PR|MR)\s*#?\d+)"
+MERGED = re.compile(rf"\bmerged\s+(?:in\s+)?{CHANGE}|{CHANGE}\S*\s+(?:was\s+|is\s+|got\s+)?merged\b", re.I)
+RELEASE = re.compile(r"\breleas(?:e|es|ed)\s+(?:in\s+)?(?:v?\d+(?:\.\d+)+|\d{4,})\b", re.I)
 CAUSE = re.compile(r"\bcaus(?:e|ed|es)\b", re.I)
 EVIDENCE = re.compile(r"\b(?:evidence|proved|proven|proof|shows?|showed|shown|observed)\b", re.I)
+HEDGE = re.compile(r"\b(?:unknown|unclear|maybe|might|likely|probably|perhaps|suspect\w*|hypothes\w*)\b", re.I)
 
 
 def incidents(text: str) -> int:
     """How many distinct days the text dates, each written as a day and month or an ISO date."""
-    days = {
-        found.group(5) or f"{int(found.group(1) or found.group(4))} {(found.group(2) or found.group(3)).lower()}"
-        for found in DATED.finditer(text)
-    }
-    return len(days)
+    return len({_day(found) for found in DATED.finditer(text)})
+
+
+def _day(found: re.Match[str]) -> tuple[int, int]:
+    """The month and day one dated match names, the same pair for both written forms and the ISO form."""
+    if found.group(5):
+        return int(found.group(5)), int(found.group(6))
+    return MONTHS.index(found.group(2) or found.group(3)) + 1, int(found.group(1) or found.group(4))
 
 
 def merged_or_released(text: str) -> bool:
-    """Whether the text names a merged pull request by its number or link, or a release by its version."""
-    return bool(MERGED.search(text) and CHANGE.search(text)) or bool(RELEASE.search(text))
+    """Whether the text names a pull request merged, by its number or link, or a release by its version."""
+    return bool(MERGED.search(text) or RELEASE.search(text))
 
 
 def note_refusal(text: str) -> str:
     """Why a master's learned note carries no warrant, empty when it carries one."""
-    if (OPERATOR.search(text) and QUOTE.search(text)) or merged_or_released(text):
+    if OPERATOR_WORDS.search(text) or merged_or_released(text):
         return ""
     dated = incidents(text)
     if dated >= 2:
@@ -70,7 +91,7 @@ def note_refusal(text: str) -> str:
 
 def talk_refusal(text: str) -> str:
     """Why a master's ledger comment or follow up carries no warrant, empty when it carries one."""
-    if merged_or_released(text) or (CAUSE.search(text) and EVIDENCE.search(text)):
+    if merged_or_released(text) or (CAUSE.search(text) and EVIDENCE.search(text) and not HEDGE.search(text)):
         return ""
     return TALK_NEEDS
 
@@ -119,16 +140,14 @@ def talk_write(op: Mapping[str, Any]) -> bool:
 
 
 def replies(doc: Mapping[str, Any], op: Mapping[str, Any]) -> bool:
-    """Whether the op answers the operator: addressed to him, naming his entry, or following his latest comment."""
-    if op.get("to") == "operator":
-        return True
+    """Whether the op answers the operator's own message: naming his entry, or following his latest live comment."""
     kind, _, rest = str(op.get("thread")).partition("/")
     item_id = rest.rsplit("/", 1)[0]
     items: list[Any] = doc.get(kind) or []
     item = next((i for i in items if i.get("id") == item_id), None)
     comments: list[Any] = (item.get("comments") if item else None) or []
     live = [e for e in comments if not e.get("deleted")]
-    named = any(e.get("id") == op.get("reply_to") and e.get("by") == "operator" for e in live)
+    named = "reply_to" in op and any(e.get("id") == op["reply_to"] and e.get("by") == "operator" for e in live)
     return named or bool(live and live[-1].get("by") == "operator")
 
 

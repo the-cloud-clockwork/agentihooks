@@ -154,6 +154,7 @@ from scripts.swarm.status import (
     transport,
     verdict_store,
     wait_label,
+    warrant_refusals,
 )
 from scripts.swarm.store import (
     APP_SERVER_TRANSPORT,
@@ -1673,6 +1674,8 @@ def cmd_status(store: Any, args: Any) -> None:
         print(
             f"gate  {modes.label(row['kind'])}  {row.get('gate')}  {row.get('agent')}  {row.get('task')}  {row.get('reason')}"
         )
+    for master, count in warrant_refusals(args.slug).items():
+        print(f"warrant refusals  {master}  {count}")
 
 
 def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
