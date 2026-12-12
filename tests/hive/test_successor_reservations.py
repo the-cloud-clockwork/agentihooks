@@ -33,6 +33,7 @@ def test_attempt_preserves_result_arguments_and_releases_only_failed_claims(
             raise RuntimeError("launch rejected")
         return result
 
+    assert launch.__name__ == "launch"
     if result is None:
         with pytest.raises(RuntimeError, match="launch rejected"):
             launch("positional", named="keyword")
@@ -321,3 +322,55 @@ def test_quick_init_consumes_admission_even_without_the_handoff_flag(monkeypatch
     args = init_agent.argparse.Namespace(handoff=False, dry_run=True, execution="")
     init_agent._check_successor(args, env, "quick-next", "claude")
     check.assert_called_once_with(env, "quick-next", "claude", dry_run=True)
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("operation", ["take", "launch", "release"])
+def test_omitting_a_predecessor_never_credits_or_restores_an_existing_execution(operation: str) -> None:
+    report = {"slots": [{"harness": "claude", "account": "a", "cap": 1}], "sessions": {"claude:a": 0}}
+    bus = open_bus(BusConfig())
+    try:
+        slots = account_slots.Slots(cast(Bus, bus), "host", lambda: report)
+        assert slots.take("XXXX", "claude", "a") == "a"
+        if operation == "take":
+            assert slots.take("next", "claude", "a") is None
+        elif operation == "launch":
+            invoke = Mock()
+            with pytest.raises(account_slots.Unavailable, match="No account slot available"):
+                slots.launch("next", "claude", "a", invoke)
+            invoke.assert_not_called()
+        else:
+            assert slots.take("next", "claude", "a", previous="XXXX") == "a"
+            slots.release("next", "claude", "a")
+            entry = bus.state("account-slots").get(account_slots.key("claude", "a"))
+            assert entry is not None
+            assert json.loads(entry.value)["holders"] == {}
+    finally:
+        bus.close()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_a_zero_session_cap_refuses_even_an_observed_predecessor() -> None:
+    report = {
+        "slots": [{"harness": "claude", "account": "a", "cap": 0}],
+        "sessions": {"claude:a": 0, "_executions": {"claude:a": ["old"]}},
+    }
+    bus = open_bus(BusConfig())
+    try:
+        slots = account_slots.Slots(cast(Bus, bus), "host", lambda: report)
+        assert slots.take("next", "claude", "a", previous="old") is None
+    finally:
+        bus.close()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_account_ceiling_handles_an_empty_harness_and_names_a_full_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import account_sessions
+
+    monkeypatch.setattr(guard, "sessions", lambda: [])
+    monkeypatch.setattr(account_sessions, "local_processes", lambda: {})
+    env = {guard.MARK: "1", "AGENTIHOOKS_HIVE_SESSION_CEILING": "1"}
+    guard.check_account("codex", "a", env)
+    monkeypatch.setattr(account_sessions, "local_processes", lambda: {"codex": {7: "a"}})
+    with pytest.raises(RuntimeError, match="^session ceiling cap: 1 of 1 agents$"):
+        guard.check_account("codex", "a", env)

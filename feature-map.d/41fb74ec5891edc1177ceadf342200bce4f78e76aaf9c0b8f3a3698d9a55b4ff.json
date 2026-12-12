@@ -75,6 +75,9 @@
     "tests/hive/test_successor_reservations.py::test_multiple_observed_successors_cannot_reuse_a_predecessor_while_account_has_room",
     "tests/hive/test_successor_reservations.py::test_master_execution_remains_exempt_when_its_launch_frame_is_consumed",
     "tests/hive/test_successor_reservations.py::test_already_counted_processes_do_not_hide_later_standalone_successors",
-    "tests/hive/test_successor_reservations.py::test_quick_init_consumes_admission_even_without_the_handoff_flag"
+    "tests/hive/test_successor_reservations.py::test_quick_init_consumes_admission_even_without_the_handoff_flag",
+    "tests/hive/test_successor_reservations.py::test_omitting_a_predecessor_never_credits_or_restores_an_existing_execution",
+    "tests/hive/test_successor_reservations.py::test_a_zero_session_cap_refuses_even_an_observed_predecessor",
+    "tests/hive/test_successor_reservations.py::test_account_ceiling_handles_an_empty_harness_and_names_a_full_one"
   ]
 }

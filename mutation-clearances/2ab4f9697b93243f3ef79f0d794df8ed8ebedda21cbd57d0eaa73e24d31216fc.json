@@ -1,0 +1,6 @@
+{
+  "scripts/hive/account_slots.py:scripts.hive.account_slots.x_execute:2e894d555fbdd235b1f3bcfa1ff07ca7d58b312a633527adf862e817a0162102": {
+    "reader": "standards-reader",
+    "reason": "Absent previous identity controls only a truth test; both values call _reading(hive) without a predecessor."
+  }
+}

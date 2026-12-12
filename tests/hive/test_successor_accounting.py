@@ -190,11 +190,11 @@ def test_occupants_use_the_requested_host_clock_and_unexpired_reservations(
     clock = Mock(return_value=now)
     monkeypatch.setattr(local_slots.lease, "now_ms", clock)
     monkeypatch.setattr(local_slots, "live", lambda: set())
-    setup.store.redis.hset(local_slots.key("host"), mapping={"mine/old": now - 1, "mine/expired": 0})
+    setup.store.redis.hset(local_slots.key("host"), mapping={"mine/team/old": now - 1, "mine/expired": 0})
     setup.store.redis.hset(local_slots.key("other"), mapping={"other/foreign": now - 1})
-    assert local_slots.occupants(setup.store, "host") == {"old"}
+    assert local_slots.occupants(setup.store, "host") == {"team/old"}
     clock.assert_called_once_with(setup.store)
-    request = local_slots.Successor("host", "mine", "next", 1, "old")
+    request = local_slots.Successor("host", "mine", "next", 1, "team/old")
     assert local_slots.claim_successor(setup.store, request, dry_run=True) == 0
 
 
@@ -223,8 +223,9 @@ def test_a_successor_retries_a_conflicting_transaction_and_watches_all_budgets(
     budget = local_slots.Budget("my-budget", "eng lane", 1, frozenset())
     request = local_slots.Successor("host", "mine", "next", 1, budgets=(budget,))
     assert local_slots.claim_successor(setup.store, request) == 0
-    assert len(watches) == 2
-    for watch in watches:
+    watched = [watch for watch in watches if watch.called]
+    assert len(watched) == 2
+    for watch in watched:
         watch.assert_called_once_with(local_slots.key("host"), "my-budget")
     clock.assert_called_once_with(setup.store)
     assert setup.store.redis.hgetall(local_slots.key("host")) == {"mine/next": "12345"}

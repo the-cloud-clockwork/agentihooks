@@ -1,0 +1,6 @@
+{
+  "scripts/hive/account_slots.py:scripts.hive.account_slots.x\u01c1Slots\u01c1take:f4b0ba7bfa8563465188ee15847bd666aeee55a6bcba15fba5ad26225595329b": {
+    "reader": "standards-reader",
+    "reason": "Saved predecessor expiry is overwritten before restoration; no other consumer reads that nested expiry."
+  }
+}
