@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1475 · 2026-12-12
+
+### 2026-12-12 · 8f9b6a94089e · #15360 · @agenticore-app
+
+**Lane caps set in the Swarm tab hold under auto scaling and show live**
+
+Lane caps set manually in the Swarm tab were being silently overwritten by auto scaling because `caps_pinned` was stored but never checked, and `capacity.autoscaled` always substituted its own ceilings. This change makes autoscaling respect pinned caps via `plan_cap_floor.held`, and has `commands.live_config` publish the stored config over the tick snapshot for view and part, with `controls.js` showing the held ceiling and a value tip on read-only auto fields. Unpinned swarms still scale freely, manual editing is untouched, and a Semgrep rule plus regression tests guard against the ceiling calculation skipping the held bound again.
+
 ## v2.17.1474 · 2026-12-12
 
 ### 2026-12-12 · 3b50b02d4a01 · #15777 · @agenticore-app
