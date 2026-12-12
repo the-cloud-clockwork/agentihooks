@@ -990,7 +990,7 @@ Room messages remain stored. Status and master context expose the executable
 name and lifecycle capabilities without argument values. Initial launch,
 manual or forced relaunch and automatic retry reuse the saved recipe.
 
-## `agentihooks seat brief`, `seat notes`, `seat handoff`, `seat recap`
+## `agentihooks seat brief`, `seat notes`, `seat handoff`, `seat recap`, `seat show`
 
 `seat brief` prints the seat this session holds, read only, in this order: the
 swarm culture, its handoff, the latest recap, canon notes and its own newest notes,
@@ -1026,6 +1026,23 @@ footer and clip lines prints the error and exits 1.
 agentihooks seat brief
 agentihooks seat notes --page 2
 agentihooks seat handoff
+agentihooks seat show
+```
+
+`seat show` prints only the seat address the session's agent record holds in its
+swarm, such as `slave@<slug>`, and an empty line for a session with no seat. It reads
+no culture, notes or traces, so a script that must act from one seat can call it on
+every run; a store failure prints the error and exits 1.
+
+## `agentihooks progress-data`
+
+`progress-data <slug>` prints the ledger collections the progress email links
+(tasks, freezes, plans, phases, followups and alerts) as one JSON object. The
+progress email skill's collect step runs it, so it reads the ledger through the
+agentihooks command and its own interpreter with no path setup.
+
+```bash
+agentihooks progress-data rig-grade-swarm
 ```
 
 ## `agentihooks classify`, `classifier stats`, `classifier eval`
