@@ -765,7 +765,7 @@ def _findings(tmp_path: Path, report: str, first_exit: int) -> tuple[int, int]:
     env = {
         **os.environ,
         **step["env"],
-        "BASE": "base",
+        "BASE": "HEAD",
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "RUNNER_TEMP": str(tmp_path),
         "STUBS": str(tmp_path),
