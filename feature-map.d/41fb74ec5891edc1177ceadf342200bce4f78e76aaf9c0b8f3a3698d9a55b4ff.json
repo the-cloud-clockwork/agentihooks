@@ -46,6 +46,9 @@
     "tests/hive/test_successor_reservations.py::test_total_cap_limits_mixed_lanes_and_credits_the_verified_worker",
     "tests/hive/test_successor_reservations.py::test_a_failed_master_swap_restores_its_original_reservation_and_expiry",
     "tests/hive/test_successor_reservations.py::test_account_release_restores_only_the_matching_predecessor",
-    "tests/hive/test_successor_reservations.py::test_successor_execution_reads_the_original_hive_and_checks_the_chosen_account"
+    "tests/hive/test_successor_reservations.py::test_successor_execution_reads_the_original_hive_and_checks_the_chosen_account",
+    "tests/hive/test_successor_accounting.py::test_live_successors_in_every_worker_lane_are_counted_once",
+    "tests/hive/test_successor_accounting.py::test_hive_limits_combine_live_and_placed_workers_with_measured_headroom",
+    "tests/hive/test_successor_accounting.py::test_atomic_claim_settles_expired_host_and_lane_claims_and_credits_the_worker"
   ]
 }

@@ -14,6 +14,7 @@ from scripts.swarm import local_slots
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
 
+
 @pytest.mark.feature("successor-launch-holds-agent-caps")
 @pytest.mark.parametrize("result", [0, 7, None])
 def test_attempt_preserves_result_arguments_and_releases_only_failed_claims(

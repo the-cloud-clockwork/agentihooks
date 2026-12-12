@@ -1,0 +1,108 @@
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from scripts import launch_admission as guard
+from scripts.swarm import local_slots
+from scripts.swarm.store import AgentRecord
+from tests.hive.test_controller_launch import setup as setup
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "review"])
+def test_live_successors_in_every_worker_lane_are_counted_once(monkeypatch: pytest.MonkeyPatch, lane: str) -> None:
+    store = Mock()
+    known = AgentRecord("known", "eng", "task")
+    store.slugs.return_value = ["mine"]
+    store.agents.return_value = [
+        known,
+        AgentRecord("finished", lane, "task", state="finished"),
+        AgentRecord("ended", lane, "task", state="ended"),
+    ]
+    live = [
+        SimpleNamespace(name="known", target="claude", process=SimpleNamespace(pid=1)),
+        SimpleNamespace(name="new", target="codex", process=SimpleNamespace(pid=2)),
+        SimpleNamespace(name="new", target="codex", process=SimpleNamespace(pid=2)),
+    ]
+    read = Mock(return_value=("mine", lane))
+    monkeypatch.setattr(guard, "agent_environ", read)
+    monkeypatch.setattr(guard, "hive_id", lambda: "host")
+    records = guard._records(store, live)
+    assert len(records) == 2
+    assert records[0] == ("mine", known)
+    assert records[1][0] == "mine"
+    assert records[1][1].name == "new"
+    assert records[1][1].lane == lane
+    assert records[1][1].hive == "host"
+    read.assert_called_once_with(2, (guard.SWARM, guard.LANE))
+    store.config.return_value = SimpleNamespace(**{f"max_{lane}": 1}, max_agents=1)
+    with pytest.raises(RuntimeError, match=f"{lane} lane cap"):
+        guard.require_room(guard._lane_limits(store, guard.Scope("host", "mine", lane, "extra"), records))
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Mock()
+    store.config.return_value = SimpleNamespace(local_max_agents=10)
+    scope = guard.Scope("host", "mine", "eng", "next", "old")
+    records = [
+        ("mine", AgentRecord("old", "eng", "task", runtime_target={"host_id": "host"})),
+        ("other", AgentRecord("peer", "ci", "task", hive="host")),
+        ("mine", AgentRecord("foreign", "eng", "task", hive="elsewhere")),
+        ("mine", AgentRecord("master", "master", "", hive="host")),
+    ]
+    previous, measured, top = {"old": "measurement"}, {"current": "measurement"}, object()
+    monkeypatch.setattr(local_slots, "occupancy", Mock(return_value=(2, 3)))
+    monkeypatch.setattr(local_slots, "occupants", Mock(return_value={"old", "peer", "pending"}))
+    monkeypatch.setattr(local_slots, "live", lambda: {"old", "live-only", "second-live"})
+    show = Mock(return_value={"max_agents": 4})
+    clock = Mock(return_value=12345)
+    read = Mock(return_value=previous)
+    measure = Mock(return_value=measured)
+    ceiling = Mock(return_value=top)
+    room = Mock(return_value=SimpleNamespace(room=2))
+    monkeypatch.setattr(guard.registry, "show", show)
+    monkeypatch.setattr(guard.lease, "now_ms", clock)
+    monkeypatch.setattr(guard.headroom, "read", read)
+    monkeypatch.setattr(guard.headroom, "measure", measure)
+    monkeypatch.setattr(guard.ceiling, "ceiling", ceiling)
+    monkeypatch.setattr(guard.admission, "room", room)
+    limits, maximum = guard._host_limits(store, scope, records)
+    assert limits == [guard.Limit("local slots", 3, 10, 1), guard.Limit("hive max agents", 4, 4, 1)]
+    assert maximum == 4
+    guard.require_room(limits)
+    show.assert_called_once_with(store.redis, "host")
+    clock.assert_called_once_with(store)
+    read.assert_called_once_with(store.redis, "host", 12345)
+    measure.assert_called_once_with(0, 12345, previous=previous)
+    ceiling.assert_called_once_with(4, measured)
+    room.assert_called_once_with(measured, 2, 1, top)
+    room.return_value = SimpleNamespace(room=0, reason="memory", detail="no free memory")
+    with pytest.raises(RuntimeError, match="hive room cap: memory: no free memory"):
+        guard._host_limits(store, guard.Scope("host", "mine", "eng", "extra"), records)
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_atomic_claim_settles_expired_host_and_lane_claims_and_credits_the_worker(
+    setup: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = local_slots.PENDING_MS + 100
+    monkeypatch.setattr(local_slots.lease, "now_ms", lambda store: now)
+    monkeypatch.setattr(local_slots, "live", lambda: {"old"})
+    host = local_slots.key("workstation")
+    lane = setup.store.key(setup.config.slug, "successor-admission:eng")
+    setup.store.redis.hset(host, mapping={"mine/expired": 100, "mine/old": now - 1})
+    setup.store.redis.hset(lane, mapping={"expired": 100, "old": now - 1})
+    budget = local_slots.Budget(lane, "eng lane", 1, frozenset({"old"}))
+    request = local_slots.Successor("workstation", setup.config.slug, "next", 1, "old", (budget,))
+    assert local_slots.claim_successor(setup.store, request) == 0
+    assert setup.store.redis.hgetall(host) == {f"{setup.config.slug}/next": str(now)}
+    assert setup.store.redis.hgetall(lane) == {"next": str(now)}
+    assert 0 < setup.store.redis.pttl(lane) <= local_slots.PENDING_MS
+    with pytest.raises(RuntimeError, match="eng lane cap: 2 of 1 agents"):
+        local_slots.claim_successor(
+            setup.store,
+            local_slots.Successor("workstation", setup.config.slug, "extra", 2, budgets=(budget,)),
+        )
