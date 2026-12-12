@@ -11,6 +11,7 @@
     "tests/tick/steps/test_slave_respawn.py::test_a_failed_launch_records_one_failure_and_the_next_attempt_a_minute_out",
     "tests/tick/steps/test_slave_respawn.py::test_a_pass_inside_the_window_skips_the_seat_without_spawning",
     "tests/tick/steps/test_slave_respawn.py::test_the_window_grows_one_two_four_eight_then_stays_at_fifteen_minutes",
-    "tests/tick/steps/test_slave_respawn.py::test_a_slave_that_fails_twice_is_placed_on_the_third_attempt_and_its_record_cleared"
+    "tests/tick/steps/test_slave_respawn.py::test_a_slave_that_fails_twice_is_placed_on_the_third_attempt_and_its_record_cleared",
+    "tests/tick/steps/test_slave_respawn.py::test_clock_renders_epoch_milliseconds_as_a_utc_time"
   ]
 }
