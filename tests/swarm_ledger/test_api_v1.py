@@ -2309,7 +2309,7 @@ def test_missing_ledgers_and_unsupported_operation_methods(live):
 
 def test_literal_resource_guards_for_threads_members_and_artifacts(live):
     operations = [
-        ("members", {"op": "join", "id": "join-guard", "by": "guard-member"}),
+        ("members", {"op": "leave", "id": "leave-guard", "by": "api-reader"}),
         ("chat", {"op": "edit", "id": "seed-chat-one", "thread": "chat", "text": "Edited"}),
         ("chat", {"op": "delete", "id": "seed-chat-one", "thread": "chat"}),
         ("chat", {"op": "clear", "id": "clear-guard", "thread": "chat"}),
