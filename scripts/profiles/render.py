@@ -104,6 +104,8 @@ def declared(name: str) -> list[str]:
 def _chain(name: str, overlays: Sequence[str] = ()) -> list[tuple[str, Path]]:
     if _resolve(name) is None:
         raise ValueError(f"Profile '{name}' not found")
+    if _retired()(name):
+        raise ValueError(f"Profile '{name}' is no longer shipped by its bundle")
     managed = (
         cast(Callable[[Mapping[str, str]], dict[str, object] | None], brain_binding.current)(os.environ) is not None
     )

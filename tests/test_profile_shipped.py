@@ -143,3 +143,19 @@ def test_init_keeps_a_retired_home_in_use_without_rendering_it_again(
     kept = "[--] Profile home rb-other kept as it was: in use or not compiled"
     assert f"{install._DIM}{kept}{install._RESET}" in lines
     assert not any("Re-rendered the rb-other" in line for line in lines)
+
+
+@pytest.mark.feature("profile-home-retire-unshipped")
+def test_a_profile_the_bundle_no_longer_ships_is_not_rendered_from_its_leftover_folder(
+    world: dict[str, Any],  # noqa: F811
+) -> None:
+    from scripts.profiles import render
+
+    _git(world["bundle"], "rm", "-rq", "profiles/rb-other")
+    _commit(world["bundle"], "drop rb-other")
+    _write(world["bundle"] / "profiles" / "rb-other" / "CLAUDE.md", "leftover")
+
+    with pytest.raises(ValueError, match="'rb-other' is no longer shipped by its bundle"):
+        render.render_claude("rb-other")
+
+    assert render.profile_dir("rb-other") is None
