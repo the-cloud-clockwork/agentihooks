@@ -9,6 +9,7 @@
     "tests/test_swarm_v2_masters_channel.py::test_a_post_reaches_the_master_and_never_its_live_slave",
     "tests/test_swarm_v2_masters_channel.py::test_a_post_with_a_finished_slave_still_reaches_the_master",
     "tests/inbox/test_keep_seat_send.py::test_keep_seat_send_stays_on_the_master_seat_while_its_slave_is_live",
-    "tests/inbox/test_keep_seat_send.py::test_default_send_still_reroutes_to_the_live_slave"
+    "tests/inbox/test_keep_seat_send.py::test_default_send_still_reroutes_to_the_live_slave",
+    "tests/inbox/test_keep_seat_send.py::test_keep_seat_send_carries_the_seat_through_a_cross_world_forward"
   ]
 }

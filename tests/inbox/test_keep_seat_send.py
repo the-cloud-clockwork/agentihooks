@@ -35,3 +35,16 @@ def test_default_send_still_reroutes_to_the_live_slave(swarm: RedisStore) -> Non
     item = InboxStore(swarm.redis).send("sw-master-1", SECOND, "status check")
 
     assert item.address == SLAVE_SECOND
+
+
+@pytest.mark.feature("masters-channel-notice-skips-slave")
+def test_keep_seat_send_carries_the_seat_through_a_cross_world_forward(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: "m1")
+
+    item = InboxStore(swarm.redis, world="", keep_seat=True).send("sw-master-1", SECOND, "channel notice", fyi=True)
+
+    assert item.address == SECOND
+    assert [kept.id for kept in InboxStore(swarm.redis, world="m1").inbox(SECOND)] == [item.id]
+    assert InboxStore(swarm.redis, world="m1").inbox(SLAVE_SECOND) == []
