@@ -121,9 +121,10 @@ def master_of(agent: Any, slug: str) -> Who | None:
 
 def held_note(store: Any, who: Who | None, text: str) -> str:
     """The refusal for a learned note written from a master seat, empty for any other seat or a warranted note."""
-    if who is None:
+    reason = note_refusal(text)
+    if who is None or not reason:
         return ""
-    return decide(mode_of(store.config(who.swarm).gates), who, "learned", note_refusal(text))
+    return decide(mode_of(store.config(who.swarm).gates), who, "learned", reason)
 
 
 def counts(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
