@@ -169,13 +169,13 @@ def _place(
             slug, config, store, runtime, seat_spawn.Seat(SLAVE, slave_bare), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
-        from scripts.swarm.expert_seat import _why  # pyright: ignore[reportPrivateUsage]
+        from scripts.swarm.expert_seat import failure_text
 
         waits = seat_spawn.room_refused(failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        if waits or failed.spawned:  # pyright: ignore[reportUnknownMemberType]
+        if waits or failed.spawned:
             transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         else:
-            transfers.failed(store, slug, failed.record, _why(failed.error))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            transfers.failed(store, slug, failed.record, failure_text(failed.error))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         return (WAITS if waits else FAILED).format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)

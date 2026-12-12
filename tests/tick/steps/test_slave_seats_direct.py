@@ -640,6 +640,7 @@ def test_a_capacity_refused_slave_spawn_reports_a_wait_and_not_a_failure(swarm: 
         "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", account="acc-1", effort="high"
     )
     swarm.put_agent(SLUG, master_agent)
+    row = _slave_transfer(swarm)
     refusal = tick.SpawnError("no listed master hive is live: root", "unavailable")
 
     def refused(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
@@ -649,6 +650,8 @@ def test_a_capacity_refused_slave_spawn_reports_a_wait_and_not_a_failure(swarm: 
     result = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
 
     assert result == f"slave seat {SLAVE_FRONT} waits: {refusal}"
+    assert transfers.get(swarm, SLUG, row["id"])["successor"] == ""
+    assert transfers.get(swarm, SLUG, row["id"])["binding"] == {"state": "pending"}
 
 
 @pytest.mark.feature("slave-successor-transfer")
