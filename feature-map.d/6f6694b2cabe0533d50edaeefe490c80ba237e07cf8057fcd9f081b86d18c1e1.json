@@ -1,0 +1,16 @@
+{
+  "id": "hive-rollout-wait-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-lease-wait-order",
+  "behaviour": "Waiting hive rollout acquirers retain their original wait start and renew liveness on the shared lease. Only the earliest registered live waiter takes a free cooled lease. Entries expire at the lease limit, a winner leaves the queue, lone acquisition retains current behavior and owner writes preserve concurrent waiter updates.",
+  "seam": "scripts.hive.rollout.acquire, release, abandon and clear over a versioned Kubernetes Lease",
+  "tests": [
+    "tests/hive/test_rollout_wait_order.py::test_a_lone_waiter_preserves_acquisition_and_cooling",
+    "tests/hive/test_rollout_wait_order.py::test_a_later_poll_cannot_overtake_the_earlier_waiter_at_cool_off_end",
+    "tests/hive/test_rollout_wait_order.py::test_waiter_liveness_expires_at_its_lease_limit",
+    "tests/hive/test_rollout_wait_order.py::test_a_waiter_refreshes_its_liveness_without_restarting_its_wait",
+    "tests/hive/test_rollout_wait_order.py::test_registration_conflict_rereads_and_keeps_the_waiter_that_registered_first",
+    "tests/hive/test_rollout_wait_order.py::test_owner_writes_retry_conflicts_without_losing_new_waiters"
+  ],
+  "semgrep_rule": "feature-hive-rollout-wait-order"
+}
