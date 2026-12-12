@@ -363,6 +363,14 @@ workers:
     coolOffSeconds: 1800
     # Pod stamp; each new value rolls the hives one at a time. Empty takes the release chart's version when the worker tag is release.
     release: ""
+    # The Argo CD sync window this hive's Application syncs in, mirrored from its AppProject; an empty schedule means none.
+    # Without overrun the acquire takes the lease only while the window has room for the rollout (drainSeconds plus the
+    # 600 second progress deadline plus 300), and a window shorter than that does not render.
+    syncWindow:
+      schedule: ""
+      duration: ""
+      timeZone: UTC
+      overrun: false
   excluded: [master]
   # Swarms whose masters this hive takes although it excludes master; every other swarm still sees masters excluded.
   masterSwarms: []

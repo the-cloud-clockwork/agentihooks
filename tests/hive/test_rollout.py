@@ -194,7 +194,7 @@ def test_the_live_incident_lease_recovers_its_own_owner_and_halts_every_other_hi
             "agentihooks-hive-rollout",
             "swarm-hive-003/swarm-hive-003",
             timeout=0,
-            hive_namespace="swarm-hive-003",
+            hive=module.Hive("swarm-hive-003"),
         )
     assert len(cluster.events) == 1
     module.clear(cluster, "default", "agentihooks-hive-rollout", "swarm-hive-001/swarm-hive-001")
@@ -251,7 +251,7 @@ def test_a_lease_left_by_a_dead_sync_halts_the_rollout_for_the_waiting_hive(monk
     start = clock[0]
     module.acquire(cluster, "default", "shared", "first", timeout=0)
     with pytest.raises(module.Halted) as failed:
-        module.acquire(cluster, "default", "shared", "second", hive_namespace="hive")
+        module.acquire(cluster, "default", "shared", "second", hive=module.Hive("hive"))
     assert str(failed.value) == (
         f"hive rollout lease is still held by first past its {module.LEASE_SECONDS}s lease limit with no "
         "confirmed healthy release; halting the rollout for every later hive"
@@ -291,7 +291,7 @@ def test_a_failed_alert_post_never_masks_the_halted_rollout(monkeypatch: pytest.
     wall_clock(monkeypatch, module, lambda now: None)
     module.acquire(cluster, "default", "shared", "first", timeout=0)
     with pytest.raises(module.Halted, match="first"):
-        module.acquire(cluster, "default", "shared", "second", hive_namespace="hive")
+        module.acquire(cluster, "default", "shared", "second", hive=module.Hive("hive"))
 
 
 def test_alert_raises_the_exact_warning_event_the_master_reads(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -664,7 +664,10 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
     module.main()
     defaults = (api, "default", "agentihooks-hive-rollout", "")
     if action == "acquire":
-        expected = (defaults, {"cool_off_seconds": module.DEFAULT_COOL_OFF_SECONDS, "hive_namespace": ""})
+        expected = (
+            defaults,
+            {"cool_off_seconds": module.DEFAULT_COOL_OFF_SECONDS, "hive": module.Hive()},
+        )
     elif action == "release":
         expected = ((*defaults, "", ""), {})
     else:
@@ -694,7 +697,7 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
     module.main()
     override = (api, "rolls", "shared", "hive/app")
     if action == "acquire":
-        expected = (override, {"cool_off_seconds": 60, "hive_namespace": "workers"})
+        expected = (override, {"cool_off_seconds": 60, "hive": module.Hive("workers")})
     elif action == "release":
         expected = ((*override, "workers", "one,two"), {})
     else:
