@@ -32,36 +32,35 @@ class Halted(Exception):
     """A hive's rollout lease sat past its lease limit with no confirmed healthy release; the rollout stops here."""
 
 
-class KubectlHttp:
-    def send(self, method: str, path: str, body: Json | None = None) -> tuple[int, Json]:
-        command = ["kubectl", {"GET": "get", "PUT": "replace"}[method], "--raw", path, "--request-timeout=10s"]
-        if body is not None:
-            command.extend(["-f", "-"])
-        result = subprocess.run(
-            command,
-            input=json.dumps(body) if body is not None else None,
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        if result.returncode:
-            if "(NotFound)" in result.stderr:
-                return 404, {}
-            if "(Conflict)" in result.stderr:
-                return 409, {}
-            raise RuntimeError("kubectl refused rollout request")
-        return 200, json.loads(result.stdout)
+def kubectl_send(method: str, path: str, body: Json | None = None) -> tuple[int, Json]:
+    command = ["kubectl", {"GET": "get", "PUT": "replace"}[method], "--raw", path, "--request-timeout=10s"]
+    if body is not None:
+        command.extend(["-f", "-"])
+    result = subprocess.run(
+        command,
+        input=json.dumps(body) if body is not None else None,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if result.returncode:
+        if "(NotFound)" in result.stderr:
+            return 404, {}
+        if "(Conflict)" in result.stderr:
+            return 409, {}
+        raise RuntimeError("kubectl refused rollout request")
+    return 200, json.loads(result.stdout)
 
 
 class Kubernetes:
     def __init__(self, *, local: bool = False) -> None:
         from scripts.swarm_v2.kubernetes.client import KubeHttp
 
-        self.api = KubectlHttp() if local else KubeHttp.in_cluster(os.environ)
+        self.send = kubectl_send if local else KubeHttp.in_cluster(os.environ).send
 
     def request(self, method: str, path: str, body: Json | None = None) -> Json | None:
-        status, result = self.api.send(method, path, body)
+        status, result = self.send(method, path, body)
         if status == 409:
             raise Conflict()
         if status == 404 and method == "GET":

@@ -85,8 +85,10 @@ def test_off_cluster_clear_preserves_api_failures(monkeypatch: pytest.MonkeyPatc
     if status == "NotFound":
         rollout.main()
     else:
-        with pytest.raises(rollout.Conflict if status == "Conflict" else RuntimeError):
+        with pytest.raises(rollout.Conflict if status == "Conflict" else RuntimeError) as failure:
             rollout.main()
+        if status != "Conflict":
+            assert str(failure.value) == "kubectl refused rollout request"
     assert len(calls) == 1
 
 
@@ -135,3 +137,18 @@ def test_off_cluster_clear_keeps_the_owner_and_stuck_guards(
     with pytest.raises(RuntimeError, match="refusing to clear"):
         rollout.main()
     assert [call[1] for call in calls] == ["get"]
+
+
+@pytest.mark.feature("hive-rollout-clear-off-cluster")
+def test_kubectl_transport_returns_a_decoded_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    lease = {"metadata": {"resourceVersion": "7"}, "spec": {"holderIdentity": "first"}}
+    calls: list[list[str]] = []
+
+    def request(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        assert kwargs["input"] is None
+        return subprocess.CompletedProcess(argv, 0, json.dumps(lease), "")
+
+    monkeypatch.setattr(subprocess, "run", request)
+    assert rollout.kubectl_send("GET", "/lease") == (200, lease)
+    assert calls == [["kubectl", "get", "--raw", "/lease", "--request-timeout=10s"]]
