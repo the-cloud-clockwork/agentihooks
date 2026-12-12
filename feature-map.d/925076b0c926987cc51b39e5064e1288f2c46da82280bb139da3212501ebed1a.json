@@ -17,6 +17,7 @@
     "tests/tick/steps/test_seat_launch.py::test_place_sends_each_lane_to_its_own_child_body",
     "tests/tick/steps/test_seat_launch.py::test_slave_seats_run_starts_a_detached_launch_and_the_next_pass_returns_its_result",
     "tests/tick/steps/test_seat_launch.py::test_the_slave_child_places_through_the_place_body_while_its_master_holds_the_seat",
+    "tests/tick/steps/test_seat_launch.py::test_the_slave_child_rechecks_the_session_slot_and_placement_before_it_places",
     "tests/tick/steps/test_seat_launch.py::test_the_slave_child_refuses_when_its_master_no_longer_holds_the_seat",
     "tests/tick/steps/test_seat_launch.py::test_the_process_entry_uses_its_swarm_seat_and_token"
   ]

@@ -110,7 +110,10 @@ def test_a_reserved_seat_counts_as_taken_for_slaves_and_masters(
     assert SECOND in master_fill.taken_seats(store, SLUG, set())
     store.redis.delete(seat_launch.key(store, SLUG, SLAVE_SEAT))
     assert seat_launch.reserved(store, SLUG) == {SECOND}
+    assert store.redis.sismember(seat_launch.index(store, SLUG), SLAVE_SEAT)
     assert SLAVE_SEAT not in slave_seats.taken_slave_seats(store, SLUG, set())
+    _start(store)
+    assert seat_launch.reserved(store, SLUG) == {SLAVE_SEAT, SECOND}
 
 
 @pytest.mark.feature("slave-seat-launch-detached")
@@ -290,10 +293,32 @@ def test_the_slave_child_places_through_the_place_body_while_its_master_holds_th
         return "placed!"
 
     monkeypatch.setattr(slave_seats, "_place", fake_place)
-    config, runtime = store.config(SLUG), object()
+    config, runtime = store.config(SLUG), SimpleNamespace(has_capacity=lambda config: True)
     assert slave_seats.launch(SLUG, config, store, runtime, "slave", {"master": master.name}, 9) == "placed!"
     ((slug, cfg, swarm, used, bare, record, now),) = placed
     assert (slug, cfg, swarm, used, bare, record.name, now) == (SLUG, config, store, runtime, "slave", master.name, 9)
+
+
+@pytest.mark.feature("slave-seat-launch-detached")
+def test_the_slave_child_rechecks_the_session_slot_and_placement_before_it_places(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    master = _hold_master(store)
+    monkeypatch.setattr(slave_seats, "_place", Mock(side_effect=AssertionError("must not place")))
+    config, payload = store.config(SLUG), {"master": master.name}
+    full = SimpleNamespace(has_capacity=lambda config: False)
+    assert (
+        slave_seats.launch(SLUG, config, store, full, "slave", payload, 9) == "no session slot for the slave, waiting"
+    )
+    asked: list[tuple[str, dict[str, Any]]] = []
+
+    def refusal(lane: str, task: dict[str, Any]) -> str:
+        asked.append((lane, task))
+        return "held elsewhere"
+
+    elsewhere = SimpleNamespace(has_capacity=lambda config: True, placement_refusal=refusal)
+    assert slave_seats.launch(SLUG, config, store, elsewhere, "slave", payload, 9) == "held elsewhere"
+    assert asked == [(SLAVE, {"id": "slave", "seat": SLAVE_SEAT})]
 
 
 @pytest.mark.feature("slave-seat-launch-detached")
@@ -352,6 +377,18 @@ def test_the_master_child_places_its_seat_from_the_payload(store: RedisStore) ->
     assert action == f"spawned master {name} in seat {SECOND}"
     assert (task["id"], task["owns"], task["masters"]) == ("master-2", ["hives/anton-1", "p1"], 2)
     assert store.handoff(SLUG, "master-2") == ""
+
+
+@pytest.mark.feature("master-fill-launch-detached")
+def test_the_master_child_rechecks_the_session_slot_and_records_its_refusal(store: RedisStore) -> None:
+    from scripts.swarm import master_refusals
+
+    runtime = FakeRuntime(full=True)
+    payload = {"owns": [], "masters": 2}
+    action = master_fill.launch(SLUG, store.config(SLUG), store, runtime, "master-2", payload, 5)
+    assert action == "no session slot for the master, waiting"
+    assert runtime.masters == []
+    assert [row["reason"] for row in master_refusals.read(store, SLUG, "master-2")] == [action]
 
 
 @pytest.mark.feature("master-fill-launch-detached")

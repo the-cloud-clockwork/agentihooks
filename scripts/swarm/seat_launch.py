@@ -42,14 +42,12 @@ def results_key(store: Any, slug: str, lane: str) -> str:
 
 
 def reserved(store: Any, slug: str) -> set[str]:
-    """The seat addresses whose launch is still in flight; an index member whose reservation expired is dropped."""
+    """The seat addresses whose launch is still in flight. Only release removes an index member, so a reader never
+    drops a seat another pass has just reserved again."""
     seats = sorted(store.redis.smembers(index(store, slug)))
     if not seats:
         return set()
     held = store.redis.mget([key(store, slug, seat) for seat in seats])
-    gone = [seat for seat, value in zip(seats, held, strict=True) if value is None]
-    if gone:
-        store.redis.srem(index(store, slug), *gone)
     return {seat for seat, value in zip(seats, held, strict=True) if value is not None}
 
 

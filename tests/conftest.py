@@ -720,6 +720,14 @@ def _swarm_master_launch_runs_inline(request: Any, monkeypatch: Any) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _swarm_seat_launch_runs_inline(request: Any, monkeypatch: Any) -> None:
+    from scripts.swarm import seat_launch
+
+    if not getattr(request.module, "SEAT_LAUNCH_SPAWN", False):
+        monkeypatch.setattr(seat_launch, "start", lambda *args: [seat_launch.place(*args)])
+
+
+@pytest.fixture(autouse=True)
 def _swarm_refresh_job_never_spawns(request, monkeypatch):
     from scripts.swarm import refresh_job
 
