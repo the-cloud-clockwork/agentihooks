@@ -205,9 +205,7 @@ def test_writes_that_retire_nothing_keep_every_vector(client: Any) -> None:
 
 
 @pytest.mark.feature("retired-note-vectors-dropped")
-def test_a_vector_store_failure_surfaces_and_leaves_the_note_live(
-    client: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_vector_store_failure_surfaces_and_leaves_the_note_live(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     seed(client, SEAT, [note("one")])
 
     def refused(self: RedisVectorStore, namespace: str, ref: str) -> None:
