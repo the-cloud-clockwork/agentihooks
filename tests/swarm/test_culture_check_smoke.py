@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.inbox.seats import SeatMemory, SwarmCulture
-from scripts.swarm import cli, instruction_cli
+from scripts.swarm import instruction_cli
 from scripts.swarm.cli_parser import build_parser
 from scripts.swarm.store import SwarmError
 
@@ -57,14 +57,18 @@ def seed(store: Any, client: Any) -> None:
     client.rpush(store.memory.key("master@probe", "learned"), json.dumps(note), json.dumps(retired))
 
 
+def check(store: Any, argv: list[str]) -> None:
+    args = build_parser().parse_args(argv)
+    args.handler(store, args)
+
+
 @pytest.mark.feature("operator-rules-docs-culture")
 def test_smoke_culture_check_reports_and_writes_nothing(
     store: Any, client: Any, bundle: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     seed(store, client)
     before = {key: client.dump(key) for key in client.keys("*")}
-    args = build_parser().parse_args(["probe", "culture", "check", "--bundle", str(bundle)])
-    cli.cmd_culture(store, args)
+    check(store, ["probe", "culture", "check", "--bundle", str(bundle)])
     assert json.loads(capsys.readouterr().out) == {
         "swarm": "probe",
         "checked": 2,
@@ -79,7 +83,7 @@ def test_smoke_culture_check_names_a_rule_missing_from_culture_and_canon(
     store: Any, client: Any, bundle: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     client.set(store.culture.key("probe"), "# Culture\n\n- Close every probe pane you open.\n")
-    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check", "--bundle", str(bundle)]))
+    check(store, ["probe", "culture", "check", "--bundle", str(bundle)])
     report = json.loads(capsys.readouterr().out)
     assert report["missing"] == [{"id": "operator-a", "kind": "canon", "words": "Never create a new GitHub App"}]
 
@@ -93,7 +97,7 @@ def test_smoke_culture_check_reads_canon_from_every_master_seat_only(
     client.rpush(store.memory.key("master-2@probe", "learned"), json.dumps(note))
     client.rpush(store.memory.key("eng-1@probe", "learned"), json.dumps(pane))
     client.sadd(store.memory.learned_index("probe"), "master-2@probe", "eng-1@probe")
-    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check", "--bundle", str(bundle)]))
+    check(store, ["probe", "culture", "check", "--bundle", str(bundle)])
     report = json.loads(capsys.readouterr().out)
     assert (report["present"], [rule["id"] for rule in report["missing"]]) == (["operator-a"], ["operator-b"])
 
@@ -104,7 +108,7 @@ def test_smoke_culture_check_finds_the_linked_bundle(
 ) -> None:
     seed(store, client)
     monkeypatch.setattr(instruction_cli, "linked_bundle", lambda: bundle)
-    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check"]))
+    check(store, ["probe", "culture", "check"])
     assert json.loads(capsys.readouterr().out)["checked"] == 2
 
 
@@ -114,9 +118,9 @@ def test_smoke_culture_check_without_a_register_is_a_swarm_error(
 ) -> None:
     monkeypatch.setattr(instruction_cli, "linked_bundle", lambda: None)
     with pytest.raises(SwarmError, match="bundle"):
-        cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check"]))
+        check(store, ["probe", "culture", "check"])
     with pytest.raises(SwarmError, match="operator-rules.json"):
-        cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check", "--bundle", str(tmp_path)]))
+        check(store, ["probe", "culture", "check", "--bundle", str(tmp_path)])
 
 
 @pytest.mark.feature("operator-rules-docs-culture")
@@ -141,6 +145,6 @@ def test_culture_check_ignores_master_notes_that_are_not_live_canon(
     }
     client.set(store.culture.key("probe"), "# Culture\n")
     client.rpush(store.memory.key("master@probe", "learned"), json.dumps(insight), json.dumps(retired))
-    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "check", "--bundle", str(bundle)]))
+    check(store, ["probe", "culture", "check", "--bundle", str(bundle)])
     report = json.loads(capsys.readouterr().out)
     assert (report["present"], [rule["id"] for rule in report["missing"]]) == ([], ["operator-a", "operator-b"])

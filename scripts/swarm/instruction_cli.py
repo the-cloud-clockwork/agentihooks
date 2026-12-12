@@ -14,11 +14,14 @@ from scripts.instruction_register.swarm import fail_fast, reindex_culture
 from scripts.swarm.store import MASTER, RedisStore, SwarmError
 
 
+def check(store: RedisStore, args: argparse.Namespace) -> None:
+    """Print the culture check report for the swarm; any caller may read it."""
+    store.config(args.slug)
+    print(json.dumps({"swarm": args.slug, **operator_rules.as_json(culture_check(store, args.slug, args.bundle))}))
+
+
 def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, str], str], by: str = "") -> None:
     store.config(args.slug)
-    if args.action == "check":
-        print(json.dumps({"swarm": args.slug, **operator_rules.as_json(culture_check(store, args.slug, args.bundle))}))
-        return
     if args.action == "set":
         text = read(args.file, "culture file")
         if refused := quarantine.patch_refusal(text):

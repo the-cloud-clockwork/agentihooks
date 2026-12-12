@@ -5,7 +5,7 @@
   "ordered_at": "2026-12-06",
   "ledger_item": "ledger:rig-grade-swarm/tasks/rg-rule-docs",
   "behaviour": "Every rule of the bundle operator register is listed on a generated reference page by id, date, source file and places, with the private rule words left in the bundle and the home lab name masked, and agentihooks swarm <slug> culture check names each rule recorded from swarm culture or seat canon that neither the live culture nor a live canon note on any master seat holds, without writing anything.",
-  "seam": "scripts.instruction_register.operator_rules page, parse, recorded, missing and main; the culture check action of scripts.swarm.instruction_cli.culture",
+  "seam": "scripts.instruction_register.operator_rules page, parse, recorded, missing and main; the culture check action, scripts.swarm.instruction_cli.check",
   "semgrep_rule": "operator-rules-page-generated",
   "live_check": [
     "python",
