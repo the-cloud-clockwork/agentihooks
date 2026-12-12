@@ -455,6 +455,23 @@ def _rebase(base: str) -> None:
         )
 
 
+def _pull_request_branch(root: Path, row: dict[str, Any]) -> str:
+    from . import publish
+
+    branch = str(row.get("branch", ""))
+    remote = _origin_url(["git"])
+    head = publish.publish_queue.open_head(remote, str(row.get("pr_url", ""))) or publish.continued(root, row, branch)
+    return branch if head == branch else ""
+
+
+def _keep_pull_branch(pull: str) -> None:
+    if not pull:
+        shell(["git", "branch", "--unset-upstream"])
+        return
+    _out(["git", "merge", "--strategy=ours", "--no-edit", f"origin/{pull}"], "cannot join the pull request branch")
+    _out(["git", "branch", f"--set-upstream-to=origin/{pull}"], "cannot track the pull request branch")
+
+
 def restack(slug: str, agent: AgentRecord, ledger: LedgerClient) -> dict:
     rows = {t["id"]: t for t in pass_state(ledger, slug)["tasks"]}
     row = rows.get(agent.task) or {}
@@ -465,13 +482,15 @@ def restack(slug: str, agent: AgentRecord, ledger: LedgerClient) -> dict:
     branch = _restack_branch()
     _fetch_origin(["git"], "", "cannot fetch origin")
     base, path = _restack_base(row, [slug, agent.task, branch, row["stacked_base"]])
-    _rebase(base)
-    shell(["git", "branch", "--unset-upstream"])
     from . import publish
 
     root = Path(_out(["git", "rev-parse", "--show-toplevel"], "cannot locate the worktree"))
+    pull = _pull_request_branch(root, row)
+    _rebase(base)
+    _keep_pull_branch(pull)
     fields = {"parked_on": []}
-    update = {**fields, **publish.branch_record(publish.checkout_fields(root), publish.repository_root(root), row)}
+    checkout = {**publish.checkout_fields(root), **({"branch": pull} if pull else {})}
+    update = {**fields, **publish.branch_record(checkout, publish.repository_root(root), row)}
     ledger.update_task(slug, agent.task, update, by=agent.name)
     path.unlink()
     return fields
