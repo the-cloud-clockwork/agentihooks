@@ -1,0 +1,6 @@
+{
+  "hooks/context/conditions.py:hooks.context.conditions.x_hive_configured:1f0c9a14af51499c69ae141cdd33f51073fb20fea38d688b9b1ad23497499876": {
+    "reader": "standards_reader",
+    "reason": "Changes the first argument of typing.cast from dict[str, object] to None. typing.cast returns its second argument unchanged at runtime and never reads the first, so the seeded hive id read is identical on every input."
+  }
+}
