@@ -129,6 +129,41 @@ def test_a_reserved_seat_counts_as_taken_for_slaves_and_masters(
 
 
 @pytest.mark.feature("slave-seat-launch-detached")
+def test_the_launch_index_and_result_keys_belong_to_their_swarm_and_lane(store: RedisStore) -> None:
+    assert seat_launch.index(store, SLUG) == store.key(SLUG, "seat-launches")
+    assert seat_launch.results_key(store, SLUG, SLAVE) == store.key(SLUG, "seat-launch-results", SLAVE)
+
+
+@pytest.mark.feature("slave-seat-launch-detached")
+def test_the_next_pass_reads_every_queued_result_once(store: RedisStore) -> None:
+    queued = store.key(SLUG, "seat-launch-results", SLAVE)
+    for lines in (["one"], ["two", "three"], ["four"]):
+        store.redis.rpush(queued, json.dumps(lines))
+    assert seat_launch.results(store, SLUG, SLAVE) == ["one", "two", "three", "four"]
+    assert not store.redis.exists(queued)
+    assert seat_launch.results(store, SLUG, SLAVE) == []
+
+
+@pytest.mark.feature("slave-seat-launch-detached")
+def test_slave_seats_run_reports_an_earlier_result_beside_a_new_launch(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    master = _hold_master(store)
+    monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
+
+    def never(*args: Any) -> None:
+        raise AssertionError("the pass must not spawn")
+
+    runtime = _held_runtime(live_names=lambda: {master.name}, has_capacity=lambda config: True, spawn=never)
+    store.redis.rpush(seat_launch.results_key(store, SLUG, SLAVE), json.dumps(["earlier slave launch failed"]))
+    assert slave_seats.run(SLUG, store.config(SLUG), store, runtime, {}, 5) == [
+        "earlier slave launch failed",
+        f"started detached slave launch 4321 in seat {SLAVE_SEAT}",
+    ]
+    assert len(calls) == 1
+
+
+@pytest.mark.feature("slave-seat-launch-detached")
 def test_a_failed_process_start_releases_its_reservation(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:

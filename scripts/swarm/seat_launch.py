@@ -48,7 +48,7 @@ def reserved(store: Any, slug: str) -> set[str]:
     if not seats:
         return set()
     held = store.redis.mget([key(store, slug, seat) for seat in seats])
-    return {seat for seat, value in zip(seats, held, strict=True) if value is not None}
+    return {seat for seat, value in zip(seats, held) if value is not None}
 
 
 def results(store: Any, slug: str, lane: str) -> list[str]:
