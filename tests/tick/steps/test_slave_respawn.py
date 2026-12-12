@@ -408,6 +408,13 @@ def test_tell_names_the_paired_master_when_the_inbox_refuses(
 
 
 @pytest.mark.feature("slave-respawn-alert")
+def test_tell_returns_empty_once_the_master_item_is_sent(swarm: RedisStore) -> None:
+    assert slave_seats._tell(swarm, SLUG, SLAVE_FRONT, "text", "item-2") == ""
+    [message] = InboxStore(swarm.redis).inbox(FRONT)
+    assert message.id == "item-2"
+
+
+@pytest.mark.feature("slave-respawn-alert")
 def test_alert_does_nothing_once_both_the_raise_and_the_tell_already_succeeded(swarm: RedisStore) -> None:
     record = {"failures": 3, "since_ms": START_MS, "error": "x", slave_seats.RAISED: True, slave_seats.TOLD: True}
     swarm.redis.hset(swarm.key(SLUG, slave_seats.RESPAWN), SLAVE_FRONT, json.dumps(record))
