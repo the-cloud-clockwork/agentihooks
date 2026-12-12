@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 from hooks.context import profile_chain, quarantine
 from scripts.claude_config import claude_home, claude_json
-from scripts.profiles import binding, browser, bundle_copy, connectors, homes, plugins, sources
+from scripts.profiles import binding, browser, bundle_copy, connectors, homes, plugins, shipped, sources
 from scripts.swarm import brain_binding
 from scripts.targets._common import _atomic_write, _install_module, agents_skills_home, build_persona
 from scripts.targets.claude_target import settings_document
@@ -110,6 +110,9 @@ def _chain(name: str, overlays: Sequence[str] = ()) -> list[tuple[str, Path]]:
     always = [name, *(o for o in declared(name) if managed or o != brain_binding.OVERLAY)]
     worn = profile_chain.worn(_resolve_chain(always), list(overlays), _resolve)
     dirs = [d for d in _resolve_chain([*always, *worn]) if managed or d[0] != brain_binding.OVERLAY]
+    gone = _retired()
+    if retired := [n for n, _ in dirs if gone(n)]:
+        raise ValueError(f"Profile '{retired[0]}' is no longer shipped by its bundle")
     profile_chain.require_capabilities(dirs, profile_chain.hive_capabilities(os.environ))
     return dirs
 
@@ -817,13 +820,30 @@ def rendered_profiles(target: str) -> list[str]:
     return sorted(config.parent.parent.name for config in rendered_root().glob(f"*/{target}/mcp-config.json"))
 
 
+def _retired() -> Callable[[str], bool]:
+    _i = cast("ModuleType", _install_module())
+    try:
+        roots = (_bundle(), _shared(), _user())
+    except ValueError:
+        return lambda name: False
+    linked = {entry["name"]: Path(entry["path"]) for entry in _i._get_linked_profiles() if entry.get("path")}
+    return shipped.retired(roots, linked)
+
+
 def rerender(target: str, skip: Sequence[str] = ()) -> list[str]:
     _i = cast("ModuleType", _install_module())
     done: list[str] = []
+    gone = _retired()
     for key in rendered_profiles(target):
         if key in skip:
             continue
         name, overlays = split_key(key)
+        if any(map(gone, (name, *overlays))):
+            if homes.retire(rendered_root(), key):
+                print(f"{_i._GREEN}[OK]{_i._RESET} Retired the {key} profile home: its profile is no longer shipped")
+            else:
+                print(f"{_i._DIM}[--] Profile home {key} kept as it was: in use or not compiled{_i._RESET}")
+            continue
         try:
             render(target, name, force=True, overlays=overlays)
         except ValueError as exc:

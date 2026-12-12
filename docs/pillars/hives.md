@@ -5882,8 +5882,22 @@ With `enabled: true` and at least one worker hive, the chart adds:
 | Readiness probe | `python3 -m scripts.hive.rollout ready` every 5 seconds: ready while the marker `HIVE_READY_FILE` (`/tmp/hive-ready`) was touched in the last 60 seconds. The start script removes the marker, and `hive run` touches it after each successful heartbeat, so a pod is ready from its first beat and turns unready after 60 seconds without one. |
 | Bounded drain | The preStop drain waits `workers.rollout.drainSeconds` instead of `workers.drainSeconds`, and the grace period is that value plus 30 seconds. A value outside 0 to 1500 fails the render with `workers.rollout.drainSeconds must be between 0 and 1500`. |
 | Sync waves | Each worker hive Deployment of the release gets its own sync wave: wave 1 for the first worker hive, then one wave per further `workers.hives` entry, so ArgoCD rolls them in order inside one sync. |
-| RBAC | A ServiceAccount `<fullname>-rollout`, a Role in the Lease namespace that may create Leases and get and update the named one, and a Role that may get the release's worker hive Deployments. |
+| RBAC | A ServiceAccount `<fullname>-rollout`, a Role in the Lease namespace that may create Leases and get and update the named one, and a Role in the hive namespace that may get and update the release's worker hive Deployments, and list and update every ReplicaSet and get and list every pod in that namespace, because ReplicaSet names are generated. |
 | `release` stamp | Written to the pod annotation `agentihooks.io/release`; changing it changes the pod template and rolls the hives through the Lease. When it is empty, a chart whose `appVersion` is a release version stamps that `appVersion` on each worker hive whose `workers.image.tag` is `release`, so every release chart rolls those hives once. |
+
+A worker that already runs the stamped release keeps its pod. A release chart passes its `appVersion` to the PreSync
+acquire Job as `--release`, unless `workers.rollout.release` names another stamp. Once that Job holds the Lease, it compares each worker hive's pods with its own image
+digest. The Job runs the worker image at that `appVersion` tag, so an equal digest stands in for the release the worker
+reports. When every pod is a ready pod of the Deployment's
+current ReplicaSet and runs that digest, and the pod template stamp differs from the release, the Job pauses the
+Deployment. It writes the new stamp into the ReplicaSet's pod template, then writes it into the Deployment and
+unpauses it in one update. The Deployment controller adopts the existing ReplicaSet, so the sync that changes only the
+stamp recreates and drains nothing. Any other template change in the same sync still rolls the worker. A worker of
+another or unknown release, a worker with no stamp yet, or one that is not ready, terminating, paused or not serving,
+gets no write and rolls as before. A write that fails after the pause still unpauses the Deployment with the stamp, so
+the worker rolls as before. The pause carries the `agentihooks.io/restamp-paused` annotation naming the release; when
+the unpause itself cannot be written the acquire Job fails, and the SyncFail hook unpauses every worker that carries
+that annotation, so a failed sync never leaves a hive paused. A Deployment paused by anyone else stays paused.
 
 Each hook Job has 5500 seconds in total, its retries included, which holds the 5400 second acquire wait. The hook Jobs
 run the hive worker image at the chart's `appVersion` tag. A chart whose `appVersion` is neither a
