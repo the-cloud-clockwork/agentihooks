@@ -2213,7 +2213,7 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
             _require_target(store, args, agent)
         if args.action == "queue":
             with merge_queue.queue_admission.using(store.config(args.slug).merge_groups):
-                result = merge_queue.operate(
+                result = ready.behind(store, args, agent, LedgerClient, now_ms) or merge_queue.operate(
                     args.action,
                     args.url,
                     admit=lambda head: review_gate.queue_admit(

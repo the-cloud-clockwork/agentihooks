@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/ready.py:scripts.swarm.ready.x_ahead:3b5428752d4e65f95b0072c15ae8d44624b363666a561341c21d3e8e7587efa6": {
+    "reader": "standards_reader",
+    "reason": "Changes < to <= in the turn comparison. found is None whenever index equals place, so the comparison runs only when index differs from place; the tuples end in index and place respectively, so they can never be equal and < and <= always agree."
+  }
+}

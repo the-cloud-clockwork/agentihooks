@@ -1,0 +1,32 @@
+rules:
+  - id: feature-direct-queue-waits-held-turn
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A worker's own merge queue command asks the merge pass turn order before it enqueues: under a merge group limit a
+      released task the merge pass holds for room whose turn comes first takes the free slot, and the command answers
+      waiting with a ready hold.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def cmd_merge(...):
+                ...
+          - pattern-not: |
+              def cmd_merge(...):
+                ...
+                $RESULT = ready.behind(...) or merge_queue.operate(...)
+                ...
+      - patterns:
+          - pattern: |
+              def behind(...):
+                ...
+          - pattern-not: |
+              def behind(...):
+                ...
+                $FIRST = ahead(...)
+                ...
+    paths:
+      include:
+        - /scripts/swarm/cli.py
+        - /scripts/swarm/ready.py
+        - '*.test.py'
