@@ -591,6 +591,7 @@ def test_a_slave_successor_is_told_to_confirm_the_transfer_it_took(
     assert f"confirm-handoff {row['id']}" in texts[0]
 
 
+@pytest.mark.feature("slave-successor-transfer")
 def test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_the_retry(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
