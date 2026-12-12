@@ -99,6 +99,21 @@ def test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_ste
     assert parallel.index("start own") < parallel.index("start baseline") < parallel.index("wait -n")
 
 
+SLOWEST_STEPS_BEFORE_THE_SCAN_SECONDS = 261
+
+
+@pytest.mark.feature("semgrep-scan-timeout-covers-setup")
+def test_the_scan_job_timeout_covers_the_measured_setup_and_the_scan_step_bound() -> None:
+    """The slowest start to scan step time on the 50 pull request runs up to run 48966163096 was 261 s, run 48958376722.
+
+    Runs 48964394963 (259 s), 48963668763 (240 s) and 48961243592 (191 s, job 150600255877) were cancelled by the
+    five minute job limit while their scan step was still inside its own bound.
+    """
+    scan = _jobs()["scan"]
+    coordinator = scan["steps"][-1]
+    assert scan["timeout-minutes"] * 60 >= SLOWEST_STEPS_BEFORE_THE_SCAN_SECONDS + coordinator["timeout-minutes"] * 60
+
+
 def test_scan_grades_new_findings_against_the_caller_base():
     document = _semgrep()
     base = document[True]["workflow_call"]["inputs"]["base"]
