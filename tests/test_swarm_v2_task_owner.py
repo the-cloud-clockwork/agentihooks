@@ -409,6 +409,97 @@ def send(world: cases.World, by: str, address: str) -> dict:
     return inbox_cli.apply(inbox(world), record | {"args": record["args"] | {"fyi": False}})
 
 
+def paired_slave(world: cases.World, bare: str = "slave-2") -> tuple[str, str]:
+    name = world.store.names.next(SLUG, "slave")
+    address = f"{bare}@{SLUG}"
+    world.store.put_agent(SLUG, AgentRecord(name, "slave", bare, seat=address))
+    world.store.seats.occupy(address, name, 1)
+    return name, address
+
+
+@pytest.mark.feature("numbered-master-owns-its-slave")
+@pytest.mark.parametrize("use_seat", [True, False])
+def test_numbered_master_send_to_its_own_slave_lands_in_the_slave_inbox(world: cases.World, use_seat: bool) -> None:
+    name, address = paired_slave(world)
+    target = address if use_seat else name
+
+    sent = send(world, SECOND_NAME, target)
+
+    item = inbox(world).get(sent["id"])
+    assert (item.sender, item.address, item.text) == (SECOND_NAME, target, "One more thing")
+    assert item.id in {mail.id for mail in inbox(world).open_mail(name)}
+    assert world.refusals() == 0
+
+
+@pytest.mark.feature("numbered-master-owns-its-slave")
+@pytest.mark.parametrize("use_seat", [True, False])
+def test_numbered_master_reply_to_its_own_slave_lands_in_the_slave_inbox(world: cases.World, use_seat: bool) -> None:
+    name, address = paired_slave(world)
+    sender = address if use_seat else name
+    asked = inbox(world).send(sender, SECOND_NAME, "Can I proceed?")
+
+    answered = reply(world, SECOND_NAME, asked.id)
+
+    item = inbox(world).get(answered["id"])
+    assert (item.sender, item.address, item.ref, item.text) == (SECOND_NAME, sender, asked.id, "Yes, cut over")
+    assert item.id in {mail.id for mail in inbox(world).open_mail(name)}
+    assert inbox(world).get(asked.id).state == "done"
+    assert world.refusals() == 0
+
+
+@pytest.mark.feature("numbered-master-owns-its-slave")
+def test_another_numbered_master_to_a_slave_is_refused_naming_the_paired_master(world: cases.World) -> None:
+    _, address = paired_slave(world)
+    third_live_master(world)
+    writer = world.store.seats.occupant(f"master-3@{SLUG}").occupant
+
+    with pytest.raises(InboxError) as refused:
+        send(world, writer, address)
+
+    assert f"belongs to {SECOND}" in str(refused.value)
+    assert f"master-3@{SLUG} cannot message" in str(refused.value)
+    assert inbox(world).inbox(address) == []
+    assert world.refusals() == 1
+
+
+@pytest.mark.feature("numbered-master-owns-its-slave")
+@pytest.mark.parametrize("operation", ["send", "reply"])
+def test_front_door_to_its_own_slave_passes(world: cases.World, operation: str) -> None:
+    name, address = paired_slave(world, "slave")
+    if operation == "send":
+        sent = send(world, LEAD_NAME, address)
+    else:
+        asked = inbox(world).send(address, LEAD_NAME, "Can I proceed?")
+        sent = reply(world, LEAD_NAME, asked.id)
+        assert inbox(world).get(asked.id).state == "done"
+
+    item = inbox(world).get(sent["id"])
+    assert (item.sender, item.address) == (LEAD_NAME, address)
+    assert item.id in {mail.id for mail in inbox(world).open_mail(name)}
+    assert world.refusals() == 0
+
+
+@pytest.mark.feature("numbered-master-owns-its-slave")
+@pytest.mark.parametrize("retirement", ["asked", "finished"])
+def test_front_door_messages_a_slave_once_its_paired_master_is_no_longer_live(
+    world: cases.World, retirement: str
+) -> None:
+    name, address = paired_slave(world)
+    third_live_master(world)
+    if retirement == "asked":
+        asked_to_retire(world, "")
+    else:
+        world.down(SECOND_NAME)
+    assert master_fence.Seats(SLUG, world.store, {}).live == [LEAD, f"master-3@{SLUG}"]
+
+    sent = send(world, LEAD_NAME, address)
+
+    item = inbox(world).get(sent["id"])
+    assert (item.sender, item.address, item.text) == (LEAD_NAME, address, "One more thing")
+    assert item.id in {mail.id for mail in inbox(world).open_mail(name)}
+    assert world.refusals() == 0
+
+
 @pytest.mark.feature("pooled-claimant-reply")
 def test_a_backend_master_replies_to_a_claimant_item_it_took_from_the_master_pool(
     world: cases.World, monkeypatch: pytest.MonkeyPatch
