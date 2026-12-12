@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -21,7 +21,7 @@ def test_keep_explains_each_rejected_worker(
         "hook image unknown": "hook release image is unknown",
     }
     monkeypatch.setattr(rollout, "own_image", lambda api, namespace: image)
-    rollout.keep(hive, "hive", "worker", "2.17.1460")
+    rollout.keep(cast(rollout.Kubernetes, hive), "hive", "worker", "2.17.1460")
     reason = reasons.get(case, "worker pods do not all prove the release image")
     assert capsys.readouterr().out == f"hive worker worker not kept: {reason}\n"
     assert hive.writes == []
@@ -34,7 +34,7 @@ def test_keep_explains_a_missing_or_current_stamp(
 ) -> None:
     hive = Hive(stamp=stamp)
     monkeypatch.setenv("POD_NAME", "hook")
-    rollout.keep(hive, "hive", "worker", "2.17.1460")
+    rollout.keep(cast(rollout.Kubernetes, hive), "hive", "worker", "2.17.1460")
     assert capsys.readouterr().out == "hive worker worker not kept: release stamp is missing or already current\n"
     assert hive.writes == []
 
@@ -47,7 +47,7 @@ def test_keep_explains_a_missing_worker_and_only_the_first_condition(
     hive.deployment["spec"]["paused"] = True
     hive.deployment["status"]["readyReplicas"] = 0
     monkeypatch.setenv("POD_NAME", "hook")
-    rollout.keep(hive, "hive", "missing,worker", "2.17.1460")
+    rollout.keep(cast(rollout.Kubernetes, hive), "hive", "missing,worker", "2.17.1460")
     assert capsys.readouterr().out.splitlines() == [
         "hive worker missing not kept: deployment is missing",
         "hive worker worker not kept: deployment is paused",
@@ -70,7 +70,7 @@ def test_keep_explains_a_failed_read(
 
     monkeypatch.setenv("POD_NAME", "hook")
     monkeypatch.setattr(hive, "request", unreadable)
-    rollout.keep(hive, "hive", "worker", "2.17.1460")
+    rollout.keep(cast(rollout.Kubernetes, hive), "hive", "worker", "2.17.1460")
     assert capsys.readouterr().out == "hive worker worker not kept: worker state could not be read\n"
     assert hive.writes == []
 
@@ -86,7 +86,7 @@ def test_keep_explains_a_failed_pause(
     else:
         hive.refuse = "/deployments/"
     monkeypatch.setenv("POD_NAME", "hook")
-    rollout.keep(hive, "hive", "worker", "2.17.1460")
+    rollout.keep(cast(rollout.Kubernetes, hive), "hive", "worker", "2.17.1460")
     reason = "deployment pause conflicted" if conflict else "deployment could not be paused"
     assert capsys.readouterr().out == f"hive worker worker not kept: {reason}\n"
     assert hive.writes == []
@@ -104,7 +104,7 @@ def test_keep_explains_a_failed_restamp_and_still_unpauses(
         hive.observes = False
         monkeypatch.setattr(rollout.time, "sleep", lambda seconds: None)
     monkeypatch.setenv("POD_NAME", "hook")
-    rollout.keep(hive, "hive", "worker", "2.17.1460")
+    rollout.keep(cast(rollout.Kubernetes, hive), "hive", "worker", "2.17.1460")
     assert capsys.readouterr().out == "hive worker worker not kept: paused worker could not be restamped\n"
     assert hive.deployment["spec"]["paused"] is False
     assert hive.deployment["spec"]["template"]["metadata"]["annotations"][RELEASE] == "2.17.1460"
@@ -116,7 +116,7 @@ def test_keep_reports_kept_and_skipped_workers_together(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("POD_NAME", "hook")
-    rollout.keep(Hive(), "hive", "worker,second", "2.17.1460")
+    rollout.keep(cast(rollout.Kubernetes, Hive()), "hive", "worker,second", "2.17.1460")
     assert capsys.readouterr().out.splitlines() == [
         "hive worker worker already runs release 2.17.1460; kept without a restart",
         "hive worker second not kept: deployment is missing",
