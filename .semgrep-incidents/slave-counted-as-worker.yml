@@ -22,6 +22,10 @@ rules:
       - pattern: $AGENT.lane != MASTER
       - pattern: $AGENT.lane == $PLACEMENT.MASTER
       - pattern: $AGENT.lane != $PLACEMENT.MASTER
+      - pattern: $AGENT.lane in (MASTER,)
+      - pattern: $AGENT.lane not in (MASTER,)
+      - pattern: $AGENT.lane in ($PLACEMENT.MASTER,)
+      - pattern: $AGENT.lane not in ($PLACEMENT.MASTER,)
   - patterns:
     - pattern-inside: "def is_master(...):\n    ...\n"
     - pattern: $NAME.startswith(...)
