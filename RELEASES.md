@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1466 · 2026-12-12
+
+### 2026-12-11 · 44a6abaa25aa · #15752 · @agenticore-app
+
+**Init re-checks dependencies past the deps stamp so the VM hive installs the Google MCP client secret**
+
+This change fixes a real gap where `agentihooks init` could leave newly added MCP dependencies, like the Google MCP client secret, uninstalled because a fresh deps stamp from before an upgrade suppressed both init's preflight and the bootstrap's explicit ensure. Now `deps_preflight.ensure` accepts a `force` flag that bypasses the stamp check, and `cmd_init_unified` calls it with `force=True` after `install_global`, guaranteeing dependencies are re-checked whenever init rewrites the state those checks depend on. This costs one extra full dependency pass per init run but ensures the VM hive and other automation correctly install everything the upgrade requires.
+
 ## v2.17.1465 · 2026-12-12
 
 ### 2026-12-11 · 84a62b4800cb · #15750 · @agenticore-app
