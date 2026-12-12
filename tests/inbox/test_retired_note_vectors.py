@@ -12,7 +12,6 @@ from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.swarm import learned_cli
 from scripts.swarm.store import RedisStore
 
-FEATURE = "retired-note-vectors-dropped"
 SEAT = "eng-1@probe"
 OTHER = "eng-2@probe"
 
@@ -94,7 +93,7 @@ def conflicting(client: Any, monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return attempts
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_retire_drops_the_note_vector_and_checkpoint_without_reindex(client: Any) -> None:
     seed(client, SEAT, [note("one"), note("two"), note("three")])
     seed(client, OTHER, [note("other one"), note("other two")])
@@ -107,7 +106,7 @@ def test_retire_drops_the_note_vector_and_checkpoint_without_reindex(client: Any
     assert notes[1]["retired"] == {"by": "master", "reason": "stale", "at": 5}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_retire_command_drops_the_note_vector_and_checkpoint(client: Any) -> None:
     seed(client, SEAT, [note("one"), note("two")])
     args = argparse.Namespace(number=1, reason="stale", successor=2)
@@ -116,7 +115,7 @@ def test_retire_command_drops_the_note_vector_and_checkpoint(client: Any) -> Non
     assert SeatMemory(client).learned(SEAT)[0]["retired"]["successor"] == 2
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_learning_over_the_cap_drops_only_the_cap_victim_and_indexes_the_new_note(client: Any) -> None:
     seed(client, SEAT, [note("canon", "canon"), *(note(f"lesson {i}") for i in range(200))])
     seed(client, OTHER, [note("other")])
@@ -129,7 +128,7 @@ def test_learning_over_the_cap_drops_only_the_cap_victim_and_indexes_the_new_not
     assert indexed(client, OTHER) == ({1}, {1})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_zero_cap_drops_every_retired_note_and_keeps_canon(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "0")
     seed(client, SEAT, [note("canon", "canon"), note("plain")])
@@ -141,7 +140,7 @@ def test_zero_cap_drops_every_retired_note_and_keeps_canon(client: Any, monkeypa
     assert indexed(client, OTHER) == ({1}, {1})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_prune_drops_exactly_the_newly_retired_vectors_and_checkpoints(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -156,7 +155,7 @@ def test_prune_drops_exactly_the_newly_retired_vectors_and_checkpoints(
     assert indexed(client, SEAT) == ({2, 4}, {2, 4})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_a_retire_refused_by_conflicting_writers_keeps_every_vector(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -168,7 +167,7 @@ def test_a_retire_refused_by_conflicting_writers_keeps_every_vector(
     assert indexed(client, SEAT) == ({1, 2}, {1, 2})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_a_cap_write_refused_by_conflicting_writers_keeps_every_vector(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -180,7 +179,7 @@ def test_a_cap_write_refused_by_conflicting_writers_keeps_every_vector(
     assert indexed(client, SEAT) == ({1, 2}, {1, 2})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_refused_retirements_keep_every_vector(client: Any) -> None:
     retired = {"by": "master", "reason": "old", "at": 1}
     seed(client, SEAT, [note("one"), note("two", retired=retired)])
@@ -194,7 +193,7 @@ def test_refused_retirements_keep_every_vector(client: Any) -> None:
     assert indexed(client, SEAT) == ({1, 2}, {1, 2})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_writes_that_retire_nothing_keep_every_vector(client: Any) -> None:
     retired = {"by": "master", "reason": "old", "at": 1}
     seed(client, SEAT, [note("one", "insight"), note("two", retired=retired), note("three", retired=retired)])
@@ -205,7 +204,7 @@ def test_writes_that_retire_nothing_keep_every_vector(client: Any) -> None:
     assert indexed(client, SEAT) == ({1, 2, 3}, {1, 2, 3})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("retired-note-vectors-dropped")
 def test_a_vector_store_failure_surfaces_and_leaves_the_note_live(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
