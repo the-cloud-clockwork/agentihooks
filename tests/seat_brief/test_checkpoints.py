@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import fakeredis
 import pytest
 
 from scripts import seat_brief
@@ -12,14 +11,16 @@ from scripts.swarm.store import AgentRecord, RedisStore
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(runtime, "SWARM_HOME", tmp_path)
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
-    store.put_agent("sw", AgentRecord("master@1-1", "master", "master", seat="master@sw"))
+    store.put_agent("sw", AgentRecord("master@000001-1001", "master", "master", seat="master@sw"))
     monkeypatch.setattr(sources, "connect", lambda: store)
     return tmp_path
 
 
 def environ(**extra: str) -> dict[str, str]:
-    return {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "master@1-1", **extra}
+    return {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "master@000001-1001", **extra}
 
 
 def record(home: Path, name: str, text: str) -> Path:

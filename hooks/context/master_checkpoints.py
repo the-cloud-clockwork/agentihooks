@@ -1,0 +1,83 @@
+import os
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import orjson
+
+from hooks.context import master_coding
+from hooks.secrets import scan
+
+
+def slug_for(session: str) -> str:
+    pinned = master_coding.seat(session)
+    if pinned:
+        return str(pinned["slug"])
+    if master_coding.is_master(session):
+        return os.environ.get("AGENTIHOOKS_SWARM", "")
+    return ""
+
+
+def prompt(payload: Mapping[str, Any], typed: bool) -> None:
+    session = payload.get("session_id", "")
+    slug = slug_for(session)
+    if not slug or not session:
+        return
+    from scripts.swarm import checkpoints
+
+    with checkpoints.locked(slug, session):
+        checkpoints.forget(slug, session)
+        words = payload.get("prompt", "")
+        if typed and words and not scan(words, mode="strict"):
+            checkpoints.begin(slug, session, words, payload.get("transcript_path", ""))
+
+
+def final_text(entry: dict[str, Any]) -> str | None:
+    kind = entry.get("type")
+    message = entry.get("message", {}) if kind == "assistant" else entry.get("payload", {})
+    if kind == "event_msg" and message.get("type") == "task_complete":
+        return message.get("last_agent_message")
+    if kind != "assistant" and not (kind == "response_item" and message.get("role") == "assistant"):
+        return None
+    if message.get("phase", message.get("channel")) in {"commentary", "analysis"}:
+        return None
+    blocks = message.get("content", [])
+    if any(block.get("type") == "tool_use" for block in blocks):
+        return ""
+    return "\n".join(block["text"] for block in blocks if block.get("type") in {"text", "output_text"})
+
+
+def transcript_answer(path: str, offset: int) -> str:
+    answer = ""
+    source = Path(path)
+    if not source.is_file():
+        return answer
+    with source.open("rb") as stream:
+        stream.seek(offset)
+        for line in stream:
+            try:
+                entry = orjson.loads(line)
+            except orjson.JSONDecodeError:
+                continue
+            text = final_text(entry)
+            if text is not None:
+                answer = text
+    return answer
+
+
+def stop(payload: Mapping[str, Any]) -> None:
+    session = payload.get("session_id", "")
+    slug = slug_for(session)
+    if not slug or not session:
+        return
+    from scripts.swarm import checkpoints
+
+    with checkpoints.locked(slug, session):
+        turn = checkpoints.pending(slug, session)
+        if turn is None:
+            return
+        answer = payload.get("last_assistant_message")
+        if answer is None:
+            answer = transcript_answer(turn.transcript, turn.offset) if turn.transcript else ""
+        if not scan(answer, mode="strict"):
+            checkpoints.finish(slug, session, answer)

@@ -722,8 +722,11 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     from hooks.config import BROADCAST_ENABLED
 
     run = budget.run
-    run("secrets", _prompt_secrets, payload)
-    typed = bool(run("operator_words", _operator_words, payload))
+    from hooks.context import master_checkpoints
+
+    _prompt_secrets(payload)
+    typed = bool(_operator_words(payload))
+    master_checkpoints.prompt(payload, typed)
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id)
@@ -2366,6 +2369,9 @@ def on_stop(payload: dict) -> None:
     if _stop_block is not None:
         raise BlockAction(_stop_block)
 
+    from hooks.context import master_checkpoints
+
+    master_checkpoints.stop(payload)
     session_id = payload.get("session_id", "")
     transcript_path = payload.get("transcript_path", "")
     _confirm_inbox(session_id)

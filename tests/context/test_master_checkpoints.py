@@ -64,7 +64,7 @@ def prompt(text: str, session: str = "s", **extra: Any) -> None:
     hook_manager.on_user_prompt_submit({"session_id": session, "prompt": text, **extra})
 
 
-def stop(text: str, session: str = "s", **extra: Any) -> None:
+def stop(text: str | None, session: str = "s", **extra: Any) -> None:
     with pytest.raises(StopReached):
         hook_manager.on_stop(
             {
@@ -163,3 +163,97 @@ def test_workers_and_standalone_sessions_do_not_write_checkpoints(
     prompt("typed worker words")
     stop("worker answer")
     assert records(home) == []
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_capture_and_classification_are_required_even_when_optional_prompt_budget_is_spent(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(hook_manager.PromptBudget, "run", lambda *args: None)
+    prompt("record despite budget")
+    assert "record despite budget" in records(home)[0].read_text()
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_transcript_fallback_reads_only_this_turn_and_keeps_all_final_text_blocks(home: Path) -> None:
+    import json
+
+    transcript = home / "transcript.jsonl"
+    transcript.write_text(
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "old answer"}]}}) + "\n"
+    )
+    prompt("current prompt", transcript_path=str(transcript))
+    with transcript.open("a") as stream:
+        stream.write("malformed\n")
+        stream.write(
+            json.dumps(
+                {
+                    "type": "response_item",
+                    "payload": {
+                        "type": "message",
+                        "role": "assistant",
+                        "phase": "commentary",
+                        "content": [{"type": "output_text", "text": "working"}],
+                    },
+                }
+            )
+            + "\n"
+        )
+        stream.write(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "thinking", "thinking": "private"},
+                            {"type": "text", "text": "first final block"},
+                            {"type": "text", "text": "second final block"},
+                        ]
+                    },
+                }
+            )
+            + "\n"
+        )
+    stop(None)
+    text = records(home)[0].read_text()
+    assert "first final block\nsecond final block" in text
+    assert "old answer" not in text and "working" not in text and "private" not in text
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_direct_answer_precedes_transcript_and_empty_turn_does_not_reuse_prior_answer(home: Path) -> None:
+    import json
+
+    transcript = home / "transcript.jsonl"
+    transcript.write_text(
+        json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "prior answer"}]}}) + "\n"
+    )
+    prompt("first", transcript_path=str(transcript))
+    with transcript.open("a") as stream:
+        stream.write(
+            json.dumps(
+                {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": "fallback answer"}}
+            )
+            + "\n"
+        )
+    stop("direct answer")
+    prompt("no final answer", transcript_path=str(transcript))
+    stop(None)
+    paths = records(home)
+    assert "direct answer" in paths[0].read_text()
+    assert "fallback answer" not in paths[0].read_text()
+    assert "prior answer" not in paths[1].read_text() and "fallback answer" not in paths[1].read_text()
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_secret_scan_excludes_prompt_and_answer_before_persistence(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import master_checkpoints
+
+    monkeypatch.setattr(master_checkpoints, "scan", lambda text, **_: ["secret"] if "sensitive" in text else [])
+    prompt("sensitive prompt")
+    assert records(home) == []
+    prompt("safe prompt")
+    stop("sensitive answer")
+    assert "sensitive" not in records(home)[0].read_text()
+    stop("safe answer")
+    assert "safe answer" in records(home)[0].read_text()
