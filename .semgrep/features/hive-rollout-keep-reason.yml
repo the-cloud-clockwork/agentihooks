@@ -1,0 +1,17 @@
+rules:
+  - id: feature-hive-rollout-keep-reason
+    languages: [python]
+    severity: ERROR
+    message: Every rejected restamp must print the worker and its failed condition before returning False.
+    patterns:
+      - pattern-inside: |
+          def restamp(...):
+              ...
+      - pattern: return False
+      - pattern-not-inside: |
+          print(...)
+          return False
+    paths:
+      include:
+        - /scripts/hive/rollout.py
+        - '*.test.py'
