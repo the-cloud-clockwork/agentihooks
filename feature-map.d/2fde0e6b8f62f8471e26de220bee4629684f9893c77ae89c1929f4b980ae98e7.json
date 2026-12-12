@@ -12,7 +12,8 @@
     "tests/test_feature_map_churn.py::test_an_addition_cannot_rewrite_an_unchanged_entry",
     "tests/test_feature_map_churn.py::test_a_semantic_edit_cannot_hide_unrelated_churn",
     "tests/test_feature_map_churn.py::test_cli_refuses_unchanged_entry_churn",
-    "tests/test_feature_map_churn.py::test_fragment_boundary_whitespace_cannot_change"
+    "tests/test_feature_map_churn.py::test_fragment_boundary_whitespace_cannot_change",
+    "tests/test_feature_map_churn.py::test_leading_root_whitespace_preserves_entry_comparison"
   ],
   "semgrep_rule": "feature-map-churn-rule"
 }

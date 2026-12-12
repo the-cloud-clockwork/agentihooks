@@ -129,6 +129,17 @@ def test_fragment_boundary_whitespace_cannot_change(tmp_path: Path, boundary: st
 
 
 @pytest.mark.feature("feature-map-churn-rule")
+def test_leading_root_whitespace_preserves_entry_comparison(tmp_path: Path) -> None:
+    kept = json.dumps(_entry("kept"))
+    base = _write(tmp_path / "base", [kept], False)
+    root = tmp_path / "head"
+    path = _write(root, [kept, json.dumps(_entry("added"))], False)
+    for source in (base, path):
+        source.write_bytes(b" \r\n\t" + source.read_bytes())
+    assert feature_map.validate(root, path, base) == 2
+
+
+@pytest.mark.feature("feature-map-churn-rule")
 def test_cli_refuses_unchanged_entry_churn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     kept = _entry("kept")
     base = _write(tmp_path / "base", [json.dumps(kept)], False)
