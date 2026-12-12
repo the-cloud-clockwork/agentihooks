@@ -21,6 +21,7 @@ RELEASE_ANNOTATION = "agentihooks.io/release"
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
 RESTAMP_PAUSED_ANNOTATION = "agentihooks.io/restamp-paused"
 SETTLE_ATTEMPTS = 60
+OWN_IMAGE_ATTEMPTS = 30
 WRITE_ATTEMPTS = 3
 
 
@@ -490,16 +491,23 @@ def unpause_restamped(api: Kubernetes, namespace: str, deployments: str) -> None
         raise failures[0]
 
 
-def own_image(api: Kubernetes, namespace: str) -> str:
-    """Return the image digest the hook's own rollout container runs, empty when its pod, named by POD_NAME, cannot
-    be read."""
+def own_image(api: Kubernetes, namespace: str, attempts: int = OWN_IMAGE_ATTEMPTS) -> str:
+    """Return the image digest the hook's own rollout container runs, reading its pod, named by POD_NAME, once a
+    second for at most attempts reads until the kubelet posts that digest, which a loaded node does only some time
+    after the container starts; empty when POD_NAME is unset, the pod cannot be read or the digest never appears."""
     pod_name = os.environ.get("POD_NAME")
     if not pod_name:
         return ""
-    try:
-        return image_id(api.request("GET", core_path(namespace, "pods", pod_name)) or {}, "rollout")
-    except (RuntimeError, OSError):
-        return ""
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(1)
+        try:
+            image = image_id(api.request("GET", core_path(namespace, "pods", pod_name)) or {}, "rollout")
+        except (RuntimeError, OSError):
+            return ""
+        if image:
+            return image
+    return ""
 
 
 def keep(api: Kubernetes, namespace: str, deployments: str, release: str) -> None:
