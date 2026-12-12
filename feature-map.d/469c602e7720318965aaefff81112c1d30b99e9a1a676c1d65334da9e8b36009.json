@@ -13,6 +13,18 @@
     "tests/inbox/test_slave_seat_delivery.py::test_pool_redirect_preserves_escalations_while_routing_ordinary_work_to_slaves",
     "tests/inbox/test_slave_seat_delivery.py::test_pool_maintenance_recovers_stranded_slave_mail_once",
     "tests/inbox/test_slave_seat_delivery.py::test_pool_recovery_drops_stale_entries_without_reopening_mail",
-    "tests/inbox/test_slave_seat_delivery.py::test_pool_recovery_retries_an_item_changed_before_commit"
+    "tests/inbox/test_slave_seat_delivery.py::test_pool_recovery_retries_an_item_changed_before_commit",
+    "tests/inbox/test_slave_seat_delivery.py::test_empty_pool_claim_restores_the_actual_pending_index",
+    "tests/inbox/test_slave_seat_delivery.py::test_pool_claim_keeps_escalation_at_its_selected_master",
+    "tests/inbox/test_slave_seat_delivery.py::test_direct_reroute_preserves_escalation_provenance"
+  ],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.install",
+    "msg",
+    "inbox",
+    "--of",
+    "slave@rig-grade-swarm"
   ]
 }

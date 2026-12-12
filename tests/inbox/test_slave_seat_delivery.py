@@ -1,6 +1,5 @@
 from typing import Any
 
-import fakeredis
 import pytest
 
 from hooks.context import inbox_delivery
@@ -19,6 +18,8 @@ SLAVE = "slave@sw"
 
 @pytest.fixture
 def swarm() -> RedisStore:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     for seat, name, lane in (
@@ -150,3 +151,38 @@ def test_pool_recovery_retries_an_item_changed_before_commit(
     assert inbox.get(item.id).state == "done"
     assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
     assert inbox.redis.zcard(inbox.pool.key("")) == 0
+
+
+@pytest.mark.feature("slave-seat-delivery")
+def test_empty_pool_claim_restores_the_actual_pending_index(swarm: RedisStore) -> None:
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("eng@abcdef-0001", SLAVE, "stranded work")
+    _strand(inbox, item.id)
+    recovered = inbox.pool._try_claim("", [], None)
+    assert recovered.id == item.id
+    assert inbox.redis.zscore(inbox.pool.key(""), item.id) is None
+    assert inbox.redis.zscore(inbox.key("pending", SLAVE), item.id) == item.created_at
+    assert inbox.get(item.id).address == SLAVE
+    assert inbox.get(item.id).state == "pending"
+
+
+@pytest.mark.feature("slave-seat-delivery")
+def test_pool_claim_keeps_escalation_at_its_selected_master(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    inbox = InboxStore(swarm.redis)
+    with monkeypatch.context() as held:
+        held.setattr(inbox.pool, "distribute", lambda slug: [])
+        item = inbox.send("swarm", FRONT, "unread slave work", ref="inbox-escalation:unread")
+    claimed = inbox.pool._try_claim(SLUG, [FRONT], None)
+    assert claimed.id == item.id
+    assert claimed.address == FRONT
+    assert inbox.get(item.id).address == FRONT
+    assert inbox.redis.zscore(inbox.key("pending", FRONT), item.id) == item.created_at
+    assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
+
+
+@pytest.mark.feature("slave-seat-delivery")
+def test_direct_reroute_preserves_escalation_provenance(swarm: RedisStore) -> None:
+    from scripts.swarm_v2.slave_seats import reroute_item
+
+    assert reroute_item(swarm.redis, "swarm", FRONT, ref="inbox-escalation:unread") == FRONT
+    assert reroute_item(swarm.redis, "swarm", FRONT, ref="scheduled:work") == SLAVE
