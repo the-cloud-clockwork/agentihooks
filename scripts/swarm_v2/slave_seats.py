@@ -7,6 +7,7 @@ the operator question tool or the masters channel: those stay keyed on the maste
 
 import hashlib
 import json
+from collections.abc import Callable
 from typing import Any
 
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
@@ -36,6 +37,29 @@ LIVE_AGAIN = "The slave is live again."
 MINUTE_MS = 60_000
 BACKOFF_MINUTES = (1, 2, 4, 8, 15)
 ALERT_AFTER = 3
+MASTER_DOWN = "master-down"
+REVIVE_SOURCE = "master revive"
+REVIVE_WINDOW_MS = 30 * MINUTE_MS
+REVIVE_GRACE_MS = 2 * MINUTE_MS
+WAKE_ITEM = (
+    "Your master seat {master} is down. Your first action is agentihooks swarm {slug} master revive; nothing else "
+    "comes before it."
+)
+WOKEN = "master seat {master} is down: woke its slave {slave}"
+MASTER_BACK = "master seat {master} is held again: closed its down episode"
+MASTER_HELD = "The master seat is held again."
+REVIVE_WAITS = "master seat {master} revive waits for its respawn budget until {at}"
+REVIVE_NOT_RUN = "master seat {master} was not revived: the tick lock is held or the swarm is stopping"
+REVIVE_REFUSED = "only the slave paired with a master seat or the operator revives that master"
+MASTER_LOST = (
+    "Master seat {master} of swarm {slug} is still down after {attempts} respawns in the last hour; last attempt: "
+    "{last}"
+)
+MASTER_LOST_RAISED = "raised the master down alert for seat {master}"
+REVIVE_RULE = (
+    "When your master is down, your first action is agentihooks swarm {slug} master revive; nothing else comes "
+    "before it. Only you and the operator may run it, and the tick runs it for you two minutes after it wakes you."
+)
 
 
 def backoff_ms(failures: int) -> int:
@@ -314,3 +338,29 @@ def _redirect_to_master(store: RedisStore, slug: str, slave_seat: str, master_ba
     for item in inbox.inbox(slave_seat):
         if item.state not in CLOSED:
             inbox.redirect(item.id, SWARM, front, f"its slave {slave_seat} retired")
+
+
+def clock(ms: int) -> str:
+    """A respawn budget time in plain UTC for a refused revive."""
+    raise NotImplementedError(ms)
+
+
+def down_records(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:
+    """Each down master seat address to its episode record: since_ms, item, alerted, expired, last."""
+    raise NotImplementedError(slug)
+
+
+def revive(store: RedisStore, slug: str, master_bare: str, now_ms: int, respawn: Callable[[], list[str]]) -> list[str]:
+    """Respawn a master seat through the respawn budget the night watch shares, or name when the budget next allows."""
+    raise NotImplementedError(master_bare)
+
+
+def revive_target(store: RedisStore, slug: str, caller: str, seat: str | None) -> str:
+    """The bare master seat a revive by caller acts on: the operator names any seat, the front door by default; a
+    slave only its own paired master."""
+    raise NotImplementedError(caller)
+
+
+def revive_command(store: RedisStore, slug: str, caller: str, seat: str | None, now_ms: int, runtime: Any) -> list[str]:
+    """Revive the master seat the caller may revive, under the tick lock, and return what happened."""
+    raise NotImplementedError(caller)

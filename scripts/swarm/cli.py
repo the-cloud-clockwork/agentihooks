@@ -167,6 +167,7 @@ from scripts.swarm.store import (
     FULL,
     MASTER,
     ONLY_MASTER_CULTURE,
+    SLAVE,
     AgentRecord,
     RedisStore,
     SwarmConfig,
@@ -185,7 +186,7 @@ from scripts.swarm_ledger import (
     task_branches,
     workflow_task,
 )
-from scripts.swarm_v2 import front_door, master_scale, masters
+from scripts.swarm_v2 import front_door, master_scale, masters, slave_seats
 from scripts.swarm_v2.runtime.routed import routed
 from scripts.tick import engine, hook_reads, pool
 from scripts.tick import registry as step_registry
@@ -1223,6 +1224,11 @@ def on_ledger_host(slug: str, environ: MutableMapping[str, str] = os.environ) ->
 
 
 def cmd_master(store, args):
+    if args.action == "revive":
+        caller = _master_or_operator(store, args, slave_seats.REVIVE_REFUSED, frozenset({SLAVE}))
+        runtime = routed(herdr=HerdrRuntime())
+        print(json.dumps(slave_seats.revive_command(store, args.slug, caller, args.seat, now_ms(), runtime)))
+        return
     if args.action == "move":
         print(json.dumps(master_move.order(store, args.slug, args.to, now_ms())))
         return
