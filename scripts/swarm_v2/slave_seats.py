@@ -18,6 +18,7 @@ SPAWNED = "spawned slave {name} in seat {seat}"
 FAILED = "slave spawn failed in seat {seat}: {error}"
 RETIRED = "retired orphaned slave {name} in seat {seat}: its master seat is no longer live"
 STUCK = "could not retire orphaned slave {name}, retrying next tick"
+ORPHANED = "slave launch refused in seat {seat}: master {master} no longer holds its seat"
 
 
 def launch_front(slug: str, lane: str, seat: str) -> bool:
@@ -174,6 +175,23 @@ def _place(
 
     seat_crons.on_slave_placed(slug, record.seat, seat_address(slug, master_of_slave(slave_bare)))
     return SPAWNED.format(name=record.name, seat=record.seat)
+
+
+def launch(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    runtime: Any,
+    slave_bare: str,
+    payload: dict[str, Any],
+    now_ms: int,
+) -> str:
+    """The detached child's body: place the slave only while the master the pass paired still holds its seat."""
+    live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    master = _paired(store, slug, live_masters).get(master_of_slave(slave_bare))
+    if master is None or master.name != payload["master"]:
+        return ORPHANED.format(seat=seat_address(slug, slave_bare), master=payload["master"])
+    return _place(slug, config, store, runtime, slave_bare, master, now_ms)
 
 
 def _retire_orphans(

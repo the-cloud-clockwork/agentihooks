@@ -340,7 +340,9 @@ def test_the_master_child_places_its_seat_from_the_payload(store: RedisStore) ->
 def test_a_failed_master_child_keeps_the_seat_alarm_and_drops_its_record(store: RedisStore) -> None:
     from scripts.swarm_v2 import master_seat_alarm
 
-    action = master_fill.launch(SLUG, store.config(SLUG), store, FakeRuntime(fail=True), "master-2", {"owns": []}, 5)
+    action = master_fill.launch(
+        SLUG, store.config(SLUG), store, FakeRuntime(fail=True), "master-2", {"owns": [], "masters": 2}, 5
+    )
     assert action == f"master spawn failed in seat {SECOND}: herdr down"
     assert [a for a in store.agents(SLUG) if a.seat == SECOND] == []
     assert store.redis.hget(store.key(SLUG, master_seat_alarm.KEY), "master-2")

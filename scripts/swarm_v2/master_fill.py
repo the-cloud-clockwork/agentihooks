@@ -118,3 +118,32 @@ def _place(slug, config, store, runtime, seat_name, now_ms, doc):
         master_seat_alarm.failed(store, slug, seat_name, str(failed.error))
         return FAILED.format(seat=failed.record.seat, error=failed.error)
     return SPAWNED.format(name=record.name, seat=record.seat)
+
+
+def launch(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    runtime: Any,
+    seat_name: str,
+    payload: dict[str, Any],
+    now_ms: int,
+) -> str:
+    """The detached child's body: place the master in seat_name with the owned items and count the pass reserved."""
+    from scripts.swarm import tick
+
+    def prepare(record: AgentRecord) -> dict[str, Any]:
+        task = {
+            "id": seat_name,
+            "handoff": store.handoff(slug, seat_name),  # pyright: ignore[reportUnknownMemberType]
+            "owns": payload["owns"],
+            "masters": payload["masters"],
+        }
+        return tick.primed(store, slug, record.seat, task)  # pyright: ignore[reportUnknownArgumentType]
+
+    try:
+        record = place(slug, config, store, runtime, seat_name, now_ms, prepare)
+    except seat_spawn.SeatFailed as failed:
+        master_seat_alarm.failed(store, slug, seat_name, str(failed.error))
+        return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    return SPAWNED.format(name=record.name, seat=record.seat)  # pyright: ignore[reportUnknownMemberType]
