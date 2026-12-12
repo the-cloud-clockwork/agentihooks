@@ -1,5 +1,6 @@
 from typing import Any
 
+from scripts.inbox.pool import _keeps_master_sender
 from scripts.swarm_v2 import slave_seats
 
 
@@ -49,7 +50,7 @@ def guarded_pool(pipe: Any, key: str, address: str, item: Any) -> str:
         address
         and pipe.hget(key, "occupant")
         and not item.ref.startswith("inbox-escalation:")
-        and item.sender.partition("@")[0].partition("-")[0] not in ("slave", "master")
+        and not _keeps_master_sender(item.sender, scheduler_cron=item.scheduler_cron)
     ):
         delivered = address
     return delivered

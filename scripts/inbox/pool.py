@@ -48,6 +48,11 @@ def turn(live: list[str], last: str, skip: str | None) -> str:
     return (later or choices)[0]
 
 
+def _keeps_master_sender(sender: str, *, scheduler_cron: bool) -> bool:
+    role = sender.partition("@")[0].partition("-")[0]
+    return role == "slave" or (role == "master" and not scheduler_cron)
+
+
 class MasterPool:
     def __init__(self, inbox) -> None:
         self.inbox = inbox
@@ -224,7 +229,7 @@ class MasterPool:
                 slave_address
                 and pipe.hget(self.inbox.seats.key(slave_address), "occupant")
                 and not item.ref.startswith("inbox-escalation:")
-                and item.sender.partition("@")[0].partition("-")[0] not in ("slave", "master")
+                and not _keeps_master_sender(item.sender, scheduler_cron=item.scheduler_cron)
             ):
                 delivered = slave_address
             pipe.multi()
