@@ -382,9 +382,9 @@ def restamp(api: Kubernetes, namespace: str, name: str, release: str, image: str
         return False
     try:
         update(api, path, pause_for_restamp(release))
-    except (RuntimeError, Conflict, KeyError):
+    except Conflict:
         return False
-    except OSError:
+    except (RuntimeError, OSError):
         unpause_restamped(api, namespace, name)
         return False
     kept = True

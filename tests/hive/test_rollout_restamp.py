@@ -86,6 +86,7 @@ class Hive:
         self.refuse: str = ""
         self.budget: int | None = None
         self.lost: str = ""
+        self.fault: Exception = OSError("timed out after the write was applied")
         self.conflicts = 0
 
     def reconcile(self) -> None:
@@ -132,7 +133,7 @@ class Hive:
         answer = self.answer(method, route, body)
         if method == "PUT" and self.lost and self.lost in route:
             self.lost = ""
-            raise OSError("timed out after the write was applied")
+            raise self.fault
         return answer
 
     def answer(self, method: str, route: str, body: Any) -> Any:
@@ -409,9 +410,11 @@ def test_an_empty_deployment_list_restamps_nothing(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.feature("hive-release-restamp-keeps-current-worker")
-def test_a_pause_lost_after_it_was_applied_is_undone_before_the_sync() -> None:
+@pytest.mark.parametrize("fault", [OSError("timed out"), RuntimeError("Kubernetes refused rollout request: 504")])
+def test_a_pause_lost_after_it_was_applied_is_undone_before_the_sync(fault: Exception) -> None:
     hive = Hive()
     hive.lost = "/deployments/"
+    hive.fault = fault
     assert rollout.restamp(hive, "hive", "worker", "2.17.1460", IMAGE) is False
     assert hive.deployment["spec"]["paused"] is False
     assert rollout.RESTAMP_PAUSED_ANNOTATION not in hive.deployment["metadata"]["annotations"]
