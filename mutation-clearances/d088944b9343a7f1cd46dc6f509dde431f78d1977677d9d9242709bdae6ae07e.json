@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_v2/slave_seats.py:scripts.swarm_v2.slave_seats.x_run:14d56a2237d2cec7735056ba109f61a4dc70498caba6fadc3b8d2795d58500a6": {
+    "reader": "standards_reader",
+    "reason": "address iterates masters.held(store.redis, slug, ...)'s keys, which that function's own docstring guarantees are seat addresses (each live master seat); every seat address masters.held builds from scripts.swarm_v2.masters.seats()/seat() and scripts.inbox.seats.seat_address is f\"{bare_label}@{slug}\" with a fixed bare label (no '@') and a slug matching SLUG_RE (no '@'), so it carries exactly one '@' and partition(\"@\")[0] equals rpartition(\"@\")[0]. masters.held() keeps one pre-existing, untested fallback (a.seat or a.name) that could in principle surface a bare legacy agent name with zero '@' instead of a seat address; that fallback belongs to masters.py, is unchanged by and outside the territory of this task, and is not exercised by any existing caller or test, so it is not a regression this change introduces or can fix here."
+  }
+}
