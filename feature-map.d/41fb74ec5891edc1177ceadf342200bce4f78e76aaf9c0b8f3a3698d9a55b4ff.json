@@ -7,7 +7,17 @@
   "behaviour": "Handoff and quick successor launches check each capacity limit before launching or retiring the predecessor. Only a verified predecessor in the same scope provides replacement credit.",
   "seam": "init agent handoff dry run, quick relaunch and successor admission limits",
   "semgrep_rule": "successor-launch-skips-admission",
-  "live_check": ["python", "-m", "scripts.init_agent", "--handoff", "--dry-run", "--profile", "engineer", "--prompt", "capacity probe"],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.init_agent",
+    "--handoff",
+    "--dry-run",
+    "--profile",
+    "engineer",
+    "--prompt",
+    "capacity probe"
+  ],
   "rules": [
     "successor-launch-skips-admission"
   ],
@@ -31,6 +41,11 @@
     "tests/hive/test_successor_capacity.py::test_real_successor_admission_sets_a_fresh_account_identity_and_owns_failure_cleanup",
     "tests/hive/test_successor_capacity.py::test_successor_exec_exposes_its_reservation_without_leaking_the_launch_frame",
     "tests/hive/test_successor_capacity.py::test_a_refused_successor_account_names_the_session_cap_without_invoking_the_harness",
-    "tests/hive/test_successor_capacity.py::test_a_live_quick_successor_counts_after_pending_claims_are_gone_without_counting_a_ledger_agent_twice"
+    "tests/hive/test_successor_capacity.py::test_a_live_quick_successor_counts_after_pending_claims_are_gone_without_counting_a_ledger_agent_twice",
+    "tests/hive/test_successor_reservations.py::test_attempt_preserves_result_arguments_and_releases_only_failed_claims",
+    "tests/hive/test_successor_reservations.py::test_total_cap_limits_mixed_lanes_and_credits_the_verified_worker",
+    "tests/hive/test_successor_reservations.py::test_a_failed_master_swap_restores_its_original_reservation_and_expiry",
+    "tests/hive/test_successor_reservations.py::test_account_release_restores_only_the_matching_predecessor",
+    "tests/hive/test_successor_reservations.py::test_successor_execution_reads_the_original_hive_and_checks_the_chosen_account"
   ]
 }

@@ -1,0 +1,135 @@
+import json
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import Mock
+
+import pytest
+
+from scripts import launch_admission as guard
+from scripts.events.bus import Bus
+from scripts.events.config import BusConfig
+from scripts.events.memory import open_bus
+from scripts.hive import account_slots
+from scripts.swarm import local_slots
+from scripts.swarm.store import AgentRecord
+from tests.hive.test_controller_launch import setup as setup
+
+pytestmark = pytest.mark.feature("successor-launch-holds-agent-caps")
+
+
+@pytest.mark.parametrize("result", [0, 7, None])
+def test_attempt_preserves_result_arguments_and_releases_only_failed_claims(
+    setup: Any, monkeypatch: pytest.MonkeyPatch, result: int | None
+) -> None:
+    monkeypatch.setattr(local_slots, "live", lambda: set())
+    budget = local_slots.Budget("successor:attempt", "eng lane", 1, frozenset())
+    request = local_slots.Successor("workstation", setup.config.slug, "next", 1, budgets=(budget,))
+    assert local_slots.claim_successor(setup.store, request) == 0
+    guard.CURRENT.set((setup.store, request))
+
+    @guard.attempt
+    def launch(value: str, *, named: str) -> int:
+        assert (value, named) == ("positional", "keyword")
+        if result is None:
+            raise RuntimeError("launch rejected")
+        return result
+
+    if result is None:
+        with pytest.raises(RuntimeError, match="launch rejected"):
+            launch("positional", named="keyword")
+    else:
+        assert launch("positional", named="keyword") == result
+    assert guard.CURRENT.get() is None
+    assert bool(setup.store.redis.hgetall(local_slots.key("workstation"))) == (result == 0)
+    assert bool(setup.store.redis.hgetall(budget.key)) == (result == 0)
+
+
+@pytest.mark.parametrize("old_lane", ["eng", "ci", "plan", "review"])
+def test_total_cap_limits_mixed_lanes_and_credits_the_verified_worker(old_lane: str) -> None:
+    store = Mock()
+    store.config.return_value = SimpleNamespace(max_eng=5, max_agents=2)
+    records = [
+        ("mine", AgentRecord("old", old_lane, "prior")),
+        ("mine", AgentRecord("peer", "ci", "task")),
+        ("other", AgentRecord("foreign", "eng", "task")),
+        ("mine", AgentRecord("master", "master", "")),
+    ]
+    swap = guard._lane_limits(store, guard.Scope("host", "mine", "eng", "next", "old"), records)
+    assert swap[-1] == guard.Limit("swarm max agents", 2, 2, 1)
+    guard.require_room(swap)
+    added = guard._lane_limits(store, guard.Scope("host", "mine", "eng", "extra"), records)
+    with pytest.raises(RuntimeError, match="swarm max agents cap: 2 of 2 agents"):
+        guard.require_room(added)
+
+
+def test_a_failed_master_swap_restores_its_original_reservation_and_expiry() -> None:
+    report = {"slots": [{"harness": "claude", "account": "a", "cap": 1}], "sessions": {"claude:a": 0}}
+    bus = open_bus(BusConfig())
+    clock = [1000]
+    try:
+        slots = account_slots.Slots(cast(Bus, bus), "host", lambda: report, lambda: clock[0])
+        assert slots.take("old", "claude", "a", master=True) == "a"
+        assert slots.take("next", "claude", "a", master=True, previous="old") == "a"
+        clock[0] += 100
+        slots.release("next", "claude", "a", previous="old")
+        entry = bus.state("account-slots").get(account_slots.key("claude", "a"))
+        assert entry is not None
+        holders = json.loads(entry.value)["holders"]
+        assert holders == {"old": {"hive": "host", "expires_ms": clock[0] + account_slots.TTL_MS, "master": True}}
+        assert slots.take("second-master", "claude", "a", master=True) is None
+        report["slots"][0]["cap"] = 0
+        assert slots.take("old", "claude", "a", master=True) is None
+    finally:
+        bus.close()
+
+
+@pytest.mark.parametrize("previous", ["", "wrong", "old"])
+def test_account_release_restores_only_the_matching_predecessor(previous: str) -> None:
+    report = {"slots": [{"harness": "claude", "account": "a", "cap": 1}], "sessions": {"claude:a": 0}}
+    bus = open_bus(BusConfig())
+    try:
+        slots = account_slots.Slots(cast(Bus, bus), "host", lambda: report)
+        assert slots.take("old", "claude", "a") == "a"
+        assert slots.take("next", "claude", "a", previous="old") == "a"
+        slots.release("next", "claude", "a", previous=previous)
+        entry = bus.state("account-slots").get(account_slots.key("claude", "a"))
+        assert entry is not None
+        assert set(json.loads(entry.value)["holders"]) == ({"old"} if previous == "old" else set())
+    finally:
+        bus.close()
+
+
+def test_successor_execution_reads_the_original_hive_and_checks_the_chosen_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bus, slots = Mock(), Mock()
+    check = Mock()
+    reading = Mock(return_value={"report": "original hive"})
+    monkeypatch.setattr(BusConfig, "from_environ", lambda: BusConfig())
+    monkeypatch.setattr("scripts.events.factory.open_bus", lambda config: bus)
+    monkeypatch.setattr(guard, "check_account", check)
+    monkeypatch.setattr(account_slots, "_reading", reading)
+
+    def select(actual_bus: Any, backend: str, hive: str, read: Any, environ: Any) -> Any:
+        assert actual_bus is bus
+        assert backend == "memory"
+        assert hive == "host"
+        assert read() == {"report": "original hive"}
+        return slots
+
+    monkeypatch.setattr(account_slots, "_slots", select)
+    slots.launch.side_effect = lambda execution, harness, account, invoke, **kwargs: invoke(account)
+    env = {
+        guard.MARK: "1",
+        account_slots.HIVE_ENV: "host",
+        account_slots.EXECUTION_ENV: "next",
+        account_slots.PREVIOUS_ENV: "old",
+    }
+    child = account_slots.execute("claude", "a", env, lambda selected: selected)
+    check.assert_called_once_with("claude", "a", env)
+    reading.assert_called_once_with("host", "old")
+    assert child == {guard.MARK: "1", account_slots.ADMITTED_HIVE: "host", account_slots.ADMITTED_EXECUTION: "next"}
+    args, kwargs = slots.launch.call_args
+    assert args[:3] == ("next", "claude", "a")
+    assert kwargs == {"master": False, "previous": "old"}
+    bus.close.assert_called_once()
