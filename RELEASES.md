@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1480 · 2026-12-12
+
+### 2026-12-12 · d1b4679c0340 · #15801 · @agenticore-app
+
+**Run the Semgrep gates beside the scan and give the scan job room for slow setup**
+
+The Semgrep workflow's scan job was being killed at its five minute limit because seven setup gate steps (sometimes over four minutes alone) ate into the time budget before the actual scan step even started, which itself needs up to four minutes. This split those seven gate steps into a new parallel "gates" job running beside scan, and raised both jobs' timeouts to nine minutes based on measured worst-case timings. This fixes repeated cancellations on pull requests, costs one extra concurrent runner slot per PR, and leaves the scan step's own four minute bound and all other workflow jobs untouched.
+
 ## v2.17.1479 · 2026-12-12
 
 ### 2026-12-12 · c64f79888f3f · #15372 · @agenticore-app
