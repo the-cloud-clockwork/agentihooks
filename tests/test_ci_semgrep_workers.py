@@ -230,7 +230,7 @@ def test_a_changed_ci_helper_gets_its_own_scan_past_the_ignore_file(repo: Path) 
     assert "--x-ignore-semgrepignore-files" in helpers
     assert f"--baseline-commit {base}" in helpers
     assert helpers.endswith("semgrep-helpers.json tests/shards.py")
-    assert "Semgrep source scan covers 2 CI helpers under tests: tests/kept.py tests/shards.py" in output
+    assert "CI helpers listed under tests: 2: tests/kept.py tests/shards.py" in output
     assert "Scanning the changed CI helpers past .semgrepignore: tests/shards.py" in output
 
 

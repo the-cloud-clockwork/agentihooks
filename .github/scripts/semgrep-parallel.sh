@@ -21,7 +21,7 @@ baseline() {
   local config rule helper listed changed code=0 args=() helpers=() report="$RUNNER_TEMP/semgrep.json"
   listed="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../../scripts/ci_test_helpers.py" .)"
   [[ -z "$listed" ]] || mapfile -t helpers <<< "$listed"
-  echo "Semgrep source scan covers ${#helpers[@]} CI helpers under tests: ${helpers[*]}"
+  echo "CI helpers listed under tests: ${#helpers[@]}: ${helpers[*]}"
   changed=""
   if ((${#helpers[@]})); then changed="$(git diff --name-only "$BASE" -- "${helpers[@]}")"; fi
   helpers=()

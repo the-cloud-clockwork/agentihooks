@@ -1,4 +1,7 @@
-"""List the production CI helpers kept under tests: every tests module a workflow, action or CI script runs with python -m."""
+"""List the production CI helpers kept under tests.
+
+Each is a tests module that a workflow, action or CI script runs with python -m.
+"""
 
 import re
 import sys

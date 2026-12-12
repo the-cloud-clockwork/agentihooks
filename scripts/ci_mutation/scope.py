@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 
-from scripts.ci_test_helpers import helpers
+from scripts.ci_test_helpers import helpers as ci_helpers
 
 INTEGRATION = "refs/remotes/origin/dev"
 HELD: dict[Path, tuple[dict[Path, str], dict[tuple[Path, bool], list[str]]]] = {}
@@ -180,7 +180,7 @@ def moved_lines(root: Path, comparison: str) -> dict[str, set[int]]:
         "hooks/",
         "scripts/",
         ".github/coverage/",
-        *helpers(root),
+        *ci_helpers(root),
     ]
     moved: dict[str, set[int]] = {}
     current: set[int] = set()
@@ -216,7 +216,7 @@ def changes_since(root: Path, base: str, head: str) -> dict[str, set[int]]:
                 "hooks/",
                 "scripts/",
                 ".github/coverage/",
-                *helpers(root),
+                *ci_helpers(root),
             ],
             cwd=root,
         )
