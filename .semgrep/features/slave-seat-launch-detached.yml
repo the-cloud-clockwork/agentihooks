@@ -1,0 +1,17 @@
+rules:
+  - id: feature-slave-seat-launch-detached
+    languages: [python]
+    severity: ERROR
+    message: The slave seats pass starts each slave launch detached through the seat launch module, so the placement worker stays free while the slave starts.
+    patterns:
+      - pattern-inside: |
+          def run(...):
+            ...
+      - pattern-either:
+          - pattern: _place(...)
+          - pattern: launch(...)
+          - pattern: seat_spawn.place_seat(...)
+    paths:
+      include:
+        - /scripts/swarm_v2/slave_seats.py
+        - '*slave-seat-launch-detached.test.py'

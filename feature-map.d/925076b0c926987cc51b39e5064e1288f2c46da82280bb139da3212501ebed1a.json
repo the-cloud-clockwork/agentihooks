@@ -1,0 +1,23 @@
+{
+  "id": "slave-seat-launch-detached",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-detached-seat-launches",
+  "behaviour": "The slave seats step reserves each empty slave seat and starts its launch in a detached child, so the step returns right after reserving and frees the single placement worker. The next pass returns the child's spawned, failed or refused line. A reserved seat counts as taken, the child refuses when the controller lease changed or its master no longer holds the paired seat, and a stopping or stopped swarm starts no child.",
+  "seam": "scripts.swarm.seat_launch.start, scripts.swarm.seat_launch.run, scripts.swarm.seat_launch.reserved, scripts.swarm.seat_launch.results, scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats.launch, scripts.swarm_v2.slave_seats.taken_slave_seats, scripts.tick.steps.masters._slave_seats",
+  "semgrep_rule": "feature-slave-seat-launch-detached",
+  "tests": [
+    "tests/tick/steps/test_seat_launch.py::test_a_seat_is_reserved_before_its_child_starts_and_a_second_pass_does_not_duplicate_it",
+    "tests/tick/steps/test_seat_launch.py::test_a_reserved_seat_counts_as_taken_for_slaves_and_masters",
+    "tests/tick/steps/test_seat_launch.py::test_a_failed_process_start_releases_its_reservation",
+    "tests/tick/steps/test_seat_launch.py::test_a_late_child_cannot_release_another_reservation",
+    "tests/tick/steps/test_seat_launch.py::test_a_child_with_an_old_controller_epoch_refuses_and_the_next_pass_reports_it",
+    "tests/tick/steps/test_seat_launch.py::test_a_child_that_raises_releases_its_reservation_and_the_next_pass_reports_it",
+    "tests/tick/steps/test_seat_launch.py::test_a_stopping_swarm_starts_no_child",
+    "tests/tick/steps/test_seat_launch.py::test_the_child_places_its_seat_under_the_controller_lease_and_the_next_pass_reads_it",
+    "tests/tick/steps/test_seat_launch.py::test_place_sends_each_lane_to_its_own_child_body",
+    "tests/tick/steps/test_seat_launch.py::test_slave_seats_run_starts_a_detached_launch_and_the_next_pass_returns_its_result",
+    "tests/tick/steps/test_seat_launch.py::test_the_slave_child_places_through_the_place_body_while_its_master_holds_the_seat",
+    "tests/tick/steps/test_seat_launch.py::test_the_slave_child_refuses_when_its_master_no_longer_holds_the_seat",
+    "tests/tick/steps/test_seat_launch.py::test_the_process_entry_uses_its_swarm_seat_and_token"
+  ]
+}
