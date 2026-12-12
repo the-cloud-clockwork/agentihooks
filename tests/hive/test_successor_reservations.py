@@ -14,9 +14,7 @@ from scripts.swarm import local_slots
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
 
-pytestmark = pytest.mark.feature("successor-launch-holds-agent-caps")
-
-
+@pytest.mark.feature("successor-launch-holds-agent-caps")
 @pytest.mark.parametrize("result", [0, 7, None])
 def test_attempt_preserves_result_arguments_and_releases_only_failed_claims(
     setup: Any, monkeypatch: pytest.MonkeyPatch, result: int | None
@@ -44,6 +42,7 @@ def test_attempt_preserves_result_arguments_and_releases_only_failed_claims(
     assert bool(setup.store.redis.hgetall(budget.key)) == (result == 0)
 
 
+@pytest.mark.feature("successor-launch-holds-agent-caps")
 @pytest.mark.parametrize("old_lane", ["eng", "ci", "plan", "review"])
 def test_total_cap_limits_mixed_lanes_and_credits_the_verified_worker(old_lane: str) -> None:
     store = Mock()
@@ -62,6 +61,7 @@ def test_total_cap_limits_mixed_lanes_and_credits_the_verified_worker(old_lane: 
         guard.require_room(added)
 
 
+@pytest.mark.feature("successor-launch-holds-agent-caps")
 def test_a_failed_master_swap_restores_its_original_reservation_and_expiry() -> None:
     report = {"slots": [{"harness": "claude", "account": "a", "cap": 1}], "sessions": {"claude:a": 0}}
     bus = open_bus(BusConfig())
@@ -83,6 +83,7 @@ def test_a_failed_master_swap_restores_its_original_reservation_and_expiry() -> 
         bus.close()
 
 
+@pytest.mark.feature("successor-launch-holds-agent-caps")
 @pytest.mark.parametrize("previous", ["", "wrong", "old"])
 def test_account_release_restores_only_the_matching_predecessor(previous: str) -> None:
     report = {"slots": [{"harness": "claude", "account": "a", "cap": 1}], "sessions": {"claude:a": 0}}
@@ -99,6 +100,7 @@ def test_account_release_restores_only_the_matching_predecessor(previous: str) -
         bus.close()
 
 
+@pytest.mark.feature("successor-launch-holds-agent-caps")
 def test_successor_execution_reads_the_original_hive_and_checks_the_chosen_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
