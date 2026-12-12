@@ -1709,7 +1709,8 @@ class HerdrRuntime:
             Orders(self.hive.redis).command(host, _command("nudge", agent, text, uuid.uuid4().hex))
             return None
         if agent.runtime_backend != "local":
-            return
+            print(f"swarm: no nudge for {agent.name}: the {agent.runtime_backend} backend takes none", file=sys.stderr)
+            return None
         try:
             if live_binding.managed(agent):
                 from scripts.inbox.store import InboxStore
