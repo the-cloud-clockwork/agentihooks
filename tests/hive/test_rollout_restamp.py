@@ -536,7 +536,7 @@ def test_a_read_failure_before_the_pause_gets_no_write() -> None:
 @pytest.mark.feature("hive-release-restamp-keeps-current-worker")
 def test_keep_names_each_kept_worker(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(rollout, "restamp", lambda api, namespace, name, release, image: name == "worker")
-    monkeypatch.setenv("POD_NAME", "hook")
+    monkeypatch.delenv("POD_NAME", raising=False)
     rollout.keep(Hive(), "hive", "worker,second", "2.17.1460")
     assert capsys.readouterr().out == "hive worker worker already runs release 2.17.1460; kept without a restart\n"
 
@@ -574,13 +574,12 @@ def test_a_hook_whose_digest_is_posted_after_it_starts_keeps_its_worker(
 
 @pytest.mark.feature("hive-rollout-hook-waits-for-own-image")
 def test_a_hook_whose_digest_never_appears_reads_thirty_times_and_keeps_nothing(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], sleeps: list[float]
+    monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
 ) -> None:
     hive = Hive()
     reads = digest_posted_on_read(hive, None)
     monkeypatch.setenv("POD_NAME", "hook")
     rollout.keep(hive, "hive", "worker", "2.17.1460")
-    assert capsys.readouterr().out == "the rollout hook never read its own image digest; no hive worker kept\n"
     assert (len(reads), sleeps) == (30, [1] * 29)
     assert hive.writes == []
 

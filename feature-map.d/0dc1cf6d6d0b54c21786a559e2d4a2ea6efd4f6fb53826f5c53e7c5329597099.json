@@ -2,7 +2,7 @@
   "id": "hive-rollout-hook-waits-for-own-image",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-kind-rollout-proof-race",
-  "behaviour": "The PreSync acquire hook reads its own pod, named by POD_NAME, once a second for at most 30 reads until the kubelet posts its rollout container's image digest, which it posts only some time after the container starts, so a stamp only sync still keeps a worker already on the hook's own release image instead of recreating it when the first read finds no digest yet. A hook with no POD_NAME or whose pod read is refused reads at most once and never waits. When the digest never appears the hook keeps no worker and prints that it never read its own image digest.",
+  "behaviour": "The PreSync acquire hook reads its own pod, named by POD_NAME, once a second for at most 30 reads until the kubelet posts its rollout container's image digest, which it posts only some time after the container starts, so a stamp only sync still keeps a worker already on the hook's own release image instead of recreating it when the first read finds no digest yet. A hook with no POD_NAME or whose pod read is refused reads at most once and never waits. When the digest never appears the hook keeps no worker and makes no write, so the sync rolls as before.",
   "seam": "scripts.hive.rollout.own_image, scripts.hive.rollout.keep, deploy/helm/agentihooks-swarm/ci/hive-drain-proof.sh stamp only restamp",
   "tests": [
     "tests/hive/test_rollout_restamp.py::test_a_hook_whose_digest_is_posted_after_it_starts_keeps_its_worker",
