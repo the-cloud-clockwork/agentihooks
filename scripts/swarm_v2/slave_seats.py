@@ -155,7 +155,7 @@ def _place(
         task: dict[str, Any] = {
             "id": slave_bare,
             "title": f"slave of master {master.name}",
-            "handoff": transfer["handoff"] if transfer else store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
+            "handoff": transfer["handoff"] if transfer and transfer["handoff"] else store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
             "transfer": transfer,
             "master": master.name,
             "launch_assignment": _launch_assignment(master, front),
@@ -168,7 +168,10 @@ def _place(
             slug, config, store, runtime, seat_spawn.Seat(SLAVE, slave_bare), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
-        transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        if seat_spawn.room_refused(failed.error):  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        else:
+            transfers.failed(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)

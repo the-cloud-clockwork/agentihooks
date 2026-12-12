@@ -603,19 +603,22 @@ def test_a_failed_slave_spawn_leaves_the_transfer_for_the_next_placement(
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     config = swarm.config(SLUG)
     monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
-    spawns: list[str] = []
+    spawns: list[tuple[str, dict[str, Any]]] = []
 
     def failing_once(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> tick.Placed:
-        spawns.append(name)
+        spawns.append((name, task))
         if len(spawns) == 1:
-            raise RuntimeError("no room on the host")
+            raise RuntimeError("the launch broke")
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
     runtime = SimpleNamespace(spawn=failing_once, retire=lambda agent: None)
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 888)
+    name, task = spawns[1]
 
-    confirmed = transfers.confirm(swarm, SLUG, row["id"], _placed_slave(swarm), "Read the inbox.", 900)
+    confirmed = transfers.confirm(swarm, SLUG, task["transfer"]["id"], _placed_slave(swarm), "Read the inbox.", 900)
 
-    assert confirmed["successor"] == spawns[1]
+    assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
+    assert confirmed["retry_of"] == row["id"]
+    assert confirmed["successor"] == name
     assert confirmed["continuity"]["state"] == "confirmed"
