@@ -6,6 +6,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from scripts.tick.engine import CUT, FAILED, LATE, OK, SKIPPED
+
 REQUIRED = ("reap", "quota notice", "dispatch seat", "expert seats")
 PLACEMENT = REQUIRED[1:]
 OPTIONAL = ("end_s", "lane_deadline_s", "payload_count", "payload_bytes", "rss_bytes", "resource_limits")
@@ -122,8 +124,8 @@ def _summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
             "p95_s": reap[math.ceil(len(reap) * 0.95) - 1] if reap else None,
         },
         "own_cpu_s": round(sum(cpu), 12) if cpu and all(_number(value) for value in cpu) else None,
-        "expert_starts": sum(_number(step["start_s"]) for step in experts),
-        "expert_drops": sum(step["outcome"] in ("skipped", "dropped") for step in experts),
+        "expert_starts": sum(step["outcome"] in (OK, LATE, FAILED, CUT) for step in experts),
+        "expert_drops": sum(step["outcome"] in (CUT, LATE, SKIPPED) for step in experts),
         "outcomes": {
             name: dict(sorted(Counter(step["outcome"] or "missing" for step in steps if step["step"] == name).items()))
             for name in REQUIRED
