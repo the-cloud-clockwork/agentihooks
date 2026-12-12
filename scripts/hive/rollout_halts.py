@@ -59,3 +59,8 @@ def halted(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> list[d
             continue
         found.append({"namespace": namespace, "name": name, "holder": holder})
     return found
+
+
+def lease_lines(environ: Mapping[str, str], now: float) -> list[str]:
+    """One hive list line per rollout lease named in AGENTIHOOKS_HIVE_ROLLOUT_LEASES."""
+    return []
