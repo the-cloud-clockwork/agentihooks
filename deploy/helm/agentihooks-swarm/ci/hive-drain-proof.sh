@@ -224,7 +224,10 @@ for name in ("serving", "stale_stamp", "current_replica_set", "runs_release", "l
 sys.argv = ["rollout", *sys.argv[1:]]
 rollout.main()
 '
-for i in $(seq 1 10); do
+node="$(docker ps --format '{{.Names}}' | grep -- '-control-plane$' | head -n 1)"
+docker exec -d "$node" sh -c 'for n in $(seq 1 $(( $(nproc) * 2 ))); do (while :; do :; done) & done; sleep 900; kill 0'
+printf 'cpu stress started on %s with %s spinners\n' "$node" "$(docker exec "$node" nproc)"
+for i in $(seq 1 20); do
   gone="$(kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$hive-" || true)"
   apply_hive "roll$i" >/dev/null
   for _ in {1..120}; do
@@ -249,6 +252,7 @@ yaml.safe_dump_all(docs, sys.stdout)
   printf 'roll then restamp %s (old pod %s gone)\n' "$i" "$gone"
   kubectl logs "job/$release-rollout-acquire" 2>&1 | grep -v '"method": "GET"' | sed "s/^/round $i /" || true
 done
+docker exec "$node" pkill -f 'while :' || true
 hive_pods() { kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$hive-" || true; }
 before="$(hive_pods)"
 kubectl delete job "$release-rollout-acquire" --wait=true
