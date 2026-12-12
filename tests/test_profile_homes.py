@@ -186,3 +186,16 @@ def test_retire_reports_nothing_retired_when_no_home_exists(root: Path) -> None:
     root.mkdir(parents=True)
 
     assert not homes.retire(root, "smith")
+
+
+@pytest.mark.feature("profile-home-retire-unshipped")
+def test_retire_removes_a_home_once_the_launch_grace_has_passed(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(homes, "GRACE_SECONDS", 600)
+    home = homes.fresh(root, "smith", {})
+    homes.promote(root, "smith", home)
+    now = home.stat().st_mtime + 600
+    monkeypatch.setattr(homes.time, "time", lambda: now)
+
+    assert homes.retire(root, "smith")
+
+    assert not home.exists()

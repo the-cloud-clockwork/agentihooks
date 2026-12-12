@@ -70,13 +70,17 @@ def test_a_profile_the_git_bundle_no_longer_ships_shows_no_difference(
     _git(bundle, "rm", "-rq", "profiles/smith")
     _git(bundle, "commit", "-qm", "drop smith")
     (smith / ".claude" / "agents").mkdir(parents=True)
-    scoped = state / "profiles" / "smith" / "claude"
-    (scoped / "skills").mkdir(parents=True)
-    (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["smith"]}))
+    role = profile_chain.PACKAGE_ROLES / "zz-role"
+    role.mkdir()
+    (role / "CLAUDE.md").write_text("role")
+    for key, chain in (("smith", ["smith"]), ("anton+smith", ["anton", "smith"]), ("zz-role", ["zz-role"])):
+        scoped = state / "profiles" / key / "claude"
+        (scoped / "skills").mkdir(parents=True)
+        (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": chain}))
     found = collect(home, state, installed)
     assert found["profiles"] == ["anton"]
     assert found["unmanaged"] == []
-    assert found["role_installs"] == []
+    assert found["role_installs"] == ["claude zz-role complete"]
     assert found["artifact_errors"] == []
 
 

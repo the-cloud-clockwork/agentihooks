@@ -19,6 +19,7 @@
     "tests/test_profile_shipped.py::test_a_profile_the_bundle_no_longer_ships_is_not_rendered_from_its_leftover_folder",
     "tests/test_profile_shipped.py::test_a_shipped_profile_does_not_render_a_retired_parent_from_its_leftover_folder",
     "tests/test_profile_shipped.py::test_a_linked_profile_keeps_a_name_the_bundle_stopped_shipping",
-    "tests/test_profile_shipped.py::test_a_missing_linked_bundle_retires_nothing"
+    "tests/test_profile_shipped.py::test_a_missing_linked_bundle_retires_nothing",
+    "tests/test_profile_homes.py::test_retire_removes_a_home_once_the_launch_grace_has_passed"
   ]
 }
