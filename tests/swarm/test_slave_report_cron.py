@@ -1,7 +1,6 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
-import fakeredis
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
@@ -16,6 +15,8 @@ SLUG = "slave-report-proof"
 
 @pytest.fixture
 def scheduled_swarm(monkeypatch: pytest.MonkeyPatch) -> tuple[RedisStore, Scheduler]:
+    import fakeredis
+
     redis = fakeredis.FakeRedis(decode_responses=True)
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
@@ -70,8 +71,13 @@ def test_controller_placement_creates_one_slave_report_cron(scheduled_swarm: tup
 @pytest.mark.feature("slave-report-cron")
 @pytest.mark.parametrize("master_bare", ["master", "master-2"])
 def test_controller_recovers_an_existing_slave_report_once(
-    scheduled_swarm: tuple[RedisStore, Scheduler], master_bare: str
+    scheduled_swarm: tuple[RedisStore, Scheduler],
+    master_bare: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    from scripts.scheduler import commands
+
     store, on = scheduled_swarm
     master = _master(store, master_bare)
     slave_bare = slave_seats.slave_of(master_bare)
@@ -79,6 +85,17 @@ def test_controller_recovers_an_existing_slave_report_once(
     store.put_agent(SLUG, slave)
     store.seats.occupy(slave.seat, slave.name, at=1)
     assert seat_crons.aimed(on, slave.seat) == []
+
+    def unavailable() -> Scheduler:
+        raise commands.CommandError("scheduler offline")
+
+    monkeypatch.setattr(seat_crons, "scheduler", unavailable)
+    assert slave_seats.run(SLUG, store.config(SLUG), store, _runtime(store), {}, 666) == []
+    assert capsys.readouterr().err == (
+        f"warning: the master seat crons of {SLUG} were not ensured: scheduler offline\n"
+    )
+    assert seat_crons.aimed(on, slave.seat) == []
+    monkeypatch.setattr(seat_crons, "scheduler", lambda: on)
 
     assert slave_seats.run(SLUG, store.config(SLUG), store, _runtime(store), {}, 777) == []
 
