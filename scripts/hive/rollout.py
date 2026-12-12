@@ -17,6 +17,7 @@ HEALTHY_ANNOTATION = "agentihooks.io/healthy-at"
 RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
 RELEASE_ANNOTATION = "agentihooks.io/release"
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
+RESTAMP_PAUSED_ANNOTATION = "agentihooks.io/restamp-paused"
 SETTLE_SECONDS = 60
 WRITE_ATTEMPTS = 3
 
@@ -313,12 +314,17 @@ def update(api: Kubernetes, path: str, change: Callable[[Json], None]) -> None:
     raise Conflict()
 
 
-def pause(deployment: Json) -> None:
-    """Pause deployment so a template change creates no ReplicaSet."""
-    deployment["spec"]["paused"] = True
+def pause_for_restamp(release: str) -> Callable[[Json], None]:
+    """Pause a Deployment so a template change creates no ReplicaSet, marking the pause with the release it stamps."""
+
+    def change(deployment: Json) -> None:
+        deployment["spec"]["paused"] = True
+        deployment["metadata"].setdefault("annotations", {})[RESTAMP_PAUSED_ANNOTATION] = release
+
+    return change
 
 
-def stamped(release: str) -> Callable[[Json], None]:
+def release_stamped(release: str) -> Callable[[Json], None]:
     """Write release into the pod template stamp of a Deployment or ReplicaSet."""
 
     def change(item: Json) -> None:
@@ -327,12 +333,16 @@ def stamped(release: str) -> Callable[[Json], None]:
     return change
 
 
-def resumed(release: str) -> Callable[[Json], None]:
-    """Unpause a Deployment with release stamped into its pod template in the same write."""
+def resumed_from_restamp(release: str) -> Callable[[Json], None]:
+    """Unpause a Deployment the restamp paused and drop its marker, stamping release into its pod template in the
+    same write when release is given."""
 
     def change(deployment: Json) -> None:
         deployment["spec"]["paused"] = False
-        stamped(release)(deployment)
+        annotations: Json = deployment["metadata"].get("annotations") or {}
+        annotations.pop(RESTAMP_PAUSED_ANNOTATION, None)
+        if release:
+            release_stamped(release)(deployment)
 
     return change
 
@@ -355,7 +365,9 @@ def restamp(api: Kubernetes, namespace: str, name: str, release: str, image: str
     live pod of its current ReplicaSet running image, the digest of the hook's own release image. Pauses the
     Deployment, stamps the ReplicaSet, then stamps and unpauses the Deployment, so the controller adopts the existing
     ReplicaSet. Any other worker, or a failure before the pause, gets no write and rolls as before; a failure after
-    the pause still unpauses with the stamp, so the worker rolls as before. Returns True only when the worker is kept."""
+    the pause still unpauses with the stamp, so the worker rolls as before. When that unpause itself cannot be
+    written the error is raised, failing the sync so the SyncFail hook unpauses the marked Deployment. Returns True
+    only when the worker is kept."""
     path = apps_path(namespace, "deployments", name)
     try:
         deployment = api.request("GET", path)
@@ -366,17 +378,29 @@ def restamp(api: Kubernetes, namespace: str, name: str, release: str, image: str
         replica_set = current_replica_set(api, namespace, deployment)
         if replica_set is None or not runs_release(api, namespace, deployment, replica_set, image):
             return False
-        update(api, path, pause)
-    except (RuntimeError, Conflict, OSError):
+        update(api, path, pause_for_restamp(release))
+    except (RuntimeError, Conflict, OSError, KeyError):
         return False
     kept = True
     try:
         settled(api, path, settle)
-        update(api, apps_path(namespace, "replicasets", replica_set["metadata"]["name"]), stamped(release))
-    except (RuntimeError, Conflict, OSError, TimeoutError):
+        update(api, apps_path(namespace, "replicasets", replica_set["metadata"]["name"]), release_stamped(release))
+    except (RuntimeError, Conflict, OSError, TimeoutError, KeyError):
         kept = False
-    update(api, path, resumed(release))
+    update(api, path, resumed_from_restamp(release))
     return kept
+
+
+def unpause_restamped(api: Kubernetes, namespace: str, deployments: str) -> None:
+    """Unpause each named worker Deployment the restamp paused and could not unpause, stamping the release its pause
+    marker names, and leave a Deployment paused by anyone else as it is; the SyncFail hook runs this so a failed sync
+    never leaves a hive paused."""
+    for name in filter(None, deployments.split(",")):
+        path = apps_path(namespace, "deployments", name)
+        deployment = api.request("GET", path)
+        annotations: Json = (deployment or {}).get("metadata", {}).get("annotations") or {}
+        if RESTAMP_PAUSED_ANNOTATION in annotations:
+            update(api, path, resumed_from_restamp(annotations[RESTAMP_PAUSED_ANNOTATION]))
 
 
 def keep(api: Kubernetes, namespace: str, deployments: str, release: str) -> None:
@@ -390,7 +414,7 @@ def keep(api: Kubernetes, namespace: str, deployments: str, release: str) -> Non
             image = image_id(hook or {}, "rollout")
         except (RuntimeError, OSError):
             image = ""
-    for name in deployments.split(","):
+    for name in filter(None, deployments.split(",")):
         if restamp(api, namespace, name, release, image):
             print(f"hive worker {name} already runs release {release}; kept without a restart")
 
@@ -422,6 +446,7 @@ def main() -> None:
             keep(api, args.hive_namespace, args.deployment, args.release)
     elif args.action == "abandon":
         abandon(api, args.namespace, args.name, args.owner)
+        unpause_restamped(api, args.hive_namespace, args.deployment)
     elif args.action == "clear":
         clear(api, args.namespace, args.name, args.owner)
     else:

@@ -144,7 +144,7 @@ spec:
             {{- if eq $action "acquire" }}
             - --cool-off-seconds
             - {{ $coolOff | quote }}
-            {{- if regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" (toString $.Chart.AppVersion) }}
+            {{- if and (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" (toString $.Chart.AppVersion)) (has (toString $workers.rollout.release) (list "" (toString $.Chart.AppVersion))) }}
             - --release
             - {{ toString $.Chart.AppVersion | quote }}
             {{- end }}

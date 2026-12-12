@@ -197,8 +197,9 @@ if ! kubectl wait --for=condition=complete "job/$release-rollout-acquire" --time
   printf 'the restamping acquire job did not complete\n' >&2
   exit 1
 fi
-if ! kubectl logs "job/$release-rollout-acquire" | grep -q "hive worker $hive already runs release third; kept without a restart"; then
-  kubectl logs "job/$release-rollout-acquire" --tail 50 || true
+kept_log="$(kubectl logs "job/$release-rollout-acquire")"
+if [[ $kept_log != *"hive worker $hive already runs release third; kept without a restart"* ]]; then
+  printf '%s\n' "$kept_log" | tail -n 50
   printf 'the acquire job did not keep hive %s on its own release image\n' "$before" >&2
   exit 1
 fi

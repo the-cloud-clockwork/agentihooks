@@ -3,8 +3,8 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Only scripts.hive.rollout's pause and resumed helpers pause a worker hive Deployment or clear its pause, and only
-      stamped writes the agentihooks.io/release stamp, so every restamp that pauses a worker unpauses it with the stamp
+      Only scripts.hive.rollout's pause_for_restamp and resumed_from_restamp pause a worker hive Deployment or clear its pause, and only
+      release_stamped writes the agentihooks.io/release stamp, so every restamp that pauses a worker unpauses it with the stamp
       (hive release aware admission, issue 15763). A pause written anywhere else can leave a hive paused and serving
       no new release.
     patterns:
@@ -13,13 +13,13 @@ rules:
           - pattern: $ANNOTATIONS[RELEASE_ANNOTATION] = $VALUE
           - pattern: $ANNOTATIONS["agentihooks.io/release"] = $VALUE
       - pattern-not-inside: |
-          def pause(...):
+          def pause_for_restamp(...):
               ...
       - pattern-not-inside: |
-          def resumed(...):
+          def resumed_from_restamp(...):
               ...
       - pattern-not-inside: |
-          def stamped(...):
+          def release_stamped(...):
               ...
     paths:
       include:

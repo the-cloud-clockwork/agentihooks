@@ -232,6 +232,10 @@ def test_the_acquire_hook_names_its_release_and_pod_so_it_can_keep_a_current_wor
     assert {"name": "POD_NAME", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}} in released["acquire"]["env"]
     assert all("--release" not in released[action]["command"] for action in ("release", "abandon"))
     assert all("--release" not in container["command"] for container in hooks(render()).values())
+    same = hooks(render_released("2.17.467", "workers.image.tag=release", "workers.rollout.release=2.17.467"))
+    assert "--release" in same["acquire"]["command"]
+    override = hooks(render_released("2.17.467", "workers.image.tag=release", "workers.rollout.release=by-hand"))
+    assert "--release" not in override["acquire"]["command"]
     objects = render()
     role = next(
         item

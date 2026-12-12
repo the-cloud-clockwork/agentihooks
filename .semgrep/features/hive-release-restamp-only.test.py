@@ -14,11 +14,19 @@ def stamp_by_constant(annotations, release):
 
 
 def pause(deployment):
-    # ok: feature-hive-release-restamp-only
+    # ruleid: feature-hive-release-restamp-only
     deployment["spec"]["paused"] = True
 
 
-def resumed(release):
+def pause_for_restamp(release):
+    def change(deployment):
+        # ok: feature-hive-release-restamp-only
+        deployment["spec"]["paused"] = True
+
+    return change
+
+
+def resumed_from_restamp(release):
     def change(deployment):
         # ok: feature-hive-release-restamp-only
         deployment["spec"]["paused"] = False
@@ -26,7 +34,7 @@ def resumed(release):
     return change
 
 
-def stamped(release):
+def release_stamped(release):
     def change(item):
         # ok: feature-hive-release-restamp-only
         item["spec"]["template"]["metadata"].setdefault("annotations", {})[RELEASE_ANNOTATION] = release
