@@ -1,4 +1,5 @@
 import json
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -477,13 +478,13 @@ def test_group_records_resolve_once_per_review_pass(monkeypatch: pytest.MonkeyPa
     for head, number in zip(heads[:2], (7, 11), strict=True):
         record.remember_group(found, SLUG, record.Group(REPO, head, "dev", number))
     calls: list[str] = []
-    original = record.group_of
+    original = record.groups_of
 
-    def measured(found: Any, slug: str, head: str) -> record.Group | None:
-        calls.append(head)
-        return original(found, slug, head)
+    def measured(found: Any, slug: str, heads: list[str]) -> dict[str, record.Group | None]:
+        calls.extend(heads)
+        return original(found, slug, heads)
 
-    monkeypatch.setattr(record, "group_of", measured)
+    monkeypatch.setattr(record, "groups_of", measured)
     for kind, number in (("pull.merged", 8), ("pull.closed", 9), ("pull.merged", 10)):
         publish(bus, kind, {"url": f"{REPO}/pull/{number}"})
     assert run(bus, ledger, doc(*rows, foreign), found) == []
@@ -525,7 +526,7 @@ def test_unresolved_review_links_do_not_read_hub_snapshots(monkeypatch: pytest.M
 
     monkeypatch.setattr(bus.state(pulls.BUCKET), "get_many", measured)
     assert module._link(rows[0]) == module._link(rows[1]) == ""
-    assert module._pull_of(rows[2], found, SLUG) == ""
+    assert module._pull_of(rows[2], partial(record.group_of, found, SLUG)) == ""
     assert run(bus, ledger, doc(*rows), found) == []
     assert reads == []
 
@@ -535,8 +536,13 @@ def test_merge_group_identity_requires_its_kind_and_complete_commit_url() -> Non
     module, found = review(), store()
     record.remember_group(found, SLUG, record.Group(REPO, "head", "dev", 7))
     unrelated = {"id": "review-other-head", "description": f"Review {REPO}/commit/head."}
-    assert module._pull_of(unrelated, found, SLUG) == ""
-    assert module._pull_of({"id": "review-mq-head", "description": f"Review {REPO}/tree/head."}, found, SLUG) == ""
+    assert module._pull_of(unrelated, partial(record.group_of, found, SLUG)) == ""
+    assert (
+        module._pull_of(
+            {"id": "review-mq-head", "description": f"Review {REPO}/tree/head."}, partial(record.group_of, found, SLUG)
+        )
+        == ""
+    )
 
 
 @pytest.mark.feature("swarm-review-close")
@@ -545,7 +551,7 @@ def test_merge_group_repository_can_contain_the_commit_segment() -> None:
     repository = "https://github.com/owner/commit"
     record.remember_group(found, SLUG, record.Group(repository, "head", "dev", 7))
     own = task("mq", {"repository": repository, "head": "head", "number": 7})
-    assert module._pull_of(own, found, SLUG) == f"{repository}/pull/7"
+    assert module._pull_of(own, partial(record.group_of, found, SLUG)) == f"{repository}/pull/7"
 
 
 @pytest.mark.feature("swarm-review-close")
@@ -554,7 +560,7 @@ def test_backfill_cursor_advances_after_an_open_pull(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(module, "BATCH", 1)
     rows = sorted([task("pr", {"url": f"{REPO}/pull/{number}"}) for number in (7, 8)], key=lambda row: row["id"])
     for index, row in enumerate(rows):
-        url = module._pull_of(row, found, SLUG)
+        url = module._pull_of(row, partial(record.group_of, found, SLUG))
         bus.state(pulls.BUCKET).create(
             pulls.key(url), json.dumps({"state": "open" if index == 0 else "merged"}).encode()
         )

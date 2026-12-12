@@ -1,0 +1,6 @@
+{
+  "scripts/review/record.py:scripts.review.record.x_groups_of:502610b5f55d743f52e6eb68ed3753387bf2c282d5395320d801258e72d22741": {
+    "reader": "standards-reader",
+    "reason": "Pipeline.execute returns one response per queued HGETALL or raises; zip lengths always match."
+  }
+}
