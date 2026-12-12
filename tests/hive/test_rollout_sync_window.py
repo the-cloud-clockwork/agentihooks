@@ -37,7 +37,28 @@ def writes(cluster: Cluster) -> list[tuple[str, str]]:
 
 
 @pytest.mark.feature("hive-rollout-acquire-window-room")
-def test_the_twelve_december_stranding_takes_no_lease_once_the_window_room_is_gone(
+def test_the_twelve_december_ten_minute_window_takes_no_lease_while_hive_three_cools_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    cluster.lease = cooling_lease(OPENED - 600)
+    clock = wall_clock(monkeypatch, module, lambda now: pytest.fail("a window too short for the rollout waited"))
+    clock[0] = OPENED + 30
+    with pytest.raises(module.WindowClosed, match="0 \\*/3 \\* \\* \\* UTC of 600s"):
+        module.acquire(
+            cluster,
+            "default",
+            "shared",
+            "hive-one",
+            hive=module.Hive(window=module.SyncWindow("0 */3 * * *", 600, "UTC", 2100)),
+        )
+    assert writes(cluster) == []
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+
+
+@pytest.mark.feature("hive-rollout-acquire-window-room")
+def test_a_window_that_closes_during_the_cool_off_takes_no_lease_once_its_room_is_gone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = rollout()
@@ -46,7 +67,7 @@ def test_the_twelve_december_stranding_takes_no_lease_once_the_window_room_is_go
     clock = wall_clock(monkeypatch, module, lambda now: None)
     clock[0] = OPENED + 30
     with pytest.raises(module.WindowClosed) as closed:
-        module.acquire(cluster, "default", "shared", "hive-one", window=window())
+        module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
     assert writes(cluster) == []
     assert cluster.lease["spec"]["holderIdentity"] == ""
     assert OPENED + 300 < clock[0] <= OPENED + 305
@@ -61,7 +82,7 @@ def test_a_window_with_room_for_the_rollout_hands_the_lease_over_as_before(monke
     cluster = Cluster()
     clock = wall_clock(monkeypatch, module, lambda now: pytest.fail("a free lease inside the window waited"))
     clock[0] = OPENED + 300
-    module.acquire(cluster, "default", "shared", "hive-one", window=window())
+    module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
     assert cluster.lease["spec"]["holderIdentity"] == "hive-one"
 
 
@@ -72,7 +93,7 @@ def test_room_one_second_short_of_the_rollout_takes_nothing(monkeypatch: pytest.
     clock = wall_clock(monkeypatch, module, lambda now: pytest.fail("a closing window kept waiting"))
     clock[0] = OPENED + 301
     with pytest.raises(module.WindowClosed):
-        module.acquire(cluster, "default", "shared", "hive-one", window=window())
+        module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
     assert writes(cluster) == []
     assert cluster.lease is None
 
@@ -84,7 +105,7 @@ def test_a_closed_window_takes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = wall_clock(monkeypatch, module, lambda now: pytest.fail("a closed window kept waiting"))
     clock[0] = OPENED + 3600
     with pytest.raises(module.WindowClosed):
-        module.acquire(cluster, "default", "shared", "hive-one", window=window(0))
+        module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window(0)))
     assert cluster.lease is None
 
 
@@ -110,7 +131,7 @@ def test_a_halted_lease_still_halts_when_the_window_has_no_room(monkeypatch: pyt
     module.acquire(cluster, "default", "shared", "hive-three", timeout=0)
     clock[0] = OPENED + 3600
     with pytest.raises(module.Halted):
-        module.acquire(cluster, "default", "shared", "hive-one", window=window())
+        module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
 
 
 @pytest.mark.feature("hive-rollout-acquire-window-room")
@@ -128,7 +149,10 @@ def test_the_window_room_counts_from_the_schedule_in_its_own_time_zone() -> None
     ("flags", "expected"),
     [
         ([], None),
-        (["--sync-window-schedule", "0 */3 * * *"], ("0 */3 * * *", 0, "UTC", 0)),
+        (
+            ["--sync-window-schedule", "0 */3 * * *", "--sync-window-seconds", "1", "--rollout-seconds", "1"],
+            ("0 */3 * * *", 1, "UTC", 1),
+        ),
         (
             [
                 "--sync-window-schedule",
@@ -150,10 +174,30 @@ def test_the_acquire_hook_flags_build_its_sync_window(
     module = rollout()
     calls: list[Any] = []
     monkeypatch.setattr(module, "Kubernetes", lambda: object())
-    monkeypatch.setattr(module, "acquire", lambda *args, **kwargs: calls.append(kwargs["window"]))
+    monkeypatch.setattr(module, "acquire", lambda *args, **kwargs: calls.append(kwargs["hive"].window))
     monkeypatch.setattr(sys, "argv", ["rollout", "acquire", *flags])
     module.main()
     assert calls == [None if expected is None else module.SyncWindow(*expected)]
+
+
+@pytest.mark.feature("hive-rollout-acquire-window-room")
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--sync-window-schedule", "0 */3 * * *"],
+        ["--sync-window-schedule", "0 */3 * * *", "--rollout-seconds", "2100"],
+        ["--sync-window-schedule", "0 */3 * * *", "--sync-window-seconds", "2400"],
+    ],
+)
+def test_a_window_schedule_without_its_length_or_rollout_is_refused_before_kubernetes(
+    monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    module = rollout()
+    monkeypatch.setattr(module, "Kubernetes", lambda: pytest.fail("an incomplete window contacted Kubernetes"))
+    monkeypatch.setattr(sys, "argv", ["rollout", "acquire", *flags])
+    with pytest.raises(SystemExit) as refused:
+        module.main()
+    assert refused.value.code == 2
 
 
 @pytest.mark.feature("hive-rollout-window-budget-refusal")
@@ -163,7 +207,10 @@ def test_the_chart_refuses_a_window_shorter_than_the_rollout_and_passes_a_fittin
     smoke = (CHART / "ci" / "kind-smoke.sh").read_text()
     rendered = (ROOT / "tests" / "chart_hive_rollout.py").read_text()
 
-    assert "{{- $budget := add $drain 600 300 }}" in template
+    assert "{{- $budget := add $drain $progress 300 }}" in template
+    assert '{{- $progress := int (include "swarm.workerProgressDeadlineSeconds" .) }}' in template
+    worker = (CHART / "templates" / "worker-hive.yaml").read_text()
+    assert 'progressDeadlineSeconds: {{ include "swarm.workerProgressDeadlineSeconds" $root }}' in worker
     assert "is shorter than the %d second rollout" in template
     assert "- --sync-window-schedule" in template
     assert "- --rollout-seconds" in template
