@@ -328,7 +328,7 @@ STEPS = (
         pass_domains("config", "doc"),
         kept=True,
         placing=True,
-        feature="kept-placing-steps-first-on-the-placement-worker",
+        feature="master-fill-launch-detached",
     ),
     CallStep(
         "seat alarm",
@@ -596,7 +596,7 @@ registry.register(
         writes=frozenset(),
         lane=Lane("tick"),
         effects=frozenset(),
-        feature="slave-seat-tick-step",
+        feature="slave-seat-launch-detached",
         kept=True,
         placing=True,
     )

@@ -1,0 +1,18 @@
+{
+  "id": "master-fill-launch-detached",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-detached-seat-launches",
+  "behaviour": "The master scale step fills each empty master seat two and up by reserving it and starting its launch in a detached child that carries the seat's owned phases and hives, so the step returns right after reserving. The next pass returns the child's result, a reserved seat counts as taken, and a starting master whose launch is still in flight is never retired as stuck.",
+  "seam": "scripts.swarm_v2.master_fill.run, scripts.swarm_v2.master_fill.launch, scripts.swarm_v2.master_fill.taken_seats, scripts.swarm_v2.master_fill.retire_stuck, scripts.swarm.seat_launch.start, scripts.tick.steps.masters._master_scale",
+  "semgrep_rule": "feature-master-fill-launch-detached",
+  "tests": [
+    "tests/tick/steps/test_seat_launch.py::test_master_fill_run_starts_a_detached_launch_per_empty_seat_with_its_owned_items",
+    "tests/tick/steps/test_seat_launch.py::test_the_master_child_places_its_seat_from_the_payload",
+    "tests/tick/steps/test_seat_launch.py::test_the_master_child_skips_a_seat_that_left_the_master_count_after_the_pass",
+    "tests/tick/steps/test_seat_launch.py::test_the_master_child_rechecks_the_session_slot_and_records_its_refusal",
+    "tests/tick/steps/test_seat_launch.py::test_the_master_child_rechecks_placement_and_records_its_refusal",
+    "tests/tick/steps/test_seat_launch.py::test_a_failed_master_child_keeps_the_seat_alarm_and_drops_its_record",
+    "tests/tick/steps/test_seat_launch.py::test_a_starting_master_whose_launch_is_in_flight_is_not_retired_as_stuck",
+    "tests/tick/steps/test_seat_launch.py::test_both_seat_steps_stay_kept_and_placing_with_their_own_feature"
+  ]
+}

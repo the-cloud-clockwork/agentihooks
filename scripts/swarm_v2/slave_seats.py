@@ -19,6 +19,7 @@ SPAWNED = "spawned slave {name} in seat {seat}"
 FAILED = "slave spawn failed in seat {seat}: {error}"
 RETIRED = "retired orphaned slave {name} in seat {seat}: its master seat is no longer live"
 STUCK = "could not retire orphaned slave {name}, retrying next tick"
+ORPHANED = "slave launch refused in seat {seat}: master {master} no longer holds its seat"
 
 
 def launch_front(slug: str, lane: str, seat: str) -> bool:
@@ -109,18 +110,24 @@ def _paired(store: RedisStore, slug: str, live_masters: dict[str, str]) -> dict[
 
 
 def taken_slave_seats(store: RedisStore, slug: str, live_names: set[str]) -> set[str]:
-    return {a.seat for a in store.agents(slug) if a.lane == SLAVE and (a.state != "finished" or a.name in live_names)}  # pyright: ignore[reportUnknownMemberType]
+    from scripts.swarm import seat_launch
+
+    held = {a.seat for a in store.agents(slug) if a.lane == SLAVE and (a.state != "finished" or a.name in live_names)}  # pyright: ignore[reportUnknownMemberType]
+    return held | seat_launch.reserved(store, slug)
 
 
 def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int) -> list[str]:
     """Keep exactly one slave per live master seat: retire a slave whose master seat is no longer live, then launch
     one for every paired master seat still without a slave; resuming a dead slave in its own conversation runs
     through the generic dead agent pass, since a slave counts as owned the same as a master there."""
+    from scripts.swarm import seat_launch
+
     if config.state == ENDED:
         return []
+    actions = seat_launch.results(store, slug, SLAVE)
     live_names = runtime.live_names()
     live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    actions = _retire_orphans(slug, store, runtime, live_masters, live_names)
+    actions += _retire_orphans(slug, store, runtime, live_masters, live_names)
     paired = _paired(store, slug, live_masters)
     taken = taken_slave_seats(store, slug, live_names)
     for master_bare, master_agent in sorted(paired.items()):
@@ -139,7 +146,8 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
         if refused := seat_spawn.no_slot(config, runtime, SLAVE):  # pyright: ignore[reportUnknownMemberType]
             actions.append(refused)
             continue
-        actions.append(_place(slug, config, store, runtime, slave_bare, master_agent, now_ms))
+        claim = seat_launch.SeatClaim(SLAVE, slave_bare, {"master": master_agent.name})
+        actions += seat_launch.start(slug, config, store, runtime, claim, now_ms)
     return actions
 
 
@@ -181,6 +189,26 @@ def _place(
 
     seat_crons.on_slave_placed(slug, record.seat, seat_address(slug, master_of_slave(slave_bare)))
     return SPAWNED.format(name=record.name, seat=record.seat)
+
+
+def launch(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    runtime: Any,
+    slave_bare: str,
+    payload: dict[str, Any],
+    now_ms: int,
+) -> str:
+    """The detached child's body: place the slave only while the master the pass paired still holds its seat."""
+    live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    master = _paired(store, slug, live_masters).get(master_of_slave(slave_bare))
+    if master is None or master.name != payload["master"]:
+        return ORPHANED.format(seat=seat_address(slug, slave_bare), master=payload["master"])
+    seat = {"id": slave_bare, "seat": seat_address(slug, slave_bare), **_beside(master)}
+    if refused := seat_spawn.placed_elsewhere(runtime, SLAVE, seat) or seat_spawn.no_slot(config, runtime, SLAVE):  # pyright: ignore[reportUnknownMemberType]
+        return refused
+    return _place(slug, config, store, runtime, slave_bare, master, now_ms)
 
 
 def _retire_orphans(

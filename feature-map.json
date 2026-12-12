@@ -18999,6 +18999,11 @@
       "id": "lab-scheduler-budget-classes",
       "reason": "The operator removed daily compute budgeting and class shedding. Slot admission, budget free runtime configuration and metrics are covered by lab-slot-admission, lab-runtime-no-budget and lab-metrics-no-budget.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove"
+    },
+    {
+      "id": "slave-seat-tick-step",
+      "reason": "The slave seats tick step now launches each slave seat through a detached child. Its registration test moved to slave-seat-launch-detached, which covers the step and the launch.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-detached-seat-launches"
     }
   ]
 }
