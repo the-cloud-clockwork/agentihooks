@@ -33,6 +33,7 @@ def swarm() -> RedisStore:
 
 
 @pytest.mark.parametrize("cron", [False, True])
+@pytest.mark.feature("slave-seat-delivery")
 def test_rerouted_master_mail_is_claimed_by_the_live_slave(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, cron: bool
 ) -> None:
@@ -51,6 +52,7 @@ def test_rerouted_master_mail_is_claimed_by_the_live_slave(
 
 
 @pytest.mark.parametrize("masters", [1, 2])
+@pytest.mark.feature("slave-seat-delivery")
 def test_unread_slave_escalation_reaches_a_master_with_a_paired_live_slave(swarm: RedisStore, masters: int) -> None:
     if masters == 1:
         swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master", seat=SECOND, state="finished"))
@@ -69,6 +71,7 @@ def test_unread_slave_escalation_reaches_a_master_with_a_paired_live_slave(swarm
 
 
 @pytest.mark.parametrize("escalation", [False, True])
+@pytest.mark.feature("slave-seat-delivery")
 def test_pool_redirect_preserves_escalations_while_routing_ordinary_work_to_slaves(
     swarm: RedisStore, escalation: bool
 ) -> None:
@@ -92,6 +95,7 @@ def _strand(inbox: InboxStore, item_id: str) -> None:
         pipe.execute()
 
 
+@pytest.mark.feature("slave-seat-delivery")
 def test_pool_maintenance_recovers_stranded_slave_mail_once(swarm: RedisStore) -> None:
     inbox = InboxStore(swarm.redis)
     item = inbox.send("eng@abcdef-0001", SLAVE, "stranded work")
@@ -107,6 +111,7 @@ def test_pool_maintenance_recovers_stranded_slave_mail_once(swarm: RedisStore) -
 
 
 @pytest.mark.parametrize("state", ["delivered", "confirmed", "done", "missing"])
+@pytest.mark.feature("slave-seat-delivery")
 def test_pool_recovery_drops_stale_entries_without_reopening_mail(swarm: RedisStore, state: str) -> None:
     inbox = InboxStore(swarm.redis)
     item = inbox.send("eng@abcdef-0001", SLAVE, "old work")
@@ -122,6 +127,7 @@ def test_pool_recovery_drops_stale_entries_without_reopening_mail(swarm: RedisSt
     assert inbox.redis.hget(key, "state") == (None if state == "missing" else state)
 
 
+@pytest.mark.feature("slave-seat-delivery")
 def test_pool_recovery_retries_an_item_changed_before_commit(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
