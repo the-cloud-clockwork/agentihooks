@@ -1,6 +1,7 @@
 import json
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -582,3 +583,124 @@ def test_a_leg_cancelled_for_an_obsolete_group_keeps_the_pull_request_requeueabl
     jobs.append(gate_summary())
     logs: dict[int, str | None] = {7: "##[error]The operation was canceled."}
     queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs))
+
+
+TIMED_OUT_RUN = Path(__file__).parent / "fixtures" / "queue_exit" / "checks_timed_out_49033551325.json"
+REMOVAL_QUERY = (
+    "query($url: URI!) { resource(url: $url) { ... on PullRequest {"
+    " timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) {"
+    " nodes { ... on RemovedFromMergeQueueEvent { createdAt reason } } } } } }"
+)
+REMOVAL_READ = ["gh", "api", "graphql", "-f", f"query={REMOVAL_QUERY}", "-f", f"url={URL}"]
+
+
+def timed_out_group() -> dict[str, Any]:
+    return json.loads(TIMED_OUT_RUN.read_text())
+
+
+def timeline(*nodes: dict[str, Any]) -> dict[str, Any]:
+    return {"data": {"resource": {"timelineItems": {"nodes": list(nodes)}}}}
+
+
+def removal_runner(
+    recorded: dict[str, Any],
+    removal: dict[str, Any] | None,
+    conclusion: str = "cancelled",
+    pages: list[list[dict[str, Any]]] | None = None,
+) -> tuple[Callable[..., subprocess.CompletedProcess[str]], list[list[str]]]:
+    group = run_of(7, conclusion, run_id=5, created=recorded["run"]["created_at"])
+    base = runner([group], jobs={5: pages if pages is not None else [recorded["jobs"]]})
+    calls: list[list[str]] = base.calls
+
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if command[2] == "graphql":
+            calls.append(command)
+            if removal is None:
+                return subprocess.CompletedProcess(command, 1, "", "could not resolve to a pull request")
+            return subprocess.CompletedProcess(command, 0, json.dumps(removal), "")
+        if command[2].endswith("/logs"):
+            calls.append(command)
+            return subprocess.CompletedProcess(command, 1, "", "missing log")
+        return base(command, **kwargs)
+
+    return run, calls
+
+
+@pytest.mark.feature("merge-queue-checks-timed-out-requeue")
+def test_the_recorded_checks_timed_out_group_lets_the_unchanged_head_queue() -> None:
+    recorded = timed_out_group()
+    run, calls = removal_runner(recorded, timeline(recorded["removal"]))
+    assert queue_exit.require_fresh(URL, "abc", run) is None
+    assert REMOVAL_READ in calls
+    assert ["gh", "api", jobs_path(5)] in calls
+    assert not [call for call in calls if call[2].endswith("/logs")]
+
+
+@pytest.mark.feature("merge-queue-checks-timed-out-requeue")
+@pytest.mark.parametrize("conclusion", ["failure", "timed_out", "startup_failure"])
+def test_a_failed_job_in_the_timed_out_group_still_refuses(conclusion: str) -> None:
+    recorded = timed_out_group()
+    next(job for job in recorded["jobs"] if job["name"] == "unit (3.12, 3)")["conclusion"] = conclusion
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", removal_runner(recorded, timeline(recorded["removal"]))[0])
+
+
+@pytest.mark.feature("merge-queue-checks-timed-out-requeue")
+@pytest.mark.parametrize("reason", ["failed_checks", "manual", "merge_conflict", ""])
+def test_another_removal_reason_still_refuses(reason: str) -> None:
+    recorded = timed_out_group()
+    removal = {**recorded["removal"], "reason": reason}
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", removal_runner(recorded, timeline(removal))[0])
+
+
+@pytest.mark.feature("merge-queue-checks-timed-out-requeue")
+@pytest.mark.parametrize("created", ["2026-12-12T22:19:02Z", "2026-12-12T22:19:01Z"])
+def test_a_removal_no_newer_than_the_group_run_still_refuses(created: str) -> None:
+    recorded = timed_out_group()
+    removal = {**recorded["removal"], "createdAt": created}
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", removal_runner(recorded, timeline(removal))[0])
+
+
+@pytest.mark.feature("merge-queue-checks-timed-out-requeue")
+@pytest.mark.parametrize(
+    "removal",
+    [
+        None,
+        {"errors": [{"message": "boom"}]},
+        {"data": {"resource": None}},
+        timeline(),
+        timeline({"createdAt": "2026-12-12T23:04:17Z"}),
+    ],
+    ids=["gh-failure", "graphql-errors", "no-resource", "no-removal", "no-reason"],
+)
+def test_an_unreadable_removal_still_refuses(removal: dict[str, Any] | None) -> None:
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", removal_runner(timed_out_group(), removal)[0])
+
+
+@pytest.mark.feature("merge-queue-checks-timed-out-requeue")
+def test_incomplete_job_pages_in_the_timed_out_group_still_refuse() -> None:
+    recorded = timed_out_group()
+    pages = [recorded["jobs"][:40], [], recorded["jobs"][40:]]
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", removal_runner(recorded, timeline(recorded["removal"]), pages=pages)[0])
+
+
+@pytest.mark.feature("merge-queue-checks-timed-out-requeue")
+@pytest.mark.parametrize("conclusion", ["action_required", "stale", None])
+def test_an_unknown_job_conclusion_in_the_timed_out_group_still_refuses(conclusion: str | None) -> None:
+    recorded = timed_out_group()
+    next(job for job in recorded["jobs"] if job["name"] == "lint")["conclusion"] = conclusion
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", removal_runner(recorded, timeline(recorded["removal"]))[0])
+
+
+@pytest.mark.feature("merge-queue-checks-timed-out-requeue")
+def test_a_timed_out_removal_after_a_failed_group_run_still_refuses_without_reading_it() -> None:
+    recorded = timed_out_group()
+    run, calls = removal_runner(recorded, timeline(recorded["removal"]), conclusion="failure")
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", run)
+    assert REMOVAL_READ not in calls

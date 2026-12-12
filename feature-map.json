@@ -2,6 +2,23 @@
   "fragments": true,
   "features": [
     {
+      "id": "merge-queue-checks-timed-out-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-requeue-timed-out-head",
+      "behaviour": "An unchanged pull request head may queue again when its last merge group run was cancelled and GitHub removed the pull request from the merge queue for checks timed out after that run began, every job page lists and no job other than the Queue gate summary concluded failure, timed out or startup failure; no failure log is read for that group. Another removal reason, a removal no newer than the run, an unreadable removal, incomplete job pages, an unknown job conclusion, a failed job or a group run that did not end cancelled keep the refusal.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner replaying the recorded cancelled merge group and answering the pull request's latest merge queue removal",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_the_recorded_checks_timed_out_group_lets_the_unchanged_head_queue",
+        "tests/swarm/test_queue_exit.py::test_a_failed_job_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_another_removal_reason_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_removal_no_newer_than_the_group_run_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_an_unreadable_removal_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_incomplete_job_pages_in_the_timed_out_group_still_refuse",
+        "tests/swarm/test_queue_exit.py::test_an_unknown_job_conclusion_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_timed_out_removal_after_a_failed_group_run_still_refuses_without_reading_it"
+      ]
+    },
+    {
       "id": "swarm-canon-promotion-authority",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-no-canon",
