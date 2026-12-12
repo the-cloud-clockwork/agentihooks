@@ -5,11 +5,13 @@ as a master seat (`scripts.swarm_v2.masters.held` stays master lane only), never
 the operator question tool or the masters channel: those stay keyed on the master lane alone.
 """
 
+import hashlib
+import json
 from typing import Any
 
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm import effort_range, reaper, seat_spawn
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_v2 import front_door, masters
 
@@ -23,11 +25,93 @@ ALERT_SOURCE = "slave"
 WAITING = "slave seat {seat} waits for its relaunch until {at} after {failures} failed launches"
 ALERTED = "raised the slave down alert for seat {seat} and told {master}"
 RECOVERED = "slave seat {seat} is live again: closed its slave down alert"
+SLAVE_DOWN = "Slave seat {seat} of master {master} failed to launch {failures} times in a row: {error}"
+SLAVE_DOWN_ITEM = (
+    "Your slave {seat} is down after {failures} failed launches in a row: {error}. "
+    "Bringing it back is your first priority."
+)
+NO_ALERT = "the ledger did not take the slave down alert for seat {seat}: {error}"
+NO_ITEM = "could not tell {master} that slave seat {seat} is down: {error}"
+LIVE_AGAIN = "The slave is live again."
+MINUTE_MS = 60_000
+BACKOFF_MINUTES = (1, 2, 4, 8, 15)
+ALERT_AFTER = 3
 
 
 def backoff_ms(failures: int) -> int:
     """The wait before the next launch of a slave seat after its given count of consecutive failed launches."""
-    return 0
+    return BACKOFF_MINUTES[min(max(failures, 1), len(BACKOFF_MINUTES)) - 1] * MINUTE_MS
+
+
+def respawn_records(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:
+    """Each slave seat address with failed launches to its backoff record: failures, next_ms, error, alerted."""
+    found: dict[str, str] = store.redis.hgetall(store.key(slug, RESPAWN))  # pyright: ignore[reportUnknownMemberType]
+    return {seat: json.loads(value) for seat, value in found.items()}
+
+
+def _record_failure(store: RedisStore, slug: str, seat: str, error: BaseException, now_ms: int) -> None:
+    record = respawn_records(store, slug).get(seat) or {"failures": 0, "since_ms": now_ms, "alerted": False}
+    failures = record["failures"] + 1
+    record.update(failures=failures, next_ms=now_ms + backoff_ms(failures), error=str(error))
+    store.redis.hset(store.key(slug, RESPAWN), seat, json.dumps(record))  # pyright: ignore[reportUnknownMemberType]
+
+
+def _item_id(seat: str, since_ms: int) -> str:
+    return hashlib.sha256(f"{RESPAWN}:{seat}:{since_ms}".encode()).hexdigest()[:12]
+
+
+def _alert(slug: str, store: RedisStore, ledger: Any, seat: str, master: AgentRecord) -> list[str]:
+    """Raise the slave down alert and tell the paired master once per failure episode, from the third failure."""
+    from scripts.inbox.store import InboxError, InboxStore
+    from scripts.swarm_v2.masters_channel import SWARM
+
+    record = respawn_records(store, slug).get(seat)
+    if not record or record["failures"] < ALERT_AFTER or record["alerted"]:
+        return []
+    front = seat_address(slug, master_of_slave(seat.partition("@")[0]))
+    record.update(alerted=True, item=_item_id(seat, record["since_ms"]))
+    store.redis.hset(store.key(slug, RESPAWN), seat, json.dumps(record))  # pyright: ignore[reportUnknownMemberType]
+    facts = {"seat": seat, "failures": record["failures"], "error": record["error"]}
+    actions = [ALERTED.format(seat=seat, master=front)]
+    try:
+        if ledger is not None:
+            ledger.raise_alert(slug, ALERT_SOURCE, SLAVE_DOWN.format(master=master.name, **facts), item=seat)
+    except (SwarmError, OSError) as error:
+        actions.append(NO_ALERT.format(seat=seat, error=error))
+    try:
+        InboxStore(store.redis).send(SWARM, front, SLAVE_DOWN_ITEM.format(**facts), item_id=record["item"])  # pyright: ignore[reportUnknownMemberType]
+    except InboxError as error:
+        actions.append(NO_ITEM.format(master=front, seat=seat, error=error))
+    return actions
+
+
+def _recover(
+    slug: str, store: RedisStore, ledger: Any, records: dict[str, dict[str, Any]], live: set[str]
+) -> list[str]:
+    """Clear the backoff record of each slave seat whose slave is live, closing its alert and master item if raised."""
+    from scripts.inbox.store import InboxError, InboxStore
+    from scripts.swarm_v2.masters_channel import SWARM
+
+    actions: list[str] = []
+    for seat in sorted(set(records) & live):
+        store.redis.hdel(store.key(slug, RESPAWN), seat)  # pyright: ignore[reportUnknownMemberType]
+        if not records[seat]["alerted"]:
+            continue
+        try:
+            if ledger is not None:
+                ledger.close_item_alerts(slug, seat, LIVE_AGAIN)
+        except (SwarmError, OSError) as error:
+            actions.append(NO_ALERT.format(seat=seat, error=error))
+        try:
+            InboxStore(store.redis).settle(records[seat]["item"], SWARM, "done", LIVE_AGAIN)  # pyright: ignore[reportUnknownMemberType]
+        except InboxError as error:
+            actions.append(
+                NO_ITEM.format(
+                    master=seat_address(slug, master_of_slave(seat.partition("@")[0])), seat=seat, error=error
+                )
+            )
+        actions.append(RECOVERED.format(seat=seat))
+    return actions
 
 
 def launch_front(slug: str, lane: str, seat: str) -> bool:
@@ -138,6 +222,9 @@ def run(
     live_names = runtime.live_names()
     live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     actions = _retire_orphans(slug, store, runtime, live_masters, live_names)
+    records = respawn_records(store, slug)
+    live = {a.seat for a in store.agents(slug) if a.lane == SLAVE and a.name in live_names}  # pyright: ignore[reportUnknownMemberType]
+    actions += _recover(slug, store, ledger, records, live)
     paired = _paired(store, slug, live_masters)
     taken = taken_slave_seats(store, slug, live_names)
     for master_bare, master_agent in sorted(paired.items()):
@@ -150,10 +237,11 @@ def run(
         ):
             actions.append(refused)
             continue
-        if refused := seat_spawn.no_slot(config, runtime, SLAVE):  # pyright: ignore[reportUnknownMemberType]
-            actions.append(refused)
+        if (record := records.get(address)) and now_ms < record["next_ms"]:
+            actions.append(WAITING.format(seat=address, at=record["next_ms"], failures=record["failures"]))
             continue
         actions.append(_place(slug, config, store, runtime, slave_bare, master_agent, now_ms))
+        actions += _alert(slug, store, ledger, address, master_agent)
     return actions
 
 
@@ -181,6 +269,7 @@ def _place(
         )
     except seat_spawn.SeatFailed as failed:
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        _record_failure(store, slug, failed.record.seat, failed.error, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
     store.put_agent(slug, record)  # pyright: ignore[reportUnknownMemberType]
