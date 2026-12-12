@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1484 · 2026-12-12
+
+### 2026-12-12 · 776279bfab6c · #15830 · @nestorcolt
+
+**A slave successor attaches its handoff transfer so confirm handoff accepts it**
+
+This change fixes slave seat placement so a newly spawned successor attaches the handoff transfer its predecessor left before confirming, mirroring how `expert_seat._launch` already works. Previously `slave_seats._place` built the spawn task without calling `transfers.attach`, leaving the transfer's successor empty and causing `transfers.confirm` to reject the handoff with "Only the current successor occupant can confirm this handoff." Now the transfer is scoped to the seat, carried on the spawn task, detached on a capacity refusal, and recorded with a retry on failed binding, restoring the same handoff confirmation behavior every other seat type already has.
+
 ## v2.17.1482 · 2026-12-12
 
 ### 2026-12-12 · 7485ff1f41a0 · #15358 · @agenticore-app
