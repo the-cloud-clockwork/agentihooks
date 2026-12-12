@@ -311,6 +311,7 @@ def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]
             "hooks/",
             "scripts/",
             *([".github/coverage/"] if any(path.startswith(".github/coverage/") for path in paths) else []),
+            *(["tests/"] if any(path.startswith("tests/") for path in paths) else []),
         ],
         "only_mutate": paths,
         "also_copy": [

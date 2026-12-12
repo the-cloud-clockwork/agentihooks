@@ -200,6 +200,36 @@ def test_both_workers_read_the_protected_grader_rules_and_the_head_rules(repo: P
     assert "scan --error --strict --verbose --timeout 30 --metrics off" in baseline
 
 
+def _with_helper(repo: Path) -> None:
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / ".github" / "workflows" / "ci.yml").write_text("run: python -m tests.shards\n")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "shards.py").write_text("VALUE = 1\n")
+    (repo / "tests" / "test_shards.py").write_text("VALUE = 1\n")
+    _git(repo, "add", "--all")
+    _git(repo, "commit", "--quiet", "--message", "helper")
+
+
+@pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
+def test_the_baseline_scan_targets_the_ci_helpers_beside_the_tree(repo: Path) -> None:
+    _with_helper(repo)
+    scanned = json.dumps({"results": [], "errors": [], "paths": {"scanned": ["tests/shards.py"]}})
+    code, output = _run(repo, "baseline", FAKE_REPORT_1=scanned)
+    assert code == 0, output
+    [baseline] = _calls(repo, "baseline")
+    assert baseline.endswith(" . tests/shards.py")
+    assert "Semgrep source scan covers 1 CI helpers under tests: tests/shards.py" in output
+
+
+@pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
+def test_a_ci_helper_missing_from_the_scanned_paths_fails_the_baseline_scan(repo: Path) -> None:
+    _with_helper(repo)
+    unscanned = json.dumps({"results": [], "errors": [], "paths": {"scanned": []}})
+    code, output = _run(repo, "baseline", FAKE_REPORT_1=unscanned)
+    assert code != 0
+    assert "Semgrep did not scan the CI helper tests/shards.py" in output
+
+
 @pytest.mark.feature("semgrep-strict-worker-failure")
 @pytest.mark.parametrize("failing", ["own", "baseline"])
 @pytest.mark.parametrize("failing_first", [True, False])

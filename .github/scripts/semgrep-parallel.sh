@@ -18,12 +18,15 @@ own() {
 }
 
 baseline() {
-  local config rule code=0 args=() report="$RUNNER_TEMP/semgrep.json"
+  local config rule helper listed code=0 args=() helpers=() report="$RUNNER_TEMP/semgrep.json"
+  listed="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../../scripts/ci_test_helpers.py" .)"
+  [[ -z "$listed" ]] || mapfile -t helpers <<< "$listed"
+  echo "Semgrep source scan covers ${#helpers[@]} CI helpers under tests: ${helpers[*]}"
   for config in $CONFIGS; do args+=(--config "$config"); done
   args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")
   for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "$rule"); done
   scan() {
-    semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report"
+    semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report" . "${helpers[@]}"
   }
   scan || code=$?
   if [[ "$code" != 0 ]] && jq -e '(.results | length) == 0 and (.errors | length) > 0 and all(.errors[]; .type == "Timeout")' "$report" > /dev/null 2>&1; then
@@ -35,6 +38,12 @@ baseline() {
     echo "Semgrep passed but wrote no valid report to $report" >&2
     code=1
   fi
+  for helper in "${helpers[@]}"; do
+    if [[ "$code" == 0 ]] && ! jq -e --arg path "$helper" '.paths.scanned | index($path)' "$report" > /dev/null; then
+      echo "Semgrep did not scan the CI helper $helper" >&2
+      code=1
+    fi
+  done
   return "$code"
 }
 
