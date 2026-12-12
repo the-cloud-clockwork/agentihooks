@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1481 · 2026-12-12
+
+### 2026-12-12 · de4ef0ed47ff · #15799 · @agenticore-app
+
+**Wait for the acquire hook's own image digest before keeping a hive**
+
+The acquire hook that decides whether a worker hive is already running the target release image was reading its own pod's container digest exactly once, right after starting; the kubelet often hasn't posted that digest yet at that point, so the hook would silently refuse to keep a perfectly good hive and the sync would needlessly recreate it. This change makes `own_image` poll the hook's own pod once a second, up to 30 times, until the digest shows up, which can add up to 30 seconds to the acquire job but avoids unnecessary hive churn during restamps.
+
 ## v2.17.1480 · 2026-12-12
 
 ### 2026-12-12 · d1b4679c0340 · #15801 · @agenticore-app
