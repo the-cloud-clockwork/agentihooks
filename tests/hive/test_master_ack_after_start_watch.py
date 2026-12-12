@@ -65,3 +65,19 @@ def test_a_worker_marked_working_before_its_ack_is_still_refused(setup: SimpleNa
     setup.store.execution_registry.update("fixture", replace(admitted, state="working"))
     with pytest.raises(SwarmError, match="runtime target expected"):
         setup.launcher.complete(order, ack)
+
+
+@pytest.mark.feature("hive-master-ack-after-start-watch")
+def test_a_working_master_bound_to_another_host_is_still_refused(setup: SimpleNamespace) -> None:
+    from dataclasses import replace
+
+    from scripts.hive import placement
+    from scripts.swarm.store import SwarmError
+    from tests.hive.test_controller_launch import live_order
+
+    _, order, ack = live_order(setup)
+    admitted = setup.store.execution_registry.get("fixture", order.execution_id)
+    moved = replace(admitted, lane=placement.MASTER, state="working", runtime_target={"host_id": "elsewhere"})
+    setup.store.execution_registry.update("fixture", moved)
+    with pytest.raises(SwarmError, match="runtime target expected"):
+        setup.launcher.complete(order, ack)

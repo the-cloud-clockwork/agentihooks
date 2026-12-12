@@ -2,10 +2,11 @@
   "id": "hive-master-ack-after-start-watch",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-spawn-ack-target",
-  "behaviour": "A hive master the master start watch marked working on its own hook beat before its launch acknowledgement completed still records the acknowledged runtime target, pane and launch metadata, and its launch completes instead of failing the runtime target match. A worker execution in the same unbound working state is still refused on the runtime target.",
+  "behaviour": "A hive master the master start watch marked working on its own hook beat before its launch acknowledgement completed still records the acknowledged runtime target, pane and launch metadata, and its launch completes instead of failing the runtime target match. A worker execution in the same unbound working state, and a working master bound to another host, are still refused on the runtime target.",
   "seam": "HiveLaunch.spawn, HiveLaunch.complete, HiveLaunch.record, master_start.observe",
   "tests": [
     "tests/hive/test_master_ack_after_start_watch.py::test_a_master_the_start_watch_marked_working_before_its_ack_completes",
-    "tests/hive/test_master_ack_after_start_watch.py::test_a_worker_marked_working_before_its_ack_is_still_refused"
+    "tests/hive/test_master_ack_after_start_watch.py::test_a_worker_marked_working_before_its_ack_is_still_refused",
+    "tests/hive/test_master_ack_after_start_watch.py::test_a_working_master_bound_to_another_host_is_still_refused"
   ]
 }
