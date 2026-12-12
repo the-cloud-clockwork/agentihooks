@@ -95,6 +95,8 @@ Every entry names where it came from in `origin`:
 | `ledger_item` | `operator`, `regression`; optional for `inventory` | Source as `ledger:SLUG/tasks/ITEM`, or a `phases`, `comments` or `chat` item |
 | `semgrep_rule` | `operator`; optional otherwise | Rule id from `.semgrep/features/` |
 | `live_check` | `operator`; optional otherwise | Argument list run from the repository root, without a shell |
+| `smoke` | A task with the regression contract; optional otherwise | List of suite node ids of the smoke tests, each carrying the entry's feature marker |
+| `regression` | A task with the regression contract; optional otherwise | List of suite node ids of the regression tests, each carrying the entry's feature marker |
 
 An `ordered_at` outside `operator` is checked the same way and needs a
 `ledger_item` beside it.
