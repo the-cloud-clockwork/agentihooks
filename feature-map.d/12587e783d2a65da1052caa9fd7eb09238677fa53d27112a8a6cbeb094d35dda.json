@@ -1,0 +1,10 @@
+{
+  "id": "swarm-image-scheduler-imports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-lock-croniter",
+  "behaviour": "The swarm image installs every third party distribution the scheduler package imports, lazy imports inside functions included, so the controller's scheduler next due computation imports croniter and the slave seats tick step runs instead of failing with ModuleNotFoundError.",
+  "seam": "docker/swarm/requirements.lock, installed with require hashes by the root Dockerfile, against every import under scripts.scheduler",
+  "tests": [
+    "tests/test_swarm_image_scheduler_imports.py::test_the_swarm_image_lock_pins_every_third_party_module_the_scheduler_imports"
+  ]
+}

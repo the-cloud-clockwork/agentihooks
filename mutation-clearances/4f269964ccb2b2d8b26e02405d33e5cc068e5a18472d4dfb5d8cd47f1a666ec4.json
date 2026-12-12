@@ -1,0 +1,6 @@
+{
+  "scripts/hive/account_slots.py:scripts.hive.account_slots.x__reading:dd9f7efdb5c232a8d753128cac7a516af94371fc3ea7f8d75888386a072af616": {
+    "reader": "standards-reader",
+    "reason": "The previous identity is used only when it equals the pid prefixed process identity. Neither the empty default nor XXXX can match that prefix, and no other report value depends on previous."
+  }
+}

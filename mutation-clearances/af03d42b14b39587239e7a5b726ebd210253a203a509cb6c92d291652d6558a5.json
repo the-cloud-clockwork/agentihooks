@@ -1,0 +1,6 @@
+{
+  "scripts/launch_admission.py:scripts.launch_admission.x__records:ecaa1488f64af76aeb02074f9d1d2e7be8ed3dcbf2320c73ba9dbb1acd4361d3": {
+    "reader": "standards-reader",
+    "reason": "Synthetic task is unused by every admission consumer; AgentRecord performs no constructor validation."
+  }
+}
