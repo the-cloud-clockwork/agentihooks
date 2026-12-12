@@ -36,7 +36,7 @@ from hooks.observability import otel, presence
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from hooks.common import log
-from hooks.context import seat_notes, tool_end
+from hooks.context import master_checkpoints, seat_notes, tool_end
 from hooks.prompt_budget import PromptBudget
 
 
@@ -722,8 +722,6 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     from hooks.config import BROADCAST_ENABLED
 
     run = budget.run
-    from hooks.context import master_checkpoints
-
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
     master_checkpoints.prompt(payload, typed)
@@ -2368,8 +2366,6 @@ def on_stop(payload: dict) -> None:
         log("conditions stop failed", {"error": str(e)})
     if _stop_block is not None:
         raise BlockAction(_stop_block)
-
-    from hooks.context import master_checkpoints
 
     master_checkpoints.stop(payload)
     session_id = payload.get("session_id", "")

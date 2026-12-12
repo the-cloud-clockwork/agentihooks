@@ -1,7 +1,7 @@
 import fcntl
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -28,7 +28,7 @@ def pending_path(slug: str, session: str) -> Path:
 
 
 @contextmanager
-def locked(slug: str, session: str) -> Iterator[None]:
+def locked(slug: str, session: str) -> Generator[None, None, None]:
     path = pending_path(slug, session).with_suffix(".lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as stream:

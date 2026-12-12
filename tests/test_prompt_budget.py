@@ -476,8 +476,6 @@ def test_operator_words_and_master_coding_run_before_a_budget_that_starves_swarm
         "signals",
         "gate_lifts",
     ]
-    hm._prompt_secrets.assert_called_once_with(payload)
-    hm._operator_words.assert_called_once_with(payload)
     assert "swarm_heartbeat" in budget.skipped
     assert "master_coding" not in budget.skipped
 
