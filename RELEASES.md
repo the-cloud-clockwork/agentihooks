@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1482 · 2026-12-12
+
+### 2026-12-12 · 7485ff1f41a0 · #15358 · @agenticore-app
+
+**Hold agent caps during successor launch**
+
+This change extends existing agent admission protections to successor launches during handoff and quick relaunch, closing a gap where caps on lanes, workstations, and hives could be bypassed when a replacement agent started. It verifies replacement credit atomically with Redis WATCH/MULTI, retires the predecessor only after successor validation, preserves master and slave exemptions, and names refusals accurately. This matters because previously only first launches were protected, letting successors double-count against caps, steal foreign predecessor credit, or leave orphaned reservations on failed cleanup, undermining the per-swarm and per-agent limits operators rely on.
+
+### 2026-12-12 · 6d8747ea075b · #15806 · @agenticore-app
+
+**The swarm image installs croniter so the slave seats tick step runs again**
+
+This change pins croniter 6.2.4 into the swarm image's requirements lock, fixing a live bug where the controller's slave seats tick step has failed on every run since release 1474 with ModuleNotFoundError, because the swarm image lacked croniter even though the scheduler's next_due function lazily imports it. The pin carries both hashes to satisfy the root Dockerfile's --require-hashes install, and a new regression test walks every scheduler module's AST to confirm all third-party imports, including lazy ones inside functions, are pinned in the lock going forward.
+
 ## v2.17.1481 · 2026-12-12
 
 ### 2026-12-12 · de4ef0ed47ff · #15799 · @agenticore-app
