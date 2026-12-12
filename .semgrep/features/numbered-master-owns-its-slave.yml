@@ -1,0 +1,20 @@
+rules:
+  - id: feature-numbered-master-owns-its-slave
+    languages: [python]
+    severity: ERROR
+    message: Use the slave pairing result to select its live owner or the front door before checking message ownership.
+    patterns:
+      - pattern: |
+          def check_send(...):
+              ...
+      - pattern-not: |
+          def check_send(...):
+              ...
+              $PAIRED = seat_address(..., master_of_slave(...))
+              ...
+              owner = $PAIRED if $PAIRED in $SEATS.live else $SEATS.lead
+              ...
+    paths:
+      include:
+        - /scripts/swarm_v2/master_fence.py
+        - numbered-master-owns-its-slave.test.py
