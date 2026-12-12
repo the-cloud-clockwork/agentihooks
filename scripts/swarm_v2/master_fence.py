@@ -10,6 +10,10 @@ follows its phase owner.
 import functools
 import json
 import os
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from scripts.inbox.store import InboxStore
 
 from scripts.gates import log
 from scripts.gates.base import Who
@@ -105,12 +109,13 @@ def _ledger_state(slug: str) -> dict:
     return LedgerClient().state(slug)
 
 
-def check_send(inbox, sender: str, address: str) -> None:
+def check_send(inbox: "InboxStore", sender: str, address: str) -> None:
     """A master's message to a task's claimant rules on that task, so only the task's owning master sends one."""
-    from scripts.inbox.seats import master_of
+    from scripts.inbox.seats import master_of, seat_address
     from scripts.inbox.store import InboxError
     from scripts.swarm.naming import lane_of
     from scripts.swarm.store import RedisStore
+    from scripts.swarm_v2.slave_seats import is_slave_bare, master_of_slave
 
     if lane_of(sender) != MASTER or os.environ.get(SWITCH) == OFF:
         return
@@ -122,8 +127,11 @@ def check_send(inbox, sender: str, address: str) -> None:
         seats = Seats(slug, RedisStore(inbox.redis), {})
         if len(seats.live) < 2 or _doctor_master_send(inbox, seats, sender, address):
             return
-        seats.doc = _ledger_state(slug)
-        owner, _ = seats.owner(f"{TASKS}{task}", {})
+        if is_slave_bare(task):
+            owner = seat_address(slug, master_of_slave(task))
+        else:
+            seats.doc = _ledger_state(slug)
+            owner, _ = seats.owner(f"{TASKS}{task}", {})
     except Exception as exc:  # a crashed check lets the message through, counted in the gate log
         log.append(slug, log.Row.of(NAME, "fail-open", Who(name=sender), "inbox", f"{type(exc).__name__}: {exc}"))
         return
