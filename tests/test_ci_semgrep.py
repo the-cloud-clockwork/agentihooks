@@ -75,8 +75,9 @@ GATE_STEPS = [
 
 @pytest.mark.feature("semgrep-scan-timeout-covers-setup")
 def test_the_gates_before_the_scan_run_in_their_own_job_beside_the_scan() -> None:
-    """Over 45 measured scan jobs the slowest Shared Thread patches step took 161 s, the slowest outage rules step 132 s
-    and the slowest remainder before the scan 45 s, so the gates job must allow their 338 s sum.
+    """Over 45 measured scan jobs from job start to the scan step, the slowest Shared Thread patches step took 161 s,
+    the slowest outage rules step 132 s and the slowest rest of that span 45 s, runner setup, checkout, installs and
+    the other gates included, so the gates job, which now holds that whole span, must allow their 338 s sum.
     """
     jobs = _jobs()
     scan, gates = jobs["scan"], jobs["gates"]

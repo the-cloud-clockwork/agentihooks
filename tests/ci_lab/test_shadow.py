@@ -23,7 +23,7 @@ OTHER = "b" * 40
 URL = "redis://lab.example:6379/0"
 NOW_MS = 1_700_000_000_000
 LAB_APP = "agentihooks-lab"
-STATIC = frozenset({"lint", "type-gate", "semgrep/scan", "semgrep/charts", "semgrep/feature-tests"})
+STATIC = frozenset({"lint", "type-gate", "semgrep/scan", "semgrep/gates", "semgrep/charts", "semgrep/feature-tests"})
 CHECK_RUNS = {
     "promote": "unmapped",
     "Promotion ready": "unmapped",
