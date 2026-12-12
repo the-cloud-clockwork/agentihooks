@@ -159,3 +159,19 @@ def test_a_profile_the_bundle_no_longer_ships_is_not_rendered_from_its_leftover_
         render.render_claude("rb-other")
 
     assert render.profile_dir("rb-other") is None
+
+
+@pytest.mark.feature("profile-home-retire-unshipped")
+def test_a_shipped_profile_does_not_render_a_retired_parent_from_its_leftover_folder(
+    world: dict[str, Any],  # noqa: F811
+) -> None:
+    from scripts.profiles import render
+
+    _git(world["bundle"], "rm", "-rq", "profiles/rb-kit")
+    _commit(world["bundle"], "drop rb-kit")
+    _write(world["bundle"] / "profiles" / "rb-kit" / "profile.yml", "name: rb-kit\n")
+
+    with pytest.raises(ValueError, match="'rb-kit' is no longer shipped by its bundle"):
+        render.render_claude("rb-role")
+
+    assert render.profile_dir("rb-role") is None

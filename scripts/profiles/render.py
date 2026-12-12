@@ -104,14 +104,15 @@ def declared(name: str) -> list[str]:
 def _chain(name: str, overlays: Sequence[str] = ()) -> list[tuple[str, Path]]:
     if _resolve(name) is None:
         raise ValueError(f"Profile '{name}' not found")
-    if _retired()(name):
-        raise ValueError(f"Profile '{name}' is no longer shipped by its bundle")
     managed = (
         cast(Callable[[Mapping[str, str]], dict[str, object] | None], brain_binding.current)(os.environ) is not None
     )
     always = [name, *(o for o in declared(name) if managed or o != brain_binding.OVERLAY)]
     worn = profile_chain.worn(_resolve_chain(always), list(overlays), _resolve)
     dirs = [d for d in _resolve_chain([*always, *worn]) if managed or d[0] != brain_binding.OVERLAY]
+    gone = _retired()
+    if retired := [n for n, _ in dirs if gone(n)]:
+        raise ValueError(f"Profile '{retired[0]}' is no longer shipped by its bundle")
     profile_chain.require_capabilities(dirs, profile_chain.hive_capabilities(os.environ))
     return dirs
 

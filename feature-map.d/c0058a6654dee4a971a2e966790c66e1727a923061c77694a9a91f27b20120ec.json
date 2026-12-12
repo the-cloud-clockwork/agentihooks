@@ -2,7 +2,7 @@
   "id": "profile-home-retire-unshipped",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-root-smith-onboard-skill",
-  "behaviour": "A profile counts as shipped only when a built in profile, package role, linked profile or a folder the linked bundle tracks in git supplies it. A profile no source ships that the bundle git history once held is retired: agentihooks init removes its compiled homes and named link instead of rendering them again, keeps its codex rollouts, and keeps a home a live process uses or one inside the launch grace without rendering it again, and reports nothing retired when no compiled home exists. Bundles outside git never retire a profile. A profile render refuses a retired profile instead of building it from a leftover bundle folder.",
+  "behaviour": "A profile counts as shipped only when a built in profile, package role, linked profile or a folder the linked bundle tracks in git supplies it. A profile no source ships that the bundle git history once held is retired: agentihooks init removes its compiled homes and named link instead of rendering them again, keeps its codex rollouts, and keeps a home a live process uses or one inside the launch grace without rendering it again, and reports nothing retired when no compiled home exists. Bundles outside git never retire a profile. A profile render refuses any chain that reaches a retired profile, as the rendered profile, a parent or an overlay, instead of building it from a leftover bundle folder.",
   "seam": "scripts.profiles.shipped.tracked and retired, scripts.profiles.homes.retire, scripts.profiles.render.rerender from scripts.install.cmd_init_unified, scripts.profiles.render.render_claude",
   "tests": [
     "tests/test_profile_shipped.py::test_tracked_lists_only_the_profile_folders_git_tracks",
@@ -16,6 +16,7 @@
     "tests/test_profile_shipped.py::test_init_retires_a_home_whose_profile_the_bundle_stopped_shipping",
     "tests/test_profile_homes.py::test_retire_reports_nothing_retired_when_no_home_exists",
     "tests/test_profile_shipped.py::test_init_keeps_a_retired_home_in_use_without_rendering_it_again",
-    "tests/test_profile_shipped.py::test_a_profile_the_bundle_no_longer_ships_is_not_rendered_from_its_leftover_folder"
+    "tests/test_profile_shipped.py::test_a_profile_the_bundle_no_longer_ships_is_not_rendered_from_its_leftover_folder",
+    "tests/test_profile_shipped.py::test_a_shipped_profile_does_not_render_a_retired_parent_from_its_leftover_folder"
   ]
 }
