@@ -168,7 +168,7 @@ def _place(
             slug, config, store, runtime, seat_spawn.Seat(SLAVE, slave_bare), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
-        transfers.detach(store, slug, failed.record)
+        transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
