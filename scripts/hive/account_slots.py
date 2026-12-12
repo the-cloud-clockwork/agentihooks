@@ -285,10 +285,14 @@ def execute(
 ) -> Any:
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
-    from scripts.launch_admission import MARK, check_account
+    from scripts.launch_admission import EXPORTS, MARK, check_account
 
-    check_account(harness, account, environ)
-    child = {name: value for name, value in environ.items() if name not in (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)}
+    try:
+        check_account(harness, account, environ)
+    except RuntimeError as exc:
+        raise Unavailable(str(exc)) from exc
+    consumed = EXPORTS if environ.get(MARK) else (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)
+    child = {name: value for name, value in environ.items() if name not in consumed}
     hive = environ.get(HIVE_ENV)
     if not hive:
         return invoke(child)
@@ -309,10 +313,6 @@ def execute(
             master=master or environ.get("AGENTIHOOKS_SUCCESSOR_MASTER") == "1",
             **({"previous": environ[PREVIOUS_ENV]} if environ.get(PREVIOUS_ENV) else {}),
         )
-    except Unavailable as exc:
-        if environ.get(MARK):
-            raise Unavailable(f"session ceiling cap: {exc}") from exc
-        raise
     finally:
         bus.close()
 

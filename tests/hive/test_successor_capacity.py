@@ -299,7 +299,7 @@ def test_successor_exec_exposes_its_reservation_without_leaking_the_launch_frame
         account_slots.PREVIOUS_ENV: "old",
     }
     child = account_slots.execute("claude", "a", env, lambda selected: selected)
-    assert child == {guard.MARK: "1", account_slots.ADMITTED_HIVE: "host", account_slots.ADMITTED_EXECUTION: "next"}
+    assert child == {account_slots.ADMITTED_HIVE: "host", account_slots.ADMITTED_EXECUTION: "next"}
     bus.close.assert_called_once()
 
 
@@ -314,7 +314,7 @@ def test_a_refused_successor_account_names_the_session_cap_without_invoking_the_
     monkeypatch.setattr(guard, "check_account", lambda *args: None)
     slots.launch.side_effect = account_slots.Unavailable("No account slot available")
     env = {guard.MARK: "1", account_slots.HIVE_ENV: "host", account_slots.EXECUTION_ENV: "next"}
-    with pytest.raises(account_slots.Unavailable, match="session ceiling cap"):
+    with pytest.raises(account_slots.Unavailable, match="No account slot available"):
         account_slots.execute("claude", "a", env, invoke)
     invoke.assert_not_called()
     bus.close.assert_called_once()

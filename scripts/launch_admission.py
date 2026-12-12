@@ -13,7 +13,7 @@ from scripts.quick import registry as quick_registry
 from scripts.quick.member import DIR_ENV, SEAT_ENV
 from scripts.swarm import lease, local_slots
 from scripts.swarm import store as swarm_store
-from scripts.swarm.store import DEFAULT_LOCAL_MAX_AGENTS, AgentRecord, RedisStore
+from scripts.swarm.store import DEFAULT_LOCAL_MAX_AGENTS, AgentRecord, RedisStore, SwarmConfig
 from scripts.terminate_agent import Session, agent_environ
 
 connect: Callable[[Mapping[str, str]], RedisStore] = getattr(swarm_store, "connect")
@@ -92,6 +92,17 @@ def _records(store: RedisStore, live: Sequence[Session]) -> list[tuple[str, Agen
     return records
 
 
+def _lane_cap(store: RedisStore, scope: Scope, config: SwarmConfig) -> int:
+    from scripts.swarm import capacity
+
+    stored = int(getattr(config, f"max_{scope.lane}"))
+    if getattr(config, "scaling", "manual") != "auto":
+        return stored
+    configured = capacity.read(store, scope.slug).get("configured", {})
+    effective = int(configured.get(scope.lane, stored))
+    return min(stored, effective) if getattr(config, "caps_pinned", False) else effective
+
+
 def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> list[Limit]:
     if not scope.slug or scope.lane in ("master", "slave"):
         return []
@@ -102,7 +113,7 @@ def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
         Limit(
             f"{scope.lane} lane",
             len(lane),
-            getattr(config, f"max_{scope.lane}"),
+            _lane_cap(store, scope, config),
             int(any(record.name == scope.predecessor for record in lane)),
         )
     ]
@@ -191,7 +202,7 @@ def _budgets(store: RedisStore, scope: Scope, records: list[tuple[str, AgentReco
         local_slots.Budget(
             f"{prefix}:{scope.lane}",
             f"{scope.lane} lane",
-            getattr(config, f"max_{scope.lane}"),
+            _lane_cap(store, scope, config),
             frozenset(row.name for row in workers if row.lane == scope.lane),
         )
     ]
@@ -253,7 +264,7 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
 
 
 def check_account(harness: str, account: str, environ: Mapping[str, str]) -> None:
-    if not environ.get("AGENTIHOOKS_SUCCESSOR_ADMISSION"):
+    if not environ.get("AGENTIHOOKS_SUCCESSOR_ADMISSION") or environ.get(MASTER) == "1":
         return
     from hooks.context import account_sessions
 

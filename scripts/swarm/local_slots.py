@@ -28,6 +28,7 @@ class Successor:
     maximum: int
     predecessor: str = ""
     budgets: tuple[Budget, ...] = ()
+    receipts: dict[tuple[str, str], tuple[str | None, int]] = field(default_factory=dict, compare=False)
 
 
 @dataclass
@@ -123,6 +124,16 @@ def _budget_room(pipe: Any, budget: Budget, request: Successor, now: int) -> lis
     return settled
 
 
+def _successor_receipts(pipe: Any, request: Successor, now: int) -> dict[tuple[str, str], tuple[str | None, int]]:
+    fields = [(key(request.machine), f"{request.slug}/{request.name}")]
+    fields.extend((budget.key, request.name) for budget in request.budgets)
+    receipts = {}
+    for bucket, name in fields:
+        previous = pipe.hget(bucket, name)
+        receipts[bucket, name] = (previous, max(now, int(previous or 0) + 1))
+    return receipts
+
+
 def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = False) -> int:
     from redis.exceptions import WatchError
 
@@ -137,27 +148,47 @@ def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = Fa
                 names.discard(request.predecessor)
                 if len(names) >= request.maximum or dry_run:
                     return len(names)
+                receipts = _successor_receipts(pipe, request, now)
                 pipe.multi()
                 if settled:
                     pipe.hdel(key(request.machine), *settled)
-                pipe.hset(key(request.machine), f"{request.slug}/{request.name}", now)
                 for budget, expired in budgets:
                     if expired:
                         pipe.hdel(budget.key, *expired)
-                    pipe.hset(budget.key, request.name, now)
                     pipe.pexpire(budget.key, PENDING_MS)
+                for (bucket, name), (_, at) in receipts.items():
+                    pipe.hset(bucket, name, at)
                 pipe.execute()
+                request.receipts.update(receipts)
                 return len(names)
             except WatchError:
                 continue
 
 
 def release_successor(store: RedisStore, request: Successor) -> None:
-    with getattr(store, "redis").pipeline() as pipe:
-        pipe.hdel(key(request.machine), f"{request.slug}/{request.name}")
-        for budget in request.budgets:
-            pipe.hdel(budget.key, request.name)
-        pipe.execute()
+    from redis.exceptions import WatchError
+
+    if not request.receipts:
+        return
+    while True:
+        with getattr(store, "redis").pipeline() as pipe:
+            try:
+                pipe.watch(*(bucket for bucket, _ in request.receipts))
+                restore = {
+                    (bucket, name): previous
+                    for (bucket, name), (previous, at) in request.receipts.items()
+                    if pipe.hget(bucket, name) == str(at)
+                }
+                pipe.multi()
+                for (bucket, name), previous in restore.items():
+                    if previous is None:
+                        pipe.hdel(bucket, name)
+                    else:
+                        pipe.hset(bucket, name, previous)
+                pipe.execute()
+                return
+            except WatchError:
+                continue
 
 
 def release(store: RedisStore, machine: str, slug: str, name: str) -> None:

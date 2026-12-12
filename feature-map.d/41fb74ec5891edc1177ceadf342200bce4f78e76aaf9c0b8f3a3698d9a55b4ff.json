@@ -79,6 +79,11 @@
     "tests/hive/test_successor_reservations.py::test_omitting_a_predecessor_never_credits_or_restores_an_existing_execution",
     "tests/hive/test_successor_reservations.py::test_a_zero_session_cap_refuses_even_an_observed_predecessor",
     "tests/hive/test_successor_reservations.py::test_account_ceiling_handles_an_empty_harness_and_names_a_full_one",
-    "tests/hive/test_successor_reservations.py::test_observed_predecessor_credit_cannot_bypass_an_existing_account_master"
+    "tests/hive/test_successor_reservations.py::test_observed_predecessor_credit_cannot_bypass_an_existing_account_master",
+    "tests/hive/test_successor_reader_regressions.py::test_successor_lane_checks_and_reservations_share_effective_caps",
+    "tests/hive/test_successor_reader_regressions.py::test_successor_master_is_exempt_from_real_account_ceiling",
+    "tests/hive/test_successor_reader_regressions.py::test_account_execution_translates_real_ceiling_refusal_before_invoke",
+    "tests/hive/test_successor_reader_regressions.py::test_successor_execution_consumes_frame_before_a_later_plain_launch",
+    "tests/hive/test_successor_reader_regressions.py::test_failed_same_name_successor_restores_only_its_own_claims"
   ]
 }

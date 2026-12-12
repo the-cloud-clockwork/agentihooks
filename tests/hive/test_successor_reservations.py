@@ -132,7 +132,7 @@ def test_successor_execution_reads_the_original_hive_and_checks_the_chosen_accou
     child = account_slots.execute("claude", "a", env, lambda selected: selected)
     check.assert_called_once_with("claude", "a", env)
     reading.assert_called_once_with("host", "old")
-    assert child == {guard.MARK: "1", account_slots.ADMITTED_HIVE: "host", account_slots.ADMITTED_EXECUTION: "next"}
+    assert child == {account_slots.ADMITTED_HIVE: "host", account_slots.ADMITTED_EXECUTION: "next"}
     args, kwargs = slots.launch.call_args
     assert args[:3] == ("next", "claude", "a")
     assert kwargs == {"master": False, "previous": "old"}
@@ -294,7 +294,7 @@ def test_master_execution_remains_exempt_when_its_launch_frame_is_consumed(monke
     monkeypatch.setattr(account_slots, "_slots", lambda *args: slots)
     slots.launch.side_effect = lambda execution, harness, account, invoke, **kwargs: invoke(account)
     env = {guard.MARK: "1", guard.MASTER: "1", account_slots.HIVE_ENV: "host", account_slots.EXECUTION_ENV: "next"}
-    assert account_slots.execute("claude", "a", env, lambda child: child[guard.MASTER]) == "1"
+    assert account_slots.execute("claude", "a", env, lambda child: guard.MASTER in child) is False
     assert slots.launch.call_args.kwargs == {"master": True}
 
 
