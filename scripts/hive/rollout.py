@@ -1,5 +1,7 @@
 import argparse
+import json
 import os
+import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -31,6 +33,27 @@ class Conflict(Exception):
 
 class Halted(Exception):
     """A hive's rollout lease sat past its lease limit with no confirmed healthy release; the rollout stops here."""
+
+
+def kubectl_send(method: str, path: str, body: Json | None = None) -> tuple[int, Json]:
+    command = ["kubectl", {"GET": "get", "PUT": "replace"}[method], "--raw", path, "--request-timeout=10s"]
+    if body is not None:
+        command.extend(["-f", "-"])
+    result = subprocess.run(
+        command,
+        input=json.dumps(body) if body is not None else None,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if result.returncode:
+        if "(NotFound)" in result.stderr:
+            return 404, {}
+        if "(Conflict)" in result.stderr:
+            return 409, {}
+        raise RuntimeError("kubectl refused rollout request")
+    return 200, json.loads(result.stdout)
 
 
 class WindowClosed(Exception):
@@ -85,13 +108,15 @@ NO_HIVE = Hive()
 
 
 class Kubernetes:
-    def __init__(self):
+    def __init__(self, *, local: bool = False) -> None:
         from scripts.swarm_v2.kubernetes.client import KubeHttp
 
-        self.api = KubeHttp.in_cluster(os.environ)
+        self.send: Callable[[str, str, Json | None], tuple[int, Json]] = (
+            kubectl_send if local else KubeHttp.in_cluster(os.environ).send
+        )
 
     def request(self, method: str, path: str, body: Json | None = None) -> Json | None:
-        status, result = self.api.send(method, path, body)
+        status, result = self.send(method, path, body)
         if status == 409:
             raise Conflict()
         if status == 404 and method == "GET":
@@ -443,31 +468,49 @@ def restamp(
     ReplicaSet. Any other worker, or a failure before the pause, gets no write and rolls as before; a failure after
     the pause still unpauses with the stamp, so the worker rolls as before. When that unpause itself cannot be
     written the error is raised, failing the sync so the SyncFail hook unpauses the marked Deployment. Returns True
-    only when the worker is kept."""
+    only when the worker is kept.
+    """
     path = apps_path(namespace, "deployments", name)
     try:
         deployment = api.request("GET", path)
-        if deployment is None or deployment["spec"].get("paused") or not serving(deployment):
+        if deployment is None:
+            print(f"hive worker {name} not kept: deployment is missing")
+            return False
+        if deployment["spec"].get("paused"):
+            print(f"hive worker {name} not kept: deployment is paused")
+            return False
+        if not serving(deployment):
+            print(f"hive worker {name} not kept: deployment is not serving")
             return False
         if not stale_stamp(deployment, release):
+            print(f"hive worker {name} not kept: release stamp is missing or already current")
             return False
         replica_set = current_replica_set(api, namespace, deployment)
-        if replica_set is None or not runs_release(api, namespace, deployment, replica_set, image):
+        if replica_set is None:
+            print(f"hive worker {name} not kept: current ReplicaSet is unknown")
+            return False
+        if not runs_release(api, namespace, deployment, replica_set, image):
+            reason = "worker pods do not all prove the release image" if image else "hook release image is unknown"
+            print(f"hive worker {name} not kept: {reason}")
             return False
     except (RuntimeError, Conflict, OSError, KeyError):
+        print(f"hive worker {name} not kept: worker state could not be read")
         return False
     try:
         update(api, path, pause_for_restamp(release))
     except Conflict:
+        print(f"hive worker {name} not kept: deployment pause conflicted")
         return False
     except (RuntimeError, OSError):
         unpause_restamped(api, namespace, name)
+        print(f"hive worker {name} not kept: deployment could not be paused")
         return False
     kept = True
     try:
         settled(api, path, settle)
         update(api, apps_path(namespace, "replicasets", replica_set["metadata"]["name"]), release_stamped(release))
     except (RuntimeError, Conflict, OSError, TimeoutError, KeyError):
+        print(f"hive worker {name} not kept: paused worker could not be restamped")
         kept = False
     update(api, path, resumed_from_restamp(release))
     return kept
@@ -545,7 +588,11 @@ def main() -> None:
         )
     if args.action == "ready":
         raise SystemExit(0 if ready(Path(os.environ["HIVE_READY_FILE"]), time.time()) else 1)
-    api = Kubernetes()
+    api = (
+        Kubernetes(local=True)
+        if args.action == "clear" and not os.environ.get("KUBERNETES_SERVICE_HOST")
+        else Kubernetes()
+    )
     if args.action == "acquire":
         acquire(
             api,

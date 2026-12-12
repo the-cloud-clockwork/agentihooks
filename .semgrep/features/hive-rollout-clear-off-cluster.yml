@@ -1,0 +1,14 @@
+rules:
+  - id: feature-hive-rollout-clear-off-cluster
+    languages: [python]
+    severity: ERROR
+    message: The rollout command must select kubectl for manual clear outside Kubernetes instead of unconditionally constructing the in cluster client.
+    patterns:
+      - pattern-inside: |
+          def main(...):
+              ...
+      - pattern: $API = Kubernetes()
+    paths:
+      include:
+        - /scripts/hive/rollout.py
+        - '*.test.py'

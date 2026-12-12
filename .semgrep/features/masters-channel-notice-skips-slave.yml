@@ -1,0 +1,15 @@
+rules:
+  - id: feature-masters-channel-notice-skips-slave
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The masters channel sends its post notices through an InboxStore built with keep_seat=True. The slave reroute
+      keys on the sender's agent name, so a store without it hands the notice for a master seat to that master's live
+      slave, which cannot read the masters channel.
+    patterns:
+      - pattern: InboxStore(...)
+      - pattern-not: InboxStore(..., keep_seat=True, ...)
+    paths:
+      include:
+        - /scripts/swarm_v2/masters_channel.py
+        - masters-channel-notice-skips-slave.test.py
