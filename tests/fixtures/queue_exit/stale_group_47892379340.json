@@ -1,0 +1,560 @@
+{
+ "run": {
+  "id": 47892379340,
+  "name": "Tests",
+  "conclusion": "cancelled",
+  "head_branch": "gh-readonly-queue/dev/pr-15463-7e41fa0e83cd8711f02ebab309dc6aa5382ccf5e",
+  "head_sha": "236c8a7aa621cb7637eebdb4371a1fef6e88ec50"
+ },
+ "jobs": [
+  {
+   "id": 146885785314,
+   "name": "queue-order",
+   "conclusion": "success",
+   "started_at": "2026-12-07T18:35:46Z",
+   "completed_at": "2026-12-07T18:58:26Z"
+  },
+  {
+   "id": 146885785807,
+   "name": "lab-authority",
+   "conclusion": "success",
+   "started_at": "2026-12-07T18:35:56Z",
+   "completed_at": "2026-12-07T18:36:13Z"
+  },
+  {
+   "id": 146885786036,
+   "name": "lab-verdict",
+   "conclusion": "success",
+   "started_at": "2026-12-07T18:36:23Z",
+   "completed_at": "2026-12-07T18:36:41Z"
+  },
+  {
+   "id": 146885786966,
+   "name": "feature-suite",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885787741,
+   "name": "tick-pattern-tree",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885787747,
+   "name": "reuse",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885787845,
+   "name": "admission",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885787982,
+   "name": "mutation-stats-seed",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885788307,
+   "name": "hierarchy-cpu",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885788687,
+   "name": "tick-scale",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885789116,
+   "name": "swarm-image",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885790092,
+   "name": "ledger-load",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885790181,
+   "name": "install-smoke",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885790331,
+   "name": "type-gate-tree",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885790360,
+   "name": "lint-actions",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885790524,
+   "name": "mutation-plan",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885790547,
+   "name": "worker-image",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885790580,
+   "name": "brain-smoke",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:15Z"
+  },
+  {
+   "id": 146885791004,
+   "name": "kind-due",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885793162,
+   "name": "helm-kind",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885793634,
+   "name": "mutation-stats",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:16Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885797184,
+   "name": "mutation-refine",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:17Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885798468,
+   "name": "mutation-probe",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:17Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885800465,
+   "name": "mutation-replan",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:17Z",
+   "completed_at": "2026-12-07T18:35:16Z"
+  },
+  {
+   "id": 146885805066,
+   "name": "mutation-shard",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:35:17Z",
+   "completed_at": "2026-12-07T18:35:17Z"
+  },
+  {
+   "id": 146886791492,
+   "name": "lint",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:36:42Z",
+   "completed_at": "2026-12-07T18:36:42Z"
+  },
+  {
+   "id": 146886791663,
+   "name": "semgrep",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:36:42Z",
+   "completed_at": "2026-12-07T18:36:42Z"
+  },
+  {
+   "id": 146886791917,
+   "name": "writer-lock",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:36:42Z",
+   "completed_at": "2026-12-07T18:36:42Z"
+  },
+  {
+   "id": 146886792091,
+   "name": "type-gate",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:36:42Z",
+   "completed_at": "2026-12-07T18:36:42Z"
+  },
+  {
+   "id": 146886792177,
+   "name": "docs",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:36:42Z",
+   "completed_at": "2026-12-07T18:36:42Z"
+  },
+  {
+   "id": 146886792536,
+   "name": "mutation",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:36:42Z",
+   "completed_at": "2026-12-07T18:36:42Z"
+  },
+  {
+   "id": 146901793290,
+   "name": "test-count (3.12)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T18:58:42Z",
+   "completed_at": "2026-12-07T18:59:56Z"
+  },
+  {
+   "id": 146901793331,
+   "name": "select",
+   "conclusion": "success",
+   "started_at": "2026-12-07T18:58:34Z",
+   "completed_at": "2026-12-07T18:59:34Z"
+  },
+  {
+   "id": 146901793340,
+   "name": "collect (3.12)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T18:58:52Z",
+   "completed_at": "2026-12-07T19:00:58Z"
+  },
+  {
+   "id": 146902554001,
+   "name": "split (3.12)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T18:59:58Z",
+   "completed_at": "2026-12-07T19:01:13Z"
+  },
+  {
+   "id": 146902556540,
+   "name": "unit-selected",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T18:59:35Z",
+   "completed_at": "2026-12-07T18:59:35Z"
+  },
+  {
+   "id": 146903504253,
+   "name": "sonar-prepare",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:00:58Z",
+   "completed_at": "2026-12-07T19:00:58Z"
+  },
+  {
+   "id": 146903670584,
+   "name": "unit (3.12, 3)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:01:32Z",
+   "completed_at": "2026-12-07T19:11:07Z"
+  },
+  {
+   "id": 146903670587,
+   "name": "unit (3.12, 5)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:01:41Z",
+   "completed_at": "2026-12-07T19:11:16Z"
+  },
+  {
+   "id": 146903670649,
+   "name": "unit (3.12, 4)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:04:08Z",
+   "completed_at": "2026-12-07T19:14:22Z"
+  },
+  {
+   "id": 146903670678,
+   "name": "unit (3.12, 13)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:01:49Z",
+   "completed_at": "2026-12-07T19:10:47Z"
+  },
+  {
+   "id": 146903670688,
+   "name": "unit (3.12, 7)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:10:57Z",
+   "completed_at": "2026-12-07T19:22:13Z"
+  },
+  {
+   "id": 146903670712,
+   "name": "unit (3.12, 2)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:11:27Z",
+   "completed_at": "2026-12-07T19:21:47Z"
+  },
+  {
+   "id": 146903670726,
+   "name": "unit (3.12, 14)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:01:39Z",
+   "completed_at": "2026-12-07T19:11:44Z"
+  },
+  {
+   "id": 146903670732,
+   "name": "unit (3.12, 20)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:01:16Z",
+   "completed_at": "2026-12-07T19:11:02Z"
+  },
+  {
+   "id": 146903670738,
+   "name": "unit (3.12, 6)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:01:31Z",
+   "completed_at": "2026-12-07T19:11:52Z"
+  },
+  {
+   "id": 146903670743,
+   "name": "unit (3.12, 16)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:01:16Z",
+   "completed_at": "2026-12-07T19:11:38Z"
+  },
+  {
+   "id": 146903670755,
+   "name": "unit (3.12, 11)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:01:15Z",
+   "completed_at": "2026-12-07T19:11:23Z"
+  },
+  {
+   "id": 146903670757,
+   "name": "unit (3.12, 8)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:01:15Z",
+   "completed_at": "2026-12-07T19:11:06Z"
+  },
+  {
+   "id": 146903670812,
+   "name": "unit (3.12, 1)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:04:06Z",
+   "completed_at": "2026-12-07T19:15:05Z"
+  },
+  {
+   "id": 146903670849,
+   "name": "unit (3.12, 10)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:12:46Z",
+   "completed_at": "2026-12-07T19:22:51Z"
+  },
+  {
+   "id": 146903670852,
+   "name": "unit (3.12, 19)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:11:54Z",
+   "completed_at": "2026-12-07T19:22:02Z"
+  },
+  {
+   "id": 146903670873,
+   "name": "unit (3.12, 15)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:02:33Z",
+   "completed_at": "2026-12-07T19:12:41Z"
+  },
+  {
+   "id": 146903670888,
+   "name": "unit (3.12, 12)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:11:15Z",
+   "completed_at": "2026-12-07T19:19:15Z"
+  },
+  {
+   "id": 146903670907,
+   "name": "unit (3.12, 17)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:08:21Z",
+   "completed_at": "2026-12-07T19:17:54Z"
+  },
+  {
+   "id": 146903670933,
+   "name": "unit (3.12, 22)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:04:08Z",
+   "completed_at": "2026-12-07T19:15:16Z"
+  },
+  {
+   "id": 146903670944,
+   "name": "unit (3.12, 23)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:12:46Z",
+   "completed_at": "2026-12-07T19:22:48Z"
+  },
+  {
+   "id": 146903670955,
+   "name": "unit (3.12, 21)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:13:25Z",
+   "completed_at": "2026-12-07T19:24:35Z"
+  },
+  {
+   "id": 146903671028,
+   "name": "unit (3.12, 9)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:11:22Z",
+   "completed_at": "2026-12-07T19:22:05Z"
+  },
+  {
+   "id": 146903671076,
+   "name": "unit (3.12, 18)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:12:53Z",
+   "completed_at": "2026-12-07T19:24:46Z"
+  },
+  {
+   "id": 146903671237,
+   "name": "unit (3.12, 24)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:11:22Z",
+   "completed_at": "2026-12-07T19:19:38Z"
+  },
+  {
+   "id": 146912887341,
+   "name": "test-summary",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:24:53Z",
+   "completed_at": "2026-12-07T19:25:14Z"
+  },
+  {
+   "id": 146912887725,
+   "name": "shard-check (3.12)",
+   "conclusion": "success",
+   "started_at": "2026-12-07T19:24:54Z",
+   "completed_at": "2026-12-07T19:25:40Z"
+  },
+  {
+   "id": 146912887820,
+   "name": "github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar' || 'sonar-after-unit'",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:24:47Z",
+   "completed_at": "2026-12-07T19:24:47Z"
+  },
+  {
+   "id": 146912887825,
+   "name": "dep-manifest",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:24:47Z",
+   "completed_at": "2026-12-07T19:24:47Z"
+  },
+  {
+   "id": 146912887853,
+   "name": "github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar'",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:24:47Z",
+   "completed_at": "2026-12-07T19:24:47Z"
+  },
+  {
+   "id": 146912887888,
+   "name": "flake-budget",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:24:47Z",
+   "completed_at": "2026-12-07T19:24:47Z"
+  },
+  {
+   "id": 146912887993,
+   "name": "coverage-baseline",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:24:47Z",
+   "completed_at": "2026-12-07T19:24:47Z"
+  },
+  {
+   "id": 146912888001,
+   "name": "coverage-ratchet",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:24:47Z",
+   "completed_at": "2026-12-07T19:24:47Z"
+  },
+  {
+   "id": 146912888178,
+   "name": "unit-lost",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:24:47Z",
+   "completed_at": "2026-12-07T19:24:47Z"
+  },
+  {
+   "id": 146912888217,
+   "name": "unit rerun (${{ matrix.python-version }}, ${{ matrix.shard }})",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:24:47Z",
+   "completed_at": "2026-12-07T19:24:47Z"
+  },
+  {
+   "id": 146912978822,
+   "name": "Gate — Required",
+   "conclusion": "cancelled",
+   "started_at": "2026-12-07T19:25:48Z",
+   "completed_at": "2026-12-07T19:26:10Z"
+  },
+  {
+   "id": 146912979402,
+   "name": "stage-budget",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:25:40Z",
+   "completed_at": "2026-12-07T19:25:40Z"
+  },
+  {
+   "id": 146912979409,
+   "name": "refresh-durations",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:25:40Z",
+   "completed_at": "2026-12-07T19:25:40Z"
+  },
+  {
+   "id": 146912979420,
+   "name": "Launch hotfix grade",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:25:40Z",
+   "completed_at": "2026-12-07T19:25:40Z"
+  },
+  {
+   "id": 146913030084,
+   "name": "Queue gate summary",
+   "conclusion": "failure",
+   "started_at": "2026-12-07T19:26:20Z",
+   "completed_at": "2026-12-07T19:26:31Z"
+  },
+  {
+   "id": 146913068171,
+   "name": "promote",
+   "conclusion": "skipped",
+   "started_at": "2026-12-07T19:26:32Z",
+   "completed_at": "2026-12-07T19:26:31Z"
+  },
+  {
+   "id": 146913068313,
+   "name": "Promotion ready",
+   "conclusion": "cancelled",
+   "started_at": "2026-12-07T19:26:32Z",
+   "completed_at": "2026-12-07T19:26:31Z"
+  }
+ ],
+ "logs": {
+  "146912978822": "2026-12-07T19:26:02.3791736Z Queue verification start: 6094 of 6300 App API calls left, resets 2026-12-07T20:21:01Z\n2026-12-07T19:26:04.4121127Z Queue verification end: 6091 of 6300 App API calls left, resets 2026-12-07T20:21:01Z\n2026-12-07T19:26:04.4124654Z Queue verification made 1 GitHub API calls\n2026-12-07T19:26:04.4142816Z ##[error]queue group is no longer current\n2026-12-07T19:26:04.4180686Z Traceback (most recent call last):\n2026-12-07T19:26:04.4210610Z   File \"<frozen runpy>\", line 198, in _run_module_as_main\n2026-12-07T19:26:04.4240270Z   File \"<frozen runpy>\", line 88, in _run_code\n2026-12-07T19:26:04.4271273Z   File \"/home/runner/_work/agentihooks/agentihooks/scripts/ci_gate_queue.py\", line 401, in <module>\n2026-12-07T19:26:04.4300350Z     main()\n2026-12-07T19:26:04.4330688Z   File \"/home/runner/_work/agentihooks/agentihooks/scripts/ci_gate_queue.py\", line 394, in main\n2026-12-07T19:26:04.4364412Z     watch(*bound, lab=json.loads(verdict))\n2026-12-07T19:26:04.4365386Z   File \"/home/runner/_work/agentihooks/agentihooks/scripts/ci_gate_queue.py\", line 368, in watch\n2026-12-07T19:26:04.4366061Z     current(repository, ref, head)\n2026-12-07T19:26:04.4366707Z   File \"/home/runner/_work/agentihooks/agentihooks/scripts/ci_gate_queue.py\", line 352, in current\n2026-12-07T19:26:04.4367511Z     raise ValueError(\"The queue group is no longer current\")\n2026-12-07T19:26:04.4368060Z ValueError: The queue group is no longer current\n2026-12-07T19:26:04.4383610Z ##[error]Process completed with exit code 1.\n2026-12-07T19:26:04.4558586Z ##[group]Run gh run cancel \"$GITHUB_RUN_ID\" -R \"$GITHUB_REPOSITORY\"\n2026-12-07T19:26:04.4559124Z gh run cancel \"$GITHUB_RUN_ID\" -R \"$GITHUB_REPOSITORY\"\n2026-12-07T19:26:04.4578586Z shell: /usr/bin/bash -e {0}\n2026-12-07T19:26:04.4578898Z env:\n2026-12-07T19:26:04.4582062Z   GH_TOKEN: ***\n2026-12-07T19:26:04.4582357Z ##[endgroup]\n2026-12-07T19:26:05.9518901Z ✓ Request to cancel workflow 47892379340 submitted.\n2026-12-07T19:26:05.9586176Z ##[error]The operation was canceled.\n2026-12-07T19:26:06.0171191Z Post job cleanup.\n"
+ }
+}

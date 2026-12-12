@@ -47,7 +47,10 @@ def _queue(root: Path, shards: int, *, reused: bool = False, timed: bool = True)
         durations = queue / f"durations-3.12-{shard}"
         durations.mkdir(parents=True)
         for name in _durations_upload():
-            if timed or name != "elapsed.json":
+            if name.endswith("/"):
+                (durations / name).mkdir()
+                (durations / name / "snapshot.json").write_text(f"snapshot {shard}\n")
+            elif timed or name != "elapsed.json":
                 (durations / name).write_text(f"{name} {shard}\n")
         coverage = queue / f"coverage-3.12-{shard}"
         (coverage / "js-coverage").mkdir(parents=True)
@@ -104,6 +107,8 @@ def test_every_push_leg_is_laid_out_from_the_queue_leg_it_maps_onto(tmp_path: Pa
             "cpu.json": "{}\n",
             "durations.json": "{}\n",
             "durations.sha256": f"durations.sha256 {source}\n",
+            "cpu.jsonl": f"cpu.jsonl {source}\n",
+            "leg-evidence/snapshot.json": f"snapshot {source}\n",
         }
         assert _files(out / f"flakes-3.12-{leg}") == {"flakes.jsonl": ""}
     for leg in range(1, 21):
@@ -119,6 +124,8 @@ def test_a_leg_above_the_queue_count_needs_no_elapsed_time_in_its_queue_leg(tmp_
         "cpu.json": "{}\n",
         "durations.json": "{}\n",
         "durations.sha256": "durations.sha256 1\n",
+        "cpu.jsonl": "cpu.jsonl 1\n",
+        "leg-evidence/snapshot.json": "snapshot 1\n",
     }
 
 
@@ -168,6 +175,8 @@ def test_a_rewritten_duplicate_leg_durations_leaves_the_queue_leg_unchanged(tmp_
         "cpu.json": "{}\n",
         "durations.json": "{}\n",
         "durations.sha256": "durations.sha256 1\n",
+        "cpu.jsonl": "cpu.jsonl 1\n",
+        "leg-evidence/snapshot.json": "snapshot 1\n",
     }
     assert _files(queue) == restored
 

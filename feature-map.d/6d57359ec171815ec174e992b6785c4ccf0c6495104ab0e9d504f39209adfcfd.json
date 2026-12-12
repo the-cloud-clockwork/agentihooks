@@ -1,0 +1,16 @@
+{
+  "id": "swarm-health-compute-snapshot",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2996",
+  "behaviour": "The health worker receives only consumed task, event, agent and activity fields, with task proof reduced to equivalent outcome truth. Ordered findings and attached rows match full inputs and spawned computation. A ledger of nine thousand tasks with long unused fields fits the worker request limit; reply size and set iteration independence remain protected.",
+  "seam": "scripts.swarm.health.compute.compute over scripts.swarm.health.compute.Snapshot, in process and in a spawned process",
+  "tests": [
+    "tests/tick/test_health_compute.py::test_the_snapshot_compute_finds_what_the_inline_calculator_and_rows_find_in_order",
+    "tests/tick/test_health_compute.py::test_the_snapshot_compute_is_independent_of_waiting_and_green_iteration_order",
+    "tests/tick/test_health_compute.py::test_a_spawned_process_finds_the_same_ordered_findings_from_the_pickled_snapshot",
+    "tests/tick/test_health_compute.py::test_a_nine_hundred_task_snapshot_and_its_findings_fit_the_worker_byte_limits",
+    "tests/tick/test_health_compute.py::test_a_nine_thousand_task_ledger_with_long_fields_fits_the_health_payload",
+    "tests/tick/test_health_compute.py::test_compact_health_inputs_keep_identical_ordered_findings_and_rows",
+    "tests/tick/test_health_compute.py::test_compact_health_inputs_preserve_empty_detector_metadata"
+  ]
+}

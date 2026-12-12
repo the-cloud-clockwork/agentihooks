@@ -131,8 +131,8 @@ cases:
   params:
     difficulty: M
     rank: urgent
-    lower: 'Opus at high effort: several seams, or a cause to find inside one component'
-    higher: 'Opus at extra high effort: an unknown cause across several components, or a redesign of a core concept'
+    lower: 'Opus at medium effort: the task names what to change and how to check it'
+    higher: 'Opus at high effort: several seams, or a cause to find inside one component'
   expected:
     option: higher
   control: false
@@ -190,8 +190,8 @@ cases:
   params:
     difficulty: M
     rank: high
-    lower: 'Opus at high effort: several seams, or a cause to find inside one component'
-    higher: 'Opus at extra high effort: an unknown cause across several components, or a redesign of a core concept'
+    lower: 'Opus at medium effort: the task names what to change and how to check it'
+    higher: 'Opus at high effort: several seams, or a cause to find inside one component'
   expected:
     option: higher
   control: false

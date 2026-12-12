@@ -96,6 +96,8 @@ li.row:hover,li.row:focus-within{background:var(--hover)}
 .fm.sub dd{font-weight:400;color:var(--text-2)}
 .fm.sub.end{padding-bottom:7px;border-bottom:1px solid var(--rule)}
 .fm.gauge{row-gap:6px}
+.fm.stack{grid-template-columns:minmax(0,1fr);row-gap:2px}
+.fm.stack dd{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .fm .bar{grid-column:1/-1;height:2px;border-radius:1px;background:linear-gradient(90deg,var(--bar,var(--accent)) calc(var(--part,0)*100%),var(--rule) 0)}
 .fm[data-level=warm]{--bar:var(--warn)}
 .fm[data-level=high]{--bar:var(--signal)}

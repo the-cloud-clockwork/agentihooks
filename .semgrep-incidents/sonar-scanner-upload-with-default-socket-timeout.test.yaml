@@ -1,0 +1,13 @@
+steps:
+  - name: default socket timer
+    # ruleid: sonar-scanner-upload-with-default-socket-timeout
+    run: '"$scanner/bin/sonar-scanner" -Dsonar.projectBaseDir=.'
+  - name: short socket timer
+    # ruleid: sonar-scanner-upload-with-default-socket-timeout
+    run: '"$scanner/bin/sonar-scanner" -Dsonar.scanner.socketTimeout=60 -Dsonar.projectBaseDir=.'
+  - name: response timer alone
+    # ruleid: sonar-scanner-upload-with-default-socket-timeout
+    run: '"$scanner/bin/sonar-scanner" -Dsonar.scanner.responseTimeout=600 -Dsonar.projectBaseDir=.'
+  - name: raised socket timer
+    # ok: sonar-scanner-upload-with-default-socket-timeout
+    run: '"$scanner/bin/sonar-scanner" -Dsonar.scanner.socketTimeout=600 -Dsonar.projectBaseDir=.'

@@ -3,7 +3,10 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -26,6 +29,22 @@ def test_c():
 """
 
 
+@pytest.fixture(scope="module")
+def _fixture_collections() -> dict[str, list[str]]:
+    return {}
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_collection_environment(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], _fixture_collections: dict[str, list[str]]
+) -> None:
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setattr(
+        sys.modules[__name__], "_floor", partial(_floor, capture=capfd, collections=_fixture_collections)
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_recorded_floor", partial(_recorded_floor, capture=capfd))
+
+
 def _tree(root: Path, files: dict[str, str]) -> Path:
     for name, text in files.items():
         path = root / "tests" / name
@@ -34,26 +53,184 @@ def _tree(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
-def _floor(tmp_path, base: dict[str, str], head: dict[str, str], sources: dict[str, dict[str, str]] | None = None):
+@pytest.mark.feature("count-floor-synthetic-collection-isolation")
+def test_synthetic_collectors_skip_unrelated_plugin_autoload(tmp_path: Path) -> None:
+    probe = (
+        "import os\n"
+        "from pathlib import Path\n"
+        "Path('plugin-autoload').write_text(os.environ.get('PYTEST_DISABLE_PLUGIN_AUTOLOAD', ''))\n"
+    )
+    result = _floor(
+        tmp_path,
+        {"test_a.py": SUITE},
+        {"test_a.py": SUITE},
+        {side: {"conftest.py": probe} for side in ("base", "head")},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "head collects 3 tests, base floor 3" in result.stdout
+    assert [(tmp_path / side / "plugin-autoload").read_text() for side in ("base", "head")] == ["1", "1"]
+
+
+@pytest.mark.feature("count-floor-fixture-collection-reuse")
+def test_fixture_collection_reuses_only_successful_identical_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.count_floor import collect_all
+
+    calls = []
+
+    def collect(
+        trees: dict[str, Path], tests: str, cache: Path | None = None, environment: str = ""
+    ) -> dict[str, list[str] | None]:
+        calls.append(tuple(trees))
+        return collect_all(trees, tests)
+
+    root = _tree(tmp_path / "tree", {"test_a.py": SUITE})
+    cached = {}
+    first = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
+    expected = {"head": ["tests/test_a.py::test_a", "tests/test_a.py::test_b[1]", "tests/test_a.py::test_b[2]"]}
+    assert first == expected
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == expected
+    assert calls == [("head",)]
+    assert first["head"] is not None
+    first["head"].clear()
+    borrowed = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
+    assert borrowed["head"] is not None
+    borrowed["head"].clear()
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == expected
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k absent")
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == {"head": []}
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == {"head": []}
+    assert len(calls) == 3
+    monkeypatch.delenv("PYTEST_ADDOPTS")
+    (root / "tests/test_a.py").write_text(SUITE + OTHER)
+    changed = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
+    assert len(changed["head"] or []) == 4
+    entries = len(cached)
+    (root / "conftest.py").write_text(
+        "from pathlib import Path\np=Path('runs')\np.write_text(p.read_text()+'x' if p.exists() else 'x')\n"
+    )
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
+    assert (root / "runs").read_text() == "xx"
+    assert len(cached) == entries
+    (root / "conftest.py").unlink()
+    (root / "tests/test_link.py").symlink_to(root / "tests/test_a.py")
+    linked = _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)
+    assert len(linked["head"] or []) == 8
+    assert len(cached) == entries
+    (root / "tests/test_link.py").unlink()
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == changed
+    count = len(calls)
+    assert _collect_fixtures({"head": root}, "tests/test_a.py", original=collect, collected=cached) == changed
+    assert len(calls) == count + 1
+    assert (
+        _collect_fixtures({"head": root}, "tests/", environment="first", original=collect, collected=cached) == changed
+    )
+    assert (
+        _collect_fixtures({"head": root}, "tests/", environment="second", original=collect, collected=cached) == changed
+    )
+    assert len(calls) == count + 3
+    for _ in range(2):
+        assert (
+            _collect_fixtures(
+                {"head": root}, "tests/", cache=tmp_path / "production", original=collect, collected=cached
+            )
+            == changed
+        )
+    assert len(calls) == count + 5
+    (root / "subject.py").write_text("VALUES = [1]\n")
+    (root / "tests/test_a.py").write_text(
+        "import pytest\nfrom subject import VALUES\n@pytest.mark.parametrize('value', VALUES)\ndef test_value(value):\n    assert value\n"
+    )
+    assert len(_collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)["head"] or []) == 1
+    (root / "subject.py").write_text("VALUES = [1, 2]\n")
+    assert len(_collect_fixtures({"head": root}, "tests/", original=collect, collected=cached)["head"] or []) == 2
+    (root / "tests/test_a.py").write_text("broken syntax here\n")
+    count = len(calls)
+    entries = len(cached)
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == {"head": None}
+    assert _collect_fixtures({"head": root}, "tests/", original=collect, collected=cached) == {"head": None}
+    assert len(calls) == count + 2
+    assert len(cached) == entries
+    renamed = _tree(tmp_path / "renamed", {"test_b.py": SUITE})
+    renamed_result = _collect_fixtures({"head": renamed}, "tests/", original=collect, collected=cached)
+    assert renamed_result == {"head": [node.replace("test_a.py", "test_b.py") for node in expected["head"]]}
+
+
+def _collect_fixtures(
+    trees: dict[str, Path],
+    tests: str,
+    cache: Path | None = None,
+    environment: str = "",
+    *,
+    original: Callable[..., dict[str, list[str] | None]],
+    collected: dict[str, list[str]],
+) -> dict[str, list[str] | None]:
+    selection = json.dumps(
+        [
+            tests,
+            environment,
+            sorted(
+                (key, value)
+                for key, value in os.environ.items()
+                if key.startswith(("PYTEST_", "PYTHON")) and key != "PYTEST_CURRENT_TEST"
+            ),
+        ]
+    ).encode()
+    keys = {}
+    result = {}
+    for side, tree in trees.items():
+        files = sorted(
+            path
+            for path in tree.rglob("*")
+            if not {".git", "__pycache__", ".pytest_cache"}.intersection(path.relative_to(tree).parts)
+        )
+        if cache is not None or any(path.name == "conftest.py" or path.is_symlink() for path in files):
+            continue
+        digest = hashlib.sha256(selection)
+        for path in files:
+            if path.is_file():
+                digest.update(json.dumps(path.relative_to(tree).as_posix()).encode())
+                digest.update(hashlib.sha256(path.read_bytes()).digest())
+        keys[side] = digest.hexdigest()
+        if keys[side] in collected:
+            result[side] = list(collected[keys[side]])
+    pending = {side: tree for side, tree in trees.items() if side not in result}
+    if pending:
+        fresh = original(pending, tests, cache=cache, environment=environment)
+        for side, nodeids in fresh.items():
+            result[side] = nodeids
+            if nodeids and side in keys:
+                collected[keys[side]] = list(nodeids)
+    return result
+
+
+def _floor(
+    tmp_path: Path,
+    base: dict[str, str],
+    head: dict[str, str],
+    sources: dict[str, dict[str, str]] | None = None,
+    *,
+    capture: pytest.CaptureFixture[str] | None = None,
+    collections: dict[str, list[str]] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    from tests.count_floor import collect_all, main
+
     for side, files in (sources or {}).items():
         for name, text in files.items():
             path = tmp_path / side / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
-    return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "tests.count_floor",
-            "--base",
-            str(_tree(tmp_path / "base", base)),
-            "--head",
-            str(_tree(tmp_path / "head", head)),
-        ],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-    )
+    arguments = ["--base", str(_tree(tmp_path / "base", base)), "--head", str(_tree(tmp_path / "head", head))]
+    assert capture is not None and collections is not None
+    capture.readouterr()
+    with patch(
+        "tests.count_floor.collect_all", partial(_collect_fixtures, original=collect_all, collected=collections)
+    ):
+        returncode = main(arguments)
+    output = capture.readouterr()
+    return subprocess.CompletedProcess(arguments, returncode, output.out, output.err)
 
 
 def _collection_tree(tmp_path):
@@ -310,7 +487,18 @@ def test_collection_processes_follow_the_cpu_quota(monkeypatch):
     assert collection_processes() == 6
 
 
-def _recorded_floor(tmp_path, base_files, head_files, recorded, environ=None):
+def _recorded_floor(
+    tmp_path: Path,
+    base_files: dict[str, str],
+    head_files: dict[str, str],
+    recorded: Callable[[str], str] | None,
+    environ: dict[str, str] | None = None,
+    *,
+    capture: pytest.CaptureFixture[str] | None = None,
+) -> tuple[subprocess.CompletedProcess[str], bool]:
+    from tests.count_floor import main
+
+    assert capture is not None
     base = _collection_tree(tmp_path / "b")
     for name, text in base_files.items():
         (base / "tests" / name).write_text(text)
@@ -332,23 +520,20 @@ def _recorded_floor(tmp_path, base_files, head_files, recorded, environ=None):
         capture_output=True,
     )
     record = tmp_path / "record.json"
-    subprocess.run(
-        [sys.executable, "-m", "tests.count_floor", "--record", str(record), "--head", str(base)],
-        cwd=_ROOT,
-        check=True,
-        capture_output=True,
-    )
+    assert main(["--record", str(record), "--head", str(base)]) == 0
     if recorded is not None:
         record.write_text(recorded(record.read_text()))
     head = _tree(tmp_path / "head", head_files)
     runs_before = (base / ".collection-runs").read_text()
-    result = subprocess.run(
-        [sys.executable, "-m", "tests.count_floor", "--base", str(base), "--head", str(head)],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-        env={**os.environ, "TEST_COUNT_BASE_RECORD": str(record), **(environ or {})},
-    )
+    arguments = ["--base", str(base), "--head", str(head)]
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv("TEST_COUNT_BASE_RECORD", str(record))
+        for name, value in (environ or {}).items():
+            environment.setenv(name, value)
+        capture.readouterr()
+        returncode = main(arguments)
+        output = capture.readouterr()
+    result = subprocess.CompletedProcess(arguments, returncode, output.out, output.err)
     return result, (base / ".collection-runs").read_text() != runs_before
 
 

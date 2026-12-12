@@ -18,6 +18,8 @@ from scripts.instruction_register.swarm import build as build_register
 from scripts.swarm import cli, instruction_cli, learned_cli
 from scripts.swarm.cli_parser import build_parser
 
+MASTER = ("probe", "--as", "master@probe")
+
 
 @pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_add_accepts_one_instruction_line() -> None:
@@ -60,7 +62,7 @@ def test_reindex_command_indexes_current_culture_and_only_active_notes(
     store.memory.learn("eng-1@probe", "engineer", "current because needed", 10)
     store.memory.learn("eng-1@probe", "engineer", "retired because outdated", 11)
     store.memory.retire("eng-1@probe", 2, "master", "because outdated", 20)
-    store.culture.set("probe", "# Culture\n\n- current guidance\n")
+    store.culture.set("probe", "# Culture\n\n- current guidance\n", by="operator")
     args: Any = build_parser().parse_args(["probe", "--as", "master@probe", "reindex"])
     args.handler(store, args)
     assert json.loads(capsys.readouterr().out) == {"swarm": "probe", "indexed": 2, "failed": []}
@@ -70,7 +72,7 @@ def test_reindex_command_indexes_current_culture_and_only_active_notes(
 def test_culture_add_dispatch_preserves_quarantine_and_prints_the_new_text(
     store: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    args = build_parser().parse_args(["probe", "culture", "add", "current guidance"])
+    args = build_parser().parse_args([*MASTER, "culture", "add", "current guidance"])
     cli.cmd_culture(store, args)
     assert capsys.readouterr().out == "- current guidance\n"
     seen: list[str] = []
@@ -93,7 +95,7 @@ def test_culture_set_and_show_preserve_file_text(
     path = tmp_path / "culture.md"
     text = "# Culture\n\n- keep guidance\n"
     path.write_text(text)
-    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "set", str(path)]))
+    cli.cmd_culture(store, build_parser().parse_args([*MASTER, "culture", "set", str(path)]))
     assert json.loads(capsys.readouterr().out) == {"swarm": "probe", "culture": "set", "failed": []}
     cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "show"]))
     assert capsys.readouterr().out == text
@@ -103,19 +105,19 @@ def test_culture_set_and_show_preserve_file_text(
 def test_culture_set_refuses_quarantined_text_before_replacing_it(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store.culture.set("probe", "- retained\n")
+    store.culture.set("probe", "- retained\n", by="operator")
     path = tmp_path / "culture.md"
     path.write_text("- withheld\n")
     monkeypatch.setattr(cli.quarantine, "patch_refusal", lambda text: "withheld instruction")
     with pytest.raises(cli.SwarmError, match="withheld instruction"):
-        cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "set", str(path)]))
+        cli.cmd_culture(store, build_parser().parse_args([*MASTER, "culture", "set", str(path)]))
     assert store.culture.get("probe") == "- retained\n"
 
 
 @pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_set_reports_an_unreadable_file(store: Any, tmp_path: Path) -> None:
     with pytest.raises(cli.SwarmError, match="cannot read the culture file"):
-        cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "set", str(tmp_path / "missing")]))
+        cli.cmd_culture(store, build_parser().parse_args([*MASTER, "culture", "set", str(tmp_path / "missing")]))
 
 
 @pytest.mark.feature("swarm-instruction-register-stores")
@@ -130,7 +132,7 @@ def test_empty_culture_show_keeps_the_existing_refusal_message(store: Any, capsy
 @pytest.mark.feature("swarm-instruction-register-stores")
 def test_culture_add_refuses_every_non_instruction_line(store: Any, text: str) -> None:
     with pytest.raises(cli.SwarmError, match="culture add needs one instruction line"):
-        cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "add", text]))
+        cli.cmd_culture(store, build_parser().parse_args([*MASTER, "culture", "add", text]))
     assert store.culture.get("probe") == ""
 
 
@@ -178,7 +180,7 @@ def test_reindex_refuses_an_engineer_before_touching_vectors(store: Any, capsys:
 def test_reindex_helper_reports_gateway_failure_and_retains_source(
     store: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    store.culture.set("probe", "- retained guidance\n")
+    store.culture.set("probe", "- retained guidance\n", by="operator")
 
     def refuse(client: Any, source: Source, embedder: Embedder | None = None) -> Register:
         raise ValueError("instruction gateway is not configured")
@@ -222,7 +224,7 @@ def test_culture_set_reports_safe_gateway_configuration(
     lines = ["- first guidance", "- second guidance"]
     text = "# Culture\n\n" + "\n".join(lines) + "\n"
     path.write_text(text)
-    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "set", str(path)]))
+    cli.cmd_culture(store, build_parser().parse_args([*MASTER, "culture", "set", str(path)]))
     assert json.loads(capsys.readouterr().out) == {
         "swarm": "probe",
         "culture": "set",
@@ -244,7 +246,7 @@ def test_reindex_reports_safe_gateway_configuration(
     store.memory.learn("eng-1@probe", "engineer", "retired because outdated", 11)
     store.memory.retire("eng-1@probe", 2, "master", "because outdated", 20)
     text = "# Culture\n\n- retained guidance\n"
-    store.culture.set("probe", text)
+    store.culture.set("probe", text, by="operator")
     before = store.memory.learned("eng-1@probe")
     args: Any = build_parser().parse_args(["probe", "--as", "master@probe", "reindex"])
     args.handler(store, args)
@@ -304,7 +306,7 @@ def test_swarm_instruction_diagnostics_exclude_private_exception_details(
     monkeypatch.setattr(Register, "register", refuse)
     text = "current because needed"
     if command == "culture":
-        cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", "add", text]))
+        cli.cmd_culture(store, build_parser().parse_args([*MASTER, "culture", "add", text]))
         captured = capsys.readouterr()
         assert "fake-private-detail" not in captured.out + captured.err
         assert captured.out == f"- {text}\n"

@@ -1,0 +1,6 @@
+{
+  "scripts/ci_lab/requirements.py:scripts.ci_lab.requirements.x__read:6027e94731c90dccd98f7bb6c22bc2816b784d83cc4557a30223d805f5cef04f": {
+    "reader": "standards-reader",
+    "reason": "Equivalent mutant. Changing 0 < value to 0 <= value affects only integer zero. The original returns the fallback zero and the mutant returns value, also zero. Every other integer and the exception paths retain identical results."
+  }
+}

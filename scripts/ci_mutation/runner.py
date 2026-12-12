@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,12 @@ IDENTITY = "scripts/ci_mutation/identity.py"
 
 
 def run_process(command: list[str], cwd: Path, timeout: float, log: Path) -> int | None:
+    return measure_process(command, cwd, timeout, log)[0]
+
+
+def measure_process(command: list[str], cwd: Path, timeout: float, log: Path) -> tuple[int | None, int]:
+    """Run command like run_process and also return the peak resident bytes of the largest process its tree reaped,
+    as wait4 reports it for the child."""
     with log.open("w") as stream:
         process = subprocess.Popen(
             command,
@@ -35,14 +42,19 @@ def run_process(command: list[str], cwd: Path, timeout: float, log: Path) -> int
             start_new_session=True,
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         )
+        reaped: list[tuple[int, int, Any]] = []
+        reaper = threading.Thread(target=lambda: reaped.append(os.wait4(process.pid, 0)))
+        reaper.start()
         try:
-            return process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return None
+            reaper.join(timeout)
         finally:
+            ended = not reaper.is_alive()
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+            reaper.join()
+        _, status, usage = reaped[0]
+        process.returncode = os.waitstatus_to_exitcode(status)
+        return (process.returncode if ended else None), usage.ru_maxrss * 1024
 
 
 def failing_tests(log: Path) -> list[str]:
@@ -295,7 +307,11 @@ def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]
         pytest_args += ["-p", "scripts.ci_mutation.identity", *(f"--mutated-path={path}" for path in paths)]
     project = tomlkit.parse((root / "pyproject.toml").read_text())
     project["tool"]["mutmut"] = {
-        "source_paths": ["hooks/", "scripts/"],
+        "source_paths": [
+            "hooks/",
+            "scripts/",
+            *([".github/coverage/"] if any(path.startswith(".github/coverage/") for path in paths) else []),
+        ],
         "only_mutate": paths,
         "also_copy": [
             "profiles/",

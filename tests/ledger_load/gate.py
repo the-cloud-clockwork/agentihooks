@@ -49,6 +49,7 @@ SWEEPS = 2
 READS_PER_SECOND = 1.0
 WRITE_P95_S = 2.0
 CPU_CORES = 1.0
+READ_CPU_CORES = 1.0
 CPU_WINDOW_S = 10
 RESOURCE_WARMUP_S = 20
 RESOURCE_WINDOW_S = 60
@@ -62,6 +63,7 @@ WRITE_BREACH = "write p95"
 BUDGETS = {
     "WRITE_P95_S": min,
     "CPU_CORES": min,
+    "READ_CPU_CORES": min,
     "CPU_WINDOW_S": min,
     "RESOURCE_WARMUP_S": min,
     "RESOURCE_WINDOW_S": max,
@@ -237,16 +239,27 @@ def paired_cores(samples: list[tuple[float, list[float]]], servers: int) -> dict
     return {key: None if (cores := busiest_window(part)) is None else round(cores, 3) for key, part in series.items()}
 
 
-def verdict(writes: list[float], expected: int, cores: float | None, errors: list[str]) -> list[str]:
+def verdict(
+    writes: list[float],
+    expected: int,
+    cores: float | None,
+    errors: list[str],
+    read_cores: float | None = None,
+    servers: int = 1,
+) -> list[str]:
     problems = [f"{len(errors)} requests failed, first: {errors[0]}"] if errors else []
     if len(writes) < MIN_WRITES * expected:
         problems.append(f"{len(writes)} writes completed of {expected} expected")
     if writes and (worst := p95(writes)) > WRITE_P95_S:
         problems.append(f"{WRITE_BREACH} {worst:.3f}s exceeds {WRITE_P95_S}s")
-    if cores is None:
-        problems.append(f"no {CPU_WINDOW_S}s window of server CPU was sampled")
-    elif cores > CPU_CORES:
-        problems.append(f"server CPU held {cores:.2f} cores over {CPU_WINDOW_S}s, budget {CPU_CORES}")
+    measurements = [("server", cores, CPU_CORES)]
+    if servers > 1:
+        measurements.append(("read server", read_cores, READ_CPU_CORES))
+    for name, used, limit in measurements:
+        if used is None:
+            problems.append(f"no {CPU_WINDOW_S}s window of {name} CPU was sampled")
+        elif used > limit:
+            problems.append(f"{name} CPU held {used:.2f} cores over {CPU_WINDOW_S}s, budget {limit}")
     return problems
 
 
@@ -513,9 +526,11 @@ def run(folder: Path) -> tuple[list[str], float | None]:
         finally:
             for server in reversed(servers):
                 stop_server(server)
-    writes, cores = results["writes"], busiest_window(results["cpu"])
+    writes = results["writes"]
+    cores = busiest_window([(at, used[0]) for at, used in results["server_cpu"]])
+    read_cores = busiest_window([(at, used[1]) for at, used in results["server_cpu"]]) if len(servers) > 1 else None
     expected = CLIENTS * math.ceil(seconds / write_every())
-    problems = verdict(writes, expected, cores, results["errors"])
+    problems = verdict(writes, expected, cores, results["errors"], read_cores, len(servers))
     problems.extend(resource_verdict(results["resources"]))
     item_reads, expected_reads = results["item_reads"], CLIENTS * math.ceil(seconds * READS_PER_SECOND)
     if len(item_reads) < MIN_WRITES * expected_reads:
@@ -544,6 +559,7 @@ def run(folder: Path) -> tuple[list[str], float | None]:
                 "budget": {
                     "write_p95_s": WRITE_P95_S,
                     "cores": CPU_CORES,
+                    "read_cores": READ_CPU_CORES,
                     "thread_growth": THREAD_GROWTH,
                     "rss_growth_kib": RSS_GROWTH_KIB,
                 },
@@ -590,6 +606,7 @@ def budgets(source: str) -> dict:
     ):
         sys.exit(f"the head drops or flips the base budget pick of {', '.join(loosened)}")
     found = {name: ast.literal_eval(value) for name, value in assigned.items() if name in BUDGETS}
+    found.setdefault("READ_CPU_CORES", 1.0)
     legacy = {"RESOURCE_WARMUP_S": 20, "RESOURCE_WINDOW_S": 60, "THREAD_GROWTH": 8, "RSS_GROWTH_KIB": 65_536}
     if not set(legacy).intersection(found):
         found.update(legacy)

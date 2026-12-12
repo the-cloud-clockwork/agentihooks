@@ -83,8 +83,22 @@ backfill:
 
 The required top level fields are `classes` and `backfill`. Classes must be unique names from
 the list above; `auditShare` ranges from 0 to 1 and `moduleSweeps` is a boolean. Admission uses
-queue priority and available worker slots. Per class runtime measurements remain in
+queue priority, available worker slots and the worker's free memory. Per class runtime measurements remain in
 `ci_lab_core_seconds_total`; see [Scheduler loop](#scheduler-loop).
+
+Memory admission: each unit carries a charge, `requirements.MEMORY` by kind (`memory_for` charges an unknown kind the
+largest entry). A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
+`memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
+(cgroup v1). Each lease request offers `free_memory_bytes`, the budget less the charges of the units it runs, and
+`memory_bytes`, the whole budget; the claim script grants a unit only while the charges of every lease the worker holds
+plus the new charge fit `memory_bytes`. An unlimited or unreadable cgroup is a zero budget, never host memory: that
+worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so it must run with a memory limit, as
+the chart and the image smoke's `--memory 8g` give it. Every unit report carries `peak_memory_bytes`, the largest
+resident set of any one process its sandboxed runs reaped, and the scheduler publishes it per kind as
+`ci_lab_unit_peak_memory_bytes`, the measurement each kind's charge is set from. A job's `lease_history` keeps every
+attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
+each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
+`ci-lab lost <job>: lease_history=<json>`.
 
 The mounted file loader and validation command discard a legacy `budget` block before checking
 the remaining fields. This lets the scheduler release precede the chart cleanup. The direct
@@ -298,6 +312,7 @@ the token from `CI_LAB_CONTROL_TOKEN` on its host.
 | `ci_lab_slots_wanted` | | `SLOTS_WANTED` |
 | `ci_lab_queue_wait_seconds` | `class` | `QUEUE_WAIT_SECONDS` |
 | `ci_lab_unit_duration_seconds` | `kind` | `UNIT_DURATION_SECONDS` |
+| `ci_lab_unit_peak_memory_bytes` | `kind` | `UNIT_PEAK_MEMORY_BYTES` |
 | `ci_lab_cache_hits_total` | `cache` | `CACHE_HITS_TOTAL` |
 | `ci_lab_cache_misses_total` | `cache` | `CACHE_MISSES_TOTAL` |
 | `ci_lab_mirror_age_seconds` | | `MIRROR_AGE_SECONDS` |
@@ -323,6 +338,7 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 | `ci_lab_units_overdue` | Leased units whose lease started, as `Queue.claim` stores it, more than `UNIT_ESTIMATE_S` ago; a lease claimed before the start was stored is not counted |
 | `ci_lab_core_seconds_total` | Each finished attempt's slots times its report's `seconds`, counted once (`Queue.tally`) in the most urgent class of the live grades holding its job; an attempt whose worker uploaded no report adds nothing |
 | `ci_lab_unit_duration_seconds` | The last finished attempt's report `seconds` per unit kind |
+| `ci_lab_unit_peak_memory_bytes` | The last finished attempt's report `peak_memory_bytes` per unit kind: the largest resident set of any one process the unit's sandboxed runs reaped, read through `os.wait4`; a report with no positive peak sets nothing |
 | `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `cache="verdict"`: each verdict store lookup a grade's placement makes; `cache="git"` and `cache="uv"`: the lookups a finished attempt's report carries under `caches` |
 | `ci_lab_heads_graded_total` | Each grade a pass closes, by class and conclusion |
 | `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | Each expired lease a pass requeues or marks lost |
@@ -2789,7 +2805,7 @@ soon as the group's own Actions run ends, so a head that merged with its group, 
 reaches, keeps grading to its verdict. `Expander.dev_reaches` answers from the dev head fetched into
 the mirror alone. Each uncarried head is asked until it answers yes, and a yes is remembered for the
 life of the scheduler, since dev never rewinds; a no retires the grade in the same pass. A merged
-head whose group's ref is gone always keeps grading to its verdict once dev reaches it.
+head whose group's ref is gone keeps grading until a registered newer development grade replaces it.
 The first yes from `Expander.dev_reaches` demotes every queue class job of a merged head, as does
 each later admission of its held units, so its pending units lease after every live group's units,
 in enqueue order among themselves. A closed grade's document and origin are deleted, the run leaves
@@ -2804,6 +2820,28 @@ names it in a `cannot list the merge groups of <repo>` action and still retires 
 every other repository. A live grade with no
 origin, one that started before this step existed, gets one from its document on the next pass,
 and the origin of a run that is no longer live is removed.
+
+After successful intake and before held work is admitted, `merged_retirement.retire` retires a
+merged queue grade only when a successfully expanded and durably registered promotion grade in
+the same repository names a strictly newer descendant. Persisted replacement identities survive
+completion and restart. The development lane and its persisted grade provide migration evidence
+for grades registered before this policy existed. Equal, older or unrelated heads, failed
+expansion, explicit grade refs and unknown ancestry authorize no retirement. Git ancestry checks
+distinguish a negative answer from an error and are bounded by `GROUPS_TIMEOUT_S`.
+Registered identities have a repository index and a persisted cursor. Each pass considers at
+most eight grade and replacement pairs per repository, starting with recent registrations and
+resuming after restart. Registration order only schedules the lookup; confirmed strict ancestry
+authorizes retirement. Older completed identities remain available without scanning all history.
+
+The retirement journal keeps the run, repository, head, lane and exact candidate job identifiers
+before cleanup. Current ownership comes from every remaining live grade across classes and
+repositories, including held and carried jobs. Cleanup subtracts those exact owners, atomically
+removes only pending jobs, and leaves active lease tokens and worker state intact. Retired
+unowned leases cannot reenter pending through retry or reap. A new durable owner may retain the
+same job. Cleanup removes the retired grade, origin, revision and demand and clears its lane only
+if the lane still names that run. Journal replay runs before admission after interruption or
+restart, so obsolete held work cannot return. Retirement posts no verdict, passing tree or
+graded count, and preserves useful cached results.
 
 The lab also ends the work of pull request heads nobody wants graded any more, in three ways.
 

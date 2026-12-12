@@ -44,7 +44,7 @@ def test_selection_target_leaves_room_below_the_refusal_budget(
     root, durations = _corpus(tmp_path, cases=1)
     monkeypatch.setattr(queue_shards, "_predicted", lambda durations, count, *rest: 580.0 if count < 24 else peak)
     plan = queue_shards.matrix(root, {"3.12": durations}, cpu_request=1.85)
-    assert len(plan) == 24
+    assert len(plan) == queue_shards.MAX_SHARDS
     assert max(leg["predicted_seconds"] for leg in plan) == peak
     assert "of 360s" in capsys.readouterr().out
     queue_shards._require_budget(560.0)
@@ -94,7 +94,7 @@ def test_queue_split_consumes_exact_requested_millicores(tmp_path: Path, monkeyp
     )
     legs = json.loads("[" + output.read_text().split("=", 1)[1] + "]")
     assert {leg["cpu_request"] for leg in legs} == {1.85}
-    assert 20 < len(legs) <= 24
+    assert 20 < len(legs) <= queue_shards.MAX_SHARDS
 
 
 @pytest.mark.parametrize("raw", ["", "0", "-1", "1.85", "unknown"])

@@ -2,6 +2,7 @@ import io
 import json
 import subprocess
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -9,8 +10,11 @@ import pytest
 import yaml
 
 from scripts import ci_queue_order as order
+from scripts import ci_watcher_drops
+from scripts.swarm import queue_exit
 
 ROOT = Path(__file__).resolve().parents[1]
+CREATED = datetime(2026, 12, 3, 9, tzinfo=UTC).timestamp()
 
 
 @pytest.mark.feature("queue-head-runner-admission")
@@ -82,6 +86,7 @@ def queue(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             "workflow_runs": [run]
         },
         f"{root}/actions/runs/10": run.copy(),
+        f"{root}/actions/runs/11": {"id": 11, "created_at": "2026-12-03T09:00:00Z"},
         f"{root}/actions/runs/10/attempts/1/jobs": jobs,
         f"{root}/actions/runs/10/artifacts?per_page=100&name=split-3.12": {
             "artifacts": [{"id": 20, "name": "split-3.12", "expired": False, "created_at": started}]
@@ -109,7 +114,7 @@ def queue(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return responses
 
 
-def _admitted(queue: dict[str, Any], plans: dict[tuple[int, int], set[str] | None] | None = None) -> bool:
+def _admitted(queue: dict[str, Any], plans: dict[tuple[int, int], set[str] | None] | None = None) -> bool | None:
     return order.admitted(
         "owner/repo", "base", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head", {} if plans is None else plans
     )
@@ -270,6 +275,8 @@ def test_the_admission_entrypoint_waits_without_holding_a_queue_runner(
     monkeypatch.setenv("GITHUB_EVENT_NAME", "merge_group")
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "11")
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + 60)
     sleeps = []
 
     def sleep(seconds: float) -> None:
@@ -293,6 +300,8 @@ def test_a_removed_group_waits_for_cancellation_without_failing_or_admitting(
     monkeypatch.setenv("GITHUB_EVENT_NAME", "merge_group")
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "11")
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + 60)
     sleeps = []
 
     def sleep(seconds: float) -> None:
@@ -331,6 +340,97 @@ def test_admission_rejects_non_queue_events(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
     with pytest.raises(ValueError, match="only on merge groups"):
         order.main()
+
+
+def _queue_entrypoint(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    event = tmp_path / "event.json"
+    ref = "refs/heads/gh-readonly-queue/dev/pr-2-base"
+    event.write_text(json.dumps({"merge_group": {"base_sha": "base", "head_sha": "head", "head_ref": ref}}))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "merge_group")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "11")
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_never_allocated_predecessor_admits_the_group_at_its_bound_from_creation(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _queue_entrypoint(monkeypatch, tmp_path)
+    clock = [CREATED + 59.5]
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        assert len(sleeps) < 60, "The predecessor wait has no bound"
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(order.time, "time", lambda: clock[0])
+    monkeypatch.setattr(order.time, "sleep", sleep)
+    order.main()
+    assert clock[0] == CREATED + order.ADMISSION_BOUND_SECONDS
+    assert sleeps == [60] * 10 + [0.5]
+    assert "repos/owner/repo/actions/runs/11" in queue["calls"]
+    output = capsys.readouterr().out.splitlines()
+    assert output[-1] == "The 11 minute admission bound since the group was created has passed; admitting this group"
+    assert "The predecessor has no unassigned queue demand; admitting this group" not in output
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_waiting_group_first_polled_at_its_bound_is_admitted_without_sleeping(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _queue_entrypoint(monkeypatch, tmp_path)
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + order.ADMISSION_BOUND_SECONDS)
+    monkeypatch.setattr(order.time, "sleep", lambda seconds: pytest.fail(f"A group at its bound slept {seconds}s"))
+    order.main()
+    output = capsys.readouterr().out.splitlines()
+    assert output == ["The 11 minute admission bound since the group was created has passed; admitting this group"]
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_removed_group_keeps_waiting_for_cancellation_after_the_bound(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _queue_entrypoint(monkeypatch, tmp_path)
+    endpoint = "repos/owner/repo/git/ref/heads/gh-readonly-queue/dev/pr-2-base"
+    queue[endpoint] = subprocess.CalledProcessError(
+        1, ["gh", "api", endpoint], stderr=b"gh: Reference does not exist (HTTP 404)\n"
+    )
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise KeyboardInterrupt("workflow cancelled")
+
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + order.ADMISSION_BOUND_SECONDS + 600)
+    monkeypatch.setattr(order.time, "sleep", sleep)
+    with pytest.raises(KeyboardInterrupt, match="workflow cancelled"):
+        order.main()
+    assert sleeps == [60, 60]
+    assert "admitting this group" not in capsys.readouterr().out
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_a_failed_predecessor_still_fails_admission_after_the_bound(
+    queue: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _queue_entrypoint(monkeypatch, tmp_path)
+    runs = queue["repos/owner/repo/actions/workflows/test.yml/runs?event=merge_group&head_sha=base&per_page=100"]
+    runs["workflow_runs"][0].update(status="completed", conclusion="failure")
+    monkeypatch.setattr(order.time, "time", lambda: CREATED + order.ADMISSION_BOUND_SECONDS + 60)
+    with pytest.raises(ValueError, match="did not succeed"):
+        order.main()
+
+
+@pytest.mark.feature("queue-head-runner-admission")
+def test_the_admission_bound_leaves_the_groups_own_work_inside_the_queue_timeout() -> None:
+    rules = json.loads((ROOT / ".github/rulesets/dev-no-delete.json").read_text())["rules"]
+    timeout = next(rule["parameters"] for rule in rules if rule["type"] == "merge_queue")
+    assert order.QUEUE_CHECK_TIMEOUT_SECONDS == timeout["check_response_timeout_minutes"] * 60
+    assert order.GROUP_WORK_SECONDS == 34 * 60, "Green groups took 33.4 minutes at p95 from queue order to the gate"
+    assert order.ADMISSION_BOUND_SECONDS == 11 * 60
 
 
 @pytest.mark.feature("queue-head-runner-admission")
@@ -474,3 +574,155 @@ def test_failed_assigned_jobs_cannot_release_descendant_demand(
     jobs[-1].update(status="in_progress", runner_id=4)
     next(job for job in jobs if job["name"] == job_name).update(status="completed", conclusion=conclusion, runner_id=5)
     assert not _admitted(queue)
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_the_stale_group_wording_matches_every_parser() -> None:
+    ref = "refs/heads/gh-readonly-queue/dev/pr-9-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    message = f"The queue group is no longer current: {ref} no longer points at head"
+    lowered = message.lower()
+    assert ci_watcher_drops.REBUILT in lowered
+    assert queue_exit.STALE_GROUP.search(lowered)
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_leg_current_admits_a_ref_that_still_points_at_the_group_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    def record(endpoint: str) -> dict[str, Any]:
+        assert endpoint == "repos/owner/repo/git/ref/heads/gh-readonly-queue/dev/pr-2-base"
+        return {"ref": "refs/heads/gh-readonly-queue/dev/pr-2-base", "object": {"sha": "head"}}
+
+    monkeypatch.setattr(order, "record", record)
+    assert order.leg_current("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head") is True
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_leg_current_refuses_a_removed_ref(monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoints = []
+
+    def record(endpoint: str) -> dict[str, Any]:
+        endpoints.append(endpoint)
+        if endpoint == "repos/owner/repo/compare/head...dev":
+            return {"status": "diverged"}
+        raise subprocess.CalledProcessError(1, ["gh"], stderr=b"gh: Reference does not exist (HTTP 404)\n")
+
+    monkeypatch.setattr(order, "record", record)
+    assert order.leg_current("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head") is False
+    assert endpoints == [
+        "repos/owner/repo/git/ref/heads/gh-readonly-queue/dev/pr-2-base",
+        "repos/owner/repo/compare/head...dev",
+    ]
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_leg_current_refuses_a_ref_moved_to_another_sha(monkeypatch: pytest.MonkeyPatch) -> None:
+    def record(endpoint: str) -> dict[str, Any]:
+        return {"ref": "refs/heads/gh-readonly-queue/dev/pr-2-base", "object": {"sha": "rebuilt"}}
+
+    monkeypatch.setattr(order, "record", record)
+    assert order.leg_current("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head") is False
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_leg_current_refuses_a_ref_reported_under_another_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    def record(endpoint: str) -> dict[str, Any]:
+        return {"ref": "refs/heads/gh-readonly-queue/dev/pr-9-other", "object": {"sha": "head"}}
+
+    monkeypatch.setattr(order, "record", record)
+    assert order.leg_current("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head") is False
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_leg_current_reraises_an_unclassified_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    failure = subprocess.CalledProcessError(1, ["gh"], stderr=b"gh: Forbidden (HTTP 403)\n")
+
+    def record(endpoint: str) -> dict[str, Any]:
+        raise failure
+
+    monkeypatch.setattr(order, "record", record)
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        order.leg_current("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head")
+    assert caught.value is failure
+
+
+def _leg_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ref: str = "refs/heads/gh-readonly-queue/dev/pr-2-base"
+) -> Path:
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    monkeypatch.setenv("GITHUB_REF", ref)
+    monkeypatch.setenv("GITHUB_SHA", "head")
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    return output
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_leg_main_admits_a_current_group(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = _leg_env(monkeypatch, tmp_path)
+
+    def leg_current(repository: str, ref: str, head: str) -> bool:
+        assert (repository, ref, head) == ("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head")
+        return True
+
+    monkeypatch.setattr(order, "leg_current", leg_current)
+    order.leg_main()
+    assert capsys.readouterr().out == ""
+    assert output.read_text() == "current=true\n"
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_leg_main_refuses_a_stale_group_with_the_plain_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ref = "refs/heads/gh-readonly-queue/dev/pr-2-base"
+    output = _leg_env(monkeypatch, tmp_path, ref=ref)
+
+    def leg_current(repository: str, checked_ref: str, head: str) -> bool:
+        assert (repository, checked_ref, head) == ("owner/repo", ref, "head")
+        return False
+
+    monkeypatch.setattr(order, "leg_current", leg_current)
+    order.leg_main()
+    out = capsys.readouterr().out
+    assert out == f"The queue group is no longer current: {ref} no longer points at head\n"
+    assert "::error" not in out
+    assert output.read_text() == "current=false\n"
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_leg_main_fails_on_an_unreadable_ref(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = _leg_env(monkeypatch, tmp_path)
+
+    def leg_current(repository: str, ref: str, head: str) -> bool:
+        assert (repository, ref, head) == ("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head")
+        raise subprocess.CalledProcessError(1, ["gh"], stderr=b"gh: Forbidden (HTTP 403)\n")
+
+    monkeypatch.setattr(order, "leg_current", leg_current)
+    with pytest.raises(subprocess.CalledProcessError):
+        order.leg_main()
+    assert capsys.readouterr().out == ""
+    assert not output.exists()
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+@pytest.mark.parametrize(
+    "error",
+    [subprocess.TimeoutExpired(["gh"], 5), KeyError("ref"), IndexError(0), ValueError("json"), OSError("gh")],
+)
+def test_leg_main_fails_on_every_unreadable_ref_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], error: Exception
+) -> None:
+    output = _leg_env(monkeypatch, tmp_path)
+
+    def leg_current(repository: str, ref: str, head: str) -> bool:
+        assert (repository, ref, head) == ("owner/repo", "refs/heads/gh-readonly-queue/dev/pr-2-base", "head")
+        raise error
+
+    monkeypatch.setattr(order, "leg_current", leg_current)
+    with pytest.raises(type(error)):
+        order.leg_main()
+    assert capsys.readouterr().out == ""
+    assert not output.exists()

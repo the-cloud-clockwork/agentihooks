@@ -2,12 +2,13 @@
 
 import json
 from dataclasses import replace
+from typing import Any
 
 from scripts.handoff import transfers
 from scripts.hive import placement, registry
 from scripts.inbox.store import InboxStore
 from scripts.swarm import affinity
-from scripts.swarm.store import MASTER, SwarmError
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 
 LOST = "hive-lost"
 RECOVERY = """## Intent
@@ -66,10 +67,14 @@ def quiet_for(store, config, master, now_ms) -> int:
     return age if beat and age > config.master_move_grace * 1000 else 0
 
 
-def target(store, config, master, now_ms, to=""):
+def target(
+    store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: int, to: str = ""
+) -> str | placement.Wait:
     from scripts.hive.launch import _by_origin, loaded_hives
 
-    hives = placement.for_swarm(loaded_hives(store), config.slug)
+    hives = placement.master_hosts(placement.for_swarm(loaded_hives(store), config.slug), config.master_hives, now_ms)
+    if isinstance(hives, placement.Wait):
+        return hives
     hives = _by_origin([hive for hive in hives if to in ("", hive["id"])], config.repo)
     return placement.place(MASTER, master.harness, master.account, master.route_kind, config.repo, hives, now_ms)
 
@@ -95,13 +100,16 @@ def fail_over(slug, config, store, runtime, now_ms):
     return [f"moved master {master.name} off lost hive {master.hive}"]
 
 
-def order(store, slug, to, now_ms):
+def order(store: RedisStore, slug: str, to: str, now_ms: int) -> dict[str, Any]:
     """Order the live master to hand off so its successor starts on hive to."""
     master = affinity.live_master(store, slug)
     if master is None:
         raise SwarmError("no live master to move")
     if to == master.hive:
         raise SwarmError(f"the master already runs on hive {to}")
+    listed = store.config(slug).master_hives
+    if listed and to not in listed:
+        raise SwarmError(f"hive {to} is not in the master hive list: {', '.join(listed)}")
     record = registry.show(store.redis, to)
     if record is None or not registry.live(record, now_ms):
         raise SwarmError(f"hive {to} is not live")

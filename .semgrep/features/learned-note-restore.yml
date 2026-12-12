@@ -1,0 +1,16 @@
+rules:
+  - id: feature-learned-note-restore
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The restore of wrongly superseded learned notes keeps who restored a note, why and the record it undid.
+      This rule holds only that no module under scripts or hooks pops or deletes the retired key of a mapping
+      in place; the tests and the live check hold the restore, its cap and its refusals themselves.
+    pattern-either:
+      - pattern: $NOTE.pop("retired", ...)
+      - pattern: del $NOTE["retired"]
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'

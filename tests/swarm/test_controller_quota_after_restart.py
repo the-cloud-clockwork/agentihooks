@@ -27,6 +27,7 @@ def empty_pod(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(capacity.account_sessions, "codex_sessions_by_account", lambda: {})
     monkeypatch.setattr(capacity.account_sessions, "sessions_by_account", lambda **kwargs: {})
     monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.routing.reservation.master_account.load_logins", lambda environ: ())
 
 
 def _report(redis: Any, hive: str, sessions: int, used: int, now: float = NOW) -> None:

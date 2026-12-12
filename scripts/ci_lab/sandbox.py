@@ -13,9 +13,34 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts.ci_mutation.runner import run_process
+from scripts.ci_mutation.runner import measure_process
 
-__all__ = ["CannotRun", "Outcome", "PortAllocator", "PortRange", "Sandbox", "argv_for", "environment", "whitelist_key"]
+__all__ = [
+    "CannotRun",
+    "Outcome",
+    "PortAllocator",
+    "PortRange",
+    "Sandbox",
+    "argv_for",
+    "environment",
+    "take_peak",
+    "whitelist_key",
+]
+
+
+class _Peak(threading.local):
+    bytes: int = 0
+
+
+_PEAK = _Peak()
+
+
+def take_peak() -> int:
+    """Return the largest peak resident bytes a sandboxed run on this thread reached since the last take, and start
+    counting again from zero."""
+    peak = _PEAK.bytes
+    _PEAK.bytes = 0
+    return peak
 
 
 class CannotRun(RuntimeError):
@@ -138,6 +163,8 @@ class Sandbox:
                 Path(env[name]).mkdir(mode=0o700)
             log = directory / "log.txt"
             command = argv_for(argv, env, bwrap, self.readonly, net)
-            return Outcome(code=run_process(command, self.cwd, timeout, log), log=log)
+            code, peak = measure_process(command, self.cwd, timeout, log)
+            _PEAK.bytes = max(_PEAK.bytes, peak)
+            return Outcome(code=code, log=log)
         finally:
             self.ports.give(ports)

@@ -49,7 +49,11 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
         "Install Semgrep",
         "Install PyYAML",
         "Check out the protected grader",
+        "Shared Thread patches keep an exact shrinking baseline",
+        "Retain every shared Thread patch identity",
         "Outage rules for tests hold on every test file",
+        "Ledger load CPU budgets grade the executable gate",
+        "Ledger load CPU source guard detects faults and accepts separate processes",
         "New test waits keep a bound of ten seconds or more",
         "Rule exceptions only shrink",
         "Resolve the merge base of the head and the base",
@@ -700,7 +704,8 @@ def test_the_exceptions_step_refuses_a_head_that_grows_an_allowlist(tmp_path: Pa
 
 def test_scan_excludes_only_the_mutable_action_tag_rule():
     assert _jobs()["scan"]["steps"][-1]["env"]["EXCLUDE_RULES"].split() == [
-        "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag"
+        "yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag",
+        "hive-thread-mock-alive-leaks",
     ]
 
 
@@ -895,10 +900,17 @@ def test_feature_tests_install_semgrep_with_the_scan_check_and_pin() -> None:
     assert (feature["run"], feature["env"]) == (scan["run"], scan["env"])
 
 
-def test_no_semgrep_job_or_step_can_pass_on_a_skip_or_an_error():
+def test_no_semgrep_job_or_step_can_pass_on_a_skip_or_an_error() -> None:
     jobs = _jobs()
     assert not {"if", "continue-on-error"} & (set(jobs["scan"]) | set(jobs["charts"]))
-    assert all("if" not in step and "continue-on-error" not in step for job in jobs.values() for step in job["steps"])
+    for job in jobs.values():
+        for step in job["steps"]:
+            assert "continue-on-error" not in step
+            if "if" in step:
+                assert step["name"] == "Retain every shared Thread patch identity"
+                assert step["uses"] == "./.github/actions/retry-upload"
+                assert step["if"] == "always()"
+                assert step["with"]["if-no-files-found"] == "error"
 
 
 def test_wrapper_holds_only_read_permission():

@@ -2,6 +2,9 @@ from dataclasses import dataclass
 
 type Vector = tuple[float, ...]
 
+RELEVANCE_FLOOR = 0.5
+SIMILARITY_FLOOR = 0.7
+
 
 @dataclass(frozen=True)
 class Instruction:
@@ -13,6 +16,15 @@ class Instruction:
 class Candidate:
     instruction: Instruction
     score: float
+
+
+@dataclass(frozen=True)
+class Floors:
+    """The lowest reranker relevance a candidate needs to reach the judge, and the lowest cosine to the new
+    instruction a stored one needs to reach the reranker."""
+
+    relevance: float = RELEVANCE_FLOOR
+    similarity: float = SIMILARITY_FLOOR
 
 
 @dataclass(frozen=True)

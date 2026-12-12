@@ -1,0 +1,11 @@
+{
+  "id": "tick-tests-run-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-tests-run-read",
+  "behaviour": "The tick GitHub fake blocks cached Actions run fetch callbacks and preserves its offline failure boundary.",
+  "seam": "tick_github fixture and github_reads.run fetch boundary",
+  "tests": [
+    "tests/swarm/test_command_runner.py::test_tick_fake_blocks_cached_run_fetch"
+  ],
+  "semgrep_rule": "tick-github-fakes-cached-run"
+}

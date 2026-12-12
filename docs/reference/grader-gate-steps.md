@@ -79,6 +79,7 @@ manual dispatches. `lint` and `semgrep` are also skipped when the
 | --- | --- | --- | --- |
 | Tests `lint-actions` | `Refuse marker key vector drift from kernel dev` | `python -m scripts.ci_marker_vectors`, run from `$RUNNER_TEMP/grader` | `tests/fixtures/marker-idempotency-vectors.json` under `--root "$GITHUB_WORKSPACE"` |
 | Tests `lint-actions` | `Hold the static gates the released lab reads equal to the gates the head reads` | `python -m scripts.ci_lab.discovery_parity`, run from `$RUNNER_TEMP/grader`, or from the head while the grader holds no copy of the module, which only the pull request that introduces it meets | The workflow, its registry and its exclusion catalog under `--head "$GITHUB_WORKSPACE"`, read once by the `scripts` folder of `main` and once by the head's own, and those under `--base "$RUNNER_TEMP/base"`, read by the `scripts` folder of `main` |
+| Tests `lint-actions` | `Hold the compiled master persona to its room under the ceiling` | `python -m scripts.ci_persona_room`, run from `$RUNNER_TEMP/grader`, or from the head while the grader holds no copy of the module, which only the pull request that introduces it meets | The master role under `--agentihooks "$GITHUB_WORKSPACE"`, compiled by the head's own `agentihooks profile persona master` with bundle `dev` under `--bundle "$RUNNER_TEMP/bundle"`, the kernel's brain profile under `--linked` and the swarm brain overlay |
 | Tests `lint` | `Lint check` | `ruff check` with the grader's `pyproject.toml` | The code. A second `ruff check` also applies the head's own config, so a rule the head adds holds too |
 | Tests `lint` | `Format check` | `ruff format --check` with the grader's `pyproject.toml` | The code |
 | Tests `lint` | `Check every pull request job is a need of Gate Required` | `python -m scripts.ci_wiring`, run from `$RUNNER_TEMP/grader` | The workflows under `--root "$GITHUB_WORKSPACE"` |
@@ -482,6 +483,10 @@ The counts follow the charts and values files under `deploy`.
 | --- | --- | --- | --- |
 | `scripts.ci_marker_vectors` | `kernel_vectors` | required | Path to the kernel's `marker-idempotency-vectors.json` |
 | `scripts.ci_marker_vectors` | `--root` | The checkout holding the script | Tree whose `tests/fixtures/marker-idempotency-vectors.json` is compared |
+| `scripts.ci_persona_room` | `--agentihooks` | required | The checkout whose master role is compiled, by that checkout's own renderer |
+| `scripts.ci_persona_room` | `--bundle` | required | The bundle the persona compiles with |
+| `scripts.ci_persona_room` | `--linked NAME=PATH` | none | A linked profile the persona must carry; repeat for more |
+| `scripts.ci_persona_room` | `--home` | required | A new folder for the compiler's home; an existing one is refused |
 | `chart_pod_templates.py`, `chart_timers.py` | `--root` | The checkout holding the script | Tree whose `deploy` charts are rendered |
 
 No environment variable changes these steps. The grader revision follows the
@@ -490,6 +495,7 @@ event, as described under [The protected grader checkout](#the-protected-grader-
 | Script | Exit 0 | Exit 1 |
 | --- | --- | --- |
 | `scripts.ci_marker_vectors` | The fixture matches the kernel file | The bytes differ, or the fixture is missing |
+| `scripts.ci_persona_room` | The master persona keeps at least 5000 characters of room under the 150000 character ceiling | It keeps less, it does not compile, or it was compiled without a linked profile or the swarm brain overlay |
 | `chart_timers.py` | No chart renders a CronJob and every render succeeds | No chart under `deploy`, a CronJob renders, or a render fails |
 | `chart_pod_templates.py` | No pod template changes with the chart version | No chart under `deploy`, a pod template changes, a render fails, or no pod template was compared |
 

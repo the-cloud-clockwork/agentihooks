@@ -87,7 +87,7 @@ all = [
 dev = [
     "setuptools-scm>=9.2",
     "Pillow>=10.0",
-    "pytest>=8.0,<9.2",
+    "pytest>=8.2,<9.2",
     "pytest-cov>=5.0",
     "pytest-xdist>=3.5",
     "pytest-split>=0.10",
@@ -125,7 +125,7 @@ include = ["hooks*", "scripts*", "profiles*"]
 "hooks.context" = ["data/*.json"]
 # systemd unit template for the network-transport agentihooks MCP daemon. Lives
 # under scripts/ so AGENTIHOOKS_ROOT-relative resolution works from a wheel too.
-"scripts" = ["packaging/**/*.template"]
+"scripts" = ["packaging/**/*.template", "packaging/herdr.json"]
 "scripts.swarm_v2.worker" = ["*.sh"]
 "scripts.host_guard" = ["*.sh", "*.json"]
 "scripts.evidence" = ["*.json"]

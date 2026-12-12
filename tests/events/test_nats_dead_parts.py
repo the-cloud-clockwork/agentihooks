@@ -35,7 +35,7 @@ def test_full_size_dead_letters_recover_without_the_source_and_hide_parts(
             published = bus._loop.run(bus._js.publish("ci.lab.head.push", payload))
             assert published.stream == nats.LAB_STREAM
             with monkeypatch.context() as patch:
-                patch.setattr(nats.Msg, "term", refuse)
+                patch.setattr(nats, "_term", refuse)
                 with pytest.raises(OSError, match="^termination lost$"):
                     consumer.fetch(1, 100)
             before = bus._loop.run(bus._js.stream_info(nats.DEAD_STREAM)).state

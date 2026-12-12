@@ -1,0 +1,16 @@
+{
+  "id": "ledger-load-process-cpu-budgets",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-48774324293-0",
+  "behaviour": "The ledger load gate grades unrounded writer and read server CPU windows independently against base-selected limits, requires reader samples only for paired servers and supplies a fixed reader limit for legacy base revisions.",
+  "seam": "Load gate run, verdict and base budget parsing",
+  "semgrep_rule": "feature-ledger-load-process-cpu-budgets",
+  "tests": [
+    "tests/ledger_load/test_gate.py::test_each_server_has_its_own_unrounded_cpu_budget",
+    "tests/ledger_load/test_gate.py::test_a_legacy_base_supplies_the_fixed_reader_cpu_budget",
+    "tests/ledger_load/test_gate.py::test_reader_cpu_uses_the_stricter_budget",
+    "tests/ledger_load/test_gate.py::test_paired_cpu_verdict_requires_a_reader_window",
+    "tests/ledger_load/test_gate.py::test_process_cpu_grading_preserves_request_failures",
+    "tests/ledger_load/test_gate.py::test_static_scan_preserves_test_tree_exclusions"
+  ]
+}

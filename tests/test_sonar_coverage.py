@@ -616,11 +616,12 @@ def test_the_xml_split_keeps_each_folder_whole_and_balances_the_parts_by_size(
     assert module.split(["gone/x.py"], 4) == [["gone/x.py"]]
 
 
-def test_coverage_options_do_not_reach_nested_test_runners(tmp_path):
+def test_coverage_options_do_not_reach_nested_test_runners(tmp_path: Path) -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     step = next(step for step in workflow["jobs"]["unit"]["steps"] if step.get("name") == "Run tests")
     invocation = shlex.split(step["run"].partition("ci_cpu_quota) && ")[2].split(" tests/", 1)[0])
-    invocation[0] = sys.executable
+    assert invocation[:4] == ["env", "-u", "CI_QUEUE_TOKEN", "python"]
+    invocation[3] = sys.executable
     fixture = tmp_path / "test_environment.py"
     fixture.write_text("import os\ndef test_nested_runner_environment():\n    assert not os.getenv('PYTEST_ADDOPTS')\n")
     result = subprocess.run(

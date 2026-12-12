@@ -1,0 +1,11 @@
+{
+  "id": "size-measure-pool-children-start-fresh",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-size-pool-shutdown-hang",
+  "behaviour": "The size measurement parses the files that can break the function length limit in a process pool whose children start with the spawn start method, so no child inherits the pytest worker's descriptors or lock state. When the per test timeout ends a worker stuck in that pool, its children hold no copy of the worker's channel, so the controller sees the worker exit and replaces it within seconds instead of the unit leg waiting until its step limit. The measured units and values are the same as with a forked pool.",
+  "seam": "scripts.size_limits.measure",
+  "semgrep_rule": "feature-size-measure-pool-children-start-fresh",
+  "tests": [
+    "tests/test_size_limits.py::test_the_measure_pool_starts_its_children_with_spawn"
+  ]
+}

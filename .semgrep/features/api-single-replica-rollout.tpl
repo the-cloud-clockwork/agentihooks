@@ -1,0 +1,51 @@
+# ruleid: feature-api-single-replica-rollout
+replicas: {{ $replicas }}
+selector: {}
+
+# ruleid: feature-api-single-replica-rollout
+replicas: {{ $replicas }}
+{{- if eq $replicas 1 }}
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 1
+{{- end }}
+
+# ruleid: feature-api-single-replica-rollout
+replicas: {{ $replicas }}
+{{- if ne $replicas 1 }}
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+{{- end }}
+
+# ruleid: feature-api-single-replica-rollout
+replicas: {{ $replicas }}
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+
+# ruleid: feature-api-single-replica-rollout
+replicas: {{ $replicas }}
+{{- if eq $replicas 1 }}
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 0
+{{- end }}
+
+# ok: feature-api-single-replica-rollout
+replicas: {{ $replicas }}
+{{- if eq $replicas 1 }}
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+{{- end }}

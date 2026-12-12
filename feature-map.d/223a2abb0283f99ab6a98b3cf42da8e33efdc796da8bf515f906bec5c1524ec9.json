@@ -1,0 +1,12 @@
+{
+  "id": "balance-slot-line-mark",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-hook",
+  "behaviour": "The agents quota balance table closes and marks every master slot account row at or below seventy percent of the week left with the slot gate reason, and leaves API rows and non slot accounts open.",
+  "seam": "scripts.agents_quota.balance_table, with_slot_gate and scripts.routing.master_account.row_marks over scripts.routing.reservation.slot_gate",
+  "tests": [
+    "tests/test_agents_quota.py::test_the_balance_closes_every_slot_account_at_70_percent_left",
+    "tests/test_agents_quota.py::test_the_balance_table_marks_each_slot_account_with_the_70_percent_line",
+    "tests/routing/test_master_account.py::test_row_marks_carry_the_current_account_the_claude_master_and_the_slot_line"
+  ]
+}

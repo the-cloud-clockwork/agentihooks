@@ -2,9 +2,11 @@ import argparse
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from scripts.inbox import warrant
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
         enhance_sweep,
+        instruction_cli,
         launch_starts,
         master_drill,
         night_watch_drill,
@@ -16,6 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
         MATURITIES,
         __doc__,
         cmd_blockers,
+        cmd_demote,
         cmd_panic,
         cmd_reindex,
         cmd_swarm_tick,
@@ -191,15 +194,27 @@ def build_parser() -> argparse.ArgumentParser:
     learned.add_argument("--all", action="store_true", help="list every seat instead of the caller and shared guidance")
     learned.add_argument("--maturity", choices=MATURITIES, default=DEFAULT_MATURITY)
     learned.add_argument("--prune", action="store_true", help="retire excess non canon notes across every seat")
+    learned.add_argument("--warrant", default="", help=warrant.HELP)
+    learned.add_argument(
+        "--retired", action="store_true", help="list the retired notes, each with who, why and successor"
+    )
     promote = sub.add_parser("promote")
     promote.add_argument("seat")
     promote.add_argument("number", type=int)
     promote.add_argument("maturity", choices=MATURITIES)
     promote.add_argument("--reason", required=True)
+    promote.add_argument("--warrant", default="", help=warrant.HELP)
+    demote = sub.add_parser("demote")
+    demote.set_defaults(handler=cmd_demote)
+    demote.add_argument("seat")
+    demote.add_argument("number", type=int)
+    demote.add_argument("maturity", choices=MATURITIES)
+    demote.add_argument("--reason", required=True)
     retire = sub.add_parser("retire")
     retire.add_argument("seat")
     retire.add_argument("number", type=int)
     retire.add_argument("--reason", required=True)
+    retire.add_argument("--successor", type=int, help="the live note of the same seat that replaces this one")
     channel = sub.add_parser("masters-channel").add_subparsers(dest="action", required=True)
     channel.add_parser("say").add_argument("text")
     channel.add_parser("read").add_argument("--all", action="store_true")
@@ -207,6 +222,9 @@ def build_parser() -> argparse.ArgumentParser:
     culture.add_parser("set").add_argument("file")
     culture.add_parser("add").add_argument("text")
     culture.add_parser("show")
+    culture_check = culture.add_parser("check")
+    culture_check.add_argument("--bundle", default="")
+    culture_check.set_defaults(handler=instruction_cli.check)
     sub.add_parser("reindex").set_defaults(handler=cmd_reindex)
     expert_commands.register(sub)
     say = sub.add_parser("say")

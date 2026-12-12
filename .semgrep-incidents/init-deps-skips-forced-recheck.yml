@@ -1,0 +1,21 @@
+rules:
+- id: init-deps-skips-forced-recheck
+  languages:
+  - python
+  severity: ERROR
+  message: Init must force dependency preflight after installing settings, and forced preflight must bypass both
+    fresh stamp checks so new MCP dependencies are installed on the automation VM.
+  paths:
+    include:
+    - /scripts/install.py
+    - /scripts/deps_preflight.py
+    - init-deps-skips-forced-recheck.test.py
+  pattern-either:
+  - patterns:
+    - pattern-inside: "def cmd_init_unified(...):\n    ...\n"
+    - pattern: deps_preflight.ensure(...)
+    - pattern-not: deps_preflight.ensure(..., force=True, ...)
+  - patterns:
+    - pattern-inside: "def ensure(...):\n    ...\n"
+    - pattern: stamp_fresh(...)
+    - pattern-not-inside: not force and stamp_fresh(...)

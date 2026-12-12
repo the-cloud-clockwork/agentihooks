@@ -1,0 +1,20 @@
+rules:
+  - id: feature-private-dependency-auth
+    languages: [python]
+    severity: ERROR
+    message: Private dependency installers pass the shared gh credential environment to subprocesses.
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              def _run_install(...):
+                  ...
+          - pattern-inside: |
+              def call(...):
+                  ...
+      - pattern: subprocess.run(...)
+      - pattern-not: subprocess.run(..., env=dependency_environment.install_environment(), ...)
+    paths:
+      include:
+        - /scripts/deps_preflight.py
+        - /scripts/tool_deps.py
+        - private-dependency-auth.test.py

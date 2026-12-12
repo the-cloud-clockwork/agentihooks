@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 from scripts.swarm import hash_pages, lease
-from scripts.swarm.store import PREFIX, AgentRecord, RedisStore
+from scripts.swarm.store import MASTER, PREFIX, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2.runtime.base import LOCAL
 
 PENDING_MS = 300000
@@ -128,10 +128,11 @@ def live() -> set[str]:
 
 
 def is_master(name: str) -> bool:
-    """Whether a session name is a master's, by address, plain herdr name or title; masters hold no worker slot."""
+    """Whether a session name is a master's or a slave's, by address, plain herdr name or master title; neither holds
+    a worker slot."""
     from scripts.swarm_v2.masters import is_title
 
-    return name.startswith(("master@", "master-")) or is_title(name)
+    return name.startswith(("master@", "master-", "slave@", "slave-")) or is_title(name)
 
 
 def _workers(records: dict, own: str | None, cache: PassCache | None = None) -> set[str]:
@@ -144,13 +145,13 @@ def _pending(record, own: str | None, age: int) -> bool:
     return age < PENDING_MS and (record is None or (record[0] != own and record[1].state == STARTING))
 
 
-def _local_worker(agent) -> bool:
+def _local_worker(agent: AgentRecord) -> bool:
     from scripts.swarm.commands import hive_id
 
     return (
         agent.runtime_backend == LOCAL
         and agent.hive in ("", hive_id())
-        and agent.lane != "master"
+        and agent.lane not in (MASTER, SLAVE)
         and agent.state not in ("finished", "ended")
         and (agent.state != STARTING or bool(agent.pane_id))
     )

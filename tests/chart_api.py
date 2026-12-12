@@ -66,6 +66,33 @@ def env_values(workload: dict) -> dict[str, str | None]:
     return {row["name"]: row.get("value") for row in container(workload).get("env", [])}
 
 
+def rollout_spec_problems(label: str, spec: dict) -> list[str]:
+    if spec.get("replicas") == 1:
+        expected = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}
+        strategy = spec.get("strategy", {})
+        if strategy != expected or any(type(value) is not int for value in strategy["rollingUpdate"].values()):
+            return [f"{label} singleton strategy is {strategy}, expected numeric zero surge and one unavailable"]
+    elif "strategy" in spec:
+        return [f"{label} multiple replica strategy must be absent"]
+    return []
+
+
+def rollout_problems(chart: str) -> list[str]:
+    found = []
+    for replicas in (1, 2, 3):
+        label = f"an api with {replicas} replicas"
+        result = render(chart, *ENABLED, "--set", f"api.replicas={replicas}")
+        docs = {} if result.returncode else named(result.stdout, API)
+        if "Deployment" not in docs:
+            found.append(f"{label} renders no Deployment: {result.stderr.strip()}")
+            continue
+        spec = docs["Deployment"]["spec"]
+        if spec.get("replicas") != replicas:
+            found.append(f"{label} renders {spec.get('replicas')} replicas")
+        found += rollout_spec_problems(label, spec)
+    return found
+
+
 def deployment_problems(label: str, docs: dict[str, dict], port: int, tls: bool) -> list[str]:
     if "Deployment" not in docs:
         return [f"{label} renders no Deployment named {API}"]
@@ -265,7 +292,14 @@ def problems(chart: str) -> list[str]:
         result = render(chart, *extra)
         if result.returncode or named(result.stdout, API):
             found.append(f"{label} renders the api service or fails to render: {result.stderr.strip()}")
-    return found + workload_problems(chart) + tls_problems(chart) + mirror_problems(chart) + budget_problems(chart)
+    return (
+        found
+        + workload_problems(chart)
+        + tls_problems(chart)
+        + mirror_problems(chart)
+        + budget_problems(chart)
+        + rollout_problems(chart)
+    )
 
 
 if __name__ == "__main__":
