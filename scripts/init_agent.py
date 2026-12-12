@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from scripts import agent_choice, claude_trust, gh_config, herdr_host, herdr_panes, operator_env
+from scripts import agent_choice, claude_trust, gh_config, herdr_host, herdr_panes, launch_admission, operator_env
 from scripts.swarm import brain_binding, effort_range
 from scripts.targets.codex_target import codex_home, restore_hook_order
 
@@ -226,9 +226,10 @@ def _swarm_exports(environ: dict[str, str]) -> str:
 
 def _quick_exports(environ: dict[str, str]) -> str:
     """A quick swarm seat's variables, which a pane it did not create cannot receive from herdr."""
+    from scripts.launch_admission import EXPORTS
     from scripts.quick.member import DIR_ENV, QUICK_ENV, SEAT_ENV
 
-    names = (QUICK_ENV, SEAT_ENV, DIR_ENV)
+    names = (QUICK_ENV, SEAT_ENV, DIR_ENV, *EXPORTS)
     return "".join(f"export {name}={shlex.quote(environ[name])}\n" for name in names if environ.get(name))
 
 
@@ -1171,6 +1172,17 @@ def _unrouted(args: argparse.Namespace, route: dict[str, str]) -> tuple[str, str
     return "routed_only=failed", "the agent was not routed to an account, so the launch failed"
 
 
+def _check_successor(args: argparse.Namespace, environ: dict[str, str], name: str, agent: str) -> None:
+    if args.handoff or environ.get("AGENTIHOOKS_SUCCESSOR_ADMISSION"):
+        from scripts import launch_admission
+
+        launch_admission.check(environ, name, agent, dry_run=args.dry_run)
+        environ["AGENTIHOOKS_SUCCESSOR_ADMISSION"] = "1"
+        if args.execution:
+            environ["AGENTIHOOKS_SLOT_EXECUTION"] = args.execution
+
+
+@launch_admission.attempt
 def main(
     argv: list[str] | None = None,
     environ: dict[str, str] | None = None,
@@ -1207,6 +1219,7 @@ def main(
                 raise ValueError("--handoff needs the handoff document as --prompt-file")
         _bind_brain(active_env)
         claude_args = _prepare_profile(args, agent, claude_args, active_env)
+        _check_successor(args, active_env, name, agent)
         claude_args = effort_range.launch_args(agent, claude_args, active_env)
         if not args.dry_run:
             from scripts.scheduler.service import ensure_running

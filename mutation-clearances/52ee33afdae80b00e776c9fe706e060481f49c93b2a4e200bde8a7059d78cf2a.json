@@ -1,0 +1,6 @@
+{
+  "scripts/launch_admission.py:scripts.launch_admission.x__records:3c7ccbda81654baf2da369ec869462d2bb4d41332ed3a899677f9de6bc779229": {
+    "reader": "standards-reader",
+    "reason": "Only the typing.cast type argument changes; the runtime value is identical."
+  }
+}
