@@ -1,6 +1,7 @@
 """A hive master marked working by the start watch on its own hook beat still completes its acknowledgement."""
 
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
@@ -8,9 +9,11 @@ import pytest
 from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_master_fallback_launch import master
 
+if TYPE_CHECKING:
+    from scripts.swarm_v2.runtime.base import Outcome
 
-@pytest.mark.feature("hive-master-ack-after-start-watch")
-def test_a_master_the_start_watch_marked_working_before_its_ack_completes(setup: SimpleNamespace) -> None:
+
+def launch_master(setup: SimpleNamespace) -> "Outcome":
     from scripts.hive import orders
     from scripts.swarm import idle, lease, master_start, tick
     from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
@@ -45,8 +48,14 @@ def test_a_master_the_start_watch_marked_working_before_its_ack_completes(setup:
         assert consumer.poll() == 1
 
     setup.launcher.sleep = consume
-    outcome = setup.launcher.spawn(SpawnRequest(setup.config, "master", name, task))
+    return setup.launcher.spawn(SpawnRequest(setup.config, "master", name, task))
+
+
+@pytest.mark.feature("hive-master-ack-after-start-watch")
+def test_a_master_the_start_watch_marked_working_before_its_ack_completes(setup: SimpleNamespace) -> None:
+    outcome = launch_master(setup)
     assert outcome.ok
+    slug = setup.config.slug
     target = {"host_id": "remote", "process_namespace": "namespace", "pid": 12, "pid_start": 34}
     stored = setup.store.execution_registry.get(slug, outcome.value.execution.execution_id)
     assert (stored.state, stored.runtime_target, stored.pane_id) == ("working", target, "pane")
@@ -68,16 +77,19 @@ def test_a_worker_marked_working_before_its_ack_is_still_refused(setup: SimpleNa
 
 
 @pytest.mark.feature("hive-master-ack-after-start-watch")
-def test_a_working_master_bound_to_another_host_is_still_refused(setup: SimpleNamespace) -> None:
+def test_a_working_master_acknowledged_for_another_host_is_still_refused(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from dataclasses import replace
 
-    from scripts.hive import placement
+    from scripts.hive.orders import Ack, LaunchOrder
     from scripts.swarm.store import SwarmError
-    from tests.hive.test_controller_launch import live_order
 
-    _, order, ack = live_order(setup)
-    admitted = setup.store.execution_registry.get("fixture", order.execution_id)
-    moved = replace(admitted, lane=placement.MASTER, state="working", runtime_target={"host_id": "elsewhere"})
-    setup.store.execution_registry.update("fixture", moved)
+    completed = setup.launcher.complete
+
+    def elsewhere(order: LaunchOrder, ack: Ack) -> "Outcome":
+        return completed(replace(order, hive="elsewhere"), ack)
+
+    monkeypatch.setattr(setup.launcher, "complete", elsewhere)
     with pytest.raises(SwarmError, match="runtime target expected"):
-        setup.launcher.complete(order, ack)
+        launch_master(setup)
