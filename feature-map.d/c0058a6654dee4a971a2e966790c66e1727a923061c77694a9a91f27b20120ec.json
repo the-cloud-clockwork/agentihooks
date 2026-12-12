@@ -13,6 +13,6 @@
     "tests/test_profile_homes.py::test_retire_removes_every_home_and_the_name_and_keeps_codex_rollouts",
     "tests/test_profile_homes.py::test_retire_removes_a_legacy_folder",
     "tests/test_profile_homes.py::test_retire_spares_a_home_in_use_or_inside_the_launch_grace",
-    "tests/test_profile_render.py::test_init_retires_a_home_whose_profile_the_bundle_stopped_shipping"
+    "tests/test_profile_shipped.py::test_init_retires_a_home_whose_profile_the_bundle_stopped_shipping"
   ]
 }
