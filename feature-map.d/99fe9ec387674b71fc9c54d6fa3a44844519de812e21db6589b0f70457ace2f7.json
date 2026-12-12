@@ -1,0 +1,18 @@
+{
+  "id": "hive-required-env-report",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-required-env-report",
+  "behaviour": "Each hive's published configuration snapshot carries a required section naming the OpenBao address and token and the hive join keys, the join keys only on a member hive since the controller hive never joins itself, each as set or missing in the process environment, an empty value counted missing and no value ever published; agentihooks hive compare --required prints one line per live hive, complete, the missing names, or that it published no report, and exits 1 when any live hive misses one, else 0; plain compare ignores the section.",
+  "seam": "scripts.hive.config.snapshot required section and agentihooks hive compare --required",
+  "tests": [
+    "tests/hive/test_required_env.py::test_the_required_names_are_the_openbao_address_and_token_and_the_hive_join_keys",
+    "tests/hive/test_required_env.py::test_the_snapshot_reports_set_empty_and_missing_required_keys_without_values",
+    "tests/hive/test_required_env.py::test_compare_required_lists_each_live_hive_missing_a_key_and_exits_one",
+    "tests/hive/test_required_env.py::test_compare_required_exits_one_when_a_single_live_hive_falls_short",
+    "tests/hive/test_required_env.py::test_compare_required_exits_zero_when_every_live_hive_has_every_key",
+    "tests/hive/test_required_env.py::test_compare_help_describes_the_required_flag",
+    "tests/hive/test_required_env.py::test_plain_compare_ignores_the_required_section",
+    "tests/hive/test_required_env.py::test_the_controller_hive_requires_only_the_openbao_keys",
+    "tests/hive/test_required_env.py::test_compare_required_exits_zero_for_a_controller_hive_without_join_keys"
+  ]
+}

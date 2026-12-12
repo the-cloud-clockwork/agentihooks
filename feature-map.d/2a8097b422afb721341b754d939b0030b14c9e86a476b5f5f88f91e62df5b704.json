@@ -1,0 +1,15 @@
+{
+  "id": "master-login-owner-drops-dead-holders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-owner-dead-holders",
+  "behaviour": "Every hive daemon beat, before it publishes the master logins, and every master launch rewrite each master login slot owner record without the holders whose process is gone and without an alone mark whose holder is gone, keeping the epoch and live holders, and leave a record whose holders all live unwritten, so a master that exited by exec never stays named as a holder of a slot nobody claims again.",
+  "seam": "master_claude_login.prune_all over the slot owner records, called by the hive daemon beat and by the master launch claim",
+  "tests": [
+    "tests/test_master_claude_login.py::test_prune_drops_dead_holders_and_their_alone_mark_and_keeps_the_epoch",
+    "tests/test_master_claude_login.py::test_prune_drops_an_alone_mark_whose_holder_is_gone",
+    "tests/test_master_claude_login.py::test_prune_leaves_live_records_unwritten_and_creates_no_slot",
+    "tests/test_master_claude_login.py::test_a_master_launch_prunes_dead_holders_from_every_slot",
+    "tests/hive/test_daemon.py::test_each_beat_prunes_dead_master_login_holders"
+  ],
+  "semgrep_rule": "master-login-beat-prunes-owners"
+}

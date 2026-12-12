@@ -7,6 +7,7 @@ FROM ${BASE_IMAGE} AS tool-downloads
 ARG TARGETARCH
 COPY docker/swarm-node/versions.lock docker/swarm-node/requirements.lock /opt/swarm-node/
 COPY scripts/swarm_v2/worker_image.py /opt/swarm-node/worker_image.py
+COPY scripts/packaging/herdr.json /opt/swarm-node/herdr.json
 RUN mkdir -p /downloads/tools \
     && python /opt/swarm-node/worker_image.py download --architecture "$TARGETARCH" --cache /downloads/tools
 
@@ -21,6 +22,7 @@ ENV PATH=/opt/venv/bin:$PATH \
 WORKDIR /build
 COPY docker/swarm-node/versions.lock docker/swarm-node/requirements.lock /opt/swarm-node/
 COPY scripts/swarm_v2/worker_image.py /opt/swarm-node/worker_image.py
+COPY scripts/packaging/herdr.json /opt/swarm-node/herdr.json
 COPY docker/swarm-node/supervisor.py docker/swarm-node/health.py docker/swarm-node/entrypoint.sh docker/swarm-node/layout.json docker/swarm-node/cache-policy.json /opt/swarm-node/
 COPY docker/swarm-node/ssh/ /opt/swarm-node/ssh/
 RUN python /opt/swarm-node/worker_image.py validate --architecture "$TARGETARCH" --base-image "$BASE_IMAGE" \

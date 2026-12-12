@@ -149,6 +149,7 @@ def test_front_login_checks_the_claim_and_releases_it_on_auth_failure(tmp_path, 
     monkeypatch.setattr(native_login, "check", authenticate)
     monkeypatch.setattr(native_login, "rejected", lambda *_: False)
     monkeypatch.setattr(login, "release", release)
+    monkeypatch.setattr(login, "move", lambda *_: None)
     monkeypatch.setattr(login, "numbers", lambda: [1, 2])
     monkeypatch.setattr(login, "home", lambda number: tmp_path / {1: "one", 2: "two"}[number])
     if expired:
@@ -177,10 +178,63 @@ def test_front_login_refuses_a_revoked_login_that_passes_the_local_status(tmp_pa
     monkeypatch.setattr(native_login, "check", lambda *_: dict(native_login.PROOF))
     monkeypatch.setattr(native_login, "rejected", probed)
     monkeypatch.setattr(login, "release", release)
+    monkeypatch.setattr(login, "move", lambda *_: None)
     with pytest.raises(login.LoginRefused) as refused:
         claude_ai._front(environ, tmp_path)
     assert str(refused.value) == native_login.EXPIRED
     probed.assert_called_once_with(child, "two")
+    release.assert_called_once_with(target, environ)
+
+
+@pytest.mark.feature("front-door-expired-slot-moves-to-next-login")
+@pytest.mark.parametrize("revoked", [False, True])
+def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revoked: bool
+) -> None:
+    from unittest.mock import Mock
+
+    environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
+    refused, kept = tmp_path / "one", tmp_path / "two"
+    children = {"one": {"CLAUDE_CONFIG_DIR": str(refused)}, "two": {"CLAUDE_CONFIG_DIR": str(kept)}}
+
+    def check(child: dict[str, str], found: str) -> dict[str, object]:
+        if found == "one" and not revoked:
+            raise native_login.LoginError(native_login.EXPIRED)
+        return dict(native_login.PROOF)
+
+    moved = Mock(return_value=(kept, "two"))
+    release = Mock()
+    monkeypatch.setattr(login, "prepare", lambda *_: (refused, "one"))
+    monkeypatch.setattr(login, "child", lambda environ, target, found: children[found])
+    monkeypatch.setattr(native_login, "check", check)
+    monkeypatch.setattr(native_login, "rejected", lambda child, found: revoked and found == "one")
+    monkeypatch.setattr(login, "move", moved)
+    monkeypatch.setattr(login, "release", release)
+    monkeypatch.setattr(login, "numbers", lambda: [1, 2])
+    monkeypatch.setattr(login, "home", lambda number: tmp_path / {1: "one", 2: "two"}[number])
+    assert claude_ai._front(environ, tmp_path) == (children["two"], "two", 2)
+    moved.assert_called_once_with(environ, tmp_path, refused)
+    release.assert_not_called()
+
+
+@pytest.mark.feature("front-door-expired-slot-moves-to-next-login")
+def test_front_login_keeps_an_unchecked_claim_off_the_failed_list_and_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
+    target = tmp_path / "one"
+    moved, release = Mock(return_value=(tmp_path / "two", "two")), Mock()
+    monkeypatch.setattr(login, "prepare", lambda *_: (target, "one"))
+    monkeypatch.setattr(login, "child", lambda *_: {"CLAUDE_CONFIG_DIR": str(target)})
+    monkeypatch.setattr(native_login, "check", Mock(side_effect=native_login.LoginError(native_login.UNAVAILABLE)))
+    monkeypatch.setattr(login, "move", moved)
+    monkeypatch.setattr(login, "release", release)
+    with pytest.raises(login.LoginRefused) as refused:
+        claude_ai._front(environ, tmp_path)
+    assert str(refused.value) == native_login.UNAVAILABLE
+    moved.assert_not_called()
     release.assert_called_once_with(target, environ)
 
 

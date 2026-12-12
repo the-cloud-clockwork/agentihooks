@@ -124,11 +124,17 @@ def recording(patch: pytest.MonkeyPatch, writes: list[dict[str, str]]) -> None:
 
 
 def run(path: Path, corpus: Corpus, full: bool, plant: str | None = None) -> dict[str, Any]:
-    """One replay of ``corpus`` on the warm write path, or forced onto the full rebuild, with what every write stored
-    and the rows stored at the end."""
+    """One replay of ``corpus`` on the warm write path, or forced onto the full rebuild, with the corpus it read, what
+    every write stored and the rows stored at the end."""
     writes: list[dict[str, str]] = []
+    read: list[dict[str, Any]] = []
+
+    def reading() -> dict[str, Any]:
+        read.append(corpus())
+        return read[-1]
+
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(replay, "corpus", corpus)
+        patch.setattr(replay, "corpus", reading)
         numbered(patch)
         if full:
             patch.setattr(Entry, "for_write", full_copy)
@@ -136,13 +142,13 @@ def run(path: Path, corpus: Corpus, full: bool, plant: str | None = None) -> dic
             planting(patch, plant)
         recording(patch, writes)
         report = replay.replay(path, patch)
-    return {**report, "writes": writes, "rows": persisted(path / "ledger.sqlite3")}
+    return {**report, "corpus": read, "writes": writes, "rows": persisted(path / "ledger.sqlite3")}
 
 
 @pytest.fixture(scope="module")
 def recorded() -> dict[str, Any]:
-    """The recorded corpus, read once."""
-    return replay.corpus()
+    """The recorded corpus cut by ``trimmed``, read once."""
+    return trimmed()
 
 
 @pytest.fixture(scope="module")
@@ -205,3 +211,16 @@ def test_warm_writes_encode_fewer_bytes_inside_the_storage_write_than_the_full_r
     partial: dict[str, Any], full: dict[str, Any]
 ) -> None:
     assert 0 < partial["storage_write_serialized_bytes"] < full["storage_write_serialized_bytes"]
+
+
+@pytest.mark.feature("ledger-write-partial-rebuild")
+def test_the_replayed_corpus_holds_at_most_kept_unnamed_tasks_followups_and_events(
+    partial: dict[str, Any], full: dict[str, Any]
+) -> None:
+    for replayed in (partial, full):
+        assert len(replayed["corpus"]) == 1
+        corpus = replayed["corpus"][0]
+        named = json.dumps(corpus["ops"])
+        for key in TRIMMED:
+            assert len([item for item in corpus["state"][key] if str(item.get("id")) not in named]) <= KEPT
+        assert len(corpus["state"]["_meta"]["events"]) <= KEPT

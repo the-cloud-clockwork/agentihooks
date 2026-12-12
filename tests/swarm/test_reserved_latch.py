@@ -1,55 +1,106 @@
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from scripts.routing import aggregate
+from scripts.routing import place, reservation
+from scripts.routing.settings import FileSettings
 from scripts.swarm import capacity
-from scripts.swarm import store as swarm_store
-from tests.routing.test_master_login_ceiling import NOW, _worker_environment
+
+NOW = 1_800_000_000
+RESET = NOW + 86_400
 
 
-@pytest.mark.feature("worker-routes-past-master-reservation")
-@pytest.mark.parametrize("harness", ["claude", "codex"])
-@pytest.mark.parametrize("reader", ["accounts", "worker_accounts"])
-@pytest.mark.parametrize("backend", ["local", "global"])
-def test_capacity_ignores_the_old_master_closure_without_reading_or_renewing_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness: str, reader: str, backend: str
+@pytest.fixture
+def world(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[list[capacity.Account], dict[str, str], FileSettings]:
+    settings = FileSettings(tmp_path / "routing-settings.json")
+    settings.set("master-account-claude", "main", "operator", NOW)
+    rows: list[capacity.Account] = []
+    monkeypatch.setattr(place, "_client", lambda env: None)
+    monkeypatch.setattr(
+        capacity, "_claude", lambda env, now, refresh=True, worker=False: [r for r in rows if r.harness == "claude"]
+    )
+    monkeypatch.setattr(capacity, "_codex", lambda env, now, refresh: [r for r in rows if r.harness == "codex"])
+    monkeypatch.setattr(reservation, "interactive_sessions", Mock(side_effect=AssertionError("master census")))
+    return rows, {"AGENTIHOOKS_HOME": str(tmp_path)}, settings
+
+
+def _row(
+    name: str = "main",
+    week_left: float | None = 70.0,
+    harness: str = "claude",
+    kind: str = capacity.SUBSCRIPTION,
+    reset: int | None = RESET,
+) -> capacity.Account:
+    return capacity.Account(harness, name, "OPEN", 1, 90.0, week_left, 6, reset, kind=kind)
+
+
+@pytest.mark.feature("master-login-reservation-latch")
+@pytest.mark.parametrize("reader", [capacity.accounts, capacity.worker_accounts])
+@pytest.mark.parametrize(("week_left", "closed"), [(71.0, False), (70.0, True), (0.0, True), (None, False)])
+def test_capacity_uses_week_left_without_persistent_closure(
+    world: tuple[list[capacity.Account], dict[str, str], FileSettings],
+    reader: Callable[..., list[capacity.Account]],
+    week_left: float | None,
+    closed: bool,
 ) -> None:
-    import fakeredis
+    rows, environ, _ = world
+    rows.extend([_row("before"), _row(week_left=week_left), _row("after")])
+    result = reader(environ, NOW, refresh=False)
+    assert [row.name for row in result] == ["before", "main", "after"]
+    assert result[0] == rows[0] and result[2] == rows[2]
+    assert result[1].cap == (0 if closed else 6)
+    assert result[1].reserved == (reservation.WORKER_REASON if closed else "")
+    assert result[1].unreserved_cap == (6 if closed else None)
+    restored = capacity.unreserved(result)
+    assert restored[0] == rows[0] and restored[2] == rows[2]
+    assert restored[1].cap == 6
+    assert restored[1].reserved == ""
+    assert restored[1].unreserved_cap == (6 if closed else None)
+    assert restored[1].state == ("DRAIN" if week_left == 0 else "OPEN")
 
-    environ = _worker_environment(monkeypatch, tmp_path, harness, 1, 1)
-    client = fakeredis.FakeRedis(decode_responses=True)
-    key = f"swarm:reserved-closed:{harness}:shared"
-    client.set(key, "master reservation", ex=600)
-    reads = Mock(wraps=client.get)
-    writes = Mock(wraps=client.set)
-    monkeypatch.setattr(client, "get", reads)
-    monkeypatch.setattr(client, "set", writes)
-    monkeypatch.setattr(swarm_store, "redis_client", lambda environ: client)
-    monkeypatch.setattr(aggregate, "enabled", lambda environ: backend == "global")
-    report = {
-        "harness": harness,
-        "account": "shared",
-        "kind": "subscription",
-        "masters": 1,
-        "sessions": 0,
-        "quota": {
-            "observed_at": NOW,
-            "five_hour": {"used": 10.0, "resets_at": NOW + 60},
-            "seven_day": {"used": 78.0, "resets_at": NOW + 600},
-        },
-    }
-    monkeypatch.setattr(aggregate, "current", lambda now: {aggregate.name(f"{harness}:shared"): report})
-    row = capacity.Account(harness, "shared", "OPEN", 0, 90.0, 22.0, 6, week_resets_at=int(NOW + 600))
-    monkeypatch.setattr(capacity, "_claude", lambda *args, **kwargs: [row] if harness == "claude" else [])
-    monkeypatch.setattr(capacity, "_codex", lambda *args, **kwargs: [row] if harness == "codex" else [])
-    rows = getattr(capacity, reader)(environ, NOW, refresh=False)
-    assert len(rows) == 1
-    assert rows[0].name == "shared"
-    assert rows[0].state == "OPEN"
-    assert rows[0].cap is not None and rows[0].cap > 0
-    assert rows[0].reserved == ""
-    assert all(call.args[0] != key for call in reads.call_args_list)
-    assert all(call.args[0] != key for call in writes.call_args_list)
-    assert client.get(key) == "master reservation"
+
+@pytest.mark.feature("master-login-reservation-latch")
+def test_a_reset_reading_reopens_capacity_without_a_latch(
+    world: tuple[list[capacity.Account], dict[str, str], FileSettings],
+) -> None:
+    rows, environ, _ = world
+    rows.append(_row())
+    assert capacity.accounts(environ, NOW, refresh=False)[0].cap == 0
+    rows[:] = [_row(week_left=100.0, reset=RESET + 604800)]
+    assert capacity.accounts(environ, NOW + 60, refresh=False) == rows
+
+
+@pytest.mark.feature("master-login-reservation-latch")
+def test_redeclaring_slots_releases_the_old_account(
+    world: tuple[list[capacity.Account], dict[str, str], FileSettings],
+) -> None:
+    rows, environ, settings = world
+    rows.extend([_row(), _row("next")])
+    assert [row.cap for row in capacity.accounts(environ, NOW, refresh=False)] == [0, 6]
+    settings.set("master-account-claude", "next", "operator", NOW + 1)
+    assert [row.cap for row in capacity.accounts(environ, NOW, refresh=False)] == [6, 0]
+
+
+@pytest.mark.feature("master-login-reservation-latch")
+def test_slot_capacity_never_closes_another_harness_or_an_api_row(
+    world: tuple[list[capacity.Account], dict[str, str], FileSettings],
+) -> None:
+    rows, environ, _ = world
+    rows.extend([_row(kind=capacity.API), _row(harness="codex")])
+    assert capacity.accounts(environ, NOW, refresh=False) == rows
+
+
+@pytest.mark.feature("master-login-reservation-latch")
+def test_missing_week_reset_does_not_change_the_slot_gate(
+    world: tuple[list[capacity.Account], dict[str, str], FileSettings],
+) -> None:
+    rows, environ, _ = world
+    rows.append(_row(reset=None))
+    first = capacity.accounts(environ, NOW, refresh=False)
+    second = capacity.accounts(environ, NOW + 60, refresh=False)
+    assert first == second
+    assert first[0].cap == 0

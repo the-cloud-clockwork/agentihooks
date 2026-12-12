@@ -211,7 +211,9 @@ def _reached_source(path: Path) -> str:
 
 
 def _native_runs() -> list[tuple[str, Path]]:
-    return [(step.get("run", ""), here) for _, step, here in _all_steps()]
+    return [
+        (f"{step.get('run', '')}\n{step.get('env', {}).get('BASH_ENV', '')}", here) for _, step, here in _all_steps()
+    ]
 
 
 def test_no_script_a_step_runs_calls_the_api() -> None:
@@ -229,6 +231,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/queue_watch.py",
         ".github/coverage/sonar-retry.sh",
         ".github/scripts/pypi-retry.sh",
+        ".github/scripts/semgrep-concurrency.sh",
         ".github/scripts/semgrep-parallel.sh",
         "deploy/helm/agentihooks-swarm/ci/kind-smoke.sh",
         "docker/swarm-node/base-copy.sh",
@@ -256,7 +259,9 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_lab_verdict.py",
         "scripts/ci_launch_hotfix.py",
         "scripts/ci_queue_order.py",
+        "scripts/ci_requeue_reuse.py",
         "scripts/ci_marker_vectors.py",
+        "scripts/ci_persona_room.py",
         "scripts/ci_mutation/__main__.py",
         "scripts/ci_mutation/arrival.py",
         "scripts/ci_mutation/evidence.py",
@@ -270,6 +275,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_release.sh",
         "scripts/ci_semgrep_floors.py",
         "scripts/ci_stats_seed.py",
+        "scripts/ci_thread_patches.py",
         "scripts/ci_unit_copy.py",
         "scripts/ci_unit_rerun.py",
         "scripts/ci_wiring.py",
@@ -287,6 +293,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/tick/steps/budgets.py",
         "scripts/hive/nats_grant.py",
         "scripts/hive/rollout.py",
+        "scripts/packaging/compose-effort-drill.sh",
         "scripts/packaging/compose-hive-smoke.sh",
         "scripts/packaging/compose-master-drill.sh",
         "scripts/packaging/compose-recovery-drill.sh",
@@ -294,6 +301,8 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/packaging/hive-join-smoke.sh",
         "scripts/packaging/hive-launch-attestation-proof.sh",
         "scripts/packaging/hive-launch-smoke.sh",
+        "scripts/packaging/master-reservation-smoke.sh",
+        "tests/swarm/master_reservation_probe.py",
         "scripts/packaging/pull-runtime-image.sh",
         "scripts/packaging/scheduler-cache-smoke.sh",
         "tests/ci_lab/scheduler_cache_probe.py",
@@ -333,6 +342,8 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/chart_scratch_swarms.py",
         "tests/chart_secrets.py",
         "tests/chart_workers.py",
+        "tests/ci_charts/api_checker_mutation.py",
+        "tests/ci_charts/api_rollout.py",
         "tests/ci_charts/chart_pod_templates.py",
         "tests/ci_charts/chart_timers.py",
         "tests/count_floor.py",
@@ -354,6 +365,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/ledger_load/hierarchy_probe.py",
         "tests/ledger_load/memory.py",
         "tests/ledger_load/paired.py",
+        "tests/ledger_load/source_guard_probe.py",
         "tests/ledger_load/streams.py",
         "tests/mutation_self_plant/plant.py",
         "tests/refresh_durations.py",

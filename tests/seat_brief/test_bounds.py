@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from scripts import seat_brief
+from scripts.inbox import note_age
 from scripts.quick import member, paths, registry
 from scripts.seat_brief import sources
 from scripts.swarm.store import AgentRecord, RedisStore
@@ -76,16 +77,19 @@ def test_the_seat_help_lists_each_command_with_what_it_prints(
 
 
 @pytest.mark.feature("seat-brief-budget")
-def test_seat_notes_without_a_page_prints_the_first_page(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
+def test_seat_notes_without_a_page_prints_the_first_page(
+    store: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(note_age, "now_ms", lambda: 0)
     store.memory.learn(SEAT, "earlier", "raw figure", 1, "data")
-    assert run(capsys, ["notes"], ENVIRON) == "- data: raw figure\nPage 1 of 1.\n"
+    assert run(capsys, ["notes"], ENVIRON) == "- data, 0 days old: raw figure\nPage 1 of 1.\n"
 
 
 @pytest.mark.feature("seat-brief-budget")
 def test_a_budget_with_no_room_for_a_clip_line_names_the_setting(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    store.culture.set("sw", "c" * 600)
+    store.culture.set("sw", "c" * 600, by="operator")
     budget = len((seat_brief.body(SEAT, [seat_brief.NONE] * 5) + seat_brief.footer(0) + "\n").encode()) + 10
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)}) == 1
     assert capsys.readouterr().err == "seat brief: AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES is too small for the clip lines\n"

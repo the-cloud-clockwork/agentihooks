@@ -1,0 +1,15 @@
+rules:
+  - id: queue-tests-without-execution-currency
+    languages: [yaml]
+    severity: ERROR
+    message: Unit shard tests must check protected queue currency and refuse an unconfirmed group immediately before pytest.
+    paths:
+      include:
+        - /.github/workflows/test.yml
+        - '**/queue-tests-without-execution-currency.test.yaml'
+    patterns:
+      - pattern: |
+          run: $SCRIPT
+      - metavariable-regex:
+          metavariable: $SCRIPT
+          regex: (?s)^(?!.*scripts\.ci_queue_order leg\).*if ! grep -qx 'current=true' "\$GITHUB_OUTPUT"; then.*exit 1.*pytest\.main).*pytest\.main.*--shard.*

@@ -1,6 +1,7 @@
 from dataclasses import replace
+from math import inf
 
-from scripts.instruction_register.model import Candidate, Instruction, Outcome, Registration, Vector
+from scripts.instruction_register.model import Candidate, Floors, Instruction, Outcome, Registration, Vector
 from scripts.instruction_register.ports import Embedder, EmbeddingRefusal, Judge, Reranker, Source, VectorStore
 
 
@@ -13,7 +14,7 @@ class Register:
         store: VectorStore,
         source: Source,
         candidate_limit: int = 50,
-        relevance_floor: float = 0.5,
+        floors: Floors = Floors(),
     ) -> None:
         self.embedder = embedder
         self.reranker = reranker
@@ -21,7 +22,8 @@ class Register:
         self.store = store
         self.source = source
         self.candidate_limit = candidate_limit
-        self.relevance_floor = relevance_floor
+        self.relevance_floor = floors.relevance
+        self.similarity_floor = floors.similarity
 
     def register(self, namespace: str, text: str, ref: str) -> Outcome:
         instruction = Instruction(ref, text)
@@ -69,8 +71,16 @@ class Register:
     def _candidates(
         self, namespace: str, text: str, vector: Vector, exclude: str | None, k: int
     ) -> tuple[Candidate, ...]:
+        return self._ranked(namespace, text, vector, exclude, k, self.similarity_floor)
+
+    def _ranked(
+        self, namespace: str, text: str, vector: Vector, exclude: str | None, k: int, floor: float
+    ) -> tuple[Candidate, ...]:
+        """The reranked stored instructions whose own cosine to the vector meets the floor."""
         found = self.store.nearest(namespace, vector, max(self.candidate_limit, k))
-        candidates = tuple(candidate for candidate in found if candidate.instruction.ref != exclude)
+        candidates = tuple(
+            candidate for candidate in found if candidate.instruction.ref != exclude and candidate.score >= floor
+        )
         if not candidates:
             return ()
         ranked = tuple(self.reranker.rerank(text, candidates, k))[:k]
@@ -162,7 +172,7 @@ class Register:
     def search(self, namespace: str, text: str, k: int = 10) -> tuple[Candidate, ...]:
         if k <= 0:
             return ()
-        return self._candidates(namespace, text, self.embedder.embed(text), None, k)
+        return self._ranked(namespace, text, self.embedder.embed(text), None, k, -inf)
 
     def reindex(self, namespace: str) -> tuple[Outcome, ...]:
         indexed = tuple(self.store.references(namespace))

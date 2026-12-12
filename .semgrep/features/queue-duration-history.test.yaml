@@ -1,0 +1,8 @@
+unsafe:
+  run: |
+    # ruleid: feature-queue-duration-history
+    python -m tests.dev_durations "$PYTHON_VERSION" ~/dev-durations --hash durations.sha256 --collection collected.json --collected collected.json
+safe:
+  run: |
+    # ok: feature-queue-duration-history
+    python -m tests.dev_durations "$PYTHON_VERSION" ~/dev-durations --hash durations.sha256 --collection collected.json --collected collected.json --history "$history"

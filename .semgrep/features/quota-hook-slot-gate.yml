@@ -1,0 +1,33 @@
+rules:
+  - id: feature-quota-hook-slot-gate
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The quota hook, the balance table and the master row marks read the slot gate. The master count
+      reservation API (current, ceiling, reached, reason, other_logins, for_worker, other_logins_for_worker,
+      LOWEST, Reservation)
+      is removed; read reservation.slot_gate instead.
+    paths:
+      include:
+        - /hooks/context/quota_policy.py
+        - /scripts/agents_quota.py
+        - /scripts/routing/master_account.py
+        - quota-hook-slot-gate.test.py
+    pattern-either:
+      - pattern: $R.current(...)
+      - pattern: $R.other_logins(...)
+      - pattern: $R.for_worker(...)
+      - pattern: $R.other_logins_for_worker(...)
+      - pattern: $R.LOWEST
+      - pattern: $R.Reservation
+      - pattern: $R.ceiling(...)
+      - pattern: $R.reached(...)
+      - pattern: $R.reason(...)
+      - pattern: from scripts.routing.reservation import Reservation
+      - pattern: from scripts.routing.reservation import current
+      - pattern: from scripts.routing.reservation import ceiling
+      - pattern: from scripts.routing.reservation import reached
+      - pattern: from scripts.routing.reservation import reason
+      - pattern: from scripts.routing.reservation import other_logins
+      - pattern: from scripts.routing.reservation import other_logins_for_worker
+      - pattern: from scripts.routing.reservation import LOWEST

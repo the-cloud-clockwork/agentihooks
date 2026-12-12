@@ -1,0 +1,6 @@
+{
+  "scripts/master_claude_login.py:scripts.master_claude_login.x_restore:5848e4c1a0596053a946f16ab01bad6ab2668587cf7a62f86d1448450680de5a": {
+    "reader": "standards-reader",
+    "reason": "The local_newer branch requires not force, so its supplied force and the omitted default are both False."
+  }
+}

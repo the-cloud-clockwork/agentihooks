@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/delivery_relations.py:scripts.swarm.delivery_relations.x_area:abb9aae9414d3f7c4c48935e6f27eb70702d04071cfef395202c07074d25ef19": {
+    "reader": "standards-reader",
+    "reason": "area rejects absolute paths before returning PurePosixPath.as_posix output. Remaining relative paths have neither leading nor trailing slash, including empty and dot paths normalized to a dot. Therefore lstrip slash equals rstrip slash for every reachable output. Independently reviewed against run 48283665704."
+  }
+}

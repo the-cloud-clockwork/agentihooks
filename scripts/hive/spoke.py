@@ -20,7 +20,7 @@ TRAILING_MS = 60_000
 
 
 class SpawnUnavailable(RuntimeError):
-    """A spawn the runtime refused for want of room or a seat; ``reason`` is the runtime's refusal."""
+    """A spawn refused for want of room or a seat, or as unsupported naming no harness; ``reason`` is the refusal."""
 
     def __init__(self, message: str, reason: str) -> None:
         super().__init__(message)
@@ -466,9 +466,9 @@ class Spoke:
         outcome = self.runtime.spawn(request)
         if not outcome.ok:
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
-            if outcome.status is Status.UNAVAILABLE:
-                raise SpawnUnavailable(f"spawn {outcome.status}: {outcome.detail}", outcome.detail)
             harness = outcome.value.get("harness", "") if isinstance(outcome.value, dict) else ""
+            if outcome.status is Status.UNAVAILABLE or (outcome.status is Status.UNSUPPORTED and not harness):
+                raise SpawnUnavailable(f"spawn {outcome.status}: {outcome.detail}", outcome.detail)
             self.tasks.failed(event, harness, outcome.detail)
             raise RuntimeError(f"spawn {outcome.status}: {outcome.detail}")
         if self.committed:

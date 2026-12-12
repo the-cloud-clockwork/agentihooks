@@ -347,3 +347,23 @@ def test_each_mode_runs_alone_in_the_checkout_it_is_given(repo: Path, mode: str,
 def test_each_mode_alone_returns_its_scan_status(repo: Path, mode: str) -> None:
     code, _ = _run(repo, mode, **{f"FAKE_{mode.upper()}_EXIT": "1"})
     assert code == 1
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_scanner_and_fixture_pools_fit_the_lease_slots(repo: Path) -> None:
+    import sys
+
+    scanner = repo.parent / "bin" / "semgrep"
+    scanner.write_text(
+        f"#!{sys.executable}\n"
+        "import multiprocessing, os, sys\n"
+        "os.cpu_count = lambda: 16\n"
+        "if '--test' in sys.argv:\n"
+        "    print('fixture pool:', multiprocessing.cpu_count())\n"
+        "else:\n"
+        "    print('scan arguments:', ' '.join(sys.argv[1:]))\n"
+    )
+    code, output = _run(repo, "own", CI_LAB_UNIT_SLOTS="2")
+    assert code == 0, output
+    assert "fixture pool: 2" in output
+    assert "--jobs 2" in output

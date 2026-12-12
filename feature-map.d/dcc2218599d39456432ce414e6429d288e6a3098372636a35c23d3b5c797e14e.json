@@ -1,0 +1,14 @@
+{
+  "id": "hive-global-profile-chain-complete",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-worker-profile-chain",
+  "semgrep_rule": "feature-global-profile-chain-complete",
+  "behaviour": "Global installation refuses unresolved requested chain members before any installation consumer or state write; complete chains proceed and other callers retain tolerant resolution.",
+  "seam": "scripts.install._install_global_inner complete profile resolution before global installation",
+  "tests": [
+    "tests/test_install_complete_profile_chain.py::test_global_install_refuses_a_partly_resolved_requested_chain",
+    "tests/test_install_complete_profile_chain.py::test_global_install_admits_a_complete_requested_chain",
+    "tests/test_install_complete_profile_chain.py::test_profile_resolution_remains_tolerant_for_other_callers",
+    "tests/test_install_complete_profile_chain.py::test_global_install_reports_every_missing_requested_profile"
+  ]
+}

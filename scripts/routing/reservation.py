@@ -4,10 +4,14 @@ from pathlib import Path
 
 from hooks.context import account_sessions
 from hooks.context.account_sessions import INTERACTIVE_PREFIX
-from scripts.routing.slots import account_key
+from scripts.routing import master_account
+from scripts.routing.slots import API, account_key
 
+WORKER_WEEK_LEFT = 70.0
+WORKER_REASON = "reserved master slot: workers stop at 70% of the week left"
 MASTER_LEAVES = 98.0
 MASTER_NAME = "master@"
+SLAVE_NAME = "slave@"
 AGENT_NAME = "AGENTIHOOKS_AGENT_NAME"
 PRIMARY_RESERVE_ENV = "AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT"
 PRIMARY_RESERVE_DEFAULT = 2.0
@@ -71,6 +75,32 @@ def primary_login_ceiling(account: str, environ: Mapping[str, str]) -> float | N
     return 100.0 - primary_reserve_pct(environ)
 
 
+@dataclass(frozen=True)
+class SlotGate:
+    harness: str
+    accounts: frozenset[str]
+
+    @property
+    def reason(self) -> str:
+        return WORKER_REASON
+
+    def closes(self, slug: str, week_left: float | None) -> bool:
+        return account_key(slug) in self.accounts and week_left is not None and week_left <= WORKER_WEEK_LEFT
+
+    def closes_row(self, harness: str, kind: str, slug: str, week_left: float | None) -> bool:
+        return harness == self.harness and kind != API and self.closes(slug, week_left)
+
+
+def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
+    from redis.exceptions import RedisError
+
+    try:
+        accounts = master_account.load_logins(environ)
+        return SlotGate(harness, frozenset(account_key(each.slug) for each in accounts if each.harness == harness))
+    except (OSError, RedisError):
+        return SlotGate(harness, frozenset())
+
+
 def _session(harness: str, pid: int, proc: Path) -> bool:
     if harness == "codex":
         return account_sessions._is_codex_session(pid, proc)
@@ -84,6 +114,12 @@ def interactive_sessions(harness: str, slug: str, proc: Path = account_sessions.
     except OSError:
         return 0
     return sum(1 for pid in pids if _session(harness, pid, proc) and marker in account_sessions._env_names(pid, proc))
+
+
+def is_master_session(environ: Mapping[str, str]) -> bool:
+    if any(name.startswith(INTERACTIVE_PREFIX) for name in environ):
+        return True
+    return AGENT_NAME in environ and environ[AGENT_NAME].startswith((MASTER_NAME, SLAVE_NAME))
 
 
 _LAUNCH = """

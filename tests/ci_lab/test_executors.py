@@ -3,11 +3,13 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import tracemalloc
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
 from functools import partial
@@ -211,7 +213,10 @@ def folder(root: Path, name: str, files: dict[str, str]) -> Path:
 def report(finished: Finished, pod: executors.Pod) -> dict[str, Any]:
     assert finished.report.name == "report.json"
     assert finished.report.parent.parent == pod.runs
-    return json.loads(finished.report.read_text())
+    record = json.loads(finished.report.read_text())
+    peak = record.pop("peak_memory_bytes")
+    assert isinstance(peak, int) and peak >= 0
+    return record
 
 
 @pytest.fixture
@@ -246,14 +251,17 @@ def test_static_runs_the_gate_the_grader_tree_names_over_the_head_with_its_base_
     venv.answer = (tmp_path / "venv", True)
     pod = pod_of(tmp_path, static_trees)
 
-    finished = executors.static(pod, lease("static", "k", (name,)), pod.runs)
+    from dataclasses import replace
+
+    allocated = replace(lease("static", "k", (name,)), slots=3)
+    finished = executors.static(pod, allocated, pod.runs)
 
     head, base, grader = (static_trees.trees[sha] for sha in ("h1", "b1", "g1"))
     assert len(gates) == 2
     assert venv.calls == [
         (hashlib.sha256(b"lock-h").hexdigest(), head, pod.root / "venvs", venvs.Build(pod.ports, WHITELIST, 30.0))
     ]
-    settings = run_static.Settings(pod.runs, tmp_path / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
+    settings = run_static.Settings(pod.runs, tmp_path / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT, slots=3)
     assert ran.calls == [(gates[name], head, base, grader, settings)]
     assert set(LEASE_CONTEXT) == static_gates.LEASE_FIELDS
     assert finished == Finished(PASSED, finished.report, tmp_path / "log.txt")
@@ -1081,6 +1089,303 @@ def test_the_worker_trampolines_the_mutants_the_scheduler_names_for_a_change(tmp
     assert "x_second" not in written
     assert (tree / "scripts/plain.py").read_text() == "LIMIT = 2\n"
     assert (tree / "hooks/other.py").read_text() == kept
+
+
+BIG_FUNCTIONS = 40
+BIG = "scripts/big.py"
+
+
+def big_source(steps: Callable[[int], int]) -> str:
+    return "".join(
+        f"def part_{index}(amount, rate, floor):\n"
+        f"    total = amount * rate + {steps(index)} - floor\n"
+        f"    if total > {index} and amount < rate or floor == {index}:\n"
+        f"        return total // {index + 2} + amount % {index + 3}\n"
+        f"    return [total, amount - {index}, rate + 1, floor <= 0, 'kept']\n\n\n"
+        for index in range(BIG_FUNCTIONS)
+    )
+
+
+def big_tree(root: Path) -> Path:
+    tree = folder(root, "big", {LOCK: "lock-big", BIG: big_source(lambda index: 1)})
+    subprocess.run([*GIT, "init", "-q", "-b", "b1", str(tree)], check=True)
+    subprocess.run([*GIT, "-C", str(tree), "add", "."], check=True)
+    subprocess.run([*GIT, "-C", str(tree), "commit", "-q", "-m", "base"], check=True)
+    subprocess.run([*GIT, "-C", str(tree), "switch", "-q", "-c", "h1"], check=True)
+    folder(root, "big", {BIG: big_source(lambda index: 2)})
+    subprocess.run([*GIT, "-C", str(tree), "commit", "-q", "-a", "-m", "head"], check=True)
+    subprocess.run([*GIT, "-C", str(tree), "switch", "-q", "-c", "h2"], check=True)
+    folder(root, "big", {BIG: big_source(lambda index: 3 if index < BIG_FUNCTIONS // 2 else 2)})
+    subprocess.run([*GIT, "-C", str(tree), "commit", "-q", "-a", "-m", "second head"], check=True)
+    return tree
+
+
+class OwnedCopies:
+    def __init__(self, tree: Path, grader: Path, name: str) -> None:
+        self.tree = tree
+        self.grader = grader
+        self.name = name
+        self.owned: list[Path] = []
+
+    def lease(self, head: str) -> tuple[Path, bool]:
+        return self.grader, False
+
+    def release(self, head: str) -> None:
+        return None
+
+    def own(self, head: str, base: str) -> tuple[Path, bool]:
+        copy = self.tree.parent / f"{self.name}{len(self.owned)}"
+        shutil.copytree(self.tree, copy, symlinks=True)
+        subprocess.run([*GIT, "-C", str(copy), "switch", "-q", "--detach", head], check=True)
+        self.owned.append(copy)
+        return copy, False
+
+    def drop(self, tree: Path) -> None:
+        return None
+
+
+def copies_pod(root: Path, copies: OwnedCopies) -> executors.Pod:
+    return dataclasses.replace(pod_of(root, cast("FakeWorktrees", copies)), clock=time.monotonic)
+
+
+def big_lease(index: int, head: str = "h1", base: str = "b1") -> Lease:
+    unit = Unit(executors.MUTANT, f"big-{index}", (f"scripts.big.x_part_{index}__mutmut_1",), '["tests/test_big.py"]')
+    return Lease("job", "tok", head, unit, 1, 1500, base, "g1")
+
+
+def answered(
+    pod: executors.Pod, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
+) -> tuple[dict[str, Any], Path]:
+    if request["kind"] == executors.STATS:
+        return {"stats": []}, root / "log"
+    rows = [{"name": name, "status": executors.KILLED, "seconds": 0.0} for name in request["members"]]
+    return {"rows": rows}, root / "log"
+
+
+def graded_together(pod: executors.Pod, settings: executors.Mutation, leases: list[Lease], root: Path) -> list[str]:
+    start = threading.Barrier(len(leases))
+    outcomes: list[str] = []
+    failures: list[BaseException] = []
+
+    def grade(index: int) -> None:
+        start.wait()
+        runs = root / str(index)
+        runs.mkdir(parents=True)
+        try:
+            outcomes.append(executors.mutation(pod, settings, leases[index], runs).outcome)
+        except BaseException as failure:
+            failures.append(failure)
+
+    threads = [threading.Thread(target=grade, args=(index,)) for index in range(len(leases))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if failures:
+        raise failures[0]
+    return outcomes
+
+
+def peak_bytes(work: Callable[[], object]) -> int:
+    tracemalloc.start()
+    try:
+        work()
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+@pytest.fixture
+def counted_trampolines(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    built: list[str] = []
+    real = executors.run_mutation.trampoline
+
+    def trampoline(tree: Path, path: str, changed: set[int]) -> list[str]:
+        built.append(path)
+        return real(tree, path, changed)
+
+    monkeypatch.setattr(executors.run_mutation, "trampoline", trampoline)
+    monkeypatch.setattr(executors, "_run", answered)
+    return built
+
+
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_concurrent_mutant_leases_of_one_head_build_its_trampolines_once_within_one_lease_of_memory(
+    tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+) -> None:
+    tree = big_tree(tmp_path)
+    grader = folder(tmp_path, "grader", {})
+    settings = mutation_settings(tmp_path)
+    alone = OwnedCopies(tree, grader, "alone")
+    one = peak_bytes(lambda: graded_together(copies_pod(tmp_path / "one", alone), settings, [big_lease(0)], tmp_path))
+    counted_trampolines.clear()
+    together = OwnedCopies(tree, grader, "together")
+    pod = copies_pod(tmp_path / "four", together)
+    leases = [big_lease(index) for index in range(4)]
+
+    four = peak_bytes(lambda: graded_together(pod, settings, leases, tmp_path / "four-runs"))
+
+    assert counted_trampolines == [BIG]
+    built = (alone.owned[0] / BIG).read_text()
+    assert "x_part_39__mutmut_1" in built
+    assert [(copy / BIG).read_text() for copy in together.owned] == [built] * 4
+    assert four < 1.5 * one
+
+
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_mutant_leases_of_another_head_or_base_build_their_own_trampolines(
+    tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+) -> None:
+    tree = big_tree(tmp_path)
+    copies = OwnedCopies(tree, folder(tmp_path, "grader", {}), "tree")
+    pod = copies_pod(tmp_path / "pod", copies)
+    settings = mutation_settings(tmp_path)
+    pairs = [("h1", "b1"), ("h2", "b1"), ("h2", "h1"), ("h2", "b1")]
+
+    for index, (head, base) in enumerate(pairs):
+        assert graded_together(pod, settings, [big_lease(0, head, base)], tmp_path / f"runs{index}") == [PASSED]
+
+    assert counted_trampolines == [BIG] * 3
+    texts = [(copy / BIG).read_text() for copy in copies.owned]
+    assert len(set(texts[:3])) == 3 and texts[3] == texts[1]
+    assert "x_part_30__mutmut_1" in texts[1] and "x_part_30__mutmut_1" not in texts[2]
+
+
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_the_pod_keeps_the_trampolines_of_its_most_recent_pairs_only(
+    tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+) -> None:
+    tree = big_tree(tmp_path)
+    copies = OwnedCopies(tree, folder(tmp_path, "grader", {}), "tree")
+    pod = dataclasses.replace(copies_pod(tmp_path / "pod", copies), trampolines=executors.Trampolines(kept=2))
+    settings = mutation_settings(tmp_path)
+    pairs = [("h1", "b1"), ("h2", "b1"), ("h2", "b1"), ("h2", "h1"), ("h2", "b1"), ("h1", "b1")]
+
+    for index, (head, base) in enumerate(pairs):
+        assert graded_together(pod, settings, [big_lease(0, head, base)], tmp_path / f"runs{index}") == [PASSED]
+
+    assert counted_trampolines == [BIG] * 4
+    assert list(pod.trampolines.built) == [("h2", "h1"), ("h1", "b1")]
+    assert pod.trampolines.building == {}
+
+
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_a_trampoline_build_that_raises_keeps_nothing_and_the_next_lease_builds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+) -> None:
+    tree = big_tree(tmp_path)
+    copies = OwnedCopies(tree, folder(tmp_path, "grader", {}), "tree")
+    pod = copies_pod(tmp_path / "pod", copies)
+    settings = mutation_settings(tmp_path)
+    counted = executors.run_mutation.trampoline
+    broken = [True]
+
+    def trampoline(tree: Path, path: str, changed: set[int]) -> list[str]:
+        if broken:
+            broken.clear()
+            raise RuntimeError("libcst refused the file")
+        return counted(tree, path, changed)
+
+    monkeypatch.setattr(executors.run_mutation, "trampoline", trampoline)
+
+    with pytest.raises(RuntimeError, match="libcst refused the file"):
+        graded_together(pod, settings, [big_lease(0)], tmp_path / "first")
+    assert pod.trampolines.built == {} and pod.trampolines.building == {}
+    assert graded_together(pod, settings, [big_lease(1)], tmp_path / "second") == [PASSED]
+
+    assert counted_trampolines == [BIG]
+    assert "x_part_1__mutmut_1" in (copies.owned[1] / BIG).read_text()
+
+
+class RetryingGate:
+    def __init__(
+        self,
+        entries: list[object],
+        waiter_registered: threading.Event,
+        retry_running: threading.Event,
+        release_retry: threading.Event,
+    ) -> None:
+        self.lock = threading.Lock()
+        self.entries = entries
+        self.waiter_registered = waiter_registered
+        self.retry_running = retry_running
+        self.release_retry = release_retry
+
+    def __enter__(self) -> "RetryingGate":
+        self.entries.append(self)
+        if len(self.entries) == 2:
+            self.waiter_registered.set()
+        if len(self.entries) == 3:
+            if self.lock.acquire(blocking=False):
+                return self
+            self.release_retry.set()
+        self.lock.acquire()
+        return self
+
+    def __exit__(self, kind: object, value: object, traceback: object) -> None:
+        self.lock.release()
+        if value is not None:
+            assert self.retry_running.wait(10)
+
+
+@pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
+def test_a_failed_builder_keeps_the_gate_until_its_waiting_leases_finish(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+
+    store = executors.Trampolines()
+    first_running = threading.Event()
+    waiter_registered = threading.Event()
+    retry_running = threading.Event()
+    release_retry = threading.Event()
+    entries: list[object] = []
+    calls: list[Path] = []
+    failures: list[str] = []
+    results: list[list[str]] = []
+
+    def gate() -> RetryingGate:
+        return RetryingGate(entries, waiter_registered, retry_running, release_retry)
+
+    def build(tree: Path, base: str, head: str) -> list[str]:
+        calls.append(tree)
+        if len(calls) == 1:
+            first_running.set()
+            assert waiter_registered.wait(10)
+            raise RuntimeError("first build failed")
+        if len(calls) == 2:
+            retry_running.set()
+            assert release_retry.wait(10)
+        else:
+            release_retry.set()
+        return ["mutant"]
+
+    def grade() -> None:
+        try:
+            results.append(store.put(tmp_path, "base", "head"))
+        except RuntimeError as error:
+            failures.append(str(error))
+
+    monkeypatch.setattr(executors, "threading", SimpleNamespace(Lock=gate))
+    monkeypatch.setattr(executors, "_trampolined", build)
+    monkeypatch.setattr(executors, "_rewritten", lambda tree: {})
+    first = threading.Thread(target=grade)
+    retry = threading.Thread(target=grade)
+    third = threading.Thread(target=grade)
+    first.start()
+    assert first_running.wait(10)
+    retry.start()
+    first.join(timeout=10)
+    assert not first.is_alive()
+    third.start()
+    retry.join(timeout=10)
+    third.join(timeout=10)
+
+    assert not retry.is_alive() and not third.is_alive()
+    assert failures == ["first build failed"]
+    assert results == [["mutant"], ["mutant"]]
+    assert len(calls) == 2
+    assert store.building == {}
 
 
 @pytest.mark.feature("lab-worker-executors")

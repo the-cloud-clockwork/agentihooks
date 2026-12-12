@@ -1,0 +1,21 @@
+steps:
+  # ruleid: branch-record-upload-hashfiles
+  - name: Upload this leg's branch record
+    if: always() && hashFiles('branch-record/record.json') != ''
+    uses: ./.github/actions/retry-upload
+  # ruleid: branch-record-upload-hashfiles
+  - name: Upload this leg's branch coverage
+    if: always() && hashFiles('branch-record/record.json') != ''
+    uses: ./.github/actions/retry-upload
+  # ok: branch-record-upload-hashfiles
+  - name: Upload this leg's branch record
+    if: always() && steps.branch-record.outputs.ready == 'true'
+    uses: ./.github/actions/retry-upload
+  # ok: branch-record-upload-hashfiles
+  - name: Upload this leg's branch coverage
+    if: always() && steps.branch-record.outputs.ready == 'true'
+    uses: ./.github/actions/retry-upload
+  # ok: branch-record-upload-hashfiles
+  - name: Upload durations
+    if: always() && hashFiles('durations.json') != ''
+    uses: ./.github/actions/retry-upload

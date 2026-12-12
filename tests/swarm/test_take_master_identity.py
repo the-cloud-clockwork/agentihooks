@@ -132,7 +132,8 @@ def test_a_hand_launched_master_promotes_and_retires_notes_as_itself(registry):
     assert run("sw", "take-master") == 0
     name = broadcast.session_name(4242)
     registry.memory.learn("eng-1@sw", "engineer@a1b2c3-0001", "lesson one because it held", 1)
-    assert run("sw", "promote", "eng-1", "1", "canon", "--reason", "always held") == 0
+    promote = ("sw", "promote", "eng-1", "1", "canon", "--reason", "always held")
+    assert run(*promote, "--warrant", "it held on every task") == 0
     assert run("sw", "retire", "eng-1", "1", "--reason", "stale") == 0
     (entry,) = registry.memory.learned("eng-1@sw")
     assert (entry["promotions"][0]["by"], entry["retired"]["by"]) == (name, name)

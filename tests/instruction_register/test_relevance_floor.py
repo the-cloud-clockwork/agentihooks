@@ -6,7 +6,7 @@ import pytest
 from scripts.instruction_register import cli, gateway, swarm
 from scripts.instruction_register.engine import Register
 from scripts.instruction_register.fakes import MemoryEmbedder, MemorySource, MemoryVectorStore
-from scripts.instruction_register.model import Candidate, Instruction, Outcome
+from scripts.instruction_register.model import Candidate, Floors, Instruction, Outcome
 
 
 @pytest.mark.feature("instruction-register-relevance-floor")
@@ -14,7 +14,7 @@ from scripts.instruction_register.model import Candidate, Instruction, Outcome
     ("vector", "relevance", "removed"),
     [
         ((1.0, 0.0), 0.1, ()),
-        ((0.0, 1.0), 0.9, ("old",)),
+        ((0.8, 0.6), 0.9, ("old",)),
         ((1.0, 0.0), 0.49, ()),
         ((1.0, 0.0), 0.5, ("old",)),
         ((1.0, 0.0), 0.51, ("old",)),
@@ -60,7 +60,7 @@ def test_configured_floor_controls_register_outcome(score: float, removed: tuple
     reranker.rerank.return_value = (Candidate(old, score),)
     judge = Mock()
     judge.judge.return_value = ("old",)
-    engine = Register(MemoryEmbedder({"new": (1.0, 0.0)}), reranker, judge, store, source, relevance_floor=0.7)
+    engine = Register(MemoryEmbedder({"new": (1.0, 0.0)}), reranker, judge, store, source, floors=Floors(relevance=0.7))
 
     result = engine.register("seat", "new", "new")
 
@@ -75,7 +75,7 @@ def test_only_eligible_candidates_reach_the_judge_and_search_keeps_all() -> None
     source = MemorySource({"seat": [low, high]})
     store = MemoryVectorStore()
     store.put("seat", low, (1.0, 0.0))
-    store.put("seat", high, (0.0, 1.0))
+    store.put("seat", high, (0.8, 0.6))
     reranker = Mock()
     reranker.rerank.return_value = (Candidate(low, 0.1), Candidate(high, 0.9))
     judge = Mock()

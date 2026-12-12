@@ -1,6 +1,7 @@
 import hashlib
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -52,7 +53,7 @@ class InboxWake:
     def _key(self, swarm: str, item: str) -> str:
         return hashlib.sha256(f"{swarm}\0{item}".encode()).hexdigest()
 
-    def flush(self, guard=lambda: True) -> None:
+    def flush(self, guard: Callable[[], bool] = lambda: True) -> None:
         self.store = self.store or connect()
         for inbox in InboxStore(self.store.redis).worlds():
             key = inbox.key("wake-outbox")
@@ -69,8 +70,11 @@ class InboxWake:
                 swarm = item.address.partition("@")[2] if is_seat(item.address) else inbox.names.slug_of(item.address)
                 if swarm:
                     message = Message(item.id, item.sender, item.text, item.ref, item.fyi, item.task)
+                    mail = SeatInbox(self.bus, swarm)
+                    if is_seat(item.address):
+                        mail.provision(item.address)
                     try:
-                        SeatInbox(self.bus, swarm).send(item.address, message)
+                        mail.send(item.address, message)
                     except SentElsewhere:
                         # A readdressed item keeps its id, so only its wake is published for the new address.
                         self._wake(swarm, item)

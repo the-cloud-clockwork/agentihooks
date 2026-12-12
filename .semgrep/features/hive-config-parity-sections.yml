@@ -1,0 +1,50 @@
+rules:
+  - id: feature-hive-config-parity-sections
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hive configuration snapshot publishes names and states only: a snapshot section never formats an
+      environment value into an entry, directly or through a variable assigned from the environment, never lists the
+      environment's values and never reads an OpenBao record other than the shared settings catalog, whose key names
+      alone it publishes, so a token or credential value cannot reach the published snapshot.
+    pattern-either:
+      - patterns:
+          - pattern: openbao_kv.read(...)
+          - pattern-not: openbao_kv.read($BAO, SETTINGS_PATH)
+      - patterns:
+          - pattern-either:
+              - pattern: f"...{$ENV.get(...)}..."
+              - pattern: f"...{$ENV[...]}..."
+              - pattern: $ENV.values()
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          $VALUE = $ENV.get(...)
+                          ...
+                      - pattern-inside: |
+                          $VALUE = $ENV[...]
+                          ...
+                      - pattern-inside: |
+                          $OTHER, $VALUE = $X, $ENV.get(...)
+                          ...
+                      - pattern-inside: |
+                          $VALUE, $OTHER = $ENV.get(...), $X
+                          ...
+                  - pattern: f"...{$VALUE}..."
+          - metavariable-regex:
+              metavariable: $ENV
+              regex: ^(environ|os\.environ)$
+      - patterns:
+          - pattern-inside: |
+              def crons(...):
+                  ...
+          - pattern-either:
+              - pattern: $RECORD["owner"]
+              - pattern: $RECORD["expression"]
+              - pattern: $RECORD["kind"]
+              - pattern: $RECORD["state"]
+    paths:
+      include:
+        - /scripts/hive/config.py
+        - /scripts/hive/config_probes.py
+        - '*.test.py'

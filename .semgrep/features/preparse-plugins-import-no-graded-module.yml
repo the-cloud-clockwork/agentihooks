@@ -1,0 +1,18 @@
+rules:
+  - id: feature-preparse-plugins-import-no-graded-module
+    languages: [python]
+    severity: ERROR
+    message: The evidence plugin must defer graded imports until pytest configuration.
+    patterns:
+      - pattern-either:
+          - pattern: from scripts import $MODULE
+          - pattern: import scripts.$MODULE
+          - pattern: import scripts.$MODULE as $ALIAS
+          - pattern: from scripts.$MODULE import $NAME
+      - pattern-not-inside: |
+          def $FUNCTION(...):
+              ...
+    paths:
+      include:
+        - tests/ci_leg_evidence.py
+        - '*.test.py'

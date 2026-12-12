@@ -62,7 +62,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if "expected" in op and task.get("enhancement") != op["expected"]:
         ctx.refused.append(f"task {task_id} enhancement changed")
         return False
-    deciding = op["by"] == OPERATOR or ports.swarm().naming.lane_of(op["by"]) == "master"
+    deciding = op["by"] == OPERATOR or ports.swarm().naming.lane_of(op["by"]) in ("master", "slave")
     if (
         op["enhancement"] == "planned"
         and not deciding
@@ -89,7 +89,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
 def refused(doc: dict[str, Any], op: dict[str, Any], task_id: str) -> str:
     by, value = op["by"], op["enhancement"]
     lane = ports.swarm().naming.lane_of(by)
-    deciding = by == OPERATOR or lane == "master"
+    deciding = by == OPERATOR or lane in ("master", "slave")
     if value == "skipped" and not deciding:
         return SKIP.format(by=by, task=task_id)
     if lane in WORKER_LANES:

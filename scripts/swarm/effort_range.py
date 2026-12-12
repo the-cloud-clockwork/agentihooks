@@ -5,9 +5,11 @@ from typing import Any
 from scripts.swarm import expert_launch
 
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("low", "medium", "high", "xhigh")}
-DEFAULT = ("medium", "xhigh")
+DEFAULT = ("medium", "high")
 MASTER_FLOOR = "xhigh"
+OTHER_MASTER = "high"
 VARIABLE = "AGENTIHOOKS_SWARM_EFFORT_RANGE"
+CODEX_EFFORT = "model_reasoning_effort="
 
 
 def rank(effort):
@@ -36,14 +38,30 @@ def of(config):
     return getattr(config, "effort_min", DEFAULT[0]), getattr(config, "effort_max", DEFAULT[1])
 
 
-def bounds(config: Any, lane: str) -> tuple[str, ...]:
-    """The swarm range, lifted for masters so they never start below xhigh; an expert's own range whatever it is."""
+def bounds(config: Any, lane: str, front: bool = False) -> tuple[str, ...]:
+    """The swarm range; the front door master held at xhigh, every other master at high; an expert's own range."""
     if lane == expert_launch.LANE:
         return expert_launch.EFFORTS
-    found = of(config)
+    if lane not in ("master", "slave"):
+        return of(config)
+    return master(front)
+
+
+def master(front: bool) -> tuple[str, str]:
+    """A master's range, which no swarm setting moves: the front door seat at xhigh, every other master at high."""
+    held = MASTER_FLOOR if front else OTHER_MASTER
+    return held, held
+
+
+def child(config: Any, lane: str, argv: list[str]) -> tuple[str, ...]:
+    """The range a launched child re-clamps into: a master's is pinned to the effort its spawn chose for its seat."""
     if lane != "master":
-        return found
-    return tuple(max(edge, MASTER_FLOOR, key=rank) for edge in found)
+        return bounds(config, lane)
+    given = [after for arg, after in zip(argv, argv[1:]) if arg == "--effort"]
+    given += [arg.removeprefix(CODEX_EFFORT).replace('"', "") for arg in argv if arg.startswith(CODEX_EFFORT)]
+    chosen = level(given[-1]) if given else None
+    held = chosen or OTHER_MASTER
+    return held, held
 
 
 def clamp(harness, effort, bounds):
@@ -65,6 +83,18 @@ def refusal(bounds, lanes):
         if found is not None and not rank(low) <= found <= rank(high):
             return f"lane {name} effort {lane['effort']} is outside the swarm effort range {low} to {high}"
     return None
+
+
+def lowered(bounds: tuple[str, str], lanes: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The lanes with every set effort moved inside a valid range; an auto or empty effort and a broken range stay."""
+    if refusal(bounds, {}) is not None:
+        return lanes
+    return {
+        name: {**lane, "effort": clamp("claude", lane["effort"], bounds)}
+        if rank(lane.get("effort")) is not None
+        else lane
+        for name, lane in lanes.items()
+    }
 
 
 def parse(text):

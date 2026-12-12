@@ -464,20 +464,23 @@ ALTERNATIVE = {
 
 MAX_KEYS = 200
 MAX_BYTES = 64 * 1024
-KEY_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
+KEY_STATEMENT = re.compile(
+    r"^[^\S\n]*(?:export[^\S\n]+)?([A-Za-z_][A-Za-z0-9_]*)[^\S\n]*=[^\S\n]*"
+    r"""(?:(?:'(?:\\'|[^'])*'|"(?:\\.|[^"\\])*")(?=[^\S\n]*(?:#[^\n]*)?$)|[^\n]*)""",
+    re.MULTILINE | re.DOTALL,
+)
 
 
-def dotenv_keys(path):
+def dotenv_keys(path: str | os.PathLike[str]) -> list[str]:
     """Key names only. Values never leave this process."""
     try:
         with open(os.path.expanduser(path), "r", encoding="utf-8", errors="replace") as fh:
             blob = fh.read(MAX_BYTES)
     except OSError:
         return []
-    names = []
-    for line in blob.splitlines():
-        m = KEY_LINE.match(line)
-        if m and m.group(1) not in names:
+    names: list[str] = []
+    for m in KEY_STATEMENT.finditer(blob):
+        if m.group(1) not in names:
             names.append(m.group(1))
             if len(names) >= MAX_KEYS:
                 break

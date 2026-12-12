@@ -2,6 +2,7 @@
 ensured when a swarm starts or its front door master joins and cancelled when the swarm stops or closes."""
 
 import json
+import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,35 +28,56 @@ EMAIL_ROOT = ".swarm-progress-notification-email"
 
 @dataclass(frozen=True)
 class Place:
-    """Where one swarm's seat crons point: its slug and the master seat files its optional crons follow."""
+    """Where one swarm's seat crons point: its slug and the payload files its duty crons need on this host."""
 
     slug: str
     sheet: Path
     email: Path
+    stall: Path
+    readings: Path
+    resources: Path
 
 
 @dataclass(frozen=True)
 class SeatCron:
-    """One standing master seat cron: its schedule, the prompt it delivers and whether a swarm wants it."""
+    """One standing master seat cron: its schedule, the prompt it delivers, what this host lacks to run it (None when
+    the swarm wants none), the executables it declares and whether a cron a master made by hand stands in for it."""
 
     expression: str
     prompt: str
-    wanted: Callable[[Place], bool]
+    lacks: Callable[[Place], list[str] | None]
+    tools: tuple[str, ...] = ()
+    adopts: bool = False
 
 
-def _always(place: Place) -> bool:
-    return True
+def _always(place: Place) -> list[str]:
+    return []
 
 
-def _sheet(place: Place) -> bool:
-    return place.sheet.is_file()
+def _file(path: Path) -> list[str]:
+    return [] if path.is_file() else [str(path)]
 
 
-def _email(place: Place) -> bool:
+def _sheet(place: Place) -> list[str]:
+    return _file(place.sheet)
+
+
+def _stall(place: Place) -> list[str]:
+    return _file(place.stall)
+
+
+def _resources(place: Place) -> list[str]:
+    return _file(place.resources)
+
+
+def _email(place: Place) -> list[str] | None:
     try:
-        return json.loads(place.email.read_text()).get("enabled") is True
+        enabled = json.loads(place.email.read_text()).get("enabled")
     except (OSError, ValueError, AttributeError):
-        return False
+        enabled = None
+    if enabled is False:
+        return None
+    return [] if enabled is True else [f"an enabled {place.email}"]
 
 
 RETIRED = ("7,37 * * * *",)
@@ -69,10 +91,11 @@ CRONS = (
         "blocks it and what can run in parallel, queue priority for green unblockers, reopen pull request tasks whose "
         "owner is gone and decide every follow up. Act on each. Only the operator's words clear an order. " + QUIET,
         _always,
+        adopts=True,
     ),
     SeatCron(
         "11,41 * * * *",
-        "Progress sheet (seat cron): cd {folder} and run python3 {sheet} run; it rewrites the operator progress sheet. "
+        "Progress sheet (seat cron): cd {folder} and run {python} {sheet} run; it rewrites the operator progress sheet. "
         "Act on anything it shows stalled. " + QUIET,
         _sheet,
     ),
@@ -81,21 +104,53 @@ CRONS = (
         "Progress email due check (seat cron): run the swarm-progress-notification-email skill's due_check.sh with "
         "{email}. On no stop. On yes follow the skill steps from lock acquire through mark sent. " + QUIET,
         _email,
+        ("jq",),
     ),
     SeatCron(
         "17 * * * *",
         safety_nudge.TEXT + ", read agentihooks swarm {slug} status for the last tick pass, the controller, spawns "
         "held, host room and the front door seat, and act on whatever it finds stalled, crashed or stale. " + QUIET,
         _always,
+        adopts=True,
+    ),
+    SeatCron(
+        "5,35 * * * *",
+        "Progress stall drive (seat cron): read the stall plan {stall} and execute its next unfinished step now; "
+        "measure done tasks against tasks added since the last run, active agents and open quota seats, append the "
+        "reading to {readings}, and act on whichever plan step the reading shows behind. Never answer with an excuse: "
+        "every reading names the blocker and the action taken. " + QUIET,
+        _stall,
+    ),
+    SeatCron(
+        "27,57 * * * *",
+        "Resource check (seat cron): find CPU and memory leaks, overuse and misuse by agentihooks and the swarm, and "
+        "get them fixed. 1) This host: top sampled over a few seconds, docker stats where docker runs, and processes "
+        "by RSS and CPU; flag any agentihooks, ledger, hive, controller, scheduler, serena, claude, codex or test "
+        "process above one core for ten minutes, any RSS that grew since the last check, orphans with no live owner, "
+        "and parallel bursts that saturate the cores. 2) Cluster: kubectl top pods in agentihooks-swarm and the hive "
+        "namespaces against their requests and limits, restarts and OOM kills. 3) Compare with the previous reading "
+        "in {resources} and append the new one. 4) For every offender: a scouter proves the cause from live data and "
+        "the code, then file or rank the fix task, or verdict it as expected load with the evidence. Never kill a "
+        "shared ledger server or a live agent's process to cut load. " + QUIET,
+        _resources,
+        ("top", "kubectl"),
     ),
 )
 
 
 def place(config: SwarmConfig, home: Path) -> Place:
-    """The master seat files a swarm's optional seat crons follow, under the user home and the swarm repo name."""
-    repo = Path(config.repo).name
-    sheet = home / "scratchpad" / repo / f"{config.slug}-master" / "progress-sheet" / "progress_sheet.py"
-    return Place(config.slug, sheet, home / EMAIL_ROOT / repo / "state.json")
+    """The payload files a swarm's duty crons need on this host: the sheet script, stall plan and readings and resource
+    readings in the master duty folder of the swarm under the agentihooks home, and the progress email skill's own
+    state folder under the home and the swarm repo name."""
+    duties = home / ".agentihooks" / "swarm" / config.slug / "master"
+    return Place(
+        config.slug,
+        duties / "progress-sheet" / "progress_sheet.py",
+        home / EMAIL_ROOT / Path(config.repo).name / "state.json",
+        duties / "stall-plan.md",
+        duties / "stall-readings.log",
+        duties / "resource-check.log",
+    )
 
 
 def scheduler() -> Scheduler:
@@ -122,32 +177,61 @@ def _drop(on: Scheduler, views: list[dict[str, Any]]) -> None:
         commands.cancel(on, "cron", view["id"])  # pyright: ignore[reportUnknownMemberType]
 
 
-def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> None:
-    """Keep each seat cron the swarm wants on the scheduler: on its schedule the first live cron a master made by
-    hand is adopted, else the first the code owns whose text is still the code's; the rest are cancelled, a missing
-    one is added and an unwanted one is cancelled. A stopping or stopped swarm wants none. A retired drift check cron
-    aimed at the seat is cancelled, because release, green promotion and hive drain seat items carry its rollout
-    checks."""
+def lacking(cron: SeatCron, where: Place) -> list[str] | None:
+    """What this host lacks to run the cron, its payload files then its declared executables, or None when the swarm
+    wants none."""
+    lacked = cron.lacks(where)
+    if lacked is None:
+        return None
+    return lacked + [tool for tool in cron.tools if shutil.which(tool) is None]
+
+
+def _text(cron: SeatCron, where: Place) -> str:
+    return cron.prompt.format(
+        slug=where.slug,
+        folder=where.sheet.parent,
+        sheet=where.sheet,
+        email=where.email.parent,
+        stall=where.stall,
+        readings=where.readings,
+        resources=where.resources,
+        python=sys.executable,
+    )
+
+
+def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dict[str, Any]]) -> None:
+    by_hand = [view for view in found if cron.adopts and view["owner"] != OWNER]
+    current = [view for view in found if view["owner"] == OWNER and view["payload"] == text]
+    adopted = next(iter(by_hand + current), None)
+    _drop(on, [view for view in found if view is not adopted])
+    if adopted is None:
+        commands.add_cron(on, OWNER, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
+
+
+def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
+    """Keep each seat cron the swarm wants on the scheduler and return the ones kept without what they need. A ready
+    cron keeps, on its schedule, the first live cron a master made by hand when it adopts those, else the first the
+    code owns whose text is still the code's; the rest are cancelled and a missing one is added. A cron this host
+    lacks a payload file or executable for keeps every live cron on its schedule and adds none. A cron the swarm does
+    not want, and every cron of a stopping or stopped swarm, is cancelled. A retired drift check cron aimed at the seat
+    is cancelled, because release, green promotion and hive drain seat items carry its rollout checks."""
     where = place(config, home)
     seat = front_door.seat(config.slug)
+    kept: list[str] = []
     with held(on.state, on.name(LOCK), WAIT_S):
         live = aimed(on, seat)
         _drop(on, [view for view in live if view["expression"] in RETIRED])
         for cron in CRONS:
             found = [view for view in live if view["expression"] == cron.expression]
-            if config.state in ENDED or not cron.wanted(where):
+            lacked = None if config.state in ENDED else lacking(cron, where)
+            if lacked is None:
                 _drop(on, found)
-                continue
-            text = cron.prompt.format(
-                slug=where.slug, folder=where.sheet.parent, sheet=where.sheet, email=where.email.parent
-            )
-            by_hand = [view for view in found if view["owner"] != OWNER]
-            current = [view for view in found if view["owner"] == OWNER and view["payload"] == text]
-            adopted = next(iter(by_hand + current), None)
-            _drop(on, [view for view in found if view is not adopted])
-            if adopted is None:
-                slot = InboxSlot(seat)
-                commands.add_cron(on, OWNER, slot, text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
+            elif lacked:
+                if found:
+                    kept.append(f"{cron.expression} cron without {', '.join(lacked)}")
+            else:
+                _settle(on, seat, cron, _text(cron, where), found)
+    return kept
 
 
 def cancel(on: Scheduler, slug: str) -> None:
@@ -166,10 +250,15 @@ def _guarded(slug: str, done: str, step: Callable[[], object]) -> None:
         print(f"warning: the master seat crons of {slug} were not {done}: {exc}", file=sys.stderr)
 
 
+def _report(slug: str, kept: list[str]) -> None:
+    for line in kept:
+        print(f"warning: the master seat crons of {slug} keep the {line}", file=sys.stderr)
+
+
 def on_start(store: RedisStore, slug: str) -> None:
-    """Ensure the seat crons as a swarm starts; a scheduler this host cannot reach leaves a warning, never a failed
-    start."""
-    _guarded(slug, "ensured", lambda: ensure(scheduler(), store.config(slug), Path.home()))
+    """Ensure the seat crons as a swarm starts and warn of each kept without what it needs; a scheduler this host
+    cannot reach leaves a warning, never a failed start."""
+    _guarded(slug, "ensured", lambda: _report(slug, ensure(scheduler(), store.config(slug), Path.home())))
 
 
 def on_stop(slug: str) -> None:
@@ -181,7 +270,7 @@ def _join(slug: str, name: str) -> None:
     store = swarms()
     seats = SeatRegistry(store.redis)  # pyright: ignore[reportUnknownMemberType]
     if front_door.holds(slug, seats.seat_of(name)):
-        ensure(scheduler(), store.config(slug), Path.home())
+        _report(slug, ensure(scheduler(), store.config(slug), Path.home()))
 
 
 def on_join(slug: str, name: str) -> None:
@@ -189,3 +278,34 @@ def on_join(slug: str, name: str) -> None:
     keeps its own scheduler and a second set would deliver every reminder twice."""
     if naming.lane_of(name) == MASTER:
         _guarded(slug, "ensured", lambda: _join(slug, name))
+
+
+SLAVE_REPORT = SeatCron(
+    "9,39 * * * *",
+    "Slave report (seat cron): send {master} one report of what you handled since the last report, through "
+    'agentihooks msg send {master} --fyi "<what you handled since the last report>". ' + QUIET,
+    _always,
+)
+
+
+def ensure_slave(on: Scheduler, slave: str, master: str) -> None:
+    """Keep the 30 minute report cron aimed at a live slave seat."""
+    text = SLAVE_REPORT.prompt.format(master=master)
+    with held(on.state, on.name(LOCK), WAIT_S):
+        _settle(on, slave, SLAVE_REPORT, text, aimed(on, slave))
+
+
+def cancel_slave(on: Scheduler, slave: str) -> None:
+    """Cancel the report cron of a slave seat that retired."""
+    with held(on.state, on.name(LOCK), WAIT_S):
+        _drop(on, aimed(on, slave))
+
+
+def on_slave_placed(slug: str, slave: str, master: str) -> None:
+    """Ensure the slave's report cron once it is placed; a scheduler this host cannot reach leaves a warning."""
+    _guarded(slug, "ensured", lambda: ensure_slave(scheduler(), slave, master))
+
+
+def on_slave_retired(slug: str, slave: str) -> None:
+    """Cancel the slave's report cron once it retires."""
+    _guarded(slug, "cancelled", lambda: cancel_slave(scheduler(), slave))

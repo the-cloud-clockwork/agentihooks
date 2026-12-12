@@ -1,0 +1,6 @@
+{
+  "scripts/ci_runner_trust.py:scripts.ci_runner_trust.x_selectors:02c0b1cf0bbc87c59d120bf21f43574f1a1c821154e67ff89c5eb0ca9e0778fc": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its second argument unchanged and never inspects the first, so replacing the cast target type with None in selectors passes the same policy object to selector; the change is visible only to the type checker and no test can observe it."
+  }
+}

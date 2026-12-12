@@ -75,10 +75,10 @@ def offer_aged(view: readiness.Snapshot, task_id: str, age: int = WINDOW) -> Env
     return readiness.offer(view.rows[task_id], view, LATER - age)
 
 
-def test_ready_is_open_in_scope_unmerged_and_unheld():
+def test_ready_is_open_in_scope_unmerged_and_unheld() -> None:
     found = doc(
         [
-            task("a"),
+            task("a", group_members=["e"]),
             task("b", phase="p2"),
             task("c", state="claimed"),
             task("d", out_of_scope=True),

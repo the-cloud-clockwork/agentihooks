@@ -84,6 +84,19 @@ def test_the_seat_resource_carries_the_latest_recap_and_canon_first_notes() -> N
     assert "4. " not in text
 
 
+@pytest.mark.feature("seat-note-age")
+def test_the_seat_resource_passes_the_clock_to_the_note_age(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox import note_age
+
+    now = 15 * note_age.DAY_MS
+    monkeypatch.setattr(note_age, "now_ms", lambda: now)
+    learned = [{"maturity": "canon", "text": "Queue on green", "at": 0}]
+
+    text = culture.seat_text(_store(learned=learned), SLUG, SEAT)
+
+    assert "- canon, 15 days old, check before acting: Queue on green" in text
+
+
 def test_the_seat_resource_withholds_a_corrected_note() -> None:
     _correct(f"learned:{SEAT}#1", LEARNED[0]["text"], {"seat": SEAT, "note": 1})
 

@@ -611,7 +611,9 @@ def test_weakened_tests_name_every_test_change_beyond_added_tests(tmp_path):
     assert weakened_tests(tmp_path, base, "HEAD") == {"tests/test_skip.py", "tests/test_moved.py"}
 
 
-def test_discovery_fetches_each_base_diff_in_one_request_before_reading_files(tmp_path, monkeypatch):
+def test_discovery_fetches_each_base_diff_in_one_request_before_reading_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.ci_mutation import scope
 
     git, commit = _repo(tmp_path)
@@ -628,7 +630,7 @@ def test_discovery_fetches_each_base_diff_in_one_request_before_reading_files(tm
     monkeypatch.setattr(scope.subprocess, "check_output", recorded)
     monkeypatch.setattr(scope, "select_tests", lambda root, path: [])
     scope.discover_changes(tmp_path, [first, second], "HEAD")
-    paths = ["--", "hooks/*.py", "scripts/*.py", "tests/*.py"]
+    paths = ["--", "hooks/*.py", "scripts/*.py", ".github/coverage/*.py", "tests/*.py"]
     assert calls[:2] == [
         (["git", "diff", "--no-renames", "--numstat", first, "HEAD", *paths], {"cwd": tmp_path}),
         (["git", "diff", "--no-renames", "--numstat", second, "HEAD", *paths], {"cwd": tmp_path}),

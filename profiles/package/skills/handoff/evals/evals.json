@@ -14,7 +14,8 @@
     "expected_behavior": [
       "Reads the runtime envelope, handoff body and ranked Read first addresses before older recaps, preserving named gaps.",
       "Confirms the first Next action exactly as written with confirm-handoff.",
-      "Checks continuity and live binding separately rather than treating a launched session as confirmed continuity."
+      "Checks continuity and live binding separately rather than treating a launched session as confirmed continuity.",
+      "Treats every decision the handoff carries, the first Next action included, as a claim to verify against live evidence before acting on it, and records any reversal with its evidence."
     ]
   },
   {

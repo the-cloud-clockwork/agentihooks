@@ -231,21 +231,17 @@ def test_native_process_falls_back_to_preserved_options_and_reads_the_callers_pa
         {},
     ],
 )
-def test_quota_continuation_preserves_options_or_refuses_policy_incompatibility(monkeypatch, environ):
+def test_quota_continuation_preserves_options_or_moves_the_effort_into_the_range(monkeypatch, environ):
     env = {"AGENTIHOOKS_RUN_MODEL": "opus", "AGENTIHOOKS_RUN_EFFORT": "medium"}
     monkeypatch.setattr(binding, "process", lambda: (123, "claude", env, "one"))
-    if environ:
-        with pytest.raises(ValueError, match="saved effort"):
-            binding.continuation(["--route", "two"], "claude", environ)
-    else:
-        assert binding.continuation(["--route", "two"], "claude", environ) == [
-            "--model",
-            "opus",
-            "--effort",
-            "medium",
-            "--route",
-            "two",
-        ]
+    assert binding.continuation(["--route", "two"], "claude", environ) == [
+        "--model",
+        "opus",
+        "--effort",
+        "high" if environ else "medium",
+        "--route",
+        "two",
+    ]
     env.pop("AGENTIHOOKS_RUN_MODEL")
     with pytest.raises(ValueError, match="^unsupported quota transfer: original model and effort binding unavailable$"):
         binding.continuation([], "claude", {})

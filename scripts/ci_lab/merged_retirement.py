@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Any, Protocol
+
+from scripts.ci_lab import rerun_rows
+from scripts.ci_lab.store import PREFIX
+from scripts.ci_lab.units import Priority
+from scripts.github_app import GitAuthRefused
+
+if TYPE_CHECKING:
+    from scripts.ci_lab.scheduler import Scheduler
+
+REPLACEMENTS = f"{PREFIX}merged:replacements"
+RETIRING = f"{PREFIX}merged:retiring"
+INDEX = f"{PREFIX}merged:index:"
+SEQUENCE = f"{PREFIX}merged:sequence:"
+CURSORS = f"{PREFIX}merged:cursors"
+REGISTERED = f"{PREFIX}merged:registered"
+LOOKUPS_PER_PASS = 8
+REGISTER = """
+local added = redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+if added == 1 then
+  redis.call('ZADD', KEYS[2], -redis.call('INCR', KEYS[3]), ARGV[1])
+end
+redis.call('HSET', KEYS[4], ARGV[3], ARGV[4])
+return added
+"""
+UNLANE = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+return 0
+"""
+
+
+class Demand(Protocol):
+    @property
+    def jobs(self) -> tuple[str, ...]: ...
+
+
+@dataclass(frozen=True)
+class Ports:
+    engine: Scheduler
+    origins: Callable[[], dict[str, dict[str, Any]]]
+    reaches: Callable[[str, str], bool]
+    contributions: Callable[[list[str]], Sequence[Demand]]
+    drop: Callable[[str], None]
+    forget: Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class Replacement:
+    run: str
+    repo: str
+    head: str
+
+
+@dataclass(frozen=True)
+class Retirement:
+    run: str
+    repo: str
+    head: str
+    lane: str
+    jobs: list[str]
+    replacement: str
+
+
+def register(engine: Scheduler, run: str, lane: str) -> None:
+    from scripts.ci_lab import scheduler as s
+
+    state = engine.grade(run)
+    if state is None:
+        return
+    engine.queue.retain([slot.job for slot in state.units.values() if slot.job])
+    if state.tier != Priority.PROMOTION or lane != s.DEV or state.ref or state.superseded:
+        return
+    if engine.client.get(f"{s.LANES}{state.repo}|{lane}|{state.tier}") != run:
+        return
+    proof = Replacement(run, state.repo, state.head)
+    engine.client.register_script(REGISTER)(
+        keys=[REPLACEMENTS, INDEX + state.repo, SEQUENCE + state.repo, REGISTERED],
+        args=[f"{state.repo}|{state.head}", json.dumps(asdict(proof)), state.repo, run],
+    )
+
+
+def replacements(engine: Scheduler, repositories: set[str]) -> None:
+    from scripts.ci_lab import scheduler as s
+
+    for repo in sorted(repositories):
+        run = engine.client.get(f"{s.LANES}{repo}|{s.DEV}|{int(Priority.PROMOTION)}")
+        if run is not None and (engine.client.hget(REGISTERED, repo) != run or not engine.client.exists(REPLACEMENTS)):
+            register(engine, run, s.DEV)
+
+
+def _lookups(engine: Scheduler, repo: str, runs: list[str]) -> dict[str, list[Replacement]]:
+    count = int(engine.client.zcard(INDEX + repo))
+    total = count * len(runs)
+    if not total:
+        return {}
+    cursor = int(engine.client.hget(CURSORS, repo) or 0) % total
+    lookups: dict[str, list[Replacement]] = {}
+    for step in range(min(LOOKUPS_PER_PASS, total)):
+        position = (cursor + step) % total
+        proof_index, run_index = divmod(position, len(runs))
+        fields = engine.client.zrange(INDEX + repo, proof_index, proof_index)
+        if fields and (raw := engine.client.hget(REPLACEMENTS, fields[0])) is not None:
+            lookups.setdefault(runs[run_index], []).append(Replacement(**json.loads(raw)))
+    engine.client.hset(CURSORS, repo, (cursor + min(LOOKUPS_PER_PASS, total)) % total)
+    return lookups
+
+
+def _replaced(engine: Scheduler, repo: str, head: str, proofs: list[Replacement]) -> str:
+    descends: Callable[[str, str, str], bool] | None = getattr(engine.ports.expander, "descends", None)
+    if descends is None:
+        return ""
+    for proof in proofs:
+        if proof.repo == repo and proof.head != head and descends(repo, head, proof.head):
+            return proof.run
+    return ""
+
+
+def select(ports: Ports) -> list[Retirement]:
+    engine = ports.engine
+    origins = ports.origins()
+    groups = {run: origin for run, origin in origins.items() if origin["tier"] == Priority.QUEUE and not origin["ref"]}
+    repositories = {origin["repo"] for origin in groups.values()}
+    replacements(engine, repositories)
+    selected: list[Retirement] = []
+    for repo in sorted(repositories):
+        try:
+            carried = engine.ports.expander.groups(repo)
+            eligible = {
+                run: origin
+                for run, origin in groups.items()
+                if origin["repo"] == repo and origin["head"] not in carried and ports.reaches(repo, origin["head"])
+            }
+            proofs = _lookups(engine, repo, sorted(eligible))
+            candidates: list[Retirement] = []
+            for run, origin in eligible.items():
+                head = origin["head"]
+                replacement = _replaced(engine, repo, head, proofs.get(run, []))
+                state = engine.grade(run) if replacement else None
+                if state is not None:
+                    jobs = sorted({slot.job for slot in state.units.values() if slot.job})
+                    candidates.append(Retirement(run, repo, head, state.lane, jobs, replacement))
+        except (subprocess.SubprocessError, GitAuthRefused):
+            continue
+        selected.extend(candidates)
+    return selected
+
+
+def _owners(ports: Ports, remaining: list[str]) -> set[str] | None:
+    contributions = ports.contributions(remaining)
+    if len(contributions) != len(remaining):
+        return None
+    return {job for contribution in contributions for job in contribution.jobs}
+
+
+def replay(ports: Ports) -> list[str]:
+    from scripts.ci_lab import scheduler as s
+
+    engine = ports.engine
+
+    journal = {run: Retirement(**json.loads(raw)) for run, raw in engine.client.hgetall(RETIRING).items()}
+    if not journal:
+        return []
+    remaining = sorted(engine.client.smembers(s.LIVE) - journal.keys())
+    owners = _owners(ports, remaining)
+    for run in journal:
+        ports.drop(run)
+    if owners is None:
+        return []
+    actions: list[str] = []
+    for run, item in sorted(journal.items()):
+        shared = sorted(set(item.jobs) & owners)
+        exclusive = sorted(set(item.jobs) - owners)
+        engine.queue.retain(shared)
+        dropped = rerun_rows.dropped(engine.queue, engine.objects, item.head, lambda _: engine.queue.retire(exclusive))
+        ports.forget(run)
+        lane = f"{s.LANES}{item.repo}|{item.lane}|{int(Priority.QUEUE)}"
+        engine.client.register_script(UNLANE)(keys=[lane], args=[run])
+        engine.client.hdel(RETIRING, run)
+        actions.append(
+            f"retired {run}: replaced by {item.replacement}, dropped {len(dropped)} pending units, kept {len(shared)} shared jobs"
+        )
+    return actions
+
+
+def retire(ports: Ports) -> list[str]:
+    actions = replay(ports)
+    for item in select(ports):
+        ports.engine.client.hset(RETIRING, item.run, json.dumps(asdict(item)))
+    return actions + replay(ports)

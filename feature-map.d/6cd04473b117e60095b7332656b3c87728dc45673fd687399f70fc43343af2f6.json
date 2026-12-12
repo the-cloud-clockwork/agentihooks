@@ -1,0 +1,22 @@
+{
+  "id": "deps-ensure-retries-failed-installs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/hp-vm-desktop-deps",
+  "behaviour": "agentihooks deps ensure records the ids of installable dependencies whose install failed in its stamp and treats that stamp as stale, so the next explicit deps ensure checks and installs them again even on an unchanged manifest; once every dependency is satisfied the stamp is fresh again and later runs skip the checks. A failed run still records its run time, so the SessionStart deps kick keeps its six hour wait, and a stamp without a failed list, written before this change, is stale so the first ensure after the upgrade checks again. A dependency that keeps failing is installed again on every explicit deps ensure, each attempt logged.",
+  "seam": "scripts.deps_preflight.ensure and stamp_fresh, hooks.lifecycle.deps_kick.kick",
+  "tests": [
+    "tests/test_deps_preflight.py::test_ensure_after_a_failed_install_on_the_same_manifest_retries",
+    "tests/test_deps_preflight.py::test_ensure_skips_the_checks_once_the_retried_install_succeeded",
+    "tests/test_deps_preflight.py::test_a_failed_ensure_still_records_ok_at_so_the_session_start_kick_waits",
+    "tests/test_deps_preflight.py::test_a_stamp_written_before_the_failed_list_is_stale",
+    "tests/test_deps_preflight.py::test_a_stamp_with_a_failed_dependency_is_stale",
+    "tests/test_deps_preflight.py::test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure",
+    "tests/test_deps_preflight.py::test_a_stamp_without_a_run_time_is_stale",
+    "tests/test_deps_preflight.py::test_a_stamp_without_a_run_time_counts_from_the_epoch",
+    "tests/test_deps_preflight.py::test_a_stamp_is_fresh_only_strictly_inside_its_ttl",
+    "tests/test_deps_preflight.py::test_a_failed_install_report_names_the_action_and_the_dependency"
+  ],
+  "rules": [
+    "deps-stamp-records-failed"
+  ]
+}

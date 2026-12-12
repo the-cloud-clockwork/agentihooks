@@ -289,6 +289,25 @@ def test_hive_list_shows_workers_against_the_limit_without_masters(
     assert "\tworkers=2 of 4 (cap 4)\t" in capsys.readouterr().out.splitlines()[0]
 
 
+@pytest.mark.feature("hive-worker-count-excludes-slave-seat")
+def test_hive_list_leaves_the_slave_seat_out_of_the_workers(
+    redis: "Redis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import join_report
+
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    monkeypatch.setattr(cli, "now_ms", lambda: 40_000)
+    monkeypatch.setattr(cli, "_local_agents", lambda *_: {"root": ["slave-aaaaaa-0003"]})
+    reports = [
+        {"slug": "fixture", "agent": name} for name in ("ci@aaaaaa-0001", "master@aaaaaa-0002", "slave@aaaaaa-0004")
+    ]
+    monkeypatch.setattr(join_report, "live", lambda *_: reports)
+    monkeypatch.setattr(join_report, "summary", lambda report: report["agent"])
+    registry.update(redis, "root", ["ui=yes", "max-agents=2"])
+    assert cli.main(["list"]) == 0
+    assert "\tworkers=1 of 2 (cap 2)\t" in capsys.readouterr().out.splitlines()[0]
+
+
 POD_LIMITS = {
     "memory.max": "6606028800\n",
     "memory.current": "1048576000\n",

@@ -1,0 +1,10 @@
+{
+  "id": "night-watch-mark-generation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2999",
+  "behaviour": "Every night watch pass that saves its marks advances the mark generation by one, so a decision computed against older marks can be told apart and refused before the parent applies it.",
+  "seam": "scripts.swarm.health.night_watch.run and the generation in the marks night_watch.read returns",
+  "tests": [
+    "tests/swarm/health/test_night_watch_decisions.py::test_every_saved_pass_advances_the_mark_generation"
+  ]
+}

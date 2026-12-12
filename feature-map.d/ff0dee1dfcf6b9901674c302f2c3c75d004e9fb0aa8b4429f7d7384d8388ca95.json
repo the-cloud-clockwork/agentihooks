@@ -1,0 +1,11 @@
+{
+  "id": "slave-seat-spawn-prompt",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-spawn-title",
+  "behaviour": "The slave seats step places a slave with a spawn task titled slave of master and its master's name, so the prompt builder renders the slave's opening from that task and the slave spawns instead of failing on a missing title.",
+  "seam": "scripts.swarm_v2.slave_seats._place, scripts.swarm.prompt.build",
+  "tests": [
+    "tests/tick/steps/test_slave_seats_direct.py::test_place_spawns_a_slave_whose_prompt_renders_from_the_placed_record",
+    "tests/tick/steps/test_slave_seats_direct.py::test_place_titles_the_slave_task_after_its_master"
+  ]
+}

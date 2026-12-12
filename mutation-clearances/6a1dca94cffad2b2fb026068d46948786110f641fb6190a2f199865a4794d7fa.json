@@ -1,0 +1,6 @@
+{
+  "scripts/hive/rollout_halts.py:scripts.hive.rollout_halts.x_halted:24b3755d2bc92134d06cdbe4c1f4c73ebd183da7fb7859d4cf6cfc28f0e6c90e": {
+    "reader": "standards_reader",
+    "reason": "Mutates holder.split(\"/\", 1)[0] to holder.split(\"/\", 2)[0]. Index [0] is always the text before the first separator regardless of maxsplit, so this mutant returns the same hive_id as the original for every input and cannot be killed by any test."
+  }
+}

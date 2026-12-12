@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from scripts.claude_quota_balancer import RowMarks
 
 HARNESSES = ("claude", "codex")
+LOGIN_SLOTS = range(2, 6)
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,19 @@ def declared(store: SettingsStore, environ: Mapping[str, str]) -> dict[str, Mast
     return {harness: account for harness in HARNESSES if (account := _account(values, harness, harness, 1, environ))}
 
 
+def logins(store: SettingsStore, environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
+    """Every declared master login account: each harness's slot 1, then Claude slots 2 to 5, each account once."""
+    values = store.all()
+    keys = [(harness, harness, 1) for harness in HARNESSES]
+    keys += [(f"claude-{slot}", "claude", slot) for slot in LOGIN_SLOTS]
+    found: dict[tuple[str, str], MasterAccount] = {}
+    for key, harness, slot in keys:
+        account = _account(values, key, harness, slot, environ)
+        if account is not None:
+            found.setdefault((account.harness, account.slug), account)
+    return tuple(found.values())
+
+
 def load(environ: Mapping[str, str]) -> dict[str, MasterAccount]:
     from scripts.routing import place
     from scripts.routing.settings import open_store
@@ -84,7 +98,15 @@ def load(environ: Mapping[str, str]) -> dict[str, MasterAccount]:
     return declared(open_store(place._client(environ), environ), environ)
 
 
+def load_logins(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
+    from scripts.routing import place
+    from scripts.routing.settings import open_store
+
+    return logins(open_store(place._client(environ), environ), environ)
+
+
 def row_marks(current: str = "", environ: Mapping[str, str] = os.environ) -> "RowMarks":
     from scripts.claude_quota_balancer import RowMarks
+    from scripts.routing import reservation
 
-    return RowMarks(current, load(environ).get("claude"))
+    return RowMarks(current, load(environ).get("claude"), reservation.slot_gate("claude", environ).reason)

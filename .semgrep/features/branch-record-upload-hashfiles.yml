@@ -1,0 +1,20 @@
+rules:
+  - id: branch-record-upload-hashfiles
+    languages: [yaml]
+    severity: ERROR
+    message: Branch record uploads must use writer readiness instead of the hash helper that timed out after passing tests.
+    paths:
+      include:
+        - /.github/workflows/test.yml
+        - '*.test.yaml'
+    patterns:
+      - pattern: |
+          name: $NAME
+          if: $CONDITION
+          ...
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: "^Upload this leg's branch (record|coverage)$"
+      - metavariable-regex:
+          metavariable: $CONDITION
+          regex: '(?s).*hashFiles\s*\(.*'

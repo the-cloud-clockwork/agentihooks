@@ -1,0 +1,11 @@
+{
+  "gate": "semgrep/scan/shared-thread-patches-keep-an-exact-shrinking-baseline",
+  "reason": "new shared Thread patch: an unreviewed shared Thread replacement is rejected",
+  "edits": [
+    {
+      "path": "tests/test_claude_md_sanity.py",
+      "before": "\n\nclass TestClaudeMdSanity:\n",
+      "after": "\n\ndef test_planted_shared_thread(monkeypatch: pytest.MonkeyPatch) -> None:\n    import threading\n\n    monkeypatch.setattr(threading, \"Thread\", lambda: None)\n\n\nclass TestClaudeMdSanity:\n"
+    }
+  ]
+}

@@ -111,3 +111,21 @@ def test_pending_refresh_and_cross_account_retry_do_not_take_new_room(redis, clo
     assert slots.reserve("codex:one", "second", 1, 300000)
     assert slots.reserve("claude:one", "third", 1, 1000)
     assert slots.counts() == {"codex:one": 1, "claude:one": 1}
+
+
+@pytest.mark.feature("worker-master-slot-gate")
+def test_slot_gate_ignores_the_master_census(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from scripts.routing import aggregate
+    from scripts.routing.master_account import MasterAccount
+
+    environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
+    monkeypatch.setattr(reservation.master_account, "load_logins", lambda env: (MasterAccount("codex", "one"),))
+    census = Mock(side_effect=AssertionError("master census"))
+    monkeypatch.setattr(aggregate, "current", census)
+    gate = reservation.slot_gate("codex", environ)
+    assert gate.accounts == frozenset({"one"})
+    assert gate.closes("one", 70.0)
+    assert not gate.closes("one", 70.1)
+    census.assert_not_called()

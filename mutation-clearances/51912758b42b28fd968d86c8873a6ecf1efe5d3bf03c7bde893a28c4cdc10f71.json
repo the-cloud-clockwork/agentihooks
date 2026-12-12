@@ -1,0 +1,6 @@
+{
+  "scripts/hive/config.py:scripts.hive.config.x__repositories:3c7ccbda81654baf2da369ec869462d2bb4d41332ed3a899677f9de6bc779229": {
+    "reader": "standards-reader",
+    "reason": "Inspected against activated mutation run 47736555521. typing.cast returns its second argument unchanged; replacing list[str] with None in its first argument changes neither the returned values nor any runtime output."
+  }
+}

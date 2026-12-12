@@ -35,6 +35,9 @@ def check(
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise LoginError(UNAVAILABLE) from exc
     if status.returncode or not any(STATUS_LINE.fullmatch(line.strip()) for line in status.stdout.splitlines()):
+        from scripts.routing import login_expiry
+
+        login_expiry.notify(environ)
         raise LoginError(EXPIRED)
     return dict(PROOF)
 

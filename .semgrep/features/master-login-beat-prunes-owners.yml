@@ -1,0 +1,20 @@
+rules:
+  - id: master-login-beat-prunes-owners
+    languages: [python]
+    severity: ERROR
+    message: The hive daemon beat must call `master_claude_login.prune_all()` before `registry.beat(...)` publishes the master logins; a master launch execs into claude under the launcher pid, so nothing else drops its holder from a slot owner record when it exits.
+    patterns:
+      - pattern: |
+          def beat(...):
+              ...
+      - pattern-not: |
+          def beat(...):
+              ...
+              master_claude_login.prune_all()
+              ...
+              registry.beat(...)
+              ...
+    paths:
+      include:
+        - /scripts/hive/daemon.py
+        - '*.test.py'

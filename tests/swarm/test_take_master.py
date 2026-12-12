@@ -304,7 +304,7 @@ def test_take_master_traces_the_priming_it_printed_into_this_session(
     from hooks.context import injection_trace
 
     store, _, _, _ = taker
-    store.culture.set("sw", "- merge fast")
+    store.culture.set("sw", "- merge fast", by="operator")
     store.memory.learn("master@sw", "m0", "keep the ledger current", 1)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-master")
     assert run("sw", "take-master") == 0
@@ -328,7 +328,7 @@ def test_take_master_outside_a_claude_session_traces_nothing(taker, monkeypatch)
     from hooks import config
 
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
-    taker[0].culture.set("sw", "- merge fast")
+    taker[0].culture.set("sw", "- merge fast", by="operator")
     assert run("sw", "take-master") == 0
     assert not (config.AGENTIHOOKS_HOME / "injections").exists()
 
@@ -363,7 +363,7 @@ def test_take_master_prints_the_full_master_priming(taker: Any, capsys: pytest.C
     from scripts.swarm import prompt
 
     store, _, _, _ = taker
-    store.culture.set("sw", "Keep the record straight")
+    store.culture.set("sw", "Keep the record straight", by="operator")
     store.memory.learn("master@sw", "master@a1b2c3-0000", "Answer the operator first", 1)
     store.memory.add_recap("master@sw", "master@a1b2c3-0000", "master", "Left the docs task waiting on review", 1)
     store.put_handoff("sw", "master", "Continue from the master handoff notes", "master@sw")

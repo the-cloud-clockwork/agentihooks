@@ -1,0 +1,17 @@
+{
+  "id": "lab-mutation-trampolines-build-once-per-head",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-trampoline-oom",
+  "behaviour": "A CI lab worker builds the trampolined source of a graded revision and base once, in the first stats or mutant lease of that pair, and writes the same bytes into the private tree of every other lease of the pair instead of rebuilding every mutant of every changed function in its own process again. Leases of one pair that run at once wait for that one build, so several concurrent mutant leases of a head with a large changed file hold about one build of memory rather than one per lease, which kept the worker pod under its memory limit. Leases of another revision or another base build their own, a build that raises keeps nothing so the next lease of the pair builds, and the pod keeps the builds of the pairs it built most recently only, holding no lock for a pair it finished.",
+  "seam": "scripts.ci_lab.executors.mutation and the pod trampoline store it calls, over git fixture trees with a large changed file, private tree copies per lease and a stubbed mutation runner",
+  "rules": [
+    "lab-mutation-trampolines-once-per-head"
+  ],
+  "tests": [
+    "tests/ci_lab/test_executors.py::test_concurrent_mutant_leases_of_one_head_build_its_trampolines_once_within_one_lease_of_memory",
+    "tests/ci_lab/test_executors.py::test_mutant_leases_of_another_head_or_base_build_their_own_trampolines",
+    "tests/ci_lab/test_executors.py::test_the_pod_keeps_the_trampolines_of_its_most_recent_pairs_only",
+    "tests/ci_lab/test_executors.py::test_a_trampoline_build_that_raises_keeps_nothing_and_the_next_lease_builds",
+    "tests/ci_lab/test_executors.py::test_a_failed_builder_keeps_the_gate_until_its_waiting_leases_finish"
+  ]
+}
