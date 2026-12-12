@@ -71,6 +71,7 @@ def _leases(endpoint: str) -> Leases:
     )
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("lab-lease-manifest-store-bounded")
 def test_a_lease_fails_within_its_store_timeout_when_minio_stalls(stalled: str) -> None:
     leases = _leases(stalled)
