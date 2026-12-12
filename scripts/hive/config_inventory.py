@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.context import profile_chain
+from scripts.profiles import shipped
 
 GLOBAL_TARGETS = ("claude", "codex")
 
@@ -112,8 +113,9 @@ def _profiles(sources: Sources) -> tuple[list[str], list[str]]:
     for root in (sources.bundle, sources.shared, sources.user):
         if root is None or not (root / "profiles").is_dir():
             continue
+        names = shipped.tracked(root)
         for path in (root / "profiles").iterdir():
-            if path.name.startswith("_"):
+            if path.name.startswith("_") or (names is not None and path.name not in names):
                 continue
             if _profile(path):
                 managed.add(path.name)
@@ -130,13 +132,16 @@ def _role(path: Path) -> str:
 
 def _roles(state: Path, sources: Sources) -> tuple[list[str], list[str], set[str]]:
     from scripts.hive import config_roles
-    from scripts.profiles import binding
+    from scripts.profiles import binding, render
 
     found: list[str] = []
     errors: list[str] = []
     represented: set[str] = set()
+    gone = shipped.retired((sources.bundle, sources.shared, sources.user), sources.linked)
     for home in sorted((state / "profiles").glob("*/*")):
         if home.name not in {"claude", "codex", "copilot"} or not home.is_dir():
+            continue
+        if any(map(gone, home.parent.name.split(render.KEY_SEPARATOR))):
             continue
         chain = profile_chain.rendered_chain(home)
         label = f"{home.name} {','.join(chain) or home.parent.name}"

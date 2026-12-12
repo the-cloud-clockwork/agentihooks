@@ -131,4 +131,22 @@ def collect(root: Path, name: str) -> None:
 
 
 def retire(root: Path, name: str) -> bool:
-    return False
+    """Remove every compiled home of name and its named link unless one is in use or inside the launch grace."""
+    homes, named = _homes(root, name), root / name
+    found = [p for p in homes.iterdir() if p.is_dir() and not p.is_symlink()] if homes.is_dir() else []
+    if named.is_dir() and not named.is_symlink():
+        found.append(named)
+    live = live_homes()
+    for home in found:
+        if time.time() - home.stat().st_mtime < GRACE_SECONDS:
+            return False
+        if any(path.is_relative_to(home.resolve()) for path in live):
+            return False
+    adopt_rollouts(root, name)
+    for home in found:
+        shutil.rmtree(home)
+    if homes.is_dir():
+        shutil.rmtree(homes)
+    if named.is_symlink():
+        named.unlink()
+    return True
