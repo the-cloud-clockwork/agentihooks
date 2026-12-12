@@ -18,7 +18,7 @@ RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
 RELEASE_ANNOTATION = "agentihooks.io/release"
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
 RESTAMP_PAUSED_ANNOTATION = "agentihooks.io/restamp-paused"
-SETTLE_SECONDS = 60
+SETTLE_ATTEMPTS = 60
 WRITE_ATTEMPTS = 3
 
 
@@ -233,6 +233,12 @@ def apps_path(namespace: str, kind: str, name: str = "") -> str:
     return f"{path}/{quote(name, safe='')}" if name else path
 
 
+def core_path(namespace: str, kind: str, name: str = "") -> str:
+    """Name a core v1 collection in namespace, or one object of it when name is given."""
+    path = f"/api/v1/namespaces/{quote(namespace, safe='')}/{kind}"
+    return f"{path}/{quote(name, safe='')}" if name else path
+
+
 def selected(deployment: Json) -> str:
     """Render the label selector query that lists the objects deployment selects."""
     labels: Json = deployment["spec"]["selector"]["matchLabels"]
@@ -281,14 +287,12 @@ def current_replica_set(api: Kubernetes, namespace: str, deployment: Json) -> Js
 
 def runs_release(api: Kubernetes, namespace: str, deployment: Json, replica_set: Json, image: str) -> bool:
     """Tell whether every worker pod is a live pod of replica_set whose worker container runs image."""
-    listed: Json = (
-        api.request("GET", f"/api/v1/namespaces/{quote(namespace, safe='')}/pods" + selected(deployment)) or {}
-    )
+    listed: Json = api.request("GET", core_path(namespace, "pods") + selected(deployment)) or {}
     pods: list[Json] = listed.get("items") or []
     uid = replica_set["metadata"]["uid"]
     return (
         bool(image)
-        and len(pods) == deployment["spec"].get("replicas", 1)
+        and len(pods) == deployment["spec"]["replicas"]
         and all(live_pod(pod, uid) and image_id(pod, "worker-hive") == image for pod in pods)
     )
 
@@ -347,20 +351,23 @@ def resumed_from_restamp(release: str) -> Callable[[Json], None]:
     return change
 
 
-def settled(api: Kubernetes, path: str, timeout: int) -> None:
-    """Wait until the Deployment controller has observed the Deployment's latest generation."""
-    deadline = time.monotonic() + timeout
-    while True:
+def settled(api: Kubernetes, path: str, attempts: int) -> None:
+    """Wait, reading once a second for at most attempts reads, until the Deployment controller has observed the
+    Deployment's latest generation."""
+    for _ in range(attempts):
         deployment = api.request("GET", path)
-        status: Json = (deployment or {}).get("status") or {}
-        if deployment is not None and status.get("observedGeneration", 0) >= deployment["metadata"]["generation"]:
+        if (
+            deployment is not None
+            and deployment["status"].get("observedGeneration", 0) >= deployment["metadata"]["generation"]
+        ):
             return
-        if time.monotonic() >= deadline:
-            raise TimeoutError("the worker deployment never observed its pause")
         time.sleep(1)
+    raise TimeoutError("the worker deployment never observed its pause")
 
 
-def restamp(api: Kubernetes, namespace: str, name: str, release: str, image: str, settle: int = SETTLE_SECONDS) -> bool:
+def restamp(
+    api: Kubernetes, namespace: str, name: str, release: str, image: str, settle: int = SETTLE_ATTEMPTS
+) -> bool:
     """Write release into a serving worker's pod template stamp without recreating it, when every worker pod is a
     live pod of its current ReplicaSet running image, the digest of the hook's own release image. Pauses the
     Deployment, stamps the ReplicaSet, then stamps and unpauses the Deployment, so the controller adopts the existing
@@ -415,17 +422,22 @@ def unpause_restamped(api: Kubernetes, namespace: str, deployments: str) -> None
         raise failures[0]
 
 
+def own_image(api: Kubernetes, namespace: str) -> str:
+    """Return the image digest the hook's own rollout container runs, empty when its pod, named by POD_NAME, cannot
+    be read."""
+    pod_name = os.environ.get("POD_NAME")
+    if not pod_name:
+        return ""
+    try:
+        return image_id(api.request("GET", core_path(namespace, "pods", pod_name)) or {}, "rollout")
+    except (RuntimeError, OSError):
+        return ""
+
+
 def keep(api: Kubernetes, namespace: str, deployments: str, release: str) -> None:
     """Restamp each named worker hive already running the hook's own release image instead of letting the sync
-    recreate it; the hook reads that image from its own pod, named by POD_NAME."""
-    image = ""
-    pod_name = os.environ.get("POD_NAME", "")
-    if pod_name:
-        try:
-            hook = api.request("GET", f"/api/v1/namespaces/{quote(namespace, safe='')}/pods/{quote(pod_name, safe='')}")
-            image = image_id(hook or {}, "rollout")
-        except (RuntimeError, OSError):
-            image = ""
+    recreate it."""
+    image = own_image(api, namespace)
     for name in filter(None, deployments.split(",")):
         if restamp(api, namespace, name, release, image):
             print(f"hive worker {name} already runs release {release}; kept without a restart")
@@ -440,7 +452,7 @@ def main() -> None:
     parser.add_argument("--hive-namespace", default="")
     parser.add_argument("--deployment", default="")
     parser.add_argument("--cool-off-seconds", type=int, default=DEFAULT_COOL_OFF_SECONDS)
-    parser.add_argument("--release", default="")
+    parser.add_argument("--release")
     args = parser.parse_args()
     if args.action == "ready":
         raise SystemExit(0 if ready(Path(os.environ["HIVE_READY_FILE"]), time.time()) else 1)

@@ -441,3 +441,101 @@ def test_syncfail_unpauses_every_marked_worker_before_raising_the_first_failure(
         rollout.unpause_restamped(hive, "hive", "first,worker")
     assert hive.deployment["spec"]["paused"] is False
     assert hive.created == []
+
+
+class Reads:
+    """Answer each GET with the next prepared object."""
+
+    def __init__(self, *answers: Any) -> None:
+        self.answers = list(answers)
+
+    def request(self, method: str, path: str, body: Any = None) -> Any:
+        assert method == "GET"
+        return self.answers.pop(0)
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    slept: list[float] = []
+    monkeypatch.setattr(rollout.time, "sleep", slept.append)
+    return slept
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_paths_and_selectors_escape_every_name() -> None:
+    assert rollout.apps_path("hive one", "deployments") == "/apis/apps/v1/namespaces/hive%20one/deployments"
+    assert (
+        rollout.apps_path("hive/one", "deployments", "a/b") == "/apis/apps/v1/namespaces/hive%2Fone/deployments/a%2Fb"
+    )
+    assert rollout.core_path("hive/one", "pods") == "/api/v1/namespaces/hive%2Fone/pods"
+    assert rollout.core_path("hive/one", "pods", "a/b") == "/api/v1/namespaces/hive%2Fone/pods/a%2Fb"
+    deployment = {"spec": {"selector": {"matchLabels": {"b/x": "1", "a": "2"}}}}
+    assert rollout.selected(deployment) == "?labelSelector=a%3D2%2Cb%2Fx%3D1"
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_image_id_reads_only_the_named_container() -> None:
+    assert rollout.image_id({}, "rollout") == ""
+    assert rollout.image_id({"status": {"containerStatuses": [{"name": "other", "imageID": IMAGE}]}}, "rollout") == ""
+    assert rollout.image_id({"status": {"containerStatuses": [{"name": "rollout"}]}}, "rollout") == ""
+    assert (
+        rollout.image_id({"status": {"containerStatuses": [{"name": "rollout", "imageID": IMAGE}]}}, "rollout") == IMAGE
+    )
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_the_stamp_writers_create_the_annotations_they_need() -> None:
+    deployment: dict[str, Any] = {"spec": {}, "metadata": {}}
+    rollout.pause_for_restamp("2.17.1460")(deployment)
+    assert deployment == {
+        "spec": {"paused": True},
+        "metadata": {"annotations": {rollout.RESTAMP_PAUSED_ANNOTATION: "2.17.1460"}},
+    }
+    item: dict[str, Any] = {"spec": {"template": {"metadata": {}}}}
+    rollout.release_stamped("2.17.1460")(item)
+    assert item == {"spec": {"template": {"metadata": {"annotations": {RELEASE: "2.17.1460"}}}}}
+    unmarked: dict[str, Any] = {"spec": {"paused": True}, "metadata": {}}
+    rollout.resumed_from_restamp("")(unmarked)
+    assert unmarked == {"spec": {"paused": False}, "metadata": {}}
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_settled_reads_once_a_second_until_the_pause_is_observed(sleeps: list[float]) -> None:
+    observed = {"metadata": {"generation": 5}, "status": {"observedGeneration": 5}}
+    rollout.settled(Reads(observed), "/path", 1)
+    assert sleeps == []
+    rollout.settled(Reads(None, {"metadata": {"generation": 1}, "status": {}}, observed), "/path", 3)
+    assert sleeps == [1, 1]
+    with pytest.raises(TimeoutError, match="^the worker deployment never observed its pause$"):
+        rollout.settled(Reads({"metadata": {"generation": 1}, "status": {}}), "/path", 1)
+    assert sleeps == [1, 1, 1]
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_an_update_of_a_gone_object_names_it() -> None:
+    path = "/apis/apps/v1/namespaces/hive/deployments/absent"
+    with pytest.raises(RuntimeError, match=f"^{path} is gone$"):
+        rollout.update(Hive(), path, rollout.pause_for_restamp("2.17.1460"))
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_a_read_failure_before_the_pause_gets_no_write() -> None:
+    hive = Hive()
+    original = hive.request
+
+    def unreadable(method: str, path: str, body: Any = None) -> Any:
+        if path.startswith("/api/v1/namespaces/hive/pods?"):
+            raise RuntimeError("Kubernetes refused rollout request: 403")
+        return original(method, path, body)
+
+    hive.request = unreadable
+    assert rollout.restamp(hive, "hive", "worker", "2.17.1460", IMAGE) is False
+    assert hive.writes == []
+
+
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
+def test_keep_names_each_kept_worker(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(rollout, "restamp", lambda api, namespace, name, release, image: name == "worker")
+    monkeypatch.delenv("POD_NAME", raising=False)
+    rollout.keep(Hive(), "hive", "worker,second", "2.17.1460")
+    assert capsys.readouterr().out == "hive worker worker already runs release 2.17.1460; kept without a restart\n"
