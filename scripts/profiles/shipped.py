@@ -36,7 +36,7 @@ def _supplied(name: str, listed: list[tuple[Path, set[str] | None]], linked: Map
 
 
 def _held(root: Path, name: str) -> bool:
-    logged = _git(root, "log", "-1", "--format=%H", "--", f"{profile_chain.BUNDLE_PROFILES}/{name}")
+    logged = _git(root, "log", "--", f"{profile_chain.BUNDLE_PROFILES}/{name}")
     return logged.returncode == 0 and bool(logged.stdout.strip())
 
 
