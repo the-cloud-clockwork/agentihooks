@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from scripts.handoff import transfers
 from scripts.swarm import prompt, reaper, seat_crons, seat_spawn, tick
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import slave_seats
@@ -552,3 +553,105 @@ def test_the_slave_opening_names_its_master_and_its_crons_and_no_engineer_code_s
     assert "Slave report" in opening
     assert all(word in opening for word in ("verdicts", "canon", "operator questions"))
     assert [step for step in ENGINEER_STEPS if step in opening] == []
+
+
+SLAVE_HANDOFF = "## Next\n- Read the inbox.\n"
+
+
+def _slave_transfer(swarm: RedisStore) -> dict[str, Any]:
+    predecessor = AgentRecord("sw-slave-1", "slave", "slave", state="finished", seat=SLAVE_FRONT)
+    return transfers.record(swarm, SLUG, predecessor, "context", SLAVE_HANDOFF, 5)
+
+
+def _placed_slave(swarm: RedisStore) -> AgentRecord:
+    return next(a for a in swarm.agents(SLUG) if a.lane == "slave")
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_placed_slave_successor_confirms_the_handoff_its_predecessor_left(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _slave_transfer(swarm)
+    _spawn_through_the_prompt_builder(swarm, monkeypatch)
+
+    confirmed = transfers.confirm(swarm, SLUG, row["id"], _placed_slave(swarm), "Read the inbox.", 900)
+
+    assert confirmed["continuity"]["state"] == "confirmed"
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_slave_successor_is_told_to_confirm_the_transfer_it_took(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _slave_transfer(swarm)
+    _, tasks, texts = _spawn_through_the_prompt_builder(swarm, monkeypatch)
+
+    assert tasks[0]["transfer"]["id"] == row["id"]
+    assert tasks[0]["handoff"] == SLAVE_HANDOFF
+    assert f"confirm-handoff {row['id']}" in texts[0]
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_slave_successor_takes_only_its_own_seat_transfer(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    row = _slave_transfer(swarm)
+    stranger = AgentRecord("sw-eng-1", "eng", "slave", state="finished", seat=f"eng-1@{SLUG}")
+    foreign = transfers.record(swarm, SLUG, stranger, "context", SLAVE_HANDOFF, 6)
+    _, tasks, _ = _spawn_through_the_prompt_builder(swarm, monkeypatch)
+
+    assert tasks[0]["transfer"]["id"] == row["id"]
+    assert transfers.get(swarm, SLUG, foreign["id"])["successor"] == ""
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_the_retry(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _slave_transfer(swarm)
+    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, RuntimeError("the launch broke"))
+
+    confirmed = transfers.confirm(swarm, SLUG, task["transfer"]["id"], _placed_slave(swarm), "Read the inbox.", 900)
+
+    assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
+    assert confirmed["retry_of"] == row["id"]
+    assert confirmed["successor"] == name
+    assert confirmed["continuity"]["state"] == "confirmed"
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_capacity_refused_slave_spawn_hands_its_transfer_to_the_next_placement(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _slave_transfer(swarm)
+    refusal = tick.SpawnError("no listed master hive is live: root", "unavailable")
+    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, refusal)
+
+    confirmed = transfers.confirm(swarm, SLUG, row["id"], _placed_slave(swarm), "Read the inbox.", 900)
+
+    assert task["transfer"]["id"] == row["id"]
+    assert confirmed["binding"] == {"state": "pending"}
+    assert confirmed["successor"] == name
+    assert len(transfers.list_transfers(swarm, SLUG)) == 1
+
+
+def _place_after_one_failed_spawn(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> tuple[str, dict[str, Any]]:
+    master_agent = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", account="acc-1", effort="high"
+    )
+    swarm.put_agent(SLUG, master_agent)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+    monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
+    spawns: list[tuple[str, dict[str, Any]]] = []
+
+    def failing_once(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> tick.Placed:
+        spawns.append((name, task))
+        if len(spawns) == 1:
+            raise error
+        return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
+
+    runtime = SimpleNamespace(spawn=failing_once, retire=lambda agent: None)
+    slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+    slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 888)
+    return spawns[1]
