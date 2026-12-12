@@ -4,14 +4,23 @@ rules:
     severity: ERROR
     message: Rollout acquisition must check the earliest live waiter before assigning the lease holder.
     patterns:
-      - pattern-inside: |
-          def acquire(...):
-              ...
       - pattern-either:
           - pattern: $LEASE["spec"]["holderIdentity"] = $VALUE
           - pattern: $LEASE["spec"].update(holderIdentity=$VALUE, ...)
       - pattern-not-inside: |
-          if <... wait_turn(...) ...>:
+          def release(...):
+              ...
+      - pattern-not-inside: |
+          def abandon(...):
+              ...
+      - pattern-not-inside: |
+          def clear(...):
+              ...
+      - pattern-not-inside: |
+          if wait_turn(...):
+              ...
+      - pattern-not-inside: |
+          if wait_turn(...) and ...:
               ...
     paths:
       include:

@@ -69,7 +69,9 @@ def test_a_window_that_closes_during_the_cool_off_takes_no_lease_once_its_room_i
     clock[0] = OPENED + 30
     with pytest.raises(module.WindowClosed) as closed:
         module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
-    assert writes(cluster) == []
+    assert writes(cluster)
+    assert all(body["spec"]["holderIdentity"] == "" for method, _, body in cluster.calls if method == "PUT")
+    assert module.WAITERS_ANNOTATION not in cluster.lease["metadata"]["annotations"]
     assert cluster.lease["spec"]["holderIdentity"] == ""
     assert OPENED + 300 < clock[0] <= OPENED + 305
     assert str(closed.value) == (

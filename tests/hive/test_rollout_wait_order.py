@@ -58,7 +58,7 @@ def test_a_later_poll_cannot_overtake_the_earlier_waiter_at_cool_off_end(
     module.acquire(cluster, "default", "shared", "earlier", cool_off_seconds=20)
     assert clock[0] == start + 20
     assert cluster.lease["spec"]["holderIdentity"] == "earlier"
-    assert waiters(cluster) == {"later": {"started": start + 5, "renewed": start + 20}}
+    assert waiters(cluster) == {"later": {"started": start + 5, "renewed": start + 5}}
     assert later_starts == [start + 5] * 4
     module.release(cluster, "default", "shared", "earlier", "hive", "own")
     with pytest.raises(TimeoutError):
@@ -77,7 +77,7 @@ def test_waiter_liveness_expires_at_its_lease_limit(monkeypatch: pytest.MonkeyPa
     module.acquire(cluster, "default", "shared", "previous", timeout=0)
     module.release(cluster, "default", "shared", "previous", "hive", "own")
     queued(cluster, {"departed": {"started": clock[0] - 7200, "renewed": clock[0] - age}})
-    if age < module.LEASE_SECONDS:
+    if age <= module.LEASE_SECONDS:
         with pytest.raises(TimeoutError):
             module.acquire(cluster, "default", "shared", "live", timeout=0, cool_off_seconds=0)
         assert "departed" in waiters(cluster)
@@ -97,12 +97,20 @@ def test_a_waiter_refreshes_its_liveness_without_restarting_its_wait(monkeypatch
     with pytest.raises(TimeoutError):
         module.acquire(cluster, "default", "shared", "waiting", timeout=0)
     assert waiters(cluster) == {"waiting": {"started": start, "renewed": start}}
-    for advance in (1200, 2400):
-        clock[0] += advance
+    for elapsed in (5, 59, 60, 1200, 3600):
+        before = len([method for method, _, _ in cluster.calls if method == "PUT"])
+        clock[0] = start + elapsed
         cluster.lease["spec"]["renewTime"] = module.micro_time(clock[0])
         with pytest.raises(TimeoutError):
             module.acquire(cluster, "default", "shared", "waiting", timeout=0)
-        assert waiters(cluster) == {"waiting": {"started": start, "renewed": clock[0]}}
+        after = len([method for method, _, _ in cluster.calls if method == "PUT"])
+        if elapsed < 60:
+            assert after == before
+            renewed = start
+        else:
+            assert after == before + 1
+            renewed = clock[0]
+        assert waiters(cluster) == {"waiting": {"started": start, "renewed": renewed}}
     module.release(cluster, "default", "shared", "holder", "hive", "own")
     module.acquire(cluster, "default", "shared", "waiting", timeout=0, cool_off_seconds=0)
     assert cluster.lease["spec"]["holderIdentity"] == "waiting"
@@ -176,3 +184,89 @@ def test_owner_writes_retry_conflicts_without_losing_new_waiters(monkeypatch: py
     assert waiters(cluster) == {"waiting": {"started": clock[0] - 10, "renewed": clock[0]}}
     if action != "failed_release":
         assert cluster.lease["spec"]["holderIdentity"] == ""
+
+
+@pytest.mark.feature("hive-rollout-wait-order")
+@pytest.mark.parametrize("reason", ["window", "halted"])
+def test_a_waiter_leaving_its_window_or_halting_drops_its_entry(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = wall_clock(monkeypatch, module, lambda now: None)
+    module.acquire(cluster, "default", "shared", "holder", timeout=0)
+    with pytest.raises(TimeoutError):
+        module.acquire(cluster, "default", "shared", "earlier", timeout=0)
+    clock[0] += 5
+    with pytest.raises(TimeoutError):
+        module.acquire(cluster, "default", "shared", "later", timeout=0)
+    assert set(waiters(cluster)) == {"earlier", "later"}
+    if reason == "window":
+        module.release(cluster, "default", "shared", "holder", "hive", "own")
+        monkeypatch.setattr(module, "has_room", lambda window, now: window is None)
+        hive = module.Hive(window=module.SyncWindow("0 */3 * * *", 600, "UTC", 2100))
+        with pytest.raises(module.WindowClosed):
+            module.acquire(cluster, "default", "shared", "earlier", timeout=0, hive=hive)
+    else:
+        clock[0] += module.LEASE_SECONDS
+        queued(
+            cluster,
+            {
+                "earlier": {"started": clock[0] - 100, "renewed": clock[0]},
+                "later": {"started": clock[0] - 90, "renewed": clock[0]},
+            },
+        )
+        with pytest.raises(module.Halted):
+            module.acquire(cluster, "default", "shared", "earlier", timeout=0)
+        module.clear(cluster, "default", "shared", "holder")
+    assert set(waiters(cluster)) == {"later"}
+    module.acquire(cluster, "default", "shared", "later", timeout=0, cool_off_seconds=0)
+    assert cluster.lease["spec"]["holderIdentity"] == "later"
+
+
+@pytest.mark.feature("hive-rollout-wait-order")
+def test_waiters_with_the_same_start_have_a_stable_owner_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = wall_clock(monkeypatch, module, lambda now: None)
+    module.acquire(cluster, "default", "shared", "previous", timeout=0)
+    module.release(cluster, "default", "shared", "previous", "hive", "own")
+    queued(
+        cluster,
+        {
+            "zulu": {"started": clock[0], "renewed": clock[0]},
+            "alpha": {"started": clock[0], "renewed": clock[0]},
+        },
+    )
+    with pytest.raises(TimeoutError):
+        module.acquire(cluster, "default", "shared", "zulu", timeout=0, cool_off_seconds=0)
+    module.acquire(cluster, "default", "shared", "alpha", timeout=0, cool_off_seconds=0)
+    assert cluster.lease["spec"]["holderIdentity"] == "alpha"
+    assert set(waiters(cluster)) == {"zulu"}
+
+
+@pytest.mark.feature("hive-rollout-wait-order")
+@pytest.mark.parametrize("action", ["release", "abandon", "clear"])
+def test_owner_write_conflicts_are_bounded(monkeypatch: pytest.MonkeyPatch, action: str) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = wall_clock(monkeypatch, module, lambda now: None)
+    module.acquire(cluster, "default", "shared", "holder", timeout=0)
+    if action == "clear":
+        clock[0] += module.LEASE_SECONDS + 1
+    original = cluster.request
+    conflicts = 0
+
+    def conflict(method: str, path: str, body: Any = None) -> Any:
+        nonlocal conflicts
+        if method == "PUT":
+            conflicts += 1
+            raise module.Conflict()
+        return original(method, path, body)
+
+    monkeypatch.setattr(cluster, "request", conflict)
+    with pytest.raises(module.Conflict):
+        if action == "release":
+            module.release(cluster, "default", "shared", "holder", "hive", "own")
+        else:
+            getattr(module, action)(cluster, "default", "shared", "holder")
+    assert conflicts == 3
+    assert cluster.lease["spec"]["holderIdentity"] == "holder"
