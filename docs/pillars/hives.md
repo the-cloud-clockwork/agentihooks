@@ -5882,7 +5882,7 @@ With `enabled: true` and at least one worker hive, the chart adds:
 | Piece | What it does |
 |---|---|
 | PreSync Job `<fullname>-rollout-acquire` | Takes the Lease `<namespace>/<leaseName>` for the owner `<release namespace>/<release name>`. A Lease held by another owner and not expired is waited on, checked every 5 seconds, for up to 5400 seconds; the Job then fails with `another hive rollout owns the lease; no workload was changed` and the sync changes nothing. The Job sets the renew time once and nothing renews it, so a held Lease expires 3600 seconds after it was taken. |
-| PostSync Job `<fullname>-rollout-release` | Frees the Lease only when every worker hive Deployment of the release is serving: replicas above 0, the current generation observed, and updated, ready and available replicas all equal to replicas. Otherwise it fails with `replacement hive is not serving; rollout ownership retained` and retries, up to 3 times. When it still fails, the sync fails. |
+| PostSync Job `<fullname>-rollout-release` | Frees the Lease only when every worker hive Deployment of the release is serving: replicas above 0, the current generation observed, and updated, ready and available replicas all equal to replicas. Otherwise it fails with `replacement hive is not serving; rollout ownership retained` and retries, up to 3 times. When it still fails, the sync fails. A serving hive then holds the start probe for `workers.rollout.startProbeSeconds` (default 120, passed as `--start-probe-seconds`): every 5 seconds and once more at the end, every pod of each worker's current ReplicaSet must be a live pod in phase `Running`, Ready (which needs a heartbeat in the last 60 seconds), with every container ready, the same pods as at the start and no container restarted. A current ReplicaSet with no pod, or any pod that fails, fails the Job with `replacement hive failed its start probe; rollout ownership retained`. Pods of older ReplicaSets are not read. `0` skips the start probe. Once the hive passes, the Job frees the Lease and records the time on its `agentihooks.io/healthy-at` annotation, which starts the next hive's cool off. Any failure marks the Lease `agentihooks.io/release-failed` and keeps it held. |
 | SyncFail Job `<fullname>-rollout-abandon` | Frees the Lease after a failed sync, a failed PostSync release included, when this release still holds it. The next sync's PreSync takes it again. |
 | Readiness probe | `python3 -m scripts.hive.rollout ready` every 5 seconds: ready while the marker `HIVE_READY_FILE` (`/tmp/hive-ready`) was touched in the last 60 seconds. The start script removes the marker, and `hive run` touches it after each successful heartbeat, so a pod is ready from its first beat and turns unready after 60 seconds without one. |
 | Bounded drain | The preStop drain waits `workers.rollout.drainSeconds` instead of `workers.drainSeconds`, and the grace period is that value plus 30 seconds. A value outside 0 to 1500 fails the render with `workers.rollout.drainSeconds must be between 0 and 1500`. |
@@ -5912,7 +5912,7 @@ A hive whose Application syncs inside an Argo CD sync window mirrors that window
 Without `overrun`, a sync the window closes on stops where it is, so a PreSync acquire that took the Lease just before
 the window closed would hold it with no PostSync to free it; on 12 December that stranded the Lease for an hour and
 halted the other hive. The chart therefore computes the rollout budget, `drainSeconds` plus the 600 second worker
-progress deadline plus 300 seconds, and passes the window and budget to the acquire Job as `--sync-window-schedule`,
+progress deadline plus `startProbeSeconds` plus 300 seconds, and passes the window and budget to the acquire Job as `--sync-window-schedule`,
 `--sync-window-seconds`, `--sync-window-time-zone` and `--rollout-seconds`. The acquire takes the Lease only while the
 latest opening of the schedule, in its time zone, still has at least the budget left. Once it has less, the Job stops
 waiting, writes nothing and fails with `the hive sync window <schedule> <time zone> of <seconds>s has no room left for
@@ -5926,6 +5926,15 @@ second cool off`. With `overrun: true` a
 started sync runs to its PostSync after the window closes, so the chart passes no window and the acquire behaves as
 with no window. Set a schedule that holds a comma, such as `0 6 1,15 * *`, in a values file or with
 `--set-string`, because `--set` splits on commas.
+
+`agentihooks hive list` prints one line per Lease named in `AGENTIHOOKS_HIVE_ROLLOUT_LEASES` (a comma list of
+`<namespace>/<name>`) after the hives: `rollout <namespace>/<name>`, then the state and `holder=<owner>` or
+`holder=none`. The states are `free`, `rolling` (held within its lease limit), `halted` (held past it), `release-failed`
+(a failed release keeps it held), `cooling-off` (free, but its last healthy release is younger than the cool off in
+`AGENTIHOOKS_HIVE_ROLLOUT_COOL_OFF_SECONDS`, which should match the hives' `coolOffSeconds`, default 1800) and
+`unreadable` (kubectl could not read it). A Lease with a healthy release adds
+`healthy <seconds> s ago`, and a cooling Lease adds `cool off <seconds> s left`. With the variable unset, hive list reads
+no Lease.
 
 Hives in separate releases roll in turn when they share one `namespace` and `leaseName`: the second release's
 PreSync waits until the first release's PostSync finds its hive serving and frees the Lease. The hive drained during
@@ -5994,6 +6003,7 @@ turn.
 |---|---|---|
 | A sync fails at PreSync with `another hive rollout owns the lease; no workload was changed` | Another release held the Lease for the whole 5400 second wait. | Read the holder with the `kubectl get lease` command above and fix that release's roll; the next sync retries. |
 | A hive's `rollout-release` Job fails with `replacement hive is not serving; rollout ownership retained` and its sync fails | The replacement hive pod is not ready: no successful heartbeat in the last 60 seconds, often Redis unreachable from the pod. The abandon Job frees the Lease, so another hive may roll while this one is down. | Read the pod log for `hive Redis connection lost` (see [Redis restarts](#redis-restarts)) and fix the cause; the next sync retakes the Lease. |
+| A hive's `rollout-release` Job fails with `replacement hive failed its start probe; rollout ownership retained` | A pod of the new worker went unready, stopped running, was replaced or restarted a container during the start probe, or the current ReplicaSet has no pod. The Lease stays held and marked release-failed, so every later hive's acquire halts and the master gets its alert. | Read the worker pod's log and events and fix the release by pull request. Once the hive is confirmed unhealthy and fixed, free the Lease from a shell with cluster access with `python -m scripts.hive.rollout clear --namespace <lease namespace> --name <lease name> --owner <holder>`; it refuses unless that owner still holds the Lease and it is expired or release-failed. |
 | The render fails with `workers.rollout.drainSeconds must be between 0 and 1500` | The value is negative or above 1500. | Set a value from 0 to 1500. |
 | The render fails with `appVersion must be a release version such as 2.17.467, or dev for an unreleased chart` | The chart's `appVersion` is neither form. | Package the chart with a release version, or keep `dev`. |
 | Each release rolls a hive twice | A second writer changes the pod template after the chart sync, such as an image updater stamping `workers.rollout.release`. | Remove the second writer, so one sync carries every template change of the release. |

@@ -225,3 +225,47 @@ def test_a_kubectl_that_cannot_run_reads_as_unreadable(monkeypatch: pytest.Monke
         "rollout default/agentihooks-hive-rollout\tunreadable",
         "rollout rolls/second\tunreadable",
     ]
+
+
+@pytest.mark.feature("hive-rollout-list-state")
+@pytest.mark.parametrize(
+    ("cool_off", "line"),
+    [
+        (
+            "600",
+            "rollout default/agentihooks-hive-rollout\tcooling-off\tholder=none\thealthy 300 s ago\tcool off 300 s left",
+        ),
+        ("300", "rollout default/agentihooks-hive-rollout\tfree\tholder=none\thealthy 300 s ago"),
+        (
+            "soon",
+            "rollout default/agentihooks-hive-rollout\tcooling-off\tholder=none\thealthy 300 s ago\tcool off 1500 s left",
+        ),
+        (
+            "",
+            "rollout default/agentihooks-hive-rollout\tcooling-off\tholder=none\thealthy 300 s ago\tcool off 1500 s left",
+        ),
+    ],
+)
+def test_the_cool_off_left_follows_the_configured_cool_off(
+    monkeypatch: pytest.MonkeyPatch, cool_off: str, line: str
+) -> None:
+    _kubectl(monkeypatch, _state_json("", 0.0, {"agentihooks.io/healthy-at": "9700.0"}))
+    environ = {rollout_halts.ENV: LEASE, rollout_halts.COOL_OFF_ENV: cool_off}
+    assert rollout_halts.lease_lines(environ, 10_000.0) == [line]
+
+
+@pytest.mark.feature("hive-rollout-list-state")
+@pytest.mark.parametrize(
+    "failure",
+    [FileNotFoundError("kubectl"), rollout_halts.subprocess.TimeoutExpired("kubectl", rollout_halts.TIMEOUT_S)],
+)
+def test_a_kubectl_that_cannot_run_halts_nothing(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore, failure: Exception
+) -> None:
+    registry.update(store.redis, "swarm-hive-001", [f"master-swarms={SLUG}"])
+
+    def fail(argv: list[str], **kwargs: Any) -> Mock:
+        raise failure
+
+    monkeypatch.setattr(rollout_halts.subprocess, "run", fail)
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []

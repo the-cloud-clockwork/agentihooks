@@ -2,7 +2,7 @@
   "id": "hive-rollout-list-state",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-staggered-rollout",
-  "behaviour": "agentihooks hive list prints, after every hive line, one line per rollout lease named in AGENTIHOOKS_HIVE_ROLLOUT_LEASES: the lease, its state (free, rolling, halted past its lease limit, release-failed, cooling-off within the default cool off after its last healthy release, or unreadable) and holder, with how long ago the last healthy release was and the cool off seconds left. With the variable unset it reads no lease, calls no live command and its output is unchanged; a kubectl that is missing, times out or fails reads the lease as unreadable and every hive line still prints.",
+  "behaviour": "agentihooks hive list prints, after every hive line, one line per rollout lease named in AGENTIHOOKS_HIVE_ROLLOUT_LEASES: the lease, its state (free, rolling, halted past its lease limit, release-failed, cooling-off within AGENTIHOOKS_HIVE_ROLLOUT_COOL_OFF_SECONDS, default 1800 and a non number read as 1800, after its last healthy release, or unreadable) and holder, with how long ago the last healthy release was and the cool off seconds left. With the variable unset it reads no lease, calls no live command and its output is unchanged; a kubectl that is missing, times out or fails reads the lease as unreadable and every hive line still prints, and the halt reader skips that lease instead of raising.",
   "seam": "scripts.hive.rollout_halts.lease_lines, scripts.hive.rollout_halts.lease_state, scripts.hive.rollout_halts._lease, scripts.hive.cli._list",
   "tests": [
     "tests/hive/test_hive_rollout_list_state.py::test_hive_list_output_is_unchanged_with_no_rollout_lease_configured",
@@ -10,6 +10,8 @@
     "tests/hive/test_hive_rollout_list_state.py::test_hive_list_still_prints_every_hive_when_kubectl_cannot_run",
     "tests/hive/test_rollout_halts.py::test_lease_lines_read_no_lease_and_call_no_live_command_with_the_env_unset",
     "tests/hive/test_rollout_halts.py::test_each_lease_reads_as_its_rollout_state",
-    "tests/hive/test_rollout_halts.py::test_a_kubectl_that_cannot_run_reads_as_unreadable"
+    "tests/hive/test_rollout_halts.py::test_a_kubectl_that_cannot_run_reads_as_unreadable",
+    "tests/hive/test_rollout_halts.py::test_the_cool_off_left_follows_the_configured_cool_off",
+    "tests/hive/test_rollout_halts.py::test_a_kubectl_that_cannot_run_halts_nothing"
   ]
 }

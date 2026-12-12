@@ -21,9 +21,22 @@ def stamp_by_update(annotations, now):
 
 def release(api, namespace, name, owner, hive_namespace, deployment, start_probe_seconds=0):
     annotations = {}
-    # ok: feature-hive-rollout-healthy-only-from-release
+    # ruleid: feature-hive-rollout-healthy-only-from-release
     annotations[HEALTHY_ANNOTATION] = "1"
     return annotations
+
+
+class Probed:
+    def release(self, api, hive_namespace, start_probe_seconds=0):
+        annotations = {}
+        try:
+            if start_probe_seconds > 0:
+                start_probe(api, hive_namespace, [], start_probe_seconds)
+        except Exception:
+            raise
+        # ok: feature-hive-rollout-healthy-only-from-release
+        annotations[HEALTHY_ANNOTATION] = "1"
+        return annotations
 
 
 def abandon(annotations):
