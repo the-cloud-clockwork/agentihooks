@@ -4,7 +4,8 @@ rules:
     severity: ERROR
     message: >-
       Pool admission must use the final delivery address. Preserve inbox escalation
-      provenance through direct rerouting and keep pooled escalations on masters.
+      provenance through direct rerouting and keep pooled escalations, slave senders
+      and ordinary master senders on masters.
     pattern-either:
       - pattern: self.pool.masters_for($SENDER, requested)
       - patterns:
@@ -13,6 +14,13 @@ rules:
       - pattern: |
           if $ADDRESS and $PIPE.hget($KEY, "occupant"):
               delivered = $ADDRESS
+      - patterns:
+          - pattern: |
+              if $ADDRESS and $PIPE.hget($KEY, "occupant") and ...:
+                  delivered = $ADDRESS
+          - pattern-not: |
+              if $ADDRESS and $PIPE.hget($KEY, "occupant") and ... and $ITEM.sender.partition("@")[0].partition("-")[0] not in ("slave", "master") and ...:
+                  delivered = $ADDRESS
     paths:
       include:
         - /scripts/inbox/store.py

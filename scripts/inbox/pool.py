@@ -224,6 +224,7 @@ class MasterPool:
                 slave_address
                 and pipe.hget(self.inbox.seats.key(slave_address), "occupant")
                 and not item.ref.startswith("inbox-escalation:")
+                and item.sender.partition("@")[0].partition("-")[0] not in ("slave", "master")
             ):
                 delivered = slave_address
             pipe.multi()

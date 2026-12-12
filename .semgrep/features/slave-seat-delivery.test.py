@@ -34,9 +34,22 @@ def unguarded_pool(pipe: Any, key: str, address: str) -> str:
     return delivered
 
 
+def escalation_only_pool(pipe: Any, key: str, address: str, item: Any) -> str:
+    delivered = "master@sw"
+    # ruleid: feature-slave-seat-delivery
+    if address and pipe.hget(key, "occupant") and not item.ref.startswith("inbox-escalation:"):
+        delivered = address
+    return delivered
+
+
 def guarded_pool(pipe: Any, key: str, address: str, item: Any) -> str:
     delivered = "master@sw"
     # ok: feature-slave-seat-delivery
-    if address and pipe.hget(key, "occupant") and not item.ref.startswith("inbox-escalation:"):
+    if (
+        address
+        and pipe.hget(key, "occupant")
+        and not item.ref.startswith("inbox-escalation:")
+        and item.sender.partition("@")[0].partition("-")[0] not in ("slave", "master")
+    ):
         delivered = address
     return delivered
