@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 
 from scripts.hive import reports
-from scripts.hive.orders import DONE, FOREIGN, Ack, Orders, answer
+from scripts.hive.orders import DONE, FOREIGN, RECEIPT_SECONDS, Ack, Orders, answer
 from scripts.inbox import wake
 from scripts.inbox.store import InboxStore, Item
 from scripts.swarm import idle
@@ -68,6 +68,31 @@ def test_a_failed_pane_prompt_records_its_reason_once_and_the_wake_stays_unspent
     assert outcomes(inbox, item) == [(wake.WAKE_FAILED, reason)]
     assert f"wake of {local.name} for message {item.id} failed: {reason}" in actions
     assert woken(inbox, item) == 0
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_a_codex_pane_that_cannot_be_prompted_when_mail_lands_records_why() -> None:
+    import fakeredis
+
+    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    codex = AgentRecord("sw-eng-2", "eng", "t2", pane_id="p2", harness="codex")
+    item = inbox.send(MASTER_NAME, codex.name, "review mine")
+    actions = wake.wake_now(inbox, "sw", [codex], Broken({"p2": "idle"}), item.created_at + 1, W)
+    reason = f"herdr could not prompt {codex.name}: herdr hung"
+    assert outcomes(inbox, item) == [(wake.WAKE_FAILED, reason)]
+    assert f"wake of {codex.name} for message {item.id} failed: {reason}" in actions
+    assert woken(inbox, item) == 0
+
+
+@pytest.mark.feature("inbox-wake-outcomes-recorded")
+def test_the_hive_wake_order_key_expires_with_the_command_receipt(
+    redis: Any, agent: AgentRecord, mail: tuple[InboxStore, Item]
+) -> None:
+    _, item = mail
+    remote = idle_remote(redis, agent, item.created_at)
+    run(redis, [remote], item.created_at + 1)
+    ttl = redis.ttl(idle.key("sw", wake.HIVE_WAKE, remote.name))
+    assert RECEIPT_SECONDS - 5 <= ttl <= RECEIPT_SECONDS
 
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")

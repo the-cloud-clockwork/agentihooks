@@ -7517,6 +7517,8 @@
       "tests": [
         "tests/inbox/test_wake_outcomes.py::test_a_hive_that_stopped_reporting_records_why_the_wake_failed",
         "tests/inbox/test_wake_outcomes.py::test_a_failed_pane_prompt_records_its_reason_once_and_the_wake_stays_unspent",
+        "tests/inbox/test_wake_outcomes.py::test_a_codex_pane_that_cannot_be_prompted_when_mail_lands_records_why",
+        "tests/inbox/test_wake_outcomes.py::test_the_hive_wake_order_key_expires_with_the_command_receipt",
         "tests/inbox/test_wake_outcomes.py::test_a_hive_pane_with_no_hook_beat_records_the_skipped_wake",
         "tests/inbox/test_wake_outcomes.py::test_a_skipped_wake_keeps_the_escalation_window",
         "tests/inbox/test_wake_outcomes.py::test_a_foreign_hive_answer_is_recorded_and_no_order_is_repeated_until_it_is_read",
