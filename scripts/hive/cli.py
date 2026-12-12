@@ -519,7 +519,7 @@ def _ceiling_columns(record: Any, reading: Any) -> tuple[str, str]:
 
 
 def _list() -> None:
-    from scripts.hive import headroom, join_report
+    from scripts.hive import headroom, join_report, rollout_halts
 
     now = now_ms()
     redis = redis_client()
@@ -550,6 +550,8 @@ def _list() -> None:
         print(f"{hive}\tunregistered")
         for name in names:
             print(f"  {name}\tlocal")
+    for line in rollout_halts.lease_lines(os.environ, now / 1000):
+        print(line)
 
 
 def _local_agents(redis: "Redis", reported: set[tuple[str, str]]) -> dict[str, list[str]]:

@@ -1,0 +1,21 @@
+{
+  "id": "hive-rollout-start-probe",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-staggered-rollout",
+  "behaviour": "A hive's rollout release hook stamps the shared rollout lease healthy only after a start probe window (workers.rollout.startProbeSeconds, default 120, passed as --start-probe-seconds to the PostSync release Job). Through the whole window, read every 5 seconds and once more at its exact end, every pod of each worker Deployment's current ReplicaSet must stay a live pod in phase Running with its Ready condition true, which needs a fresh hub heartbeat, every container ready, the same pods and an unchanged restart count. A current ReplicaSet with no pod, a pod not started, a pod replaced or restarted, or any failed read marks the lease release-failed and keeps it held, so the SyncFail abandon keeps it and every later hive's acquire halts with its Warning Event and master alert. Pods of an older ReplicaSet are ignored. The chart adds the window to the rollout budget the sync window must fit. A start probe of 0 reads no pod.",
+  "seam": "scripts.hive.rollout.release start_probe_seconds, scripts.hive.rollout.start_probe, scripts.hive.rollout.probe_reading, scripts.hive.rollout.main --start-probe-seconds, deploy/helm/agentihooks-swarm/templates/hive-rollout.yaml release Job --start-probe-seconds and rollout budget",
+  "tests": [
+    "tests/hive/test_rollout.py::test_a_steady_hive_is_stamped_healthy_only_at_the_end_of_its_whole_start_probe",
+    "tests/hive/test_rollout.py::test_a_planted_hive_that_restarts_in_its_start_probe_keeps_the_lease_and_halts_the_next_hive",
+    "tests/hive/test_rollout.py::test_a_pod_replaced_in_the_start_probe_fails_it",
+    "tests/hive/test_rollout.py::test_a_current_pod_that_is_not_running_and_ready_fails_the_start_probe_at_once",
+    "tests/hive/test_rollout.py::test_pods_of_an_old_replica_set_never_fail_the_start_probe",
+    "tests/hive/test_rollout.py::test_a_hive_with_no_current_replica_set_pod_fails_the_start_probe",
+    "tests/hive/test_rollout.py::test_the_start_probe_reads_once_more_at_its_exact_deadline",
+    "tests/hive/test_rollout.py::test_a_release_without_a_start_probe_reads_no_pod",
+    "tests/hive/test_rollout.py::test_the_start_probe_checks_every_worker_deployment",
+    "tests/hive/test_rollout.py::test_the_start_probe_holds_its_last_second",
+    "tests/hive/test_rollout.py::test_restarts_count_every_container_and_a_missing_count_as_none"
+  ],
+  "semgrep_rule": "feature-hive-rollout-healthy-only-from-release"
+}

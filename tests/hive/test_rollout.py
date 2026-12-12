@@ -7,12 +7,77 @@ from typing import Any
 import pytest
 
 
+def replica_set(uid: str, revision: str) -> dict[str, Any]:
+    return {
+        "metadata": {
+            "name": f"worker-{uid}",
+            "uid": uid,
+            "ownerReferences": [{"uid": "deployment"}],
+            "annotations": {"deployment.kubernetes.io/revision": revision},
+        }
+    }
+
+
+def pod(
+    name: str,
+    owner: str = "current",
+    phase: str = "Running",
+    ready: str = "True",
+    containers: tuple[bool, ...] = (True,),
+    restarts: int = 0,
+    deleting: bool = False,
+) -> dict[str, Any]:
+    metadata: dict[str, Any] = {"name": name, "ownerReferences": [{"uid": owner}]}
+    if deleting:
+        metadata["deletionTimestamp"] = "2026-12-12T00:00:00Z"
+    return {
+        "metadata": metadata,
+        "status": {
+            "phase": phase,
+            "conditions": [{"type": "Ready", "status": ready}],
+            "containerStatuses": [
+                {"name": f"c{index}", "ready": state, "restartCount": restarts}
+                for index, state in enumerate(containers)
+            ],
+        },
+    }
+
+
+class Clock:
+    def __init__(self, start: float = 1000.0) -> None:
+        self.now = 0.0
+        self.start = start
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def time(self) -> float:
+        return self.start + self.now
+
+    def sleep(self, seconds: float) -> None:
+        assert seconds > 0
+        assert len(self.sleeps) < 1000
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def clocked(monkeypatch: pytest.MonkeyPatch, module: ModuleType) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(module.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(module.time, "time", clock.time)
+    monkeypatch.setattr(module.time, "sleep", clock.sleep)
+    return clock
+
+
 class Cluster:
     def __init__(self) -> None:
         self.lease: Any = None
         self.calls = []
         self.healthy = True
         self.events: list[Any] = []
+        self.replica_sets: list[Any] = [replica_set("current", "2"), replica_set("old", "1")]
+        self.pod_reads: list[list[Any]] = [[pod("worker-a")]]
 
     def request(self, method: str, path: str, body: Any = None) -> Any:
         import re
@@ -23,8 +88,14 @@ class Cluster:
             assert method == "GET"
             assert re.fullmatch(r"/apis/apps/v1/namespaces/[^/]+/deployments/[^/]+", path)
             return {
-                "metadata": {"name": "hive-worker-hive", "namespace": "hive", "generation": 2},
-                "spec": {"replicas": 1},
+                "metadata": {
+                    "name": "hive-worker-hive",
+                    "namespace": "hive",
+                    "generation": 2,
+                    "uid": "deployment",
+                    "annotations": {"deployment.kubernetes.io/revision": "2"},
+                },
+                "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "worker"}}},
                 "status": {
                     "observedGeneration": 2,
                     "updatedReplicas": 1,
@@ -37,6 +108,13 @@ class Cluster:
             assert re.fullmatch(r"/api/v1/namespaces/[^/]+/events", path)
             self.events.append(copy.deepcopy(body))
             return copy.deepcopy(body)
+        if path == "/apis/apps/v1/namespaces/hive/replicasets?labelSelector=app%3Dworker":
+            assert method == "GET"
+            return {"items": copy.deepcopy(self.replica_sets)}
+        if path == "/api/v1/namespaces/hive/pods?labelSelector=app%3Dworker":
+            assert method == "GET"
+            read = self.pod_reads[0] if len(self.pod_reads) == 1 else self.pod_reads.pop(0)
+            return {"items": copy.deepcopy(read)}
         route = re.fullmatch(r"/apis/coordination.k8s.io/v1/namespaces/([^/]+)/leases(?:/([^/]+))?", path)
         assert route is not None
         if method == "GET":
@@ -555,6 +633,7 @@ def test_hook_entrypoint_routes_to_the_exclusive_protocol(monkeypatch, tmp_path,
         sys, "argv", ["rollout", action, "--owner", "first", "--hive-namespace", "hive", "--deployment", "own"]
     )
     if action == "release":
+        clocked(monkeypatch, module)
         module.acquire(cluster, "default", "agentihooks-hive-rollout", "first", timeout=0)
     if action == "ready":
         marker = tmp_path / "ready"
@@ -570,6 +649,7 @@ def test_hook_entrypoint_routes_to_the_exclusive_protocol(monkeypatch, tmp_path,
     else:
         module.main()
         assert cluster.lease["spec"]["holderIdentity"] == ("first" if action == "acquire" else "")
+        assert len(pod_reads(cluster)) == (25 if action == "release" else 0)
 
 
 def test_kubernetes_creation_uses_the_exact_lease_envelope_and_collection(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -669,7 +749,7 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
             {"cool_off_seconds": module.DEFAULT_COOL_OFF_SECONDS, "hive": module.Hive()},
         )
     elif action == "release":
-        expected = ((*defaults, "", ""), {})
+        expected = ((*defaults, "", ""), {"start_probe_seconds": module.DEFAULT_START_PROBE_SECONDS})
     else:
         expected = (defaults, {})
     assert calls == [expected]
@@ -692,6 +772,8 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
             "one,two",
             "--cool-off-seconds",
             "60",
+            "--start-probe-seconds",
+            "30",
         ],
     )
     module.main()
@@ -699,7 +781,7 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
     if action == "acquire":
         expected = (override, {"cool_off_seconds": 60, "hive": module.Hive("workers")})
     elif action == "release":
-        expected = ((*override, "workers", "one,two"), {})
+        expected = ((*override, "workers", "one,two"), {"start_probe_seconds": 30})
     else:
         expected = (override, {})
     assert calls == [expected]
@@ -714,3 +796,177 @@ def test_unknown_hook_actions_never_contact_kubernetes(monkeypatch):
     with pytest.raises(SystemExit) as failed:
         module.main()
     assert failed.value.code == 2
+
+
+PROBE_FAILED = "^replacement hive failed its start probe; rollout ownership retained$"
+
+
+def pod_reads(cluster: Cluster) -> list[str]:
+    return [path for method, path, _ in cluster.calls if "/pods?" in path]
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_a_steady_hive_is_stamped_healthy_only_at_the_end_of_its_whole_start_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = clocked(monkeypatch, module)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert clock.sleeps == [5] * 24
+    assert len(pod_reads(cluster)) == 25
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    assert cluster.lease["metadata"]["annotations"][module.HEALTHY_ANNOTATION] == "1120.0"
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_a_planted_hive_that_restarts_in_its_start_probe_keeps_the_lease_and_halts_the_next_hive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = clocked(monkeypatch, module)
+    cluster.pod_reads = [[pod("worker-a")], [pod("worker-a")], [pod("worker-a", restarts=1)]]
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(RuntimeError, match=PROBE_FAILED):
+        module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert clock.sleeps == [5, 5]
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+    assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+    module.abandon(cluster, "default", "shared", "first")
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    clock.now += module.LEASE_SECONDS + 1
+    with pytest.raises(module.Halted):
+        module.acquire(cluster, "default", "shared", "second", timeout=0, hive=module.Hive("second-hive"))
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert [event["involvedObject"]["name"] for event in cluster.events] == ["second-hive"]
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_a_pod_replaced_in_the_start_probe_fails_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clocked(monkeypatch, module)
+    cluster.pod_reads = [[pod("worker-a")], [pod("worker-b")]]
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(RuntimeError, match=PROBE_FAILED):
+        module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+@pytest.mark.parametrize(
+    "unstarted",
+    [
+        pod("worker-a", phase="Pending"),
+        pod("worker-a", ready="False"),
+        pod("worker-a", containers=(True, False)),
+        pod("worker-a", containers=()),
+        pod("worker-a", deleting=True),
+    ],
+)
+def test_a_current_pod_that_is_not_running_and_ready_fails_the_start_probe_at_once(
+    monkeypatch: pytest.MonkeyPatch, unstarted: dict[str, Any]
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = clocked(monkeypatch, module)
+    cluster.pod_reads = [[pod("worker-b"), unstarted]]
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(RuntimeError, match=PROBE_FAILED):
+        module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert clock.sleeps == []
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_pods_of_an_old_replica_set_never_fail_the_start_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clocked(monkeypatch, module)
+    old = [pod("worker-old", owner="old", ready="False", restarts=3, deleting=True)]
+    cluster.pod_reads = [[pod("worker-a"), *old], [pod("worker-a")]]
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=10)
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+@pytest.mark.parametrize(
+    ("replica_sets", "pods"),
+    [
+        ([replica_set("current", "2"), replica_set("old", "1")], [pod("worker-old", owner="old")]),
+        ([replica_set("old", "1")], [pod("worker-a")]),
+        ([replica_set("current", "2"), replica_set("twin", "2")], [pod("worker-a")]),
+    ],
+)
+def test_a_hive_with_no_current_replica_set_pod_fails_the_start_probe(
+    monkeypatch: pytest.MonkeyPatch, replica_sets: list[Any], pods: list[Any]
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clocked(monkeypatch, module)
+    cluster.replica_sets = replica_sets
+    cluster.pod_reads = [pods]
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(RuntimeError, match=PROBE_FAILED):
+        module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_the_start_probe_reads_once_more_at_its_exact_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = clocked(monkeypatch, module)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=7)
+    assert clock.sleeps == [5, 2]
+    assert len(pod_reads(cluster)) == 3
+    assert cluster.lease["metadata"]["annotations"][module.HEALTHY_ANNOTATION] == "1007.0"
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_a_release_without_a_start_probe_reads_no_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = clocked(monkeypatch, module)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "own")
+    assert pod_reads(cluster) == []
+    assert clock.sleeps == []
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_the_start_probe_checks_every_worker_deployment(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clocked(monkeypatch, module)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "one,two", start_probe_seconds=5)
+    assert len(pod_reads(cluster)) == 4
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+@pytest.mark.parametrize(("seconds", "sleeps"), [(1, [1]), (6, [5, 1])])
+def test_the_start_probe_holds_its_last_second(
+    monkeypatch: pytest.MonkeyPatch, seconds: int, sleeps: list[float]
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = clocked(monkeypatch, module)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=seconds)
+    assert clock.sleeps == sleeps
+    assert len(pod_reads(cluster)) == len(sleeps) + 1
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_restarts_count_every_container_and_a_missing_count_as_none() -> None:
+    module = rollout()
+    pod = {"status": {"containerStatuses": [{"name": "a"}, {"name": "b", "restartCount": 2}]}}
+    assert module.restarts(pod) == 2
+    assert module.restarts({"status": {}}) == 0

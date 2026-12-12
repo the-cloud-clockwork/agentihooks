@@ -6,7 +6,11 @@
 {{- $coolOff := required "workers.rollout.coolOffSeconds is required" $workers.rollout.coolOffSeconds }}
 {{- $drain := int $workers.rollout.drainSeconds }}
 {{- $progress := int (include "swarm.workerProgressDeadlineSeconds" .) }}
-{{- $budget := add $drain $progress 300 }}
+{{- $startProbe := int (required "workers.rollout.startProbeSeconds is required" $workers.rollout.startProbeSeconds) }}
+{{- if or (lt $startProbe 0) (gt $startProbe 1200) }}
+{{- fail "workers.rollout.startProbeSeconds must be between 0 and 1200" }}
+{{- end }}
+{{- $budget := add $drain $progress $startProbe 300 }}
 {{- $window := $workers.rollout.syncWindow | default dict }}
 {{- $windowSeconds := 0 }}
 {{- if and $window.schedule (not $window.overrun) }}
@@ -16,7 +20,7 @@
 {{- end }}
 {{- $windowSeconds = add (mul (int (trimSuffix "h" (regexFind "[0-9]+h" $duration))) 3600) (mul (int (trimSuffix "m" (regexFind "[0-9]+m" $duration))) 60) (int (trimSuffix "s" (regexFind "[0-9]+s" $duration))) }}
 {{- if lt $windowSeconds (add $budget (int $coolOff)) }}
-{{- fail (printf "workers.rollout.syncWindow.duration %s is shorter than the %d second rollout (drainSeconds plus the %d second progress deadline plus 300) plus the %d second cool off; set syncWindow.overrun or a longer window" $duration $budget $progress (int $coolOff)) }}
+{{- fail (printf "workers.rollout.syncWindow.duration %s is shorter than the %d second rollout (drainSeconds plus the %d second progress deadline plus the %d second start probe plus 300) plus the %d second cool off; set syncWindow.overrun or a longer window" $duration $budget $progress $startProbe (int $coolOff)) }}
 {{- end }}
 {{- end }}
 {{- $hookImage := $workers.image }}
@@ -156,6 +160,10 @@ spec:
             - {{ $.Release.Namespace | quote }}
             - --deployment
             - {{ join "," $deployments | quote }}
+            {{- if eq $action "release" }}
+            - --start-probe-seconds
+            - {{ $startProbe | quote }}
+            {{- end }}
             {{- if eq $action "acquire" }}
             - --cool-off-seconds
             - {{ $coolOff | quote }}
