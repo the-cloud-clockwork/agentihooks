@@ -627,8 +627,10 @@ def removal_runner(
 
 
 @pytest.mark.feature("merge-queue-checks-timed-out-requeue")
-def test_the_recorded_checks_timed_out_group_lets_the_unchanged_head_queue() -> None:
+@pytest.mark.parametrize("summary", ["failure", "timed_out", "startup_failure"])
+def test_the_recorded_checks_timed_out_group_lets_the_unchanged_head_queue(summary: str) -> None:
     recorded = timed_out_group()
+    next(job for job in recorded["jobs"] if job["name"] == "Queue gate summary")["conclusion"] = summary
     run, calls = removal_runner(recorded, timeline(recorded["removal"]))
     assert queue_exit.require_fresh(URL, "abc", run) is None
     assert REMOVAL_READ in calls
@@ -686,6 +688,13 @@ def test_incomplete_job_pages_in_the_timed_out_group_still_refuse() -> None:
     pages = [recorded["jobs"][:40], [], recorded["jobs"][40:]]
     with pytest.raises(SwarmError, match="push a new commit before queueing again"):
         queue_exit.require_fresh(URL, "abc", removal_runner(recorded, timeline(recorded["removal"]), pages=pages)[0])
+
+
+@pytest.mark.feature("merge-queue-checks-timed-out-requeue")
+def test_an_empty_job_listing_in_the_timed_out_group_still_refuses() -> None:
+    recorded = timed_out_group()
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", removal_runner(recorded, timeline(recorded["removal"]), pages=[[]])[0])
 
 
 @pytest.mark.feature("merge-queue-checks-timed-out-requeue")

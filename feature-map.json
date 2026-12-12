@@ -14,6 +14,7 @@
         "tests/swarm/test_queue_exit.py::test_a_removal_no_newer_than_the_group_run_still_refuses",
         "tests/swarm/test_queue_exit.py::test_an_unreadable_removal_still_refuses",
         "tests/swarm/test_queue_exit.py::test_incomplete_job_pages_in_the_timed_out_group_still_refuse",
+        "tests/swarm/test_queue_exit.py::test_an_empty_job_listing_in_the_timed_out_group_still_refuses",
         "tests/swarm/test_queue_exit.py::test_an_unknown_job_conclusion_in_the_timed_out_group_still_refuses",
         "tests/swarm/test_queue_exit.py::test_a_timed_out_removal_after_a_failed_group_run_still_refuses_without_reading_it"
       ]

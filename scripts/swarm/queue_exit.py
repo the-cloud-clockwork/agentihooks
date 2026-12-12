@@ -149,7 +149,7 @@ def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) ->
     return False
 
 
-def _timed_out(url: str, repo: str, item: dict[str, Any], run: Callable[..., Any]) -> bool:
+def _timed_out_without_failure(url: str, repo: str, item: dict[str, Any], run: Callable[..., Any]) -> bool:
     if item["conclusion"] != "cancelled":
         return False
     try:
@@ -195,7 +195,7 @@ def require_fresh(url: str, head: str, run: Callable[..., Any] = subprocess.run)
     if failed := [
         f"{item['name']} {item['html_url']}"
         for item in last
-        if not _timed_out(url, repo, item, run) and _requeue_failed(repo, item, run)
+        if not _timed_out_without_failure(url, repo, item, run) and _requeue_failed(repo, item, run)
     ]:
         raise SwarmError(
             f"head {head} failed its last merge group run ({', '.join(failed)}); push a new commit before queueing again"
