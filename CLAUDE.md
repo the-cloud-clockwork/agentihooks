@@ -137,9 +137,9 @@ Each subscription is an `AH_CC_TOKEN_<slug>`; a routed session keeps exactly one
 so the variable **name** identifies its account (never read the value out).
 `agenti` (`cmd_claude`) picks the account with the fewest live sessions, counted
 from `/proc` by `hooks/context/account_sessions.py`, among those with quota left
-(none under 5% of its five-hour window or its week). A hive worker instead runs to
+(none under 5% of its week). A hive worker instead runs to
 `AGENTIHOOKS_HIVE_SESSION_CEILING` (`session_bands.worker_cap`), dropping to zero
-only once actually exhausted, read alike by the hub admission and the hive
+only once its week is exhausted, read alike by the hub admission and the hive
 spawn. `hooks/context/quota_policy.py` is pure code
 deciding HANDOFF / WAIT / STOP / PUSH from the session's statusline quota and the
 router cache; STOP and WAIT are alerts injected at PreToolUse and never block a tool. `init-agent --handoff` runs

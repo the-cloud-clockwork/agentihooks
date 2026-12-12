@@ -4,19 +4,17 @@
   "operator_words": "No per-account session caps: an account takes sessions until its quota is exhausted.",
   "ordered_at": "2026-12-03",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-drop-worker-reservation",
-  "behaviour": "Claude and Codex accounts carry no per account live session cap. session_bands.cap and session_bands.week_cap return the open cap (session_bands.OPEN) while the account's week holds at least 5% and, for Claude, its five hour window holds at least 5%; under either floor the cap is 0 and the account takes no new session. Selection still takes the open account with the fewest live sessions. The local router, the Codex router, swarm quota seats, the hub admission for Codex and the balance CAP column (shown as none) all read this cap; host room, lane ceilings and the hive worker ceiling stay the bounds on agent count.",
-  "seam": "scripts.session_bands.cap, scripts.session_bands.week_cap, scripts.claude_quota_balancer.account_cap, scripts.codex_router.account_cap, scripts.codex_router.select, scripts.swarm.capacity.accounts",
+  "behaviour": "Claude and Codex accounts carry no per account live session cap. session_bands.week_cap returns the open cap (session_bands.OPEN) while the account's week holds at least 5%; under that floor the cap is 0 and the account takes no new session. The account's five hour window no longer bounds the cap at all. Selection still takes the open account with the fewest live sessions. The local router, the Codex router, swarm quota seats, the hub admission for Codex and the balance CAP column (shown as none) all read this cap; host room, lane ceilings and the hive worker ceiling stay the bounds on agent count.",
+  "seam": "scripts.session_bands.week_cap, scripts.claude_quota_balancer.account_cap, scripts.codex_router.account_cap, scripts.codex_router.select, scripts.swarm.capacity.accounts",
   "semgrep_rule": "worker-cap-exhaustion",
   "live_check": ["python", "-m", "scripts.session_bands"],
   "tests": [
-    "tests/test_session_bands.py::test_an_account_with_five_hour_room_has_no_session_cap",
-    "tests/test_session_bands.py::test_an_account_under_the_five_hour_floor_takes_no_new_session",
     "tests/test_session_bands.py::test_a_week_under_five_percent_takes_no_new_session",
-    "tests/test_session_bands.py::test_an_account_at_half_its_five_hour_window_with_ten_sessions_takes_another",
+    "tests/test_session_bands.py::test_an_account_with_week_room_and_ten_sessions_takes_another",
     "tests/test_session_bands.py::test_an_exhausted_account_takes_no_session_whatever_its_sessions",
     "tests/test_session_bands.py::test_the_fewest_sessions_still_wins_among_uncapped_accounts",
     "tests/test_codex_router.py::test_a_week_under_five_percent_takes_no_session",
     "tests/test_codex_router.py::test_a_codex_account_with_eight_sessions_and_quota_left_takes_one_more",
-    "tests/swarm/test_capacity.py::test_an_account_has_no_session_cap_until_its_five_hour_window_is_exhausted"
+    "tests/swarm/test_capacity.py::test_an_account_has_no_session_cap_until_its_week_is_exhausted"
   ]
 }

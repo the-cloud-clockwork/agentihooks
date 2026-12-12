@@ -1,0 +1,6 @@
+{
+  "tests/test_swarm_v2_approved_accounts.py::test_a_key_at_the_last_five_hour_band_waits_behind_a_key_whose_week_resets_later": {
+    "reader": "standards-reader",
+    "reason": "The removed test covered the retired five hour gate, or was renamed to a week only equivalent in the same file; the Standards reader ruled each id dead behaviour or a direct replacement in review round one."
+  }
+}

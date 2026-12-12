@@ -1563,14 +1563,13 @@ missing or older takes the cap and reading of the newest one another live hive p
 that holds a token but has not obtained its own reading still shows the account's real cap; interactive and
 api slots keep their own.
 
-A hive's subscription cap scales with quota left: the ceiling `AGENTIHOOKS_HIVE_SESSION_CEILING` (default 12) times
-the smaller of the five hour and week percentage left, at least the band in
-[Claude account load balancing](load-balancing.md) and at most the ceiling, which wins when set below the band. An
-account at 96% of both windows left reports 11; one with under 10% of its five hour window left keeps the band's 2;
-under 5% of either window it reports 0. Worker admission under a hive or cluster spawn backend reads every Claude
-row this way, interactive slots included. The hive's own worker spawn reads the same cap: `session_bands.worker_cap`
-is the one computation, and the lane spokes and the order consumer spawn through `capacity.worker_accounts`, so the
-hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes keep the band.
+A hive's subscription cap reads the account's week alone: the ceiling `AGENTIHOOKS_HIVE_SESSION_CEILING` (default 12)
+while the week holds above its floor, 0 once the week drops under it, and unknown without a week reading. The five
+hour window no longer bounds this cap at all. Worker admission under a hive or cluster spawn backend reads every
+Claude row this way, interactive slots included. The hive's own worker spawn reads the same cap:
+`session_bands.worker_cap` is the one computation, and the lane spokes and the order consumer spawn through
+`capacity.worker_accounts`, so the hub never admits a seat the hive spawn refuses. Launches routed by one machine's
+own processes keep the same week-only cap.
 
 When a hive spawn is still refused as unavailable, the spoke gives the claim back with the refusal. The hub then holds
 that task off that hive until the hive's reported caps or session counts change or an agent of the swarm that had
@@ -1586,13 +1585,11 @@ newest reading any live hive publishes for that account. A hive names a slot by 
 example `claude:lab_one`, and the controller names the same account by its Secret key, `lab-one`; the two are matched
 with `_` and `-` treated as the same character, so a hive's reading reaches the controller's row.
 
-An observed account closes for new hive agents, with state `CLOSED` and cap `0`, when it is draining:
+An observed account closes for new hive agents, with state `CLOSED` and cap `0`, when it is draining: its week is at
+or under 10% left, for Claude and Codex alike. The five hour window no longer closes an account on its own, for
+either harness.
 
-- its week is at or under 10% left, for Claude and Codex alike;
-- for Claude only, its five hour window is at or under 5% left. Codex rows ignore the five hour window and keep their
-  week band.
-
-Both thresholds are fixed in code; there is no setting for them. An observed row also closes when its latest reading
+The threshold is fixed in code; there is no setting for it. An observed row also closes when its latest reading
 is `rejected` by the provider, when it is the primary Claude login (rank zero of `AGENTIHOOKS_MASTER_LOGIN_ORDER`)
 with its week at or under `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` left (default 2), or when it is the Claude account
 a live master holds and its week has reached the workers' ceiling (see [reserved
@@ -1605,8 +1602,8 @@ A closed row holds no free seat, so hive placement skips it. When a task's plann
 another open Claude account; when every Claude account is closed or full, the task waits with the reason `no Claude
 account has room after hive sessions: <account> <n> sessions of <cap>, ...`; an unobserved account shows its launch
 cap there, and a task pinned to one account ends with `; pinned to <account>`. A quota successor is chosen from the
-same rows, so it never lands on a closed account either. The account opens again on the first reading above both
-thresholds, typically after its week or five hour window resets.
+same rows, so it never lands on a closed account either. The account opens again on the first reading above the
+threshold, typically after its week resets.
 
 Worked example. Two approved keys, `lab-one` and `lab-two`. A hive publishes `claude:lab_one` with 97% of the week
 used and no five hour reading; `lab-two` has no reading yet:
@@ -1616,8 +1613,8 @@ used and no five hour reading; `lab-two` has no reading yet:
 | `lab-one` | - | 3% | `CLOSED`, cap 0 | None, even when the task was planned there |
 | `lab-two` | - | - | `OPEN`, launch cap | Takes the agent |
 
-With the same hive reading at 89% of the week used, `lab-one` has 11% left and stays `OPEN` at its quota band, cap 6
-with no five hour reading, whatever the launch cap.
+With the same hive reading at 89% of the week used, `lab-one` has 11% left and stays `OPEN` with the full launch cap,
+with no five hour reading at all.
 
 Checks:
 
@@ -1633,7 +1630,7 @@ agentihooks hive show <hive-id>
 |---|---|---|
 | A task waits with `no Claude account has room after hive sessions` | Each account in the reason with `sessions of 0` | The account is closed: draining, rejected, or reserved for the primary login or a live master. Wait for its window to reset, or add another account to the controller Secret and to a hive. |
 | A hive agent starts on an account that `balance` shows at 3% of its week | Whether the controller runs a release that carries the draining rule, and whether the hive is `live` in `agentihooks hive list` | Roll the controller onto the current release. A reading from a hive that is not live is ignored, so restore its heartbeat. |
-| An account with quota left stays closed | Its five hour left for Claude, and the reading's age | A Claude account at or under 5% of its five hour window is closed until that window resets. A stale reading counts as unobserved and keeps the launch cap rather than closing the row. |
+| An account with quota left stays closed | Its week left for Claude and Codex alike, and the reading's age | A Claude or Codex account at or under 10% of its week is closed until the week resets. A stale reading counts as unobserved and keeps the launch cap rather than closing the row. |
 
 The regression test `test_a_closed_account_a_hive_advertises_gets_no_placement` plants a hive reading with a 97% week
 and no five hour window and checks that the row is `CLOSED` with cap 0, that launch keeps only the open account and
@@ -6178,7 +6175,7 @@ curl -X PATCH http://127.0.0.1:8765/api/v1/hives/pod-a \
 |---|---|---|
 | A launch waits with "no hive for `<role>` lists the repo `<repo>`" | `agentihooks hive show <id>`, the `repos` list | Clone the repo under `HIVE_REPO_ROOT` with an `origin` remote matching the swarm's repo name, or point `HIVE_REPO_ROOT` at the clones. |
 | A launch waits with "no live hive takes" a role | `agentihooks hive list`: `stale` hives, roles | Restart `agentihooks hive run` (`agentihooks hive install` keeps it running), or add the role with `agentihooks hive set`. |
-| A master launch on a hive reports "account reservation is full" | `agentihooks hive show <id>`: the slot's `cap` for the account | For zero capacity, check quota freshness, account access, quota left and the ceiling under [automatic quota refresh](#automatic-quota-refresh). Otherwise end a session on that account or wait for its five hour window to recover. |
+| A master launch on a hive reports "account reservation is full" | `agentihooks hive show <id>`: the slot's `cap` for the account | For zero capacity, check quota freshness, account access, quota left and the ceiling under [automatic quota refresh](#automatic-quota-refresh). Otherwise end a session on that account or wait for its week to recover. |
 
 ## Related pages
 

@@ -202,7 +202,7 @@ def _master_logins(hives: list[dict[str, Any]], front: bool) -> list[dict[str, A
 def _master_closed(row: capacity.Account) -> bool:
     """Whether ``row`` refuses a master: at the master floor, or closed for a reason the worker drain floor does not
     explain."""
-    drained = approved.draining(row.harness, row.five_left, row.week_left)
+    drained = approved.draining(row.week_left)
     return row.state == CLOSED and (_master_floor(row) is not None or not drained)
 
 

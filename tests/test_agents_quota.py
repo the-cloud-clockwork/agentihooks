@@ -733,8 +733,8 @@ def test_page_quota_is_reused_for_a_minute(monkeypatch):
     assert calls == [1000.0, 1060.0]
 
 
-def test_a_claude_cap_reads_the_five_hour_window_at_the_given_time():
-    claude = ProbeResult("ncgma", "allowed", "NORMAL", 4.0, QuotaWindow(96.0, 2000), QuotaWindow(10.0, 9000))
+def test_a_claude_cap_reads_the_week_window_at_the_given_time() -> None:
+    claude = ProbeResult("ncgma", "allowed", "NORMAL", 4.0, QuotaWindow(10.0, 9000), QuotaWindow(96.0, 2000))
     [row] = agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 1000.0}, now=1000)
     assert row.cap == 0
     [later] = agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 2000.0}, now=2000)

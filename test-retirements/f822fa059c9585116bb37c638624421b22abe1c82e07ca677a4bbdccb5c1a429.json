@@ -1,0 +1,6 @@
+{
+  "tests/test_quota_state.py::test_routing_left_is_the_week_for_codex_and_the_lower_window_for_claude": {
+    "reader": "standards-reader",
+    "reason": "The removed test covered the retired five hour gate, or was renamed to a week only equivalent in the same file; the Standards reader ruled each id dead behaviour or a direct replacement in review round one."
+  }
+}

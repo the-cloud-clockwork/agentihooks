@@ -168,7 +168,7 @@ def test_fallback_finding_reads_every_agent_and_names_an_unrecorded_route_as_sub
 @pytest.mark.feature("hive-launch-master-lane-unreserved")
 @pytest.mark.parametrize(
     ("harness", "five", "week", "cap", "state"),
-    [("claude", 90.0, 25.0, 6, "OPEN"), ("claude", 8.0, 25.0, 6, "DRAIN"), ("codex", 5.0, 25.0, 2, "OPEN")],
+    [("claude", 90.0, 25.0, 6, "OPEN"), ("claude", 8.0, 8.0, 6, "DRAIN"), ("codex", 5.0, 25.0, 2, "OPEN")],
 )
 def test_unreserved_rows_regain_the_state_of_their_original_cap(
     harness: str, five: float, week: float, cap: int, state: str

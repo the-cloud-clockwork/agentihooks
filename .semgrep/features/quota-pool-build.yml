@@ -46,3 +46,31 @@ rules:
         - /scripts/claude_quota_balancer.py
         - /scripts/hive/daemon.py
         - '*.test.py'
+  - id: week-only-worker-caps
+    languages: [python]
+    severity: ERROR
+    message: Worker caps and account drain read the week window only; a five hour floor, the combined five hour and week cap, the five hour spend order or a five hour argument to the worker cap rebuilds the retired five hour gate.
+    pattern-either:
+      - pattern: session_bands.HANDOFF_FIVE
+      - pattern: session_bands.FIVE_HOUR_BANDS
+      - pattern: session_bands.cap(...)
+      - pattern: session_bands.spend_by(...)
+      - pattern: session_bands.worker_cap($FIVE, $WEEK, $ENVIRON)
+      - pattern: quota_state.claude_left(...)
+      - pattern: quota_state.routing_left(...)
+      - pattern: quota_state.draining(five, ...)
+      - pattern: quota_state.draining($R.five_left, ...)
+      - pattern: min(five, ...)
+      - pattern: min($R.five_left, ...)
+      - pattern: quota_freshness.stale($OBSERVED, ($ACCOUNT.get("five_resets_at"), ...), $NOW)
+    paths:
+      include:
+        - /scripts/session_bands.py
+        - /scripts/claude_quota_balancer.py
+        - /scripts/codex_router.py
+        - /scripts/agents_quota.py
+        - /scripts/swarm/
+        - /scripts/swarm_v2/
+        - /scripts/hive/
+        - /hooks/context/quota_policy.py
+        - '*.test.py'

@@ -127,9 +127,8 @@ def test_an_unknown_host_room_reads_unknown():
     assert quota_view.host_line({"room": 0, "reason": "full"}) == "host room 0: full"
 
 
-def test_routing_left_is_the_lower_window_the_week_alone_or_none_without_a_week():
-    assert quota_view.routing_left(row("a", five=30.0, week=70.0)) == 30.0
-    assert quota_view.routing_left(row("a", five=90.0, week=12.0)) == 12.0
+def test_routing_left_is_the_week_alone_or_none_without_a_week() -> None:
+    assert quota_view.routing_left(row("a", five=30.0, week=70.0)) == 70.0
     assert quota_view.routing_left(row("a", five=None, week=12.0)) == 12.0
     assert quota_view.routing_left(row("a", five=12.0, week=None)) is None
 

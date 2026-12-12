@@ -112,9 +112,7 @@ def _claude_row(
     result: ProbeResult, sessions: dict[str, int], source: str, seen: float | None, now: float, include_fable: bool
 ) -> QuotaRow:
     cap = account_cap(result, now, include_fable) if session_bands.fresh(seen, now) else None
-    five = session_bands.left(result.five_hour.used, result.five_hour.resets_at, now)
-    week = session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
-    routing = quota_state.claude_left(five, week)
+    routing = session_bands.left(result.seven_day.used, result.seven_day.resets_at, now)
     row = QuotaRow(
         agent="claude",
         account=result.account,

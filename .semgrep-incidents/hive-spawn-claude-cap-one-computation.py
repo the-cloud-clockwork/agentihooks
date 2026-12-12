@@ -26,6 +26,6 @@ def own_ceiling(environ: dict[str, str]) -> int:
     return session_bands.hive_ceiling(environ)
 
 
-def shared_cap(five: float, week: float, environ: dict[str, str]) -> int | None:
+def shared_cap(week: float, environ: dict[str, str]) -> int | None:
     # ok: hive-spawn-claude-cap-one-computation
-    return session_bands.worker_cap(five, week, environ)
+    return session_bands.worker_cap(week, environ)

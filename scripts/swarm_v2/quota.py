@@ -265,13 +265,7 @@ class QuotaObservations:
         week = session_bands.left(observation.week_used, observation.week_reset, now / 1000)
         if observation.provider_status == "error" or week is None or age > FRESH_SECONDS:
             return Reading(account, harness, UNKNOWN, age)
-        room = (
-            0.0
-            if observation.provider_status == "rejected"
-            else week
-            if harness == "codex" or five is None
-            else min(five, week)
-        )
+        room = 0.0 if observation.provider_status == "rejected" else week
         return Reading(account, harness, OBSERVED, age, room, five, week)
 
     def cap(self, account: str, harness: str) -> int:
@@ -285,11 +279,7 @@ class QuotaObservations:
 
             if reservation.primary_reserved(account, reading.week_left, os.environ):
                 return 0
-        return (
-            session_bands.week_cap(reading.week_left)
-            if harness == "codex"
-            else session_bands.cap(reading.five_left, reading.week_left)
-        )
+        return session_bands.week_cap(reading.week_left)
 
     def _room(self, account: str, harness: str) -> bool:
         reading = self.reading(account, harness)

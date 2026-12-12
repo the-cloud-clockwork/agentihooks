@@ -4,7 +4,7 @@
   "operator_words": "Worker sessions run until their quota is exhausted; session caps removed for workers, masters excepted.",
   "ordered_at": "2026-12-02",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-drop-worker-reservation",
-  "behaviour": "A Claude worker account the hub admits onto a hive now runs sessions up to the configured host ceiling (AGENTIHOOKS_HIVE_SESSION_CEILING) instead of the fixed five hour bands of six, four, three and two sessions. It drops to zero only once actually exhausted: under 5% of its five hour window or under the week floor. Master sessions keep their existing banded and reserved rules through session_bands.cap.",
+  "behaviour": "A Claude worker account the hub admits onto a hive now runs sessions up to the configured host ceiling (AGENTIHOOKS_HIVE_SESSION_CEILING) instead of the fixed five hour bands of six, four, three and two sessions. It drops to zero only once its week is actually exhausted: under the week floor. Its five hour window no longer bounds the cap at all. Master sessions keep their existing banded and reserved rules through session_bands.week_cap.",
   "seam": "scripts.session_bands.worker_cap, scripts.claude_quota_balancer.account_cap, scripts.swarm.capacity.accounts, hooks.context.account_sessions and hive daemon subscriptions that read it",
   "semgrep_rule": "worker-cap-exhaustion",
   "live_check": ["python", "-m", "scripts.session_bands"],
@@ -13,7 +13,7 @@
     "tests/test_session_bands.py::test_an_exhausted_worker_account_still_refuses",
     "tests/test_session_bands.py::test_a_worker_exactly_at_a_floor_still_runs",
     "tests/test_claude_quota_balancer.py::test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted",
-    "tests/swarm/test_worker_capacity.py::test_worker_caps_run_to_the_ceiling_until_the_five_hour_window_is_exhausted",
+    "tests/swarm/test_worker_capacity.py::test_worker_caps_run_to_the_ceiling_until_the_week_is_exhausted",
     "tests/hive/test_daemon.py::test_hive_worker_caps_run_to_the_ceiling_until_exhausted"
   ]
 }

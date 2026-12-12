@@ -1,0 +1,6 @@
+{
+  "tests/test_session_bands.py::test_an_account_at_half_its_five_hour_window_with_ten_sessions_takes_another": {
+    "reader": "standards-reader",
+    "reason": "The removed test covered the retired five hour gate, or was renamed to a week only equivalent in the same file; the Standards reader ruled each id dead behaviour or a direct replacement in review round one."
+  }
+}

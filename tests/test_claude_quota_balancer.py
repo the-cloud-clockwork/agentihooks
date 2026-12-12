@@ -765,19 +765,21 @@ def test_equal_sessions_go_to_the_account_whose_week_resets_soonest(monkeypatch,
     assert _pick(env, tmp_path, {"A": 1, "B": 1, "C": 1}).result.account == "D"
 
 
-def test_an_account_at_the_five_hour_margin_spends_last_until_its_window_resets(monkeypatch, tmp_path):
+def test_the_five_hour_window_never_orders_the_pick_only_the_week_reset_does(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     week = balancer.QuotaWindow(used=50, resets_at=3000)
     other = balancer.ProbeResult(
         "B", "allowed", "NORMAL", 50, balancer.QuotaWindow(used=10), balancer.QuotaWindow(used=50, resets_at=90000)
     )
-    tired = balancer.ProbeResult("T", "allowed", "NORMAL", 5, balancer.QuotaWindow(used=95, resets_at=5000), week)
-    rested = balancer.ProbeResult("R", "allowed", "NORMAL", 50, balancer.QuotaWindow(used=97, resets_at=999), week)
-    env = {f"AH_CC_TOKEN_{name}": name.lower() for name in "BTR"}
+    tired = balancer.ProbeResult("T", "allowed", "NORMAL", 5, balancer.QuotaWindow(used=100), week)
+    env = {f"AH_CC_TOKEN_{name}": name.lower() for name in "BT"}
 
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([tired, other], "cached"))
-    assert _pick(env, tmp_path).result.account == "B"
+    assert _pick(env, tmp_path).result.account == "T"
+    rested = balancer.ProbeResult("T", "allowed", "NORMAL", 100, balancer.QuotaWindow(used=0), week)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([rested, other], "cached"))
-    assert _pick(env, tmp_path).result.account == "R"
+    assert _pick(env, tmp_path).result.account == "T"
 
 
 def test_every_account_at_its_band_cap_refuses_the_launch(monkeypatch, tmp_path):
@@ -909,10 +911,10 @@ def test_todays_accounts_get_band_caps_and_the_next_session_rotates(monkeypatch,
     assert order == ["nctcc", "nctcc", "nchotma", "nctcc"]
 
 
-def test_a_reset_window_counts_as_full_and_a_rejected_account_takes_no_session():
-    spent = _today("spent", 2, 50, 100)
+def test_a_reset_window_counts_as_full_and_a_rejected_account_takes_no_session() -> None:
+    spent = _today("spent", 2, 3, 4)
     assert balancer.account_cap(spent, NOW) == 0
-    assert balancer.account_cap(spent, NOW + 3 * 3600) == session_bands.OPEN
+    assert balancer.account_cap(spent, NOW + 5 * 3600) == session_bands.OPEN
     rejected = balancer.ProbeResult("x", "rejected", "BLOCKED", 0.0, TODAY[0].five_hour, TODAY[0].seven_day)
     assert balancer.account_cap(rejected, NOW) == 0
     assert balancer.account_cap(balancer._error_result("x", "failed"), NOW) is None
@@ -950,10 +952,6 @@ def test_a_worker_takes_the_host_ceiling_until_its_quota_is_exhausted() -> None:
         "a", "allowed", "NORMAL", 0.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(100.0, 2000)
     )
     assert balancer.account_cap(spent, 1000, environ={}) == 0
-    exhausted_five = balancer.ProbeResult(
-        "a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(96.0), balancer.QuotaWindow(2.0)
-    )
-    assert balancer.account_cap(exhausted_five, 1000, environ={}) == 0
     fable = balancer.ProbeResult(
         "a", "allowed", "NORMAL", 96.0, balancer.QuotaWindow(4.0), balancer.QuotaWindow(2.0), balancer.QuotaWindow(50.0)
     )
@@ -1546,39 +1544,25 @@ def test_agenti_outside_a_swarm_launches_on_the_account_with_the_fewest_sessions
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
-def test_an_operator_launch_skips_an_account_under_five_percent_of_its_five_hour_window(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    tired = balancer.parse_probe("TIRED", _stream(0.97, 0.05), 100)
-    mid = balancer.parse_probe("MID", _stream(0.30, 0.40), 100)
-    low = balancer.parse_probe("LOW", _stream(0.50, 0.70), 100)
-    monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([tired, mid, low], "cached"))
-    env = {"AH_CC_TOKEN_TIRED": "t", "AH_CC_TOKEN_MID": "m", "AH_CC_TOKEN_LOW": "l"}
-    busy = {"TIRED": 0, "MID": 6, "LOW": 4}
-    decision = balancer.select_launch_credential(env, cache_file=tmp_path / "c.json", sessions=busy, now=1000)
-    assert (decision.account, decision.source) == ("LOW", "cached")
-
-
-@pytest.mark.feature("agenti-operator-launch-overflow")
 @pytest.mark.parametrize("now", [1000, None])
 def test_an_operator_launch_names_each_account_s_real_refusal_when_every_account_is_closed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, now: float | None
 ) -> None:
     monkeypatch.setattr(balancer.time, "time", lambda: 1000.0)
-    tired = balancer.parse_probe("TIRED", _stream(0.97, 0.05), 100)
+    weak = balancer.parse_probe("WEAK", _stream(0.10, 0.96), 100)
     spent = balancer.parse_probe("SPENT", _stream(0.10, 0.99), 100)
     skipped = balancer.parse_probe("SKIPPED", _stream(0.10, 0.10), 100)
-    monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([tired, spent, skipped], "cached"))
-    env = {"AH_CC_TOKEN_TIRED": "t", "AH_CC_TOKEN_SPENT": "s", "AH_CC_TOKEN_SKIPPED": "k"}
+    monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([weak, spent, skipped], "cached"))
+    env = {"AH_CC_TOKEN_WEAK": "t", "AH_CC_TOKEN_SPENT": "s", "AH_CC_TOKEN_SKIPPED": "k"}
     with pytest.raises(balancer.RoutingError) as raised:
         balancer.select_launch_credential(
             env, cache_file=tmp_path / "c.json", sessions={}, exclude=["SKIPPED"], now=now
         )
     assert str(raised.value) == (
-        "no Claude account is open: TIRED: 3% of its five hour window left, under the 5% floor; "
+        "no Claude account is open: WEAK: 4% of its week left, under the 5% floor; "
         "SPENT: 1% of its week left, under the 5% floor; SKIPPED: excluded from this launch"
     )
-    assert [result.account for result in raised.value.results] == ["TIRED", "SPENT", "SKIPPED"]
+    assert [result.account for result in raised.value.results] == ["WEAK", "SPENT", "SKIPPED"]
 
 
 @pytest.mark.feature("agenti-operator-launch-overflow")
@@ -1686,10 +1670,6 @@ def _window_result(
         (_window_result("A", 10, 96), False, "4% of its week left, under the 5% floor"),
         (_window_result("A", 10, 95), False, "open"),
         (_window_result("A", 10, 99, week_resets=500), False, "open"),
-        (_window_result("A", 96, 10), False, "4% of its five hour window left, under the 5% floor"),
-        (_window_result("A", 95, 10), False, "open"),
-        (_window_result("A", None, 10), False, "open"),
-        (_window_result("A", 99, 10, five_resets=500), False, "open"),
         (_window_result("PRIMARY", 10, 85), False, "the primary login keeps its week reserve"),
     ],
 )

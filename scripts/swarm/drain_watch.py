@@ -8,7 +8,7 @@ from scripts.swarm.store import MASTER, RedisStore
 
 
 def draining(account: dict, limits: Limits, now: float) -> bool:
-    resets = (account.get("five_resets_at"), account.get("week_resets_at"))
+    resets = (account.get("week_resets_at"),)
     if quota_freshness.stale(account.get("observed_at"), resets, now):
         return False
     return account["state"] == quota_state.CLOSED or quota_state.draining(

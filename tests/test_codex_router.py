@@ -102,7 +102,7 @@ def test_the_account_with_the_fewest_sessions_under_its_week_band_wins():
     assert (seat.cap, seat.sessions) == (OPEN, 0)
 
 
-def test_equal_sessions_go_to_the_codex_account_whose_week_resets_soonest():
+def test_equal_sessions_go_to_the_codex_account_whose_week_resets_soonest() -> None:
     soon = CodexQuota(NOW, "team", seven_day=QuotaWindow(used=50, resets_at=NOW + 600))
     late = CodexQuota(NOW, "team", seven_day=QuotaWindow(used=10, resets_at=NOW + 90000))
     spent = CodexQuota(NOW, "team", seven_day=QuotaWindow(used=98, resets_at=NOW + 60))
@@ -110,8 +110,8 @@ def test_equal_sessions_go_to_the_codex_account_whose_week_resets_soonest():
     assert router.select(_accounts(), quotas, {}, NOW)[0] == _accounts()[2]
     tired = CodexQuota(NOW, "team", QuotaWindow(used=95), QuotaWindow(used=50, resets_at=NOW + 600))
     passed = CodexQuota(NOW, "team", seven_day=QuotaWindow(used=50, resets_at=NOW - 1))
-    for other in (tired, passed):
-        assert router.select(_accounts(), {**quotas, "beta": other}, {}, NOW)[0] == _accounts()[0]
+    assert router.select(_accounts(), {**quotas, "beta": tired}, {}, NOW)[0] == _accounts()[2]
+    assert router.select(_accounts(), {**quotas, "beta": passed}, {}, NOW)[0] == _accounts()[0]
     rested = CodexQuota(NOW, "team", QuotaWindow(used=97, resets_at=NOW - 1), soon.seven_day)
     assert router.select(_accounts(), {**quotas, "beta": rested}, {}, NOW)[0] == _accounts()[2]
     assert router.select(_accounts(), quotas, {"beta": 1}, NOW)[0] == _accounts()[0]

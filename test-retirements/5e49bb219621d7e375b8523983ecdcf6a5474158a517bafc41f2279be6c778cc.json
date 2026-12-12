@@ -1,0 +1,6 @@
+{
+  "tests/test_claude_quota_balancer.py::test_the_launch_refusal_names_the_rule_that_closes_the_account[result9-False-4% of its five hour window left, under the 5% floor]": {
+    "reader": "standards-reader",
+    "reason": "The removed test covered the retired five hour gate, or was renamed to a week only equivalent in the same file; the Standards reader ruled each id dead behaviour or a direct replacement in review round one."
+  }
+}
