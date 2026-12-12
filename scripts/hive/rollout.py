@@ -291,8 +291,8 @@ def release(
     if lease is None or lease["spec"].get("holderIdentity") != owner:
         raise RuntimeError("only the rollout owner can release the lease")
     metadata: Json = lease.get("metadata") or {}
-    marked: Json = metadata.get("annotations") or {}
-    if marked.get(RELEASE_FAILED_ANNOTATION) == START_PROBE_FAILED_MARK:
+    annotations: Json = metadata.get("annotations") or {}
+    if annotations.get(RELEASE_FAILED_ANNOTATION) == START_PROBE_FAILED_MARK:
         raise RuntimeError(PROBE_FAILED)
     mark = "1"
     try:

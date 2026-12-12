@@ -856,12 +856,15 @@ def test_a_release_retried_after_a_failed_start_probe_keeps_the_lease_held_and_u
     with pytest.raises(RuntimeError, match=PROBE_FAILED):
         module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
     failed = copy.deepcopy(cluster.lease)
+    reads = len(pod_reads(cluster))
     cluster.pod_reads = [[pod("worker-a", restarts=1)]]
     for _ in range(3):
         with pytest.raises(RuntimeError, match=PROBE_FAILED):
             module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
     assert cluster.lease == failed
+    assert len(pod_reads(cluster)) == reads
     assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == module.START_PROBE_FAILED_MARK
     assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]
 
 
