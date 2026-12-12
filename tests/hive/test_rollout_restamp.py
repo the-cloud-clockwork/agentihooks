@@ -375,6 +375,7 @@ def test_syncfail_leaves_a_worker_paused_by_anyone_else_paused() -> None:
     assert hive.deployment["spec"]["paused"] is True
 
 
+@pytest.mark.feature("hive-release-restamp-keeps-current-worker")
 def test_the_syncfail_hook_unpauses_restamped_workers_even_when_abandon_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
     api = object()
