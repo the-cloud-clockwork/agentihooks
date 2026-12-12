@@ -77,7 +77,7 @@ rules:
     verbs: [get, update]
   - apiGroups: [apps]
     resources: [replicasets]
-    verbs: [list, update]
+    verbs: [get, list, update]
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list]
