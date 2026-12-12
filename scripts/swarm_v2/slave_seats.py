@@ -16,6 +16,7 @@ from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[re
 from scripts.swarm import effort_range, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
+from scripts.swarm_ledger import ledger_alerts
 from scripts.swarm_v2 import front_door, masters
 
 ENDED = "stopping"
@@ -40,7 +41,7 @@ MINUTE_MS = 60_000
 BACKOFF_MINUTES = (1, 2, 4, 8, 15)
 ALERT_AFTER = 3
 MASTER_DOWN = "master-down"
-REVIVE_SOURCE = "master revive"
+REVIVE_SOURCE = ledger_alerts.SLAVE
 REVIVE_WINDOW_MS = 30 * MINUTE_MS
 REVIVE_GRACE_MS = 2 * MINUTE_MS
 WAKE_ITEM = (
