@@ -42,8 +42,8 @@ Rules the register took from swarm culture or seat canon are checked against a l
 
 {RULES_HEADING}"""
 KINDS = {"Seat canon": "canon", "Swarm culture": "culture"}
-SECTION = re.compile(r"^## (Seat canon|Swarm culture) [^\n]*\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
-META = re.compile(r"Date: (.+)\. Source: `([^`]+)`\. Places: (.*)\.")
+SECTION = re.compile(r"^## (Seat canon|Swarm culture) [^\n]*\n(.*?)(?=(?<=\n)## |\Z)", re.MULTILINE | re.DOTALL)
+META = re.compile(r"Date: ([^.]+)\. Source: `([^`]+)`\. Places: ((?:`[^`]+`(?:, `[^`]+`)*)?)\.")
 QUOTED = re.compile(r"`([^`]+)`")
 UNKNOWN = "unknown"
 

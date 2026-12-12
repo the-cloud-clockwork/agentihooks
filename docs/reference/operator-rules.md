@@ -18,6 +18,10 @@ Rules the register took from swarm culture or seat canon are checked against a l
 
 ## Rules
 
+### operator-ubuntu-travel-laptop-access
+
+Date: 2026-12-07. Source: `.claude/rules/operator-protections.md`. Places: `.claude/rules/operator-protections.md`, `docs/ssh-ubuntu.md`, `docs/ssh-ubuntu.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
 ### operator-f989f9f63c0d1a04
 
 Date: unknown. Source: `.claude/rules/code-intelligence.md`. Places: `.claude/rules/code-intelligence.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
@@ -560,247 +564,247 @@ Date: unknown. Source: `.claude/rules/shell-scripts.md`. Places: `.claude/rules/
 
 ### operator-d5b2f5173426da8d
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-3d61be54485c5f5f
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-309f9f3690011c00
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-1e17f616cb43976d
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-186d07cabf6e1aaa
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-87f1c47617d8297b
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-e018929ad6b29f40
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-c108207e3e63d719
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-1e5e886435df0e54
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-673e015acbcf77c1
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-5379cd44b7171a93
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-90043aa98e492dfc
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-f500b21f7d0abff0
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-ecd711672a3f763e
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-5d6828355790318f
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-af507ebf1470e068
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-0c0aa4c1974852fd
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-3e2c86aabd63f1cd
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-88b371b8be42f39a
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-250c45cc4d8df9d8
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-f85e85ad406ab1d2
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-2c9ee15328fe011b
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-062302dbf9cff0be
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-2416af649368390a
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-77cfc127aade371b
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-53d8e08ef83660c6
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-992421a872599f66
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-6efe9fa76b8cc4c2
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-f1c7c919ceb9b31d
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-4ffe7615e3e0f1aa
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-a6e454697975d63d
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-dada8c54e95ff66a
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-03f29e78c9dc2ac0
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-17b283c38c3a1348
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-aaef21dffeabff4f
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-27c1f726abbb2fd4
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-a2f35ca09b2147a0
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-ec8dcc674ce1057b
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-747c1e9ec6784853
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-a865f61b103e229e
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-2d951177a354e5ed
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-56a696d411c4a8c2
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-0f290e8c67011fff
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-cf3c08577c0e5fbd
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-446b578521260a8f
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-5d0d5ec8ba6de82b
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-b53c68ab52b8589d
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-106aeb3623a18dbb
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-dbcae3aa41f265eb
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-d757576561129684
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-a16154518d4dfe93
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-0155d934cad5a29d
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-d2d3e3d6d4a9d7e9
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-ffb6184924043405
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-7add5ab4c5933850
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-017b9e1b67792fd7
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-6e3b0417d1cd5847
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-655f800430fb486c
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-3d35ed1881fed0a4
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-d0f757de5b173159
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-a9728bbed6ee3682
 
-Date: unknown. Source: `.claude/rules/spreadsheet-manifest.md`. Places: `.claude/rules/spreadsheet-manifest.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: unknown. Source: `.claude/skills/spreadsheet-manifest/SKILL.md`. Places: `.claude/skills/spreadsheet-manifest/SKILL.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-f02d0ac5eb2087e1
 
@@ -2333,3 +2337,83 @@ Date: unknown. Source: `enforcements.json`. Places: `enforcements.json`, `profil
 ### operator-6ee579c8d1ecd3e5
 
 Date: unknown. Source: `.claude/rules/operator-rules.md`. Places: `.claude/rules/operator-rules.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-c26924c017ec230d
+
+Date: 2026-12-07. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `.claude/rules/operator-rules.md`, `feature-map.json`.
+
+### operator-a29ad8fc38c8732e
+
+Date: unknown. Source: `.claude/rules/operator-protections.md`. Places: `.claude/rules/operator-protections.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-e92c1a822ea60e46
+
+Date: unknown. Source: `.claude/rules/operator-protections.md`. Places: `.claude/rules/operator-protections.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-5a716423807f6763
+
+Date: unknown. Source: `.claude/rules/operator-protections.md`. Places: `.claude/rules/operator-protections.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-5a8a639046cd7a4e
+
+Date: unknown. Source: `profiles/master/CLAUDE.md`. Places: `profiles/master/CLAUDE.md`, `.claude/rules/operator-protections.md`, `feature-map.json`.
+
+### operator-87c50cf5925c416f
+
+Date: unknown. Source: `profiles/master/.claude/rules/quota-capacity.md`. Places: `profiles/master/.claude/rules/quota-capacity.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-6dd0cba84ffa5f03
+
+Date: unknown. Source: `profiles/master/.claude/rules/quota-capacity.md`. Places: `profiles/master/.claude/rules/quota-capacity.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-005be6306ed65201
+
+Date: unknown. Source: `.claude/rules/operator-protections.md`. Places: `.claude/rules/operator-protections.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-2756d13640151364
+
+Date: unknown. Source: `profiles/master/CLAUDE.md`. Places: `profiles/master/CLAUDE.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-ff9173971b800381
+
+Date: unknown. Source: `profiles/master/.claude/rules/quota-capacity.md`. Places: `profiles/master/.claude/rules/quota-capacity.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-a0404945a6c7f7ce
+
+Date: 2026-12-09. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `.claude/rules/operator-rules.md`, `feature-map.json`.
+
+### operator-8f977f9b13216bc8
+
+Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-3bc6196add2cc8b5
+
+Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-a9c1a3e241c7bc1c
+
+Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-d18e60892f24a17b
+
+Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-3df87052aaeca525
+
+Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-bcf23bdd75386c6b
+
+Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-f382a53cc72d7ecd
+
+Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-4a9bbcafdf04836e
+
+Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+
+### operator-0e115b12704f88d4
+
+Date: 2026-12-10. Source: `.claude/rules/vision-validation.md`. Places: `.claude/rules/vision-validation.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
