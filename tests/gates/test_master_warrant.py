@@ -30,7 +30,7 @@ CAUSE = "The cause is the stale lease, the restart log shows it held for an hour
 
 
 def rows(home: Path | None = None, slug: str = SWARM) -> list[tuple[str, str, str, str, str]]:
-    return [(r["gate"], r["kind"], r["agent"], r["tool"], r["reason"]) for r in gate_log.recent(slug, None, home)]
+    return [(r["gate"], r["kind"], r["agent"], r["tool"], r["reason"]) for r in gate_log.since(slug, 0, home)]
 
 
 @pytest.mark.feature("master-warrant")
@@ -219,7 +219,7 @@ def test_a_master_note_without_a_warrant_is_refused_and_logged(
     assert capsys.readouterr().err == f"swarm: {refused}\n"
     assert swarm.memory.learned("master@sw") == []
     assert rows(tmp_path) == [("master-warrant", "deny", MASTER, "learned", refused)]
-    assert [r["task"] for r in gate_log.recent(SWARM, None, tmp_path)] == [""]
+    assert [r["task"] for r in gate_log.since(SWARM, 0, tmp_path)] == [""]
 
 
 @pytest.mark.feature("master-warrant")
