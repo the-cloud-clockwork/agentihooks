@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1477 · 2026-12-12
+
+### 2026-12-12 · 5f1f68615cbd · #15784 · @nestorcolt
+
+**Restore slave seat mail delivery and keep unread escalations on masters**
+
+This change fixes master mail that gets rerouted to a slave, which was silently falling into a pool keyed by an empty swarm name because the pooling logic used the originally requested master address instead of the actual delivery address; those items never appeared in the slave's pending index and sat unclaimed. It also adds a maintenance pass to recover mail already stranded in that empty pool, and ensures unread escalations still route back to the correct master through both the direct and pooled paths, so slaves get their work and escalations aren't lost.
+
 ## v2.17.1476 · 2026-12-12
 
 ### 2026-12-12 · d043852af79b · #15370 · @agenticore-app
