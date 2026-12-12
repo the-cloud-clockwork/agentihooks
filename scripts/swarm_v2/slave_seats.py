@@ -7,6 +7,7 @@ the operator question tool or the masters channel: those stay keyed on the maste
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 from scripts.handoff import transfers
@@ -33,6 +34,7 @@ SLAVE_DOWN_ITEM = (
     "Bringing it back is your first priority."
 )
 NO_ALERT = "the ledger did not take the slave down alert for seat {seat}: {error}"
+NO_LEDGER = "no ledger client"
 NO_CLOSE = "the ledger did not close the slave down alert for seat {seat}: {error}"
 NO_ITEM = "could not tell {master} that slave seat {seat} is down: {error}"
 NO_SETTLE = "could not close the slave down item of {master} for seat {seat}: {error}"
@@ -42,11 +44,17 @@ MINUTE_MS = 60_000
 BACKOFF_MINUTES = (1, 2, 4, 8, 15)
 ALERT_AFTER = 3
 RAISED, TOLD = "raised", "told"
+CLOCK = "%Y-%m-%d %H:%M:%S UTC"
 
 
 def backoff_ms(failures: int) -> int:
     """The wait before the next launch of a slave seat after its given count of consecutive failed launches."""
     return BACKOFF_MINUTES[min(max(failures, 1), len(BACKOFF_MINUTES)) - 1] * MINUTE_MS
+
+
+def clock(at_ms: int) -> str:
+    """An epoch millisecond time as a UTC clock time for the tick log."""
+    return datetime.fromtimestamp(at_ms / 1000, tz=UTC).strftime(CLOCK)
 
 
 def respawn_records(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:
@@ -77,9 +85,10 @@ def _master_address(slug: str, seat: str) -> str:
 
 def _raise(slug: str, ledger: Any, seat: str, text: str) -> str:
     """'' once the ledger holds the slave down alert of the seat, else why it did not take it."""
+    if ledger is None:
+        return NO_ALERT.format(seat=seat, error=NO_LEDGER)
     try:
-        if ledger is not None:
-            ledger.raise_alert(slug, ALERT_SOURCE, text, item=seat)
+        ledger.raise_alert(slug, ALERT_SOURCE, text, item=seat)
     except (SwarmError, OSError) as error:
         return NO_ALERT.format(seat=seat, error=error)
     return ""
@@ -147,7 +156,8 @@ def _alert(slug: str, store: RedisStore, ledger: Any, seat: str, master: AgentRe
         errors[TOLD] = _tell(store, slug, seat, SLAVE_DOWN_ITEM.format(**facts), record["item"])
     record.update({flag: not error for flag, error in errors.items()})
     _keep(store, slug, seat, record)
-    return [ALERTED.format(seat=seat, master=_master_address(slug, seat)), *filter(None, errors.values())]
+    refusals = [error for error in errors.values() if error]
+    return refusals or [ALERTED.format(seat=seat, master=_master_address(slug, seat))]
 
 
 def _settle(
@@ -302,7 +312,7 @@ def run(
             actions.append(refused)
             continue
         if (record := records.get(address)) and now_ms < record["next_ms"]:
-            actions.append(WAITING.format(seat=address, at=record["next_ms"], failures=record["failures"]))
+            actions.append(WAITING.format(seat=address, at=clock(record["next_ms"]), failures=record["failures"]))
             continue
         message, failed = _place(slug, config, store, runtime, slave_bare, master_agent, now_ms)
         actions.append(message)

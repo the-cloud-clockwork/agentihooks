@@ -124,7 +124,9 @@ def test_a_pass_inside_the_window_skips_the_seat_without_spawning(swarm: RedisSt
     _pass(swarm, runtime, Ledger(), START_MS)
     actions = _pass(swarm, runtime, Ledger(), START_MS + MINUTE_MS - 1)
     assert len(runtime.spawned) == 1
-    assert actions == [slave_seats.WAITING.format(seat=SLAVE_FRONT, failures=1, at=START_MS + MINUTE_MS)]
+    assert actions == [
+        f"slave seat {SLAVE_FRONT} waits for its relaunch until 1970-01-01 00:17:40 UTC after 1 failed launches"
+    ]
 
 
 @pytest.mark.feature("slave-respawn-backoff")
@@ -272,12 +274,35 @@ def test_a_refused_alert_is_retried_at_the_next_failed_launch_until_the_ledger_t
     now, actions = _fail_until_alerted(swarm, runtime, ledger)
     assert ledger.raised == []
     assert slave_seats.NO_ALERT.format(seat=SLAVE_FRONT, error="ledger unreachable") in actions
+    assert slave_seats.ALERTED.format(seat=SLAVE_FRONT, master=FRONT) not in actions
+    assert _record(swarm)[slave_seats.RAISED] is False
     assert len(InboxStore(swarm.redis).inbox(FRONT)) == 1
     _pass(swarm, runtime, ledger, now)
     assert [(source, item) for _, source, _, item in ledger.raised] == [(slave_seats.ALERT_SOURCE, SLAVE_FRONT)]
     _pass(swarm, runtime, ledger, _record(swarm)["next_ms"])
     assert len(ledger.raised) == 1
     assert len(InboxStore(swarm.redis).inbox(FRONT)) == 1
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_with_no_ledger_client_the_alert_stays_unraised_until_a_ledger_takes_it(swarm: RedisStore) -> None:
+    runtime, ledger = Runtime(["fail"] * 4), Ledger()
+    now = START_MS
+    for _ in range(3):
+        actions = slave_seats.run(SLUG, swarm.config(SLUG), swarm, runtime, {}, now, None)
+        now = _record(swarm)["next_ms"]
+    assert slave_seats.NO_ALERT.format(seat=SLAVE_FRONT, error=slave_seats.NO_LEDGER) in actions
+    assert slave_seats.ALERTED.format(seat=SLAVE_FRONT, master=FRONT) not in actions
+    assert (_record(swarm)[slave_seats.RAISED], _record(swarm)[slave_seats.TOLD]) == (False, True)
+    actions = _pass(swarm, runtime, ledger, now)
+    assert [(source, item) for _, source, _, item in ledger.raised] == [(slave_seats.ALERT_SOURCE, SLAVE_FRONT)]
+    assert slave_seats.ALERTED.format(seat=SLAVE_FRONT, master=FRONT) in actions
+    assert len(InboxStore(swarm.redis).inbox(FRONT)) == 1
+
+
+@pytest.mark.feature("slave-respawn-backoff")
+def test_clock_renders_epoch_milliseconds_as_a_utc_time() -> None:
+    assert slave_seats.clock(1_797_112_742_041) == "2026-12-12 21:59:02 UTC"
 
 
 @pytest.mark.feature("slave-respawn-alert")
