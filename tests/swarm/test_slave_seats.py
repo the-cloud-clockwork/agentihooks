@@ -548,6 +548,7 @@ def test_run_reports_a_placed_elsewhere_refusal(swarm: RedisStore) -> None:
     assert actions == ["no room for the slave"]
 
 
+@pytest.mark.feature("slave-placed-first")
 def test_run_never_refuses_a_slave_on_a_full_session_slot_pool(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
