@@ -9,7 +9,7 @@ from scripts.tick import registry
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.feature("slave-seat-tick-step")
+@pytest.mark.feature("slave-seat-launch-detached")
 def test_slave_seats() -> None:
     """The slave-seats step registers kept and placing in group master seats on the tick lane with its feature."""
     import_module("scripts.tick.steps.masters")

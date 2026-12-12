@@ -20,6 +20,7 @@ ENDED = ("stopping", "stopped")
 STARTED = "started detached {lane} launch {pid} in seat {seat}"
 REFUSED = "{lane} launch refused in seat {seat}: the controller lease changed before dispatch"
 FAILED = "{lane} launch failed in seat {seat}: {error}"
+ENDING = "{lane} launch skipped in seat {seat}: the swarm is {state}"
 
 
 @dataclass(frozen=True)
@@ -97,9 +98,9 @@ def start(slug: str, config: Any, store: Any, runtime: Any, claim: SeatClaim, no
             "at": now_ms,
         }
     )
+    store.redis.sadd(index(store, slug), seat)
     if not store.redis.set(key(store, slug, seat), reservation, nx=True, px=LIFETIME_MS):
         return []
-    store.redis.sadd(index(store, slug), seat)
     log = SWARM_HOME / slug / "seat-launch.log"
     try:
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -140,10 +141,12 @@ def run(store: Any, slug: str, seat: str, token: str) -> list[str]:
     actions: list[str] = []
     try:
         held = lease.current(store, slug)
+        config = store.config(slug)
         if held is None or held.epoch != claim["epoch"]:
             actions = [REFUSED.format(lane=lane, seat=seat)]
+        elif config.state in ENDED:
+            actions = [ENDING.format(lane=lane, seat=seat, state=config.state)]
         else:
-            config = store.config(slug)
             runtime = controller.FencedRuntime(
                 store,
                 slug,

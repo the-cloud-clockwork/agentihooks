@@ -164,6 +164,22 @@ def test_a_child_with_an_old_controller_epoch_refuses_and_the_next_pass_reports_
 
 
 @pytest.mark.feature("slave-seat-launch-detached")
+def test_a_child_whose_swarm_began_stopping_places_nothing_and_the_next_pass_reports_it(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _start(store)
+    monkeypatch.setattr(lease, "current", lambda *args: lease.Lease("host", 7, 999999))
+    monkeypatch.setattr(store, "config", lambda slug: SimpleNamespace(state="stopping"))
+    place = Mock()
+    monkeypatch.setattr(seat_launch, "place", place)
+    skipped = [f"slave launch skipped in seat {SLAVE_SEAT}: the swarm is stopping"]
+    assert seat_launch.run(store, SLUG, SLAVE_SEAT, _token(store)) == skipped
+    place.assert_not_called()
+    assert seat_launch.reserved(store, SLUG) == set()
+    assert seat_launch.results(store, SLUG, SLAVE) == skipped
+
+
+@pytest.mark.feature("slave-seat-launch-detached")
 def test_a_child_that_raises_releases_its_reservation_and_the_next_pass_reports_it(
     store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
