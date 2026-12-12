@@ -203,3 +203,121 @@ def test_handoff_passes_the_reserved_execution_to_the_successor(monkeypatch: pyt
     init_agent._check_successor(args, env, "next", "codex")
     check.assert_called_once_with(env, "next", "codex", dry_run=False)
     assert env == {"preserved": "value", guard.MARK: "1", account_slots.EXECUTION_ENV: "reserved-next"}
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("fails", [False, True])
+def test_account_launch_transfers_and_restores_the_original_holder(fails: bool) -> None:
+    report = {"slots": [{"harness": "claude", "account": "a", "cap": 1}], "sessions": {"claude:a": 0}}
+    bus = open_bus(BusConfig())
+    try:
+        slots = account_slots.Slots(cast(Bus, bus), "host", lambda: report)
+        assert slots.take("old", "claude", "a") == "a"
+
+        def invoke(account: str) -> str:
+            assert account == "a"
+            if fails:
+                raise RuntimeError("launch failed")
+            return "started"
+
+        if fails:
+            with pytest.raises(RuntimeError, match="launch failed"):
+                slots.launch("next", "claude", "a", invoke, previous="old")
+        else:
+            assert slots.launch("next", "claude", "a", invoke, previous="old") == "started"
+        entry = bus.state("account-slots").get(account_slots.key("claude", "a"))
+        assert entry is not None
+        assert set(json.loads(entry.value)["holders"]) == ({"old"} if fails else {"next"})
+    finally:
+        bus.close()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_remote_reservations_forward_exact_predecessor_identity() -> None:
+    ask = Mock(return_value="a")
+    report = {"slots": [], "sessions": {}}
+    remote = account_slots.Remote(ask, "host", lambda: report)
+    assert remote.take("next", "claude", "a", previous="old") == "a"
+    ask.assert_called_once_with(
+        {
+            "op": "take",
+            "hive": "host",
+            "execution": "next",
+            "harness": "claude",
+            "preferred": "a",
+            "report": report,
+            "previous": "old",
+        }
+    )
+    ask.reset_mock()
+    remote.release("next", "claude", "a", previous="old")
+    ask.assert_called_once_with(
+        {
+            "op": "release",
+            "hive": "host",
+            "execution": "next",
+            "harness": "claude",
+            "account": "a",
+            "previous": "old",
+        }
+    )
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_multiple_observed_successors_cannot_reuse_a_predecessor_while_account_has_room() -> None:
+    report = {
+        "slots": [{"harness": "claude", "account": "a", "cap": 4}],
+        "sessions": {"claude:a": 2, "_executions": {"claude:a": ["live-old"]}},
+    }
+    bus = open_bus(BusConfig())
+    try:
+        slots = account_slots.Slots(cast(Bus, bus), "host", lambda: report)
+        assert slots.take("next", "claude", "a", previous="live-old") == "a"
+        assert slots.take("independent", "claude", "a", previous="live-old") == "a"
+        entry = bus.state("account-slots").get(account_slots.key("claude", "a"))
+        assert entry is not None
+        holders = json.loads(entry.value)["holders"]
+        assert holders["next"]["previous"] == "live-old"
+        assert "previous" not in holders["independent"]
+        assert slots.take("extra", "claude", "a", previous="live-old") is None
+    finally:
+        bus.close()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_master_execution_remains_exempt_when_its_launch_frame_is_consumed(monkeypatch: pytest.MonkeyPatch) -> None:
+    bus, slots = Mock(), Mock()
+    monkeypatch.setattr(BusConfig, "from_environ", lambda: BusConfig())
+    monkeypatch.setattr("scripts.events.factory.open_bus", lambda config: bus)
+    monkeypatch.setattr(guard, "check_account", lambda *args: None)
+    monkeypatch.setattr(account_slots, "_slots", lambda *args: slots)
+    slots.launch.side_effect = lambda execution, harness, account, invoke, **kwargs: invoke(account)
+    env = {guard.MARK: "1", guard.MASTER: "1", account_slots.HIVE_ENV: "host", account_slots.EXECUTION_ENV: "next"}
+    assert account_slots.execute("claude", "a", env, lambda child: child[guard.MASTER]) == "1"
+    assert slots.launch.call_args.kwargs == {"master": True}
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_already_counted_processes_do_not_hide_later_standalone_successors(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import terminate_agent
+    from scripts.hive import daemon
+
+    read = Mock(return_value=("host", "standalone-next"))
+    monkeypatch.setattr(terminate_agent, "agent_environ", read)
+    processes = {"claude": {7: "a", 8: "a"}}
+    assert daemon._standalone_executions(processes, "host", {("claude", 7)}, {"claude:a": ["counted"]}) == {
+        "claude:a": ["counted", "standalone-next"]
+    }
+    read.assert_called_once_with(8, (account_slots.ADMITTED_HIVE, account_slots.ADMITTED_EXECUTION))
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_quick_init_consumes_admission_even_without_the_handoff_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import init_agent
+
+    check = Mock()
+    monkeypatch.setattr(guard, "check", check)
+    env = {guard.MARK: "1"}
+    args = init_agent.argparse.Namespace(handoff=False, dry_run=True, execution="")
+    init_agent._check_successor(args, env, "quick-next", "claude")
+    check.assert_called_once_with(env, "quick-next", "claude", dry_run=True)

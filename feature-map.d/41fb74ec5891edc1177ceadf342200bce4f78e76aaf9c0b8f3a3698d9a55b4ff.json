@@ -65,6 +65,16 @@
     "tests/hive/test_successor_scope.py::test_quick_predecessor_requires_the_exact_folder_seat_name_and_session",
     "tests/hive/test_successor_scope.py::test_lane_and_total_budgets_keep_their_own_swarm_members_and_keys",
     "tests/hive/test_successor_scope.py::test_dry_run_discovers_only_its_own_process_and_never_reserves_a_slot",
-    "tests/hive/test_successor_scope.py::test_a_last_moment_host_refusal_names_the_local_cap_without_exporting_admission"
+    "tests/hive/test_successor_scope.py::test_a_last_moment_host_refusal_names_the_local_cap_without_exporting_admission",
+    "tests/hive/test_successor_scope.py::test_quick_relaunch_checks_the_exact_harness_folder_and_dry_run_before_start",
+    "tests/hive/test_successor_accounting.py::test_explicit_runtime_placement_controls_worker_and_host_membership",
+    "tests/hive/test_successor_accounting.py::test_occupants_use_the_requested_host_clock_and_unexpired_reservations",
+    "tests/hive/test_successor_accounting.py::test_a_successor_retries_a_conflicting_transaction_and_watches_all_budgets",
+    "tests/hive/test_successor_reservations.py::test_account_launch_transfers_and_restores_the_original_holder",
+    "tests/hive/test_successor_reservations.py::test_remote_reservations_forward_exact_predecessor_identity",
+    "tests/hive/test_successor_reservations.py::test_multiple_observed_successors_cannot_reuse_a_predecessor_while_account_has_room",
+    "tests/hive/test_successor_reservations.py::test_master_execution_remains_exempt_when_its_launch_frame_is_consumed",
+    "tests/hive/test_successor_reservations.py::test_already_counted_processes_do_not_hide_later_standalone_successors",
+    "tests/hive/test_successor_reservations.py::test_quick_init_consumes_admission_even_without_the_handoff_flag"
   ]
 }

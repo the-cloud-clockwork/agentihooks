@@ -174,3 +174,26 @@ def test_a_last_moment_host_refusal_names_the_local_cap_without_exporting_admiss
     with pytest.raises(RuntimeError, match="local slots cap: 2 of 2 agents"):
         guard.check(env, "next", "claude")
     assert guard.MARK not in env
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_quick_relaunch_checks_the_exact_harness_folder_and_dry_run_before_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.quick import launch, registry
+
+    seat = registry.Seat(2, "eng-1", "%2", "codex", "next", "old-session", registry.PENDING)
+    swarm = registry.Swarm("quick", str(tmp_path), (seat,))
+    monkeypatch.setattr(registry, "take", lambda *args: seat)
+    monkeypatch.setattr(registry, "load", lambda *args: swarm)
+    monkeypatch.setattr(registry, "set_state", Mock())
+    monkeypatch.setattr(launch, "exited", lambda *args, **kwargs: [])
+    monkeypatch.setattr(launch, "ready", lambda *args, **kwargs: True)
+    check = Mock()
+    monkeypatch.setattr(guard, "check", check)
+    start = Mock(return_value=0)
+    base = {"kept": "value", "AGENTIHOOKS_SWARM": "mine"}
+    assert launch.relaunch(tmp_path, seat.seat, base, bare=lambda pane: True, start=start) == "started"
+    checked = guard.quick_environ({**base, DIR_ENV: str(tmp_path), SEAT_ENV: seat.seat}, seat)
+    check.assert_called_once_with(checked, "next", "codex", dry_run=True)
+    start.assert_called_once()

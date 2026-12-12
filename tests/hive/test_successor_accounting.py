@@ -76,6 +76,9 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(monk
     assert limits == [guard.Limit("local slots", 3, 10, 1), guard.Limit("hive max agents", 4, 4, 1)]
     assert maximum == 4
     guard.require_room(limits)
+    store.config.assert_called_once_with("mine")
+    cast(Mock, local_slots.occupancy).assert_called_once_with(store, "host")
+    cast(Mock, local_slots.occupants).assert_called_once_with(store, "host")
     show.assert_called_once_with(store.redis, "host")
     clock.assert_called_once_with(store)
     read.assert_called_once_with(store.redis, "host", 12345)
@@ -162,3 +165,67 @@ def test_admission_resolves_the_same_hive_identity_as_first_launch(monkeypatch: 
 
     monkeypatch.setattr(commands, "hive_id", lambda: "registered-host")
     assert guard.hive_id() == "registered-host"
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("machine", ["host", "foreign"])
+def test_explicit_runtime_placement_controls_worker_and_host_membership(
+    monkeypatch: pytest.MonkeyPatch, machine: str
+) -> None:
+    from scripts.hive import scope
+    from scripts.swarm import commands
+
+    monkeypatch.setattr(commands, "hive_id", lambda: "host")
+    monkeypatch.setattr(scope, "member", lambda: "host")
+    row = AgentRecord("worker", "eng", "task", runtime_backend="local", runtime_target={"host_id": machine})
+    assert local_slots._local_worker(row) == (machine == "host")
+    assert guard._host_member(row, "host") == (machine == "host")
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_occupants_use_the_requested_host_clock_and_unexpired_reservations(
+    setup: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = local_slots.PENDING_MS + 1
+    clock = Mock(return_value=now)
+    monkeypatch.setattr(local_slots.lease, "now_ms", clock)
+    monkeypatch.setattr(local_slots, "live", lambda: set())
+    setup.store.redis.hset(local_slots.key("host"), mapping={"mine/old": now - 1, "mine/expired": 0})
+    setup.store.redis.hset(local_slots.key("other"), mapping={"other/foreign": now - 1})
+    assert local_slots.occupants(setup.store, "host") == {"old"}
+    clock.assert_called_once_with(setup.store)
+    request = local_slots.Successor("host", "mine", "next", 1, "old")
+    assert local_slots.claim_successor(setup.store, request, dry_run=True) == 0
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_a_successor_retries_a_conflicting_transaction_and_watches_all_budgets(
+    setup: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import WatchError
+
+    monkeypatch.setattr(local_slots, "live", lambda: set())
+    clock = Mock(return_value=12345)
+    monkeypatch.setattr(local_slots.lease, "now_ms", clock)
+    factory = setup.store.redis.pipeline
+    watches = []
+
+    def pipeline() -> Any:
+        pipe = factory()
+        watch = Mock(wraps=pipe.watch)
+        pipe.watch = watch
+        if not watches:
+            watch.side_effect = WatchError()
+        watches.append(watch)
+        return pipe
+
+    monkeypatch.setattr(setup.store.redis, "pipeline", pipeline)
+    budget = local_slots.Budget("my-budget", "eng lane", 1, frozenset())
+    request = local_slots.Successor("host", "mine", "next", 1, budgets=(budget,))
+    assert local_slots.claim_successor(setup.store, request) == 0
+    assert len(watches) == 2
+    for watch in watches:
+        watch.assert_called_once_with(local_slots.key("host"), "my-budget")
+    clock.assert_called_once_with(setup.store)
+    assert setup.store.redis.hgetall(local_slots.key("host")) == {"mine/next": "12345"}
+    assert setup.store.redis.hgetall("my-budget") == {"next": "12345"}
