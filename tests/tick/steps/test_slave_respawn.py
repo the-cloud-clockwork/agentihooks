@@ -1,10 +1,10 @@
 """The slave-seats step relaunches a down slave first, backs off per seat, alerts once and closes the alert."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.inbox.store import InboxStore
@@ -67,6 +67,8 @@ class Runtime:
 
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
+    import fakeredis
+
     from scripts.swarm import seat_crons
 
     store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
@@ -297,7 +299,8 @@ def test_a_refused_close_keeps_the_record_until_the_ledger_closes_the_alert(swar
 def test_a_gone_master_seat_closes_the_alert_and_clears_the_record(swarm: RedisStore) -> None:
     runtime, ledger = Runtime(["fail"] * 3), Ledger()
     _fail_until_alerted(swarm, runtime, ledger)
-    swarm.drop_agent(SLUG, "sw-master-1")
+    master = next(agent for agent in swarm.agents(SLUG) if agent.name == "sw-master-1")
+    swarm.put_agent(SLUG, replace(master, state="finished"))
     actions = _pass(swarm, runtime, ledger, START_MS + 60 * MINUTE_MS)
     assert actions == [slave_seats.RECOVERED.format(seat=SLAVE_FRONT, outcome=slave_seats.MASTER_GONE)]
     assert ledger.closed == [(SLUG, SLAVE_FRONT, slave_seats.MASTER_GONE)]

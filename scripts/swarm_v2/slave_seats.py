@@ -13,6 +13,7 @@ from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[re
 from scripts.swarm import effort_range, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
+from scripts.swarm_ledger import ledger_alerts
 from scripts.swarm_v2 import front_door, masters
 
 ENDED = "stopping"
@@ -21,7 +22,7 @@ FAILED = "slave spawn failed in seat {seat}: {error}"
 RETIRED = "retired orphaned slave {name} in seat {seat}: its master seat is no longer live"
 STUCK = "could not retire orphaned slave {name}, retrying next tick"
 RESPAWN = "slave-respawn"
-ALERT_SOURCE = "slave"
+ALERT_SOURCE = ledger_alerts.SLAVE
 WAITING = "slave seat {seat} waits for its relaunch until {at} after {failures} failed launches"
 ALERTED = "raised the slave down alert for seat {seat} and told {master}"
 RECOVERED = "closed the slave down alert for seat {seat}: {outcome}"
