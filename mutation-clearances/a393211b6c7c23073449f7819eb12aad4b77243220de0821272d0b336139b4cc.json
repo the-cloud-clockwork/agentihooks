@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/instruction_cli.py:scripts.swarm.instruction_cli.x_culture_check:8ca44b2b381166e81753ab9bb2d7983d6c38c771a5858535bc21ade42d4fd461": {
+    "reader": "standards_reader",
+    "reason": "partition and rpartition on @ differ only when an address holds two or more @; learned index members are seat addresses <seat>@<slug> whose seat part excludes @ and whose slug is restricted to ^[a-z][a-z0-9-]{0,47}$ at swarm creation, and the master literal holds one @."
+  }
+}

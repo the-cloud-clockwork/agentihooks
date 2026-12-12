@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/operator_rules.py:scripts.instruction_register.operator_rules.x_main:26151116909f1d6e9c551d5a9c0d927891768b0f1fba560b6d631a38e2390610": {
+    "reader": "standards_reader",
+    "reason": "With nargs ? and no action argument, argparse yields None instead of check; the render comparison is false, so the check path runs exactly as before, and argparse does not validate a None default against choices."
+  }
+}

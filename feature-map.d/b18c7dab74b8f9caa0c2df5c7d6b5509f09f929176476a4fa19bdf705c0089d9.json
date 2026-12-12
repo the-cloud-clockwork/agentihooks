@@ -47,6 +47,7 @@
     "tests/instruction_register/test_operator_rules.py::test_a_malformed_register_is_reported_on_stderr",
     "tests/instruction_register/test_operator_rules.py::test_the_linked_bundle_comes_from_the_install_state_and_environment",
     "tests/swarm/test_culture_check_smoke.py::test_culture_check_without_a_bundle_says_how_to_name_one",
-    "tests/swarm/test_culture_check_smoke.py::test_culture_check_ignores_master_notes_that_are_not_live_canon"
+    "tests/swarm/test_culture_check_smoke.py::test_culture_check_ignores_master_notes_that_are_not_live_canon",
+    "tests/instruction_register/test_operator_rules.py::test_an_empty_bundle_argument_names_the_current_folder"
   ]
 }

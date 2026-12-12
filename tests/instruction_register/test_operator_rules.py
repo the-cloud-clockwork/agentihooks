@@ -271,6 +271,18 @@ def test_without_a_linked_bundle_the_command_asks_for_one(
 
 
 @pytest.mark.feature("operator-rules-docs-culture")
+def test_an_empty_bundle_argument_names_the_current_folder(
+    bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    (root / "docs/reference").mkdir(parents=True)
+    monkeypatch.setattr(operator_rules, "linked_bundle", lambda: None)
+    monkeypatch.chdir(bundle)
+    assert operator_rules.main(["render", "--bundle", "", "--root", str(root)]) == 0
+    assert (root / operator_rules.PAGE).read_text() == operator_rules.page(operator_rules.load(bundle))
+
+
+@pytest.mark.feature("operator-rules-docs-culture")
 def test_a_malformed_register_is_reported_on_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "operator-rules.json").write_text("not json")
     assert operator_rules.main(["check", "--bundle", str(tmp_path), "--root", str(tmp_path)]) == 1
