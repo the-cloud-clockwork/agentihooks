@@ -196,12 +196,12 @@ def _is_bare(bare: str, lane: str) -> bool:
     return bare == lane or bare.startswith(f"{lane}-")
 
 
-def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool = False) -> str:
+def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool = False, ref: str = "") -> str:
     """The live slave receives master seat items except operator, slave and ordinary master messages."""
     bare, at, slug = address.partition("@")
     if not at or not _is_bare(bare, MASTER):
         return address
-    if sender == "operator":
+    if sender == "operator" or ref.startswith("inbox-escalation:"):
         return address
     sender_bare = sender.partition("@")[0]
     if (_is_bare(sender_bare, MASTER) and not scheduler_cron) or _is_bare(sender_bare, SLAVE):
@@ -281,6 +281,9 @@ def run(
         slave_bare = slave_of(master_bare)
         address = seat_address(slug, slave_bare)
         if address in taken:
+            from scripts.swarm import seat_crons
+
+            seat_crons.on_slave_placed(slug, address, seat_address(slug, master_bare))
             continue
         if refused := seat_spawn.placed_elsewhere(  # pyright: ignore[reportUnknownMemberType]
             runtime, SLAVE, {"id": slave_bare, "seat": address, **_beside(master_agent)}

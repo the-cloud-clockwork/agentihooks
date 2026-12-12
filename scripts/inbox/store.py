@@ -225,7 +225,7 @@ class InboxStore:
         requested = self.names.resolve(address)
         sender = self.names.resolve(sender)
         requested, address = self.pool.rerouted(requested, self.seats.recipient(requested))
-        address = slave_seats.reroute_item(self.redis, sender, address, scheduler_cron=self.scheduler_cron)
+        address = slave_seats.reroute_item(self.redis, sender, address, scheduler_cron=self.scheduler_cron, ref=ref)
         home = self.home(address)
         if home != self.world and not scope.member():
             routed = InboxStore(self.redis, persist=self.persist, world=home, scheduler_cron=self.scheduler_cron)
@@ -245,7 +245,7 @@ class InboxStore:
             task=task,
         )
         key = self.key("item", item.id)
-        masters = self.pool.masters_for(sender, requested) if home == self.world else []
+        masters = self.pool.masters_for(sender, address) if home == self.world and requested == address else []
         with self.redis.pipeline() as pipe:
             if item_id:
                 pipe.watch(key)

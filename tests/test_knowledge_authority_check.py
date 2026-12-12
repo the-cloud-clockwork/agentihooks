@@ -179,7 +179,8 @@ def test_every_culture_action_that_writes_is_graded() -> None:
     culture = choices(choices(cli_parser.build_parser())["culture"])
     graded = {fields["action"] for _, handler, _, _, fields in check.COMMANDS if handler == "culture"}
 
-    assert set(culture) - {"show"} == graded == {"set", "add"}
+    assert set(culture) - {"show", "check"} == graded == {"set", "add"}
+    assert culture["check"].get_default("handler").__name__ == "check"
 
 
 @pytest.mark.feature("seat-knowledge-authority")

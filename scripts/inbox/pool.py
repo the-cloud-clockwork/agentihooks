@@ -197,7 +197,7 @@ class MasterPool:
                     pipe.srem(self.inbox.key("pools"), slug)
                     pipe.execute()
                 return None
-            if not live:
+            if not live and slug:
                 return None
             item_key = self.inbox.key("item", head[0])
             pipe.watch(item_key)
@@ -207,6 +207,12 @@ class MasterPool:
                 pipe.execute()
                 return DROPPED
             item = self.inbox.get(head[0])
+            if not slug:
+                pipe.multi()
+                pipe.zrem(pool, item.id)
+                self.inbox.stage_pending(pipe, item, item.address)
+                pipe.execute()
+                return item
             skip = pipe.hget(item_key, POOL_SKIP)
             seat = (routed or {}).get(item.id)
             if seat not in live or seat == skip:
@@ -214,7 +220,11 @@ class MasterPool:
             slave_bare = slave_seats.slave_of(seat.partition("@")[0])  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportOptionalMemberAccess]
             slave_address = seat_address(slug, slave_bare) if slave_bare else ""  # pyright: ignore[reportUnknownArgumentType]
             delivered = seat  # pyright: ignore[reportUnknownVariableType]
-            if slave_address and pipe.hget(self.inbox.seats.key(slave_address), "occupant"):  # pyright: ignore[reportUnknownMemberType]
+            if (
+                slave_address
+                and pipe.hget(self.inbox.seats.key(slave_address), "occupant")
+                and not item.ref.startswith("inbox-escalation:")
+            ):
                 delivered = slave_address
             pipe.multi()
             pipe.zrem(pool, item.id)

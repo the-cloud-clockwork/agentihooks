@@ -245,7 +245,7 @@ def test_the_acquire_hook_names_its_release_and_pod_so_it_can_keep_a_current_wor
     granted = {(resource, tuple(rule["verbs"])) for rule in role["rules"] for resource in rule["resources"]}
     assert granted == {
         ("deployments", ("get", "update")),
-        ("replicasets", ("list", "update")),
+        ("replicasets", ("get", "list", "update")),
         ("pods", ("get", "list")),
         ("events", ("create",)),
     }
@@ -300,6 +300,72 @@ def test_worker_sandbox_profiles_require_a_pair() -> None:
             raise AssertionError("a native worker sandbox requires both profiles")
 
 
+def test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused() -> None:
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=10m")
+    except subprocess.CalledProcessError as error:
+        assert (
+            "workers.rollout.syncWindow.duration 10m is shorter than the 2100 second rollout "
+            "(drainSeconds plus the 600 second progress deadline plus 300) plus the 1800 second cool off; "
+            "set syncWindow.overrun or a longer window"
+        ) in error.stderr
+    else:
+        raise AssertionError("a ten minute window without overrun must not render")
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h4m59s")
+    except subprocess.CalledProcessError as error:
+        assert "duration 1h4m59s is shorter than the 2100 second rollout" in error.stderr
+        assert "plus the 1800 second cool off" in error.stderr
+    else:
+        raise AssertionError("a window with room for the rollout but not its cool off must not render")
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=ten")
+    except subprocess.CalledProcessError as error:
+        assert "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" in error.stderr
+    else:
+        raise AssertionError("an unreadable window duration must not render")
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *")
+    except subprocess.CalledProcessError as error:
+        assert "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" in error.stderr
+    else:
+        raise AssertionError("a window with no duration must not render")
+
+
+def test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none() -> None:
+    def hooks(*settings: str) -> dict[str, list[str]]:
+        return {
+            item["metadata"]["name"].rsplit("-", 1)[-1]: item["spec"]["template"]["spec"]["containers"][0]["command"]
+            for item in render(*settings)
+            if item["kind"] == "Job"
+        }
+
+    window = ("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h5m")
+    fitting = hooks(*window, "workers.rollout.syncWindow.timeZone=Europe/Madrid")
+    acquire = fitting["acquire"]
+    assert acquire[acquire.index("--sync-window-schedule") :] == [
+        "--sync-window-schedule",
+        "0 */3 * * *",
+        "--sync-window-seconds",
+        "3900",
+        "--sync-window-time-zone",
+        "Europe/Madrid",
+        "--rollout-seconds",
+        "2100",
+    ]
+    assert all("--sync-window-schedule" not in fitting[action] for action in ("release", "abandon"))
+    shorter = hooks(*window, "workers.rollout.drainSeconds=600")["acquire"]
+    assert shorter[shorter.index("--rollout-seconds") + 1] == "1500"
+    assert shorter[shorter.index("--sync-window-time-zone") + 1] == "UTC"
+    overrun = hooks(
+        "workers.rollout.syncWindow.schedule=0 */3 * * *",
+        "workers.rollout.syncWindow.duration=10m",
+        "workers.rollout.syncWindow.overrun=true",
+    )
+    assert all("--sync-window-schedule" not in command for command in overrun.values())
+    assert all("--sync-window-schedule" not in command for command in hooks().values())
+
+
 if __name__ == "__main__":
     test_every_roll_acquires_before_sync_and_releases_after_serving()
     test_hives_in_one_release_have_distinct_sync_waves()
@@ -315,4 +381,6 @@ if __name__ == "__main__":
     test_worker_sandbox_profiles_preserve_shared_security()
     test_default_worker_sandbox_security_is_unchanged()
     test_worker_sandbox_profiles_require_a_pair()
+    test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused()
+    test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none()
     print("Shared rollout hooks, sequential hive waves, readiness and bounded drain: passed")

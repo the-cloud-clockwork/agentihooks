@@ -1,5 +1,5 @@
 {
-  "gate": "semgrep/scan/shared-thread-patches-keep-an-exact-shrinking-baseline",
+  "gate": "semgrep/gates/shared-thread-patches-keep-an-exact-shrinking-baseline",
   "reason": "new shared Thread patch: an unreviewed shared Thread replacement is rejected",
   "edits": [
     {

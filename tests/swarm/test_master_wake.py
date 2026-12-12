@@ -211,7 +211,7 @@ def test_failed_master_pane_read_never_wakes(setup):
     store, master, _, doc, sent = setup
     doc["followups"] = [{"done": False}]
     runtime = HerdrRuntime()
-    runtime.live_names = lambda: {master.name}
+    runtime.live_names = lambda **_: {master.name}
     runtime._get = lambda target: {
         "pane_id": master.pane_id,
         "name": master.name.replace("@", "-"),

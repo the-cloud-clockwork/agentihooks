@@ -200,6 +200,78 @@ def test_swarm_set_switches_the_feature_gate(env):  # noqa: F811
     assert store.config("sw").gates["feature"] == "observe"
 
 
+GUARDED = {
+    "id": "guarded",
+    "tests": ["tests/test_a.py::test_a"],
+    "semgrep_rule": "feature-guarded",
+    "smoke": ["tests/test_a.py::test_smoke"],
+    "regression": ["tests/test_a.py::test_regression"],
+}
+REGRESSION = {"kind": "code", "contract": {"regression": "yes"}}
+
+
+def lacking(*fields: str) -> str:
+    return (
+        f"feature guarded names no {', '.join(fields)} in feature-map.json; a regression task closes only"
+        " with a Semgrep rule, a smoke test and a regression test mapped"
+    )
+
+
+def without(*fields: str) -> dict[str, list[dict[str, object]]]:
+    return {"features": [{k: v for k, v in GUARDED.items() if k not in fields}]}
+
+
+def test_regression_is_a_contract_flag_that_requires_a_feature() -> None:
+    ledger_kinds.check({"contract": {"regression": "yes"}})
+    with pytest.raises(ValueError, match="contract regression must be yes or no"):
+        ledger_kinds.check({"contract": {"regression": "maybe"}})
+    assert feature.required(REGRESSION) is True
+    assert feature.required({"kind": "code", "contract": {"regression": "no"}}) is False
+
+
+@pytest.mark.feature("regression-task-four-protections")
+def test_a_regression_task_is_refused_until_its_entry_maps_all_three_protections() -> None:
+    assert feature.refusal(REGRESSION, "guarded", maps(without("semgrep_rule"))) == lacking("semgrep_rule")
+    assert feature.refusal(REGRESSION, "guarded", maps(without("smoke"))) == lacking("smoke")
+    assert feature.refusal(REGRESSION, "guarded", maps(without("regression"))) == lacking("regression")
+    assert feature.refusal(REGRESSION, "guarded", maps(without("smoke", "regression"))) == lacking(
+        "smoke", "regression"
+    )
+    assert feature.refusal(
+        REGRESSION, "guarded", maps(without("semgrep_rule", "regression"), without("smoke"))
+    ) == lacking("smoke")
+    assert feature.refusal(REGRESSION, "guarded", maps({"features": [GUARDED]})) == ""
+    assert feature.refusal(REGRESSION, "guarded", maps(without("semgrep_rule"), {"features": [GUARDED]})) == ""
+
+
+def test_a_task_without_the_regression_flag_closes_on_tests_alone() -> None:
+    assert feature.refusal({"kind": "ops"}, "guarded", maps(without(*feature.PROTECTIONS))) == ""
+    assert feature.refusal({"kind": "ops"}, "f1", maps(MAPPED)) == ""
+
+
+def test_a_regression_task_with_an_untested_or_unread_entry_keeps_those_refusals() -> None:
+    assert feature.refusal(REGRESSION, "bare", maps(MAPPED)) == UNTESTED
+    assert feature.refusal(REGRESSION, "guarded", maps(without("semgrep_rule"), None)) == UNREAD
+
+
+@pytest.mark.feature("regression-task-four-protections")
+def test_swarm_done_closes_a_regression_task_only_with_all_protections_mapped(
+    ops: tuple, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, ledger, read, _ = ops
+    enforce(store)
+    ledger.rows["t1"]["contract"] = {"regression": "yes"}
+    monkeypatch.setattr(feature, "read_map", lambda ref: read.append(ref) or without("smoke"))
+    capsys.readouterr()
+    assert run("sw", "done", *PROOF, "--feature", "guarded") == 1
+    assert capsys.readouterr().err == f"swarm: {lacking('smoke')}\n"
+    assert ledger.rows["t1"]["state"] != "done"
+    monkeypatch.setattr(feature, "read_map", lambda ref: read.append(ref) or {"features": [GUARDED]})
+    assert run("sw", "done", *PROOF, "--feature", "guarded") == 0
+    assert ledger.rows["t1"]["state"] == "done"
+    assert ledger.rows["t1"]["proof"]["feature"] == "guarded"
+
+
 def test_an_observed_gate_logs_the_refusal_and_closes_the_task(ops):
     _, ledger, _, tmp_path = ops
     assert run("sw", "done", *PROOF) == 0

@@ -23,7 +23,7 @@ OTHER = "b" * 40
 URL = "redis://lab.example:6379/0"
 NOW_MS = 1_700_000_000_000
 LAB_APP = "agentihooks-lab"
-STATIC = frozenset({"lint", "type-gate", "semgrep/scan", "semgrep/charts", "semgrep/feature-tests"})
+STATIC = frozenset({"lint", "type-gate", "semgrep/scan", "semgrep/gates", "semgrep/charts", "semgrep/feature-tests"})
 CHECK_RUNS = {
     "promote": "unmapped",
     "Promotion ready": "unmapped",
@@ -474,7 +474,7 @@ def test_the_recorder_pairs_bare_semgrep_with_every_reusable_actions_job(
 ) -> None:
     sources = shadow.Sources(shadow.static_jobs(ROOT), LAB_APP)
     recorder = shadow.Shadow(client, blobs, spool, registry, sources, lambda: NOW_MS)
-    for child in ["scan", "feature-tests", "charts"]:
+    for child in ["scan", "gates", "feature-tests", "charts"]:
         assert recorder.observe(delivery(f"semgrep / {child}")) is None
     passed = shadow.Row(HEAD, "semgrep", "g3", "pass", "pass", False)
     assert recorder.observe(lab("semgrep", grader="g3")) == passed
