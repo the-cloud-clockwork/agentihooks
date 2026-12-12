@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1473 · 2026-12-12
+
+### 2026-12-12 · 26069033afe7 · #14394 · @nestorcolt
+
+**Complete a hive master acknowledgement after the start watch marked it working**
+
+When the hive master start watch independently confirms a session is live and marks it `working` before the launch acknowledgement arrives, the acknowledgement now completes and records normally instead of failing with a runtime target mismatch and leaving the master seat stuck down until a retry. The fix widens the condition under which `HiveLaunch.complete` calls `record` to also cover this already-working, still-unbound case, without touching the master step, the start watch, or the hive consumer.
+
 ## v2.17.1468 · 2026-12-12
 
 ### 2026-12-12 · f6b4c550cc27 · #15769 · @nestorcolt
