@@ -221,9 +221,22 @@ def test_a_kubectl_that_cannot_run_reads_as_unreadable(monkeypatch: pytest.Monke
         raise failure
 
     monkeypatch.setattr(rollout_halts.subprocess, "run", fail)
-    assert rollout_halts.lease_lines({rollout_halts.ENV: f"{LEASE}, rolls/second ,bare"}, 10_000.0) == [
+    assert rollout_halts.lease_lines({rollout_halts.ENV: f"bare,{LEASE}, rolls/second "}, 10_000.0) == [
         "rollout default/agentihooks-hive-rollout\tunreadable",
         "rollout rolls/second\tunreadable",
+    ]
+
+
+@pytest.mark.feature("hive-rollout-list-state")
+def test_lease_lines_read_each_named_lease_from_its_own_namespace(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _kubectl(monkeypatch, _state_json("", renewed=0.0))
+    assert rollout_halts.lease_lines({rollout_halts.ENV: f"{LEASE},rolls/second"}, 10_000.0) == [
+        "rollout default/agentihooks-hive-rollout\tfree\tholder=none",
+        "rollout rolls/second\tfree\tholder=none",
+    ]
+    assert calls == [
+        ["kubectl", "get", "lease", "agentihooks-hive-rollout", "-n", "default", "-o", "json", "--request-timeout=10s"],
+        ["kubectl", "get", "lease", "second", "-n", "rolls", "-o", "json", "--request-timeout=10s"],
     ]
 
 

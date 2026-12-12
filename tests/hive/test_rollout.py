@@ -56,6 +56,8 @@ class Clock:
         return self.start + self.now
 
     def sleep(self, seconds: float) -> None:
+        assert seconds > 0
+        assert len(self.sleeps) < 1000
         self.sleeps.append(seconds)
         self.now += seconds
 
@@ -946,3 +948,25 @@ def test_the_start_probe_checks_every_worker_deployment(monkeypatch: pytest.Monk
     module.acquire(cluster, "default", "shared", "first", timeout=0)
     module.release(cluster, "default", "shared", "first", "hive", "one,two", start_probe_seconds=5)
     assert len(pod_reads(cluster)) == 4
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+@pytest.mark.parametrize(("seconds", "sleeps"), [(1, [1]), (6, [5, 1])])
+def test_the_start_probe_holds_its_last_second(
+    monkeypatch: pytest.MonkeyPatch, seconds: int, sleeps: list[float]
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = clocked(monkeypatch, module)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=seconds)
+    assert clock.sleeps == sleeps
+    assert len(pod_reads(cluster)) == len(sleeps) + 1
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
+def test_restarts_count_every_container_and_a_missing_count_as_none() -> None:
+    module = rollout()
+    pod = {"status": {"containerStatuses": [{"name": "a"}, {"name": "b", "restartCount": 2}]}}
+    assert module.restarts(pod) == 2
+    assert module.restarts({"status": {}}) == 0

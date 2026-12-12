@@ -99,8 +99,11 @@ def lease_lines(environ: Mapping[str, str], now: float) -> list[str]:
         cool_off = float(environ.get(COOL_OFF_ENV) or DEFAULT_COOL_OFF_SECONDS)
     except ValueError:
         cool_off = DEFAULT_COOL_OFF_SECONDS
+    configured = environ.get(ENV)
+    if not configured:
+        return []
     lines: list[str] = []
-    for pair in (environ.get(ENV) or "").split(","):
+    for pair in configured.split(","):
         namespace, _, name = pair.strip().partition("/")
         if not name:
             continue
