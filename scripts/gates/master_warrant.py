@@ -147,6 +147,8 @@ class Gate:
 
     def apply(self, doc: Any, op: dict[str, Any], ctx: Any, apply: Callable[..., bool]) -> bool:
         """Refuse a master's unwarranted comment or follow up into ctx.refused, else pass the op to the inner gate."""
+        from redis.exceptions import RedisError
+
         from scripts.swarm.naming import lane_of, resolve_name  # pyright: ignore[reportUnknownVariableType]
 
         by = str(resolve_name(str(op.get("by"))))
@@ -155,7 +157,7 @@ class Gate:
         who = Who(name=by, swarm=self.slug)
         try:
             mode = self._mode()
-        except Exception as exc:
+        except RedisError as exc:
             _log("fail-open", who, "ledger", f"{type(exc).__name__}: {exc}", self.home)
             return self.inner.apply(doc, op, ctx, apply)
         refused = decide(mode, who, "ledger", talk_refusal(str(op.get("text", ""))), self.home)

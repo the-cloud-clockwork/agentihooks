@@ -2,6 +2,8 @@ import argparse
 import json
 from typing import Any
 
+from scripts.gates import master_warrant
+from scripts.gates.base import Who
 from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import DEFAULT_MATURITY, SeatError, is_seat, seat_address
 from scripts.instruction_register.model import Outcome
@@ -40,12 +42,24 @@ def _warrant(maturity: str, given: str) -> str:
     return held
 
 
-def learn(store: RedisStore, address: str, occupant: str, args: argparse.Namespace, at: int, given: str = "") -> None:
-    """Write the note the arguments name to the seat with the given warrant and print what was written."""
+def learn(
+    store: RedisStore,
+    address: str,
+    occupant: str,
+    args: argparse.Namespace,
+    at: int,
+    given: str = "",
+    master: Who | None = None,
+) -> None:
+    """Write the note the arguments name to the seat with the given warrant and print what was written; a note from
+    the master seat named by ``master`` is refused first when its text and warrant carry no master warrant."""
     failed: list[Outcome] = []
     if not _unbroken(args.text, 0):
         raise SwarmError(ONE_LINE)
     held = _warrant(args.maturity, given)
+    refused = master_warrant.held_note(store, master, f"{args.text} {held}")
+    if refused:
+        raise SwarmError(refused)
     try:
         store.memory.learn(address, occupant, args.text, at, args.maturity, failed, warrant=held)
     except SeatError as exc:

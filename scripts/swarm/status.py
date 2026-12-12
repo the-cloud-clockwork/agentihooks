@@ -449,6 +449,7 @@ def status_report(
         "admission": admission.counts(placement_waits.read(store, slug)),
         "gates": [{**row, "kind": modes.label(row["kind"])} for row in gate_log.decisions(slug)],
         "gate_modes": {name: modes.label(mode) for name, mode in catalog.current(config.gates).items()},
+        "warrant_refusals": warrant_refusals(slug),
         "master_affinity": affinity.report(store, slug, config, store.agents(slug)),
         "promotion": promotion,
         "overlays_available": overlays.available(),

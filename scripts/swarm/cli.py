@@ -2646,7 +2646,8 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
         raise SwarmError("a learned note needs a because clause with a reason")
     if refused := quarantine.patch_refusal(args.text):
         raise SwarmError(refused)
-    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms(), args.warrant)
+    master = Who(name=agent.name, swarm=args.slug, task=agent.task) if agent.lane in MASTER_LANES else None
+    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms(), args.warrant, master)
 
 
 def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool, retired: bool) -> None:

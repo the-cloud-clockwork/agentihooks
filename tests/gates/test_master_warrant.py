@@ -422,8 +422,10 @@ def test_observe_and_off_let_the_write_land(redis: Any, tmp_path: Path, mode: st
 
 @pytest.mark.feature("master-warrant")
 def test_a_crashed_gate_lets_the_write_through_and_logs_it(redis: Any, tmp_path: Path) -> None:
+    from redis.exceptions import ConnectionError as Down
+
     def broken() -> Any:
-        raise RuntimeError("no redis")
+        raise Down("no redis")
 
     inner = Passed()
     gate = master_warrant.Gate(LEDGER, inner, connect=broken, home=tmp_path)
@@ -431,7 +433,7 @@ def test_a_crashed_gate_lets_the_write_through_and_logs_it(redis: Any, tmp_path:
     assert rejected == []
     assert len(inner.ops) == 1
     assert rows(tmp_path, LEDGER) == [
-        ("master-warrant", "fail-open", LEDGER_MASTER, "ledger", "RuntimeError: no redis")
+        ("master-warrant", "fail-open", LEDGER_MASTER, "ledger", "ConnectionError: no redis")
     ]
 
 
