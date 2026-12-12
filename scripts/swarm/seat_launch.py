@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from scripts.master_login_chain import BUDGET
-from scripts.swarm import master_fallback
 from scripts.swarm.runtime import SWARM_HOME, HerdrRuntime, deferring
 from scripts.swarm.store import SLAVE, connect  # pyright: ignore[reportUnknownVariableType]
 
@@ -82,6 +81,7 @@ def release(store: Any, slug: str, seat: str, reservation: str, actions: list[st
 
 def start(slug: str, config: Any, store: Any, runtime: Any, claim: SeatClaim, now_ms: int) -> list[str]:
     from scripts.inbox.seats import seat_address
+    from scripts.swarm import master_fallback
 
     if config.state in ENDED:
         return []
@@ -129,42 +129,41 @@ def place(slug: str, config: Any, store: Any, runtime: Any, claim: SeatClaim, no
     return master_fill.launch(slug, config, store, runtime, claim.name, claim.payload, now_ms)
 
 
-def run(store: Any, slug: str, seat: str, token: str) -> list[str]:
+def _outcome(store: Any, slug: str, seat: str, claim: dict[str, Any]) -> list[str]:
     from scripts.swarm import controller, lease
     from scripts.swarm_v2.runtime.routed import routed
 
+    lane = claim["lane"]
+    held = lease.current(store, slug)
+    config = store.config(slug)
+    if held is None or held.epoch != claim["epoch"]:
+        return [REFUSED.format(lane=lane, seat=seat)]
+    if config.state in ENDED:
+        return [ENDING.format(lane=lane, seat=seat, state=config.state)]
+    runtime = controller.FencedRuntime(
+        store,
+        slug,
+        held,
+        routed(herdr=deferring(HerdrRuntime())),
+        controller.deployment_for(config, os.environ),
+    )
+    with lease.held_pass(store, slug, held):
+        now_ms = lease.now_ms(store)
+        return [place(slug, config, store, runtime, SeatClaim(lane, claim["name"], claim["payload"]), now_ms)]
+
+
+def run(store: Any, slug: str, seat: str, token: str) -> list[str]:
     reservation: str | None = store.redis.get(key(store, slug, seat))
     if not reservation or json.loads(reservation)["token"] != token:
         return []
     claim = json.loads(reservation)
-    lane = claim["lane"]
-    actions: list[str] = []
     try:
-        held = lease.current(store, slug)
-        config = store.config(slug)
-        if held is None or held.epoch != claim["epoch"]:
-            actions = [REFUSED.format(lane=lane, seat=seat)]
-        elif config.state in ENDED:
-            actions = [ENDING.format(lane=lane, seat=seat, state=config.state)]
-        else:
-            runtime = controller.FencedRuntime(
-                store,
-                slug,
-                held,
-                routed(herdr=deferring(HerdrRuntime())),
-                controller.deployment_for(config, os.environ),
-            )
-            with lease.held_pass(store, slug, held):
-                now_ms = lease.now_ms(store)
-                actions = [
-                    place(slug, config, store, runtime, SeatClaim(lane, claim["name"], claim["payload"]), now_ms)
-                ]
-        return actions
-    except Exception as exc:
-        actions = [FAILED.format(lane=lane, seat=seat, error=exc)]
+        actions = _outcome(store, slug, seat, claim)
+    except BaseException as exc:
+        release(store, slug, seat, reservation, [FAILED.format(lane=claim["lane"], seat=seat, error=exc)])
         raise
-    finally:
-        release(store, slug, seat, reservation, actions)
+    release(store, slug, seat, reservation, actions)
+    return actions
 
 
 def main(argv: list[str]) -> int:

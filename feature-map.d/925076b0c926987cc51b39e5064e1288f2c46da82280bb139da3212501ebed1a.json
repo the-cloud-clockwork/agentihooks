@@ -15,6 +15,7 @@
     "tests/tick/steps/test_seat_launch.py::test_a_child_whose_swarm_began_stopping_places_nothing_and_the_next_pass_reports_it",
     "tests/tick/steps/test_seat_launch.py::test_a_child_that_raises_releases_its_reservation_and_the_next_pass_reports_it",
     "tests/tick/steps/test_seat_launch.py::test_a_stopping_swarm_starts_no_child",
+    "tests/tick/steps/test_seat_launch.py::test_a_runtime_without_a_held_lease_reserves_with_no_epoch",
     "tests/tick/steps/test_seat_launch.py::test_the_child_places_its_seat_under_the_controller_lease_and_the_next_pass_reads_it",
     "tests/tick/steps/test_seat_launch.py::test_place_sends_each_lane_to_its_own_child_body",
     "tests/tick/steps/test_seat_launch.py::test_slave_seats_run_starts_a_detached_launch_and_the_next_pass_returns_its_result",
