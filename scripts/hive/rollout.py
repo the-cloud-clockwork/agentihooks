@@ -4,10 +4,12 @@ import os
 import subprocess
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 Json = dict[str, Any]
 LEASE_SECONDS = 3600
@@ -51,6 +53,57 @@ def kubectl_send(method: str, path: str, body: Json | None = None) -> tuple[int,
             return 409, {}
         raise RuntimeError("kubectl refused rollout request")
     return 200, json.loads(result.stdout)
+
+
+class WindowClosed(Exception):
+    """The hive's sync window has no room left for the rollout; the acquire took no lease."""
+
+
+@dataclass(frozen=True)
+class SyncWindow:
+    """An Argo CD sync window without overrun: its cron schedule, length and time zone, and the rollout it must fit."""
+
+    schedule: str
+    seconds: int
+    time_zone: str
+    budget: int
+
+
+def window_room(window: SyncWindow, now: float) -> float:
+    """Seconds left at now in the latest opening of window's schedule at or before now, negative once it has
+    closed."""
+    from croniter import croniter
+
+    start = datetime.fromtimestamp(now, ZoneInfo(window.time_zone))
+    opened: datetime = croniter(window.schedule, start + timedelta.resolution).get_prev(datetime)
+    return opened.timestamp() + window.seconds - now
+
+
+def has_room(window: SyncWindow | None, now: float) -> bool:
+    """Tell whether a rollout started at now finishes inside window; always True with no window."""
+    return window is None or window_room(window, now) >= window.budget
+
+
+def readable_window(schedule: str, time_zone: str) -> bool:
+    """Tell whether schedule is a five field cron expression and time_zone a known time zone."""
+    from croniter import croniter
+
+    try:
+        ZoneInfo(time_zone)
+    except (ValueError, ZoneInfoNotFoundError):
+        return False
+    return len(schedule.split()) == 5 and croniter.is_valid(schedule)
+
+
+@dataclass(frozen=True)
+class Hive:
+    """The hive taking the lease: the namespace its halt alert goes to and the sync window its sync runs in."""
+
+    namespace: str = ""
+    window: SyncWindow | None = None
+
+
+NO_HIVE = Hive()
 
 
 class Kubernetes:
@@ -138,23 +191,33 @@ def acquire(
     owner: str,
     timeout: int = ACQUIRE_SECONDS,
     cool_off_seconds: int = DEFAULT_COOL_OFF_SECONDS,
-    hive_namespace: str = "",
+    hive: Hive = NO_HIVE,
 ) -> None:
     """Take the rollout lease for owner, waiting for a free, cooled-off lease until timeout.
 
     A lease still held past its lease limit with no confirmed-healthy release raises Halted instead of
     being handed to owner: the previous hive was never proven healthy, so the rollout stops here. A
-    Halted lease also raises a Warning Event in hive_namespace, when given, for the swarm master to see."""
+    Halted lease also raises a Warning Event in the hive's namespace, when given, for the swarm master to see.
+    With a hive sync window the lease is taken only while the window has room for the rollout; once it has none,
+    WindowClosed is raised with no lease written, so a sync the window then blocks never strands the lease. A retried
+    acquire that already holds the lease frees it as abandon does and raises WindowClosed once the window has no room."""
+    window = hive.window
     path = lease_path(namespace, name)
     deadline = time.monotonic() + timeout
     while True:
         lease = api.request("GET", path)
-        if lease is not None and lease["spec"].get("holderIdentity") == owner:
-            return
         now = time.time()
+        if lease is not None and lease["spec"].get("holderIdentity") == owner:
+            if window is None or has_room(window, now):
+                return
+            abandon(api, namespace, name, owner)
+            raise WindowClosed(
+                f"the hive sync window {window.schedule} {window.time_zone} of {window.seconds}s has no room left "
+                f"for a {window.budget}s rollout; the held lease was freed"
+            )
         if lease is None or not lease["spec"].get("holderIdentity"):
             healthy = healthy_at(lease)
-            if healthy is None or now - healthy >= cool_off_seconds:
+            if (healthy is None or now - healthy >= cool_off_seconds) and has_room(window, now):
                 wanted = lease or {
                     "apiVersion": "coordination.k8s.io/v1",
                     "kind": "Lease",
@@ -175,9 +238,14 @@ def acquire(
                 f"hive rollout lease is still held by {holder} past its {LEASE_SECONDS}s lease limit with no "
                 "confirmed healthy release; halting the rollout for every later hive"
             )
-            if hive_namespace:
-                alert(api, hive_namespace, owner, message)
+            if hive.namespace:
+                alert(api, hive.namespace, owner, message)
             raise Halted(message)
+        if window is not None and not has_room(window, now):
+            raise WindowClosed(
+                f"the hive sync window {window.schedule} {window.time_zone} of {window.seconds}s has no room left "
+                f"for a {window.budget}s rollout; no lease was taken"
+            )
         if time.monotonic() >= deadline:
             raise TimeoutError("another hive rollout owns the lease; no workload was changed")
         time.sleep(5)
@@ -496,7 +564,20 @@ def main() -> None:
     parser.add_argument("--deployment", default="")
     parser.add_argument("--cool-off-seconds", type=int, default=DEFAULT_COOL_OFF_SECONDS)
     parser.add_argument("--release")
+    parser.add_argument("--sync-window-schedule")
+    parser.add_argument("--sync-window-seconds", type=int, default=0)
+    parser.add_argument("--sync-window-time-zone", default="UTC")
+    parser.add_argument("--rollout-seconds", type=int, default=0)
     args = parser.parse_args()
+    if args.sync_window_schedule and (
+        args.sync_window_seconds <= 0
+        or args.rollout_seconds <= 0
+        or not readable_window(args.sync_window_schedule, args.sync_window_time_zone)
+    ):
+        parser.error(
+            "--sync-window-schedule needs a five field cron schedule, a known --sync-window-time-zone and a positive "
+            "--sync-window-seconds and --rollout-seconds"
+        )
     if args.action == "ready":
         raise SystemExit(0 if ready(Path(os.environ["HIVE_READY_FILE"]), time.time()) else 1)
     api = (
@@ -511,7 +592,17 @@ def main() -> None:
             args.name,
             args.owner,
             cool_off_seconds=args.cool_off_seconds,
-            hive_namespace=args.hive_namespace,
+            hive=Hive(
+                args.hive_namespace,
+                SyncWindow(
+                    args.sync_window_schedule,
+                    args.sync_window_seconds,
+                    args.sync_window_time_zone,
+                    args.rollout_seconds,
+                )
+                if args.sync_window_schedule
+                else None,
+            ),
         )
         if args.release:
             keep(api, args.hive_namespace, args.deployment, args.release)

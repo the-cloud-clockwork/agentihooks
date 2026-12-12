@@ -1,0 +1,40 @@
+rules:
+  - id: feature-regression-task-four-protections
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-06, every regression and fixer task closes only with a feature map entry, a Semgrep rule, a
+      smoke test and a regression test: the feature gate's required must return true for a task carrying the
+      regression contract, and refusal must check the protections for such a task, so swarm done never skips them.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: |
+                  def required(...):
+                    ...
+              - pattern-not: |
+                  def required(...):
+                    ...
+                    return <... ledger_kinds.regression($TASK) ...>
+          - patterns:
+              - pattern: |
+                  def refusal(...):
+                    ...
+              - pattern-not: |
+                  def refusal(...):
+                    ...
+                    $LACKING = _lacking($TASK, $ENTRIES)
+                    ...
+          - patterns:
+              - pattern: |
+                  def _lacking(...):
+                    ...
+              - pattern-not: |
+                  def _lacking(...):
+                    ...
+                    $FLAGGED = ledger_kinds.regression($TASK)
+                    ...
+    paths:
+      include:
+        - /scripts/gates/feature.py
+        - '*.test.py'

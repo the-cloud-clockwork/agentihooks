@@ -5870,6 +5870,11 @@ workers:
     leaseName: agentihooks-hive-rollout # one Lease name for every hive release that must roll in turn
     drainSeconds: 1200                  # preStop drain while rollout is on, 0 to 1500
     release: ""                         # optional pod stamp; each new value rolls the hives
+    syncWindow:                         # the Argo CD sync window this hive syncs in; empty schedule means none
+      schedule: ""                      # cron schedule, such as "0 */3 * * *"
+      duration: ""                      # such as 1h or 45m
+      timeZone: UTC
+      overrun: false                    # true when the window lets a started sync run past its end
 ```
 
 With `enabled: true` and at least one worker hive, the chart adds:
@@ -5918,6 +5923,25 @@ window does not prove a failed PostSync release: inspect the ArgoCD operation be
 Each hook Job has 5500 seconds in total, its retries included, which holds the 5400 second acquire wait. The hook Jobs
 run the hive worker image at the chart's `appVersion` tag. A chart whose `appVersion` is neither a
 release version such as `2.17.467` nor `dev` fails the render; at `dev` the hooks use `workers.image.tag`.
+
+A hive whose Application syncs inside an Argo CD sync window mirrors that window in `workers.rollout.syncWindow`.
+Without `overrun`, a sync the window closes on stops where it is, so a PreSync acquire that took the Lease just before
+the window closed would hold it with no PostSync to free it; on 12 December that stranded the Lease for an hour and
+halted the other hive. The chart therefore computes the rollout budget, `drainSeconds` plus the 600 second worker
+progress deadline plus 300 seconds, and passes the window and budget to the acquire Job as `--sync-window-schedule`,
+`--sync-window-seconds`, `--sync-window-time-zone` and `--rollout-seconds`. The acquire takes the Lease only while the
+latest opening of the schedule, in its time zone, still has at least the budget left. Once it has less, the Job stops
+waiting, writes nothing and fails with `the hive sync window <schedule> <time zone> of <seconds>s has no room left for
+a <budget>s rollout; no lease was taken`, so the SyncFail hook runs. A retried acquire Job that already holds the
+Lease checks the same room: once it has none it frees the Lease as the SyncFail hook does and fails with `...; the held
+lease was freed`. The failed sync is not retried by the chart; the hive Application's own sync retry policy decides
+when it runs again. The acquire waits out the cool off inside the same window before it checks room, so a window
+without overrun shorter than the budget plus `coolOffSeconds` fails the render with
+`workers.rollout.syncWindow.duration <duration> is shorter than the <budget> second rollout (...) plus the <cool off>
+second cool off`. With `overrun: true` a
+started sync runs to its PostSync after the window closes, so the chart passes no window and the acquire behaves as
+with no window. Set a schedule that holds a comma, such as `0 6 1,15 * *`, in a values file or with
+`--set-string`, because `--set` splits on commas.
 
 Hives in separate releases roll in turn when they share one `namespace` and `leaseName`: the second release's
 PreSync waits until the first release's PostSync finds its hive serving and frees the Lease. The hive drained during

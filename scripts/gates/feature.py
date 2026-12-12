@@ -18,13 +18,14 @@ REPO = "the-cloud-clockwork/agentihooks"
 MAP = "feature-map.json"
 BASE = "dev"
 LIVE_KINDS = ("troubleshoot", "ops", "tune")
+PROTECTIONS = ("semgrep_rule", "smoke", "regression")
 MISSING = f"this task is done only with the feature it proved: give --feature <id in {MAP}>"
 
 
 def required(task: dict) -> bool:
     """Whether swarm done must name a feature for this task."""
     flagged = (task.get("contract") or {}).get("feature") == "yes"
-    return flagged or ledger_kinds.after(task) or ledger_kinds.kind(task) in LIVE_KINDS
+    return flagged or ledger_kinds.regression(task) or ledger_kinds.after(task) or ledger_kinds.kind(task) in LIVE_KINDS
 
 
 def refusal(task: dict, feature: str, maps: Callable[[], list[dict | None]]) -> str:
@@ -36,12 +37,18 @@ def refusal(task: dict, feature: str, maps: Callable[[], list[dict | None]]) -> 
         return MISSING
     found = maps()
     entries = [entry for read in found if read is not None for entry in _features(read) if entry.get("id") == wanted]
-    if any(entry.get("tests") for entry in entries):
+    lacking = _lacking(task, entries)
+    if [] in lacking:
         return ""
     if None in found:
         return f"could not read {MAP} from GitHub; run swarm done again when it answers"
     if not entries:
         return f"feature {wanted} is not in {MAP} on {BASE} or the merged pull request head; map it there first"
+    if lacking:
+        return (
+            f"feature {wanted} names no {', '.join(min(lacking, key=len))} in {MAP}; a regression task closes only"
+            " with a Semgrep rule, a smoke test and a regression test mapped"
+        )
     return f"feature {wanted} lists no test in {MAP}; map its tests first"
 
 
@@ -89,3 +96,9 @@ def read_feature(ref: str, feature: str) -> dict[str, Any] | None:
 def _features(found: dict) -> list[dict]:
     entries = found.get("features")
     return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+def _lacking(task: Any, entries: Any) -> list[list[str]]:
+    flagged = ledger_kinds.regression(task)
+    tested: list[dict[str, Any]] = [entry for entry in entries if entry.get("tests")]
+    return [[field for field in PROTECTIONS if not entry.get(field)] if flagged else [] for entry in tested]

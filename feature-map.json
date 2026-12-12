@@ -472,7 +472,7 @@
       "id": "lab-shadow-reusable-caller-pairing",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2804",
-      "behaviour": "Shadow discovery groups reusable static jobs by their calling job, so a bare semgrep lab verdict pairs with all three Actions children in the report and recorder. Any failed child fails the report group, a running or cancelled child excludes the head, and the latest child completion determines the Actions completion time. Explicit labelled mapping collections retain their existing behavior.",
+      "behaviour": "Shadow discovery groups reusable static jobs by their calling job, so a bare semgrep lab verdict pairs with all four Actions children in the report and recorder. Any failed child fails the report group, a running or cancelled child excludes the head, and the latest child completion determines the Actions completion time. Explicit labelled mapping collections retain their existing behavior.",
       "seam": "scripts.ci_lab.shadow.static_jobs and Shadow.observe, and scripts.ci_lab.shadow_report.head using the discovered workflow jobs",
       "tests": [
         "tests/ci_lab/test_shadow_report.py::test_bare_semgrep_pairs_with_all_reusable_actions_jobs",
@@ -1210,7 +1210,7 @@
       "id": "lab-pull-request-reusable-job-units",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2722",
-      "behaviour": "A hotfix or pull request grade frames each job its Gate Required rules require with the job's own units and the units of every reusable workflow job it calls, which the mirror expander files under the calling job, a slash and the called job, so the Tests workflow's semgrep job grades its scan, feature tests and charts units under semgrep instead of framing semgrep as a gate with no units, which passes, or posting it as skipped when it is authoritative. Promotion and backfill grades keep the labelled keys.",
+      "behaviour": "A hotfix or pull request grade frames each job its Gate Required rules require with the job's own units and the units of every reusable workflow job it calls, which the mirror expander files under the calling job, a slash and the called job, so the Tests workflow's semgrep job grades its scan, gates, feature tests and charts units under semgrep instead of framing semgrep as a gate with no units, which passes, or posting it as skipped when it is authoritative. Promotion and backfill grades keep the labelled keys.",
       "seam": "scripts.ci_lab.scheduler.frame over a gates mapping that holds units under labelled reusable workflow job keys",
       "tests": [
         "tests/ci_lab/test_skipped_gates.py::test_a_pull_request_frame_grades_each_reusable_workflow_job_under_the_job_that_calls_it"
@@ -7552,6 +7552,34 @@
       "tests": [
         "tests/inbox/test_member_mail.py::test_the_wake_pass_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane",
         "tests/inbox/test_member_mail.py::test_the_waker_orders_the_admitting_hive_to_wake_a_hub_admitted_legacy_codex_pane"
+      ]
+    },
+    {
+      "id": "inbox-wake-outcomes-recorded",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/rg-wake-observe",
+      "behaviour": "A wake that does nothing records why on the item's history and the tick or hub log: a hive that stopped reporting, a failed pane prompt, a missing hook beat, a hive that answered the last wake order with a refusal such as FOREIGN or has not answered it, which holds that pass's order and lets the next pass order again, once per reason in a row and outside the window clock; every due item of one agent shares the outcome of a single wake try per pass; a nudge to a backend that is not local logs its reason to the tick log and still counts as sent.",
+      "seam": "The wake outcome records in scripts.inbox.wake, Orders.command_ack in scripts.hive.orders and Runtime.nudge in scripts.swarm.runtime",
+      "semgrep_rule": "feature-wake-outcomes-recorded",
+      "tests": [
+        "tests/inbox/test_wake_outcomes.py::test_a_hive_that_stopped_reporting_records_why_the_wake_failed",
+        "tests/inbox/test_wake_outcomes.py::test_a_failed_pane_prompt_records_its_reason_once_and_the_wake_stays_unspent",
+        "tests/inbox/test_wake_outcomes.py::test_a_codex_pane_that_cannot_be_prompted_when_mail_lands_records_why",
+        "tests/inbox/test_wake_outcomes.py::test_an_immediate_wake_and_a_failed_one_both_reach_the_tick_log",
+        "tests/inbox/test_wake_outcomes.py::test_two_skipped_wakes_in_one_pass_both_reach_the_tick_log",
+        "tests/inbox/test_wake_outcomes.py::test_a_failed_wake_and_a_wake_in_one_pass_both_reach_the_tick_log",
+        "tests/inbox/test_wake_outcomes.py::test_a_prompt_failure_with_no_message_is_named_by_its_type",
+        "tests/inbox/test_wake_outcomes.py::test_the_hive_wake_order_key_expires_with_the_command_receipt",
+        "tests/inbox/test_wake_outcomes.py::test_a_hive_pane_with_no_hook_beat_records_the_skipped_wake",
+        "tests/inbox/test_wake_outcomes.py::test_a_skipped_wake_keeps_the_escalation_window",
+        "tests/inbox/test_wake_outcomes.py::test_a_foreign_hive_answer_is_recorded_and_no_order_is_repeated_until_it_is_read",
+        "tests/inbox/test_wake_outcomes.py::test_two_due_items_share_one_refused_hive_answer_in_a_pass",
+        "tests/inbox/test_wake_outcomes.py::test_an_unanswered_hive_wake_order_is_recorded_and_held_for_one_pass",
+        "tests/inbox/test_wake_outcomes.py::test_a_done_hive_answer_lets_the_next_wake_order_go_out",
+        "tests/inbox/test_wake_outcomes.py::test_the_command_answer_reads_none_until_the_hive_answers",
+        "tests/inbox/test_wake_outcomes.py::test_a_nudge_to_a_backend_that_is_not_local_logs_its_reason",
+        "tests/test_wake_foreign_smoke.py::test_a_wake_pass_against_a_hive_that_answers_foreign_records_the_refusal",
+        "tests/hub/test_inbox_wake.py::test_a_failed_hub_wake_is_logged_with_its_reason"
       ]
     },
     {
