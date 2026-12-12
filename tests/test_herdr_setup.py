@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tomllib
 import types
+from pathlib import Path
 
 import install
 import pytest
@@ -18,13 +19,15 @@ class Runner:
         self.status = status
         self.writes = writes or {}
 
-    def __call__(self, command, **kwargs):
+    def __call__(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         self.calls.append(list(command))
         self.options[tuple(command)] = kwargs
         if command[1:3] == ["integration", "install"] and command[3] in self.writes:
             path, data = self.writes[command[3]]
             path.write_bytes(data)
         out = self.status if command[1:] == ["integration", "status"] else ""
+        if command[1:] == ["--version"]:
+            out = "herdr 0.9.1"
         return subprocess.CompletedProcess(command, 0, out, "")
 
 
@@ -98,18 +101,38 @@ def test_the_flag_decides_for_an_agent(monkeypatch, runner):
 
 @pytest.mark.feature("herdr-enabled-when-installed")
 @pytest.mark.parametrize(("flag", "recorded"), [("", False), ("no", None), ("", None), ("no", True)])
-def test_an_installed_herdr_is_configured_whatever_was_answered(monkeypatch, runner, flag, recorded):
+def test_an_installed_herdr_respects_the_recorded_choice(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, flag: str, recorded: bool | None
+) -> None:
     if recorded is not None:
         herdr_setup.record(recorded)
     monkeypatch.setattr("builtins.input", _no_input)
     herdr_setup.init_step(flag, interactive=True)
-    assert ["/bin/herdr", "integration", "install", "claude"] in runner.calls
+    configured = ["/bin/herdr", "integration", "install", "claude"] in runner.calls
+    assert configured is (herdr_setup.choice() is not False)
 
 
 @pytest.mark.feature("herdr-enabled-when-installed")
-@pytest.mark.parametrize(("exe", "line", "code"), [("/bin/herdr", "enabled=true", 0), (None, "enabled=false", 1)])
-def test_status_reports_herdr_enabled_while_it_is_installed(monkeypatch, runner, capsys, exe, line, code):
-    herdr_setup.record(exe is None)
+@pytest.mark.parametrize(
+    ("exe", "recorded", "line", "code"),
+    [
+        ("/bin/herdr", False, "enabled=false", 0),
+        ("/bin/herdr", True, "enabled=true", 0),
+        ("/bin/herdr", None, "enabled=true", 0),
+        (None, True, "enabled=false", 1),
+    ],
+)
+def test_status_respects_the_recorded_choice(
+    monkeypatch: pytest.MonkeyPatch,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
+    exe: str | None,
+    recorded: bool | None,
+    line: str,
+    code: int,
+) -> None:
+    if recorded is not None:
+        herdr_setup.record(recorded)
     monkeypatch.setattr(herdr_setup, "binary", lambda: exe)
     assert herdr_setup.status() == code
     assert line in capsys.readouterr().out.splitlines()
@@ -134,12 +157,27 @@ def test_every_herdr_action_still_runs(monkeypatch, runner, argv, calls):
     assert seen == calls
 
 
+@pytest.mark.feature("herdr-worker-entrypoint")
+def test_apply_writes_the_shared_config_without_the_binary_or_integrations(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(herdr_setup, "resume_off", lambda: False)
+    installs = _missing(monkeypatch)
+    assert herdr_setup.main(["apply"]) == 0
+    assert tomllib.loads((tmp_path / "herdr-config.toml").read_text()) == {
+        "ui": {"copy_on_select": False},
+        "update": {"version_check": False, "manifest_check": False},
+    }
+    assert installs == []
+    assert runner.calls == []
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.feature("herdr-enabled-when-installed")
-def test_an_installed_herdr_cannot_be_disabled(runner):
-    with pytest.raises(SystemExit) as refused:
-        herdr_setup.main(["disable"])
-    assert refused.value.code == 2
-    assert herdr_setup.choice() is None
+def test_an_installed_herdr_can_be_disabled(runner: Runner) -> None:
+    assert herdr_setup.main(["disable"]) == 0
+    assert herdr_setup.choice() is False
+    assert runner.calls == []
 
 
 @pytest.mark.feature("herdr-enabled-when-installed")
@@ -229,11 +267,13 @@ def test_integration_files_reads_each_installed_file_from_the_status_paths(runne
     assert runner.options[("/bin/herdr", "integration", "status")] == {"capture_output": True, "text": True}
 
 
-def test_a_missing_binary_is_installed_before_configuring(monkeypatch, runner):
+def test_a_missing_binary_is_installed_before_configuring(monkeypatch: pytest.MonkeyPatch, runner: Runner) -> None:
     present = iter([None])
     monkeypatch.setattr(herdr_setup, "binary", lambda: next(present, "/bin/herdr"))
+    installs: list[bool] = []
+    monkeypatch.setattr(herdr_setup, "install", lambda: installs.append(True) or 0)
     herdr_setup.init_step("yes", interactive=False)
-    assert runner.calls[0] == ["sh", "-c", herdr_setup.INSTALL_COMMAND]
+    assert installs == [True]
     assert ["/bin/herdr", "integration", "install", "claude"] in runner.calls
 
 
@@ -268,25 +308,40 @@ def _no_rewrite(doc):
     raise AssertionError("rewrote a compliant config")
 
 
-def test_configure_adds_a_ui_section_that_turns_copy_on_select_off(monkeypatch, runner, tmp_path, capsys):
+def test_configure_adds_a_ui_section_that_turns_copy_on_select_off(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     text = _configured(monkeypatch, runner, tmp_path, 'onboarding = false\n\n[theme]\nname = "one-dark"\n')
-    assert text == 'onboarding = false\n\n[theme]\nname = "one-dark"\n\n[ui]\ncopy_on_select = false\n'
+    assert (
+        text
+        == 'onboarding = false\n\n[theme]\nname = "one-dark"\n\n[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n'
+    )
     assert runner.options[("/bin/herdr", "server", "reload-config")] == {"capture_output": True}
     printed = capsys.readouterr().out.splitlines()[-1]
     path = tmp_path / "xdg" / "herdr" / "config.toml"
-    assert printed == f"[herdr] config: copy_on_select = false in {path}"
+    assert (
+        printed
+        == f"[herdr] config: ui.copy_on_select = false, update.version_check = false, update.manifest_check = false in {path}"
+    )
 
 
-def test_configure_merges_copy_on_select_into_an_existing_ui_section(monkeypatch, runner, tmp_path):
+def test_configure_merges_copy_on_select_into_an_existing_ui_section(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path
+) -> None:
     existing = "# mine\n[ui]\nconfirm_close = true\n\n[ui.sound]\nenabled = false\n"
     text = _configured(monkeypatch, runner, tmp_path, existing)
-    assert text == "# mine\n[ui]\nconfirm_close = true\ncopy_on_select = false\n\n[ui.sound]\nenabled = false\n"
+    assert (
+        text
+        == "# mine\n[ui]\nconfirm_close = true\ncopy_on_select = false\n\n[ui.sound]\nenabled = false\n\n[update]\nversion_check = false\nmanifest_check = false\n"
+    )
     assert ["/bin/herdr", "server", "reload-config"] in runner.calls
 
 
 @pytest.mark.feature("herdr-native-resume")
-def test_configure_keeps_agent_resume_the_operator_turned_on(monkeypatch, runner, tmp_path, capsys):
-    existing = "[ui]\ncopy_on_select = true\n" + RESUME_ON
+def test_configure_keeps_agent_resume_the_operator_turned_on(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_ON
     monkeypatch.setattr(herdr_setup, "tomlkit", types.SimpleNamespace(parse=tomlkit.parse, dumps=_no_rewrite))
     assert _configured(monkeypatch, runner, tmp_path, existing) == existing
     assert ["/bin/herdr", "server", "reload-config"] not in runner.calls
@@ -294,9 +349,18 @@ def test_configure_keeps_agent_resume_the_operator_turned_on(monkeypatch, runner
 
 
 @pytest.mark.feature("herdr-native-resume")
-def test_configure_releases_the_resume_off_it_wrote_before_once(monkeypatch, runner, tmp_path, capsys):
-    existing = "[ui]\ncopy_on_select = true\n" + RESUME_OFF + "\n[keys]\ngoto = 1\n"
-    assert _configured(monkeypatch, runner, tmp_path, existing) == "[ui]\ncopy_on_select = true\n\n[keys]\ngoto = 1\n"
+def test_configure_releases_the_resume_off_it_wrote_before_once(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    existing = (
+        "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n"
+        + RESUME_OFF
+        + "\n[keys]\ngoto = 1\n"
+    )
+    assert (
+        _configured(monkeypatch, runner, tmp_path, existing)
+        == "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n\n[keys]\ngoto = 1\n"
+    )
     assert ["/bin/herdr", "server", "reload-config"] in runner.calls
     assert (
         capsys.readouterr()
@@ -307,18 +371,25 @@ def test_configure_releases_the_resume_off_it_wrote_before_once(monkeypatch, run
 
 
 @pytest.mark.feature("herdr-native-resume")
-def test_configure_keeps_a_resume_off_set_after_the_release(monkeypatch, runner, tmp_path):
-    _configured(monkeypatch, runner, tmp_path, "[ui]\ncopy_on_select = true\n")
-    existing = "[ui]\ncopy_on_select = true\n" + RESUME_OFF
+def test_configure_keeps_a_resume_off_set_after_the_release(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path
+) -> None:
+    _configured(
+        monkeypatch,
+        runner,
+        tmp_path,
+        "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n",
+    )
+    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_OFF
     monkeypatch.setattr(herdr_setup, "tomlkit", types.SimpleNamespace(parse=tomlkit.parse, dumps=_no_rewrite))
     assert _configured(monkeypatch, runner, tmp_path, existing) == existing
 
 
 @pytest.mark.feature("herdr-native-resume")
-def test_configure_keeps_a_resume_off_sharing_its_section(monkeypatch, runner, tmp_path):
-    existing = (
-        "[ui]\ncopy_on_select = true\n\n[session]\nresume_agents_on_restore = false\nstartup_per_agent_delay_ms = 200\n"
-    )
+def test_configure_keeps_a_resume_off_sharing_its_section(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path
+) -> None:
+    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n\n[session]\nresume_agents_on_restore = false\nstartup_per_agent_delay_ms = 200\n"
     monkeypatch.setattr(herdr_setup, "tomlkit", types.SimpleNamespace(parse=tomlkit.parse, dumps=_no_rewrite))
     assert _configured(monkeypatch, runner, tmp_path, existing) == existing
     assert install._load_state()["herdr"]["resume_released"]
@@ -326,17 +397,28 @@ def test_configure_keeps_a_resume_off_sharing_its_section(monkeypatch, runner, t
 
 @pytest.mark.feature("herdr-native-resume")
 @pytest.mark.parametrize("value", ["off", "false", "0", "no", " OFF "])
-def test_the_resume_switch_turns_agent_resume_off(monkeypatch, runner, tmp_path, value):
+def test_the_resume_switch_turns_agent_resume_off(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, value: str
+) -> None:
     monkeypatch.setenv(herdr_setup.RESUME_ENV, value)
-    text = _configured(monkeypatch, runner, tmp_path, "[ui]\ncopy_on_select = true\n" + RESUME_ON)
-    assert text == "[ui]\ncopy_on_select = true\n" + RESUME_OFF
+    text = _configured(
+        monkeypatch,
+        runner,
+        tmp_path,
+        "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_ON,
+    )
+    assert (
+        text == "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_OFF
+    )
     assert ["/bin/herdr", "server", "reload-config"] in runner.calls
 
 
 @pytest.mark.feature("herdr-native-resume")
-def test_the_resume_switch_leaves_a_resume_off_config_alone(monkeypatch, runner, tmp_path, capsys):
+def test_the_resume_switch_leaves_a_resume_off_config_alone(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setenv(herdr_setup.RESUME_ENV, "off")
-    existing = "[ui]\ncopy_on_select = true\n" + RESUME_OFF
+    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_OFF
     monkeypatch.setattr(herdr_setup, "tomlkit", types.SimpleNamespace(parse=tomlkit.parse, dumps=_no_rewrite))
     assert _configured(monkeypatch, runner, tmp_path, existing) == existing
     assert ["/bin/herdr", "server", "reload-config"] not in runner.calls
@@ -374,8 +456,10 @@ def test_the_resume_switch_is_read_from_the_agentihooks_env_file(monkeypatch, tm
     assert herdr_setup.resume_off() is False
 
 
-def test_configure_leaves_a_compliant_config_alone(monkeypatch, runner, tmp_path, capsys):
-    existing = "[ui]\ncopy_on_select = true\n"
+def test_configure_leaves_a_compliant_config_alone(
+    monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n"
     _configured(monkeypatch, runner, tmp_path, existing)
     capsys.readouterr()
     runner.calls.clear()
@@ -385,8 +469,11 @@ def test_configure_leaves_a_compliant_config_alone(monkeypatch, runner, tmp_path
     assert "[herdr] config:" not in capsys.readouterr().out
 
 
-def test_configure_creates_a_missing_config(monkeypatch, runner, tmp_path):
-    assert _configured(monkeypatch, runner, tmp_path, None) == "[ui]\ncopy_on_select = false\n"
+def test_configure_creates_a_missing_config(monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path) -> None:
+    assert (
+        _configured(monkeypatch, runner, tmp_path, None)
+        == "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n"
+    )
 
 
 def test_the_config_path_follows_herdr(monkeypatch, tmp_path):

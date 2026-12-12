@@ -1,0 +1,19 @@
+rules:
+  - id: feature-queue-exit-infrastructure-patterns-in-one-place
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The merge group infrastructure log lines live only in the INFRASTRUCTURE and STALE_GROUP patterns of the queue
+      exit module. Add a new runner loss, timeout or stale group line to one of them, so every requeue decision reads
+      the same evidence.
+    patterns:
+      - pattern: '"$TEXT"'
+      - metavariable-regex:
+          metavariable: $TEXT
+          regex: (?i).*(no longer current|has timed out after|lost communication with the server|operation was canceled)
+      - pattern-not-inside: INFRASTRUCTURE = re.compile(...)
+      - pattern-not-inside: STALE_GROUP = re.compile(...)
+    paths:
+      include:
+        - /scripts/swarm/queue_exit.py
+        - '*.test.py'

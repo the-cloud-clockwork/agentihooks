@@ -51,6 +51,7 @@ from scripts.ci_lab import (
     interaction,
     lease_api,
     memory_sink,
+    merged_retirement,
     merges,
     metrics,
     open_pulls,
@@ -72,7 +73,7 @@ from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRef
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import DROPPED, FAILED, PASSED, UNGRADED
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue
+from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids
@@ -951,11 +952,15 @@ class Scheduler:
         merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, drain a batch
         of the old global done set, refresh the live grade summaries, enqueue the held units the budget admits, then
         advance every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
-        swept = self._sweep()
+        retirement = merged_retirement.Ports(
+            self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
+        )
+        swept = self._sweep() + merged_retirement.replay(retirement)
         actions = [
             *self._retire_groups(),
             *self._intake(now_ms),
             *self._release(now_ms),
+            *merged_retirement.retire(retirement),
             *self._reap(now_ms),
             *self._drain(),
         ]
@@ -1714,6 +1719,7 @@ class Scheduler:
         self.client.hset(ORIGINS, run, _origin(state.tier, state.repo, state.head, state.ref))
         self.client.sadd(LIVE, run)
         self.client.set(f"{LANES}{request.repo}|{lane}|{int(request.tier)}", run)
+        merged_retirement.register(self, run, lane)
         return f"grading {run} with {len(misses)} of {len(state.units)} units held"
 
     def _matching(self, request: GradeRequest, lane: str, run: str, required: tuple[str, ...]) -> str | None:
@@ -1790,6 +1796,7 @@ class Scheduler:
         the head's run, so a head first graded outside its pull request lane still holds that lane."""
         self._supersede(request, lane)
         self.client.set(f"{LANES}{request.repo}|{lane}|{int(request.tier)}", run)
+        merged_retirement.register(self, run, lane)
 
     def _place(self, state: State, unit: Unit, bypass: bool, carried: Mapping[str, str], misses: list[Unit]) -> str:
         """Answer a unit from the store, a carried job or a new job held for the budget, counting the store lookup, and
@@ -1863,10 +1870,13 @@ class Scheduler:
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
                 if prompt:
-                    self.queue.enqueue(prompt, state.head, {}, base, state.grader, state.tier, state.graded_commit)
-                if spare:
                     self.queue.enqueue(
-                        spare, state.head, {}, base, state.grader, int(Priority.PULL_REQUEST), state.graded_commit
+                        prompt, state.head, charged(prompt), base, state.grader, state.tier, state.graded_commit
+                    )
+                if spare:
+                    priority = int(Priority.PULL_REQUEST)
+                    self.queue.enqueue(
+                        spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit
                     )
                 if (state.repo, state.head) in self._reached:
                     self.queue.demote(state.head)
@@ -2361,6 +2371,7 @@ class MirrorExpander:
             capture_output=True,
             text=True,
             check=True,
+            timeout=GROUPS_TIMEOUT_S,
         )
         head = listing.stdout.split()[0]
         mirror.fetch(head)
@@ -2392,17 +2403,31 @@ class MirrorExpander:
         )
         if head in {line.split()[0] for line in listing.stdout.splitlines()}:
             return True
-        return self.dev_reaches(repo, head)
-
-    def dev_reaches(self, repo: str, head: str) -> bool:
-        """Return whether the repository's dev branch head, fetched into the mirror, descends from the head. The head
-        itself is never fetched, since GitHub may no longer serve a head no ref reaches; git fails when the remote
-        lists no dev branch."""
         mirror = self._mirror(repo)
         dev = self._dev_head(repo, mirror)
         return (
-            subprocess.run(["git", "-C", str(mirror.store), "merge-base", "--is-ancestor", head, dev]).returncode == 0
+            subprocess.run(
+                ["git", "-C", str(mirror.store), "merge-base", "--is-ancestor", head, dev],
+                capture_output=True,
+                timeout=GROUPS_TIMEOUT_S,
+            ).returncode
+            == 0
         )
+
+    def dev_reaches(self, repo: str, head: str) -> bool:
+        mirror = self._mirror(repo)
+        return self.descends(repo, head, self._dev_head(repo, mirror))
+
+    def descends(self, repo: str, ancestor: str, head: str) -> bool:
+        mirror = self._mirror(repo)
+        result = subprocess.run(
+            ["git", "-C", str(mirror.store), "merge-base", "--is-ancestor", ancestor, head],
+            capture_output=True,
+            timeout=GROUPS_TIMEOUT_S,
+        )
+        if result.returncode not in {0, 1}:
+            raise subprocess.CalledProcessError(result.returncode, result.args)
+        return result.returncode == 0
 
     def groups(self, repo: str) -> frozenset[str]:
         """Return the head of every merge group ref the repository lists; git fails when it cannot list them within

@@ -764,6 +764,25 @@ def test_the_hive_is_named_by_its_member_or_its_name_and_a_gone_name_stands_for_
     assert remove.resolve(store.redis, "swarm-hive-004") == ("swarm-hive-004", "swarm-hive-004")
 
 
+@pytest.mark.feature("hive-member-openbao-token")
+def test_the_member_step_of_hive_remove_ends_the_member_openbao_token(store: Any) -> None:
+    from tests.codex_fakes import BAO_TOKEN, BAO_URL
+    from tests.hive.test_invite import TokenBao
+
+    fake = TokenBao()
+    fake.tokens = {"accessor-gone": "token-gone", "accessor-kept": "token-kept"}
+    member = auth.mint(store.redis, "anton-9", PUBLIC, "accessor-gone")["id"]
+    kept = auth.mint(store.redis, "anton-8", PUBLIC, "accessor-kept")["id"]
+    step = dict(remove.STEPS)["member"]
+
+    done = step(store, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), remove.Plan(member, "anton-9", "p"), remove.Host())
+
+    assert done == [f"revoked member {member} and its Redis user"]
+    assert fake.revoked == ["accessor-gone"]
+    assert fake.tokens == {"accessor-kept": "token-kept"}
+    assert sorted(auth.members(store.redis)) == [kept]
+
+
 @pytest.mark.parametrize("state", ["starting", "retiring", "launching", "suspect"])
 def test_an_agent_in_any_state_but_finished_holds_the_drain_until_its_wait_ends(
     store: Any, tmp_path: Path, state: str

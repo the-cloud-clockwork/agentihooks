@@ -53,10 +53,11 @@ from scripts.swarm.pane import (
     selection_prompt,
     typed_input,
 )
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, connect
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, connect
 from scripts.swarm.tick import Placed, SpawnError
-from scripts.swarm_v2 import front_door, masters
+from scripts.swarm_v2 import front_door, masters, slave_seats
 
+MASTER_LANES = frozenset({MASTER, SLAVE})
 SWARM_HOME = Path.home() / ".agentihooks" / "swarm"
 SPAWN_TIMEOUT_S = 300
 RESUME_CHECKS, RESUME_CHECK_S = 30, 2
@@ -143,7 +144,13 @@ def _prefer(profile, avoid):
     return tuple(harness for harness in (order or agent_choice.AGENTS) if harness != avoid)
 
 
-def _model_args(agent, chosen, environ, bounds, preserve=False):
+def _model_args(
+    agent: str,
+    chosen: Mapping[str, Any],
+    environ: dict[str, str],
+    bounds: tuple[str, ...],
+    preserve: bool = False,
+) -> list[str]:
     from scripts.init_agent import model_effort, model_flags
 
     model, effort = model_effort(agent, [], environ)
@@ -155,14 +162,14 @@ def _model_args(agent, chosen, environ, bounds, preserve=False):
         and chosen.get("model") == model_pick.SONNET
         and effort != model_pick.SONNET_EFFORT
     ):
-        raise SpawnError("unsupported automatic Sonnet: the swarm range must allow xhigh", "unsupported")
-    if preserve and effort_range.rank(effort) != effort_range.rank(effort_range.named(agent, saved)):
-        raise SpawnError("unsupported transfer: saved effort is outside the current swarm range", "unsupported")
+        raise SpawnError(
+            f"unsupported automatic Sonnet: the swarm range must allow {model_pick.SONNET_EFFORT}", "unsupported"
+        )
     return model_flags(agent, _set(chosen.get("model")) or model, effort)
 
 
 def preserves_effort(recorded: bool, lane: str) -> bool:
-    return recorded and lane != MASTER
+    return recorded and lane not in MASTER_LANES
 
 
 def _lane_default(lane: str, agent: str, chosen: dict[str, Any], config: Any = None) -> model_pick.ModelPick:
@@ -426,10 +433,10 @@ class HerdrRuntime:
             if (window := quota_handoff.trigger(row, thresholds))
         }
 
-    def _quota_open(self, lane):
+    def _quota_open(self, lane: str) -> list[capacity.Account]:
         from scripts.swarm import capacity, quota_handoff
 
-        rows = capacity.unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
+        rows = capacity.unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
         thresholds = quota_handoff.Thresholds.from_env(dict(os.environ))
         return [row for row in rows if not quota_handoff.trigger(row, thresholds)]
 
@@ -444,7 +451,7 @@ class HerdrRuntime:
         )
         return f"no {' or '.join(harnesses)} account has placeable quota seats" + (f": {warnings}" if warnings else "")
 
-    def quota_capacity(
+    def quota_snapshot(
         self,
         config: SwarmConfig,
         agents: list[AgentRecord],
@@ -453,8 +460,8 @@ class HerdrRuntime:
         requirements: dict | None = None,
         refresh: bool = False,
         store: RedisStore | None = None,
-    ) -> dict:
-        from scripts.swarm import capacity
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        from scripts.tick import quota_compute
 
         read = self.quota_accounts or capacity.accounts
         self._quota_accounts = read(dict(os.environ), now, refresh=refresh)
@@ -468,31 +475,34 @@ class HerdrRuntime:
         now_ms = int(now * 1000)
         reserved = preempt.reserved_lanes(store, config.slug, now_ms) if store is not None else frozenset()
         inputs = capacity.ScaleInputs(
-            self._quota_accounts,
-            agents,
-            demand,
-            self.host,
-            previous,
-            warned,
-            self._host_spent,
-            now_ms,
-            reserved,
+            self._quota_accounts, agents, demand, self.host, previous, warned, self._host_spent, now_ms, reserved
         )
         host = capacity.granted(capacity.host_room(config, inputs), previous, inputs.now_ms)
         config, scaled = capacity.autoscaled(config, inputs, host)
-        decision = capacity.calculate(
-            master_pin.with_declared(replace(config, lanes={"master": {}, **config.lanes}), os.environ),
+        config = master_pin.with_declared(replace(config, lanes={"master": {}, **config.lanes}), os.environ)
+        numeric = quota_compute.snapshot(
+            config,
             self._quota_accounts,
             agents,
             demand,
             requirements,
             accounts,
-            warned=warned,
+            warned,
         )
-        decision["host"] = host
+        details = {
+            "host": host,
+            "held": dict(self._quota_held),
+            "master_account": (master_pin.lane(config) or {}).get("account", ""),
+        }
         if scaled:
-            decision["autoscale"] = scaled
-        for task, reason in self._quota_held.items():
+            details["autoscale"] = scaled
+        return numeric, details
+
+    def quota_accept(self, decision: dict[str, Any], details: dict[str, Any]) -> dict[str, Any]:
+        decision["host"] = details["host"]
+        if "autoscale" in details:
+            decision["autoscale"] = details["autoscale"]
+        for task, reason in details["held"].items():
             decision["reason"] += f"; quota handoff {task} waits: {reason}"
         self._quota_allocations = decision["allocation"]
         if hasattr(self, "_quota_ready_ids"):
@@ -505,6 +515,21 @@ class HerdrRuntime:
             self._quota_task_accounts = {task: slot["account"] for task, slot in slots.items()}
             decision["tasks"] = dict(self._quota_tasks)
         return decision
+
+    def quota_capacity(
+        self,
+        config: SwarmConfig,
+        agents: list[AgentRecord],
+        now: float,
+        demand: dict | None = None,
+        requirements: dict | None = None,
+        refresh: bool = False,
+        store: RedisStore | None = None,
+    ) -> dict:
+        from scripts.tick import quota_compute
+
+        numeric, details = self.quota_snapshot(config, agents, now, demand, requirements, refresh, store)
+        return self.quota_accept(quota_compute.compute(numeric), details)
 
     def host(self) -> host_budget.HostSample | host_budget.Room | None:
         return host_budget.controller_host(os.environ)
@@ -667,7 +692,7 @@ class HerdrRuntime:
                 return f"has no seat in the {lane} allocation"
             return quota_handoff.exclusion(row, thresholds, predecessor)
 
-        rows = capacity.unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
+        rows = capacity.unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
         candidates = [row for row in rows if not blocked(row)]
         preferred = [row for row in candidates if planned and row.harness == planned[0]]
         order = agent_choice.preferring(saved["harness"])
@@ -736,13 +761,13 @@ class HerdrRuntime:
         harness = getattr(self, "_quota_tasks", {}).get(task_id)
         return (harness, getattr(self, "_quota_task_accounts", {}).get(task_id)) if harness else None
 
-    def _quota_account(self, agent, preferred, excluded, lane):
+    def _quota_account(self, agent: str, preferred: str | None, excluded: str | None, lane: str) -> capacity.Account:
         from scripts.swarm.capacity import offered, pick, unreserved
 
         eligible = [row for row in self._quota_eligible(agent, lane) if row.name != excluded]
         row = next((row for row in eligible if row.name == preferred), None)
         if row is None:
-            rows = unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
+            rows = unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
             rows = [row for row in rows if row.harness == agent]
             seat = pick(offered(rows, {(row.harness, row.name) for row in rows if row not in eligible}))
             if seat is None:
@@ -789,12 +814,14 @@ class HerdrRuntime:
             return self._saved_choice(saved, profile, quota_transfer, environ)
         return self._rotation(requested, environ, _prefer(profile, avoid))
 
-    def _route_kind(self, lane, harness, task, slug, forced=()):
+    def _route_kind(self, lane: str, harness: str, task: dict[str, Any], slug: str, forced: Sequence[str] = ()) -> str:
         if forced:
             return "interactive"
         if master_claude_login.enabled(slug, task.get("seat", ""), lane, harness or "claude"):
             return "subscription" if self._master_account_spent() else "interactive"
         explicit = task.get("route_kind")
+        if lane == SLAVE:
+            return explicit or "subscription"
         front = front_door.holds(slug, task.get("seat", ""))
         if explicit or lane != MASTER or harness not in ("", "claude") or not front:
             return explicit or "subscription"
@@ -936,7 +963,7 @@ class HerdrRuntime:
             if agent == "claude"
             else codex_plan_mode(environ, daemon.local_checkout(config.repo))
         )
-        front = front_door.holds(config.slug, task.get("seat", ""))
+        front = slave_seats.launch_front(config.slug, lane, task.get("seat", ""))
         login = bool(forced)
         repick = route_kind != "interactive" and (hasattr(self, "_quota_accounts") or (admitted and quota_transfer))
         route = forced or (
@@ -965,7 +992,7 @@ class HerdrRuntime:
                         agent,
                         picked.__dict__,
                         environ,
-                        effort_range.bounds(config, lane),
+                        effort_range.bounds(config, lane, front),
                         preserve=preserves_effort(bool(saved), lane),
                     ),
                     *mode,
@@ -1043,7 +1070,7 @@ class HerdrRuntime:
             agent.harness,
             picked.__dict__,
             dict(os.environ),
-            effort_range.bounds(config, agent.lane),
+            effort_range.bounds(config, agent.lane, front),
             preserve=preserves_effort(bool(agent.effort), agent.lane),
         )
         kind = "interactive" if login else agent.route_kind
@@ -1158,7 +1185,16 @@ class HerdrRuntime:
         argv += [arg for overlay in worn for arg in ("--overlay", overlay)]
         return [*argv, "--profile", profile, "--prompt-file", str(path)]
 
-    def _launch(self, config, lane, task_id, name, argv, predecessor=None, controller_epoch=None):
+    def _launch(
+        self,
+        config: Any,
+        lane: str,
+        task_id: str,
+        name: str,
+        argv: list[str],
+        predecessor: str | None = None,
+        controller_epoch: Any = None,
+    ) -> Placed:
         if controller_epoch is not None:
             from scripts.swarm import lease
 
@@ -1194,7 +1230,7 @@ class HerdrRuntime:
                     "AGENTIHOOKS_SWARM_AUTONOMY": config.autonomy,
                     "AGENTIHOOKS_SWARM_SPAWN": "1",
                     "AGENTIHOOKS_AGENT_NAME": name,
-                    effort_range.VARIABLE: ":".join(effort_range.bounds(config, lane)),
+                    effort_range.VARIABLE: ":".join(effort_range.child(config, lane, argv)),
                     **({"AGENTIHOOKS_COMPACT_LIMIT": str(config.compact_limit)} if config.compact_limit else {}),
                 },
             )
@@ -1678,7 +1714,8 @@ class HerdrRuntime:
             Orders(self.hive.redis).command(host, _command("nudge", agent, text, uuid.uuid4().hex))
             return None
         if agent.runtime_backend != "local":
-            return
+            print(f"swarm: no nudge for {agent.name}: the {agent.runtime_backend} backend takes none", file=sys.stderr)
+            return None
         try:
             if live_binding.managed(agent):
                 from scripts.inbox.store import InboxStore

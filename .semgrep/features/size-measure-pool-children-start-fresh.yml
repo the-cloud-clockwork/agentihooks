@@ -1,0 +1,14 @@
+rules:
+  - id: feature-size-measure-pool-children-start-fresh
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The size measurement pool starts its children with the spawn start method: a forked child keeps the pytest
+      worker's channel open after a per test timeout ends the worker, so the unit leg runs to its step limit.
+    patterns:
+      - pattern: ProcessPoolExecutor(...)
+      - pattern-not: ProcessPoolExecutor(..., mp_context=multiprocessing.get_context("spawn"), ...)
+    paths:
+      include:
+        - /scripts/size_limits.py
+        - '*.test.py'

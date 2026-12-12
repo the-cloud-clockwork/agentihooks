@@ -283,7 +283,7 @@ def test_workflow_preserves_downstream_artifacts() -> None:
     jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())["jobs"]
     unit = jobs["unit"]
     steps = {step.get("name"): step for step in unit["steps"]}
-    assert steps["Run tests"]["if"] == "needs.split.outputs.source == ''"
+    assert steps["Run tests"]["if"] == "needs.split.outputs.source == '' && steps.requeued.outputs.complete != 'true'"
     restored = steps["Restore every queue leg"]
     assert restored["with"]["run-id"] == "${{ needs.split.outputs.source }}"
     assert restored["with"]["pattern"] == "{durations,flakes,coverage}-${{ matrix.python-version }}-*"
@@ -346,7 +346,10 @@ def test_the_copy_job_sets_up_the_python_its_layout_runs_and_skips_every_leg_upl
         assert steps[name]["if"] == "needs.split.outputs.source == '' && matrix.python-version == '3.12'"
     for name in ("Record flaky tests", "Upload the flake report"):
         assert steps[name]["if"] == "${{ !cancelled() && needs.split.outputs.source == '' }}"
-    assert steps["Upload durations"]["if"] == "${{ !cancelled() && hashFiles('durations.json') != '' }}"
+    assert (
+        steps["Upload durations"]["if"]
+        == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
+    )
 
 
 def _summarized(tmp_path: Path, *, reused: bool, failing: int | None = None) -> tuple[int, list[str], Path, Path]:
@@ -602,6 +605,16 @@ def test_signed_mismatched_provenance_falls_back(tmp_path, field, value, capsys)
         assert capsys.readouterr().out == "No dev unit reuse from run 123: provenance does not describe this attempt\n"
 
 
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_record_preserves_authenticated_tree_and_workflow_evidence(tmp_path: Path) -> None:
+    run, record, folder = evidence(tmp_path)
+    record["inputs"].update(base="old-base", grader="old-grader")
+    attest(folder, record)
+    assert ci_dev_reuse._record(tmp_path, run) == record
+    assert ci_dev_reuse._record(tmp_path, run)["tree"] == TREE
+    assert ci_dev_reuse._record(tmp_path, run)["inputs"] == record["inputs"]
+
+
 @pytest.mark.parametrize("mismatch", ["head", "commit", "source_id", "source_event", "source_tree", "source_inputs"])
 def test_unusable_newest_candidate_does_not_hide_a_passed_candidate(tmp_path, mismatch):
     bad, record, folder = evidence(tmp_path, reused=mismatch.startswith("source"), run_id=789)
@@ -700,4 +713,21 @@ def test_a_queue_reused_pull_request_that_reused_its_earlier_runs_never_feeds_a_
     _, _, source_folder = source_evidence(tmp_path, queue, record, folder)
     with (source_folder / "artifacts.jsonl").open("a") as items:
         items.write(json.dumps({"name": "reused-branch-3.12", "expired": False}) + "\n")
+    assert ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY) is None
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+def test_a_cancelled_queue_run_never_feeds_a_dev_push(tmp_path: Path) -> None:
+    run, _, _ = evidence(tmp_path)
+    run["conclusion"] = "cancelled"
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": [run]}))
+    assert ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY) is None
+
+
+@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
+@pytest.mark.parametrize("expired", [False, True])
+def test_a_queue_run_that_restored_requeued_legs_never_feeds_a_dev_push(tmp_path: Path, expired: bool) -> None:
+    _, _, folder = evidence(tmp_path)
+    with (folder / "artifacts.jsonl").open("a") as items:
+        items.write(json.dumps({"name": "reused-queue-3.12-1", "expired": expired}) + "\n")
     assert ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY) is None

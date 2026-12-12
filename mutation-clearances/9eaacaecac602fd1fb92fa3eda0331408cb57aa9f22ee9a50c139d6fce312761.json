@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:47846b1ad87d8c732a4bb853de9b3a4a6274ef1a00c0c35162b38cbfcea0858a": {
+    "reader": "standards-reader",
+    "reason": "Omitting text=True returns Git baseline bytes; json.loads produces the same baseline set."
+  }
+}

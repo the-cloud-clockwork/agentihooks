@@ -1,0 +1,12 @@
+{
+  "id": "cron-words-rule",
+  "origin": "regression",
+  "ordered_at": "2026-11-21",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-rule-cron-vs-session-cron",
+  "behaviour": "A package rule every role loads reads the word cron as a job on the agentihooks scheduler, made with agentihooks cron add (a seat cron with --seat), listed with agentihooks cron list and surviving session and seat recycles, and only the words session cron as the running harness's own timer, which dies with the session; the scheduler commands the rule names parse.",
+  "seam": "profiles/package/rules/cron-words.md and scripts.scheduler.cli._parser",
+  "tests": [
+    "tests/test_package_cron_words_rule.py::test_rule_defines_cron_as_the_scheduler_and_session_cron_as_the_harness_timer",
+    "tests/test_package_cron_words_rule.py::test_scheduler_commands_the_rule_names_parse"
+  ]
+}

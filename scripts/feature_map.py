@@ -290,6 +290,41 @@ def _against_base(base: Path, ids: set[str], retired: set[str]) -> None:
         raise ValueError(f"retired record removed: {dropped}")
 
 
+def _serialized_entries(map_path: Path) -> dict[str, tuple[dict[str, Any], str, bool]]:
+    text = map_path.read_bytes().decode()
+    first = _token(text, 0)
+    data = _DECODER.raw_decode(text, first)[0]
+    start, _ = dict(zip(data, _spans(text, first, len(data))))["features"]
+    entries = {
+        entry["id"]: (entry, text[begin:end], False)
+        for entry, (begin, end) in zip(data["features"], _spans(text, start, len(data["features"])))
+    }
+    if data.get("fragments"):
+        for path in sorted(map_path.with_suffix(".d").glob("*.json")):
+            raw = path.read_bytes().decode()
+            begin = _token(raw, 0)
+            entry, _ = _DECODER.raw_decode(raw, begin)
+            entries[entry["id"]] = (entry, raw, True)
+    return entries
+
+
+def _serialization_churn(map_path: Path, base: Path) -> None:
+    if not base.is_file():
+        return
+    previous = _serialized_entries(base)
+    changed = list[str]()
+    for name, (entry, raw, fragment) in _serialized_entries(map_path).items():
+        if name not in previous:
+            continue
+        original_entry, original_raw, original_fragment = previous[name]
+        if fragment != original_fragment:
+            raw, original_raw = raw.strip(), original_raw.strip()
+        if entry == original_entry and raw != original_raw:
+            changed.append(name)
+    if changed:
+        raise ValueError(f"feature map serialization churn in unchanged entries: {sorted(changed)}")
+
+
 def validate(root: Path, map_path: Path, base: Path | None = None) -> int:
     data = load(map_path)
     entries = data["features"]
@@ -312,6 +347,7 @@ def validate(root: Path, map_path: Path, base: Path | None = None) -> int:
     retired = _retired(data, ids)
     if base is not None:
         _against_base(base, ids, retired)
+        _serialization_churn(map_path, base)
     return len(entries)
 
 

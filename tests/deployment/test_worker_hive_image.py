@@ -20,7 +20,9 @@ PROOF = ROOT / "deploy/worker/kind-proof.sh"
 CURRENT = ROOT / "deploy/worker/base-current.sh"
 BASE = "ghcr.io/the-cloud-clockwork/agentihooks-worker:dev"
 PINNED = "ghcr.io/the-cloud-clockwork/agentihooks-worker@sha256:amd64"
-INPUTS = "docker/swarm-node scripts/swarm_v2/worker_image.py profiles docs/swarm-v2/schemas"
+INPUTS = (
+    "docker/swarm-node scripts/swarm_v2/worker_image.py scripts/packaging/herdr.json profiles docs/swarm-v2/schemas"
+)
 WHEEL = {"pyproject.toml", "README.md", "hooks/", "scripts/"}
 
 
@@ -274,10 +276,19 @@ def test_kind_proof_checks_the_bundle_system_tools_install_into_the_worker_home(
         "gh --version",
         'test "$(npm config get prefix)" = "$HOME/.local"',
         '[[ ":$PATH:" == *":$HOME/.local/bin:"* ]]',
+        'test "$(command -v agentihooks)" = /opt/venv/bin/agentihooks',
     ):
         assert f"&& {check} " in tools[0], check
     _, spec = in_pod(tmp_path, "tools", "true")
     assert spec == {"containers": [{"name": "tools", "image": "registry/hive:dev", "command": ["bash", "-c", "true"]}]}
+
+
+@pytest.mark.feature("hive-worker-runs-its-image-release")
+def test_the_hive_image_resolves_its_release_cli_before_the_persistent_home() -> None:
+    final = (ROOT / "deploy/worker/Dockerfile").read_text().rsplit("FROM ${WORKER_IMAGE}", 1)[1]
+    path = re.search(r"^\s*PATH=(\S+)", final, re.MULTILINE)
+    assert path is not None
+    assert path.group(1).split(":")[:2] == ["/opt/venv/bin", "/home/worker/.local/bin"]
 
 
 def test_hive_image_links_the_headless_browser_libraries_onto_the_base() -> None:

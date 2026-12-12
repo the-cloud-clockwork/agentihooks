@@ -80,6 +80,7 @@ def _store(
         hset=calls.fn("hset"),
         delete=calls.fn("delete"),
         hexists=lambda key, field: False,
+        exists=lambda key: False,
         hget=lambda key, field: None,
         pexpire=calls.fn("pexpire"),
     )

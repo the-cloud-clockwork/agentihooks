@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from scripts.gates.base import Who
 from scripts.handoff import check, transfers
+from scripts.inbox import note_age, warrant
 from scripts.quick import member, paths
 from scripts.swarm import naming, priming_trace
 from scripts.swarm import store as swarm_store
@@ -84,10 +85,10 @@ def ordered_notes(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
-def seat_notes(notes: list[dict[str, Any]], seat: str) -> Learned:
+def seat_notes(notes: list[dict[str, Any]], seat: str, now: int) -> Learned:
     """The shared canon and the seat's own notes and data, one printed line each, in brief order."""
     kept = [
-        (note["maturity"], f"- {note['maturity']}: {note['text']}")
+        (note["maturity"], f"- {note_age.label(note, now)}: {warrant.shown(note)}")
         for note in ordered_notes(notes)
         if note["maturity"] == CANON or note["seat"] == seat
     ]
@@ -115,11 +116,21 @@ class RedisSeat:
     name: str
     store: Callable[[], Any]
 
-    def brief(self) -> Brief | None:
-        store: Any = self.store()
+    def agent(self, store: Any) -> Any:
+        """The agent record of the session's name when it holds a seat, else None."""
         name = store.names.resolve(self.name)
         agent: Any = next((found for found in store.agents(self.slug) if found.name == name), None)
-        if agent is None or not agent.seat:
+        return agent if agent is not None and agent.seat else None
+
+    def address(self) -> str:
+        """The seat address the session's agent record holds, empty when it holds none."""
+        agent = self.agent(self.store())
+        return agent.seat if agent else ""
+
+    def brief(self) -> Brief | None:
+        store: Any = self.store()
+        agent = self.agent(store)
+        if agent is None:
             return None
         recaps: list[dict[str, Any]] = store.memory.recaps(agent.seat)
         held = priming_trace.withhold(
@@ -135,7 +146,7 @@ class RedisSeat:
             handoff=store.handoff(self.slug, agent.task) or transfers.last_handoff(store, self.slug, agent.task),  # pyright: ignore[reportUnknownMemberType]
             culture=held["culture"],
             recap=recaps[0]["text"] if recaps else "",
-            learned=seat_notes(held["learned"], agent.seat),
+            learned=seat_notes(held["learned"], agent.seat, note_age.now_ms()),
             reads=Reads(culture=f"agentihooks swarm {self.slug} culture show"),
         )
 
@@ -166,12 +177,23 @@ def connect() -> Any:
     return swarm_store.connect()  # pyright: ignore[reportUnknownMemberType]
 
 
+def swarm_seat(environ: Mapping[str, str]) -> RedisSeat | None:
+    """The swarm seat store of a pinned agent session, None for any other session."""
+    who = Who.from_env(environ)  # pyright: ignore[reportUnknownMemberType]
+    if who.pinned and naming.lane_of(who.name):
+        return RedisSeat(who.swarm, who.name, connect)
+    return None
+
+
+def address(environ: Mapping[str, str]) -> str:
+    """The swarm seat address this session holds, empty when it holds none."""
+    seat = swarm_seat(environ)
+    return seat.address() if seat else ""
+
+
 def find(environ: Mapping[str, str]) -> SeatSource | None:
     """The store of the seat this session holds: its quick seat, else its swarm seat; None for a standalone session."""
     quick = member.find(environ)
     if quick is not None:
         return QuickSeat(quick)
-    who = Who.from_env(environ)  # pyright: ignore[reportUnknownMemberType]
-    if who.pinned and naming.lane_of(who.name):
-        return RedisSeat(who.swarm, who.name, connect)
-    return None
+    return swarm_seat(environ)

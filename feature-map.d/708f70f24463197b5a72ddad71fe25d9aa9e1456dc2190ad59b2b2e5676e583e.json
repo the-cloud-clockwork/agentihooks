@@ -1,0 +1,12 @@
+{
+  "id": "night-watch-alert-suppression",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-48452257781-0",
+  "behaviour": "The parent night watch alert adapter returns no action and changes no episode, gate log or ledger alert when its mode is off, the episode is already raised, or the episode was logged outside enforce mode. Enforce mode raises both new and previously logged episodes.",
+  "seam": "scripts.swarm.health.night_watch._alert",
+  "tests": [
+    "tests/swarm/health/test_night_watch_alerts.py::test_suppressed_alert_preserves_episode_without_gate_or_ledger_effects",
+    "tests/swarm/health/test_night_watch_alerts.py::test_enforced_alert_raises_even_after_observation",
+    "tests/swarm/health/test_night_watch_alerts.py::test_observed_alert_logs_without_raising"
+  ]
+}

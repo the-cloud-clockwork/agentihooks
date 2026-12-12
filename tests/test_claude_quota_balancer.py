@@ -1517,6 +1517,7 @@ def test_agenti_outside_a_swarm_launches_on_the_account_with_the_fewest_sessions
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts import install
+    from scripts.routing import reservation
 
     for name, value in _three(monkeypatch).items():
         monkeypatch.setenv(name, value)
@@ -1527,6 +1528,7 @@ def test_agenti_outside_a_swarm_launches_on_the_account_with_the_fewest_sessions
     monkeypatch.setattr("scripts.deps_preflight.ensure", lambda: None)
     monkeypatch.setattr(install.shutil, "which", lambda name: "/opt/claude")
     monkeypatch.setattr(balancer, "route_requires_fable", lambda *args: False)
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: reservation.SlotGate(harness, frozenset()))
     monkeypatch.setattr("hooks.context.account_sessions.sessions_by_account", lambda: {"BEST": 6, "MID": 6, "LOW": 5})
     launched: dict[str, str] = {}
 

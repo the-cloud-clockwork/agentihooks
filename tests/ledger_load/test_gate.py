@@ -459,8 +459,110 @@ def test_the_cpu_budget_still_holds_every_server_process_of_the_head(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     problems, _ = measure_side(monkeypatch, tmp_path / "head", capsys, has_api_service=True)
-    budget = f"server CPU held 2.08 cores over {ledger_load.CPU_WINDOW_S}s, budget {ledger_load.CPU_CORES}"
+    budget = f"read server CPU held 2.00 cores over {ledger_load.CPU_WINDOW_S}s, budget {ledger_load.READ_CPU_CORES}"
     assert budget in problems
+
+
+@pytest.mark.feature("ledger-load-process-cpu-budgets")
+@pytest.mark.parametrize(
+    ("writer", "reader", "has_api_service", "problem"),
+    [
+        (0.09, 0.95, True, None),
+        (1.0, 1.0, True, None),
+        (1.0001, 0.0, True, "server CPU"),
+        (0.0, 1.0001, True, "read server CPU"),
+        (0.09, 1.239, True, "read server CPU"),
+        (0.09, 0.0, False, None),
+    ],
+)
+def test_each_server_has_its_own_unrounded_cpu_budget(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    writer: float,
+    reader: float,
+    has_api_service: bool,
+    problem: str | None,
+) -> None:
+    counters = {1: [0.0, writer * 10, writer * 20]}
+    if has_api_service:
+        counters[2] = [0.0, reader * 10, reader * 20]
+    monkeypatch.setitem(SIDE_CPU_COUNTERS, has_api_service, counters)
+    monkeypatch.setattr(ledger_load, "resource_verdict", lambda samples: [])
+    problems, measure = measure_side(monkeypatch, tmp_path / "side", capsys, has_api_service)
+    if problem is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1
+        assert problem in problems[0]
+    assert measure["busiest_cores"] == round(writer, 3)
+    assert measure["budget"]["read_cores"] == 1.0
+    if has_api_service:
+        assert measure["read_busiest_cores"] == round(reader, 3)
+    else:
+        assert "read_busiest_cores" not in measure
+
+
+@pytest.mark.feature("ledger-load-process-cpu-budgets")
+def test_a_legacy_base_supplies_the_fixed_reader_cpu_budget() -> None:
+    source = Path(ledger_load.__file__).read_text()
+    source = "\n".join(line for line in source.splitlines() if not line.startswith("READ_CPU_CORES ="))
+    assert ledger_load.budgets(source)["READ_CPU_CORES"] == 1.0
+
+
+@pytest.mark.feature("ledger-load-process-cpu-budgets")
+@pytest.mark.parametrize(("head", "base", "expected"), [(2.0, 0.75, 0.75), (0.5, 1.0, 0.5)])
+def test_reader_cpu_uses_the_stricter_budget(
+    monkeypatch: pytest.MonkeyPatch, head: float, base: float, expected: float
+) -> None:
+    source = Path(ledger_load.__file__).read_text()
+    monkeypatch.setattr(ledger_load, "READ_CPU_CORES", head, raising=False)
+    base_budgets = {**ledger_load.budgets(source), "READ_CPU_CORES": base}
+    assert ledger_load.graded(base_budgets)["READ_CPU_CORES"] == expected
+
+
+@pytest.mark.feature("ledger-load-process-cpu-budgets")
+def test_paired_cpu_verdict_requires_a_reader_window() -> None:
+    problems = getattr(ledger_load, "verdict")([0.1] * 100, 100, 0.09, [], read_cores=None, servers=2)
+    assert problems == [f"no {ledger_load.CPU_WINDOW_S}s window of read server CPU was sampled"]
+
+
+@pytest.mark.feature("ledger-load-process-cpu-budgets")
+def test_process_cpu_grading_preserves_request_failures(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sample = ledger_load.sample_cpu
+
+    def failed_load(pids: list[int], deadline: float, results: dict[str, list[Any]]) -> None:
+        sample(pids, deadline, results)
+        results["errors"].append("load request failed")
+
+    monkeypatch.setitem(SIDE_CPU_COUNTERS, True, {1: [0.0, 1.0, 2.0], 2: [0.0, 2.0, 4.0]})
+    monkeypatch.setattr(ledger_load, "sample_cpu", failed_load)
+    monkeypatch.setattr(ledger_load, "resource_verdict", lambda samples: [])
+    problems, measure = measure_side(monkeypatch, tmp_path / "head", capsys, has_api_service=True)
+    assert problems == ["1 requests failed, first: load request failed"]
+    assert measure["errors"] == 1
+
+
+@pytest.mark.feature("ledger-load-process-cpu-budgets")
+def test_static_scan_preserves_test_tree_exclusions(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    patterns = (root / ".semgrepignore").read_text()
+    assert not any(line.startswith("!") for line in patterns.splitlines())
+    paths = subprocess.check_output(["git", "ls-files", "tests"], cwd=root, text=True).splitlines()
+    assert "tests/ledger_load/gate.py" in paths
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text(patterns)
+    ignored = subprocess.run(
+        ["git", "check-ignore", "--no-index", "--stdin"],
+        cwd=tmp_path,
+        input="\n".join(paths) + "\n",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert set(ignored.stdout.splitlines()) == set(paths)
 
 
 def test_a_base_without_the_api_service_times_its_sweeps_and_expiry_by_the_ledger_server(

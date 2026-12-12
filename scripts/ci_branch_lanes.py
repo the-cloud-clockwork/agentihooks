@@ -26,6 +26,7 @@ FIXED_NAMES = frozenset(
 ACTOR_TEST = re.compile(
     r"contains\(fromJSON\(\),\s*github\.(?:triggering_)?actor\)|github\.(?:triggering_)?actor\s*[!=]="
 )
+NEEDS_TEST = re.compile(r"needs\.[\w-]+\.outputs\.[\w-]+\s*[!=]=")
 LANE = (
     "format('hosted-lane-{0}', "
     "((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || "
@@ -325,7 +326,7 @@ def runner_labels(runner: object) -> list[str]:
     found: list[str] = []
     for item in cast(list[Any], runner) if isinstance(runner, list) else cast(list[Any], []):
         text = str(item)
-        bare = ACTOR_TEST.sub("", LITERAL.sub("", text))
+        bare = NEEDS_TEST.sub("", ACTOR_TEST.sub("", LITERAL.sub("", text)))
         fixed = "[" not in bare and set(NAME.findall(bare)) <= FIXED_NAMES
         selected = SELECTED.findall(text) if "${{" in text and fixed else cast(list[Any], [])
         found += selected or [text]

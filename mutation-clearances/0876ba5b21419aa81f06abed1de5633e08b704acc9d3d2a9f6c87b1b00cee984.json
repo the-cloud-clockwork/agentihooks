@@ -1,0 +1,6 @@
+{
+  "scripts/init_agent.py:scripts.init_agent.x__select_host:20939b7aa65d8329fe6484df9205b8e3d4706cc14c77373766c4e4b615ecc73e": {
+    "reader": "Independent Standards reader relayed by master@323133-1463 in inbox 57eed6da450c",
+    "reason": "Dropping the absent environment default produces None instead of empty string. The sole caller passes a plain dict and host leaves only through the truthy branch, so all four falsy combinations take the same branch."
+  }
+}

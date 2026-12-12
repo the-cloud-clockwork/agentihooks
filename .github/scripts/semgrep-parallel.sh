@@ -6,6 +6,8 @@ groups=()
 script=""
 work=""
 
+source "$(dirname "${BASH_SOURCE[0]}")/semgrep-concurrency.sh"
+
 own() {
   local copy
   copy="$(mktemp -d -p "$RUNNER_TEMP")"

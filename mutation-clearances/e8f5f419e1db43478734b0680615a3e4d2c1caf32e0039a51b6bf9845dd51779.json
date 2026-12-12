@@ -1,0 +1,6 @@
+{
+  "scripts/master_claude_login.py:scripts.master_claude_login.x_prune:25ae857dd4045cb5be2baef7e7a64809a194380be0ccac40da4d670d49c7744c": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its second argument unchanged at runtime, so replacing the target type with None leaves held as the same dict from the owner record read; prune output is identical."
+  }
+}

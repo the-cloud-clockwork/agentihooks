@@ -3,11 +3,11 @@
   "origin": "regression",
   "ordered_at": "2026-11-28",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-drift-focus-push",
-  "behaviour": "Once per focus push period, 60 minutes by default and 0 to turn it off, every live agent of a swarm gets one information only inbox item holding only task ids: the open focused task ids the focus admits, then the open urgent and operator ordered task ids, once each; a new push waits for the period and ids, finished and ended agents get nothing, an inbox refusal for one agent leaves the others their item, each push carries a ref naming its push time so no earlier seen mark closes it, and items go through the inbox port so no send starts after the step deadline. The push time is kept before delivery; when a send consumes the deadline, later ticks resume the remaining recipients before checking the period, with the original ids and reference and without repeating completed deliveries. A zero setting drops the kept push, and swarm set of zero drops it at once with no pass between, so turning the push back on sends no ids kept while it was off; the step reads the period again right before each kept push write, so a zero set landing during a pass keeps no push and stops the remaining sends; each zero set moves an off mark, and a set of another key leaves it; the pass reads the mark when it begins and stores it in its own mark beside the kept push, which keeps the three fields the release before reads, so a push held or kept from before a zero set is dropped even when the push is back on, and a kept push one whole period old or older is dropped instead of resumed, so the next push carries the current ids. Swarm set keeps 0 or 30 and above and refuses 1 to 29.",
-  "seam": "scripts.tick.steps.focus_push._focus_id_push registered as tick step focus id push, including pending recipient resumption before the next interval with the original ids and ref and no repeated delivery, dropping the kept push at a zero setting and when it is a whole period old, scripts.swarm.focus_push ids, due and push over the tick inbox port with its ref and information only mark, SwarmConfig.focus_push_minutes and swarm set focus-push-minutes through scripts.swarm.focus_push.store_settings",
+  "behaviour": "Once per focus push period, 60 minutes by default and 0 to turn it off, every live master and every live agent holding no claimed task gets one information only inbox item, a fixed heading saying what the list is and that a seat holding a claimed task keeps working it, over the task ids: the open focused task ids the focus admits, then the open urgent and operator ordered task ids, once each; a new push waits for the period and ids, finished and ended agents and agents holding a claimed task get nothing, an inbox refusal for one agent leaves the others their item, each push carries a ref naming its push time so no earlier seen mark closes it, and items go through the inbox port so no send starts after the step deadline. The push time is kept before delivery; when a send consumes the deadline, later ticks resume the remaining recipients before checking the period, with the original ids and reference and without repeating completed deliveries. A zero setting drops the kept push, and swarm set of zero drops it at once with no pass between, so turning the push back on sends no ids kept while it was off; the step reads the period again right before each kept push write, so a zero set landing during a pass keeps no push and stops the remaining sends; each zero set moves an off mark, and a set of another key leaves it; the pass reads the mark when it begins and stores it in its own mark beside the kept push, which keeps the three fields the release before reads, so a push held or kept from before a zero set is dropped even when the push is back on, and a kept push one whole period old or older is dropped instead of resumed, so the next push carries the current ids. Swarm set keeps 0 or 30 and above and refuses 1 to 29.",
+  "seam": "scripts.tick.steps.focus_push._focus_id_push registered as tick step focus id push, including pending recipient resumption before the next interval with the original ids and ref and no repeated delivery, dropping the kept push at a zero setting and when it is a whole period old, scripts.swarm.focus_push ids, due, recipient and push over the tick inbox port with its ref and information only mark, SwarmConfig.focus_push_minutes and swarm set focus-push-minutes through scripts.swarm.focus_push.store_settings",
   "tests": [
     "tests/tick/steps/test_focus_id_push.py::test_focus_id_push",
-    "tests/tick/steps/test_focus_id_push.py::test_each_live_agent_gets_one_information_only_item_holding_only_the_ids",
+    "tests/tick/steps/test_focus_id_push.py::test_each_live_unclaimed_agent_gets_one_information_only_item_holding_the_headed_ids",
     "tests/tick/steps/test_focus_id_push.py::test_an_inbox_refusal_for_one_agent_leaves_the_next_agents_their_push",
     "tests/tick/steps/test_focus_id_push.py::test_no_send_starts_once_the_step_deadline_expires_during_a_send",
     "tests/tick/steps/test_focus_id_push.py::test_a_fresh_tick_resumes_the_same_push_without_repeating_delivered_recipients",
@@ -31,7 +31,7 @@
     "tests/swarm/test_focus_push.py::test_focused_ids_come_first_then_urgent_and_ordered_ids_once_each_skipping_finished_work",
     "tests/swarm/test_focus_push.py::test_no_focus_urgent_or_order_gives_no_ids",
     "tests/swarm/test_focus_push.py::test_a_push_is_due_once_the_push_is_on_and_a_whole_period_passed_since_the_kept_one",
-    "tests/swarm/test_focus_push.py::test_push_gives_each_live_agent_one_information_only_item_of_the_ids_named_by_its_push_time",
+    "tests/swarm/test_focus_push.py::test_push_gives_each_live_unclaimed_agent_one_information_only_item_of_the_headed_ids_named_by_its_push_time",
     "tests/swarm/test_focus_push.py::test_push_reports_a_refused_agent_and_still_sends_to_the_agents_after_it",
     "tests/tick/steps/test_focus_id_push.py::test_swarm_set_off_then_on_with_no_pass_between_sends_no_kept_ids",
     "tests/swarm/test_focus_push.py::test_swarm_set_of_a_nonzero_period_or_another_key_keeps_the_kept_push",
@@ -45,6 +45,10 @@
     "tests/swarm/test_focus_push.py::test_each_swarm_set_of_zero_moves_the_focus_push_off_mark",
     "tests/tick/steps/test_focus_id_push.py::test_a_zero_period_stored_without_the_off_mark_during_a_push_stops_the_remaining_sends",
     "tests/tick/steps/test_focus_id_push.py::test_a_kept_push_keeps_the_three_fields_the_release_before_reads_and_its_off_mark_beside_it",
-    "tests/swarm/test_focus_push.py::test_a_swarm_set_of_another_key_while_the_push_is_off_leaves_the_off_mark"
-  ]
+    "tests/swarm/test_focus_push.py::test_a_swarm_set_of_another_key_while_the_push_is_off_leaves_the_off_mark",
+    "tests/swarm/test_focus_push.py::test_push_heads_the_ids_once_in_order_for_each_master_and_unclaimed_agent_and_skips_claimed_and_ended_ones",
+    "tests/tick/steps/test_focus_id_push.py::test_masters_and_unclaimed_agents_get_the_headed_ids_and_claimed_agents_keep_working",
+    "tests/tick/steps/test_focus_id_push.py::test_a_resumed_push_skips_an_agent_that_claimed_a_task_since_the_push_began"
+  ],
+  "semgrep_rule": "feature-swarm-focus-id-push"
 }

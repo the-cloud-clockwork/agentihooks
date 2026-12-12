@@ -1,0 +1,14 @@
+rules:
+  - id: feature-queue-leg-capture-step-deadline
+    languages: [python]
+    severity: ERROR
+    message: Queue evidence configuration must consume the absolute step deadline.
+    patterns:
+      - pattern-inside: |
+          def pytest_configure(...):
+              ...
+      - pattern: time.monotonic() + $OFFSET
+    paths:
+      include:
+        - scripts/ci_leg_evidence.py
+        - '*.test.py'

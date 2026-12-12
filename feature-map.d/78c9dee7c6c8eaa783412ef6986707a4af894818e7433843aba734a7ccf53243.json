@@ -1,0 +1,25 @@
+{
+  "id": "master-hive-list-selector",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2988",
+  "behaviour": "With a swarm master hive list set, hive launch selection gives every master, both seats, ordinary and successor launches, explicit routes, pinned successors and account retries, only the first live hive in the list, admitting the master role there; when that hive is live but cannot take the master the master waits on it, and when no listed hive is live it waits, never spilling to an unlisted hive or through a hive's master swarms entry. An empty list keeps today's placement.",
+  "seam": "scripts.hive.placement.master_hosts and scripts.hive.launch.HiveLaunch.select for the master lane",
+  "tests": [
+    "tests/hive/test_master_hive_list.py::test_a_listed_live_root_takes_the_master_over_a_preferred_vm",
+    "tests/hive/test_master_hive_list.py::test_the_first_live_hive_in_list_order_wins",
+    "tests/hive/test_master_hive_list.py::test_a_listed_root_that_is_not_live_makes_the_master_wait_instead_of_spilling",
+    "tests/hive/test_master_hive_list.py::test_a_missing_listed_hive_makes_the_master_wait",
+    "tests/hive/test_master_hive_list.py::test_a_live_root_without_an_open_master_login_waits_on_root",
+    "tests/hive/test_master_hive_list.py::test_an_explicit_route_stays_on_the_listed_hive",
+    "tests/hive/test_master_hive_list.py::test_an_account_retry_that_excludes_the_listed_hive_waits_instead_of_reselecting_the_vm",
+    "tests/hive/test_master_hive_list.py::test_a_successor_pinned_to_an_unlisted_hive_waits",
+    "tests/hive/test_master_hive_list.py::test_the_second_master_seat_also_stays_on_the_listed_hive",
+    "tests/hive/test_master_hive_list.py::test_worker_lanes_ignore_the_master_hive_list",
+    "tests/hive/test_master_hive_list.py::test_master_hosts_returns_only_the_first_live_listed_hive_with_the_master_admitted",
+    "tests/hive/test_master_hive_list.py::test_an_empty_list_keeps_master_swarms_admission"
+  ],
+  "rules": [
+    "master-hive-list-bypass",
+    "master-hive-list-late"
+  ]
+}

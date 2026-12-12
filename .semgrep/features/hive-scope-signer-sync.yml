@@ -1,0 +1,33 @@
+rules:
+  - id: feature-hive-scope-signer-sync
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-06, hive scope must request the same hub signer secret sync that hive invite requests: the
+      scope command must pass member_swarms.sync_target of the environment to backfill as its target, and backfill
+      must join the shared sync helper's lines for that target whenever assign added a member.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: |
+                  def _scope(...):
+                    ...
+              - pattern-not: |
+                  def _scope(...):
+                    ...
+                    return member_swarms.backfill(..., target=member_swarms.sync_target(...))
+          - patterns:
+              - pattern: |
+                  def backfill(...):
+                    ...
+              - pattern-not: |
+                  def backfill(...):
+                    ...
+                    $ADDED = assign(...)
+                    ...
+                    return <... sync(target) if $ADDED else [] ...>
+    paths:
+      include:
+        - /scripts/hive/cli.py
+        - /scripts/hive/member_swarms.py
+        - '*.test.py'

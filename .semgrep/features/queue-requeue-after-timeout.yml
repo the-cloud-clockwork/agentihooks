@@ -1,0 +1,19 @@
+rules:
+  - id: feature-queue-requeue-assertion-evidence
+    languages: [python]
+    severity: ERROR
+    message: Infrastructure queue recovery must reject assertion evidence before accepting a job log.
+    patterns:
+      - pattern: |
+          def _infrastructure_log($TEXT, ...):
+            ...
+      - pattern-not: |
+          def _infrastructure_log($TEXT, ...):
+            ...
+            if ASSERTION.search($TEXT):
+              return False
+            ...
+    paths:
+      include:
+        - /scripts/swarm/queue_exit.py
+        - '*.test.py'

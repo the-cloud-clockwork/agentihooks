@@ -63,7 +63,7 @@ def shard_count(folder: Path) -> int:
 def _complete(evidence: Path, run: dict[str, Any]) -> bool:
     folder = evidence / str(run["id"])
     artifacts = ci_reuse._lines(folder / "artifacts.jsonl")
-    if any(item["name"].startswith("reused-branch-") for item in artifacts):
+    if any(item["name"].startswith(("reused-branch-", "reused-queue-")) for item in artifacts):
         return False
     kept = {item["name"] for item in artifacts if not item["expired"]}
     if any(name.startswith("reused-tests-") for name in kept):

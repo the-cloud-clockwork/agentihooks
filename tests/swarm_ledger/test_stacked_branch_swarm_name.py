@@ -195,7 +195,7 @@ def test_the_rank_decision_hands_its_swarm_name_to_the_claimable_set(
     redis_store = SimpleNamespace(redis=SimpleNamespace(get=lambda key: None), key=lambda slug, name: name)
     doc: dict[str, Any] = {"tasks": [], "phases": []}
     with pytest.raises(Stop):
-        dispatcher.rank_decision("sw", CONFIG, redis_store, None, doc, 0)
+        dispatcher.rank_plan(dispatcher.rank_gather("sw", CONFIG, redis_store, doc, 0))
     assert configs == [CONFIG]
     assert calls == [({}, doc, hierarchy.project(doc)[0], "fx", set(), (released, applied), "sw")]
 

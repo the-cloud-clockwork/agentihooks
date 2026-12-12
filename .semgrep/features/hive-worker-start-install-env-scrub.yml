@@ -1,0 +1,10 @@
+rules:
+  - id: feature-hive-worker-start-install-env-scrub
+    languages: [generic]
+    severity: ERROR
+    message: "The linked-profile install must run through install_env, which scrubs AGENTIHOOKS_SWARM and AGENTIHOOKS_PROFILE before the hive worker's own global install. install_env must hold those two as empty assignments (AGENTIHOOKS_SWARM= AGENTIHOOKS_PROFILE=), never as -u, because an unset key is loaded straight back from hive-container.env by hooks.config._load_user_env."
+    paths:
+      include:
+        - /deploy/worker/start.sh
+        - hive-worker-start-install-env-scrub.test.sh
+    pattern-regex: '(?m)(?:^(?![ \t]*(?:#|echo|printf)\b)(?!(?:(?!\n).)*\$\{install_env\[@\]\})[^\n]*\bscripts\.hive\.linked_profiles\b[^\n]*$)|(?:^install_env=\([^\n]*-u[ \t]+AGENTIHOOKS_(?:SWARM|PROFILE)\b[^\n]*\)$)'

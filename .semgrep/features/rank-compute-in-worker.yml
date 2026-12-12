@@ -1,0 +1,20 @@
+rules:
+  - id: feature-rank-compute-in-worker
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The rank pass step computes the rank pass only in the CPU worker's child: the tick's process gathers its
+      inputs and builds its steps, and never falls back to computing the rank decision or plan inline.
+    patterns:
+      - pattern-inside: |
+          def rank_writes(...):
+            ...
+      - pattern-either:
+          - pattern: $D.rank_decision(...)
+          - pattern: $D.rank_plan(...)
+          - pattern: rank_plan(...)
+          - pattern: rank_decision(...)
+    paths:
+      include:
+        - /scripts/tick/steps/tasks.py
+        - '*.test.py'

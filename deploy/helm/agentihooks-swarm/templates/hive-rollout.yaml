@@ -3,6 +3,7 @@
 {{- $name := printf "%s-rollout" (include "swarm.fullname" .) }}
 {{- $namespace := required "workers.rollout.namespace is required" $workers.rollout.namespace }}
 {{- $lease := required "workers.rollout.leaseName is required" $workers.rollout.leaseName }}
+{{- $coolOff := required "workers.rollout.coolOffSeconds is required" $workers.rollout.coolOffSeconds }}
 {{- $hookImage := $workers.image }}
 {{- if regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" (toString .Chart.AppVersion) }}
 {{- $hookImage = merge (dict "tag" (toString .Chart.AppVersion)) $workers.image }}
@@ -73,7 +74,16 @@ rules:
   - apiGroups: [apps]
     resources: [deployments]
     resourceNames: {{ $deployments | toJson }}
-    verbs: [get]
+    verbs: [get, update]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, update]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -131,6 +141,21 @@ spec:
             - {{ $.Release.Namespace | quote }}
             - --deployment
             - {{ join "," $deployments | quote }}
+            {{- if eq $action "acquire" }}
+            - --cool-off-seconds
+            - {{ $coolOff | quote }}
+            {{- if and (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" (toString $.Chart.AppVersion)) (has (toString $workers.rollout.release) (list "" (toString $.Chart.AppVersion))) }}
+            - --release
+            - {{ toString $.Chart.AppVersion | quote }}
+            {{- end }}
+            {{- end }}
+          {{- if eq $action "acquire" }}
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          {{- end }}
           resources:
             requests:
               cpu: 50m

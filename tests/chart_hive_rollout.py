@@ -51,6 +51,12 @@ def test_every_roll_acquires_before_sync_and_releases_after_serving() -> None:
     }
     abandon = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "SyncFail")
     assert "abandon" in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
+    acquire = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync")
+    acquire_command = acquire["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert acquire_command[acquire_command.index("--cool-off-seconds") + 1] == "1800"
+    release = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PostSync")
+    assert "--cool-off-seconds" not in release["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert "--cool-off-seconds" not in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
     for job in jobs:
         assert job["spec"]["ttlSecondsAfterFinished"] == 3600
         assert job["spec"]["activeDeadlineSeconds"] > ROLLOUT.ACQUIRE_SECONDS > ROLLOUT.LEASE_SECONDS
@@ -212,6 +218,43 @@ def test_each_released_chart_restamps_a_leased_release_tag_hive_with_its_own_ver
     assert release_stamps(render_released("dev", "workers.image.tag=release")) == [None]
 
 
+def test_the_acquire_hook_names_its_release_and_pod_so_it_can_keep_a_current_worker() -> None:
+    def hooks(objects: list[dict]) -> dict[str, dict]:
+        return {
+            item["metadata"]["name"].rsplit("-", 1)[-1]: item["spec"]["template"]["spec"]["containers"][0]
+            for item in objects
+            if item["kind"] == "Job"
+        }
+
+    released = hooks(render_released("2.17.467", "workers.image.tag=release"))
+    command = released["acquire"]["command"]
+    assert command[command.index("--release") + 1] == "2.17.467"
+    assert {"name": "POD_NAME", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}} in released["acquire"]["env"]
+    assert all("--release" not in released[action]["command"] for action in ("release", "abandon"))
+    assert all("--release" not in container["command"] for container in hooks(render()).values())
+    same = hooks(render_released("2.17.467", "workers.image.tag=release", "workers.rollout.release=2.17.467"))
+    assert "--release" in same["acquire"]["command"]
+    override = hooks(render_released("2.17.467", "workers.image.tag=release", "workers.rollout.release=by-hand"))
+    assert "--release" not in override["acquire"]["command"]
+    objects = render()
+    role = next(
+        item
+        for item in objects
+        if item["kind"] == "Role" and any("events" in rule["resources"] for rule in item["rules"])
+    )
+    granted = {(resource, tuple(rule["verbs"])) for rule in role["rules"] for resource in rule["resources"]}
+    assert granted == {
+        ("deployments", ("get", "update")),
+        ("replicasets", ("get", "list", "update")),
+        ("pods", ("get", "list")),
+        ("events", ("create",)),
+    }
+    deployments = next(rule for rule in role["rules"] if "deployments" in rule["resources"])
+    assert deployments["resourceNames"] == [
+        item["metadata"]["name"] for item in objects if item["kind"] == "Deployment"
+    ]
+
+
 def test_worker_sandbox_profiles_preserve_shared_security() -> None:
     objects = render(
         "hiveOnly=false",
@@ -268,6 +311,7 @@ if __name__ == "__main__":
     test_a_released_chart_runs_its_hooks_on_the_hive_worker_of_its_own_version()
     test_a_chart_whose_app_version_is_neither_a_release_nor_dev_is_refused()
     test_each_released_chart_restamps_a_leased_release_tag_hive_with_its_own_version()
+    test_the_acquire_hook_names_its_release_and_pod_so_it_can_keep_a_current_worker()
     test_worker_sandbox_profiles_preserve_shared_security()
     test_default_worker_sandbox_security_is_unchanged()
     test_worker_sandbox_profiles_require_a_pair()

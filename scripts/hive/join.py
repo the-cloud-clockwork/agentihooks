@@ -3,10 +3,18 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from scripts import openbao_kv
 from scripts.hive import auth, registry, server
 from scripts.swarm_ledger import ledger_ca
 
-SETTINGS = ("AGENTIHOOKS_BUS", "AGENTIHOOKS_BUS_URL", "AGENTIHOOKS_SWARM_URL", "AGENTIHOOKS_DEPLOYMENT")
+SETTINGS = (
+    "AGENTIHOOKS_BUS",
+    "AGENTIHOOKS_BUS_URL",
+    "AGENTIHOOKS_SWARM_URL",
+    "AGENTIHOOKS_DEPLOYMENT",
+    openbao_kv.URL_ENV,
+    openbao_kv.TOKEN_ENV,
+)
 REQUIRED = ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL")
 SCOPED = "AGENTIHOOKS_BUS_SCOPED"
 

@@ -1,0 +1,40 @@
+rules:
+  - id: feature-hive-required-env-both-names
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A hive's required environment report reads complete only when it reports both OpenBao names as set: missing must
+      count every required name the report leaves out for that hive's kind, member or controller, and the compare
+      required report must grade through config.missing rather than iterate only the names the report carries.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: |
+                  def missing(...):
+                    ...
+              - pattern-not: |
+                  def missing($REPORT, $MEMBER):
+                    ...
+                    $UNREPORTED = [$NAME for $NAME in required_names($MEMBER) if $NAME not in $REPORT]
+                    ...
+          - patterns:
+              - pattern: |
+                  def _required_report(...):
+                    ...
+              - pattern-not: |
+                  def _required_report(...):
+                    ...
+                    $MISSING = config.missing($REPORT, $MEMBER)
+                    ...
+          - pattern: |
+              def _required_report(...):
+                ...
+                $MISSING = config.missing(...)
+                ...
+                $MISSING = $OTHER
+                ...
+    paths:
+      include:
+        - /scripts/hive/config.py
+        - /scripts/hive/cli.py
+        - '*.test.py'

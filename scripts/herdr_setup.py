@@ -10,7 +10,6 @@ import tomlkit
 from tomlkit import TOMLDocument
 from tomlkit.items import Table
 
-INSTALL_COMMAND = "curl -fsSL https://herdr.dev/install.sh | sh"
 INTEGRATIONS = ("claude", "codex")
 RESUME_ENV = "AGENTIHOOKS_HERDR_RESUME"
 
@@ -28,8 +27,17 @@ def binary() -> str | None:
     return herdr_host.binary()
 
 
-def choice() -> bool | None:
-    herdr = _install_module()._load_state().get("herdr")
+def choice(environ: dict[str, str] | None = None) -> bool | None:
+    if environ is None:
+        herdr = _install_module()._load_state().get("herdr")
+    else:
+        import json
+
+        home = Path(environ.get("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks")))
+        try:
+            herdr = json.loads((home / "state.json").read_text()).get("herdr")
+        except (OSError, ValueError):
+            return None
     return herdr.get("enabled") if isinstance(herdr, dict) else None
 
 
@@ -66,12 +74,27 @@ def integration_files() -> dict[str, bytes | None]:
 
 
 def install() -> int:
-    print(f"[herdr] installing: {INSTALL_COMMAND}")
-    rc = subprocess.run(["sh", "-c", INSTALL_COMMAND]).returncode
-    if rc == 0 and binary() is None:
-        print("[herdr] installed, but herdr is not on PATH; add ~/.local/bin to PATH", file=sys.stderr)
+    import platform
+    from tempfile import TemporaryDirectory
+
+    from scripts.herdr_policy import load
+    from scripts.swarm_v2.worker_image import install_tools
+
+    if platform.system() != "Linux" or platform.machine() not in {"x86_64", "amd64"}:
+        print("[herdr] the shared artifact requires Linux amd64", file=sys.stderr)
         return 1
-    return rc
+    exe = binary()
+    destination = Path(exe).parent if exe and os.access(Path(exe).parent, os.W_OK) else Path.home() / ".local" / "bin"
+    destination.mkdir(parents=True, exist_ok=True)
+    try:
+        with TemporaryDirectory(prefix=".herdr-", dir=destination) as folder:
+            staged = Path(folder)
+            install_tools({"tools": {"herdr": load()["artifact"]}}, staged)
+            (staged / "herdr").replace(destination / "herdr")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"[herdr] installation failed: {error}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def config_path() -> Path:
@@ -133,12 +156,16 @@ def _resume(doc: TOMLDocument, changed: list[str]) -> None:
 
 
 def apply_config(path: Path) -> list[str]:
+    from scripts.herdr_policy import load
+
     doc = tomlkit.parse(path.read_bytes().decode()) if path.exists() else tomlkit.document()
     changed: list[str] = []
-    ui = _table(doc, "ui")
-    if "copy_on_select" not in ui:
-        ui["copy_on_select"] = False
-        changed.append("copy_on_select = false")
+    for section, values in load()["config"].items():
+        table = _table(doc, section)
+        for key, value in values.items():
+            if key not in table or table[key] != value:
+                table[key] = value
+                changed.append(f"{section}.{key} = {str(value).lower()}")
     _resume(doc, changed)
     if changed:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -174,22 +201,26 @@ def configure() -> int:
 
 
 def init_step(flag: str, interactive: bool) -> None:
-    """Configure herdr wherever it is installed; a missing herdr is installed when the flag or the one-time answer
-    says so."""
+    from scripts.herdr_policy import installed_version, load
+
     if flag in ("yes", "no"):
         record(flag == "yes")
     elif binary() is None and choice() is None and interactive:
         answer = input("Install herdr, the terminal runtime agentihooks opens agents in? [Y/n] ").strip().lower()
         record(answer not in ("n", "no"))
-    if binary() is None and (choice() is not True or install() != 0):
+    if choice() is False:
         return
+    exe = binary()
+    if installed_version(exe) != load()["artifact"]["version_output"]:
+        if (exe is None and choice() is not True) or install() != 0:
+            return
     configure()
 
 
 def status() -> int:
     exe = binary()
     print(f"binary={exe or 'missing'}")
-    print(f"enabled={str(exe is not None).lower()}")
+    print(f"enabled={str(exe is not None and choice() is not False).lower()}")
     for name, state in integration_status().items():
         if name in INTEGRATIONS:
             print(f"integration.{name}={state}")
@@ -198,16 +229,29 @@ def status() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks herdr", description="Install and configure herdr")
-    parser.add_argument("action", nargs="?", choices=("status", "install", "configure", "enable"))
+    parser.add_argument(
+        "action", nargs="?", choices=("status", "install", "configure", "enable", "disable", "check", "apply")
+    )
     args = parser.parse_args(argv)
     if args.action is None:
         if binary() is None and sys.stdin.isatty():
             answer = input("herdr is not installed. Install it now? [Y/n] ").strip().lower()
             init_step("no" if answer in ("n", "no") else "yes", interactive=False)
         return status()
+    if args.action == "disable":
+        record(False)
+        return 0
+    if args.action == "check":
+        from scripts.herdr_policy import check
+
+        return check(binary(), config_path())
+    if args.action == "apply":
+        apply_config(config_path())
+        return 0
     if args.action == "status":
         return status()
-    record(True)
+    if args.action == "enable":
+        record(True)
     if args.action == "install" or binary() is None:
         rc = install()
         if rc != 0:

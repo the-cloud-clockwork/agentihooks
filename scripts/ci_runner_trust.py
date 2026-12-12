@@ -19,6 +19,8 @@ POOLS = ("anton-oss", "anton-oss-light", "anton-oss-batch")
 SHARED = "the-cloud-clockwork/.github/.github/workflows/semgrep-reusable.yml@main"
 HOSTED_SHARED = frozenset({"the-cloud-clockwork/agentihooks/.github/workflows/docs-sanity.yml@main"})
 QUEUE_POOLS = {"anton-oss": "anton-oss-queue"}
+DOCKER_POOLS = {"anton-oss-batch": "anton-oss"}
+DOCKER_OUTPUT = "needs.mutation-plan.outputs.docker"
 GUARD = (
     "github.event_name != 'pull_request_target' && "
     "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && "
@@ -268,7 +270,9 @@ def _hosted(runner: object) -> bool:
     )
 
 
-def selector(policy: dict[str, Any], pool: str, queue: bool = False, *, trusted_reruns: bool = False) -> str:
+def selector(
+    policy: dict[str, Any], pool: str, queue: bool = False, *, trusted_reruns: bool = False, docker: bool = False
+) -> str:
     members = json.dumps(policy["actors"], separators=(",", ":"))
     queue_actor = policy["queue_actor"]
     condition = (
@@ -284,6 +288,8 @@ def selector(policy: dict[str, Any], pool: str, queue: bool = False, *, trusted_
             f"(github.triggering_actor == '{queue_actor}' || contains(fromJSON('{members}'), github.triggering_actor))",
         )
     label = f"(github.event_name == 'merge_group' && '{QUEUE_POOLS[pool]}' || '{pool}')" if queue else f"'{pool}'"
+    if docker:
+        label = f"({DOCKER_OUTPUT} == 'true' && '{DOCKER_POOLS[pool]}' || '{pool}')"
     return "${{ " + condition + " && " + label + " || 'ubuntu-latest' }}"
 
 
@@ -291,9 +297,10 @@ def selectors(policy: object, pool: str) -> set[str]:
     if not isinstance(policy, dict):
         return set()
     return {
-        _compact(selector(cast(dict[str, Any], policy), pool, queue, trusted_reruns=reruns))
+        _compact(selector(cast(dict[str, Any], policy), pool, queue, trusted_reruns=reruns, docker=docker))
         for queue in (False, pool in QUEUE_POOLS)
         for reruns in (False, True)
+        for docker in (False, pool in DOCKER_POOLS and not queue)
     }
 
 

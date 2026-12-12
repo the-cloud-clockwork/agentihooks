@@ -32,6 +32,44 @@ tick feature's record itself. For any other new feature, write the entry
 object alone, without a `features` list around it, to a new file at that
 path, and leave `feature-map.json` unchanged.
 
+## Preserve untouched entries
+
+The tick scaffold inserts a missing feature or adds its test node to the selected
+feature's `tests` list. For inline entries it replaces only that entry's JSON,
+keeping every surrounding byte, including unrelated entries, unchanged. With
+fragments enabled, it writes only the selected feature's record when the root
+map has no inline entry for that id.
+
+For example, scaffold a step using a new feature id to insert its record:
+
+```bash
+python -m scripts.tick.new_step "probe widgets" --group widgets --lane tick \
+  --interval 120 --effects ledger,inbox --feature tick-step-widgets --module widgets
+```
+
+Using an existing feature id instead adds the new test node to that entry.
+The other scaffold artefacts still change as described in
+[Tick step scaffold](tick-step-scaffold.md). Avoid serializing the whole feature
+map to add or update one entry.
+
+The base comparison gate rejects an entry whose decoded JSON value is unchanged
+but whose serialized JSON text differs. This covers inline entries and fragment
+records, including indentation, object key order, Unicode escaping and line
+endings inside an entry. New entries and real content changes remain allowed.
+
+Run the gate with `BASE_TREE` set to the base checkout directory containing
+`feature-map.json` and its fragment records:
+
+```bash
+python -m scripts.feature_map --root . --base "$BASE_TREE"
+```
+
+A clean addition passes. Reformatting an unchanged entry fails with
+`feature map serialization churn in unchanged entries` followed by its id.
+Restore that entry's original serialization and rerun. The pull request gate
+supplies the base checkout; omitting `--base` checks links and metadata without
+comparing serialization.
+
 ## Origins
 
 Every entry names where it came from in `origin`:

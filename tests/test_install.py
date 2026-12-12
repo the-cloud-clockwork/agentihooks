@@ -374,7 +374,9 @@ class TestClaudeRouting:
         assert lines[2].split()[:6] == ["1", "codex", "default", "subscription", "SIGNED_OUT", "0/-"]
         assert lines[3].split()[:6] == ["2", "codex", "alpha", "subscription", "NORMAL", "2/6"]
 
-    def test_cmd_balance_without_claude_tokens_still_lists_an_interactive_master(self, monkeypatch, capsys):
+    def test_cmd_balance_without_claude_tokens_still_lists_an_interactive_master(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         from scripts import agents_quota
         from scripts import claude_quota_balancer as balancer
         from scripts.routing import master_account

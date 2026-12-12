@@ -29,6 +29,7 @@ def test_wheel_install_links_its_own_cli_without_the_package_index(wheel_install
     assert printed == [f"  [OK] CLI linked: {link} -> {target}"]
 
 
+@pytest.mark.feature("hive-worker-runs-its-image-release")
 def test_a_stale_cli_link_is_replaced(wheel_install, tmp_path):
     target, link, printed = wheel_install
     link.parent.mkdir(parents=True)

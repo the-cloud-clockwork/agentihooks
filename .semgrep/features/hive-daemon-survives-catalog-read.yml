@@ -1,0 +1,26 @@
+rules:
+  - id: feature-hive-daemon-survives-catalog-read
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hive daemon publishes its config snapshot inside every heartbeat, and the snapshot reads the OpenBao shared
+      settings catalog. publish_config must call config.publish inside a try that catches both openbao_kv.OpenBaoError
+      and registry.HiveError, so an OpenBao outage, a forbidden answer or a missing catalog never ends the daemon's
+      heartbeat and order consumption.
+    patterns:
+      - pattern: |
+          def publish_config(...):
+            ...
+      - pattern-not: |
+          def publish_config(...):
+            ...
+            try:
+              ...
+              config.publish(...)
+              ...
+            except (openbao_kv.OpenBaoError, registry.HiveError) as $EXC:
+              ...
+    paths:
+      include:
+        - /scripts/hive/daemon.py
+        - '*.test.py'

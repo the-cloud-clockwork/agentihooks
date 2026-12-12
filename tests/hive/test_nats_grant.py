@@ -764,7 +764,7 @@ def test_remove_revokes_with_the_plan_signer(admin, monkeypatch):
         "member: revoked",
         f"signer: {remove.NO_SIGNER}",
     ]
-    assert calls == [(admin, "m1", signed, False)]
+    assert calls == [(admin, "m1", signed, False, None)]
 
 
 def _claims(jwt: str) -> dict:
