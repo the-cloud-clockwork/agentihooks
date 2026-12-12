@@ -9,8 +9,6 @@ from hooks.context import master_checkpoints as capture
 from hooks.context import master_coding
 from scripts.swarm import checkpoints, runtime
 
-pytestmark = pytest.mark.feature("master-interaction-checkpoints")
-
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -20,6 +18,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_pinned_identity_precedes_environment_and_empty_identity_is_a_string(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -33,6 +32,7 @@ def test_pinned_identity_precedes_environment_and_empty_identity_is_a_string(
     assert capture.slug_for("unbound") == ""
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_missing_identity_or_words_never_creates_a_checkpoint(home: Path) -> None:
     for payload in ({}, {"prompt": "words"}, {"session_id": "s"}, {"session_id": "s", "prompt": ""}):
         capture.prompt(payload, True)
@@ -40,6 +40,7 @@ def test_missing_identity_or_words_never_creates_a_checkpoint(home: Path) -> Non
     assert list(home.rglob("*.md")) == []
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_prompt_without_transcript_keeps_an_empty_association_and_stop_without_answer_completes_it(home: Path) -> None:
     capture.prompt({"session_id": "s", "prompt": "operator"}, True)
     turn = checkpoints.pending("sw", "s")
@@ -49,6 +50,7 @@ def test_prompt_without_transcript_keeps_an_empty_association_and_stop_without_a
     assert (checkpoints.directory("sw") / turn.record).read_bytes().decode().endswith("\n## Master\n\n")
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_capture_uses_strict_secret_scanning_on_both_words_and_answer(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -88,12 +90,14 @@ def test_capture_uses_strict_secret_scanning_on_both_words_and_answer(
         ),
     ],
 )
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_final_text_distinguishes_final_answers_from_partial_and_nonfinal_records(
     entry: dict[str, Any], answer: str | None
 ) -> None:
     assert capture.final_text(entry) == answer
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_empty_and_malformed_transcripts_return_empty_and_emit_only_a_safe_diagnostic(
     home: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -107,3 +111,17 @@ def test_empty_and_malformed_transcripts_return_empty_and_emit_only_a_safe_diagn
     assert [(row.name, row.getMessage()) for row in caplog.records] == [
         (capture.__name__, "checkpoint transcript malformed record")
     ]
+
+
+@pytest.mark.feature("master-interaction-checkpoints")
+def test_capture_uses_the_pinned_swarm_after_environment_changes(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    master_coding.record_seat("s", "pinned", "master@000001-1001")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "worker")
+    capture.prompt({"session_id": "s", "prompt": "operator"}, True)
+    turn = checkpoints.pending("pinned", "s")
+    assert turn is not None
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    capture.stop({"session_id": "s", "last_assistant_message": "master"})
+    assert checkpoints.pending("pinned", "s") is None
+    assert (checkpoints.directory("pinned") / turn.record).read_bytes().decode().endswith("\n## Master\nmaster\n")
+    assert not checkpoints.directory("sw").exists()

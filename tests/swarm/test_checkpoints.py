@@ -7,8 +7,6 @@ import pytest
 
 from scripts.swarm import checkpoints, runtime
 
-pytestmark = pytest.mark.feature("master-interaction-checkpoints")
-
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -16,6 +14,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_session_associations_are_canonical_stable_and_separate(home: Path) -> None:
     path = checkpoints.pending_path("sw", "one")
     assert path.parent == home / "sw" / "master" / "checkpoints" / ".pending"
@@ -27,6 +26,7 @@ def test_session_associations_are_canonical_stable_and_separate(home: Path) -> N
     checkpoints.forget("sw", "one")
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_lock_holds_the_canonical_session_lock_and_releases_it(home: Path) -> None:
     lock = checkpoints.pending_path("sw", "one").with_suffix(".lock")
     for _ in range(2):
@@ -38,6 +38,7 @@ def test_lock_holds_the_canonical_session_lock_and_releases_it(home: Path) -> No
             fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_begin_preserves_dated_unicode_words_and_the_transcript_byte_offset(home: Path) -> None:
     transcript = home / "transcript.jsonl"
     transcript.write_bytes("older é answer\n".encode())
@@ -60,6 +61,7 @@ def test_begin_preserves_dated_unicode_words_and_the_transcript_byte_offset(home
     assert record.read_bytes().decode() == text
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_missing_transcript_begins_at_zero_and_forget_keeps_the_record(home: Path) -> None:
     transcript = str(home / "missing.jsonl")
     checkpoints.begin("sw", "one", "operator", transcript)
@@ -71,6 +73,7 @@ def test_missing_transcript_begins_at_zero_and_forget_keeps_the_record(home: Pat
     assert (checkpoints.directory("sw") / turn.record).is_file()
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_finish_appends_only_to_its_pending_session_and_is_idempotent(home: Path) -> None:
     checkpoints.begin("sw", "one", "first operator")
     first = checkpoints.pending("sw", "one")
@@ -91,6 +94,7 @@ def test_finish_appends_only_to_its_pending_session_and_is_idempotent(home: Path
     checkpoints.finish("sw", "missing", "no record")
 
 
+@pytest.mark.feature("master-interaction-checkpoints")
 def test_latest_defaults_to_three_complete_records_and_respects_an_explicit_limit(home: Path) -> None:
     root = checkpoints.directory("sw")
     root.mkdir(parents=True)

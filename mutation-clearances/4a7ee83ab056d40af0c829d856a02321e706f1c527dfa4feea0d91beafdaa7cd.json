@@ -1,0 +1,6 @@
+{
+  "hooks/context/master_checkpoints.py:hooks.context.master_checkpoints.x_slug_for:d1faaf3a2446ccd1c0476c523ebeee28754c9858e88b7dbea129147fe9b43405": {
+    "reader": "standards-reader",
+    "reason": "Valid pinned master identities return before this call; without a pin both variants use identical environment classification, so valid input output is unchanged."
+  }
+}

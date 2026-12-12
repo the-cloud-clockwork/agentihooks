@@ -21,9 +21,20 @@
     "tests/context/test_master_checkpoints.py::test_transcript_fallback_captures_each_supported_harness_final",
     "tests/context/test_master_checkpoints.py::test_nonfinal_transcript_messages_do_not_become_checkpoint_answers",
     "tests/context/test_master_checkpoints.py::test_missing_transcript_does_not_prevent_completing_a_checkpoint",
-    "tests/swarm/test_checkpoints.py",
-    "tests/context/test_checkpoint_helpers.py",
     "tests/seat_brief/test_checkpoints.py::test_checkpoint_help_limit_errors_and_default_three_records",
-    "tests/seat_brief/test_checkpoints.py::test_master_brief_keeps_small_checkpoints_whole_and_reserves_room_for_other_sections"
+    "tests/seat_brief/test_checkpoints.py::test_master_brief_keeps_small_checkpoints_whole_and_reserves_room_for_other_sections",
+    "tests/swarm/test_checkpoints.py::test_session_associations_are_canonical_stable_and_separate",
+    "tests/swarm/test_checkpoints.py::test_lock_holds_the_canonical_session_lock_and_releases_it",
+    "tests/swarm/test_checkpoints.py::test_begin_preserves_dated_unicode_words_and_the_transcript_byte_offset",
+    "tests/swarm/test_checkpoints.py::test_missing_transcript_begins_at_zero_and_forget_keeps_the_record",
+    "tests/swarm/test_checkpoints.py::test_finish_appends_only_to_its_pending_session_and_is_idempotent",
+    "tests/swarm/test_checkpoints.py::test_latest_defaults_to_three_complete_records_and_respects_an_explicit_limit",
+    "tests/context/test_checkpoint_helpers.py::test_pinned_identity_precedes_environment_and_empty_identity_is_a_string",
+    "tests/context/test_checkpoint_helpers.py::test_missing_identity_or_words_never_creates_a_checkpoint",
+    "tests/context/test_checkpoint_helpers.py::test_prompt_without_transcript_keeps_an_empty_association_and_stop_without_answer_completes_it",
+    "tests/context/test_checkpoint_helpers.py::test_capture_uses_strict_secret_scanning_on_both_words_and_answer",
+    "tests/context/test_checkpoint_helpers.py::test_final_text_distinguishes_final_answers_from_partial_and_nonfinal_records",
+    "tests/context/test_checkpoint_helpers.py::test_empty_and_malformed_transcripts_return_empty_and_emit_only_a_safe_diagnostic",
+    "tests/context/test_checkpoint_helpers.py::test_capture_uses_the_pinned_swarm_after_environment_changes"
   ]
 }

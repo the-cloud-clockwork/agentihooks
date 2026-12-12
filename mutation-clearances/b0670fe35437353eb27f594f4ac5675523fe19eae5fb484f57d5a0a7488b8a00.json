@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/checkpoints.py:scripts.swarm.checkpoints.x_begin:64363625939018054bd88b6664bf6e34da14ee8afa722bedb836dbd488d7b6d4": {
+    "reader": "standards-reader",
+    "reason": "parents=None is false; root.mkdir already creates the direct parent before this mkdir, so valid input output is unchanged."
+  }
+}
