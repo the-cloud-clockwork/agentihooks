@@ -6,6 +6,7 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-respawn-backoff",
   "behaviour": "After three consecutive failed launches of a slave seat the slave seats step raises one ledger alert of source slave itemized by the slave seat, naming the master, the seat and the last launch error, and sends the paired master seat one inbox item saying bringing its slave back is its first priority; a raise or send the ledger or inbox refuses is retried after each later failed launch until it succeeds, and nothing is repeated once both succeeded; a live slave or a gone master seat closes the alert and the item, and the record clears once both closes succeeded.",
   "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm_ledger.ledger_alerts.check_raise, scripts.swarm_ledger.ledger_alerts.close_item",
+  "semgrep_rule": "feature-slave-respawn-alert",
   "tests": [
     "tests/tick/steps/test_slave_respawn.py::test_three_failures_raise_one_alert_and_one_master_item_and_a_fourth_raises_nothing",
     "tests/tick/steps/test_slave_respawn.py::test_a_live_slave_closes_the_alert_and_the_master_item_and_clears_the_record",
