@@ -342,6 +342,9 @@ jobs:
           python tests/chart_api.py deploy/helm/agentihooks-swarm
           python tests/ci_charts/api_checker_mutation.py
 
+      - name: Hive rollout hooks render their window, budget and refusals
+        run: python tests/chart_hive_rollout.py
+
       - name: Check out the protected grader
         env:
           BASE: ${{ inputs.base }}
