@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -29,7 +29,7 @@ def test_live_successors_in_every_worker_lane_are_counted_once(monkeypatch: pyte
     read = Mock(return_value=("mine", lane))
     monkeypatch.setattr(guard, "agent_environ", read)
     monkeypatch.setattr(guard, "hive_id", lambda: "host")
-    records = guard._records(store, live)
+    records = guard._records(store, cast(Any, live))
     assert len(records) == 2
     assert records[0] == ("mine", known)
     assert records[1][0] == "mine"
@@ -52,6 +52,7 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(monk
         ("other", AgentRecord("peer", "ci", "task", hive="host")),
         ("mine", AgentRecord("foreign", "eng", "task", hive="elsewhere")),
         ("mine", AgentRecord("master", "master", "", hive="host")),
+        ("mine", AgentRecord("slave", "slave", "", hive="host")),
     ]
     previous, measured, top = {"old": "measurement"}, {"current": "measurement"}, object()
     monkeypatch.setattr(local_slots, "occupancy", Mock(return_value=(2, 3)))
@@ -106,3 +107,33 @@ def test_atomic_claim_settles_expired_host_and_lane_claims_and_credits_the_worke
             setup.store,
             local_slots.Successor("workstation", setup.config.slug, "extra", 2, budgets=(budget,)),
         )
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("lane", ["master", "slave"])
+def test_successor_admission_preserves_non_worker_lane_exemptions(
+    setup: Any, monkeypatch: pytest.MonkeyPatch, lane: str
+) -> None:
+    monkeypatch.setattr(guard, "connect", lambda environ: setup.store)
+    monkeypatch.setattr(guard, "sessions", lambda: [])
+    monkeypatch.setattr(guard, "hive_id", lambda: "workstation")
+    env = {guard.SWARM: setup.config.slug, guard.LANE: lane, guard.SESSION: "not-live"}
+    guard.check(env, "successor", "claude", dry_run=True)
+    assert setup.store.redis.hgetall(local_slots.key("workstation")) == {}
+    assert guard._lane_limits(setup.store, guard.Scope("workstation", setup.config.slug, lane, "next"), []) == []
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_slave_records_do_not_consume_worker_lane_or_total_reservations() -> None:
+    store = Mock()
+    store.config.return_value = SimpleNamespace(max_eng=1, max_agents=1)
+    store.key.return_value = "mine:successor-admission"
+    records = [("mine", AgentRecord("slave", "slave", ""))]
+    scope = guard.Scope("host", "mine", "eng", "next")
+    limits = guard._lane_limits(store, scope, records)
+    assert limits == [guard.Limit("eng lane", 0, 1), guard.Limit("swarm max agents", 0, 1)]
+    guard.require_room(limits)
+    assert guard._budgets(store, scope, records) == (
+        local_slots.Budget("mine:successor-admission:eng", "eng lane", 1, frozenset()),
+        local_slots.Budget("mine:successor-admission:total", "swarm max agents", 1, frozenset()),
+    )

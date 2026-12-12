@@ -49,6 +49,12 @@
     "tests/hive/test_successor_reservations.py::test_successor_execution_reads_the_original_hive_and_checks_the_chosen_account",
     "tests/hive/test_successor_accounting.py::test_live_successors_in_every_worker_lane_are_counted_once",
     "tests/hive/test_successor_accounting.py::test_hive_limits_combine_live_and_placed_workers_with_measured_headroom",
-    "tests/hive/test_successor_accounting.py::test_atomic_claim_settles_expired_host_and_lane_claims_and_credits_the_worker"
+    "tests/hive/test_successor_accounting.py::test_atomic_claim_settles_expired_host_and_lane_claims_and_credits_the_worker",
+    "tests/hive/test_successor_reservations.py::test_a_live_unreserved_predecessor_credits_exactly_one_successor",
+    "tests/hive/test_successor_reservations.py::test_a_worker_cannot_claim_a_master_as_its_predecessor",
+    "tests/hive/test_successor_reservations.py::test_local_account_report_identifies_only_the_requested_live_execution",
+    "tests/hive/test_successor_reservations.py::test_handoff_passes_the_reserved_execution_to_the_successor",
+    "tests/hive/test_successor_accounting.py::test_successor_admission_preserves_non_worker_lane_exemptions",
+    "tests/hive/test_successor_accounting.py::test_slave_records_do_not_consume_worker_lane_or_total_reservations"
   ]
 }

@@ -136,3 +136,70 @@ def test_successor_execution_reads_the_original_hive_and_checks_the_chosen_accou
     assert args[:3] == ("next", "claude", "a")
     assert kwargs == {"master": False, "previous": "old"}
     bus.close.assert_called_once()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("observed", [False, True])
+def test_a_live_unreserved_predecessor_credits_exactly_one_successor(observed: bool) -> None:
+    report = {
+        "slots": [{"harness": "claude", "account": "a", "cap": 1}],
+        "sessions": {"claude:a": 1},
+    }
+    if observed:
+        report["sessions"]["_executions"] = {"claude:a": ["live-old"]}
+    bus = open_bus(BusConfig())
+    try:
+        slots = account_slots.Slots(cast(Bus, bus), "host", lambda: report)
+        assert slots.take("unknown", "claude", "a", previous="missing") is None
+        assert slots.take("next", "claude", "a", previous="live-old") == ("a" if observed else None)
+        assert slots.take("duplicate", "claude", "a", previous="live-old") is None
+    finally:
+        bus.close()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_a_worker_cannot_claim_a_master_as_its_predecessor() -> None:
+    report = {"slots": [{"harness": "claude", "account": "a", "cap": 1}], "sessions": {"claude:a": 0}}
+    bus = open_bus(BusConfig())
+    try:
+        slots = account_slots.Slots(cast(Bus, bus), "host", lambda: report)
+        assert slots.take("master", "claude", "a", master=True) == "a"
+        assert slots.take("worker", "claude", "a", previous="master") == "a"
+        entry = bus.state("account-slots").get(account_slots.key("claude", "a"))
+        assert entry is not None
+        assert set(json.loads(entry.value)["holders"]) == {"master", "worker"}
+    finally:
+        bus.close()
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_local_account_report_identifies_only_the_requested_live_execution(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import account_sessions
+    from scripts.hive import daemon
+    from scripts.swarm import store
+
+    processes = {"claude": {7: "a", 8: "b"}, "codex": {9: "c"}}
+    monkeypatch.setattr(account_sessions, "local_processes", lambda: processes)
+    observed = Mock(return_value={"sessions": {"claude:a": 1, "claude:b": 1, "codex:c": 1}})
+    executions = Mock(return_value={"claude:b": ["stored"]})
+    connect = Mock()
+    monkeypatch.setattr(daemon, "observe", observed)
+    monkeypatch.setattr(daemon, "_executions", executions)
+    monkeypatch.setattr(store, "connect", connect)
+    report = account_slots._reading("host", "pid:host:7")
+    assert report["sessions"]["_executions"] == {"claude:a": ["pid:host:7"], "claude:b": ["stored"]}
+    observed.assert_called_once_with(processes=processes)
+    executions.assert_called_once_with(connect.return_value.redis, "host", processes)
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+def test_handoff_passes_the_reserved_execution_to_the_successor(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import init_agent
+
+    check = Mock()
+    monkeypatch.setattr(guard, "check", check)
+    args = init_agent.argparse.Namespace(handoff=True, dry_run=False, execution="reserved-next")
+    env = {"preserved": "value"}
+    init_agent._check_successor(args, env, "next", "codex")
+    check.assert_called_once_with(env, "next", "codex", dry_run=False)
+    assert env == {"preserved": "value", guard.MARK: "1", account_slots.EXECUTION_ENV: "reserved-next"}
