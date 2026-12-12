@@ -150,6 +150,7 @@ class InboxStore:
         session_id: str = "",
         world: str | None = None,
         scheduler_cron: bool = False,
+        keep_seat: bool = False,
     ) -> None:
         """world is the hive member whose keys hold this inbox, '' for the controller's; it defaults to this process's
         own member."""

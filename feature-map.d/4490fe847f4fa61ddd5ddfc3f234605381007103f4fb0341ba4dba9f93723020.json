@@ -1,0 +1,14 @@
+{
+  "id": "masters-channel-notice-skips-slave",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3015",
+  "behaviour": "A masters channel post notifies every other occupied master seat in that seat's own inbox, even while the seat's slave is live: MastersChannel.post sends its notices through an InboxStore built with keep_seat, which skips the slave reroute in InboxStore.send and carries the switch on a cross world forward. A store without the switch still reroutes a master seat item to its live slave.",
+  "seam": "scripts.swarm_v2.masters_channel.MastersChannel.post, scripts.inbox.store.InboxStore.send",
+  "semgrep_rule": "feature-masters-channel-notice-skips-slave",
+  "tests": [
+    "tests/test_swarm_v2_masters_channel.py::test_a_post_reaches_the_master_and_never_its_live_slave",
+    "tests/test_swarm_v2_masters_channel.py::test_a_post_with_a_finished_slave_still_reaches_the_master",
+    "tests/inbox/test_keep_seat_send.py::test_keep_seat_send_stays_on_the_master_seat_while_its_slave_is_live",
+    "tests/inbox/test_keep_seat_send.py::test_default_send_still_reroutes_to_the_live_slave"
+  ]
+}
