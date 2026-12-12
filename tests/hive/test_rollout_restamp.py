@@ -579,8 +579,9 @@ def test_a_hook_whose_digest_never_appears_reads_thirty_times_and_keeps_nothing(
     hive = Hive()
     reads = digest_posted_on_read(hive, None)
     monkeypatch.setenv("POD_NAME", "hook")
-    rollout.keep(hive, "hive", "worker", "2.17.1460")
+    assert rollout.own_image(hive, "hive") == ""
     assert (len(reads), sleeps) == (30, [1] * 29)
+    rollout.keep(hive, "hive", "worker", "2.17.1460")
     assert hive.writes == []
 
 
