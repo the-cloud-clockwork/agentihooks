@@ -349,3 +349,47 @@ def test_release_keeps_waiter_renewals_and_checks_ownership_after_the_probe(
     assert probes == [120]
     if cluster.lease is not None:
         assert waiters(cluster) == {"waiting": {"started": started, "renewed": started + 120}}
+
+
+@pytest.mark.feature("hive-rollout-wait-order")
+@pytest.mark.parametrize("conflicts", [1, 3])
+def test_release_preserves_the_first_probe_failure_when_its_marker_conflicts(
+    monkeypatch: pytest.MonkeyPatch, conflicts: int
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clock = wall_clock(monkeypatch, module, lambda now: None)
+    module.acquire(cluster, "default", "shared", "holder", timeout=0)
+    failure = RuntimeError(module.PROBE_FAILED)
+    probes: list[float] = []
+    marker_writes = 0
+    original = cluster.request
+    waiting = {"waiting": {"started": clock[0] - 10, "renewed": clock[0]}}
+
+    def probe(api: Any, namespace: str, deployments: list[Any], seconds: float) -> None:
+        probes.append(seconds)
+        if len(probes) == 1:
+            raise failure
+
+    def request(method: str, path: str, body: Any = None) -> Any:
+        nonlocal marker_writes
+        if method == "PUT" and module.RELEASE_FAILED_ANNOTATION in body["metadata"].get("annotations", {}):
+            marker_writes += 1
+            if marker_writes <= conflicts:
+                queued(cluster, waiting)
+                cluster.lease["metadata"]["resourceVersion"] = str(marker_writes)
+                raise module.Conflict()
+        return original(method, path, body)
+
+    monkeypatch.setattr(cluster, "request", request)
+    monkeypatch.setattr(module, "start_probe", probe)
+    with pytest.raises(RuntimeError) as caught:
+        module.release(cluster, "default", "shared", "holder", "hive", "own", start_probe_seconds=120)
+    assert caught.value is failure
+    assert probes == [120]
+    assert marker_writes == min(conflicts + 1, module.WRITE_ATTEMPTS)
+    assert cluster.lease["spec"]["holderIdentity"] == "holder"
+    annotations = cluster.lease["metadata"]["annotations"]
+    assert module.HEALTHY_ANNOTATION not in annotations
+    assert annotations.get(module.RELEASE_FAILED_ANNOTATION) == ("1" if conflicts == 1 else None)
+    assert waiters(cluster) == waiting
