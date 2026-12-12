@@ -142,7 +142,7 @@ def test_a_legacy_folder_goes_once_unused_and_the_name_links_to_the_current_home
 
 
 @pytest.mark.feature("profile-home-retire-unshipped")
-def test_retire_removes_every_home_and_the_name_and_keeps_codex_rollouts(root):
+def test_retire_removes_every_home_and_the_name_and_keeps_codex_rollouts(root: Path) -> None:
     current = homes.fresh(root, "smith", {"n": 1})
     homes.promote(root, "smith", current)
     _write(current / "codex" / "sessions" / "rollout-1-abc.jsonl", "{}")
@@ -156,7 +156,7 @@ def test_retire_removes_every_home_and_the_name_and_keeps_codex_rollouts(root):
 
 
 @pytest.mark.feature("profile-home-retire-unshipped")
-def test_retire_removes_a_legacy_folder(root):
+def test_retire_removes_a_legacy_folder(root: Path) -> None:
     legacy = _write(root / "smith" / "claude" / "settings.json", "{}").parent.parent
 
     assert homes.retire(root, "smith")
@@ -166,7 +166,9 @@ def test_retire_removes_a_legacy_folder(root):
 
 @pytest.mark.feature("profile-home-retire-unshipped")
 @pytest.mark.parametrize("held", ["live", "grace"])
-def test_retire_spares_a_home_in_use_or_inside_the_launch_grace(root, monkeypatch, held):
+def test_retire_spares_a_home_in_use_or_inside_the_launch_grace(
+    root: Path, monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
     home = homes.fresh(root, "smith", {})
     homes.promote(root, "smith", home)
     if held == "live":

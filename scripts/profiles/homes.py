@@ -128,3 +128,7 @@ def collect(root: Path, name: str) -> None:
             continue
         if not any(path.is_relative_to(home.resolve()) for path in live):
             shutil.rmtree(home)
+
+
+def retire(root: Path, name: str) -> bool:
+    return False
