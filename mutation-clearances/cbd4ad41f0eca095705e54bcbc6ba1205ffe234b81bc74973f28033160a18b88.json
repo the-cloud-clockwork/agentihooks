@@ -1,5 +1,5 @@
 {
-  "hooks/context/conditions.py:hooks.context.conditions.x__git_reason__mutmut_82:d92874eafebec7785931d47e6588cd1a93991b64908f2fba4193ee317fb21c3b": {
+  "hooks/context/conditions.py:hooks.context.conditions.x__git_reason:d92874eafebec7785931d47e6588cd1a93991b64908f2fba4193ee317fb21c3b": {
     "reader": "standards_reader",
     "reason": "Drops --name-only from git diff <remote> -- <name>. The result is only tested for truthiness: the full patch is non empty exactly when the name only listing is non empty, since both list the single path only when it differs from the remote. The returned reason is identical on every input."
   }
