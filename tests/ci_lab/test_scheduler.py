@@ -2607,6 +2607,7 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
 
     def s3(name: str, **options: Any) -> str:
         calls["s3"] = (name, options)
+        calls.setdefault("s3 configs", []).append(options["config"])
         return "s3 client"
 
     class Events:
@@ -2727,7 +2728,16 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     assert found.queue.client is client and leases.queue is found.queue
     assert leases.pods is found.ports.pods
     assert isinstance(leases.manifests, partial)
-    assert (leases.manifests.func, leases.manifests.args) == (scheduler.stored_manifest, (found.objects,))
+    assert leases.manifests.func is scheduler.stored_manifest
+    (lease_objects,) = leases.manifests.args
+    assert (lease_objects.client, lease_objects.bucket, lease_objects.prefix) == ("s3 client", "bucket", "")
+    pass_config, lease_config = calls["s3 configs"][-2:]
+    assert (pass_config.read_timeout, pass_config.connect_timeout) == (60, 60)
+    assert (lease_config.connect_timeout, lease_config.read_timeout, lease_config.retries) == (
+        5,
+        5,
+        {"total_max_attempts": 1},
+    )
     assert routes == lease_api.ControlRoutes(client, "tok", scheduler._now_ms)
     assert (leases.ttl_ms, leases.poll_ms) == (scheduler.LEASE_TTL_MS, scheduler.LEASE_POLL_MS)
     assert leases.clock() == 1_000_250 and clock() == 1_000_250

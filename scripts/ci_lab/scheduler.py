@@ -193,6 +193,7 @@ POST_HOLD_MS = 60_000
 INTERVAL_S = 2.0
 LEASE_TTL_MS = 120_000
 LEASE_POLL_MS = 500
+LEASE_STORE_LIMITS: dict[str, Any] = {"connect_timeout": 5, "read_timeout": 5, "retries": {"total_max_attempts": 1}}
 UNIT_ESTIMATE_S = 60.0
 READY_MS = 2 * lease_api.MAX_WAIT_MS
 REFRESH_MS = 15_000
@@ -2919,9 +2920,9 @@ def _sleep_ms(ms: int) -> None:
     time.sleep(ms / 1000)
 
 
-def storage(environ: Mapping[str, str]) -> S3Objects:
+def storage(environ: Mapping[str, str], limits: Mapping[str, Any] | None = None) -> S3Objects:
     """Return the lab objects in the MinIO bucket the environment names, through an S3 client that signs worker
-    upload URLs with SigV4 over the host alone, so a worker PUT may carry any Content-Type."""
+    upload URLs with SigV4 over the host alone, so a worker PUT may carry any Content-Type, within botocore limits."""
     import boto3  # pyright: ignore[reportMissingTypeStubs]
     from botocore.config import Config  # pyright: ignore[reportMissingTypeStubs]
 
@@ -2929,7 +2930,7 @@ def storage(environ: Mapping[str, str]) -> S3Objects:
         "s3",
         endpoint_url=environ[MINIO_ENDPOINT],
         region_name="us-east-1",
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, **(limits or {})),
         aws_access_key_id=environ[MINIO_ACCESS_KEY],
         aws_secret_access_key=environ[MINIO_SECRET_KEY],
     )
@@ -2953,7 +2954,7 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     relaying = relay.build(environ, scheduler, heads.consumer(relay.DURABLE, relay.SUBJECT))
     if environ.get(REINDEX_ON_START) == "true":
         print(f"reindexed {scheduler.store.reindex()} verdicts", flush=True)
-    manifests = partial(stored_manifest, scheduler.objects)
+    manifests = partial(stored_manifest, storage(environ, LEASE_STORE_LIMITS))
     leases = Leases(
         scheduler.queue,
         LEASE_TTL_MS,

@@ -861,6 +861,16 @@
       ]
     },
     {
+      "id": "lab-lease-manifest-store-bounded",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-hang",
+      "behaviour": "A lease reads a unit's stored manifest through an object store client with five second connect and read timeouts and one attempt, so a MinIO that accepts and never answers fails the lease call well inside the worker's sixty second lease timeout instead of holding the lease handler thread.",
+      "seam": "Scheduler service manifests port, storage limits, stored_manifest and Leases",
+      "tests": [
+        "tests/ci_lab/test_lease_store_timeout.py::test_a_lease_fails_within_its_store_timeout_when_minio_stalls"
+      ]
+    },
+    {
       "id": "lab-manifest-records-bounded",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-manifest-restore-redis-flood",
