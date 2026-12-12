@@ -1,0 +1,230 @@
+"""The slave-seats step relaunches a down slave first, backs off per seat, alerts once and closes the alert."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import fakeredis
+import pytest
+
+from scripts.inbox.store import InboxStore
+from scripts.swarm import prompt
+from scripts.swarm.runtime import HerdrRuntime
+from scripts.swarm.store import SLAVE, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.tick import Placed
+from scripts.swarm_v2 import slave_seats
+from scripts.tick import registry
+
+pytestmark = pytest.mark.unit
+
+SLUG = "sw"
+FRONT = f"master@{SLUG}"
+SLAVE_FRONT = f"slave@{SLUG}"
+MINUTE_MS = 60_000
+START_MS = 1_000_000
+
+
+class Ledger:
+    """A ledger client that records the alerts the step raises and closes."""
+
+    def __init__(self) -> None:
+        self.raised: list[tuple[str, str, str, str | None]] = []
+        self.closed: list[tuple[str, str, str]] = []
+
+    def raise_alert(self, slug: str, source: str, text: str, item: str | None = None) -> None:
+        self.raised.append((slug, source, text, item))
+
+    def close_item_alerts(self, slug: str, item: str, outcome: str) -> None:
+        self.closed.append((slug, item, outcome))
+
+
+class Runtime:
+    """A runtime with a full session slot pool whose spawns fail or succeed in the given order."""
+
+    def __init__(self, outcomes: list[str]) -> None:
+        self.outcomes = outcomes
+        self.live = {"sw-master-1"}
+        self.spawned: list[str] = []
+        self.tasks: list[dict[str, Any]] = []
+
+    def live_names(self) -> set[str]:
+        return set(self.live)
+
+    def has_capacity(self, config: SwarmConfig) -> bool:
+        return False
+
+    def spawn(self, config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> Placed:
+        self.spawned.append(name)
+        self.tasks.append(task)
+        if self.outcomes.pop(0) == "fail":
+            raise RuntimeError("no room on the host")
+        self.live.add(name)
+        return Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
+
+    def retire(self, agent: AgentRecord, homes: Any = ()) -> bool:
+        return True
+
+
+@pytest.fixture
+def swarm(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
+    from scripts.swarm import seat_crons
+
+    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
+    store.put_agent(
+        SLUG,
+        AgentRecord(
+            "sw-master-1",
+            "master",
+            "master",
+            seat=FRONT,
+            harness="claude",
+            model="opus",
+            account="acc-1",
+            effort="high",
+            state="working",
+        ),
+    )
+    store.seats.occupy(FRONT, "sw-master-1", at=1)
+    monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
+    monkeypatch.setattr(seat_crons, "on_slave_retired", lambda *args: None)
+    return store
+
+
+def _pass(swarm: RedisStore, runtime: Runtime, ledger: Ledger, now_ms: int) -> list[str]:
+    return slave_seats.run(SLUG, swarm.config(SLUG), swarm, runtime, {}, now_ms, ledger)
+
+
+def _record(swarm: RedisStore) -> dict[str, Any]:
+    found = swarm.redis.hget(swarm.key(SLUG, slave_seats.RESPAWN), SLAVE_FRONT)
+    return json.loads(found) if found else {}
+
+
+def _slaves(swarm: RedisStore) -> list[AgentRecord]:
+    return [agent for agent in swarm.agents(SLUG) if agent.lane == SLAVE]
+
+
+@pytest.mark.feature("slave-respawn-backoff")
+def test_a_failed_launch_records_one_failure_and_the_next_attempt_a_minute_out(swarm: RedisStore) -> None:
+    runtime = Runtime(["fail"])
+    actions = _pass(swarm, runtime, Ledger(), START_MS)
+    assert len(runtime.spawned) == 1
+    assert any("no room on the host" in line for line in actions)
+    record = _record(swarm)
+    assert (record["failures"], record["next_ms"]) == (1, START_MS + MINUTE_MS)
+    assert "no room on the host" in record["error"]
+    assert _slaves(swarm) == []
+
+
+@pytest.mark.feature("slave-respawn-backoff")
+def test_a_pass_inside_the_window_skips_the_seat_without_spawning(swarm: RedisStore) -> None:
+    runtime = Runtime(["fail", "ok"])
+    _pass(swarm, runtime, Ledger(), START_MS)
+    actions = _pass(swarm, runtime, Ledger(), START_MS + MINUTE_MS - 1)
+    assert len(runtime.spawned) == 1
+    assert actions == [slave_seats.WAITING.format(seat=SLAVE_FRONT, failures=1, at=START_MS + MINUTE_MS)]
+
+
+@pytest.mark.feature("slave-respawn-backoff")
+def test_the_window_grows_one_two_four_eight_then_stays_at_fifteen_minutes(swarm: RedisStore) -> None:
+    runtime = Runtime(["fail"] * 6)
+    now, windows = START_MS, []
+    for _ in range(6):
+        _pass(swarm, runtime, Ledger(), now)
+        record = _record(swarm)
+        windows.append((record["next_ms"] - now) // MINUTE_MS)
+        now = record["next_ms"]
+    assert windows == [1, 2, 4, 8, 15, 15]
+    assert _record(swarm)["failures"] == 6
+    assert [slave_seats.backoff_ms(n) // MINUTE_MS for n in range(1, 8)] == [1, 2, 4, 8, 15, 15, 15]
+
+
+@pytest.mark.feature("slave-respawn-backoff")
+def test_a_slave_that_fails_twice_is_placed_on_the_third_attempt_and_its_record_cleared(swarm: RedisStore) -> None:
+    runtime, ledger = Runtime(["fail", "fail", "ok"]), Ledger()
+    _pass(swarm, runtime, ledger, START_MS)
+    _pass(swarm, runtime, ledger, START_MS + MINUTE_MS)
+    actions = _pass(swarm, runtime, ledger, START_MS + 3 * MINUTE_MS)
+    [slave] = _slaves(swarm)
+    assert len(runtime.spawned) == 3
+    assert actions[-1] == slave_seats.SPAWNED.format(name=slave.name, seat=SLAVE_FRONT)
+    assert _record(swarm)["failures"] == 2
+    _pass(swarm, runtime, ledger, START_MS + 4 * MINUTE_MS)
+    assert _record(swarm) == {}
+    assert ledger.raised == [] and ledger.closed == []
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_three_failures_raise_one_alert_and_one_master_item_and_a_fourth_raises_nothing(swarm: RedisStore) -> None:
+    runtime, ledger = Runtime(["fail"] * 4), Ledger()
+    now = START_MS
+    for _ in range(2):
+        _pass(swarm, runtime, ledger, now)
+        now = _record(swarm)["next_ms"]
+    assert ledger.raised == []
+    actions = _pass(swarm, runtime, ledger, now)
+    [(slug, source, text, item)] = ledger.raised
+    assert (slug, source, item) == (SLUG, slave_seats.ALERT_SOURCE, SLAVE_FRONT)
+    assert "sw-master-1" in text and SLAVE_FRONT in text and "no room on the host" in text
+    assert slave_seats.ALERTED.format(seat=SLAVE_FRONT, master=FRONT) in actions
+    [message] = InboxStore(swarm.redis).inbox(FRONT)
+    assert SLAVE_FRONT in message.text and "first priority" in message.text
+    _pass(swarm, runtime, ledger, now + MINUTE_MS)
+    _pass(swarm, runtime, ledger, _record(swarm)["next_ms"])
+    assert len(ledger.raised) == 1
+    assert len(InboxStore(swarm.redis).inbox(FRONT)) == 1
+    assert _record(swarm)["failures"] == 4
+
+
+@pytest.mark.feature("slave-respawn-alert")
+def test_a_live_slave_closes_the_alert_and_the_master_item_and_clears_the_record(swarm: RedisStore) -> None:
+    runtime, ledger = Runtime(["fail", "fail", "fail", "ok"]), Ledger()
+    now = START_MS
+    for _ in range(4):
+        _pass(swarm, runtime, ledger, now)
+        now = _record(swarm)["next_ms"] if _record(swarm) else now
+    assert len(_slaves(swarm)) == 1 and len(ledger.raised) == 1 and ledger.closed == []
+    actions = _pass(swarm, runtime, ledger, now + MINUTE_MS)
+    assert ledger.closed and ledger.closed[0][:2] == (SLUG, SLAVE_FRONT)
+    assert slave_seats.RECOVERED.format(seat=SLAVE_FRONT) in actions
+    assert _record(swarm) == {}
+    [message] = InboxStore(swarm.redis).inbox(FRONT)
+    assert message.state != "pending"
+    _pass(swarm, runtime, ledger, now + 2 * MINUTE_MS)
+    assert len(ledger.closed) == 1
+
+
+@pytest.mark.feature("slave-placed-first")
+def test_a_full_session_slot_pool_never_refuses_a_slave_relaunch(swarm: RedisStore) -> None:
+    runtime = Runtime(["ok"])
+    actions = _pass(swarm, runtime, Ledger(), START_MS)
+    [slave] = _slaves(swarm)
+    assert actions == [slave_seats.SPAWNED.format(name=slave.name, seat=SLAVE_FRONT)]
+
+
+@pytest.mark.feature("slave-placed-first")
+def test_slave_seats_runs_ahead_of_every_placing_step_that_needs_drained_resume() -> None:
+    ordered = registry.ordered(registry.steps())
+    placing = [step.name for step in ordered if getattr(step, "placing", False) and "drained resume" in step.needs]
+    assert placing[0] == "slave-seats"
+    assert {"master down", "tick master", "master scale", "dispatch seat", "expert seats"} <= set(placing[1:])
+
+
+@pytest.mark.feature("slave-placed-first")
+def test_the_record_place_prepares_builds_a_real_slave_prompt_and_launch_arguments(
+    swarm: RedisStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import daemon
+
+    runtime = Runtime(["ok"])
+    _pass(swarm, runtime, Ledger(), START_MS)
+    [task], [name] = runtime.tasks, runtime.spawned
+    config = swarm.config(SLUG)
+    text = prompt.build(SLUG, config.repo, SLAVE, name, task)
+    assert text == prompt.build_slave(SLUG, config.repo, name, task)
+    assert task["title"] in text and "sw-master-1" in text and FRONT in text
+    monkeypatch.setattr(daemon, "local_checkout", lambda repo: repo)
+    argv = HerdrRuntime(home=tmp_path)._argv(config, name, "claude", text, f"{name}.md", "slave")
+    prompt_file = Path(argv[argv.index("--prompt-file") + 1])
+    assert prompt_file.read_text(encoding="utf-8") == text
+    assert argv[argv.index("--profile") + 1] == "slave"

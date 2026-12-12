@@ -58,6 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     master_actions = sub.add_parser("master").add_subparsers(dest="action", required=True)
     master_up = master_actions.add_parser("up")
     master_actions.add_parser("move").add_argument("--to", required=True)
+    master_actions.add_parser("revive").add_argument("seat", nargs="?")
     pick = master_up.add_mutually_exclusive_group()
     pick.add_argument("--last", dest="choice", action="store_const", const=master_launch.LAST, default="")
     pick.add_argument("--new", dest="choice", action="store_const", const=master_launch.NEW)

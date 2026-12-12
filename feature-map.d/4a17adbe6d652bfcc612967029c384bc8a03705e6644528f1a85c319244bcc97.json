@@ -1,0 +1,17 @@
+{
+  "id": "master-revive-shared-budget",
+  "origin": "regression",
+  "operator_words": "protect the slave against regression and give slaves retries so a slave is never down, the same as the master. When a master is down, the slave's first priority is to bring its master back.",
+  "ordered_at": "2026-12-12",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-revive-by-slave",
+  "behaviour": "Master respawns share one budget per master seat with the night watch, kept in the night watch state: three in a rolling hour, at least five minutes apart; the front door uses the night watch's own respawn list, so a slave revive and a night watch respawn count alike; a refused revive names the next allowed time.",
+  "seam": "scripts.swarm.health.night_watch.take_respawn, scripts.swarm.health.night_watch.next_respawn_ms, scripts.swarm.health.night_watch.respawn_key, scripts.swarm_v2.slave_seats.revive",
+  "semgrep_rule": "feature-master-revive-shared-budget",
+  "tests": [
+    "tests/tick/steps/test_master_revive.py::test_a_revive_inside_five_minutes_of_the_last_respawn_names_the_next_allowed_time",
+    "tests/tick/steps/test_master_revive.py::test_the_night_watch_respawns_count_against_the_slave_revive",
+    "tests/tick/steps/test_master_revive.py::test_a_numbered_seat_keeps_its_own_budget_list",
+    "tests/tick/steps/test_master_revive.py::test_the_take_bumps_the_night_watch_generation_and_drops_respawns_older_than_an_hour",
+    "tests/tick/steps/test_master_revive.py::test_next_respawn_time_follows_three_an_hour_five_minutes_apart"
+  ]
+}

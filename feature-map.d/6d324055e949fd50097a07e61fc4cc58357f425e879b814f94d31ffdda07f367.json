@@ -1,0 +1,18 @@
+{
+  "id": "slave-survives-master-down",
+  "origin": "regression",
+  "operator_words": "protect the slave against regression and give slaves retries so a slave is never down, the same as the master. When a master is down, the slave's first priority is to bring its master back.",
+  "ordered_at": "2026-12-12",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-revive-by-slave",
+  "behaviour": "A live slave whose master seat is configured but empty stays for a thirty minute revive window and gets one urgent wake item per down episode naming the revive command; it is retired when the window ends with the revive alert raised, and at once when its master seat is removed.",
+  "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats._retire_orphans, scripts.swarm_v2.slave_seats.down_records",
+  "semgrep_rule": "feature-slave-survives-master-down",
+  "tests": [
+    "tests/tick/steps/test_master_revive.py::test_a_down_master_keeps_its_live_slave_inside_the_revive_window",
+    "tests/tick/steps/test_master_revive.py::test_the_slave_is_retired_once_the_window_ends_with_the_alert_raised",
+    "tests/tick/steps/test_master_revive.py::test_the_window_end_without_a_raised_alert_keeps_the_slave",
+    "tests/tick/steps/test_master_revive.py::test_one_wake_item_per_down_episode_names_the_revive_command",
+    "tests/tick/steps/test_master_revive.py::test_a_down_master_with_no_live_slave_opens_no_episode",
+    "tests/swarm/test_slave_seats.py::test_a_pass_retires_the_slave_of_a_removed_master_seat_at_once"
+  ]
+}

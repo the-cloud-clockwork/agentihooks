@@ -1,0 +1,14 @@
+{
+  "id": "slave-respawn-alert",
+  "origin": "regression",
+  "operator_words": "When a slave is down, the master's first priority is to bring its slave back.",
+  "ordered_at": "2026-12-12",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-respawn-backoff",
+  "behaviour": "After three consecutive failed launches of a slave seat the slave seats step raises one ledger alert of source slave itemized by the slave seat, naming the master, the seat and the last launch error, and sends the paired master seat one inbox item saying bringing its slave back is its first priority; later failures raise nothing more; a live slave closes the alert and the item.",
+  "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm_ledger.ledger_alerts.check_raise, scripts.swarm_ledger.ledger_alerts.close_item",
+  "tests": [
+    "tests/tick/steps/test_slave_respawn.py::test_three_failures_raise_one_alert_and_one_master_item_and_a_fourth_raises_nothing",
+    "tests/tick/steps/test_slave_respawn.py::test_a_live_slave_closes_the_alert_and_the_master_item_and_clears_the_record",
+    "tests/swarm_ledger/test_inbox_alerts.py::test_a_slave_alert_is_raised_once_per_slave_seat_and_closed_by_that_seat"
+  ]
+}

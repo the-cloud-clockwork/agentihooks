@@ -1,0 +1,19 @@
+rules:
+  - id: feature-master-revive-shared-budget
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A master seat respawn on the slave path goes through scripts.swarm_v2.slave_seats.revive, which takes the
+      respawn budget the night watch shares, so the slave, the tick fallback and the night watch never launch more
+      than three masters an hour or two within five minutes.
+    patterns:
+      - pattern-either:
+          - pattern: respawn_seat(...)
+          - pattern: $MODULE.respawn_seat(...)
+      - pattern-not-inside: revive(...)
+      - pattern-not-inside: $OWNER.revive(...)
+    paths:
+      include:
+        - /scripts/swarm_v2/slave_seats.py
+        - /scripts/tick/steps/masters.py
+        - master-revive-shared-budget.test.py

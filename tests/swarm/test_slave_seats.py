@@ -182,6 +182,23 @@ def test_retire_orphans_drops_a_slave_whose_master_seat_is_gone(swarm) -> None:
     assert "sw-slave-1" not in {a.name for a in swarm.agents(SLUG)}
 
 
+@pytest.mark.feature("slave-survives-master-down")
+def test_a_pass_retires_the_slave_of_a_removed_master_seat_at_once(swarm) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-2", "slave", "slave", seat=SLAVE_SECOND, state="working"))
+    swarm.seats.occupy(SLAVE_SECOND, "sw-slave-2", at=1)
+
+    class _Runtime:
+        def live_names(self) -> set[str]:
+            return {"sw-slave-2"}
+
+        def retire(self, agent, homes) -> bool:
+            return True
+
+    actions = slave_seats.run(SLUG, swarm.config(SLUG), swarm, _Runtime(), {}, 1_000_000)
+    assert slave_seats.RETIRED.format(name="sw-slave-2", seat=SLAVE_SECOND) in actions
+    assert "sw-slave-2" not in {a.name for a in swarm.agents(SLUG)}
+
+
 @pytest.mark.feature("slave-seat-tick-lifecycle")
 def test_paired_includes_an_occupant_with_harness_model_and_effort(swarm) -> None:
     swarm.put_agent(
@@ -548,7 +565,10 @@ def test_run_reports_a_placed_elsewhere_refusal(swarm: RedisStore) -> None:
     assert actions == ["no room for the slave"]
 
 
-def test_run_reports_a_no_slot_refusal(swarm: RedisStore) -> None:
+@pytest.mark.feature("slave-placed-first")
+def test_run_never_refuses_a_slave_on_a_full_session_slot_pool(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     swarm.put_agent(
         SLUG,
         AgentRecord(
@@ -565,8 +585,9 @@ def test_run_reports_a_no_slot_refusal(swarm: RedisStore) -> None:
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     config = swarm.config(SLUG)
     runtime = SimpleNamespace(live_names=lambda: {"sw-master-1"}, has_capacity=lambda config: False)
+    monkeypatch.setattr(slave_seats, "_place", lambda *args: "placed!")
     actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
-    assert actions == ["no session slot for the slave, waiting"]
+    assert actions == ["placed!"]
 
 
 def test_run_places_a_paired_master_with_no_refusal(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
