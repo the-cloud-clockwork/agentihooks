@@ -274,6 +274,17 @@ def test_legacy_pool_item_defaults_to_an_ordinary_master_message(
     assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
 
 
+@pytest.mark.feature("slave-master-seat-loop")
+@pytest.mark.parametrize("cron", [False, True])
+def test_scheduler_provenance_keeps_the_legacy_wire_shape_when_false(swarm: RedisStore, cron: bool) -> None:
+    inbox = InboxStore(swarm.redis, scheduler_cron=cron)
+    item = inbox.send("operator", FRONT, "wire compatibility")
+    raw = swarm.redis.hgetall(inbox.key("item", item.id))
+    assert raw.get("scheduler_cron") == ("True" if cron else None)
+    assert raw["fyi"] == "False"
+    assert InboxStore(swarm.redis).get(item.id).scheduler_cron is cron
+
+
 @pytest.mark.feature("slave-seat-delivery")
 def test_direct_reroute_preserves_escalation_provenance(swarm: RedisStore) -> None:
     from scripts.swarm_v2.slave_seats import reroute_item

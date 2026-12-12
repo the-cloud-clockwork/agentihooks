@@ -285,7 +285,7 @@ def test_memory_without_current_seat_recovers_author_mail(source):
     assert any(r.ref == f"inbox/{mail.id}" for r in records)
 
 
-def test_inbox_membership_from_transfer_and_unoccupied_seat(source):
+def test_inbox_membership_from_transfer_and_unoccupied_seat(source: RedisStore) -> None:
     put_transfer(source, handoff="")
     inbox = InboxStore(source.redis)
     expected = [
@@ -318,6 +318,7 @@ def test_inbox_membership_from_transfer_and_unoccupied_seat(source):
             "fyi": False,
             "task": "",
             "delivery_session": "",
+            "scheduler_cron": False,
         }
 
 

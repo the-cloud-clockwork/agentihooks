@@ -12,10 +12,13 @@
     "tests/inbox/test_slave_seat_delivery.py::test_slave_and_master_senders_keep_a_live_explicit_backend_master",
     "tests/inbox/test_slave_seat_delivery.py::test_master_cron_pool_fallback_reaches_the_selected_masters_slave",
     "tests/inbox/test_slave_seat_delivery.py::test_ordinary_pool_sender_still_reaches_a_slave",
-    "tests/inbox/test_slave_seat_delivery.py::test_legacy_pool_item_defaults_to_an_ordinary_master_message"
+    "tests/inbox/test_slave_seat_delivery.py::test_legacy_pool_item_defaults_to_an_ordinary_master_message",
+    "tests/inbox/test_slave_seat_delivery.py::test_scheduler_provenance_keeps_the_legacy_wire_shape_when_false"
   ],
   "live_check": [
-    "agentihooks",
+    "python",
+    "-m",
+    "scripts.install",
     "msg",
     "inbox",
     "--of",

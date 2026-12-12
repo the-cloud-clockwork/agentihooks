@@ -1250,8 +1250,8 @@ def _index_current(indexed, size, total: int) -> bool:
     return bool(indexed) and size is not None and int(size) == total
 
 
-def _fields(item):
-    return {k: str(v) for k, v in asdict(item).items()}
+def _fields(item: Item) -> dict[str, str]:
+    return {k: str(v) for k, v in asdict(item).items() if k != "scheduler_cron" or v}
 
 
 def _order(item: Item) -> tuple[int, int, str]:
