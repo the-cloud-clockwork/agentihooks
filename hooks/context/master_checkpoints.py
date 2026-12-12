@@ -5,6 +5,7 @@ from typing import Any
 
 import orjson
 
+from hooks.common import log
 from hooks.context import master_coding
 from hooks.secrets import scan
 
@@ -61,6 +62,7 @@ def transcript_answer(path: str, offset: int) -> str:
             try:
                 entry = orjson.loads(line)
             except orjson.JSONDecodeError:
+                log("checkpoint transcript malformed record", {})
                 continue
             text = final_text(entry)
             if text is not None:
