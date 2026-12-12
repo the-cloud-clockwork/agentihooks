@@ -70,6 +70,26 @@ def test_the_command_prints_one_helper_per_line(tmp_path: Path, capsys: pytest.C
 
 
 @pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
+def test_the_command_reads_the_root_from_its_first_argument(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(tmp_path, ".github/workflows/a.yml", "python -m tests.alpha\n")
+    _write(tmp_path, "tests/alpha.py")
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr("sys.argv", ["ci_test_helpers", str(tmp_path)])
+    assert main() == 0
+    assert capsys.readouterr().out == "tests/alpha.py\n"
+
+
+@pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
+def test_a_runner_with_undecodable_bytes_still_lists_its_helpers(tmp_path: Path) -> None:
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "a.yml").write_bytes(b"name: \xff\xfe\nrun: python -m tests.alpha\n")
+    _write(tmp_path, "tests/alpha.py")
+    assert helpers(tmp_path) == ["tests/alpha.py"]
+
+
+@pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
 def test_this_tree_lists_the_queue_shards_helper_and_no_test_file() -> None:
     found = helpers(ROOT)
     assert "tests/queue_shards.py" in found

@@ -12,6 +12,8 @@
     "tests/test_ci_test_helpers.py::test_a_module_file_wins_over_a_package_main",
     "tests/test_ci_test_helpers.py::test_test_files_are_named_test_or_conftest",
     "tests/test_ci_test_helpers.py::test_the_command_prints_one_helper_per_line",
+    "tests/test_ci_test_helpers.py::test_the_command_reads_the_root_from_its_first_argument",
+    "tests/test_ci_test_helpers.py::test_a_runner_with_undecodable_bytes_still_lists_its_helpers",
     "tests/test_ci_test_helpers.py::test_this_tree_lists_the_queue_shards_helper_and_no_test_file",
     "tests/test_ci_mutation_scope.py::test_diff_discovers_a_changed_ci_helper_but_not_test_files_or_unrun_helpers",
     "tests/test_ci_mutation_plan.py::test_touches_code_names_a_ci_helper_a_workflow_runs",
