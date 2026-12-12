@@ -1,0 +1,23 @@
+rules:
+  - id: feature-hive-rollout-acquire-window-room
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hive rollout acquire writes its holderIdentity only inside a branch whose condition checks has_room, so a
+      PreSync acquire never takes the shared lease once its Argo CD sync window has no room left for the rollout
+      (hive-acquire-window-guard, 12 December stranding: the lease was taken after the window closed, PostSync never
+      ran and every other hive halted).
+    patterns:
+      - pattern-inside: |
+          def acquire(...):
+              ...
+      - pattern-either:
+          - pattern: $LEASE["spec"]["holderIdentity"] = $VALUE
+          - pattern: $LEASE["spec"].update(holderIdentity=$VALUE, ...)
+      - pattern-not-inside: |
+          if <... has_room(...) ...>:
+              ...
+    paths:
+      include:
+        - /scripts/hive/
+        - '*.test.py'
