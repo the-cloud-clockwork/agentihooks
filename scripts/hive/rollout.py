@@ -35,6 +35,10 @@ class Conflict(Exception):
     pass
 
 
+class ProbeFailed(RuntimeError):
+    """A hive's start probe saw a pod that was not started, was replaced or restarted."""
+
+
 class Halted(Exception):
     """A hive's rollout lease sat past its lease limit with no confirmed healthy release; the rollout stops here."""
 
@@ -284,8 +288,9 @@ def release(
     """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving and has held
     its start probe for start_probe_seconds; any failure before that, including a failed status read, marks the
     lease release-failed and keeps ownership instead of freeing it, so a SyncFail abandon can never free a hive this
-    never confirmed healthy. A failed start probe marks it START_PROBE_FAILED_MARK, and every later release on that
-    lease, such as the hook Job's retry, raises without writing, so only the master's clear frees it."""
+    never confirmed healthy. A start probe that finds a pod failed marks it START_PROBE_FAILED_MARK, and every later
+    release on that lease, such as the hook Job's retry, raises without writing, so only the master's clear frees it;
+    a refused API read marks it 1, which a later release that passes may still free."""
     path = lease_path(namespace, name)
     lease = api.request("GET", path)
     if lease is None or lease["spec"].get("holderIdentity") != owner:
@@ -293,8 +298,7 @@ def release(
     metadata: Json = lease.get("metadata") or {}
     annotations: Json = metadata.get("annotations") or {}
     if annotations.get(RELEASE_FAILED_ANNOTATION) == START_PROBE_FAILED_MARK:
-        raise RuntimeError(PROBE_FAILED)
-    mark = "1"
+        raise ProbeFailed(PROBE_FAILED)
     try:
         workloads: list[Json] = []
         for worker in deployment.split(","):
@@ -306,11 +310,12 @@ def release(
                 raise RuntimeError("replacement hive is not serving; rollout ownership retained")
             workloads.append(workload)
         if start_probe_seconds > 0:
-            mark = START_PROBE_FAILED_MARK
             start_probe(api, hive_namespace, workloads, start_probe_seconds)
     except Exception as failure:
         try:
-            lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = mark
+            lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = (
+                START_PROBE_FAILED_MARK if isinstance(failure, ProbeFailed) else "1"
+            )
             api.request("PUT", path, lease)
         except Exception:
             pass
@@ -439,13 +444,13 @@ def probe_reading(api: Kubernetes, namespace: str, deployment: Json) -> dict[str
     ReplicaSet has pods and every one of them is started."""
     replica_set = current_replica_set(api, namespace, deployment)
     if replica_set is None:
-        raise RuntimeError(PROBE_FAILED)
+        raise ProbeFailed(PROBE_FAILED)
     uid = replica_set["metadata"]["uid"]
     listed: Json = api.request("GET", core_path(namespace, "pods") + selected(deployment)) or {}
     items: list[Json] = listed.get("items") or []
     pods = [pod for pod in items if owned(pod, uid)]
     if not pods or not all(started(pod, uid) for pod in pods):
-        raise RuntimeError(PROBE_FAILED)
+        raise ProbeFailed(PROBE_FAILED)
     return {pod["metadata"]["name"]: restarts(pod) for pod in pods}
 
 
@@ -458,7 +463,7 @@ def start_probe(api: Kubernetes, namespace: str, deployments: list[Json], second
     while (left := deadline - time.monotonic()) > 0:
         time.sleep(min(PROBE_INTERVAL_SECONDS, left))
         if [probe_reading(api, namespace, item) for item in deployments] != first:
-            raise RuntimeError(PROBE_FAILED)
+            raise ProbeFailed(PROBE_FAILED)
 
 
 def stale_stamp(deployment: Json, release: str) -> bool:

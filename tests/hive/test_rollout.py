@@ -869,6 +869,35 @@ def test_a_release_retried_after_a_failed_start_probe_keeps_the_lease_held_and_u
 
 
 @pytest.mark.feature("hive-rollout-start-probe")
+def test_a_refused_read_in_the_start_probe_marks_the_lease_one_so_a_retry_can_still_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    clocked(monkeypatch, module)
+    original = cluster.request
+    refusals = [1]
+
+    def refused_once(method: str, path: str, body: Any = None) -> Any:
+        if "/pods?" in path and len(pod_reads(cluster)) == 1 and refusals:
+            refusals.pop()
+            cluster.calls.append((method, path, body))
+            raise RuntimeError("Kubernetes refused rollout request: 500")
+        return original(method, path, body)
+
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.request = refused_once
+    with pytest.raises(RuntimeError, match="^Kubernetes refused rollout request: 500$"):
+        module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+    module.release(cluster, "default", "shared", "first", "hive", "own", start_probe_seconds=120)
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    assert module.RELEASE_FAILED_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+    assert module.HEALTHY_ANNOTATION in cluster.lease["metadata"]["annotations"]
+
+
+@pytest.mark.feature("hive-rollout-start-probe")
 def test_a_pod_replaced_in_the_start_probe_fails_it(monkeypatch: pytest.MonkeyPatch) -> None:
     module = rollout()
     cluster = Cluster()

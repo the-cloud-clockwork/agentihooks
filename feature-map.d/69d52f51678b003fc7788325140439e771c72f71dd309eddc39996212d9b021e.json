@@ -8,6 +8,7 @@
     "tests/hive/test_rollout.py::test_a_steady_hive_is_stamped_healthy_only_at_the_end_of_its_whole_start_probe",
     "tests/hive/test_rollout.py::test_a_planted_hive_that_restarts_in_its_start_probe_keeps_the_lease_and_halts_the_next_hive",
     "tests/hive/test_rollout.py::test_a_release_retried_after_a_failed_start_probe_keeps_the_lease_held_and_unstamped",
+    "tests/hive/test_rollout.py::test_a_refused_read_in_the_start_probe_marks_the_lease_one_so_a_retry_can_still_release",
     "tests/hive/test_rollout.py::test_a_pod_replaced_in_the_start_probe_fails_it",
     "tests/hive/test_rollout.py::test_a_current_pod_that_is_not_running_and_ready_fails_the_start_probe_at_once",
     "tests/hive/test_rollout.py::test_pods_of_an_old_replica_set_never_fail_the_start_probe",
