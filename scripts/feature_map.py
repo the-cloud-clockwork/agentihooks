@@ -290,6 +290,37 @@ def _against_base(base: Path, ids: set[str], retired: set[str]) -> None:
         raise ValueError(f"retired record removed: {dropped}")
 
 
+def _serialized_entries(map_path: Path) -> dict[str, tuple[dict[str, Any], str]]:
+    text = map_path.read_bytes().decode()
+    first = _token(text, 0)
+    data = _DECODER.raw_decode(text, first)[0]
+    start, _ = dict(zip(data, _spans(text, first, len(data))))["features"]
+    entries = {
+        entry["id"]: (entry, text[begin:end])
+        for entry, (begin, end) in zip(data["features"], _spans(text, start, len(data["features"])))
+    }
+    if data.get("fragments"):
+        for path in sorted(map_path.with_suffix(".d").glob("*.json")):
+            raw = path.read_bytes().decode()
+            begin = _token(raw, 0)
+            entry, end = _DECODER.raw_decode(raw, begin)
+            entries[entry["id"]] = (entry, raw[begin:end])
+    return entries
+
+
+def _serialization_churn(map_path: Path, base: Path) -> None:
+    if not base.is_file():
+        return
+    previous = _serialized_entries(base)
+    changed = sorted(
+        name
+        for name, (entry, raw) in _serialized_entries(map_path).items()
+        if name in previous and entry == previous[name][0] and raw != previous[name][1]
+    )
+    if changed:
+        raise ValueError(f"feature map serialization churn in unchanged entries: {changed}")
+
+
 def validate(root: Path, map_path: Path, base: Path | None = None) -> int:
     data = load(map_path)
     entries = data["features"]
@@ -312,6 +343,7 @@ def validate(root: Path, map_path: Path, base: Path | None = None) -> int:
     retired = _retired(data, ids)
     if base is not None:
         _against_base(base, ids, retired)
+        _serialization_churn(map_path, base)
     return len(entries)
 
 

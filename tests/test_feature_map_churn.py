@@ -21,7 +21,9 @@ def _entry(name: str) -> dict[str, Any]:
 def _write(root: Path, entries: list[str], fragments: bool) -> Path:
     root.mkdir(exist_ok=True)
     path = root / "feature-map.json"
-    path.write_text('{"features": [' + ("" if fragments else ",".join(entries)) + '], "fragments": true}')
+    path.write_text(
+        '{"features": [' + ("" if fragments else ",".join(entries)) + '], "fragments": ' + json.dumps(fragments) + "}"
+    )
     if fragments:
         directory = path.with_suffix(".d")
         directory.mkdir(exist_ok=True)

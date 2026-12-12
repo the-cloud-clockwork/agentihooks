@@ -12,5 +12,6 @@
     "tests/test_feature_map_churn.py::test_an_addition_cannot_rewrite_an_unchanged_entry",
     "tests/test_feature_map_churn.py::test_a_semantic_edit_cannot_hide_unrelated_churn",
     "tests/test_feature_map_churn.py::test_cli_refuses_unchanged_entry_churn"
-  ]
+  ],
+  "semgrep_rule": "feature-map-churn-rule"
 }
