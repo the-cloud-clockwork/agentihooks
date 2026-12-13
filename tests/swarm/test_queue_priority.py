@@ -114,6 +114,7 @@ def test_refresh_leaves_a_stored_deferred_record_alone(priority: SimpleNamespace
     assert p.store.redis.hgetall(key) == {URL: raw}
 
 
+@pytest.mark.feature("master-clearance-and-queue")
 def test_master_may_lift_the_running_group(priority, monkeypatch, capsys):
     monkeypatch.setattr(cli.clearance, "is_operator", lambda store, who: False)
     cli.main(["sw", "merge", "priority", URL, "--lift"])

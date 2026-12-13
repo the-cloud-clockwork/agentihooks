@@ -100,6 +100,7 @@ def test_the_master_lift_reads_the_task_lift_against_its_pull_request_head(swarm
     assert ledger.notes == [record.format("watch"), record.format("watch"), record.format("talk")]
 
 
+@pytest.mark.feature("master-clearance-and-queue")
 @pytest.mark.parametrize("name,swarm_of", [(ENGINEER, "demo"), (PLANNER, "demo"), ("worker-2", "")])
 @pytest.mark.parametrize("family", FAMILIES)
 def test_an_agent_or_another_swarms_master_is_refused(swarm, monkeypatch, capsys, family, name, swarm_of):
@@ -112,6 +113,7 @@ def test_an_agent_or_another_swarms_master_is_refused(swarm, monkeypatch, capsys
     assert ledger.notes == []
 
 
+@pytest.mark.feature("master-clearance-and-queue")
 @pytest.mark.parametrize("swarm_of", ["other", ""])
 @pytest.mark.parametrize("family", FAMILIES)
 def test_a_live_master_of_another_swarm_uses_every_control(swarm, monkeypatch, family, swarm_of):
@@ -158,9 +160,10 @@ def test_a_lane_field_records_unset_and_keeps_an_equals_sign_in_its_value(swarm,
 
 
 def refused(name):
-    return f"swarm: only the operator or the master of swarm demo uses its swarm controls, and {name} is neither\n"
+    return f"swarm: only the operator or a live master of any swarm uses the controls of swarm demo, and {name} is neither\n"
 
 
+@pytest.mark.feature("master-clearance-and-queue")
 def test_a_finished_master_holds_no_clearance(swarm, monkeypatch, capsys):
     store, _ = swarm
     store.put_agent("demo", AgentRecord(MASTER, "master", "master", state="finished"))
@@ -263,6 +266,7 @@ def test_every_panel_control_is_a_cleared_command_the_command_line_takes(swarm, 
         assert cli.main(["demo", *argv]) == 0
 
 
+@pytest.mark.feature("master-clearance-and-queue")
 @pytest.mark.parametrize("name,expected", [(MASTER, True), (ENGINEER, False), (PLANNER, False)])
 def test_only_a_master_queues_without_a_task_claim(swarm, monkeypatch, name, expected):
     import argparse
