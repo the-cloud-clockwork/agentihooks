@@ -18871,7 +18871,8 @@
         "tests/swarm/test_delivery_batching.py::test_queue_admission_uses_explicit_journal_swarm",
         "tests/swarm/test_delivery_batching.py::test_large_component_folds_in_bounded_writes_without_an_intermediate_claim",
         "tests/swarm/test_delivery_batching.py::test_each_owner_or_scope_change_invalidates_a_captured_fence",
-        "tests/swarm/test_delivery_batching.py::test_readiness_snapshot_shares_one_batching_view_and_refreshes_next_snapshot"
+        "tests/swarm/test_delivery_batching.py::test_readiness_snapshot_shares_one_batching_view_and_refreshes_next_snapshot",
+        "tests/swarm/test_delivery_batching.py::test_readiness_snapshot_preserves_dynamic_generation_reads"
       ],
       "rules": [
         "delivery-squash-batching-bypass",

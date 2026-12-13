@@ -51,7 +51,7 @@ class Snapshot:
     admits: Callable[[dict], bool]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.rows, delivery_batching.ClaimRows):
+        if type(self.rows) is dict:
             object.__setattr__(self, "rows", delivery_batching.ClaimRows(self.rows))
 
     @cached_property

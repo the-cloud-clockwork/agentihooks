@@ -659,3 +659,21 @@ def test_readiness_snapshot_shares_one_batching_view_and_refreshes_next_snapshot
     reused = readiness.Snapshot("", fresh.rows, doc, {}, "", lambda _: False, lambda _: True)
     assert readiness.claimable(rows["first"], "eng", reused)
     assert calls == [3, 3]
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_readiness_snapshot_preserves_dynamic_generation_reads() -> None:
+    from types import SimpleNamespace
+    from typing import cast
+
+    from scripts.swarm import readiness
+    from tests.chaos.hive import OfferedRows
+
+    generations: dict[str, Any] = {}
+    rows = OfferedRows({"alone": task("alone", territory=())}, lambda: cast(Any, SimpleNamespace(get=generations.get)))
+    view = readiness.Snapshot("", rows, {"tasks": list(rows.values())}, {}, "", lambda _: False, lambda _: True)
+    generations["alone"] = SimpleNamespace(value=2)
+    assert readiness.generation(view.rows.get("alone")) == 2
+    assert [readiness.generation(row) for row in view.rows.values()] == [2]
+    generations["alone"] = SimpleNamespace(value=3)
+    assert readiness.generation(view.rows.get("alone")) == 3
