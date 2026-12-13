@@ -221,7 +221,7 @@ def test_hosted_controls_still_refuse_a_nonmaster(hosted_controls, monkeypatch, 
     before = store.config(SLUG)
     assert cli.main([SLUG, *arguments]) == 1
     assert capsys.readouterr().err == (
-        f"swarm: only the operator or the master of swarm {SLUG} uses its swarm controls, and {WORKER} is neither\n"
+        f"swarm: only the operator or a live master of any swarm uses the controls of swarm {SLUG}, and {WORKER} is neither\n"
     )
     assert store.config(SLUG) == before
 

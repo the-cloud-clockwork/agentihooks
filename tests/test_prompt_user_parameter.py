@@ -3,12 +3,12 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
 from tests.test_package_internal_names import LEAKS
-from tests.test_package_role_skills import PARSERS, _argv, _commands
 from tests.test_profile_render import world as render_world
 
 world = render_world
@@ -191,14 +191,29 @@ def test_the_skill_passes_the_skill_gate():
     assert {name: found for name, found in leaks.items() if found} == {}
 
 
-def test_the_master_rule_says_when_to_use_the_skill():
+def test_the_master_rule_opens_the_pane_with_the_command_of_the_skill_it_names(box: dict[str, Any]) -> None:
     rule = (ROLES / "master" / ".claude" / "rules" / "master-role.md").read_text()
     line = next(line for line in rule.splitlines() if "prompt-user-parameter" in line)
+    named = re.search(r"the ([a-z-]+) skill", line)
+    assert named
+    skill = SKILL.parent / named.group(1)
+    opener = re.search(r'`bash <skill dir>/(scripts/\S+) <script> "<pane title>"`', (skill / "SKILL.md").read_text())
+    assert opener
+    script = box["inputs"] / "key.sh"
+    script.write_text("true\n")
+
+    done = subprocess.run(
+        ["bash", str(skill / opener.group(1)), str(script), "Tailnet key"],
+        capture_output=True,
+        text=True,
+        env={**box["env"], "HERDR_PANE_ID": "w1:p1"},
+        timeout=30,
+    )
 
     assert "priority add" not in line and "never hand him a command" in line and "open pane" not in line
-    for command in _commands(line):
-        tool, argv = _argv(command)
-        assert PARSERS[tool](argv).values == ["x", "x"]
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines()[0] == f"pane={PANE}"
+    assert _herdr_calls(box)[0] == f"pane split --pane w1:p1 --direction right --cwd {box['inputs']}"
 
 
 @pytest.mark.parametrize("role", sorted(p.name for p in ROLES.iterdir() if not p.name.startswith("_")))

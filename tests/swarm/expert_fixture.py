@@ -15,7 +15,7 @@ EXPERT, SECOND_EXPERT = "expert@a1b2c3-0001", "expert@a1b2c3-0002"
 DIGEST = hashlib.sha256(GOOD.encode()).hexdigest()
 ADDRESS = f"mission:sw/{DIGEST}"
 TITLE = "Keep an ordered batch built"
-CONTROLS = "only the operator or the master of swarm sw uses its swarm controls"
+CONTROLS = "only the operator or a live master of any swarm uses the controls of swarm sw"
 
 
 @pytest.fixture

@@ -105,7 +105,7 @@ def test_an_engineers_freeze_command_is_refused(swarm, monkeypatch, capsys):
     assert cli.main(["demo", "freeze", "plans/a", "--quote", "freeze it"]) == 1
     assert ledger.freezes == []
     assert capsys.readouterr().err == (
-        f"swarm: only the operator or the master of swarm demo uses its swarm controls, and {ENGINEER} is neither\n"
+        f"swarm: only the operator or a live master of any swarm uses the controls of swarm demo, and {ENGINEER} is neither\n"
     )
 
 
@@ -141,7 +141,7 @@ def test_a_finished_dispatcher_is_refused(swarm, monkeypatch, capsys):
     assert cli.main(["demo", "focus", "plans/a"]) == 1
     assert ledger.freezes == []
     assert capsys.readouterr().err == (
-        f"swarm: only the operator or the master of swarm demo uses its swarm controls, and {DISPATCHER} is neither\n"
+        f"swarm: only the operator or a live master of any swarm uses the controls of swarm demo, and {DISPATCHER} is neither\n"
     )
 
 
@@ -167,7 +167,7 @@ def test_the_dispatcher_of_another_swarm_is_refused(swarm, monkeypatch, capsys):
     assert cli.main(["demo", "focus", "plans/a"]) == 1
     assert ledger.freezes == []
     assert capsys.readouterr().err == (
-        f"swarm: only the operator or the master of swarm demo uses its swarm controls, and {DISPATCHER} is neither\n"
+        f"swarm: only the operator or a live master of any swarm uses the controls of swarm demo, and {DISPATCHER} is neither\n"
     )
 
 
@@ -180,7 +180,7 @@ def test_every_lane_agent_at_full_autonomy_is_still_refused(swarm, monkeypatch, 
     assert cli.main(["demo", verb, "plans/a", "--quote", "freeze it"]) == 1
     assert ledger.freezes == []
     assert capsys.readouterr().err == (
-        f"swarm: only the operator or the master of swarm demo uses its swarm controls, and {name} is neither\n"
+        f"swarm: only the operator or a live master of any swarm uses the controls of swarm demo, and {name} is neither\n"
     )
 
 
