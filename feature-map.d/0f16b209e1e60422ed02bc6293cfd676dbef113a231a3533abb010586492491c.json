@@ -1,0 +1,23 @@
+{
+  "id": "lab-posts-gate-required",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cut-lab-posts-gate-required",
+  "behaviour": "The delivery.yaml lab block accepts an optional boolean gate_required, absent meaning false, and refuses any other value. A hotfix or pull request grade that is no plant, whose grader (base) delivery.yaml sets the flag, posts its required check as the check run named Gate — Required; every other grade, a head that sets the flag only on itself, a merge group, a dev push and a grade stored before the flag existed keep lab/required or lab-shadow/required. The exact Gate — Required name survives check naming whatever the shadow choice, the Lab check dispatch accepts it beside lab/ and lab-shadow/ names, and a restarted scheduler advances the Gate — Required check run it opened.",
+  "seam": "scripts.ci_lab.delivery.lab and LAB_SCHEMA, scripts.ci_lab.scheduler._lab_block, posts_gate_required, MirrorExpander.expand, Scheduler.tick and Scheduler._post over fakeredis with a recording poster and with a real scripts.ci_lab.checks.Checks on mocked requests, scripts.ci_lab.checks.name and dispatched",
+  "tests": [
+    "tests/ci_lab/test_delivery_gate_required.py::test_a_lab_block_without_the_gate_required_flag_parses_as_before",
+    "tests/ci_lab/test_delivery_gate_required.py::test_a_boolean_gate_required_flag_is_accepted",
+    "tests/ci_lab/test_delivery_gate_required.py::test_a_gate_required_flag_that_is_not_a_boolean_is_refused",
+    "tests/ci_lab/test_checks_gate_required.py::test_the_lab_required_check_keeps_its_lab_names",
+    "tests/ci_lab/test_checks_gate_required.py::test_the_gate_required_name_is_kept_whatever_the_shadow_choice",
+    "tests/ci_lab/test_checks_gate_required.py::test_a_dispatched_gate_required_move_becomes_the_check_run_of_its_head",
+    "tests/ci_lab/test_checks_gate_required.py::test_a_dispatch_naming_any_other_check_outside_the_lab_is_still_refused",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_a_pull_request_grade_whose_base_sets_the_flag_posts_its_required_check_as_gate_required",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_a_head_setting_the_flag_itself_and_a_dev_push_grade_keep_the_shadow_required_name",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_only_a_hotfix_or_pull_request_grade_that_is_no_plant_posts_the_gate_and_only_when_asked",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_the_plan_of_a_pull_request_or_hotfix_grade_carries_the_flag_and_a_merge_group_plan_never_does",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_a_base_without_the_flag_plans_no_gate",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_a_restarted_scheduler_advances_the_gate_required_check_run_it_opened",
+    "tests/ci_lab/test_authoritative_gate_required.py::test_a_grade_state_stored_before_the_flag_was_kept_loads_without_it"
+  ]
+}

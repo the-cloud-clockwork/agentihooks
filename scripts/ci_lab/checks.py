@@ -1,10 +1,10 @@
 """Lab check runs posted with the lab App token the Lab check workflow mints, else the workflow token inside GitHub
 Actions, else through the GitHub App with checks write.
 
-`Checks.post` creates the check run `lab/<gate>`, or `lab-shadow/<gate>` for a shadow grade, of one head and
-grade run on its first transition and advances it in place after, forward only through queued, in_progress and
-completed. `Checks.batch` folds one scheduler pass to the last transition of each check run. A rate limited
-answer backs off with the limits of the CI budget's GitHub API wrapper.
+`Checks.post` creates the check run `lab/<gate>`, or `lab-shadow/<gate>` for a shadow grade, or `Gate — Required`
+when the scheduler hands it that name, of one head and grade run on its first transition and advances it in place
+after, forward only through queued, in_progress and completed. `Checks.batch` folds one scheduler pass to the last
+transition of each check run. A rate limited answer backs off with the limits of the CI budget's GitHub API wrapper.
 
 `Dispatches` stands in for `Checks` where the App lacks checks write: it sends each check run move once as a
 `lab-check` repository dispatch with a token holding contents write. The Lab check workflow mints a checks write
@@ -41,6 +41,7 @@ __all__ = [
     "DISPATCH_BUDGET",
     "DISPATCH_TEXT",
     "EVENT",
+    "GATE_REQUIRED",
     "PERMISSIONS",
     "SHADOW",
     "STATUSES",
@@ -65,6 +66,7 @@ __all__ = [
 API = "https://api.github.com"
 AUTHORITATIVE = CHECK_PREFIX
 SHADOW = f"{CHECK_PREFIX}-shadow"
+GATE_REQUIRED = "Gate — Required"
 PERMISSIONS = {"checks": "write"}
 EVENT = "lab-check"
 DISPATCHED = 0
@@ -177,8 +179,9 @@ def external(head: str) -> str:
 
 
 def name(gate: str, shadow: bool) -> str:
-    """Return the check run name of a gate: lab/<gate>, or lab-shadow/<gate> for a shadow grade."""
-    return f"{SHADOW if shadow else AUTHORITATIVE}/{gate}"
+    """Return the check run name of a gate: lab/<gate>, or lab-shadow/<gate> for a shadow grade; the required gate
+    `Gate — Required` keeps its own name either way."""
+    return gate if gate == GATE_REQUIRED else f"{SHADOW if shadow else AUTHORITATIVE}/{gate}"
 
 
 def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:
@@ -278,7 +281,7 @@ def dispatched(payload: Mapping[str, Any], stamp: str) -> tuple[str, str, dict[s
     head, check = str(payload["sha"]), str(payload["name"])
     if not SHA.fullmatch(head):
         raise ValueError(f"A lab check dispatch names a full head sha, not {head!r}")
-    if not check.startswith((f"{AUTHORITATIVE}/", f"{SHADOW}/")):
+    if check != GATE_REQUIRED and not check.startswith((f"{AUTHORITATIVE}/", f"{SHADOW}/")):
         raise ValueError(f"A lab check dispatch names a lab check run, not {check!r}")
     status, conclusion = payload["status"], payload.get("conclusion")
     _advance(None, status, conclusion)
