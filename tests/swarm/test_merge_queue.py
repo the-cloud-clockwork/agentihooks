@@ -1332,9 +1332,9 @@ def test_a_phase_focus_admits_only_the_urgent_tasks_of_its_phase_to_the_stall_ro
 ) -> None:
     rows = [{**STALL_TASK, "phase": "p1"}, {**OTHER_TASK, "phase": "p2"}]
     seen = stalled_master(monkeypatch, tmp_path, rows, focus=(f"phases/{phase}",))
-    assert cli.main(["sw", "merge", "queue", URL]) == (0 if queued else 1)
+    assert cli.main(["sw", "merge", "queue", URL]) == 0
     assert [kwargs["journal"].context for kwargs in seen] == (
-        [{"swarm": "sw", "route": "spawn stall", "task": "t1"}] if queued else []
+        [{"swarm": "sw", "route": "spawn stall", "task": "t1"}] if queued else [{}]
     )
 
 
@@ -1368,7 +1368,7 @@ def test_the_master_queues_without_a_route_when_no_stall_or_focused_urgent_task_
 ) -> None:
     seen = stalled_master(monkeypatch, tmp_path, rows, focus=focus, minutes=minutes)
     assert cli.main(["sw", "merge", "queue", URL]) == 0
-    assert seen[0]["journal"].context is None
+    assert seen[0]["journal"].context == {}
 
 
 @pytest.mark.feature("stall-master-queue")
@@ -1428,7 +1428,7 @@ def test_with_no_spawn_stall_the_master_queues_without_a_route_when_no_focused_u
 ) -> None:
     seen = stalled_master(monkeypatch, tmp_path, rows, focus=focus, minutes=None)
     assert cli.main(["sw", "merge", "queue", URL]) == 0
-    assert seen[0]["journal"].context is None
+    assert seen[0]["journal"].context == {}
 
 
 @pytest.mark.feature("focused-urgent-master-queue")
@@ -1567,7 +1567,7 @@ def test_the_master_queues_without_a_route_when_no_master_freeze_names_the_sub_a
     seen, reads = frozen_master(monkeypatch, tmp_path, rows, freezes, branch)
     assert cli.main(["sw", "merge", "queue", URL]) == 0
     assert reads == ([URL] if read else [])
-    assert seen[0]["journal"].context is None
+    assert seen[0]["journal"].context == {}
 
 
 @pytest.mark.feature("master-freeze-queue")

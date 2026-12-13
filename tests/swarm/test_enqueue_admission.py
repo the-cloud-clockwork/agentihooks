@@ -130,6 +130,7 @@ def test_cli_queue_obeys_configured_room(
     monkeypatch.setattr(merge_queue, "graphql", lambda query, variables, run: graph(query, variables, queue.run))
     monkeypatch.setattr(cli, "_hotfix_master", lambda *args: True)
     monkeypatch.setattr(cli, "_me", lambda *args: None)
+    monkeypatch.setattr(cli.master_queue, "route", lambda *args: None)
     monkeypatch.setattr(review, "queue_admit", lambda *args: None)
     monkeypatch.setattr(queue_record, "Journal", lambda *args, **kwargs: None)
     monkeypatch.setattr(queue_priority, "automatic", lambda *args: {})
