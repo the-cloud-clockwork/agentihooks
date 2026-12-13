@@ -14,7 +14,9 @@ def holder(store: Any, slug: str, who: Any, environ: Any = None) -> str:
         return name
     if is_operator(store, who, environ):
         return OPERATOR
-    raise SwarmError(f"only the operator or the master of swarm {slug} uses its swarm controls, and {name} is neither")
+    raise SwarmError(
+        f"only the operator or a live master of any swarm uses the controls of swarm {slug}, and {name} is neither"
+    )
 
 
 def _live_master(store: Any, who: Any) -> bool:

@@ -987,6 +987,7 @@ def test_cli_refuses_another_distributed_tasks_pull_request(monkeypatch, same_li
     assert cli.main(["sw", "merge", "queue", URL]) == 1
 
 
+@pytest.mark.feature("master-clearance-and-queue")
 def test_cli_lets_the_master_queue_without_a_coding_window(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
@@ -1000,6 +1001,7 @@ def test_cli_lets_the_master_queue_without_a_coding_window(monkeypatch, tmp_path
     assert seen == ["queue"]
 
 
+@pytest.mark.feature("master-clearance-and-queue")
 @pytest.mark.parametrize("action", ["dequeue"])
 def test_cli_refuses_the_master_a_queue_change(monkeypatch, capsys, action):
     monkeypatch.setattr(cli, "connect", lambda: swarm_of("master"))
@@ -1011,6 +1013,7 @@ def test_cli_refuses_the_master_a_queue_change(monkeypatch, capsys, action):
     assert capsys.readouterr().err == "swarm: engineer@a1b2c3-0001 is the swarm master; the master works no task\n"
 
 
+@pytest.mark.feature("master-clearance-and-queue")
 def test_cli_lets_the_master_read_queue_state(monkeypatch, capsys):
     monkeypatch.setattr(cli, "connect", lambda: swarm_of("master"))
     monkeypatch.setattr(merge_queue, "operate", lambda verb, url, **kwargs: {"queued": False})

@@ -8726,7 +8726,7 @@
       "id": "merge-priority-operator-lift",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-priority-doctrine",
-      "behaviour": "An operator lift removes merge queue entries already under test and restores them behind the priority target in their original order; ordinary priority preserves those entries.",
+      "behaviour": "A lift passed with --lift by the operator or a master, which the operator decides and a master runs on the operator's words, removes merge queue entries already under test and restores them behind the priority target in their original order; ordinary priority preserves those entries.",
       "seam": "scripts.swarm.cli.cmd_merge through queue_priority.request and merge_queue.prioritize",
       "tests": [
         "tests/swarm/test_queue_priority.py::test_operator_lift_is_journaled"
@@ -12515,6 +12515,23 @@
         "tests/swarm/test_merge_queue.py::test_the_freeze_route_never_opens_a_dequeue_for_the_master",
         "tests/swarm/test_merge_queue.py::test_the_freeze_route_names_a_pull_request_github_does_not_confirm_open",
         "tests/swarm/test_ledger_client_task.py::test_a_freeze_read_asks_the_ledger_for_its_whole_freeze_collection"
+      ]
+    },
+    {
+      "id": "master-clearance-and-queue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-permissions-followons",
+      "behaviour": "Any live master of any swarm, pinned to another swarm or to none, uses every Swarm panel control of a swarm, start, pause, stop, close, reopen, set and lift, and the operator keeps them all; a finished master, an engineer, a planner and an unregistered worker are refused with a message naming the operator or a live master of any swarm. A master queues its own pull request with swarm merge queue and no task claim, while engineers and planners queue only through their claimed task, and a master, like the operator, may pass --lift on merge priority.",
+      "seam": "scripts.swarm.clearance.holder through the swarm command line controls, cli._hotfix_master in cli.cmd_merge and queue_priority.request",
+      "tests": [
+        "tests/swarm/test_master_clearance.py::test_a_live_master_of_another_swarm_uses_every_control",
+        "tests/swarm/test_master_clearance.py::test_an_agent_or_another_swarms_master_is_refused",
+        "tests/swarm/test_master_clearance.py::test_a_finished_master_holds_no_clearance",
+        "tests/swarm/test_master_clearance.py::test_only_a_master_queues_without_a_task_claim",
+        "tests/swarm/test_queue_priority.py::test_master_may_lift_the_running_group",
+        "tests/swarm/test_merge_queue.py::test_cli_lets_the_master_queue_without_a_coding_window",
+        "tests/swarm/test_merge_queue.py::test_cli_refuses_the_master_a_queue_change",
+        "tests/swarm/test_merge_queue.py::test_cli_lets_the_master_read_queue_state"
       ]
     },
     {
