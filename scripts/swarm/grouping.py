@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Iterator
-from itertools import islice
+from itertools import accumulate, islice
 from typing import Any
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
@@ -100,7 +100,8 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
         visited.update(component)
         if component.intersection(lookup.unknown):
             continue
-        roots = {delivery_batching.owner(member, lookup.rows) for member in component}
+        owners = [delivery_batching.owner(member, lookup.rows) for member in component]
+        roots = set(owners)
         if "" in roots or len(roots) < 2:
             continue
         group = sorted(
@@ -113,7 +114,10 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
         files = delivery_batching.intended(flattened)
         if files is not None and len(files) > delivery_batching.MAX_FILES:
             continue
-        group = group[: ledger_groups.MAX_TASKS]
+        totals = accumulate(owners.count(row["id"]) for row in group)
+        group = [row for row, total in zip(group, totals, strict=True) if total <= ledger_groups.MAX_TASKS]
+        if len(group) < 2:
+            continue
         compatible = [
             {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""} for row in group
         ]

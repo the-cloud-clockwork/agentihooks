@@ -688,6 +688,27 @@ def test_a_fold_over_twenty_intended_files_is_refused() -> None:
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
+def test_a_repeat_fold_counts_every_task_already_in_the_delivery() -> None:
+    def fold(held: int) -> tuple[bool, dict[str, Any], dict[str, Any], list[str]]:
+        members = [related(f"m{n}", merged_into="lead") for n in range(held)]
+        lead = related("lead", group_members=[row["id"] for row in members])
+        document = doc(lead, *members, related("member"))
+        before = deepcopy(document)
+        fences = {row["id"]: delivery_batching.fence(row) for row in document["tasks"]}
+        op = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/lead", "members": ["member"]}
+        context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
+        applied = ledger_groups.apply(document, {**op, "if_match": fences}, context)
+        return applied, document, before, context.refused
+
+    applied, document, before, refused = fold(ledger_groups.MAX_TASKS - 1)
+    assert not applied and document == before
+    assert refused == [f"tasks/lead cannot lead this group: a group holds at most {ledger_groups.MAX_TASKS} tasks"]
+    applied, document, _, refused = fold(ledger_groups.MAX_TASKS - 2)
+    assert applied and refused == []
+    assert document["tasks"][0]["group_members"] == ["m0", "m1", "m2", "member"]
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
 def test_a_lone_task_past_twenty_intended_files_stays_claimable() -> None:
     alone = related("alone")
     alone["intended_files"] = [f"scripts/alone{n}.py" for n in range(delivery_batching.MAX_FILES + 1)]

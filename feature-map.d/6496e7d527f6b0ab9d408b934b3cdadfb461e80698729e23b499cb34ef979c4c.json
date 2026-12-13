@@ -24,7 +24,9 @@
     "tests/swarm/test_delivery_batching.py::test_an_in_flight_fold_is_proposed_to_the_master_and_every_current_owner",
     "tests/swarm/test_delivery_batching.py::test_a_lone_task_past_twenty_intended_files_stays_claimable",
     "tests/swarm/test_delivery_batching.py::test_the_stage_claim_reads_one_claim_view_for_every_task",
-    "tests/swarm/test_delivery_batching.py::test_a_task_with_no_stored_kind_is_held_as_code"
+    "tests/swarm/test_delivery_batching.py::test_a_task_with_no_stored_kind_is_held_as_code",
+    "tests/swarm/test_delivery_batching.py::test_a_repeat_fold_counts_every_task_already_in_the_delivery",
+    "tests/swarm/test_grouping.py::test_a_repeat_fold_is_proposed_only_within_five_tasks"
   ],
   "rules": [
     "delivery-claim-batching-bypass",
