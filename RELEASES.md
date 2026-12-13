@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1496 · 2026-12-13
+
+### 2026-12-13 · 0899b6b33904 · #15875 · @nestorcolt
+
+**Let masters run every command and swarm control themselves**
+
+This change removes the old restriction that blocked masters from running swarm commands, including lifting a running merge group with `--lift`, and clears the way for masters and their sub agents to queue their own pull requests instead of deferring to the operator. It reflects a direct operator order that masters should never be blocked from executing commands or forced to hand control back, while agent seats keep their existing refusals unchanged. Tests covering master clearance and queue priority were updated to match this new behavior, and a follow-up CI fix corrected five tests still expecting the old refusal logic.
+
 ## v2.17.1495 · 2026-12-13
 
 ### 2026-12-13 · 276a4068ed0b · #15873 · @nestorcolt
