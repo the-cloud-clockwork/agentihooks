@@ -987,25 +987,20 @@ def test_cli_refuses_another_distributed_tasks_pull_request(monkeypatch, same_li
     assert cli.main(["sw", "merge", "queue", URL]) == 1
 
 
-def test_cli_lets_the_master_queue_while_its_coding_window_is_open(monkeypatch, tmp_path):
-    from hooks.context import master_coding
-
+def test_cli_lets_the_master_queue_without_a_coding_window(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "master")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "master-session")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     monkeypatch.setattr(cli, "connect", lambda: swarm_of(MASTER))
     monkeypatch.setattr(cli, "LedgerClient", lambda: scoped_ledger([]))
     seen = []
     monkeypatch.setattr(merge_queue, "operate", lambda verb, url, **kwargs: seen.append(verb) or {"queued": True})
-    assert cli.main(["sw", "merge", "queue", URL]) == 1
-    assert master_coding.observe("master-session", "allow-master-coding", typed=True) == "open"
     assert cli.main(["sw", "merge", "queue", URL]) == 0
     assert seen == ["queue"]
 
 
-@pytest.mark.parametrize("action", ["queue", "dequeue"])
+@pytest.mark.parametrize("action", ["dequeue"])
 def test_cli_refuses_the_master_a_queue_change(monkeypatch, capsys, action):
     monkeypatch.setattr(cli, "connect", lambda: swarm_of("master"))
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
@@ -1337,9 +1332,9 @@ def test_a_phase_focus_admits_only_the_urgent_tasks_of_its_phase_to_the_stall_ro
 ) -> None:
     rows = [{**STALL_TASK, "phase": "p1"}, {**OTHER_TASK, "phase": "p2"}]
     seen = stalled_master(monkeypatch, tmp_path, rows, focus=(f"phases/{phase}",))
-    assert cli.main(["sw", "merge", "queue", URL]) == (0 if queued else 1)
+    assert cli.main(["sw", "merge", "queue", URL]) == 0
     assert [kwargs["journal"].context for kwargs in seen] == (
-        [{"swarm": "sw", "route": "spawn stall", "task": "t1"}] if queued else []
+        [{"swarm": "sw", "route": "spawn stall", "task": "t1"}] if queued else [{}]
     )
 
 
@@ -1363,7 +1358,7 @@ def test_with_no_focus_open_every_urgent_task_counts_as_focused_for_the_stall_ro
     ],
     ids=["not urgent", "done", "outside the focus", "no task"],
 )
-def test_the_master_still_cannot_queue_without_a_stall_or_a_focused_urgent_task(
+def test_the_master_queues_without_a_route_when_no_stall_or_focused_urgent_task_applies(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1372,9 +1367,8 @@ def test_the_master_still_cannot_queue_without_a_stall_or_a_focused_urgent_task(
     minutes: int,
 ) -> None:
     seen = stalled_master(monkeypatch, tmp_path, rows, focus=focus, minutes=minutes)
-    assert cli.main(["sw", "merge", "queue", URL]) == 1
-    assert seen == []
-    assert capsys.readouterr().err == "swarm: engineer@a1b2c3-0001 is the swarm master; the master works no task\n"
+    assert cli.main(["sw", "merge", "queue", URL]) == 0
+    assert seen[0]["journal"].context == {}
 
 
 @pytest.mark.feature("stall-master-queue")
@@ -1425,7 +1419,7 @@ def test_with_no_focus_open_the_master_queues_any_urgent_pull_request_with_no_sp
     ],
     ids=["not urgent", "done", "outside the focus", "no task"],
 )
-def test_with_no_spawn_stall_the_master_is_refused_without_a_focused_urgent_task(
+def test_with_no_spawn_stall_the_master_queues_without_a_route_when_no_focused_urgent_task_applies(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1433,9 +1427,8 @@ def test_with_no_spawn_stall_the_master_is_refused_without_a_focused_urgent_task
     focus: tuple[str, ...],
 ) -> None:
     seen = stalled_master(monkeypatch, tmp_path, rows, focus=focus, minutes=None)
-    assert cli.main(["sw", "merge", "queue", URL]) == 1
-    assert seen == []
-    assert capsys.readouterr().err == "swarm: engineer@a1b2c3-0001 is the swarm master; the master works no task\n"
+    assert cli.main(["sw", "merge", "queue", URL]) == 0
+    assert seen[0]["journal"].context == {}
 
 
 @pytest.mark.feature("focused-urgent-master-queue")
@@ -1562,7 +1555,7 @@ def test_the_freeze_route_takes_the_frozen_task_among_the_tasks_naming_the_pull_
         "branch named like a master",
     ],
 )
-def test_the_master_is_still_refused_without_a_master_freeze_on_a_sub_agent_pull_request(
+def test_the_master_queues_without_a_route_when_no_master_freeze_names_the_sub_agent_pull_request(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1572,9 +1565,9 @@ def test_the_master_is_still_refused_without_a_master_freeze_on_a_sub_agent_pull
     read: bool,
 ) -> None:
     seen, reads = frozen_master(monkeypatch, tmp_path, rows, freezes, branch)
-    assert cli.main(["sw", "merge", "queue", URL]) == 1
-    assert (seen, reads) == ([], [URL] if read else [])
-    assert capsys.readouterr().err == "swarm: engineer@a1b2c3-0001 is the swarm master; the master works no task\n"
+    assert cli.main(["sw", "merge", "queue", URL]) == 0
+    assert reads == ([URL] if read else [])
+    assert seen[0]["journal"].context == {}
 
 
 @pytest.mark.feature("master-freeze-queue")

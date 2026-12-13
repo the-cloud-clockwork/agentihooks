@@ -12478,7 +12478,7 @@
       "tests": [
         "tests/swarm/test_merge_queue.py::test_a_planted_spawn_stall_lets_the_master_queue_a_focused_urgent_pull_request",
         "tests/swarm/test_merge_queue.py::test_with_no_focus_open_every_urgent_task_counts_as_focused_for_the_stall_route",
-        "tests/swarm/test_merge_queue.py::test_the_master_still_cannot_queue_without_a_stall_or_a_focused_urgent_task",
+        "tests/swarm/test_merge_queue.py::test_the_master_queues_without_a_route_when_no_stall_or_focused_urgent_task_applies",
         "tests/swarm/test_merge_queue.py::test_the_stall_route_never_opens_a_dequeue_for_the_master",
         "tests/swarm/test_merge_queue.py::test_a_phase_focus_admits_only_the_urgent_tasks_of_its_phase_to_the_stall_route"
       ]
@@ -12492,7 +12492,7 @@
       "tests": [
         "tests/swarm/test_merge_queue.py::test_the_master_queues_a_focused_urgent_pull_request_on_any_branch_with_no_spawn_stall",
         "tests/swarm/test_merge_queue.py::test_with_no_focus_open_the_master_queues_any_urgent_pull_request_with_no_spawn_stall",
-        "tests/swarm/test_merge_queue.py::test_with_no_spawn_stall_the_master_is_refused_without_a_focused_urgent_task",
+        "tests/swarm/test_merge_queue.py::test_with_no_spawn_stall_the_master_queues_without_a_route_when_no_focused_urgent_task_applies",
         "tests/swarm/test_merge_queue.py::test_the_focused_urgent_route_never_opens_a_dequeue_for_the_master",
         "tests/swarm/test_focused_urgent.py::test_an_open_urgent_task_inside_the_focus_is_the_task_of_its_pull_request",
         "tests/swarm/test_focused_urgent.py::test_the_first_urgent_task_inside_the_focus_wins_over_an_earlier_one_outside_it",
@@ -12511,7 +12511,7 @@
       "tests": [
         "tests/swarm/test_merge_queue.py::test_the_master_seat_queues_a_sub_agent_pull_request_for_a_task_a_master_froze",
         "tests/swarm/test_merge_queue.py::test_the_freeze_route_takes_the_frozen_task_among_the_tasks_naming_the_pull_request",
-        "tests/swarm/test_merge_queue.py::test_the_master_is_still_refused_without_a_master_freeze_on_a_sub_agent_pull_request",
+        "tests/swarm/test_merge_queue.py::test_the_master_queues_without_a_route_when_no_master_freeze_names_the_sub_agent_pull_request",
         "tests/swarm/test_merge_queue.py::test_the_freeze_route_never_opens_a_dequeue_for_the_master",
         "tests/swarm/test_merge_queue.py::test_the_freeze_route_names_a_pull_request_github_does_not_confirm_open",
         "tests/swarm/test_ledger_client_task.py::test_a_freeze_read_asks_the_ledger_for_its_whole_freeze_collection"

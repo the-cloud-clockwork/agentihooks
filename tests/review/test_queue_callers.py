@@ -116,7 +116,7 @@ def test_each_command_caller_checks_the_task_authors_independent_read(
     metadata.config = lambda slug: SimpleNamespace(gates={"review": mode}, merge_groups=0)
     monkeypatch.setattr(cli, "connect", lambda: metadata)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", caller.name)
-    monkeypatch.setattr(cli, "_hotfix_master", lambda *args: route == "hotfix")
+    monkeypatch.setattr(cli, "_hotfix_master", lambda *args: master)
     monkeypatch.setattr(cli.master_queue, "route", lambda *args: {"task": "t1"} if route == "delegated" else None)
     monkeypatch.setattr(cli.done_gate, "require_local", lambda *args: None)
     monkeypatch.setattr(cli, "_require_target", lambda *args: None)
