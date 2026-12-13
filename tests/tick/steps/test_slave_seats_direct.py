@@ -704,7 +704,8 @@ def test_a_capacity_refused_slave_spawn_redacts_its_launch_error_in_the_wait_lin
     master_agent = _slave_master(swarm)
     _slave_transfer(swarm)
     secret = "k" * 16
-    refusal = tick.SpawnError(f"no listed master hive is live: root API_KEY={secret}", "unavailable")
+    bearer = "b" * 24
+    refusal = tick.SpawnError(f"no listed master hive is live: root API_KEY={secret} Bearer {bearer}", "unavailable")
 
     def refused(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
         raise refusal
@@ -713,10 +714,12 @@ def test_a_capacity_refused_slave_spawn_redacts_its_launch_error_in_the_wait_lin
     result = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
 
     assert result == (
-        f"slave seat {SLAVE_FRONT} waits: no listed master hive is live: root [REDACTED:generic_secret]",
+        f"slave seat {SLAVE_FRONT} waits: no listed master hive is live: root [REDACTED:generic_secret] "
+        "[REDACTED:bearer_value]",
         False,
     )
     assert secret not in result[0]
+    assert bearer not in result[0]
 
 
 @pytest.mark.feature("slave-successor-transfer")
