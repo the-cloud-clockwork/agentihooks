@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1498 · 2026-12-13
+
+### 2026-12-13 · 91b51b88b27f · #15886 · @agenticore-app
+
+**Redact the slave capacity wait line and name the unrecorded release outcome**
+
+This change fixes two inconsistencies caught during review of a prior merge. The capacity wait message in `slave_seats._place` now redacts the launch error with strict mode, matching the already-redacted failure line, so sensitive launch error text no longer leaks into the wait report. Separately, `rollout.release` now raises a distinct `ProbeFailed(OUTCOME_UNRECORDED)` when refusing a lease still marked checking, instead of misleadingly reusing the start probe failure message, so operators get an accurate reason when a release outcome was never recorded. Lease marking behavior and existing wait/transfer flows are unchanged.
+
 ## v2.17.1496 · 2026-12-13
 
 ### 2026-12-13 · 0899b6b33904 · #15875 · @nestorcolt
