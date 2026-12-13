@@ -1,6 +1,7 @@
 # pyright: reportUnusedFunction=false, reportUnusedClass=false
 """The master and dispatcher seat steps of the tick pass, run at their four sites in today's order."""
 
+import json
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -580,10 +581,24 @@ def revive_master(slug: str, store: RedisStore, runtime: Any, now_ms: int, seat:
         fenced = tools.runtime.fence(held, controller.LOCAL, deadline=_lease_deadline())
         drop = _coordinated_drop(slug, tools)
         return slave_seats.revive(
-            store, slug, seat, now_ms, lambda: respawn_seat(slug, store, fenced, seat, now_ms, {}, drop)
+            store,
+            slug,
+            seat,
+            now_ms,
+            lambda: respawn_seat(slug, store, fenced, seat, now_ms, owned_doc(store, slug), drop),
         )
 
     return tick._under_tick_lock(slug, store, revive, "revive master", tools.coordination)
+
+
+def owned_doc(store: RedisStore, slug: str) -> dict[str, Any]:
+    """The phases the master seats own as last saved, as a ledger document for a seat fill made outside a tick pass,
+    so the fill keeps every phase owner instead of reading an empty ledger as no phases."""
+    from scripts.swarm_v2 import masters as master_seats
+
+    seats = master_seats.MasterSeats(store.redis)
+    saved = json.loads(store.redis.hget(seats.key(slug), "owners") or "{}")  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    return {"phases": [{"id": phase} for phase in saved]}
 
 
 def respawn_seat(

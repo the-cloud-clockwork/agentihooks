@@ -5,7 +5,7 @@
   "ordered_at": "2026-12-12",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-revive-by-slave",
   "behaviour": "A master seat that is configured but empty with its slave live is revived first: the master revive command, taken only from the paired slave or the operator, respawns that front door or numbered seat under the tick lock; the slave seats step revives it itself two minutes after waking the slave; a spent respawn budget raises one alert, mailed only for the front door, closed when the master is held again; the slave prompt puts the revive command first.",
-  "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats.revive_target, scripts.swarm_v2.slave_seats.revive_command, scripts.tick.steps.masters.revive_master, scripts.tick.steps.masters.respawn_seat, scripts.swarm.cli.cmd_master, scripts.swarm.prompt.build_slave",
+  "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats.revive_target, scripts.swarm_v2.slave_seats.revive_command, scripts.tick.steps.masters.revive_master, scripts.tick.steps.masters.respawn_seat, scripts.swarm.cli.cmd_master, scripts.swarm.prompt.build_slave, scripts.tick.steps.masters.owned_doc",
   "tests": [
     "tests/tick/steps/test_master_revive.py::test_the_tick_revives_the_master_two_minutes_after_the_wake_item",
     "tests/tick/steps/test_master_revive.py::test_the_tick_revives_a_numbered_master_seat",
@@ -20,6 +20,7 @@
     "tests/tick/steps/test_master_revive.py::test_respawn_seat_drops_the_gone_front_door_master_and_forces_its_launch",
     "tests/tick/steps/test_master_revive.py::test_the_slave_prompt_puts_the_revive_command_first_when_its_master_is_down",
     "tests/tick/steps/test_master_revive.py::test_a_refused_alert_is_raised_on_the_next_pass_and_a_refused_close_is_retried",
-    "tests/tick/steps/test_master_revive.py::test_a_pass_with_no_ledger_client_keeps_the_raise_and_the_close_pending"
+    "tests/tick/steps/test_master_revive.py::test_a_pass_with_no_ledger_client_keeps_the_raise_and_the_close_pending",
+    "tests/tick/steps/test_master_revive.py::test_a_revive_outside_the_tick_pass_keeps_every_saved_phase_owner"
   ]
 }

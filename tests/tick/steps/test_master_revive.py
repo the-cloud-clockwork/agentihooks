@@ -501,6 +501,34 @@ def test_respawn_seat_fills_an_empty_numbered_seat_and_leaves_a_taken_one(
 
 
 @pytest.mark.feature("slave-revives-master")
+def test_a_revive_outside_the_tick_pass_keeps_every_saved_phase_owner(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.swarm import tick
+
+    seats = masters.MasterSeats(swarm.redis)
+    seats.set_count(SLUG, 2)
+    ledger = {"phases": [{"id": "p1"}, {"id": "p2"}, {"id": "p3"}]}
+    saved = seats.owners(SLUG, ledger)
+    docs: list[dict[str, Any]] = []
+
+    def respawn_seat(*args: Any) -> list[str]:
+        docs.append(args[5])
+        return ["spawned master in seat master-2"]
+
+    fenced = SimpleNamespace(fence=lambda held, deployment, deadline: "fenced runtime")
+    monkeypatch.setattr(tick, "_under_tick_lock", lambda slug, store, act, caller, coordination: act(None, "held"))
+    monkeypatch.setattr(master_steps, "_master_tools", lambda *args: SimpleNamespace(runtime=fenced, coordination=None))
+    monkeypatch.setattr(master_steps, "respawn_seat", respawn_seat)
+    master_steps.revive_master(SLUG, swarm, Runtime(set()), START_MS, "master-2")
+    [doc] = docs
+    assert sorted(phase["id"] for phase in doc["phases"]) == ["p1", "p2", "p3"]
+    assert seats.owners(SLUG, doc) == saved and set(saved.values()) == {FRONT, SECOND}
+
+
+@pytest.mark.feature("slave-revives-master")
 def test_respawn_seat_drops_the_gone_front_door_master_and_forces_its_launch(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
