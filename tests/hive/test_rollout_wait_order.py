@@ -425,3 +425,24 @@ def test_release_keeps_the_checking_mark_when_the_success_write_exhausts_its_ret
     assert cluster.lease["spec"]["holderIdentity"] == "holder"
     assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == module.CHECKING_MARK
     assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]
+
+
+@pytest.mark.feature("hive-rollout-wait-order")
+def test_a_release_on_a_lease_still_marked_checking_says_the_outcome_was_never_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    module.acquire(cluster, "default", "shared", "holder", timeout=0)
+    cluster.lease["metadata"].setdefault("annotations", {})[module.RELEASE_FAILED_ANNOTATION] = module.CHECKING_MARK
+    before = json.dumps(cluster.lease, sort_keys=True)
+    calls = len(cluster.calls)
+    monkeypatch.setattr(module, "start_probe", lambda *args: pytest.fail("a checking lease must not probe"))
+
+    with pytest.raises(
+        module.ProbeFailed, match="^the earlier release outcome was never recorded; rollout ownership retained$"
+    ):
+        module.release(cluster, "default", "shared", "holder", "hive", "own", start_probe_seconds=120)
+
+    assert json.dumps(cluster.lease, sort_keys=True) == before
+    assert [method for method, _, _ in cluster.calls[calls:]] == ["GET"]
