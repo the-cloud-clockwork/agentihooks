@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1493 · 2026-12-13
+
+### 2026-12-13 · e9349b3544a4 · #15843 · @agenticore-app
+
+**Refuse master notes and ledger comments that carry no warrant**
+
+This change makes the system refuse any master or slave seat's learned note, ledger comment, or follow up that doesn't carry real evidence: a merged pull request, a release, the operator's own quoted words, or two or more dated incidents. Previously only canon notes were checked, so masters could write unwarranted workaround notes or comments unchecked; now every refusal is logged as a warrant row, visible in swarm status, and the gate can be rolled back per swarm with warrant-gate=log only or skip without a deploy, directly answering the operator's order to enforce this in code rather than prose.
+
+### 2026-12-13 · fb0ac8034d20 · #15862 · @nestorcolt
+
+**Copy the lease store limits before botocore builds a client**
+
+The storage client builder was passing the shared LEASE_STORE_LIMITS dict directly into botocore's Config, and botocore mutates that dict in place to record its chosen retry mode, silently corrupting the shared global. This made tests order-dependent and meant the running scheduler could end up with retry settings it never configured. The fix deep copies the limits before handing them to Config, so botocore's internal bookkeeping no longer leaks back into our shared state. Client behavior, timeouts, and retry counts are unchanged; a regression test now guards against this recurring.
+
 ## v2.17.1492 · 2026-12-13
 
 ### 2026-12-13 · f9018852d673 · #15860 · @nestorcolt
