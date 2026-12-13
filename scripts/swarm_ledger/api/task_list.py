@@ -8,7 +8,7 @@ from . import resources
 PAGES_KEPT = 32
 ENCODER = json.JSONEncoder(ensure_ascii=False)
 LEDGERS_KEPT = 4
-SELECTORS = ("ids", "states", "pinned", "branches")
+SELECTORS = ("ids", "states", "pinned", "branches", "siblings")
 SELECTION = (*SELECTORS, "fields")
 SELECTION_ONLY = "Only a plain tasks read takes a selection, and it names ids, states, pinned or branches"
 
@@ -100,6 +100,14 @@ def selecting(rows: Sequence[Mapping[str, Any]], query: dict[str, Any]) -> dict[
     """The task rows matching every filter the query names: ids, states, a hive or workstation pin and branch names,
     each without its threads or cut to the named fields beside its id, in one reply."""
     ids, states, fields = _listed(query.get("ids")), _listed(query.get("states")), _listed(query.get("fields"))
+    if "siblings" in query:
+        from scripts.swarm_ledger import ports
+
+        delivery_relations = ports.swarm().delivery_relations
+
+        rows = delivery_relations.select(rows, query["siblings"])
+        if fields:
+            fields = fields | {"batching_unknown"}
     branches = _listed(query.get("branches"))
     found = [
         row
@@ -116,7 +124,8 @@ def selecting(rows: Sequence[Mapping[str, Any]], query: dict[str, Any]) -> dict[
 
 def selection(path: str, query: dict[str, Any]) -> bool:
     """Whether a query is a narrow selection of the tasks collection alone, naming at least one filter."""
-    return path == "tasks" and query.keys() <= set(SELECTION) and any(query.get(key) for key in SELECTORS)
+    allowed = {"siblings", "fields"} if "siblings" in query else set(SELECTION)
+    return path == "tasks" and query.keys() <= allowed and any(query.get(key) for key in SELECTORS)
 
 
 def _listed(value: object) -> frozenset[str]:
