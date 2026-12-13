@@ -315,7 +315,7 @@ def test_off_writes_the_note_and_logs_nothing(
 def test_learn_refuses_a_master_note_before_it_writes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(gate_log, "swarm_home", lambda: tmp_path)
     written: list[Any] = []
-    store = SimpleNamespace(
+    store: Any = SimpleNamespace(
         config=lambda slug: SimpleNamespace(gates={}),
         memory=SimpleNamespace(learn=lambda *a, **k: written.append(a)),
     )
