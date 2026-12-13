@@ -89,7 +89,7 @@ def test_off_cluster_clear_preserves_api_failures(monkeypatch: pytest.MonkeyPatc
             rollout.main()
         if status != "Conflict":
             assert str(failure.value) == "kubectl refused rollout request"
-    assert len(calls) == 1
+    assert len(calls) == (3 if status == "Conflict" else 1)
 
 
 @pytest.mark.feature("hive-rollout-clear-off-cluster")
@@ -113,7 +113,7 @@ def test_off_cluster_clear_never_hides_a_failed_write(monkeypatch: pytest.Monkey
     monkeypatch.setattr(sys, "argv", ["rollout", "clear", "--owner", "first"])
     with pytest.raises(rollout.Conflict if status == "Conflict" else RuntimeError):
         rollout.main()
-    assert [call[1] for call in calls] == ["get", "replace"]
+    assert [call[1] for call in calls] == ["get", "replace"] * (3 if status == "Conflict" else 1)
 
 
 @pytest.mark.feature("hive-rollout-clear-off-cluster")
