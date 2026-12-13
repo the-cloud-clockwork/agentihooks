@@ -110,18 +110,14 @@ def _transfer_error(group: list[dict[str, Any]], op: dict[str, Any], known: dict
     return ""
 
 
-def _scope_error(group: list[dict[str, Any]], known: dict[str, dict[str, Any]]) -> str:
+def _scope_error(group: list[dict[str, Any]], included: list[dict[str, Any]], known: dict[str, dict[str, Any]]) -> str:
     delivery_batching = ports.swarm().delivery_batching
 
-    compatible = [
-        cast(dict[str, Any], {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""})
-        for row in group
+    compatible: list[dict[str, Any]] = [
+        {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""} for row in group
     ]
     if reason := refusal(compatible, known, FOLD_CEILING):
         return reason
-    included = delivery_batching.scope(group, known)
-    if included is None:
-        return "group scope contains a missing member"
     files = delivery_batching.intended(included)
     if files is not None and len(files) > delivery_batching.MAX_FILES:
         return "task group exceeds twenty intended files; record a coherent partition"
@@ -192,7 +188,11 @@ def _group(known: dict[str, dict[str, Any]], op: dict[str, Any], ctx: OpContext)
     if included is None:
         ctx.refused.append("group scope contains a missing member")
         return False
-    if reason := _fence_error(included, op) or _transfer_error(included, op, known) or _scope_error(group, known):
+    if (
+        reason := _fence_error(included, op)
+        or _transfer_error(included, op, known)
+        or _scope_error(group, included, known)
+    ):
         ctx.refused.append(f"{op['item']} cannot lead this group: {reason}")
         return False
     known[lead_id]["group_members"] = list(dict.fromkeys([*previous, *op["members"]]))

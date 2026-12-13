@@ -357,3 +357,160 @@ def test_a_retry_with_new_transfers_over_a_grouped_set_is_refused_without_a_writ
     assert context.refused == [
         "tasks/owner cannot lead this group: task group ownership or scope changed; refresh the transfer fences"
     ]
+
+
+def _fold(document: dict[str, Any], members: list[str], **guards: Any) -> tuple[bool, list[str]]:
+    context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
+    op = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/lead", "members": members, **guards}
+    return ledger_groups.apply(document, op, context), context.refused
+
+
+def _fences(*rows: dict[str, Any]) -> dict[str, Any]:
+    return {"if_match": {row["id"]: delivery_batching.fence(row) for row in rows}}
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_owner_follows_only_checked_merged_into_links() -> None:
+    rows: dict[str, dict[str, Any]] = {
+        "lead": {"group_members": ["mid"]},
+        "mid": {"merged_into": "lead", "group_members": ["leaf"]},
+        "leaf": {"merged_into": "mid"},
+        "stray": {"merged_into": "lead"},
+        "loop_a": {"merged_into": "loop_b", "group_members": ["loop_b"]},
+        "loop_b": {"merged_into": "loop_a", "group_members": ["loop_a"]},
+        "bare": {},
+        "orphan": {"merged_into": "bare"},
+        "lost": {"merged_into": "gone"},
+    }
+    assert delivery_batching.owner("orphan", rows) == ""
+    assert delivery_batching.owner("lost", rows) == ""
+    assert delivery_batching.owner("lead", rows) == "lead"
+    assert delivery_batching.owner("leaf", rows) == "lead"
+    assert delivery_batching.owner("stray", rows) == ""
+    assert delivery_batching.owner("ghost", rows) == ""
+    assert delivery_batching.owner("loop_a", rows) == ""
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_fence_reads_missing_owner_fields_as_an_open_unclaimed_task() -> None:
+    fenced = delivery_batching.fence({"id": "bare"})
+    assert set(fenced) == set(delivery_batching.FENCE)
+    assert {key: fenced.pop(key) for key in ("state", "claimed_by", "claim_generation", "branch")} == {
+        "state": "open",
+        "claimed_by": "",
+        "claim_generation": 0,
+        "branch": "",
+    }
+    assert set(fenced.values()) == {None}
+
+
+@pytest.mark.feature("delivery-claim-folding")
+@pytest.mark.parametrize(
+    "fields",
+    [{"state": "parked"}, {"claimed_by": "engineer@two"}, {"branch": "member"}, {"group_members": ["child"]}],
+)
+def test_any_owned_or_in_flight_row_needs_a_fence(fields: dict[str, Any]) -> None:
+    rows = [related("lead"), related("member", **fields)]
+    if "group_members" in fields:
+        rows.append(related("child", merged_into="member"))
+    document = doc(*rows)
+    before = deepcopy(document)
+    assert _fold(document, ["member"]) == (
+        False,
+        ["tasks/lead cannot lead this group: task group ownership or scope changed; refresh the transfer fences"],
+    )
+    assert document == before
+
+
+@pytest.mark.feature("delivery-claim-folding")
+@pytest.mark.parametrize(
+    ("fields", "transfer"),
+    [
+        ({"claimed_by": "engineer@two"}, None),
+        ({"branch": "member"}, None),
+        ({"claimed_by": "engineer@two", "branch": "member"}, {"owner": "engineer@two", "branch": "member"}),
+        ({"claimed_by": "engineer@two", "branch": "member"}, {"owner": "engineer@two", "branch": "x", "proof": "run"}),
+    ],
+)
+def test_an_owned_sibling_without_a_complete_acknowledgment_is_refused(
+    fields: dict[str, Any], transfer: dict[str, Any] | None
+) -> None:
+    rows = [related("lead"), related("member", **fields)]
+    document = doc(*rows)
+    before = deepcopy(document)
+    guards = _fences(*rows) | ({} if transfer is None else {"transfers": {"member": transfer}})
+    assert _fold(document, ["member"], **guards) == (
+        False,
+        [
+            "tasks/lead cannot lead this group: in flight sibling needs its current owner acknowledgment, branch and proof"
+        ],
+    )
+    assert document == before
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_regroup_skips_members_the_lead_already_owns_and_checks_the_rest() -> None:
+    lead = related("lead", group_members=["old"])
+    old = related("old", merged_into="lead", group_members=["odd"], claimed_by="engineer@one", branch="old")
+    odd = related("odd", merged_into="lead", claimed_by="engineer@two", branch="odd")
+    new = related("new")
+    rows = [lead, old, odd, new]
+    document = doc(*rows)
+    before = deepcopy(document)
+    refused = _fold(document, ["new"], **_fences(*rows))
+    assert refused == (
+        False,
+        [
+            "tasks/lead cannot lead this group: in flight sibling needs its current owner acknowledgment, branch and proof"
+        ],
+    )
+    assert document == before
+    accepted = doc(*deepcopy([lead, old, new]))
+    accepted["tasks"][1]["group_members"] = []
+    assert _fold(accepted, ["new"], **_fences(*accepted["tasks"])) == (True, [])
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_regroup_keeps_earlier_transfers_beside_new_ones() -> None:
+    earlier = {"owner": "engineer@one", "branch": "old", "proof": "run one"}
+    lead = related("lead", group_members=["old"], group_transfers={"old": earlier})
+    old = related("old", merged_into="lead")
+    new = related("new", claimed_by="engineer@two", branch="new")
+    later = {"owner": "engineer@two", "branch": "new", "proof": "run two"}
+    document = doc(lead, old, new)
+    assert _fold(document, ["new"], transfers={"new": later}, **_fences(lead, old, new)) == (True, [])
+    assert lead["group_transfers"] == {"old": earlier, "new": later}
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_member_whose_link_names_the_lead_without_membership_is_repaired() -> None:
+    lead, member = related("lead"), related("member", merged_into="lead")
+    document = doc(lead, member)
+    assert _fold(document, ["member"], **_fences(lead, member)) == (True, [])
+    assert lead["group_members"] == ["member"]
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_an_empty_link_counts_as_no_delivery() -> None:
+    lead, member = related("lead"), related("member", merged_into="")
+    assert _fold(doc(lead, member), ["member"]) == (True, [])
+    assert member["merged_into"] == "lead"
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_stale_fence_on_open_work_is_refused_without_a_write() -> None:
+    lead, member = related("lead"), related("member")
+    guards = _fences(lead, member)
+    member["description"] = "rewritten scope"
+    document = doc(lead, member)
+    before = deepcopy(document)
+    assert _fold(document, ["member"], **guards) == (
+        False,
+        ["tasks/lead cannot lead this group: task group ownership or scope changed; refresh the transfer fences"],
+    )
+    assert document == before
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_intended_files_are_unknown_when_any_row_has_no_estimate() -> None:
+    assert delivery_batching.intended([related("first"), {"id": "bare"}]) is None
