@@ -329,6 +329,34 @@ def test_each_readiness_pass_prints_one_line_per_swarm_with_its_offer_count(
         assert capsys.readouterr().err == ""
 
 
+@pytest.mark.feature("hub-readiness-skips-a-failing-swarm")
+def test_a_swarms_readiness_failure_does_not_block_a_later_swarms_offers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from nats.js.errors import NotFoundError
+
+    from scripts.hub.readiness import Readiness
+
+    views = {"broken": Mock(), "rig": Mock()}
+    provider = Mock()
+    provider.slugs.return_value = ["broken", "rig"]
+    provider.snapshot.side_effect = lambda slug: views[slug]
+
+    def publish(bus, view, now_ms):
+        if view is views["broken"]:
+            raise NotFoundError(code=404, err_code=10059, description="stream not found")
+        return ["offer-1"]
+
+    monkeypatch.setattr(readiness, "publish", publish)
+    monkeypatch.setattr(readiness, "offers", lambda view, now_ms: [] if view is views["broken"] else [Mock()])
+    with backend("memory", None) as bus:
+        reactor = Readiness(cast(Bus, bus), provider, clock=lambda: 73)
+        reactor.poll()
+        lines = capsys.readouterr().err.splitlines()
+    assert any(line.startswith("hub: readiness swarm=broken skipped: NotFoundError") for line in lines)
+    assert "hub: readiness swarm=rig offers=1 placed=1" in lines
+
+
 def test_freeze_while_hive_waits_withdraws_the_delivered_offer(monkeypatch):
     from scripts.hub.readiness import Readiness
 
