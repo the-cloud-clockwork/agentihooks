@@ -645,3 +645,27 @@ def test_the_stage_claim_reads_one_claim_view_for_every_task(monkeypatch: pytest
     claim = stages.Claim({**doc(*rows), "phases": []}, "")
     assert [claim(row) for row in rows] == [False, False]
     assert views == [2]
+
+
+@pytest.mark.feature("delivery-claim-folding")
+@pytest.mark.parametrize("kind", [None, ""])
+def test_a_task_with_no_stored_kind_is_held_as_code(kind: str | None) -> None:
+    first, second = related("first", kind=kind), related("second")
+    assert delivery_batching.held(first, {"first": first, "second": second})
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_retry_with_new_transfers_over_a_grouped_set_is_refused_without_a_write() -> None:
+    owner = related("owner")
+    waiting = related("waiting")
+    document = doc(owner, waiting)
+    op = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/owner", "members": ["waiting"]}
+    context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
+    assert ledger_groups.apply(document, op, context)
+    applied = deepcopy(document)
+    stale = {**op, "transfers": {"waiting": {"owner": "engineer@two", "branch": "late", "proof": "run"}}}
+    assert not ledger_groups.apply(document, stale, context)
+    assert document == applied
+    assert context.refused == [
+        "tasks/owner cannot lead this group: task group ownership or scope changed; refresh the transfer fences"
+    ]
