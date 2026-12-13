@@ -49,10 +49,9 @@ def test_equal_territories_in_separate_repositories_are_not_siblings() -> None:
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
-def test_deterministic_grouping_does_not_need_a_classifier(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_deterministic_grouping_does_not_need_a_classifier(store: Any) -> None:
     rows = [related("first"), related("second")]
     ledger = GroupLedger(rows)
-    monkeypatch.setattr(grouping, "confirm", lambda *_: None)
     grouping.group_pass(
         "sw",
         SwarmConfig("sw", "/repo", max_eng=0, max_ci=0, autonomy="delegate"),

@@ -84,7 +84,7 @@ def asked(monkeypatch):
                 {name: Answer("noul", noul=p) for name, p in zip(questions, probabilities)}, "unit-test"
             )
 
-        monkeypatch.setattr(grouping, "decide", decide)
+        monkeypatch.setattr("hooks.classifier.decide", decide)
         return calls
 
     return answer
@@ -509,7 +509,7 @@ def test_classifier_outage_does_not_hold_a_known_delivery(
     def down(*args: Any, **kwargs: Any) -> None:
         raise ClassifierUnavailable("down")
 
-    monkeypatch.setattr(grouping, "decide", down)
+    monkeypatch.setattr("hooks.classifier.decide", down)
     ledger = GroupLedger([])
     assert grouping.group_pass("sw", store.config("sw"), store, ledger, doc(task("a"), task("b"))) == [
         "grouped tasks b under a"
