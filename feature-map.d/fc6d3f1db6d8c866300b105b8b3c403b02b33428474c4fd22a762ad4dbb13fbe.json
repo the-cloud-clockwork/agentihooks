@@ -31,6 +31,7 @@
     "tests/gates/test_master_warrant.py::test_an_engineer_note_needs_no_warrant",
     "tests/gates/test_master_warrant.py::test_observe_writes_the_note_and_logs_the_would_be_refusal",
     "tests/gates/test_master_warrant.py::test_off_writes_the_note_and_logs_nothing",
+    "tests/gates/test_master_warrant.py::test_learn_refuses_a_master_note_before_it_writes",
     "tests/gates/test_master_warrant.py::test_a_master_comment_or_follow_up_without_a_warrant_is_refused",
     "tests/gates/test_master_warrant.py::test_a_warranted_or_other_write_goes_through",
     "tests/gates/test_master_warrant.py::test_a_slave_comment_without_a_warrant_is_refused",
