@@ -80,3 +80,13 @@ def test_a_lease_fails_within_its_store_timeout_when_minio_stalls(stalled: str) 
         leases.lease("worker", 4, frozenset(), 1_000)
     elapsed = time.monotonic() - started
     assert elapsed < BOUND_S < TIMEOUT_SECONDS
+
+
+@pytest.mark.feature("lab-lease-manifest-store-bounded")
+def test_building_the_lease_store_client_leaves_the_shared_limits_unchanged() -> None:
+    _leases("http://127.0.0.1:1")
+    assert scheduler.LEASE_STORE_LIMITS == {
+        "connect_timeout": 5,
+        "read_timeout": 5,
+        "retries": {"total_max_attempts": 1},
+    }
