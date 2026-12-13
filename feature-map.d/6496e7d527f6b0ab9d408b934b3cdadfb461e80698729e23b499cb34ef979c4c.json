@@ -17,7 +17,12 @@
     "tests/swarm/test_delivery_batching.py::test_done_work_neither_holds_a_sibling_nor_blocks_its_own_reclaim",
     "tests/swarm/test_delivery_batching.py::test_a_lone_task_past_twenty_intended_files_stays_claimable",
     "tests/swarm/test_delivery_batching.py::test_the_stage_claim_reads_one_claim_view_for_every_task",
-    "tests/swarm/test_delivery_batching.py::test_a_task_with_no_stored_kind_is_held_as_code"
+    "tests/swarm/test_delivery_batching.py::test_a_task_with_no_stored_kind_is_held_as_code",
+    "tests/swarm/test_delivery_batching.py::test_a_grouped_delivery_is_admitted_at_twenty_intended_files_and_held_past_them",
+    "tests/swarm/test_delivery_batching.py::test_a_grouped_delivery_without_an_estimate_stays_admitted",
+    "tests/swarm/test_delivery_batching.py::test_a_broken_merge_link_admits_no_owner",
+    "tests/swarm/test_delivery_batching.py::test_only_code_and_ci_work_is_held_behind_an_unfolded_sibling",
+    "tests/swarm/test_delivery_batching.py::test_rewriting_an_existing_claim_skips_the_sibling_recheck"
   ],
   "rules": [
     "delivery-claim-batching-bypass",

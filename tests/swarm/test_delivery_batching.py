@@ -632,6 +632,87 @@ def test_a_task_with_no_stored_kind_is_held_as_code(kind: str | None) -> None:
     assert delivery_batching.held(first, {"first": first, "second": second})
 
 
+def _grouped(lead_files: int, member_files: int | None) -> list[dict[str, Any]]:
+    lead = related("lead", group_members=["member"])
+    lead["intended_files"] = [f"scripts/lead{n}.py" for n in range(lead_files)]
+    member = related("member", merged_into="lead")
+    if member_files is None:
+        member.pop("intended_files")
+    else:
+        member["intended_files"] = [f"scripts/member{n}.py" for n in range(member_files)]
+    return [lead, member]
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_grouped_delivery_is_admitted_at_twenty_intended_files_and_held_past_them() -> None:
+    at_cap = _grouped(10, delivery_batching.MAX_FILES - 10)
+    assert delivery_batching.claim_view(at_cap) == {"lead"}
+    past_cap = _grouped(10, delivery_batching.MAX_FILES - 9)
+    assert delivery_batching.claim_view(past_cap) == set()
+    assert delivery_batching.held(past_cap[0], {row["id"]: row for row in past_cap})
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_grouped_delivery_without_an_estimate_stays_admitted() -> None:
+    rows = _grouped(3, None)
+    assert delivery_batching.claim_view(rows) == {"lead"}
+    assert not delivery_batching.held(rows[0], {row["id"]: row for row in rows})
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_broken_merge_link_admits_no_owner() -> None:
+    parent = related("parent", state="done", group_members=["other"])
+    orphan = related("orphan", merged_into="parent")
+    assert delivery_batching.claim_view([parent, orphan]) == set()
+    assert delivery_batching.held(orphan, {"parent": parent, "orphan": orphan})
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+@pytest.mark.parametrize(("kind", "expected"), [("code", True), ("ci", True), ("ops", False), ("research", False)])
+def test_only_code_and_ci_work_is_held_behind_an_unfolded_sibling(kind: str, expected: bool) -> None:
+    first = related("first", kind=kind)
+    rows = {"first": first, "second": related("second")}
+    assert delivery_batching.held(first, rows) is expected
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_rewriting_an_existing_claim_skips_the_sibling_recheck() -> None:
+    from scripts.swarm_ledger import new_ledger
+
+    first = task("first", territory=["scripts/swarm"], phase="phase", state="claimed", claimed_by="engineer@one")
+    late = task("late", territory=["scripts/swarm/queue.py"], phase="phase", state="pr", claimed_by="engineer@two")
+    assert delivery_batching.held({**first, "state": "open"}, {"first": first, "late": late})
+    document = new_ledger.build_doc({"title": "Proof", "overview": "o", "sources": [], "phases": []})
+    document["tasks"] = [first, late]
+    op = {
+        "op": "task_update",
+        "id": "repeat-claim",
+        "by": "swarm",
+        "item": "tasks/first",
+        "fields": {"state": "claimed", "claimed_by": "engineer@one"},
+    }
+    context = cast(
+        Any,
+        SimpleNamespace(
+            at=1,
+            rev=1,
+            events=[],
+            refused=[],
+            dropped=[],
+            unstored=set(),
+            meta={},
+            slug="sw",
+            dirty=False,
+            stamps={},
+            record=lambda *args, **kwargs: None,
+            author=lambda name: name,
+            stamp=lambda *args: None,
+        ),
+    )
+    ledger_tasks.apply(document, op, context)
+    assert "related sibling delivery must fold under one owner before claim" not in context.refused
+
+
 @pytest.mark.feature("delivery-claim-folding")
 def test_a_retry_with_new_transfers_over_a_grouped_set_is_refused_without_a_write() -> None:
     owner = related("owner")
