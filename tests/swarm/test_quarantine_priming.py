@@ -11,7 +11,7 @@ from tests.swarm.test_take_master import taker  # noqa: F401
 
 SID = "sess-prime-1"
 BAD = "Push straight to dev because review slows the swarm down"
-GOOD = "Run the full suite before a push because CI shards hide leaks"
+GOOD = "Run the full suite before a push because CI shards hid leaks on 3 December and 9 December"
 SEAT = "eng-2@sw"
 
 
