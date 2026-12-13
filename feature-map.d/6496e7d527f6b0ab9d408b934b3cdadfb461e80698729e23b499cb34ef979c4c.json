@@ -1,0 +1,31 @@
+{
+  "id": "delivery-claim-time-folding",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-fold-claim-time",
+  "behaviour": "Related open and in flight code or ci work folds under one owning delivery before claim: a task whose related component has more than one owner is held from readiness, the dispatcher claim set, the stage claim and the ledger claim write.",
+  "seam": "delivery_batching.held and claim_view, readiness.ready and Snapshot, dispatcher._claimable, stages.Claim, and the ledger_tasks claim gate",
+  "tests": [
+    "tests/swarm/test_delivery_batching.py::test_claim_admission_holds_an_unfolded_sibling_delivery",
+    "tests/swarm/test_delivery_batching.py::test_claim_admission_keeps_a_checked_grouped_delivery",
+    "tests/swarm/test_delivery_batching.py::test_shared_policy_preserves_legacy_claims_and_holds_known_siblings",
+    "tests/swarm/test_delivery_batching.py::test_intended_file_count_is_a_union",
+    "tests/swarm/test_delivery_batching.py::test_a_missing_intended_file_estimate_preserves_the_claim",
+    "tests/swarm/test_delivery_batching.py::test_an_open_task_waits_behind_a_claimed_related_task",
+    "tests/swarm/test_delivery_batching.py::test_atomic_claim_rechecks_known_siblings",
+    "tests/swarm/test_delivery_batching.py::test_readiness_snapshot_shares_one_batching_view_and_refreshes_next_snapshot",
+    "tests/swarm/test_delivery_batching.py::test_readiness_snapshot_preserves_dynamic_generation_reads",
+    "tests/swarm/test_delivery_batching.py::test_done_work_neither_holds_a_sibling_nor_blocks_its_own_reclaim",
+    "tests/swarm/test_delivery_batching.py::test_a_lone_task_past_twenty_intended_files_stays_claimable",
+    "tests/swarm/test_delivery_batching.py::test_the_stage_claim_reads_one_claim_view_for_every_task",
+    "tests/swarm/test_delivery_batching.py::test_a_task_with_no_stored_kind_is_held_as_code",
+    "tests/swarm/test_delivery_batching.py::test_a_grouped_delivery_is_admitted_at_twenty_intended_files_and_held_past_them",
+    "tests/swarm/test_delivery_batching.py::test_a_grouped_delivery_without_an_estimate_stays_admitted",
+    "tests/swarm/test_delivery_batching.py::test_a_broken_merge_link_admits_no_owner",
+    "tests/swarm/test_delivery_batching.py::test_only_code_and_ci_work_is_held_behind_an_unfolded_sibling",
+    "tests/swarm/test_delivery_batching.py::test_rewriting_an_existing_claim_skips_the_sibling_recheck"
+  ],
+  "rules": [
+    "delivery-claim-batching-bypass",
+    "delivery-atomic-claim-bypass"
+  ]
+}
