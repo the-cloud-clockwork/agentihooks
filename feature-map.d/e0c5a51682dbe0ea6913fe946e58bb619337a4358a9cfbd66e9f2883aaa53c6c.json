@@ -1,0 +1,10 @@
+{
+  "id": "branch-planner-poll-stays-in-the-shared-wait-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-collect-rate-limit-wait",
+  "behaviour": "The branch planner polls for unfinished earlier runs of its pull request only for what is left of the collect plan step's shared GitHub API wait budget, so a rate limit wait plus that poll ends within one budget and under the collect job cap.",
+  "seam": "Branch planner main lowering --wait-seconds by the rate limit helper's shared_left",
+  "tests": [
+    "tests/test_ci_branch_plan.py::test_an_api_rate_limit_wait_and_the_poll_for_unfinished_runs_end_under_the_collect_cap"
+  ]
+}
