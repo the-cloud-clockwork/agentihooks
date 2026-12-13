@@ -51,6 +51,18 @@ def intended(rows: Sequence[Mapping[str, Any]]) -> set[str] | None:
     return files
 
 
+def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
+    raise NotImplementedError
+
+
+class ClaimRows(dict[str, dict[str, Any]]):
+    admitted: set[str]
+
+
+def held(task: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]) -> bool:
+    raise NotImplementedError
+
+
 def scope(group: Sequence[dict[str, Any]], known: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]] | None:
     included = {row["id"]: row for row in group}
     pending = list(included.values())
