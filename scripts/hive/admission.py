@@ -190,6 +190,14 @@ def _pod(measured: dict[str, Any], pending: int, figure: AgentCpu) -> list[tuple
                 f"pod load {load:.2f} on a {cpus:g} CPU limit, {_per_agent(figure)}{held}, fits {{}} more {LINE}",
             )
         )
+        agents = sum(measured.get("agents", {}).values())
+        limits.append(
+            (
+                int(HOST_PERCENT * cpus // figure.centi) - agents - pending,
+                CPU,
+                f"pod agents {agents} on a {cpus:g} CPU limit, {_per_agent(figure)}{held}, fits {{}} more {LINE}",
+            )
+        )
     if all(field in measured for field in POD_RAM_FIELDS):
         available, total = measured["pod_available_mb"], measured["pod_total_mb"]
         limits.append(
