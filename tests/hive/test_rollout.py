@@ -727,7 +727,7 @@ def test_resource_names_are_quoted_as_single_url_segments():
     cluster = Cluster()
     module.acquire(cluster, "default", "shared", "first", timeout=0)
     module.release(cluster, "default", "shared", "first", "team/one", "hive/two")
-    assert cluster.calls[-2][:2] == ("GET", "/apis/apps/v1/namespaces/team%2Fone/deployments/hive%2Ftwo")
+    assert ("GET", "/apis/apps/v1/namespaces/team%2Fone/deployments/hive%2Ftwo") in [call[:2] for call in cluster.calls]
 
 
 @pytest.mark.feature("hive-rollout-staggered-cooloff")

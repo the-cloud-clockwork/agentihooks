@@ -348,7 +348,11 @@ def test_slave_seats_run_starts_a_detached_launch_and_the_next_pass_returns_its_
         f"started detached slave launch 4321 in seat {SLAVE_SEAT}"
     ]
     claim = json.loads(store.redis.get(seat_launch.key(store, SLUG, SLAVE_SEAT)))
-    assert (claim["lane"], claim["name"], claim["payload"]) == (SLAVE, "slave", {"master": master.name})
+    assert (claim["lane"], claim["name"], claim["payload"]) == (
+        SLAVE,
+        "slave",
+        {"title": f"slave of master {master.name}", "master": master.name},
+    )
     assert slave_seats.run(SLUG, config, store, runtime, {}, 6) == []
     assert len(calls) == 1
     reservation = store.redis.get(seat_launch.key(store, SLUG, SLAVE_SEAT))
