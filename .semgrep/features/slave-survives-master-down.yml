@@ -1,0 +1,20 @@
+rules:
+  - id: feature-slave-survives-master-down
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Orphan retirement in scripts.swarm_v2.slave_seats consults the master down records, so a slave whose master
+      seat is configured but empty stays for its thirty minute revive window and brings its master back first.
+    patterns:
+      - pattern: |
+          def _retire_orphans(...):
+              ...
+      - pattern-not: |
+          def _retire_orphans(...):
+              ...
+              $KEPT = <... down_records(...) ...>
+              ...
+    paths:
+      include:
+        - /scripts/swarm_v2/slave_seats.py
+        - slave-survives-master-down.test.py

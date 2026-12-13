@@ -1382,7 +1382,8 @@ def test_master_up_without_a_hosted_address_leaves_the_environment_alone(monkeyp
 
 
 def test_master_up_checks_the_ledger_host_for_its_own_swarm(monkeypatch):
-    from types import SimpleNamespace
+    from argparse import Namespace
+    from typing import cast
 
     from scripts.swarm import cli
 
@@ -1391,5 +1392,5 @@ def test_master_up_checks_the_ledger_host_for_its_own_swarm(monkeypatch):
     monkeypatch.setattr(cli, "HerdrRuntime", object)
     monkeypatch.setattr(cli, "routed", lambda **_: (_ for _ in ()).throw(RuntimeError("stop")))
     with pytest.raises(RuntimeError, match="stop"):
-        cli.cmd_master(None, SimpleNamespace(action="up", slug="s1"))
+        cli.cmd_master(cast(RedisStore, None), Namespace(action="up", slug="s1"))
     assert seen == ["s1"]
