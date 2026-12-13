@@ -210,7 +210,7 @@ def test_the_master_rule_opens_the_pane_with_the_command_of_the_skill_it_names(b
         timeout=30,
     )
 
-    assert "priority add" not in line and "open pane" not in line
+    assert "priority add" not in line and "never hand him a command" in line and "open pane" not in line
     assert done.returncode == 0, done.stderr
     assert done.stdout.splitlines()[0] == f"pane={PANE}"
     assert _herdr_calls(box)[0] == f"pane split --pane w1:p1 --direction right --cwd {box['inputs']}"
