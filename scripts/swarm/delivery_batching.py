@@ -29,9 +29,9 @@ FENCE = (
 
 
 def owner(task_id: str, rows: Mapping[str, Mapping[str, Any]]) -> str:
-    seen: set[str] = set()
-    while task_id in rows and task_id not in seen:
-        seen.add(task_id)
+    for _ in range(len(rows)):
+        if task_id not in rows:
+            return ""
         parent = rows[task_id].get("merged_into")
         if not parent:
             return task_id
