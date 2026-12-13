@@ -114,8 +114,11 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
         files = delivery_batching.intended(flattened)
         if files is not None and len(files) > delivery_batching.MAX_FILES:
             continue
-        totals = accumulate(owners.count(row["id"]) for row in group)
-        group = [row for row, total in zip(group, totals, strict=True) if total <= ledger_groups.MAX_TASKS]
+        if files is None:
+            totals = accumulate(owners.count(row["id"]) for row in group)
+            group = [row for row, total in zip(group, totals, strict=True) if total <= ledger_groups.MAX_TASKS]
+        else:
+            group = group[: ledger_groups.MAX_TASKS]
         if len(group) < 2:
             continue
         compatible = [

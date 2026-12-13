@@ -118,9 +118,9 @@ def _scope_error(group: list[dict[str, Any]], included: list[dict[str, Any]], kn
     ]
     if reason := refusal(compatible, known, FOLD_CEILING):
         return reason
-    if len(included) > MAX_TASKS:
-        return f"a group holds at most {MAX_TASKS} tasks"
     files = delivery_batching.intended(included)
+    if files is None and len(included) > MAX_TASKS:
+        return f"a group without intended files holds at most {MAX_TASKS} tasks"
     if files is not None and len(files) > delivery_batching.MAX_FILES:
         return "task group exceeds twenty intended files; record a coherent partition"
     return ""

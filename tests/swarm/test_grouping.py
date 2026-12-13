@@ -188,13 +188,16 @@ def test_filter_caps_each_component_transaction_at_five_tasks() -> None:
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
-def test_a_repeat_fold_is_proposed_only_within_five_tasks() -> None:
+def test_an_unestimated_repeat_fold_is_proposed_only_within_five_tasks() -> None:
     members = [task(f"m{n}", merged_into="lead") for n in range(3)]
     lead = task("lead", group_members=[row["id"] for row in members])
     assert ids(grouping.candidates(doc(lead, *members, task("x"), task("y")))) == [["lead", "x"]]
     lead["group_members"].append("m3")
     full = doc(lead, *members, task("m3", merged_into="lead"), task("x"))
     assert list(grouping.candidates(full)) == []
+    for row in full["tasks"]:
+        row["intended_files"] = [f"scripts/{row['id']}.py"]
+    assert ids(grouping.candidates(full)) == [["lead", "x"]]
 
 
 def test_related_medium_and_small_work_share_one_delivery() -> None:

@@ -688,11 +688,13 @@ def test_a_fold_over_twenty_intended_files_is_refused() -> None:
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
-def test_a_repeat_fold_counts_every_task_already_in_the_delivery() -> None:
-    def fold(held: int) -> tuple[bool, dict[str, Any], dict[str, Any], list[str]]:
+def test_an_unestimated_repeat_fold_counts_every_task_already_in_the_delivery() -> None:
+    def fold(held: int, estimated: bool) -> tuple[bool, dict[str, Any], dict[str, Any], list[str]]:
         members = [related(f"m{n}", merged_into="lead") for n in range(held)]
         lead = related("lead", group_members=[row["id"] for row in members])
         document = doc(lead, *members, related("member"))
+        for row in document["tasks"] if not estimated else ():
+            row.pop("intended_files")
         before = deepcopy(document)
         fences = {row["id"]: delivery_batching.fence(row) for row in document["tasks"]}
         op = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/lead", "members": ["member"]}
@@ -700,12 +702,15 @@ def test_a_repeat_fold_counts_every_task_already_in_the_delivery() -> None:
         applied = ledger_groups.apply(document, {**op, "if_match": fences}, context)
         return applied, document, before, context.refused
 
-    applied, document, before, refused = fold(ledger_groups.MAX_TASKS - 1)
+    applied, document, before, refused = fold(ledger_groups.MAX_TASKS - 1, estimated=False)
     assert not applied and document == before
-    assert refused == [f"tasks/lead cannot lead this group: a group holds at most {ledger_groups.MAX_TASKS} tasks"]
-    applied, document, _, refused = fold(ledger_groups.MAX_TASKS - 2)
-    assert applied and refused == []
-    assert document["tasks"][0]["group_members"] == ["m0", "m1", "m2", "member"]
+    assert refused == [
+        f"tasks/lead cannot lead this group: a group without intended files holds at most {ledger_groups.MAX_TASKS} tasks"
+    ]
+    for held, estimated in ((ledger_groups.MAX_TASKS - 2, False), (ledger_groups.MAX_TASKS - 1, True)):
+        applied, document, _, refused = fold(held, estimated)
+        assert applied and refused == []
+        assert document["tasks"][0]["group_members"] == [*(f"m{n}" for n in range(held)), "member"]
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
