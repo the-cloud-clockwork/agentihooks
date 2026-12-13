@@ -224,7 +224,7 @@ def test_learned_takes_a_maturity_and_only_the_master_writes_canon(env: tuple[An
         run("sw", "--as", "engineer@a1b2c3-0001", "learned", "law because it always held", "--maturity", "canon") == 1
     )
     master = ("sw", "--as", "master@a1b2c3-0001", "learned", "law because it always held", "--maturity", "canon")
-    assert run(*master, "--warrant", "it held on every task") == 0
+    assert run(*master, "--warrant", 'the operator typed: "law holds"') == 0
     assert [n["maturity"] for n in swarm.memory.learned("eng-1@sw")] == ["data"]
     assert [n["maturity"] for n in swarm.memory.learned("master@sw")] == ["canon"]
 

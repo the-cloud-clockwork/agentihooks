@@ -162,7 +162,7 @@ def test_learned_keeps_the_reason_and_maturity(env, maturity):  # noqa: F811
     swarm, _, _ = env
     run("sw", "create", "--repo", "/repo")
     run("sw", "start")
-    text = "Run all tests BECAUSE narrow runs miss integration failures"
+    text = "Run all tests BECAUSE narrow runs missed integration failures on 3 December and 9 December"
     warrant = ("--warrant", "narrow runs missed it twice") if maturity == "canon" else ()
     assert run("sw", "--as", "master@a1b2c3-0001", "learned", text, "--maturity", maturity, *warrant) == 0
     (note,) = swarm.memory.learned("master@sw")

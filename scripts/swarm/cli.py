@@ -154,6 +154,7 @@ from scripts.swarm.status import (
     transport,
     verdict_store,
     wait_label,
+    warrant_text,
 )
 from scripts.swarm.store import (
     APP_SERVER_TRANSPORT,
@@ -1673,6 +1674,7 @@ def cmd_status(store: Any, args: Any) -> None:
         print(
             f"gate  {modes.label(row['kind'])}  {row.get('gate')}  {row.get('agent')}  {row.get('task')}  {row.get('reason')}"
         )
+    sys.stdout.write(warrant_text(args.slug))
 
 
 def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
@@ -2646,7 +2648,7 @@ def cmd_learned(store: Any, args: argparse.Namespace) -> None:
         raise SwarmError("a learned note needs a because clause with a reason")
     if refused := quarantine.patch_refusal(args.text):
         raise SwarmError(refused)
-    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms(), args.warrant)
+    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms(), args.warrant, agent)
 
 
 def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool, retired: bool) -> None:
