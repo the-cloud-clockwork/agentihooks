@@ -1,6 +1,7 @@
 """The slave-seats step relaunches a down slave first, backs off per seat, alerts once and closes the alert."""
 
 import json
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -300,9 +301,14 @@ def test_with_no_ledger_client_the_alert_stays_unraised_until_a_ledger_takes_it(
     assert len(InboxStore(swarm.redis).inbox(FRONT)) == 1
 
 
-@pytest.mark.feature("slave-respawn-backoff")
-def test_clock_renders_epoch_milliseconds_as_a_utc_time() -> None:
-    assert slave_seats.clock(1_797_112_742_041) == "2026-12-12 21:59:02 UTC"
+def test_clock_renders_epoch_milliseconds_as_a_utc_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TZ", "JST-9")
+    time.tzset()
+    try:
+        assert slave_seats.clock(1_797_112_742_041) == "2026-12-12 21:59:02 UTC"
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 @pytest.mark.feature("slave-respawn-alert")
