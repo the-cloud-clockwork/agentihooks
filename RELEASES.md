@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1492 · 2026-12-13
+
+### 2026-12-13 · f9018852d673 · #15860 · @nestorcolt
+
+**Fetch missing retirement candidates before checking ancestry**
+
+This change fixes retirement passes that previously failed outright when a candidate commit was missing from the scheduler's mirror but still available upstream, causing a single ancestry check failure to block all retirement decisions for the repository. Now, before checking ancestry, the candidate commit is fetched with the existing thirty-second timeout if it's absent locally. If that fetch fails, the ancestry result is treated as unknown rather than erroring out, preserving existing safety policies so unavailable work is never mistakenly retired.
+
 ## v2.17.1490 · 2026-12-13
 
 ### 2026-12-13 · 186795f608ee · #15857 · @agenticore-app
