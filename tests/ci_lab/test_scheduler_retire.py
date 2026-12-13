@@ -859,6 +859,19 @@ def test_the_mirror_expander_says_dev_reaches_only_heads_the_dev_head_descends_f
 
 
 @pytest.mark.feature("lab-retire-keeps-merged-groups")
+def test_dev_reachability_fetches_a_candidate_absent_from_the_mirror(
+    tmp_path: Path, origin: tuple[Path, str, str]
+) -> None:
+    repo, base, head = origin
+    _git(repo, "checkout", "-q", "-b", "feature", head)
+    branched = _commit(repo, {"src/a.py": "a = 3\n"})
+    _git(repo, "checkout", "-q", "dev")
+    expander = _mirror(tmp_path)
+    found = {sha: expander.dev_reaches(f"file://{repo}", sha) for sha in (head, base, branched)}
+    assert found == {head: True, base: True, branched: False}
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
 def test_the_mirror_expander_fails_to_say_whether_dev_reaches_a_head_of_a_repository_git_cannot_list(
     tmp_path: Path, origin: tuple[Path, str, str]
 ) -> None:

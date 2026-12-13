@@ -2407,7 +2407,9 @@ class MirrorExpander:
 
     def dev_reaches(self, repo: str, head: str) -> bool:
         mirror = self._mirror(repo)
-        return self.descends(repo, head, self._dev_head(repo, mirror))
+        dev = self._dev_head(repo, mirror)
+        mirror.fetch(head, timeout=GROUPS_TIMEOUT_S)
+        return self.descends(repo, head, dev)
 
     def descends(self, repo: str, ancestor: str, head: str) -> bool:
         mirror = self._mirror(repo)
