@@ -194,8 +194,11 @@ def test_the_skill_passes_the_skill_gate():
 def test_the_master_rule_opens_the_pane_with_the_command_of_the_skill_it_names(box: dict[str, Any]) -> None:
     rule = (ROLES / "master" / ".claude" / "rules" / "master-role.md").read_text()
     line = next(line for line in rule.splitlines() if "prompt-user-parameter" in line)
-    skill = SKILL.parent / re.search(r"the ([a-z-]+) skill", line).group(1)
+    named = re.search(r"the ([a-z-]+) skill", line)
+    assert named
+    skill = SKILL.parent / named.group(1)
     opener = re.search(r'`bash <skill dir>/(scripts/\S+) <script> "<pane title>"`', (skill / "SKILL.md").read_text())
+    assert opener
     script = box["inputs"] / "key.sh"
     script.write_text("true\n")
 
