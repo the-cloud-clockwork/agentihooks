@@ -4,7 +4,6 @@ import argparse
 import json
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.inbox.store import InboxStore
@@ -57,6 +56,8 @@ class Runtime:
 
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
+    import fakeredis
+
     from scripts.swarm import seat_crons
 
     store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))

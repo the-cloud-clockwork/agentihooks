@@ -1224,7 +1224,7 @@ def on_ledger_host(slug: str, environ: MutableMapping[str, str] = os.environ) ->
 
 def cmd_master(store: RedisStore, args: argparse.Namespace) -> None:
     if args.action == "revive":
-        return slave_seats.command(store, args)
+        return slave_seats.command(store, args, _master_or_operator)
     if args.action == "move":
         print(json.dumps(master_move.order(store, args.slug, args.to, now_ms())))
         return

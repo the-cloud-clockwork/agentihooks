@@ -590,9 +590,13 @@ def revive_command(store: RedisStore, slug: str, caller: str, seat: str | None, 
     ]
 
 
-def command(store: RedisStore, args: argparse.Namespace) -> None:
+def command(
+    store: RedisStore,
+    args: argparse.Namespace,
+    authorize: Callable[[RedisStore, argparse.Namespace, str, frozenset[str]], str],
+) -> None:
     from scripts.swarm import cli
 
-    caller = cli._master_or_operator(store, args, REVIVE_REFUSED, frozenset({SLAVE}))
+    caller = authorize(store, args, REVIVE_REFUSED, frozenset({SLAVE}))
     runtime = cli.routed(herdr=cli.HerdrRuntime())
     print(json.dumps(revive_command(store, args.slug, caller, args.seat, cli.now_ms(), runtime)))
