@@ -1,0 +1,11 @@
+{
+  "id": "lab-reference-series-setters",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2756",
+  "behaviour": "The CI lab reference table of the series the alert rules read lists each series it holds in only one row, every one of them a contract series, names lab functions in each row, and for every series in the row one of those functions' source, or a module value that source reads, names the series' contract constant, the Metrics paragraph on the verdict mismatch counter names the shadow recorder and only lab functions, and the page carries no stale claim that no service records shadow verdict mismatches.",
+  "seam": "docs/reference/ci-lab.md: the Series, Read by and Set by table under Lab series the rules read, whose backticked dotted Set by names resolve to functions of scripts.ci_lab modules and classes, and the Metrics paragraph that names ci_lab_verdict_mismatch_total, whose backticked dotted names resolve the same way",
+  "tests": [
+    "tests/ci_lab/test_contract.py::test_the_lab_series_table_names_a_lab_setter_in_each_row_and_no_stale_shadow_claim",
+    "tests/ci_lab/test_contract.py::test_the_metrics_paragraph_on_the_mismatch_counter_names_the_shadow_recorder_and_only_lab_functions"
+  ]
+}
