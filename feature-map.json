@@ -18934,7 +18934,8 @@
         "tests/swarm_ledger/test_delivery_siblings.py::test_omitted_optional_batching_fields_require_no_file_evidence",
         "tests/swarm_ledger/test_delivery_siblings.py::test_child_territory_query_finds_its_parent_delivery",
         "tests/swarm_ledger/test_delivery_siblings.py::test_missing_or_closed_subject_returns_a_client_error",
-        "tests/swarm_ledger/test_delivery_siblings.py::test_mixed_repository_identities_return_bounded_unknown_evidence"
+        "tests/swarm_ledger/test_delivery_siblings.py::test_mixed_repository_identities_return_bounded_unknown_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_resolved_repository_identities_preserve_known_evidence"
       ],
       "rules": [
         "delivery-sibling-query-bypass",

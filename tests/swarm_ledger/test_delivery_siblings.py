@@ -453,3 +453,18 @@ def test_mixed_repository_identities_return_bounded_unknown_evidence(subject: st
         assert len(result) == 500
         assert all(item["batching_unknown"] == 1 for item in result)
         assert all(item["id"].startswith("legacy") for item in result)
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_resolved_repository_identities_preserve_known_evidence() -> None:
+    rows = [
+        row("lead", repositories=["/repos/r"], doc_items=["item"]),
+        row("sibling", doc_items=["item"]),
+    ]
+
+    result = task_list.selecting(rows, {"siblings": "lead", "fields": "state"})["data"]
+
+    assert result == [
+        {"id": "lead", "state": "open"},
+        {"id": "sibling", "state": "open"},
+    ]
