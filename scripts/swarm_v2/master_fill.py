@@ -33,8 +33,12 @@ def run(
     if config.state == ENDED:
         return []
     seats = masters.MasterSeats(store.redis)
-    count = seats.count(slug) if limit is None else limit
-    store.redis.hset(seats.key(slug), FILL, count)
+    stored = seats.count(slug)
+    count = stored if limit is None else limit
+    if count < stored:
+        store.redis.hset(seats.key(slug), FILL, count)
+    else:
+        store.redis.hdel(seats.key(slug), FILL)
     actions = seat_launch.results(store, slug, MASTER) + retire_stuck(slug, store, runtime, now_ms)
     taken = taken_seats(store, slug, runtime.live_names())
     empty = [masters.seat(i) for i in range(2, count + 1) if seat_address(slug, masters.seat(i)) not in taken]
