@@ -365,9 +365,9 @@ def test_the_slave_child_places_through_the_place_body_while_its_master_holds_th
     master = _hold_master(store)
     placed: list[tuple[Any, ...]] = []
 
-    def fake_place(*args: Any) -> str:
+    def fake_place(*args: Any) -> tuple[str, bool]:
         placed.append(args)
-        return "placed!"
+        return "placed!", False
 
     monkeypatch.setattr(slave_seats, "_place", fake_place)
     config, runtime = store.config(SLUG), SimpleNamespace(has_capacity=lambda config: True)
@@ -381,12 +381,12 @@ def test_the_slave_child_rechecks_the_session_slot_and_placement_before_it_place
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     master = _hold_master(store)
-    monkeypatch.setattr(slave_seats, "_place", Mock(side_effect=AssertionError("must not place")))
+    placed = Mock(return_value=("placed!", False))
+    monkeypatch.setattr(slave_seats, "_place", placed)
     config, payload = store.config(SLUG), {"master": master.name}
-    full = SimpleNamespace(has_capacity=lambda seen: seen is not config)
-    assert (
-        slave_seats.launch(SLUG, config, store, full, "slave", payload, 9) == "no session slot for the slave, waiting"
-    )
+    full = SimpleNamespace(has_capacity=lambda seen: False)
+    assert slave_seats.launch(SLUG, config, store, full, "slave", payload, 9) == "placed!"
+    placed.side_effect = AssertionError("must not place")
     asked: list[tuple[str, dict[str, Any]]] = []
 
     def refusal(lane: str, task: dict[str, Any]) -> str:

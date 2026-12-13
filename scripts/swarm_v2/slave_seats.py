@@ -314,11 +314,6 @@ def run(
 
             seat_crons.on_slave_placed(slug, address, seat_address(slug, master_bare))
             continue
-        if refused := seat_spawn.placed_elsewhere(  # pyright: ignore[reportUnknownMemberType]
-            runtime, SLAVE, {"id": slave_bare, "seat": address, **_beside(master_agent)}
-        ):
-            actions.append(refused)
-            continue
         actions += _alert(slug, store, ledger, address, master_agent)
         if (record := records.get(address)) and now_ms < record["next_ms"]:
             actions.append(WAITING.format(seat=address, at=clock(record["next_ms"]), failures=record["failures"]))
@@ -385,7 +380,7 @@ def launch(
     if master is None or master.name != payload["master"]:
         return ORPHANED.format(seat=seat_address(slug, slave_bare), master=payload["master"])
     seat = {"id": slave_bare, "seat": seat_address(slug, slave_bare), **_beside(master)}
-    if refused := seat_spawn.placed_elsewhere(runtime, SLAVE, seat) or seat_spawn.no_slot(config, runtime, SLAVE):  # pyright: ignore[reportUnknownMemberType]
+    if refused := seat_spawn.placed_elsewhere(runtime, SLAVE, seat):  # pyright: ignore[reportUnknownMemberType]
         return refused
     return _place(slug, config, store, runtime, slave_bare, master, now_ms)[0]
 
