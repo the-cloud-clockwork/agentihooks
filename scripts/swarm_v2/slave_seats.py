@@ -5,8 +5,11 @@ as a master seat (`scripts.swarm_v2.masters.held` stays master lane only), never
 the operator question tool or the masters channel: those stay keyed on the master lane alone.
 """
 
+import argparse
 import hashlib
 import json
+import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -46,6 +49,32 @@ BACKOFF_MINUTES = (1, 2, 4, 8, 15)
 ALERT_AFTER = 3
 RAISED, TOLD, FRESH = "raised", "told", "fresh"
 CLOCK = "%Y-%m-%d %H:%M:%S UTC"
+MASTER_DOWN = "master-down"
+REVIVE_SOURCE = ledger_alerts.SLAVE
+REVIVE_WINDOW_MS = 30 * MINUTE_MS
+REVIVE_GRACE_MS = 2 * MINUTE_MS
+WAKE_ITEM = (
+    "Your master seat {master} is down. Your first action is agentihooks swarm {slug} master revive; nothing else "
+    "comes before it."
+)
+WOKEN = "master seat {master} is down: woke its slave {slave}"
+MASTER_BACK = "master seat {master} is held again: closed its down episode"
+MASTER_HELD = "The master seat is held again."
+REVIVE_WAITS = "master seat {master} revive waits for its respawn budget until {at}"
+REVIVE_EMPTY = "master seat {master} needed no respawn"
+NO_WAKE = "could not wake slave {slave} for its down master seat {master}: {error}"
+NO_MASTER_ALERT = "the ledger did not take the master down alert for seat {master}: {error}"
+REVIVE_NOT_RUN = "master seat {master} was not revived: the tick lock is held or the swarm is stopping"
+REVIVE_REFUSED = "only the slave paired with a master seat or the operator revives that master"
+MASTER_LOST = (
+    "Master seat {master} of swarm {slug} is still down after {attempts} respawns in the last hour; last attempt: "
+    "{last}"
+)
+MASTER_LOST_RAISED = "raised the master down alert for seat {master}"
+REVIVE_RULE = (
+    "When your master is down, your first action is agentihooks swarm {slug} master revive; nothing else comes "
+    "before it. Only you and the operator may run it, and the tick runs it for you two minutes after it wakes you."
+)
 
 
 def backoff_ms(failures: int) -> int:
@@ -307,6 +336,7 @@ def run(
     actions = seat_launch.results(store, slug, SLAVE)
     live_names = runtime.live_names()
     live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    actions += _watch_masters(slug, store, runtime, doc, now_ms, ledger, live_masters)
     actions += _retire_orphans(slug, store, runtime, live_masters, live_names)
     records = respawn_records(store, slug)
     live_bares = {address.partition("@")[0] for address in live_masters}
@@ -400,12 +430,15 @@ def _retire_orphans(
     slug: str, store: RedisStore, runtime: Any, live_masters: dict[str, str], live_names: set[str]
 ) -> list[str]:
     live_bares = {address.partition("@")[0] for address in live_masters}
+    kept = {address for address, record in down_records(store, slug).items() if not record.get("expired")}
     actions: list[str] = []
     for agent in store.agents(slug):  # pyright: ignore[reportUnknownMemberType]
         if agent.lane != SLAVE or agent.state == "finished":
             continue
         bare = agent.seat.partition("@")[0] if agent.seat else ""
         if not is_slave_bare(bare) or master_of_slave(bare) in live_bares:
+            continue
+        if seat_address(slug, master_of_slave(bare)) in kept:
             continue
         if agent.name in live_names and not runtime.retire(agent, homes=reaper.scratch_homes(slug, agent.task)):
             actions.append(STUCK.format(name=agent.name))
@@ -430,3 +463,173 @@ def _redirect_to_master(store: RedisStore, slug: str, slave_seat: str, master_ba
     for item in inbox.inbox(slave_seat):
         if item.state not in CLOSED:
             inbox.redirect(item.id, SWARM, front, f"its slave {slave_seat} retired")
+
+
+def down_records(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:
+    """Each down master seat address to its episode record: since_ms, item, alerted, expired, last."""
+    found: dict[str, str] = store.redis.hgetall(store.key(slug, MASTER_DOWN))  # pyright: ignore[reportUnknownMemberType]
+    return {seat: json.loads(value) for seat, value in found.items()}
+
+
+def _save_down(store: RedisStore, slug: str, address: str, record: dict[str, Any]) -> None:
+    store.redis.hset(store.key(slug, MASTER_DOWN), address, json.dumps(record))  # pyright: ignore[reportUnknownMemberType]
+
+
+def _watch_masters(
+    slug: str,
+    store: RedisStore,
+    runtime: Any,
+    doc: dict[str, Any],
+    now_ms: int,
+    ledger: Any,
+    live_masters: dict[str, str],
+) -> list[str]:
+    """Open, act on and close the down episode of each configured master seat whose slave is live: wake the slave
+    once, revive the master after the grace, alert on a spent budget, close the episode once the seat is held."""
+    seats = masters.MasterSeats(store.redis)  # pyright: ignore[reportUnknownMemberType]
+    down = set(masters.seats(slug, seats.count(slug))) - set(seats.retired(slug)) - set(live_masters)
+    records = down_records(store, slug)
+    actions: list[str] = []
+    for address in sorted(set(records) - down):
+        actions += _master_back(slug, store, ledger, address, records[address])
+    live_names = runtime.live_names()
+    slaves = {a.seat for a in store.agents(slug) if a.lane == SLAVE and a.name in live_names}  # pyright: ignore[reportUnknownMemberType]
+    for address in sorted(down):
+        if slave_seat_address(slug, address) not in slaves:
+            continue
+        if address not in records:
+            actions.append(_wake(slug, store, address, now_ms))
+        elif now_ms - records[address]["since_ms"] >= REVIVE_GRACE_MS:
+            actions += _fallback(slug, store, runtime, doc, now_ms, ledger, address)
+    return actions
+
+
+def _wake(slug: str, store: RedisStore, address: str, now_ms: int) -> str:
+    """Open the down episode of a master seat and send its slave one urgent wake item naming the revive command."""
+    from scripts.inbox.store import InboxError, InboxStore
+    from scripts.swarm_v2.masters_channel import SWARM
+
+    slave = slave_seat_address(slug, address)
+    item = _item_id(f"{MASTER_DOWN}:{address}", now_ms)
+    _save_down(store, slug, address, {"since_ms": now_ms, "item": item, "alerted": False, "expired": False})
+    try:
+        InboxStore(store.redis).send(SWARM, slave, WAKE_ITEM.format(master=address, slug=slug), item_id=item)  # pyright: ignore[reportUnknownMemberType]
+    except InboxError as error:
+        return NO_WAKE.format(slave=slave, master=address, error=error)
+    return WOKEN.format(master=address, slave=slave)
+
+
+def _fallback(
+    slug: str, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, ledger: Any, address: str
+) -> list[str]:
+    """Revive a down master seat for its slave once the grace after the wake item has passed, then alert on a spent
+    budget and end the revive window once the alert stands past it."""
+    from scripts.tick.steps import masters as master_steps
+
+    bare = address.partition("@")[0]
+    actions = revive(
+        store, slug, bare, now_ms, lambda: master_steps.respawn_seat(slug, store, runtime, bare, now_ms, doc)
+    )
+    actions += _alert_master(slug, store, ledger, address, now_ms)
+    record = down_records(store, slug)[address]
+    if record["alerted"] and now_ms - record["since_ms"] >= REVIVE_WINDOW_MS:
+        _save_down(store, slug, address, {**record, "expired": True})
+    return actions
+
+
+def _alert_master(slug: str, store: RedisStore, ledger: Any, address: str, now_ms: int) -> list[str]:
+    """Raise one ledger alert once the seat's respawn budget is spent, mailed only for the front door; a refused
+    alert is raised again on the next pass."""
+    from scripts.swarm.health import night_watch
+
+    bare, record = address.partition("@")[0], down_records(store, slug)[address]
+    attempts = night_watch.recent_respawns(night_watch.read(store, slug), bare, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    if ledger is None or record["alerted"] or len(attempts) < night_watch.RESPAWNS:
+        return []
+    text = MASTER_LOST.format(master=address, slug=slug, attempts=len(attempts), last=record.get("last", "none"))
+    try:
+        ledger.raise_alert(slug, REVIVE_SOURCE, text, item=address)
+    except (SwarmError, OSError) as error:
+        return [NO_MASTER_ALERT.format(master=address, error=error)]
+    _save_down(store, slug, address, {**record, "alerted": True})
+    actions = [MASTER_LOST_RAISED.format(master=address)]
+    if bare == MASTER:
+        actions.append(_mail(store, slug, text))
+    return actions
+
+
+def _mail(store: RedisStore, slug: str, text: str) -> str:
+    from scripts.swarm import operator_email
+
+    subject = f"Swarm {slug}: the front door master is down"
+    refused = operator_email.send(subject, text, dict(os.environ), store.config(slug).repo)  # pyright: ignore[reportUnknownMemberType]
+    return f"email to the operator refused: {refused}" if refused else f"emailed the operator: {subject}"
+
+
+def _master_back(slug: str, store: RedisStore, ledger: Any, address: str, record: dict[str, Any]) -> list[str]:
+    """Close the down episode of a master seat that is held again or removed: its alert, then its record and its
+    slave's wake item; a refused close keeps the record so the next pass closes it."""
+    from scripts.inbox.store import InboxError, InboxStore
+    from scripts.swarm_v2.masters_channel import SWARM
+
+    if record["alerted"] and ledger is None:
+        return []
+    try:
+        if record["alerted"]:
+            ledger.close_item_alerts(slug, address, MASTER_HELD)
+    except (SwarmError, OSError) as error:
+        return [NO_MASTER_ALERT.format(master=address, error=error)]
+    store.redis.hdel(store.key(slug, MASTER_DOWN), address)  # pyright: ignore[reportUnknownMemberType]
+    actions = [MASTER_BACK.format(master=address)]
+    try:
+        InboxStore(store.redis).settle(record["item"], SWARM, "done", MASTER_HELD)  # pyright: ignore[reportUnknownMemberType]
+    except InboxError as error:
+        actions.append(NO_WAKE.format(slave=slave_seat_address(slug, address), master=address, error=error))
+    return actions
+
+
+def revive(store: RedisStore, slug: str, master_bare: str, now_ms: int, respawn: Callable[[], list[str]]) -> list[str]:
+    """Respawn a master seat through the respawn budget the night watch shares, or name when the budget next allows."""
+    from scripts.swarm.health import night_watch
+
+    address = seat_address(slug, master_bare)
+    if wait := night_watch.take_respawn(store, slug, master_bare, now_ms):
+        return [REVIVE_WAITS.format(master=address, at=clock(wait))]
+    actions = respawn() or [REVIVE_EMPTY.format(master=address)]
+    if record := down_records(store, slug).get(address):
+        _save_down(store, slug, address, {**record, "last": actions[-1]})
+    return actions
+
+
+def revive_target(store: RedisStore, slug: str, caller: str, seat: str | None) -> str:
+    """The bare master seat a revive by caller acts on: the operator names any seat, the front door by default; a
+    slave only its own paired master."""
+    if caller == "operator":
+        return seat or MASTER
+    agent = next((a for a in store.agents(slug) if a.name == caller), None)  # pyright: ignore[reportUnknownMemberType]
+    paired = master_of_slave((agent.seat or "").partition("@")[0]) if agent and agent.lane == SLAVE else ""
+    if not paired or (seat and seat != paired):
+        raise SwarmError(REVIVE_REFUSED)
+    return paired
+
+
+def revive_command(store: RedisStore, slug: str, caller: str, seat: str | None, now_ms: int, runtime: Any) -> list[str]:
+    """Revive the master seat the caller may revive, under the tick lock, and return what happened."""
+    from scripts.tick.steps import masters as master_steps
+
+    target = revive_target(store, slug, caller, seat)
+    return master_steps.revive_master(slug, store, runtime, now_ms, target) or [
+        REVIVE_NOT_RUN.format(master=seat_address(slug, target))
+    ]
+
+
+def command(
+    store: RedisStore,
+    args: argparse.Namespace,
+    authorize: Callable[[RedisStore, argparse.Namespace, str, frozenset[str]], str],
+) -> None:
+    from scripts.swarm import cli
+
+    caller = authorize(store, args, REVIVE_REFUSED, frozenset({SLAVE}))
+    runtime = cli.routed(herdr=cli.HerdrRuntime())
+    print(json.dumps(revive_command(store, args.slug, caller, args.seat, cli.now_ms(), runtime)))
