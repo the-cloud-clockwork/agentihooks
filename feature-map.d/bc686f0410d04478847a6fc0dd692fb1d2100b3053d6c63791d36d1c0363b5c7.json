@@ -1,0 +1,16 @@
+{
+  "id": "mutation-docker-runner",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-runner-docker",
+  "behaviour": "The pull request mutation statistics, probe and shard jobs run on a runner with a Docker daemon whenever the mutation plan selects a test that runs the docker CLI, directly, through a local test helper or through a parent conftest, and stay on the batch pool otherwise. The planner writes docker true or false beside browser in its job outputs, so a change reaching the ledger compose TLS tests no longer fails every stats part with a missing Docker socket.",
+  "seam": "scripts.ci_mutation.browser.needs_docker, scripts.ci_mutation.plan.planned writing docker to GITHUB_OUTPUT, and the runs-on expressions of the mutation-stats, mutation-probe and mutation-shard jobs",
+  "semgrep_rule": "feature-mutation-docker-runner",
+  "tests": [
+    "tests/test_ci_mutation_docker.py::test_the_ledger_compose_tls_tests_need_docker",
+    "tests/test_ci_mutation_docker.py::test_a_plain_test_needs_no_docker",
+    "tests/test_ci_mutation_docker.py::test_docker_commands_are_found_through_helpers_and_fixtures",
+    "tests/test_ci_mutation_docker.py::test_the_plan_reports_docker_for_selected_docker_tests",
+    "tests/test_ci_anton_runners.py::test_mutation_jobs_take_the_docker_pool_only_when_the_plan_selects_docker_tests",
+    "tests/test_ci_anton_runners.py::test_mutation_plan_exports_its_docker_selection"
+  ]
+}

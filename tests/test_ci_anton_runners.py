@@ -20,10 +20,11 @@ TRUSTED = (
 
 LIGHT, STANDARD, BATCH, QUEUE = "anton-oss-light", "anton-oss", "anton-oss-batch", "anton-oss-queue"
 QUEUED = "(github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss')"
+DOCKER_ROUTED = "(needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch')"
 
 
-def pool(label):
-    route = label if label == QUEUED else f"'{label}'"
+def pool(label: str) -> str:
+    route = label if label in {QUEUED, DOCKER_ROUTED} else f"'{label}'"
     return "${{ " + TRUSTED + " && " + route + " || 'ubuntu-latest' }}"
 
 
@@ -104,10 +105,10 @@ MOVED = {
     ("test.yml", "mutation"): LIGHT,
     ("test.yml", "mutation-plan"): QUEUED,
     ("test.yml", "mutation-refine"): LIGHT,
-    ("test.yml", "mutation-probe"): BATCH,
+    ("test.yml", "mutation-probe"): DOCKER_ROUTED,
     ("test.yml", "mutation-replan"): LIGHT,
-    ("test.yml", "mutation-shard"): BATCH,
-    ("test.yml", "mutation-stats"): BATCH,
+    ("test.yml", "mutation-shard"): DOCKER_ROUTED,
+    ("test.yml", "mutation-stats"): DOCKER_ROUTED,
     ("test.yml", "mutation-stats-seed"): LIGHT,
     ("test.yml", "queue-fail-fast"): LIGHT,
     ("test.yml", "refresh-durations"): QUEUED,
@@ -225,14 +226,16 @@ class Context:
         return Context(value) if isinstance(value, dict) else value
 
 
-def resolve(runs_on, **github):
+def resolve(runs_on: str, needs: object = None, **github: object) -> str:
     body = re.fullmatch(r"\$\{\{(.*)\}\}", runs_on, re.S)
     if body is None:
         return runs_on
     expression = body.group(1).replace("&&", " and ").replace("||", " or ")
     expression = re.sub(r"!(?!=)", " not ", expression)
+    expression = re.sub(r"needs\.([\w-]+)", lambda m: "needs." + m.group(1).replace("-", "_"), expression)
     names = {
         "github": Context(github),
+        "needs": Context(needs or {}),
         "fromJSON": json.loads,
         "contains": lambda items, item: item in items,
         "startsWith": lambda text, prefix: str(text).lower().startswith(prefix.lower()),
@@ -402,3 +405,21 @@ def test_every_standard_job_the_tests_run_calls_sends_merge_group_runs_to_the_qu
         assert resolve(runs_on, **merge_group) == QUEUE, key
         assert resolve(runs_on, **event("pull_request")) == STANDARD, key
         assert resolve(runs_on, **event("push", actor="github-merge-queue[bot]", ref="refs/heads/dev")) == STANDARD, key
+
+
+@pytest.mark.feature("mutation-docker-runner")
+@pytest.mark.parametrize("job", ["mutation-stats", "mutation-probe", "mutation-shard"])
+@pytest.mark.parametrize(("docker", "label"), [("true", STANDARD), ("false", BATCH), (None, BATCH)])
+def test_mutation_jobs_take_the_docker_pool_only_when_the_plan_selects_docker_tests(
+    job: str, docker: str | None, label: str
+) -> None:
+    plan = {"mutation_plan": {"outputs": {} if docker is None else {"docker": docker}}}
+    runs_on = workflows()["test.yml"]["jobs"][job]["runs-on"]
+    assert resolve(runs_on, needs=plan, **event("pull_request")) == label
+    assert "mutation-plan" in workflows()["test.yml"]["jobs"][job]["needs"]
+
+
+@pytest.mark.feature("mutation-docker-runner")
+def test_mutation_plan_exports_its_docker_selection() -> None:
+    outputs = workflows()["test.yml"]["jobs"]["mutation-plan"]["outputs"]
+    assert outputs["docker"] == "${{ steps.plan.outputs.docker }}"
