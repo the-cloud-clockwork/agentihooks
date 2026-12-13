@@ -480,6 +480,31 @@ def test_place_drops_the_record_and_reports_the_error_when_spawn_fails(swarm: Re
     assert not any(a.lane == "slave" for a in swarm.agents(SLUG))
 
 
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_place_redacts_a_token_like_launch_error_in_message_and_record(swarm: RedisStore) -> None:
+    master_agent = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", state="working"
+    )
+    swarm.put_agent(SLUG, master_agent)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+    token = "gh" + "p_" + "abcdefghijklmnopqrstuvwxyz0123456789AB"
+
+    def failing_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
+        raise RuntimeError(f"launch refused: token {token} expired")
+
+    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
+
+    message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+
+    assert failed
+    assert token not in message
+    assert "[REDACTED:github_token]" in message
+    stored = slave_seats.respawn_records(swarm, SLUG)[SLAVE_FRONT]
+    assert token not in stored["error"]
+    assert "[REDACTED:github_token]" in stored["error"]
+
+
 @pytest.mark.feature("slave-inbox-reroute")
 def test_failed_slave_spawn_keeps_new_items_with_master(swarm: RedisStore) -> None:
     master_agent = AgentRecord(
