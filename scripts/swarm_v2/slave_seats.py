@@ -23,6 +23,7 @@ SPAWNED = "spawned slave {name} in seat {seat}"
 FAILED = "slave spawn failed in seat {seat}: {error}"
 RETIRED = "retired orphaned slave {name} in seat {seat}: its master seat is no longer live"
 STUCK = "could not retire orphaned slave {name}, retrying next tick"
+ORPHANED = "slave launch refused in seat {seat}: master {master} no longer holds its seat"
 RESPAWN = "slave-respawn"
 ALERT_SOURCE = ledger_alerts.SLAVE
 WAITING = "slave seat {seat} waits for its relaunch until {at} after {failures} failed launches"
@@ -43,7 +44,7 @@ MASTER_GONE = "Its master seat is no longer live."
 MINUTE_MS = 60_000
 BACKOFF_MINUTES = (1, 2, 4, 8, 15)
 ALERT_AFTER = 3
-RAISED, TOLD = "raised", "told"
+RAISED, TOLD, FRESH = "raised", "told", "fresh"
 CLOCK = "%Y-%m-%d %H:%M:%S UTC"
 
 
@@ -72,6 +73,7 @@ def _record_failure(store: RedisStore, slug: str, seat: str, error: BaseExceptio
     record = respawn_records(store, slug).get(seat) or {"failures": 0, "since_ms": now_ms}
     failures = record["failures"] + 1
     record.update(failures=failures, next_ms=now_ms + backoff_ms(failures), error=str(error))
+    record[FRESH] = True
     _keep(store, slug, seat, record)
 
 
@@ -144,7 +146,11 @@ def _alert(slug: str, store: RedisStore, ledger: Any, seat: str, master: AgentRe
     """From the third consecutive failure, raise the slave down alert and tell the paired master, each once per
     episode and retried after each later failed launch until it succeeds."""
     record = respawn_records(store, slug).get(seat)
-    if not record or record["failures"] < ALERT_AFTER or (record.get(RAISED) and record.get(TOLD)):
+    if not record or not record.get(FRESH):
+        return []
+    record[FRESH] = False
+    if record["failures"] < ALERT_AFTER or (record.get(RAISED) and record.get(TOLD)):
+        _keep(store, slug, seat, record)
         return []
     facts = {"seat": seat, "failures": record["failures"], "error": record["error"]}
     record["item"] = _item_id(seat, record["since_ms"])
@@ -255,6 +261,10 @@ def _launch_assignment(master: AgentRecord, front: bool) -> dict[str, Any]:
     }
 
 
+def _title(master: str) -> str:
+    return f"slave of master {master}"
+
+
 def _beside(master: AgentRecord) -> dict[str, str]:
     """The hive pin that places a slave on the hive its master runs on, empty when the master names no hive."""
     return {"hive": master.hive} if master.hive else {}
@@ -272,7 +282,10 @@ def _paired(store: RedisStore, slug: str, live_masters: dict[str, str]) -> dict[
 
 
 def taken_slave_seats(store: RedisStore, slug: str, live_names: set[str]) -> set[str]:
-    return {a.seat for a in store.agents(slug) if a.lane == SLAVE and (a.state != "finished" or a.name in live_names)}  # pyright: ignore[reportUnknownMemberType]
+    from scripts.swarm import seat_launch
+
+    held = {a.seat for a in store.agents(slug) if a.lane == SLAVE and (a.state != "finished" or a.name in live_names)}  # pyright: ignore[reportUnknownMemberType]
+    return held | seat_launch.reserved(store, slug)  # pyright: ignore[reportUnknownMemberType]
 
 
 def run(
@@ -287,11 +300,14 @@ def run(
     """Keep exactly one slave per live master seat: retire a slave whose master seat is no longer live, then launch
     one for every paired master seat still without a slave; resuming a dead slave in its own conversation runs
     through the generic dead agent pass, since a slave counts as owned the same as a master there."""
+    from scripts.swarm import seat_launch
+
     if config.state == ENDED:
         return []
+    actions = seat_launch.results(store, slug, SLAVE)
     live_names = runtime.live_names()
     live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    actions = _retire_orphans(slug, store, runtime, live_masters, live_names)
+    actions += _retire_orphans(slug, store, runtime, live_masters, live_names)
     records = respawn_records(store, slug)
     live_bares = {address.partition("@")[0] for address in live_masters}
     done = {seat: MASTER_GONE for seat in records if master_of_slave(seat.partition("@")[0]) not in live_bares}
@@ -307,18 +323,15 @@ def run(
 
             seat_crons.on_slave_placed(slug, address, seat_address(slug, master_bare))
             continue
-        if refused := seat_spawn.placed_elsewhere(  # pyright: ignore[reportUnknownMemberType]
-            runtime, SLAVE, {"id": slave_bare, "seat": address, **_beside(master_agent)}
-        ):
-            actions.append(refused)
-            continue
+        actions += _alert(slug, store, ledger, address, master_agent)
         if (record := records.get(address)) and now_ms < record["next_ms"]:
             actions.append(WAITING.format(seat=address, at=clock(record["next_ms"]), failures=record["failures"]))
             continue
-        message, failed = _place(slug, config, store, runtime, slave_bare, master_agent, now_ms)
-        actions.append(message)
-        if failed:
-            actions += _alert(slug, store, ledger, address, master_agent)
+        claim = seat_launch.SeatClaim(
+            SLAVE, slave_bare, {"title": _title(master_agent.name), "master": master_agent.name}
+        )
+        actions += seat_launch.start(slug, config, store, runtime, claim, now_ms)
+        actions += _alert(slug, store, ledger, address, master_agent)
     return actions
 
 
@@ -333,7 +346,7 @@ def _place(
         transfer: dict[str, Any] | None = transfers.attach(store, slug, record, seat=record.seat)
         task: dict[str, Any] = {
             "id": slave_bare,
-            "title": f"slave of master {master.name}",
+            "title": _title(master.name),
             "handoff": transfer["handoff"] if transfer and transfer["handoff"] else store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
             "transfer": transfer,
             "master": master.name,
@@ -361,6 +374,26 @@ def _place(
 
     seat_crons.on_slave_placed(slug, record.seat, seat_address(slug, master_of_slave(slave_bare)))
     return SPAWNED.format(name=record.name, seat=record.seat), False
+
+
+def launch(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    runtime: Any,
+    slave_bare: str,
+    payload: dict[str, Any],
+    now_ms: int,
+) -> str:
+    """The detached child's body: place the slave only while the master the pass paired still holds its seat."""
+    live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    master = _paired(store, slug, live_masters).get(master_of_slave(slave_bare))
+    if master is None or master.name != payload["master"]:
+        return ORPHANED.format(seat=seat_address(slug, slave_bare), master=payload["master"])
+    seat = {"id": slave_bare, "seat": seat_address(slug, slave_bare), **_beside(master)}
+    if refused := seat_spawn.placed_elsewhere(runtime, SLAVE, seat):  # pyright: ignore[reportUnknownMemberType]
+        return refused
+    return _place(slug, config, store, runtime, slave_bare, master, now_ms)[0]
 
 
 def _retire_orphans(

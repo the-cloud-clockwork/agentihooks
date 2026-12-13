@@ -12,8 +12,10 @@ from scripts.swarm_v2.masters_channel import SWARM
 
 ENDED = "stopping"
 ASSIGNMENTS = "launch-assignments"
+FILL = "fill-limit"
 SPAWNED = "spawned master {name} in seat {seat}"
 FAILED = "master spawn failed in seat {seat}: {error}"
+LEFT = "master launch skipped in seat {seat}: the seat left the master count"
 
 
 def run(
@@ -26,11 +28,18 @@ def run(
     limit: int | None = None,
 ) -> list[str]:
     """limit caps the seats filled below the count, so a seat the scaling pass is retiring stays empty."""
+    from scripts.swarm import seat_launch
+
     if config.state == ENDED:
         return []
     seats = masters.MasterSeats(store.redis)
-    count = seats.count(slug) if limit is None else limit
-    actions = retire_stuck(slug, store, runtime, now_ms)
+    stored = seats.count(slug)
+    count = stored if limit is None else limit
+    if count < stored:
+        store.redis.hset(seats.key(slug), FILL, count)
+    else:
+        store.redis.hdel(seats.key(slug), FILL)
+    actions = seat_launch.results(store, slug, MASTER) + retire_stuck(slug, store, runtime, now_ms)
     taken = taken_seats(store, slug, runtime.live_names())
     empty = [masters.seat(i) for i in range(2, count + 1) if seat_address(slug, masters.seat(i)) not in taken]
     for seat_name in empty:
@@ -41,7 +50,8 @@ def run(
             continue
         if refused := seat_spawn.no_slot(config, runtime, MASTER):
             return [*actions, *master_refusals.record(store, slug, seat_name, refused, now_ms)]
-        actions.append(_place(slug, config, store, runtime, seat_name, now_ms, doc))
+        claim = seat_launch.SeatClaim(MASTER, seat_name, _assignment(store, slug, seat_name, doc))
+        actions += seat_launch.start(slug, config, store, runtime, claim, now_ms)
     return actions
 
 
@@ -59,7 +69,10 @@ def stuck(slug: str, agent: AgentRecord, now_ms: int) -> bool:
 
 def retire_stuck(slug: str, store: RedisStore, runtime: Any, now_ms: int) -> list[str]:
     """Drop each stuck seat master so its seat is filled again, and move the seat's pending items to the front door."""
-    found = [agent for agent in store.agents(slug) if stuck(slug, agent, now_ms)]
+    from scripts.swarm import seat_launch
+
+    reserved = seat_launch.reserved(store, slug)
+    found = [agent for agent in store.agents(slug) if stuck(slug, agent, now_ms) and agent.seat not in reserved]
     if not found:
         return []
     live: set[str] = runtime.live_names()
@@ -78,8 +91,11 @@ def retire_stuck(slug: str, store: RedisStore, runtime: Any, now_ms: int) -> lis
     return actions
 
 
-def taken_seats(store, slug: str, live) -> set[str]:
-    return {a.seat for a in store.agents(slug) if a.state != "finished" or a.name in live}
+def taken_seats(store: RedisStore, slug: str, live: set[str]) -> set[str]:
+    from scripts.swarm import seat_launch
+
+    held = {a.seat for a in store.agents(slug) if a.state != "finished" or a.name in live}  # pyright: ignore[reportUnknownMemberType]
+    return held | seat_launch.reserved(store, slug)
 
 
 def place(slug, config, store, runtime, seat_name, now_ms, prepare):
@@ -101,20 +117,49 @@ def place(slug, config, store, runtime, seat_name, now_ms, prepare):
     return record
 
 
-def _place(slug, config, store, runtime, seat_name, now_ms, doc):
+def _assignment(store: RedisStore, slug: str, seat_name: str, doc: dict[str, Any]) -> dict[str, Any]:
+    seats = masters.MasterSeats(store.redis)
+    address = seat_address(slug, seat_name)
+    owns = sorted(item for item, owner in seats.owners(slug, doc).items() if owner == address)
+    return {"owns": owns, "masters": seats.count(slug)}
+
+
+def _fill_limit(store: RedisStore, slug: str) -> int:
+    seats = masters.MasterSeats(store.redis)
+    count = seats.count(slug)
+    return min(count, int(store.redis.hget(seats.key(slug), FILL) or count))
+
+
+def launch(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    runtime: Any,
+    seat_name: str,
+    payload: dict[str, Any],
+    now_ms: int,
+) -> str:
+    """The detached child's body: place the master in seat_name with the owned items and count the pass reserved."""
     from scripts.swarm import tick
 
-    seats = masters.MasterSeats(store.redis)
-    owners, count = seats.owners(slug, doc), seats.count(slug)
+    def prepare(record: AgentRecord) -> dict[str, Any]:
+        task = {
+            "id": seat_name,
+            "handoff": store.handoff(slug, seat_name),  # pyright: ignore[reportUnknownMemberType]
+            "owns": payload["owns"],
+            "masters": payload["masters"],
+        }
+        return tick.primed(store, slug, record.seat, task)  # pyright: ignore[reportUnknownArgumentType]
 
-    def prepare(record):
-        owns = sorted(item for item, owner in owners.items() if owner == record.seat)
-        task = {"id": seat_name, "handoff": store.handoff(slug, seat_name), "owns": owns, "masters": count}
-        return tick.primed(store, slug, record.seat, task)
-
+    seat = {"id": seat_name, "seat": seat_address(slug, seat_name)}
+    retired = masters.MasterSeats(store.redis).retired(slug)
+    if seat["seat"] not in masters.seats(slug, _fill_limit(store, slug)) or seat["seat"] in retired:
+        return LEFT.format(seat=seat["seat"])
+    if refused := seat_spawn.placed_elsewhere(runtime, MASTER, seat) or seat_spawn.no_slot(config, runtime, MASTER):
+        return master_refusals.record(store, slug, seat_name, refused, now_ms)[0]
     try:
         record = place(slug, config, store, runtime, seat_name, now_ms, prepare)
     except seat_spawn.SeatFailed as failed:
         master_seat_alarm.failed(store, slug, seat_name, str(failed.error))
-        return FAILED.format(seat=failed.record.seat, error=failed.error)
-    return SPAWNED.format(name=record.name, seat=record.seat)
+        return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    return SPAWNED.format(name=record.name, seat=record.seat)  # pyright: ignore[reportUnknownMemberType]

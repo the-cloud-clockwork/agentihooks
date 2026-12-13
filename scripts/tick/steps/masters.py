@@ -328,7 +328,7 @@ STEPS = (
         pass_domains("config", "doc"),
         kept=True,
         placing=True,
-        feature="kept-placing-steps-first-on-the-placement-worker",
+        feature="master-fill-launch-detached",
     ),
     CallStep(
         "seat alarm",
@@ -387,7 +387,7 @@ SLAVE_SEATS = CallStep(
     writes=frozenset({Domain("slave-respawn")}),
     lane=Lane("tick"),
     effects=frozenset({"coordination", "inbox", "ledger"}),
-    feature="slave-seat-tick-step",
+    feature="slave-seat-launch-detached",
     kept=True,
     placing=True,
 )
