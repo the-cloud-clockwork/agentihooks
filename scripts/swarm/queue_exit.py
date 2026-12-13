@@ -149,12 +149,14 @@ def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) ->
     return False
 
 
-def _timed_out_without_failure(url: str, repo: str, item: dict[str, Any], newest: str, run: Callable[..., Any]) -> bool:
+def _timed_out_without_failure(
+    url: str, repo: str, item: dict[str, Any], newest_created: str, run: Callable[..., Any]
+) -> bool:
     if item["conclusion"] != "cancelled":
         return False
     try:
         nodes = merge_queue.graphql(REMOVAL, {"url": url}, run)["resource"]["timelineItems"]["nodes"]
-        removed = any(node["reason"] == TIMED_OUT and node["createdAt"] > newest for node in nodes)
+        removed = any(node["reason"] == TIMED_OUT and node["createdAt"] > newest_created for node in nodes)
     except (SwarmError, KeyError, TypeError):
         return False
     if not removed:
