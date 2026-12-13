@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_ledger/ledger_tasks.py:scripts.swarm_ledger.ledger_tasks.x__gated:783cc13e32c9e10a710cb8ef7a845dfb0146e54ecb6355c70e71e2610cea0aee": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: the claiming row state is read only by delivery_relations.active against CLOSED (done, closed, cancelled); the mutated string is not in CLOSED, so held returns the same result as with claimed."
+  }
+}
