@@ -43,8 +43,10 @@ class _NeverRetires:
 def test_slave_seats_calls_slave_seats_run_with_the_pass_state(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
 
-    def fake_run(slug: str, config: Any, store: Any, runtime: Any, doc: dict, now_ms: int) -> list[str]:
-        calls.append((slug, config, store, runtime, doc, now_ms))
+    def fake_run(
+        slug: str, config: Any, store: Any, runtime: Any, doc: dict, now_ms: int, ledger: Any = None
+    ) -> list[str]:
+        calls.append((slug, config, store, runtime, doc, now_ms, ledger))
         return ["placed slave x"]
 
     monkeypatch.setattr("scripts.swarm_v2.slave_seats.run", fake_run)
@@ -55,14 +57,27 @@ def test_slave_seats_calls_slave_seats_run_with_the_pass_state(monkeypatch: pyte
         "runtime": SimpleNamespace(),
         "doc": {"tasks": []},
         "now_ms": 999,
+        "ledger": SimpleNamespace(),
     }
     result = masters._slave_seats(tick, state.__getitem__)
     assert result == ["placed slave x"]
-    assert calls == [(state["slug"], state["config"], state["store"], state["runtime"], state["doc"], state["now_ms"])]
+    assert calls == [
+        (
+            state["slug"],
+            state["config"],
+            state["store"],
+            state["runtime"],
+            state["doc"],
+            state["now_ms"],
+            state["ledger"],
+        )
+    ]
 
 
 def test_slave_seats_returns_the_skip_message_when_the_ledger_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_run(slug: str, config: Any, store: Any, runtime: Any, doc: dict, now_ms: int) -> list[str]:
+    def fake_run(
+        slug: str, config: Any, store: Any, runtime: Any, doc: dict, now_ms: int, ledger: Any = None
+    ) -> list[str]:
         raise tick.LedgerRefused("locked")
 
     monkeypatch.setattr("scripts.swarm_v2.slave_seats.run", fake_run)
@@ -73,6 +88,7 @@ def test_slave_seats_returns_the_skip_message_when_the_ledger_refuses(monkeypatc
         "runtime": SimpleNamespace(),
         "doc": {},
         "now_ms": 1,
+        "ledger": SimpleNamespace(),
     }
     result = masters._slave_seats(tick, state.__getitem__)
     assert len(result) == 1
@@ -183,6 +199,20 @@ def _master_agent(name: str, seat: str) -> AgentRecord:
     )
 
 
+def _never_asked(config: SwarmConfig) -> bool:
+    raise AssertionError("a slave is never refused by the session slot pool")
+
+
+def _placing(placed: list[tuple[SwarmConfig, str]]) -> Any:
+    def place(
+        slug: str, cfg: SwarmConfig, store: RedisStore, runtime: Any, slave_bare: str, master: AgentRecord, now_ms: int
+    ) -> tuple[str, bool]:
+        placed.append((cfg, slave_bare))
+        return f"placed {slave_bare}", False
+
+    return place
+
+
 def test_run_passes_live_names_through_to_retire_orphans_and_taken_slave_seats(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -230,57 +260,61 @@ def test_run_sends_the_slave_lane_and_task_dict_to_placed_elsewhere(swarm: Redis
     assert calls == [("slave", {"id": "slave", "seat": SLAVE_FRONT})]
 
 
-def test_run_continues_past_a_placement_refusal_to_reach_the_next_master(swarm: RedisStore) -> None:
+def test_run_continues_past_a_placement_refusal_to_reach_the_next_master(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     swarm.put_agent(SLUG, _master_agent("sw-master-1", FRONT))
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     swarm.put_agent(SLUG, _master_agent("sw-master-2", f"master-2@{SLUG}"))
     swarm.seats.occupy(f"master-2@{SLUG}", "sw-master-2", at=1)
     config = swarm.config(SLUG)
-    seen: list[Any] = []
+    placed: list[tuple[SwarmConfig, str]] = []
+    monkeypatch.setattr(slave_seats, "_place", _placing(placed))
 
     def refusal(lane: str, task: dict[str, str]) -> str:
         return "no room for the first slave" if task["seat"] == SLAVE_FRONT else ""
 
     runtime = SimpleNamespace(
-        live_names=lambda: {"sw-master-1", "sw-master-2"},
-        placement_refusal=refusal,
-        has_capacity=lambda cfg: seen.append(cfg) or False,
+        live_names=lambda: {"sw-master-1", "sw-master-2"}, placement_refusal=refusal, has_capacity=_never_asked
     )
     actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
-    assert seen == [config]
-    assert actions == ["no room for the first slave", "no session slot for the slave, waiting"]
+    assert placed == [(config, "slave-2")]
+    assert actions == ["no room for the first slave", "placed slave-2"]
 
 
-def test_run_sends_the_real_config_to_no_slot_for_every_paired_master(swarm: RedisStore) -> None:
+def test_run_places_every_paired_master_slave_without_asking_the_session_slot_pool(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     swarm.put_agent(SLUG, _master_agent("sw-master-1", FRONT))
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     swarm.put_agent(SLUG, _master_agent("sw-master-2", f"master-2@{SLUG}"))
     swarm.seats.occupy(f"master-2@{SLUG}", "sw-master-2", at=1)
     config = swarm.config(SLUG)
-    seen: list[Any] = []
-    runtime = SimpleNamespace(
-        live_names=lambda: {"sw-master-1", "sw-master-2"}, has_capacity=lambda cfg: seen.append(cfg) or False
-    )
+    placed: list[tuple[SwarmConfig, str]] = []
+    monkeypatch.setattr(slave_seats, "_place", _placing(placed))
+    runtime = SimpleNamespace(live_names=lambda: {"sw-master-1", "sw-master-2"}, has_capacity=_never_asked)
     actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
-    assert seen == [config, config]
-    assert len(actions) == 2
+    assert placed == [(config, "slave"), (config, "slave-2")]
+    assert actions == ["placed slave", "placed slave-2"]
 
 
-def test_run_skips_a_taken_slave_seat_and_still_reaches_the_next_master(swarm: RedisStore) -> None:
+def test_run_skips_a_taken_slave_seat_and_still_reaches_the_next_master(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     swarm.put_agent(SLUG, _master_agent("sw-master-1", FRONT))
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
     swarm.put_agent(SLUG, _master_agent("sw-master-2", f"master-2@{SLUG}"))
     swarm.seats.occupy(f"master-2@{SLUG}", "sw-master-2", at=1)
     config = swarm.config(SLUG)
-    seen: list[Any] = []
+    placed: list[tuple[SwarmConfig, str]] = []
+    monkeypatch.setattr(slave_seats, "_place", _placing(placed))
     runtime = SimpleNamespace(
-        live_names=lambda: {"sw-master-1", "sw-master-2", "sw-slave-1"},
-        has_capacity=lambda cfg: seen.append(cfg) or False,
+        live_names=lambda: {"sw-master-1", "sw-master-2", "sw-slave-1"}, has_capacity=_never_asked
     )
     actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
-    assert seen == [config]
-    assert len(actions) == 1
+    assert placed == [(config, "slave-2")]
+    assert actions == ["placed slave-2"]
 
 
 def test_run_passes_the_real_config_store_and_runtime_through_to_place(
@@ -293,9 +327,9 @@ def test_run_passes_the_real_config_store_and_runtime_through_to_place(
 
     def fake_place(
         slug: str, cfg: SwarmConfig, store: RedisStore, runtime: Any, slave_bare: str, master: AgentRecord, now_ms: int
-    ) -> str:
+    ) -> tuple[str, bool]:
         calls.append((slug, cfg, store, runtime, slave_bare, master, now_ms))
-        return "placed!"
+        return "placed!", False
 
     monkeypatch.setattr(slave_seats, "_place", fake_place)
     runtime = SimpleNamespace(live_names=lambda: {"sw-master-1"}, has_capacity=lambda cfg: True)
@@ -461,9 +495,10 @@ def test_place_reports_the_occupied_seat_when_spawn_fails(swarm: RedisStore) -> 
         raise RuntimeError("no room on the host")
 
     runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
-    result = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+    message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
-    assert result == f"slave spawn failed in seat {SLAVE_FRONT}: no room on the host"
+    assert message == f"slave spawn failed in seat {SLAVE_FRONT}: no room on the host"
+    assert failed
 
 
 def test_place_uses_the_known_occupant_record_for_the_seat_it_placed(
@@ -517,8 +552,8 @@ def _spawn_through_the_prompt_builder(
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
     runtime = SimpleNamespace(spawn=building_spawn, retire=lambda agent: None)
-    result = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
-    return result, tasks, texts
+    message, _ = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+    return message, tasks, texts
 
 
 @pytest.mark.feature("slave-seat-spawn-prompt")
