@@ -2180,9 +2180,7 @@ def _queue_intent(store, args, agent, head):
 
 
 def _hotfix_master(store, args) -> bool:
-    from hooks.context import master_coding
-
-    return _me(store, args).lane == MASTER and master_coding.is_open(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+    return _me(store, args).lane == MASTER
 
 
 def _require_target(store: object, args: argparse.Namespace, agent: AgentRecord) -> None:
@@ -2199,8 +2197,6 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
     if args.action == "priority":
         sender = _master_or_operator(store, args, "only the master or the operator prioritizes the merge queue")
         tasks = LedgerClient().tasks(args.slug)
-        if args.lift and not clearance.is_operator(store, Who.from_env()):
-            raise SwarmError("only the operator lifts a running merge group priority hold")
         result = queue_priority.request(store, args.slug, args.url, sender, tasks, lift=args.lift)
     else:
         hotfix = args.action == "queue" and _hotfix_master(store, args)

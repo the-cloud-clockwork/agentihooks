@@ -6,7 +6,7 @@ description: >
   Defaults to $HOME with an interactive shell, but accepts an arbitrary
   command (claude, npm run dev, a chained `a && b`, anything) and an optional
   target directory. On a native-terminal failure it checks WSL interop and
-  prints the exact command the operator must run. Use when the user says "run in terminal",
+  prints the exact command that failed. Use when the user says "run in terminal",
   "run-in-terminal", "run terminal", "run <cmd> in <dir>", "run this in <dir>", "run command in
   directory", "open claude at <path>", "open a shell at <path>", or
   "launch terminal at <path>".

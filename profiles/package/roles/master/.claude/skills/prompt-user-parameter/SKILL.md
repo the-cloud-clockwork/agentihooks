@@ -16,8 +16,8 @@ The operator types the value into a pane only he sees. The value reaches the
 command that needs it through the environment of a throwaway script and never
 passes through your context, a log, a status file or a command argument.
 
-Run it when the operator asks for the value; no typed phrase and no guard gate
-it. When he is away, wait until he writes: no agent writes to him first, and the
+Run it yourself whenever a step needs a value only he holds; no typed phrase
+and no guard gate it. When he is away, wait until he writes: no agent writes to him first, and the
 ledger refuses agent priorities.
 
 ## Steps

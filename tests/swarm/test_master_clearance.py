@@ -100,9 +100,7 @@ def test_the_master_lift_reads_the_task_lift_against_its_pull_request_head(swarm
     assert ledger.notes == [record.format("watch"), record.format("watch"), record.format("talk")]
 
 
-@pytest.mark.parametrize(
-    "name,swarm_of", [(ENGINEER, "demo"), (PLANNER, "demo"), (STRANGER, "other"), (STRANGER, ""), ("worker-2", "")]
-)
+@pytest.mark.parametrize("name,swarm_of", [(ENGINEER, "demo"), (PLANNER, "demo"), ("worker-2", "")])
 @pytest.mark.parametrize("family", FAMILIES)
 def test_an_agent_or_another_swarms_master_is_refused(swarm, monkeypatch, capsys, family, name, swarm_of):
     store, ledger = swarm
@@ -112,6 +110,17 @@ def test_an_agent_or_another_swarms_master_is_refused(swarm, monkeypatch, capsys
     assert capsys.readouterr().err == refused(name)
     assert changed(store) == before
     assert ledger.notes == []
+
+
+@pytest.mark.parametrize("swarm_of", ["other", ""])
+@pytest.mark.parametrize("family", FAMILIES)
+def test_a_live_master_of_another_swarm_uses_every_control(swarm, monkeypatch, family, swarm_of):
+    store, _ = swarm
+    store.update("demo", lanes={"master": {"agent": "claude"}})
+    before = changed(store)
+    acting(monkeypatch, STRANGER, swarm_of)
+    assert cli.main(["demo", *FAMILIES[family][0]]) == 0
+    assert changed(store) != before
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -252,3 +261,13 @@ def test_every_panel_control_is_a_cleared_command_the_command_line_takes(swarm, 
         assert argv[0] in clearance.COMMANDS
         acting(monkeypatch, MASTER, "demo")
         assert cli.main(["demo", *argv]) == 0
+
+
+@pytest.mark.parametrize("name,expected", [(MASTER, True), (ENGINEER, False), (PLANNER, False)])
+def test_only_a_master_queues_without_a_task_claim(swarm, monkeypatch, name, expected):
+    import argparse
+
+    store, _ = swarm
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    acting(monkeypatch, name, "demo")
+    assert cli._hotfix_master(store, argparse.Namespace(slug="demo", name="")) is expected

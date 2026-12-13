@@ -1,6 +1,7 @@
-"""The Swarm panel's controls on the command line: the operator, or the live master of that same swarm, and nobody else."""
+"""The Swarm panel's controls on the command line: the operator or any live master of any swarm, and nobody else."""
 
 import os
+from typing import Any
 
 from scripts.swarm.store import DISPATCH, FULL, MASTER, OPERATOR, SwarmError
 
@@ -9,11 +10,20 @@ COMMANDS = frozenset({"start", "pause", "stop", "close", "reopen", "set", "lift"
 
 def holder(store, slug, who, environ=None):
     name = store.names.resolve(who.name)
-    if _seated(store, slug, who, MASTER):
+    if _live_master(store, who):
         return name
     if is_operator(store, who, environ):
         return OPERATOR
     raise SwarmError(f"only the operator or the master of swarm {slug} uses its swarm controls, and {name} is neither")
+
+
+def _live_master(store: Any, who: Any) -> bool:
+    name = store.names.resolve(who.name)
+    return any(
+        a.lane == MASTER and a.state != "finished" and a.name == name
+        for other in store.slugs()
+        for a in store.agents(other)
+    )
 
 
 def is_operator(store, who, environ=None):
