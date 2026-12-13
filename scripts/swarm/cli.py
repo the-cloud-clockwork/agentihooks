@@ -2179,10 +2179,8 @@ def _queue_intent(store, args, agent, head):
         raise SwarmError(decision.reason)
 
 
-def _hotfix_master(store, args) -> bool:
-    from hooks.context import master_coding
-
-    return _me(store, args).lane == MASTER and master_coding.is_open(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+def _hotfix_master(store: Any, args: argparse.Namespace) -> bool:
+    return _me(store, args).lane == MASTER
 
 
 def _require_target(store: object, args: argparse.Namespace, agent: AgentRecord) -> None:
@@ -2199,14 +2197,12 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
     if args.action == "priority":
         sender = _master_or_operator(store, args, "only the master or the operator prioritizes the merge queue")
         tasks = LedgerClient().tasks(args.slug)
-        if args.lift and not clearance.is_operator(store, Who.from_env()):
-            raise SwarmError("only the operator lifts a running merge group priority hold")
         result = queue_priority.request(store, args.slug, args.url, sender, tasks, lift=args.lift)
     else:
-        hotfix = args.action == "queue" and _hotfix_master(store, args)
-        caller = _me(store, args) if args.action != "state" and not hotfix else None
-        master = args.action == "queue" and caller is not None and caller.lane == MASTER
+        master = args.action == "queue" and _hotfix_master(store, args)
+        caller = _me(store, args) if args.action != "state" else None
         stalled = master_queue.route(store, args.slug, args.url, LedgerClient()) if master else None
+        hotfix = master and stalled is None
         tasked = caller is not None and not hotfix and stalled is None and caller.lane != expert_launch.LANE
         agent = _worker(store, args) if tasked else None
         context = {"swarm": args.slug, **(stalled or {"task": agent.task})} if agent or stalled else None

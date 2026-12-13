@@ -27,8 +27,7 @@ AgentiHooks coordinates Claude, Codex and Copilot sessions. Every
 - Install a profile, rule or settings change: run `agentihooks init`
   itself, `AGENTIHOOKS_SWARM`, `AGENTIHOOKS_PROFILE`, `CLAUDE_CONFIG_DIR`,
   `CODEX_HOME` and `COPILOT_HOME` unset for that command only, as its
-  refusal names; never hand it to the operator; run before stating the
-  refusal.
+  refusal names; run it yourself, before stating the refusal.
 
 ## Swarm, small ledger or nothing
 
