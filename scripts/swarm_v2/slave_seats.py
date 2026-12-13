@@ -44,7 +44,7 @@ MASTER_GONE = "Its master seat is no longer live."
 MINUTE_MS = 60_000
 BACKOFF_MINUTES = (1, 2, 4, 8, 15)
 ALERT_AFTER = 3
-RAISED, TOLD = "raised", "told"
+RAISED, TOLD, FRESH = "raised", "told", "fresh"
 CLOCK = "%Y-%m-%d %H:%M:%S UTC"
 
 
@@ -73,6 +73,7 @@ def _record_failure(store: RedisStore, slug: str, seat: str, error: BaseExceptio
     record = respawn_records(store, slug).get(seat) or {"failures": 0, "since_ms": now_ms}
     failures = record["failures"] + 1
     record.update(failures=failures, next_ms=now_ms + backoff_ms(failures), error=str(error))
+    record[FRESH] = True
     _keep(store, slug, seat, record)
 
 
@@ -145,7 +146,11 @@ def _alert(slug: str, store: RedisStore, ledger: Any, seat: str, master: AgentRe
     """From the third consecutive failure, raise the slave down alert and tell the paired master, each once per
     episode and retried after each later failed launch until it succeeds."""
     record = respawn_records(store, slug).get(seat)
-    if not record or record["failures"] < ALERT_AFTER or (record.get(RAISED) and record.get(TOLD)):
+    if not record or not record.get(FRESH):
+        return []
+    record[FRESH] = False
+    if record["failures"] < ALERT_AFTER or (record.get(RAISED) and record.get(TOLD)):
+        _keep(store, slug, seat, record)
         return []
     facts = {"seat": seat, "failures": record["failures"], "error": record["error"]}
     record["item"] = _item_id(seat, record["since_ms"])
