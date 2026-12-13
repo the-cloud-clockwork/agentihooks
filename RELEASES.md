@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1487 · 2026-12-13
+
+### 2026-12-12 · 4941daa11ae4 · #15819 · @agenticore-app
+
+**Record every master operator interaction automatically**
+
+This change makes checkpoint capture automatic instead of relying on masters to write records by hand, which had been silently skipped and left stale continuity gaps. Every typed master prompt now creates a dated checkpoint record, and when the turn stops with an accepted answer, that final answer is appended to the same record. Successor briefs and the checkpoint command now read newest records first, so masters always see the latest operator interaction and diff since the last ask, closing the defect where records lagged days behind actual conversations.
+
+### 2026-12-12 · 66758ca78189 · #15846 · @agenticore-app
+
+**Keep a failed hive start probe held across the release Job's retries**
+
+When the post-sync release hook's start probe fails because a pod never truly started, replaced, or restarted, the release Lease is now marked with a distinct `start-probe` value instead of the generic failure flag. This stops a Job retry from quietly taking a fresh probe baseline, passing, and releasing ownership of a hive that never actually proved healthy. Retries and resyncs now keep the Lease held until an operator explicitly runs `clear`, while failures from a hive simply not yet serving, or a refused API read, still allow a later successful retry to release normally, matching current behavior.
+
+### 2026-12-12 · f7f501301830 · #15831 · @agenticore-app
+
+**Let numbered masters message their paired slaves**
+
+This change fixes slave receiver ownership so a numbered master can message and reply to the slave it is actually paired with, instead of the system looking up a ledger task and defaulting to the front door. Other numbered masters remain blocked, and refusal messages now correctly name the real paired owner. When a paired master retires or finishes, ownership properly falls back to the front door under the existing live seat rules, preventing misrouted messages and incorrect refusal attribution.
+
 ## v2.17.1484 · 2026-12-12
 
 ### 2026-12-12 · 776279bfab6c · #15830 · @nestorcolt
