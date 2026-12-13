@@ -1,6 +1,8 @@
 """A master's learned note, ledger comment and follow up carry a warrant, refused in the gate log and counted per master."""
 
+import argparse
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -8,8 +10,9 @@ import pytest
 from scripts.gates import catalog, master_warrant
 from scripts.gates import log as gate_log
 from scripts.gates.base import Who
-from scripts.swarm import status
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.inbox.seats import DEFAULT_MATURITY
+from scripts.swarm import learned_cli, status
+from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import new_ledger
 from tests.helpers.seat import SLUG as SWARM
@@ -308,6 +311,23 @@ def test_off_writes_the_note_and_logs_nothing(
     assert rows(tmp_path) == []
 
 
+@pytest.mark.feature("master-warrant")
+def test_learn_refuses_a_master_note_before_it_writes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(gate_log, "swarm_home", lambda: tmp_path)
+    written: list[Any] = []
+    store = SimpleNamespace(
+        config=lambda slug: SimpleNamespace(gates={}),
+        memory=SimpleNamespace(learn=lambda *a, **k: written.append(a)),
+    )
+    args = argparse.Namespace(text=ONE, maturity=DEFAULT_MATURITY, slug=SWARM)
+    agent = SimpleNamespace(name=MASTER, lane="master")
+    with pytest.raises(SwarmError) as refused:
+        learned_cli.learn(store, f"master@{SWARM}", MASTER, args, 0, "", agent)
+    assert str(refused.value) == master_warrant.ONE_INCIDENT
+    assert written == []
+    assert rows(tmp_path) == [("warrant", "deny", MASTER, "learned", master_warrant.ONE_INCIDENT)]
+
+
 @pytest.fixture
 def redis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     import fakeredis
@@ -425,6 +445,8 @@ def test_a_reply_by_id_to_an_operator_line_is_exempt(redis: Any, tmp_path: Path)
     unnamed = {"phases": [{"id": "p1", "comments": [{"by": "operator"}, {"id": "a1", "by": LEDGER_ENGINEER}]}]}
     assert not master_warrant.replies(unnamed, comment(LEDGER_MASTER, "It waits", "c2"))
     assert master_warrant.replies(unnamed, op) is False
+    slashed = {"phases": [{"id": "p1/a", "comments": [{"id": "o1", "by": "operator"}]}]}
+    assert master_warrant.replies(slashed, {**op, "thread": "phases/p1/a/comments"})
 
 
 @pytest.mark.feature("master-warrant")

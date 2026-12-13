@@ -69,7 +69,7 @@ def incidents(text: str) -> int:
 
 def _day(found: re.Match[str]) -> tuple[int, int]:
     """The month and day one dated match names, the same pair for both written forms and the ISO form."""
-    if found.group(5):
+    if found.lastindex == 6:
         return int(found.group(5)), int(found.group(6))
     return MONTHS.index(found.group(2) or found.group(3)) + 1, int(found.group(1) or found.group(4))
 
@@ -188,7 +188,7 @@ class Gate:
         except (RedisError, SwarmError) as exc:
             _log("fail-open", who, "ledger", f"{type(exc).__name__}: {exc}", self.home)
             return self.inner.apply(doc, op, ctx, apply)
-        refused = decide(mode, who, "ledger", talk_refusal(str(op.get("text", ""))), self.home)
+        refused = decide(mode, who, "ledger", talk_refusal(str(op.get("text"))), self.home)
         if refused:
             ctx.refused.append(refused)
             return False
@@ -199,5 +199,5 @@ class Gate:
 
         if self._redis is None:
             self._redis = self.connect()
-        config = RedisStore(self._redis).config(self.slug)
-        return mode_of(cast(dict[str, str], config.gates))  # pyright: ignore[reportUnknownMemberType]
+        gates: dict[str, str] = RedisStore(self._redis).config(self.slug).gates  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        return mode_of(gates)
