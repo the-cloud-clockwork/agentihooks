@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1490 · 2026-12-13
+
+### 2026-12-13 · 186795f608ee · #15857 · @agenticore-app
+
+**Bound positive lab lease scans by their wait deadline**
+
+Positive-wait lease selection used to scan the entire pending queue before checking its deadline, so with over 100,000 queued jobs a worker's wait could blow past its timeout before anything was returned. The deadline is now checked during candidate selection itself, before each candidate read, manifest lookup and claim, and any jobs already claimed are returned immediately once time runs out. Zero-wait selection and priority ordering are unchanged. This keeps lease response time bounded regardless of queue size, fixing the slow-timeout behavior seen in production without losing already-claimed grants.
+
+### 2026-12-13 · 619e0a34b7da · #15853 · @agenticore-app
+
+**Apply ledger joins without a members revision guard**
+
+This change marks join operations as unguarded in the ledger's schema, so the server no longer checks a members revision before applying a join. Previously, every join carried a guard on the entire members resource, causing unrelated concurrent writes (other members joining, leaving, or renaming) to trigger spurious 409 revision conflicts, which was crashing the fifteen-agent scripted tick pass test after exhausting retries. Since joins only touch the joining name's own row, history, and event, concurrent joins by different names commute safely and never need to conflict. Leave and rename operations remain guarded as before.
+
 ## v2.17.1489 · 2026-12-13
 
 ### 2026-12-13 · ce8024e15009 · #15852 · @agenticore-app
