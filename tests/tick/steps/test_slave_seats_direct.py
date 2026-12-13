@@ -700,6 +700,26 @@ def test_a_capacity_refused_slave_spawn_reports_a_wait_and_not_a_failure(swarm: 
 
 
 @pytest.mark.feature("slave-successor-transfer")
+def test_a_capacity_refused_slave_spawn_redacts_its_launch_error_in_the_wait_line(swarm: RedisStore) -> None:
+    master_agent = _slave_master(swarm)
+    _slave_transfer(swarm)
+    secret = "k" * 16
+    refusal = tick.SpawnError(f"no listed master hive is live: root API_KEY={secret}", "unavailable")
+
+    def refused(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
+        raise refusal
+
+    runtime = SimpleNamespace(spawn=refused, retire=lambda agent: None)
+    result = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
+
+    assert result == (
+        f"slave seat {SLAVE_FRONT} waits: no listed master hive is live: root [REDACTED:generic_secret]",
+        False,
+    )
+    assert secret not in result[0]
+
+
+@pytest.mark.feature("slave-successor-transfer")
 def test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_retry(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
