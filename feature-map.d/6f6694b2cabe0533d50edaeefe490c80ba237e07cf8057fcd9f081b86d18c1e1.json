@@ -2,7 +2,7 @@
   "id": "hive-rollout-wait-order",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-lease-wait-order",
-  "behaviour": "Waiting hive rollout acquirers retain their original wait start and renew liveness on the shared lease. Only the earliest registered live waiter takes a free cooled lease. Entries expire at the lease limit, a winner leaves the queue, lone acquisition retains current behavior and owner writes preserve concurrent waiter updates. Registered waiters that leave through WindowClosed or Halted remove themselves; wait heartbeats write no more often than once a minute and preserve the original start. release writes a sticky checking mark on the owned lease before any read, with its own retry on a Conflict; a failed release probe keeps its original failure, ownership and the checking mark when recording the failure marker conflicts, without repeating the probe, and a successful release that exhausts its own retries freeing the lease raises that Conflict and leaves the lease owned and marked checking rather than freed or rewritten.",
+  "behaviour": "Waiting hive rollout acquirers retain their original wait start and renew liveness on the shared lease. Only the earliest registered live waiter takes a free cooled lease. Entries expire at the lease limit, a winner leaves the queue, lone acquisition retains current behavior and owner writes preserve concurrent waiter updates. Registered waiters that leave through WindowClosed or Halted remove themselves; wait heartbeats write no more often than once a minute and preserve the original start. release writes a sticky checking mark on the owned lease before any read, with its own retry on a Conflict; a failed release probe keeps its original failure, ownership and the checking mark when recording the failure marker conflicts, without repeating the probe, and a successful release that exhausts its own retries freeing the lease raises that Conflict and leaves the lease owned and marked checking rather than freed or rewritten. A release on a lease still marked checking raises before any write or deployment read and says the earlier release outcome was never recorded, while a lease marked by a failed start probe keeps the start probe message.",
   "seam": "scripts.hive.rollout.acquire, release, abandon and clear over a versioned Kubernetes Lease",
   "tests": [
     "tests/hive/test_rollout_wait_order.py::test_a_lone_waiter_preserves_acquisition_and_cooling",
@@ -17,7 +17,8 @@
     "tests/hive/test_rollout_wait_order.py::test_conflict_retry_preserves_arguments_and_stops_at_the_write_limit",
     "tests/hive/test_rollout_wait_order.py::test_release_keeps_waiter_renewals_and_checks_ownership_after_the_probe",
     "tests/hive/test_rollout_wait_order.py::test_release_preserves_the_first_probe_failure_when_its_marker_conflicts",
-    "tests/hive/test_rollout_wait_order.py::test_release_keeps_the_checking_mark_when_the_success_write_exhausts_its_retries"
+    "tests/hive/test_rollout_wait_order.py::test_release_keeps_the_checking_mark_when_the_success_write_exhausts_its_retries",
+    "tests/hive/test_rollout_wait_order.py::test_a_release_on_a_lease_still_marked_checking_says_the_outcome_was_never_recorded"
   ],
   "semgrep_rule": "feature-hive-rollout-wait-order"
 }

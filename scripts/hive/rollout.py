@@ -23,6 +23,7 @@ DEFAULT_COOL_OFF_SECONDS = 1800
 DEFAULT_START_PROBE_SECONDS = 120
 PROBE_INTERVAL_SECONDS = 5
 PROBE_FAILED = "replacement hive failed its start probe; rollout ownership retained"
+OUTCOME_UNRECORDED = "the earlier release outcome was never recorded; rollout ownership retained"
 HEALTHY_ANNOTATION = "agentihooks.io/healthy-at"
 RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
 WAITERS_ANNOTATION = "agentihooks.io/rollout-waiters"
@@ -377,16 +378,20 @@ def release(
     sees an in-progress release rather than an unmarked lease; any failure before the lease frees, including a
     failed status read, rewrites that mark instead of clearing it, so a SyncFail abandon can never free a hive this
     never confirmed healthy. A start probe that finds a pod failed rewrites it START_PROBE_FAILED_MARK, and every
-    later release on that lease, such as the hook Job's retry, raises on that or on CHECKING_MARK without reading or
-    writing, so only the master's clear frees it; a refused API read rewrites it 1, which a later release that
-    passes may still free. Each write retries itself alone on a Conflict; when the outcome write exhausts its
-    retries the original failure is raised and the lease keeps CHECKING_MARK, not the rewritten outcome."""
+    later release on that lease, such as the hook Job's retry, raises PROBE_FAILED on that or OUTCOME_UNRECORDED on
+    CHECKING_MARK without reading or writing, so only the master's clear frees it; a refused API read rewrites it
+    1, which a later release that passes may still free. Each write retries itself alone on a Conflict; when the
+    outcome write exhausts its retries the original failure is raised and the lease keeps CHECKING_MARK, not the
+    rewritten outcome."""
     path = lease_path(namespace, name)
     lease = owned_lease(api, path, owner)
     metadata: Json = lease.get("metadata") or {}
     annotations: Json = metadata.get("annotations") or {}
-    if annotations.get(RELEASE_FAILED_ANNOTATION) in (START_PROBE_FAILED_MARK, CHECKING_MARK):
+    marker = annotations.get(RELEASE_FAILED_ANNOTATION)
+    if marker == START_PROBE_FAILED_MARK:
         raise ProbeFailed(PROBE_FAILED)
+    if marker == CHECKING_MARK:
+        raise ProbeFailed(OUTCOME_UNRECORDED)
     _mark_lease(api, path, owner, CHECKING_MARK)
     try:
         workloads: list[Json] = []

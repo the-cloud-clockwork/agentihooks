@@ -397,7 +397,7 @@ def _place(
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         if seat_spawn.room_refused(failed.error):  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
             transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-            return WAITS.format(seat=failed.record.seat, error=failed.error), False
+            return WAITS.format(seat=failed.record.seat, error=redact(str(failed.error), mode="strict")), False
         if failed.spawned:
             transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         else:
