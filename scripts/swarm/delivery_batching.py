@@ -1,0 +1,73 @@
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from typing import Any
+
+from scripts.swarm import delivery_relations
+
+MAX_FILES = 20
+FENCE = (
+    "state",
+    "claimed_by",
+    "claim_generation",
+    "branch",
+    "group_members",
+    "merged_into",
+    "territory",
+    "repository_ids",
+    "repositories",
+    "doc_items",
+    "doc_item",
+    "seams",
+    "phase",
+    "plan_url",
+    "plan_slice",
+    "slice",
+    "intended_files",
+    "description",
+    "contract",
+)
+
+
+def owner(task_id: str, rows: Mapping[str, Mapping[str, Any]]) -> str:
+    for _ in range(len(rows)):
+        if task_id not in rows:
+            return ""
+        parent = rows[task_id].get("merged_into")
+        if not parent:
+            return task_id
+        if task_id not in rows.get(str(parent), {}).get("group_members", []):
+            return ""
+        task_id = str(parent)
+    return ""
+
+
+def intended(rows: Sequence[Mapping[str, Any]]) -> set[str] | None:
+    files: set[str] = set()
+    for row in rows:
+        names = delivery_relations.strings(row, "intended_files")
+        if not names or any(not delivery_relations.area(name) for name in names):
+            return None
+        files.update(map(delivery_relations.area, names))
+    return files
+
+
+def scope(group: Sequence[dict[str, Any]], known: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]] | None:
+    included = {row["id"]: row for row in group}
+    pending = list(included.values())
+    while pending:
+        for member in pending.pop().get("group_members", []):
+            if member not in known:
+                return None
+            if member not in included:
+                included[member] = known[member]
+                pending.append(known[member])
+    return list(included.values())
+
+
+def fence(row: Mapping[str, Any]) -> dict[str, Any]:
+    defaults: dict[str, Any] = {"state": "open", "claimed_by": "", "claim_generation": 0, "branch": ""}
+    return deepcopy({key: row.get(key, defaults.get(key)) for key in FENCE})
+
+
+def fenced(rows: Sequence[Mapping[str, Any]], expected: Mapping[str, Any]) -> bool:
+    return set(expected) == {row["id"] for row in rows} and all(expected.get(row["id"]) == fence(row) for row in rows)

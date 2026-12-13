@@ -229,6 +229,70 @@ def test_the_core_and_the_server_schema_know_the_group_op():
     assert schemas.mismatched_field(schema, {**op, "members": "t2"}) == "members"
 
 
+@pytest.mark.feature("delivery-claim-folding")
+def test_the_server_schema_takes_a_fenced_group_with_its_transfers() -> None:
+    schema = schemas.operation_schema("task_group")
+    op = {
+        "op": "task_group",
+        "id": "g",
+        "by": "swarm",
+        "item": "tasks/t1",
+        "members": ["t2"],
+        "if_match": {"t1": {}, "t2": {}},
+        "transfers": {"t2": {"owner": "engineer@one", "branch": "b", "proof": "p"}},
+    }
+    assert schemas.mismatched_field(schema, op) is None
+    assert schemas.mismatched_field(schema, {**op, "transfers": ["t2"]}) == "transfers"
+
+
+def _fences(*task_ids: str) -> dict[str, dict[str, object]]:
+    from scripts.swarm import delivery_batching
+
+    return {task_id: delivery_batching.fence({"id": task_id}) for task_id in task_ids}
+
+
+MALFORMED_GUARDS = {
+    "not an object": ({"if_match": ["t1", "t2"]}, "task_group if_match must fence every task"),
+    "missing member": ({"if_match": "lead only"}, "task_group if_match must fence every task"),
+    "partial fence": (
+        {"if_match": {"t1": {"state": "open"}, "t2": {"state": "open"}}},
+        "task_group if_match fences state, owner, claim generation and branch",
+    ),
+    "fence not an object": (
+        {"if_match": "member text"},
+        "task_group if_match fences state, owner, claim generation and branch",
+    ),
+    "transfers not an object": (
+        {"transfers": ["t2"]},
+        "task_group transfers must record owner acknowledgments and proof",
+    ),
+    "unknown guard": ({"guard": {}}, "task_group takes only an id, by, an item tasks/<lead id> and members"),
+}
+
+
+@pytest.mark.feature("delivery-claim-folding")
+@pytest.mark.parametrize("case", sorted(MALFORMED_GUARDS))
+def test_a_malformed_fence_or_transfer_is_refused(case: str) -> None:
+    guards, message = MALFORMED_GUARDS[case]
+    if guards.get("if_match") == "lead only":
+        guards = {"if_match": _fences("t1")}
+    elif guards.get("if_match") == "member text":
+        guards = {"if_match": {**_fences("t1"), "t2": "open"}}
+    op = {"op": "task_group", "id": "g", "by": "swarm", "item": "tasks/t1", "members": ["t2"], **guards}
+    with pytest.raises(ValueError) as refused:
+        ledger_groups.check(op)
+    assert str(refused.value) == message
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_complete_fence_with_transfers_passes_the_shape_check() -> None:
+    op = {"op": "task_group", "id": "g", "by": "swarm", "item": "tasks/t1", "members": ["t2"]}
+    ledger_groups.check({**op, "if_match": _fences("t1", "t2"), "transfers": {}})
+    ledger_groups.check({**op, "if_match": _fences("t1", "t2", "t3")})
+    with pytest.raises(ValueError, match="at most 5 tasks"):
+        ledger_groups.check({**op, "members": ["t2", "t3", "t4", "t5", "t6"]})
+
+
 def test_task_group_cli_sends_the_lead_and_its_members(monkeypatch, capsys):
     sent = []
     monkeypatch.setattr(ledger, "send", lambda args, kind, **f: sent.append((args, kind, f)))
