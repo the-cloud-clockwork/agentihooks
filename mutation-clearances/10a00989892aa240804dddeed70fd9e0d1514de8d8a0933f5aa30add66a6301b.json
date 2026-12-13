@@ -1,0 +1,6 @@
+{
+  "scripts/deps_preflight.py:scripts.deps_preflight.x__run:e4b151abd4381f81383518ce7f8820a28701c5d5e14098b6c68d9c893c52226a": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: omitted check defaults to False. Process execution, capture, timeout, returned boolean and caught exceptions are unchanged."
+  }
+}

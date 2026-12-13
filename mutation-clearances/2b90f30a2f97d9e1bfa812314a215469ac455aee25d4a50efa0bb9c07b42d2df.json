@@ -1,0 +1,6 @@
+{
+  "scripts/deps_preflight.py:scripts.deps_preflight.x__run:8384bd3f84f6d6fba47f8a0e8a90ad578a64e9607b16cda19ea7cf463fde629c": {
+    "reader": "standards-reader",
+    "reason": "Equivalent at the probe boolean seam: zero exit returns True with either setting. Nonzero exit returns False through returncode comparison or raises CalledProcessError, which the existing SubprocessError handler converts to False. Capture, timeout and OSError behavior remain unchanged."
+  }
+}

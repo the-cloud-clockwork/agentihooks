@@ -1,0 +1,6 @@
+{
+  "scripts/hive/rollout.py:scripts.hive.rollout.x_selected:e1a80cdd5ef546a304de44db2e03409140f351fb5dd4d6c268e45b0933d2f6d5": {
+    "reader": "standards_reader",
+    "reason": "Mutates the label selector quote(..., safe='') to safe='XXXX' in selected. The only extra character kept unescaped is an ASCII letter that urllib.parse.quote already keeps, so no output changes for any input."
+  }
+}

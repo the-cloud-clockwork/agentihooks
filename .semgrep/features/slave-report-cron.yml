@@ -1,0 +1,15 @@
+rules:
+  - id: feature-slave-report-cron
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The slave report cron needs no payload file on the host, so it is defined with _always, never a conditional
+      lacks function: a cron the host finds itself lacking something for keeps every live cron on its schedule and
+      adds none, which would silently stop the 30 minute report from ever being installed for a new slave seat.
+    patterns:
+      - pattern: SLAVE_REPORT = SeatCron($EXPRESSION, $PROMPT, $LACKS)
+      - pattern-not: SLAVE_REPORT = SeatCron($EXPRESSION, $PROMPT, _always)
+    paths:
+      include:
+        - /scripts/swarm/seat_crons.py
+        - slave-report-cron.test.py

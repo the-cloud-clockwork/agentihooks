@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:4e5197b4ec8ecaa31438ec0293099ffacaf2492837006d0aa38d854934f9b776": {
+    "reader": "standards-reader",
+    "reason": "XX surrounding the diagnostic preserves its complete actionable wording, exception type and validation condition."
+  }
+}

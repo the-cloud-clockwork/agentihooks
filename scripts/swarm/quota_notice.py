@@ -66,19 +66,27 @@ def apply(slug: str, store: RedisStore, decision: dict[str, Any]) -> list[str]:
     return [action for found in pool.fan_out(one, store.agents(slug)) for action in found]
 
 
-def refresh(
-    slug: str, config: SwarmConfig, store: RedisStore, ledger: Ledger, runtime: Runtime, now_ms: int
-) -> list[str]:
+def notices(slug: str, store: RedisStore, now_ms: int) -> list[str]:
     from scripts.swarm import quota_handoff
 
-    actions = capacity.apply(slug, config, store, ledger, runtime, now_ms)
     decision: dict[str, Any] = capacity.read(store, slug)
-    return (
-        actions
-        + quota_handoff.warn(slug, store, dict(os.environ))
-        + apply(slug, store, decision)
-        + stale(decision, now_ms)
-    )
+    return quota_handoff.warn(slug, store, dict(os.environ)) + apply(slug, store, decision) + stale(decision, now_ms)
+
+
+def refresh(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    ledger: Ledger,
+    runtime: Runtime,
+    now_ms: int,
+    deadline: Any = None,
+) -> list[str]:
+    if deadline is not None:
+        from scripts.tick import quota_path
+
+        return quota_path.refresh(slug, config, store, ledger, runtime, now_ms, deadline)
+    return capacity.apply(slug, config, store, ledger, runtime, now_ms) + notices(slug, store, now_ms)
 
 
 def stale(decision: dict[str, Any], now_ms: int) -> list[str]:

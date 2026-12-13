@@ -16,7 +16,7 @@ from scripts.quota_state import CLOSED
 from scripts.routing.reservation import LaunchSlots, master_five_floor, master_week_floor
 from scripts.routing.slots import account_key
 from scripts.swarm import capacity, launch_endings, lease, profile_choice
-from scripts.swarm.store import ROUND_ROBIN, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import ACK_LATER, Placed
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2 import front_door
@@ -76,14 +76,14 @@ def loaded_hives(
     agents than the live worker records any swarm places on it. ``reservations`` reads a hive's pending admission
     count."""
     agents = [agent for slug in store.slugs() for agent in store.agents(slug)]
-    masters = {agent.execution_id for agent in agents if agent.lane == "master"}
+    seated = {agent.execution_id for agent in agents if agent.lane in (placement.MASTER, SLAVE)}
     hives, now = registry.hives(store.redis), lease.now_ms(store)
     for hive in hives:
         counts = json.loads(store.redis.get(f"{registry.key(hive['id'])}:sessions") or "{}")
         executions = counts.get("_executions", {})
         seen = {execution for ids in executions.values() for execution in ids}
         reported = {
-            key: max(0, count - max(counts.get(f"interactive:{key}", 0), len(set(executions.get(key, [])) & masters)))
+            key: max(0, count - max(counts.get(f"interactive:{key}", 0), len(set(executions.get(key, [])) & seated)))
             for key, count in counts.items()
             if key != "_executions" and not key.startswith("interactive:")
         }
@@ -91,16 +91,18 @@ def loaded_hives(
         pending: dict[str, int] = {}
         recorded = 0
         for agent in agents:
-            if agent.hive == hive["id"] and agent.lane != "master" and agent.state not in ("finished", "ended"):
+            if (
+                agent.hive == hive["id"]
+                and agent.lane not in (placement.MASTER, SLAVE)
+                and agent.state not in ("finished", "ended")
+            ):
                 recorded += 1
                 if agent.state in ("launching", "working", "suspect") and agent.execution_id not in seen:
                     slot = f"{agent.harness}:{agent.account}"
                     slot = spellings.get(account_key(slot), slot)
                     pending[slot] = pending.get(slot, 0) + 1
         unclaimed = {
-            slot: max(
-                0, reported.get(slot, 0) - sum(execution not in masters for execution in executions.get(slot, []))
-            )
+            slot: max(0, reported.get(slot, 0) - sum(execution not in seated for execution in executions.get(slot, [])))
             for slot in pending
         }
         hive["agents"] = sum(reported.values()) + sum(
@@ -347,6 +349,13 @@ def _match(check: str, expected: object, actual: object) -> None:
         )
 
 
+def _unbound_working(agent: AgentRecord, order: LaunchOrder) -> bool:
+    """The master start watch marks a live master working on its own hook beat before its acknowledgement binds it."""
+    return (
+        agent.lane == placement.MASTER and agent.state == "working" and agent.runtime_target == {"host_id": order.hive}
+    )
+
+
 def release(store: RedisStore, slug: str, agent: AgentRecord) -> None:
     from scripts.swarm import local_slots
 
@@ -422,7 +431,7 @@ class HiveLaunch:
 
         A master may place only on the first live hive of the master hive list."""
         hives = self.hives()
-        hosts = placement.master_hosts(hives, config.master_hives, now) if lane == placement.MASTER else hives
+        hosts = placement.master_hosts(hives, config.master_hives, now) if lane in (placement.MASTER, SLAVE) else hives
         return ([], hosts) if isinstance(hosts, placement.Wait) else (hosts, None)
 
     def _select(
@@ -943,7 +952,7 @@ class HiveLaunch:
             current = self.store.execution_occupants(self.slug).get(agent.seat)
             _match("seat occupant", order.execution_id, current.execution_id if current else None)
             _match("generation", order.generation, agent.generation)
-            if agent.state == "launching":
+            if agent.state == "launching" or _unbound_working(agent, order):
                 agent = self.record(agent, order, ack)
             _match("runtime target", agent.runtime_target, ack.target)
             _match("pane", agent.pane_id, ack.execution.get("pane_id", agent.pane_id))

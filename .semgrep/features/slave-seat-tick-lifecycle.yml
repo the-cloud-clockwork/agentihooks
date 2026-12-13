@@ -1,0 +1,13 @@
+rules:
+  - id: feature-slave-seat-tick-lifecycle
+    languages: [python]
+    severity: ERROR
+    message: >-
+      scripts.swarm_v2.slave_seats places a slave seat through scripts.swarm.seat_spawn.Seat(SLAVE, ...), never a
+      literal "slave" string: the literal drifts silently from the SLAVE constant the rest of the module, the
+      naming registry and the permission checks share, so a rename of the lane would leave this call behind.
+    pattern: seat_spawn.Seat("slave", $NAME)
+    paths:
+      include:
+        - /scripts/swarm_v2/slave_seats.py
+        - slave-seat-tick-lifecycle.test.py

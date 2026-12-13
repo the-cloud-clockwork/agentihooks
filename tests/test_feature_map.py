@@ -1122,3 +1122,35 @@ def test_with_entry_keeps_whitespace_before_the_root() -> None:
     old: dict[str, object] = {"id": "a"}
     new: dict[str, object] = {"id": "b"}
     assert feature_map.with_entry("\n " + _canonical([old], "\n"), new) == "\n " + _canonical([new, old], "\n")
+
+
+GUARD_TESTS = (
+    'import pytest\n@pytest.mark.feature("login")\ndef test_smoke():\n    assert True\n'
+    '@pytest.mark.feature("login")\ndef test_regression():\n    assert True\n'
+    "def test_unmarked():\n    assert True\n"
+)
+
+
+def test_an_entry_without_smoke_or_regression_fields_still_validates(mapped_repo: tuple) -> None:
+    root, path, entry = mapped_repo
+    assert "smoke" not in entry and "regression" not in entry
+    assert feature_map.validate(root, path) == 1
+
+
+@pytest.mark.feature("regression-task-four-protections")
+def test_smoke_and_regression_lists_name_marked_tests_present_in_the_tree(mapped_repo: tuple) -> None:
+    root, path, entry = mapped_repo
+    (root / "tests/test_guard.py").write_text(GUARD_TESTS)
+    listed = {"smoke": ["tests/test_guard.py::test_smoke"], "regression": ["tests/test_guard.py::test_regression"]}
+    _rewrite(path, {**entry, **listed})
+    assert feature_map.validate(root, path) == 1
+    for field, value, message in (
+        ("smoke", [], "login: smoke must be a nonempty list of test node ids"),
+        ("smoke", ["  "], "login: smoke must be a nonempty list of test node ids"),
+        ("regression", "tests/test_guard.py::test_regression", "login: regression must be a nonempty list"),
+        ("smoke", ["tests/test_guard.py::test_gone"], "login: missing behaviour test"),
+        ("regression", ["tests/test_guard.py::test_unmarked"], "login: behaviour test requires matching"),
+    ):
+        _rewrite(path, {**entry, **listed, field: value})
+        with pytest.raises(ValueError, match=message):
+            feature_map.validate(root, path)

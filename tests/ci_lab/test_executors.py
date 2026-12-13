@@ -213,7 +213,10 @@ def folder(root: Path, name: str, files: dict[str, str]) -> Path:
 def report(finished: Finished, pod: executors.Pod) -> dict[str, Any]:
     assert finished.report.name == "report.json"
     assert finished.report.parent.parent == pod.runs
-    return json.loads(finished.report.read_text())
+    record = json.loads(finished.report.read_text())
+    peak = record.pop("peak_memory_bytes")
+    assert isinstance(peak, int) and peak >= 0
+    return record
 
 
 @pytest.fixture
@@ -248,14 +251,17 @@ def test_static_runs_the_gate_the_grader_tree_names_over_the_head_with_its_base_
     venv.answer = (tmp_path / "venv", True)
     pod = pod_of(tmp_path, static_trees)
 
-    finished = executors.static(pod, lease("static", "k", (name,)), pod.runs)
+    from dataclasses import replace
+
+    allocated = replace(lease("static", "k", (name,)), slots=3)
+    finished = executors.static(pod, allocated, pod.runs)
 
     head, base, grader = (static_trees.trees[sha] for sha in ("h1", "b1", "g1"))
     assert len(gates) == 2
     assert venv.calls == [
         (hashlib.sha256(b"lock-h").hexdigest(), head, pod.root / "venvs", venvs.Build(pod.ports, WHITELIST, 30.0))
     ]
-    settings = run_static.Settings(pod.runs, tmp_path / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT)
+    settings = run_static.Settings(pod.runs, tmp_path / "venv", pod.ports, WHITELIST, 30.0, LEASE_CONTEXT, slots=3)
     assert ran.calls == [(gates[name], head, base, grader, settings)]
     assert set(LEASE_CONTEXT) == static_gates.LEASE_FIELDS
     assert finished == Finished(PASSED, finished.report, tmp_path / "log.txt")

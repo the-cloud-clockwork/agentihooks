@@ -1,0 +1,12 @@
+{
+  "id": "cpu-worker-host-independent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-48273621415-1",
+  "behaviour": "The tick CPU worker serves night watch, rank and health in one isolated child from stdin, command, file and module hosts without replaying host main. It preserves job results, process reuse and bounded shutdown.",
+  "seam": "scripts.tick.cpu_worker.Worker startup and process lifecycle",
+  "semgrep_rule": "feature-cpu-worker-host-independent",
+  "tests": [
+    "tests/tick/test_cpu_worker_hosts.py::test_worker_jobs_ignore_the_host_entry_point",
+    "tests/tick/test_cpu_worker_hosts.py::test_failed_start_closes_both_pipe_ends"
+  ]
+}

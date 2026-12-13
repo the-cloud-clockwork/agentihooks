@@ -1,0 +1,6 @@
+{
+  "scripts/hive/rollout.py:scripts.hive.rollout.x_acquire:db1610952d36c8a89e921506874f9c525b9dda10fd77cdd4c20f4599ad702e99": {
+    "reader": "standards-reader",
+    "reason": "acquire rejects any non-None window without room earlier in the same iteration using the same now. The frozen SyncWindow and timestamp do not change before the acquisition guard, so has_room(window, now) is already true. Passing None to that repeated check changes no output."
+  }
+}

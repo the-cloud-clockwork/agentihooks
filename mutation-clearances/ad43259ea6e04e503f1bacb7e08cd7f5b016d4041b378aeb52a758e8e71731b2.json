@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/learned_restore.py:scripts.swarm.learned_restore.x_embedded:f38de8652ee6daa812d8cbcd6f16c170e8423277059d29d69a7500e4cb06616b": {
+    "reader": "standards_reader",
+    "reason": "ThreadPoolExecutor(None) changes only the worker count; pool.map returns results in input order, so answers, the failure counts, the stderr lines and the returned dict are identical; only the number of requests in flight differs, and no output shows that."
+  }
+}

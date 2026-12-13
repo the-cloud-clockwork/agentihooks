@@ -1,0 +1,21 @@
+rules:
+  - id: feature-slave-launch-clones-master
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A slave's launch assignment carries its live master's own "account" field, never a freshly picked one: a
+      slave that chose its own account would land on a different claude ai login or subscription than its master,
+      breaking the shared quota the operator ordered.
+    patterns:
+      - pattern-inside: |
+          def $FUNC($MASTER, $FRONT):
+              ...
+      - pattern: '{..., "account": $VALUE, ...}'
+      - metavariable-pattern:
+          metavariable: $VALUE
+          patterns:
+            - pattern-not: $MASTER.account
+    paths:
+      include:
+        - /scripts/swarm_v2/slave_seats.py
+        - slave-launch-clones-master.test.py

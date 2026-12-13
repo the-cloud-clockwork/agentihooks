@@ -1,0 +1,19 @@
+rules:
+  - id: feature-timer-test-hub-cleanup
+    languages: [python]
+    severity: ERROR
+    message: Stop the timer test hub in finally so its detached reactor ends before metadata finalization.
+    patterns:
+      - pattern-inside: |
+          def test_timer_callbacks_receive_the_current_lease_guard(...):
+            ...
+      - pattern: $HUB.run_once(...)
+      - pattern-not-inside: |
+          try:
+            ...
+          finally:
+            $HUB.stop()
+    paths:
+      include:
+        - /tests/hub/test_timers.py
+        - '*.test.py'

@@ -1,0 +1,6 @@
+{
+  "hooks/context/conditions.py:hooks.context.conditions.x__git_reason:6ee7cbbf5c634f174bd5d9b7b5f4ea505e9a196499ac501720b4cbf7bfc40ada": {
+    "reader": "standards_reader",
+    "reason": "Drops -n1 from git rev-list <last> --not <remote>. The output is only tested for truthiness: it is non empty exactly when at least one commit is reachable from last and not from the remote, with or without the one line limit. The returned reason is identical on every input."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "scripts/launch_admission.py:scripts.launch_admission.x__lane_cap:04e525c7822b42b1a60952c2866c333e9b7adda09297ea8fc91db85d31109866": {
+    "reader": "Standards code reviewer of slave 0113, independent ruling 2026-12-12 14:27, relayed in 31d7c1437ae1",
+    "reason": "SwarmConfig always defines scaling and both callers obtain it from store.config, so the getattr default is unreachable. Even for a legacy stub, None, MANUAL and XXmanualXX all differ from auto and choose the same stored-cap branch."
+  }
+}

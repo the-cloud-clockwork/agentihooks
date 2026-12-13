@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/operator_rules.py:scripts.instruction_register.operator_rules.x_main:9eea5fba4e2d243de57da2e4062ee047311c254ab307496fd45b1162e395358e": {
+    "reader": "standards_reader",
+    "reason": "argparse already uses None when --bundle is absent, so removing default=None changes nothing."
+  }
+}

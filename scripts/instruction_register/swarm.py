@@ -25,7 +25,7 @@ def build(client: Any, source: Source, embedder: Embedder | None = None) -> Regi
         ChatJudge(),
         RedisVectorStore(client),
         source,
-        relevance_floor=config.relevance_floor,
+        floors=config.floors,
     )
 
 
@@ -93,6 +93,13 @@ def register_note(
     outcome = engine.register(source.namespace, note["text"], str(number))
     collect(failed, (*missing, outcome))
     return tuple(int(ref) for ref in outcome.removed)
+
+
+def unindex_notes(memory: SeatMemory, client: Any, address: str, numbers: Iterable[int]) -> None:
+    namespace = NoteSource(memory, address).namespace
+    store = RedisVectorStore(client)
+    for number in numbers:
+        store.delete(namespace, str(number))
 
 
 def register_culture(culture: SwarmCulture, slug: str, line: str, failed: list[Outcome] | None = None) -> None:

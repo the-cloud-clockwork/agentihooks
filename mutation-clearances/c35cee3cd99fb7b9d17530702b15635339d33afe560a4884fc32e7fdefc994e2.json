@@ -1,0 +1,6 @@
+{
+  "scripts/deps_preflight.py:scripts.deps_preflight.x__run:6e35840b9a81688e4c6353fa9c0cb8528d2afbcd6ecc64cbe62fa0cfe93359bf": {
+    "reader": "standards-reader",
+    "reason": "Equivalent: subprocess.run treats check=None as false, exactly like check=False. Process execution, capture, timeout, returncode comparison and exception handling are unchanged."
+  }
+}

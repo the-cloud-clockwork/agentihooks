@@ -1,0 +1,14 @@
+rules:
+  - id: feature-cpu-worker-host-independent
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Start the CPU worker through its own interpreter entry point. Multiprocessing spawn reimports
+      the host main and cannot start from a stdin host.
+    pattern-either:
+      - pattern: $CONTEXT.Process(target=serve, ...)
+      - pattern: Process(target=serve, ...)
+    paths:
+      include:
+        - /scripts/tick/cpu_worker.py
+        - '*.test.py'

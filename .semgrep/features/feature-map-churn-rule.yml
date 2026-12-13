@@ -1,0 +1,23 @@
+rules:
+  - id: feature-map-churn-rule
+    languages: [python]
+    severity: ERROR
+    message: Feature map base validation must reject serialization churn in unchanged entries.
+    patterns:
+      - pattern-inside: |
+          def validate(...):
+              ...
+      - pattern: |
+          if base is not None:
+              ...
+              _against_base(base, $IDS, $RETIRED)
+              ...
+      - pattern-not: |
+          if base is not None:
+              ...
+              _serialization_churn(map_path, base)
+              ...
+    paths:
+      include:
+        - /scripts/feature_map.py
+        - '*.test.py'

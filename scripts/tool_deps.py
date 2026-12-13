@@ -13,6 +13,8 @@ import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
+from scripts import dependency_environment
+
 SOURCE = Path(__file__).resolve().parents[1]
 TIMEOUT_SECONDS = 600
 _NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
@@ -39,7 +41,13 @@ def missing_here() -> list[str]:
 
 def call(argv: list[str]) -> str:
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
+        done = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_SECONDS,
+            env=dependency_environment.install_environment(),
+        )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{' '.join(argv)} timed out after {exc.timeout} seconds") from exc
     if done.returncode:

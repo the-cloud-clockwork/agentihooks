@@ -453,10 +453,21 @@ class DepInputs:
                 kept[full] = relative
         return kept
 
-    def relative(self, opened: set[str]) -> list[str]:
-        return sorted({relative for full, relative in self.kept(opened).items() if os.path.isfile(full)})
+    def file(self, path: str, checked: dict[str, bool] | None = None) -> bool:
+        if checked is not None and path in checked:
+            return checked[path]
+        try:
+            found = stat.S_ISREG(self.stat(path).st_mode)
+        except (OSError, ValueError):
+            found = False
+        if checked is not None:
+            checked[path] = found
+        return found
 
-    def line(self, test: str, shared: set[str]) -> str:
+    def relative(self, opened: set[str], checked: dict[str, bool] | None = None) -> list[str]:
+        return sorted({relative for full, relative in self.kept(opened).items() if self.file(full, checked)})
+
+    def line(self, test: str, shared: set[str], checked: dict[str, bool] | None = None) -> str:
         opened, reasons = self.tests[test]
         fixtures = self.fixture_inputs.get(test, ())
         opened = opened.union(
@@ -467,7 +478,7 @@ class DepInputs:
             *(fixture[1] for fixture in fixtures),
             *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()),
         )
-        found = {"test": test, "files": sorted(shared.union(self.relative(opened))), "escapes": bool(reasons)}
+        found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
     def shared_relative(self) -> set[str]:
@@ -480,7 +491,7 @@ class DepInputs:
             self.shared_key = (len(self.shared[0]), size)
             self.shared_files = self.kept(self.shared[0] | self.child_reads(log))
         # A shared path read before its file existed counts once the file appears, as it does at session end.
-        return {relative for full, relative in self.shared_files.items() if os.path.isfile(full)}
+        return {relative for full, relative in self.shared_files.items() if self.file(full)}
 
     def finish(self, test: str) -> None:
         self.tests[test][0].update(self.child_reads(self.logs[test]))
@@ -488,14 +499,15 @@ class DepInputs:
         with self.finished.open("a") as finished:
             finished.write(self.line(test, self.shared_relative()) + "\n")
 
-    def pytest_sessionfinish(self, session):
+    def pytest_sessionfinish(self, session: pytest.Session | None) -> None:
         if not self.tests:
             return
         self.folder.mkdir(parents=True, exist_ok=True)
-        shared = set(self.relative(self.shared[0] | self.child_reads(self.children / f"{os.getpid()}-shared")))
+        checked: dict[str, bool] = {}
+        shared = set(self.relative(self.shared[0] | self.child_reads(self.children / f"{os.getpid()}-shared"), checked))
         for test, log in self.logs.items():
             self.tests[test][0].update(self.child_reads(log))
-        lines = [self.line(test, shared) for test in self.tests]
+        lines = [self.line(test, shared, checked) for test in self.tests]
         (self.folder / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
 
 

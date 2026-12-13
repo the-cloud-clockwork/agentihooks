@@ -1,0 +1,60 @@
+rules:
+  - id: feature-seat-knowledge-authority
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Canon, retirement, demotion and the swarm culture belong to the master, its slave and the operator: the
+      command that promotes a learned note, retires one, demotes one or changes the culture calls
+      _master_or_operator in the same function before it writes, a promotion on the canon condition and a culture
+      change on every action but show, and the command that writes a learned note refuses canon to every lane
+      that is not a master lane. This rule holds only that no such write, through its command module or straight
+      to the store, sits in a function without that call or that refusal; the tests and the live check hold who
+      is refused, the refusal words and the order themselves.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: learned_cli.retire(...)
+              - pattern: $STORE.memory.retire(...)
+              - pattern: learned_cli.demote(...)
+              - pattern: $STORE.memory.demote(...)
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+                  $NAME = _master_or_operator(...)
+                  ...
+      - patterns:
+          - pattern-either:
+              - pattern: learned_cli.promote(...)
+              - pattern: $STORE.memory.promote(...)
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+                  $CANON = $ARGS.maturity == CANON
+                  ...
+                  $NAME = _master_or_operator(...) if $CANON else $OPEN
+                  ...
+      - patterns:
+          - pattern-either:
+              - pattern: learned_cli.learn(...)
+              - pattern: $STORE.memory.learn(...)
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+                  if $ARGS.maturity == CANON and $AGENT.lane not in MASTER_LANES:
+                      raise SwarmError(...)
+                  ...
+      - patterns:
+          - pattern-either:
+              - pattern: instruction_cli.culture(...)
+              - pattern: $STORE.culture.set(...)
+              - pattern: $STORE.culture.add(...)
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+                  if $ARGS.action != "show":
+                      _master_or_operator(...)
+                  ...
+    paths:
+      include:
+        - /scripts/swarm/cli.py
+        - '*.test.py'

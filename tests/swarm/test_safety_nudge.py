@@ -424,3 +424,39 @@ def test_only_an_orchestrator_join_records_the_master(
 
     assert seen == [os.environ] * recorded
     assert json.loads(capsys.readouterr().out)["role"] == role
+
+
+def test_entry_of_accepts_a_slave_agent_in_a_herdr_pane(tmp_path: Path) -> None:
+    entry = safety_nudge.entry_of(_master(tmp_path, "slave@abc123-0001", "p1"), pid=11, now=100)
+
+    assert entry == {
+        "seat": "slave@abc123-0001",
+        "slug": "demo",
+        "harness": "claude",
+        "pane": "p1",
+        "pid": 11,
+        "last_seen": 100,
+    }
+
+
+def test_a_round_skips_a_masters_nudge_while_its_slave_is_registered(tmp_path: Path) -> None:
+    proc = _proc(tmp_path, 1, 2, 3)
+    safety_nudge.record(_master(tmp_path, "master@abc123-0001", "p1"), pid=1, now=10, proc=proc)
+    safety_nudge.record(
+        _env(tmp_path, AGENTIHOOKS_AGENT_NAME="slave@abc123-0001", AGENTIHOOKS_SWARM="demo", HERDR_PANE_ID="p2"),
+        pid=2,
+        now=10,
+        proc=proc,
+    )
+    safety_nudge.record(
+        _env(tmp_path, AGENTIHOOKS_AGENT_NAME="master@def456-0001", AGENTIHOOKS_SWARM="other", HERDR_PANE_ID="p3"),
+        pid=3,
+        now=10,
+        proc=proc,
+    )
+    herdr = FakeHerdr({"p2": "idle", "p3": "idle"})
+
+    results = safety_nudge.run_round(_env(tmp_path), herdr=herdr, now=20, proc=proc)
+
+    assert herdr.seats == ["slave@abc123-0001", "master@def456-0001"]
+    assert {r["pane"] for r in results} == {"p2", "p3"}

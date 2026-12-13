@@ -23,6 +23,7 @@ DEFAULT_PROFILES = {
     "plan": "planner",
     "review": "reviewer",
     "master": "master",
+    "slave": "master",
     "dispatch": "dispatcher",
     "expert": "expert",
 }

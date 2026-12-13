@@ -23,7 +23,7 @@ from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import holder_pod, lease, local_slots, redis_grace, replica, tick_stop, timing
 from scripts.swarm.controller_probes import HOST_SWARMS_ENV, ticked
 from scripts.swarm.ledger_client import LedgerClient, LedgerGone, LedgerUnreachable
-from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError, Unreachable, connect, store_errors
+from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmConfig, SwarmError, Unreachable, connect, store_errors
 from scripts.swarm_ledger import ledger_link
 from scripts.swarm_v2.runtime.base import HIVE_LANES
 from scripts.swarm_v2.runtime.base import LOCAL as WORKSTATION_BACKEND
@@ -331,7 +331,7 @@ def _pass_processes() -> PassProcesses | None:
 def _hive_lane(lane: str, task: dict, kubernetes_proof: bool) -> bool:
     if kubernetes_proof and lane in ("eng", "review"):
         return False
-    return lane in HIVE_LANES or lane == "master" or bool(task.get("hive"))
+    return lane in HIVE_LANES or lane in (MASTER, SLAVE) or bool(task.get("hive"))
 
 
 def _master_seats(store: RedisStore, slug: str) -> frozenset[str]:

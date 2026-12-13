@@ -43,7 +43,8 @@ PASS_METRICS: ContextVar[MetricsCalls | None] = ContextVar("spawn_pass_metrics",
 
 def _quota_notice(tick: Any, get: Get) -> Any:
     keys = ("slug", "config", "store", "ledger", "runtime", "now_ms")
-    return tick.skip_refused(quota_notice.refresh, *map(get, keys))
+    deadline = get(DEADLINE).child(budgets.floored("quota notice", budgets.floor_of("quota notice")))
+    return tick.skip_refused(quota_notice.refresh, *map(get, keys), deadline)
 
 
 def _lost_runner(tick: Any, get: Get) -> Any:
@@ -223,7 +224,14 @@ def placed_record(record: Any, placed: Any) -> Any:
 
 
 STEPS = (
-    CallStep("quota notice", NOTICES, held(_quota_notice), RESUMED, CONFIG_DOC, placing=True),
+    CallStep(
+        "quota notice",
+        NOTICES,
+        held(_quota_notice),
+        RESUMED | {"codex hook order", "master down", "tick master", "master scale", "seat alarm"},
+        CONFIG_DOC,
+        feature="quota-compute-on-a-bounded-cpu-worker",
+    ),
     CallStep("lost runner", NOTICES, held(_lost_runner), RESUMED, pass_domains("config"), lane=SLOW),
     CallStep("time left", NOTICES, held(_time_left), RESUMED, CONFIG_DOC, lane=SLOW),
     CallStep(

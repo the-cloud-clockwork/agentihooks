@@ -3,6 +3,26 @@
 {{- $name := printf "%s-rollout" (include "swarm.fullname" .) }}
 {{- $namespace := required "workers.rollout.namespace is required" $workers.rollout.namespace }}
 {{- $lease := required "workers.rollout.leaseName is required" $workers.rollout.leaseName }}
+{{- $coolOff := required "workers.rollout.coolOffSeconds is required" $workers.rollout.coolOffSeconds }}
+{{- $drain := int $workers.rollout.drainSeconds }}
+{{- $progress := int (include "swarm.workerProgressDeadlineSeconds" .) }}
+{{- $startProbe := int (required "workers.rollout.startProbeSeconds is required" $workers.rollout.startProbeSeconds) }}
+{{- if or (lt $startProbe 0) (gt $startProbe 1200) }}
+{{- fail "workers.rollout.startProbeSeconds must be between 0 and 1200" }}
+{{- end }}
+{{- $budget := add $drain $progress $startProbe 300 }}
+{{- $window := $workers.rollout.syncWindow | default dict }}
+{{- $windowSeconds := 0 }}
+{{- if and $window.schedule (not $window.overrun) }}
+{{- $duration := toString $window.duration }}
+{{- if or (not $duration) (not (regexMatch "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$" $duration)) }}
+{{- fail "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" }}
+{{- end }}
+{{- $windowSeconds = add (mul (int (trimSuffix "h" (regexFind "[0-9]+h" $duration))) 3600) (mul (int (trimSuffix "m" (regexFind "[0-9]+m" $duration))) 60) (int (trimSuffix "s" (regexFind "[0-9]+s" $duration))) }}
+{{- if lt $windowSeconds (add $budget (int $coolOff)) }}
+{{- fail (printf "workers.rollout.syncWindow.duration %s is shorter than the %d second rollout (drainSeconds plus the %d second progress deadline plus the %d second start probe plus 300) plus the %d second cool off; set syncWindow.overrun or a longer window" $duration $budget $progress $startProbe (int $coolOff)) }}
+{{- end }}
+{{- end }}
 {{- $hookImage := $workers.image }}
 {{- if regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" (toString .Chart.AppVersion) }}
 {{- $hookImage = merge (dict "tag" (toString .Chart.AppVersion)) $workers.image }}
@@ -73,7 +93,16 @@ rules:
   - apiGroups: [apps]
     resources: [deployments]
     resourceNames: {{ $deployments | toJson }}
-    verbs: [get]
+    verbs: [get, update]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, update]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -131,6 +160,35 @@ spec:
             - {{ $.Release.Namespace | quote }}
             - --deployment
             - {{ join "," $deployments | quote }}
+            {{- if eq $action "release" }}
+            - --start-probe-seconds
+            - {{ $startProbe | quote }}
+            {{- end }}
+            {{- if eq $action "acquire" }}
+            - --cool-off-seconds
+            - {{ $coolOff | quote }}
+            {{- if and (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+$" (toString $.Chart.AppVersion)) (has (toString $workers.rollout.release) (list "" (toString $.Chart.AppVersion))) }}
+            - --release
+            - {{ toString $.Chart.AppVersion | quote }}
+            {{- end }}
+            {{- if $windowSeconds }}
+            - --sync-window-schedule
+            - {{ $window.schedule | quote }}
+            - --sync-window-seconds
+            - {{ $windowSeconds | quote }}
+            - --sync-window-time-zone
+            - {{ $window.timeZone | default "UTC" | quote }}
+            - --rollout-seconds
+            - {{ $budget | quote }}
+            {{- end }}
+            {{- end }}
+          {{- if eq $action "acquire" }}
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          {{- end }}
           resources:
             requests:
               cpu: 50m

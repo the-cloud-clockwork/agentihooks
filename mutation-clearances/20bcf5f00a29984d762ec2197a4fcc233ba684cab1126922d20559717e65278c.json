@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:b6901a3f72c8916c619a3183947f5f779fd967a1ea152b03ea6b3b5069749eb4": {
+    "reader": "standards-reader",
+    "reason": "Omitting report indentation changes whitespace only; parsed report data remains identical."
+  }
+}

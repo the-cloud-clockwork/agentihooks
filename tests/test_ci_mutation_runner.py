@@ -1,8 +1,10 @@
+import os
 import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -29,23 +31,45 @@ def test_missing_tests_fails_closed(tmp_path):
     assert report["not_mutated"] == [{"path": "hooks/unknown.py", "reason": "no matching or importing test modules"}]
 
 
-def test_process_timeout_returns_no_status_and_records_output(tmp_path, monkeypatch):
+def test_process_timeout_returns_no_status_and_records_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     log = tmp_path / "process.log"
-    wait = subprocess.Popen.wait
-    started = []
+    made: list[subprocess.Popen[bytes]] = []
 
-    def wait_for_output(process, timeout=None):
-        started.append(process)
-        deadline = time.monotonic() + 10
-        while timeout is not None and not log.read_text() and process.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.01)
-        return wait(process, timeout)
+    class Recorded(subprocess.Popen[bytes]):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
 
-    monkeypatch.setattr(subprocess.Popen, "wait", wait_for_output)
-    code = "import time; time.sleep(0.5); print('started', flush=True); time.sleep(60)"
-    assert run_process([sys.executable, "-c", code], tmp_path, 0.2, log) is None
+    monkeypatch.setattr(subprocess, "Popen", Recorded)
+    assert run_process(["sh", "-c", "echo started; exec sleep 60"], tmp_path, 2, log) is None
     assert log.read_text() == "started\n"
-    assert started[0].returncode == -signal.SIGKILL
+    assert made[0].returncode == -signal.SIGKILL
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_process_peak_is_the_reaped_rusage_maxrss_in_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wait4 = os.wait4
+
+    def reported(pid: int, options: int) -> tuple[int, int, SimpleNamespace]:
+        found, status, _ = wait4(pid, options)
+        return found, status, SimpleNamespace(ru_maxrss=3)
+
+    monkeypatch.setattr(os, "wait4", reported)
+    assert runner.measure_process(["true"], tmp_path, 10, tmp_path / "log") == (0, 3 * 1024)
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_process_exit_records_its_status_on_the_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    made: list[subprocess.Popen[bytes]] = []
+
+    class Recorded(subprocess.Popen[bytes]):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.setattr(subprocess, "Popen", Recorded)
+    assert run_process([sys.executable, "-c", "raise SystemExit(7)"], tmp_path, 10, tmp_path / "log") == 7
+    assert made[0].returncode == 7
 
 
 def test_process_exit_status_is_preserved(tmp_path):
@@ -328,6 +352,34 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
     assert (work / ".test_durations").read_text() == '{"tests/test_sample.py::t": 1.5}'
 
 
+@pytest.mark.parametrize(
+    ("paths", "sources"),
+    [
+        (["hooks/sample.py"], ["hooks/", "scripts/"]),
+        (["tests/shards.py"], ["hooks/", "scripts/", "tests/"]),
+        ([".github/coverage/a.py", "tests/shards.py"], ["hooks/", "scripts/", ".github/coverage/", "tests/"]),
+    ],
+)
+@pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
+def test_workspace_adds_the_tests_folder_to_the_mutmut_sources_only_for_a_helper(
+    tmp_path: Path, paths: list[str], sources: list[str]
+) -> None:
+    import tomllib
+
+    from scripts.ci_mutation.runner import prepare_workspace
+
+    root = tmp_path / "repo"
+    (root / "tests").mkdir(parents=True)
+    (root / "pyproject.toml").write_text('[tool.pytest.ini_options]\nasyncio_mode="auto"\n')
+    (root / "tests" / "test_shards.py").write_text("")
+    work = tmp_path / "work"
+    work.mkdir()
+    prepare_workspace(root, work, paths, ["tests/test_shards.py"])
+    config = tomllib.loads((work / "pyproject.toml").read_text())
+    assert config["tool"]["mutmut"]["source_paths"] == sources
+    assert config["tool"]["mutmut"]["only_mutate"] == paths
+
+
 def test_workspace_carries_the_repository_root_files_into_the_mutants_copy(tmp_path):
     import subprocess
     import tomllib
@@ -367,7 +419,6 @@ def test_workspace_carries_the_repository_root_files_into_the_mutants_copy(tmp_p
     ],
 )
 def test_selected_test_clean_baseline_reads_only_its_extra_repository_fixtures(tmp_path, fixture):
-    import os
     import shutil
     import subprocess
     import sys
@@ -537,7 +588,6 @@ def test_workspace_extra_inputs_preserve_templates_and_exclude_credentials_cache
 
 
 def test_workspace_does_not_enumerate_fixture_directories_outside_the_repository(tmp_path, monkeypatch):
-    import os
     from pathlib import Path
 
     from scripts.ci_mutation.runner import prepare_workspace
@@ -801,7 +851,6 @@ def test_workspace_preserves_git_reads_without_copying_repository_configuration(
 
 @pytest.mark.parametrize("operation", ["init", "config"])
 def test_workspace_reports_a_failed_git_metadata_command(tmp_path, monkeypatch, operation):
-    import os
     import shlex
     import shutil
     import subprocess

@@ -1,0 +1,23 @@
+rules:
+  - id: feature-hive-stamp-identity-reset
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Hive dependency stamps must validate the current scheduler hostname and record it on every write,
+      so a replacement pod reaches the terminal installer instead of reusing its predecessor's cache.
+    paths:
+      include:
+        - /scripts/deps_preflight.py
+        - '*.test.py'
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def stamp_fresh(...):
+                ...
+          - pattern-not: |
+              def stamp_fresh(...):
+                ...
+                return ($SUCCESS and (not os.environ.get("AGENTIHOOKS_HIVE_ID") or $STAMP.get("hostname") == socket.gethostname()) and ...)
+      - patterns:
+          - pattern: '{..., "ok_at": $AT, ...}'
+          - pattern-not: '{..., "hostname": socket.gethostname(), ...}'

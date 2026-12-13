@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_v2/slave_seats.py:scripts.swarm_v2.slave_seats.x__launch_assignment:1dac9b6557b7d7f64e2f298bfe3eab5ba3fd5bbbcb2217f07d213d99739920e3": {
+    "reader": "master@323133-1576",
+    "reason": "Mutates `effort_range.master(front)[0]` to `[1]`. scripts/swarm/effort_range.py:master returns `(held, held)`, the same value at both tuple positions for every input, so index 0 and index 1 are always equal and no front value can distinguish them."
+  }
+}

@@ -868,3 +868,14 @@ def test_a_deliberate_exit_is_kept_per_swarm_and_agent_until_taken(store):
     assert deliberate_exit.take(store, "sw", "eng@a-1") is True
     assert deliberate_exit.take(store, "sw", "eng@a-1") is False
     assert deliberate_exit.recorded(store, "sw", "eng@a-1") is False
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_owns_resumes_a_slave_seat_the_same_as_a_master(store) -> None:
+    from scripts.swarm import dead_resume
+
+    agent = AgentRecord("sw-slave-1", "slave", "slave", seat="slave@sw", state="working")
+    store.put_agent("sw", agent)
+    store.seats.occupy("slave@sw", "sw-slave-1", at=1)
+
+    assert dead_resume._owns(store, "sw", agent, object()) is True

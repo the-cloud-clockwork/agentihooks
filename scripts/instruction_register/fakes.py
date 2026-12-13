@@ -27,6 +27,21 @@ class MemoryJudge:
         return tuple(ref for ref in self.refs if ref in known)
 
 
+class EagerModels:
+    """A reranker that scores every candidate as fully relevant and a judge that marks every candidate, keeping
+    what the judge was shown."""
+
+    def __init__(self) -> None:
+        self.shown: list[tuple[Candidate, ...]] = []
+
+    def rerank(self, text: str, candidates: Sequence[Candidate], k: int) -> tuple[Candidate, ...]:
+        return tuple(Candidate(candidate.instruction, 1.0) for candidate in candidates[:k])
+
+    def judge(self, text: str, candidates: Sequence[Candidate]) -> tuple[str, ...]:
+        self.shown.append(tuple(candidates))
+        return tuple(candidate.instruction.ref for candidate in candidates)
+
+
 class MemorySource:
     def __init__(self, entries: Mapping[str, Sequence[Instruction]]) -> None:
         self.instructions = {namespace: {item.ref: item for item in items} for namespace, items in entries.items()}
@@ -66,3 +81,13 @@ class MemoryVectorStore:
 
     def checkpoint(self, namespace: str, registration: Registration) -> None:
         self.registrations.setdefault(namespace, {})[registration.instruction.ref] = registration
+
+
+def stored(namespace: str, held: Mapping[str, Vector]) -> tuple[MemorySource, MemoryVectorStore]:
+    """A source and a vector store holding one instruction per ref, each with its vector and the text
+    "text of REF"."""
+    entries = [Instruction(ref, f"text of {ref}") for ref in held]
+    store = MemoryVectorStore()
+    for entry in entries:
+        store.put(namespace, entry, held[entry.ref])
+    return MemorySource({namespace: entries}), store

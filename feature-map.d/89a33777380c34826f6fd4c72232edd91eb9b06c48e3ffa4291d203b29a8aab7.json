@@ -31,7 +31,8 @@
     "tests/hive/test_config_inventory.py::test_global_role_links_are_named_when_no_scoped_install_represents_them",
     "tests/hive/test_config_inventory.py::test_uninstalled_target_profiles_have_an_explicit_state",
     "tests/hive/test_config_inventory.py::test_reported_global_profiles_keep_only_available_target_chains",
-    "tests/hive/test_config_inventory.py::test_installation_errors_follow_each_selected_artifact_section"
+    "tests/hive/test_config_inventory.py::test_installation_errors_follow_each_selected_artifact_section",
+    "tests/hive/test_config_inventory.py::test_a_profile_the_git_bundle_no_longer_ships_shows_no_difference"
   ],
   "semgrep_rule": "feature-hive-config-managed-artifacts"
 }

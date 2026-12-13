@@ -1,0 +1,6 @@
+{
+  "scripts/hive/rollout.py:scripts.hive.rollout.x_release:c53cb1d94c48fa220dc2c7bc882067c160f83dc5f447106f9a63a502b9e8d506": {
+    "reader": "standards_reader",
+    "reason": "Mutates quote(hive_namespace, safe='') to safe='XXXX' in the deployment path f-string. urllib.parse.quote always treats ASCII letters (including 'X') as safe regardless of the extra safe characters passed, so this mutant produces byte-identical output to the original for every input; it cannot be distinguished by any test."
+  }
+}

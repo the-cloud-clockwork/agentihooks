@@ -59,6 +59,7 @@ TODAY = {
         "doc items map",
         "progress heads",
         "master loop",
+        "hive rollout halt",
     ],
     "wrapper metrics": ["metrics record", "bottleneck status", "inbox wake", "snapshot job", "knowledge warm"],
     "closing": ["last tick", "heartbeat", "status publish", "step starvation"],

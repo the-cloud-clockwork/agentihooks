@@ -1,0 +1,18 @@
+rules:
+  - id: feature-dependency-executable-resolution
+    languages: [python]
+    severity: ERROR
+    message: Dependency probes and hive services use the shared executable path resolver.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              def _run(...):
+                  ...
+          - pattern: subprocess.run(...)
+          - pattern-not: subprocess.run(..., env=dependency_environment.environment(), ...)
+      - pattern-regex: 'Environment=PATH=%h/\.local/bin:%h/\.cargo/bin:/usr/local/bin:/usr/bin:/bin'
+    paths:
+      include:
+        - /scripts/deps_preflight.py
+        - /scripts/hive/daemon.py
+        - dependency-executable-resolution.test.py

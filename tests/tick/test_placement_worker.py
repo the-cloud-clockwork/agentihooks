@@ -20,11 +20,11 @@ pytestmark = pytest.mark.unit
 GROUP = "placement"
 PLACING_STEPS = frozenset(
     {
-        "quota notice",
         "codex hook order",
         "master down",
         "tick master",
         "master scale",
+        "slave-seats",
         "seat alarm",
         "dispatch seat",
         "expert seats",

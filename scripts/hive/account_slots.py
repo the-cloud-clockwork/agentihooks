@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, cast
 
 from scripts.events import subjects
 from scripts.events.bus import Bus, StateConflict
@@ -16,6 +16,9 @@ ENDED = frozenset({"exited", "dead"})
 
 HIVE_ENV = "AGENTIHOOKS_SLOT_HIVE"
 EXECUTION_ENV = "AGENTIHOOKS_SLOT_EXECUTION"
+ADMITTED_HIVE = "AGENTIHOOKS_ADMITTED_HIVE"
+ADMITTED_EXECUTION = "AGENTIHOOKS_ADMITTED_EXECUTION"
+PREVIOUS_ENV = "AGENTIHOOKS_SLOT_PREVIOUS"
 UNBOUND = "hive"
 REQUEST_TIMEOUT_MS = 10_000
 LAUNCH_DECISION = ("harness", "profile", "account", "model", "effort")
@@ -53,6 +56,25 @@ def _used(value: dict[str, Any]) -> int:
     holders = value["holders"]
     manual = sum(max(row["sessions"] - len(row["observed"]), 0) for row in value["hives"].values())
     return sum(not row.get("master") for row in holders.values()) + manual
+
+
+def _replacement(
+    value: dict[str, Any], report: dict[str, Any], hive: str, harness: str, account: str, previous: str, master: bool
+) -> bool:
+    holders = value["holders"]
+    old = holders.get(previous)
+    observed = report["sessions"].get("_executions", {}).get(f"{harness}:{account}", [])
+    unused = previous and not any(row.get("previous") == previous for row in holders.values())
+    eligible = old and old["hive"] == hive and (master or not old.get("master"))
+    return bool(unused and (eligible or (not old and previous in observed)))
+
+
+def _slot_allowed(value: dict[str, Any], cap: int, master: bool, previous: str, credit: bool) -> bool:
+    if master:
+        return cap > 0 and not any(
+            row.get("master") for name, row in value["holders"].items() if not (credit and name == previous)
+        )
+    return cap > 0 and _used(value) - int(credit) < cap
 
 
 class Slots:
@@ -102,8 +124,10 @@ class Slots:
 
             _change(self.bus.state("account-slots"), key(harness, account), renew)
 
-    def take(self, execution: str, harness: str, preferred: str = "", *, master: bool = False) -> str | None:
-        report = self.read()
+    def take(
+        self, execution: str, harness: str, preferred: str = "", *, master: bool = False, previous: str = ""
+    ) -> str | None:
+        report = cast(dict[str, Any], self.read())
         self.heartbeat(report, {})
         for slot in report["slots"]:
             if slot["harness"] != harness or (preferred and slot["account"] != preferred):
@@ -112,37 +136,59 @@ class Slots:
             def reserve(value: dict[str, Any]) -> bool:
                 now = self.clock()
                 _live(value, now)
-                holder = value["holders"].get(execution)
-                if holder:
-                    return holder["hive"] == self.hive
+                holders = value["holders"]
+                holder = holders.get(execution)
                 cap = min(row["cap"] for row in value["hives"].values())
-                if master:
-                    if cap <= 0 or any(row.get("master") for row in value["holders"].values()):
-                        return False
-                elif _used(value) >= cap:
+                if holder:
+                    return holder["hive"] == self.hive and cap > 0 and (master or _used(value) <= cap)
+                old = holders.get(previous)
+                credit = _replacement(value, report, self.hive, harness, slot["account"], previous, master)
+                if not _slot_allowed(value, cap, master, previous, credit):
                     return False
-                value["holders"][execution] = {"hive": self.hive, "expires_ms": now + TTL_MS}
+                row: dict[str, Any] = {"hive": self.hive, "expires_ms": now + TTL_MS}
+                if credit:
+                    row["previous"] = previous
+                    if old:
+                        row["previous_holder"] = {
+                            key: value
+                            for key, value in holders.pop(previous).items()
+                            if key in ("hive", "expires_ms", "master")
+                        }
                 if master:
-                    value["holders"][execution]["master"] = True
+                    row["master"] = True
+                holders[execution] = row
                 return True
 
             if _change(self.bus.state("account-slots"), key(harness, slot["account"]), reserve):
                 return slot["account"]
         return None
 
-    def release(self, execution: str, harness: str, account: str) -> None:
-        def remove(value):
+    def release(self, execution: str, harness: str, account: str, *, previous: str = "") -> None:
+        def remove(value: dict[str, Any]) -> None:
             holders = value.get("holders", {})
-            if holders.get(execution, {}).get("hive") == self.hive:
+            holder = holders.get(execution, {})
+            if holder.get("hive") == self.hive:
                 del holders[execution]
+                if previous and holder.get("previous") == previous and holder.get("previous_holder"):
+                    restored = holder["previous_holder"]
+                    restored["expires_ms"] = self.clock() + TTL_MS
+                    holders.setdefault(previous, restored)
 
         _change(self.bus.state("account-slots"), key(harness, account), remove)
 
     def launch(
-        self, execution: str, harness: str, preferred: str, invoke: Callable[[str], Any], *, master: bool = False
+        self,
+        execution: str,
+        harness: str,
+        preferred: str,
+        invoke: Callable[[str], Any],
+        *,
+        master: bool = False,
+        previous: str = "",
     ) -> Any:
         try:
-            account = self.take(execution, harness, preferred, master=master)
+            options = {"previous": previous} if previous else {}
+            account = self.take(execution, harness, preferred, master=master, **options)
         except Exception as exc:
             raise Unavailable("Account slot admission failed") from exc
         if account is None:
@@ -151,7 +197,7 @@ class Slots:
             return invoke(account)
         except Exception as exc:
             if getattr(exc, "status", "") != "ambiguous":
-                self.release(execution, harness, account)
+                self.release(execution, harness, account, **options)
             raise
 
 
@@ -181,7 +227,9 @@ class Remote(Slots):
     def heartbeat(self, report: dict, executions: dict) -> None:
         self.ask({"op": "heartbeat", "hive": self.hive, "report": report, "executions": executions})
 
-    def take(self, execution: str, harness: str, preferred: str = "", *, master: bool = False) -> str | None:
+    def take(
+        self, execution: str, harness: str, preferred: str = "", *, master: bool = False, previous: str = ""
+    ) -> str | None:
         request: dict[str, Any] = {
             "execution": execution,
             "harness": harness,
@@ -190,10 +238,15 @@ class Remote(Slots):
         }
         if master:
             request["master"] = True
+        if previous:
+            request["previous"] = previous
         return self.ask({"op": "take", "hive": self.hive, **request})
 
-    def release(self, execution: str, harness: str, account: str) -> None:
-        self.ask({"op": "release", "hive": self.hive, "execution": execution, "harness": harness, "account": account})
+    def release(self, execution: str, harness: str, account: str, *, previous: str = "") -> None:
+        request = {"op": "release", "hive": self.hive, "execution": execution, "harness": harness, "account": account}
+        if previous:
+            request["previous"] = previous
+        self.ask(request)
 
 
 def _swarm(environ: Mapping[str, str]) -> str:
@@ -206,14 +259,19 @@ def _slots(bus: Bus, backend: str, hive: str, read: Callable[[], dict], environ:
     return Remote(asker(bus, _swarm(environ), hive), hive, read)
 
 
-def _reading(hive: str) -> dict[str, Any]:
+def _reading(hive: str, previous: str = "") -> dict[str, Any]:
     from hooks.context import account_sessions
     from scripts.hive import daemon
     from scripts.swarm.store import connect
 
     processes = account_sessions.local_processes()
     report = daemon.observe(processes=processes)
-    report["sessions"]["_executions"] = daemon._executions(connect().redis, hive, processes)
+    observed = daemon._executions(connect().redis, hive, processes)
+    for harness, found in processes.items():
+        for pid, account in found.items():
+            if previous == f"pid:{hive}:{pid}":
+                observed.setdefault(f"{harness}:{account}", []).append(previous)
+    report["sessions"]["_executions"] = observed
     return report
 
 
@@ -227,16 +285,34 @@ def execute(
 ) -> Any:
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
+    from scripts.launch_admission import EXPORTS, MARK, check_account
 
-    child = {name: value for name, value in environ.items() if name not in (HIVE_ENV, EXECUTION_ENV)}
+    try:
+        check_account(harness, account, environ)
+    except RuntimeError as exc:
+        raise Unavailable(str(exc)) from exc
+    consumed = EXPORTS if environ.get(MARK) else (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)
+    child = {name: value for name, value in environ.items() if name not in consumed}
     hive = environ.get(HIVE_ENV)
     if not hive:
         return invoke(child)
     config = BusConfig.from_environ()
     bus = open_bus(config)
     try:
-        slots = _slots(bus, config.backend, hive, lambda: _reading(hive), environ)
-        return slots.launch(environ[EXECUTION_ENV], harness, account, lambda selected: invoke(child), master=master)
+        previous = environ.get(PREVIOUS_ENV, "")
+        slots = _slots(
+            bus, config.backend, hive, lambda: _reading(hive, previous) if previous else _reading(hive), environ
+        )
+        if environ.get(MARK):
+            child.update({ADMITTED_HIVE: hive, ADMITTED_EXECUTION: environ[EXECUTION_ENV]})
+        return slots.launch(
+            environ[EXECUTION_ENV],
+            harness,
+            account,
+            lambda selected: invoke(child),
+            master=master or environ.get("AGENTIHOOKS_SUCCESSOR_MASTER") == "1",
+            **({"previous": environ[PREVIOUS_ENV]} if environ.get(PREVIOUS_ENV) else {}),
+        )
     finally:
         bus.close()
 

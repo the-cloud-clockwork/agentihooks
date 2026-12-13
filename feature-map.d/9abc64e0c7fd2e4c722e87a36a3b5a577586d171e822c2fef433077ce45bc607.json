@@ -1,0 +1,42 @@
+{
+  "id": "learned-note-restore",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-learned-notes-wrong-supersede",
+  "behaviour": "A one time command restores the seat notes the instruction register retired for a later note of their seat while their cosine to it is under the similarity floor: dry run unless --apply, operator or master only, for as many notes as the seat's learned cap has room, canon first, then insight, then the newest; a note that finds no room stays retired with a record that says so and a later run restores it once the seat has room. A restored note keeps who restored it, why and the record it undid, and gets its vector back; a note that changed since it was read, or that Redis or the embedding fails on, is named and counted and the run goes on to print its counts.",
+  "seam": "scripts.inbox.seats.SeatMemory.restore, scripts.inbox.seats.SeatMemory.rerecord, scripts.inbox.seats.SeatMemory.room, scripts.swarm.learned_restore.main",
+  "semgrep_rule": "feature-learned-note-restore",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.note_restore"
+  ],
+  "tests": [
+    "tests/inbox/test_note_restore.py::test_restore_clears_the_record_and_keeps_the_step_that_undid_it",
+    "tests/inbox/test_note_restore.py::test_a_second_restoration_keeps_the_first_step",
+    "tests/inbox/test_note_restore.py::test_restore_refuses_and_writes_nothing",
+    "tests/inbox/test_note_restore.py::test_rerecord_replaces_the_record_and_keeps_the_note_retired",
+    "tests/inbox/test_note_restore.py::test_rerecord_refuses_a_note_that_changed_and_writes_nothing",
+    "tests/inbox/test_note_restore.py::test_room_counts_the_live_notes_below_canon_against_the_cap",
+    "tests/swarm/test_learned_restore.py::test_a_dry_run_lists_the_unrelated_note_and_writes_nothing",
+    "tests/swarm/test_learned_restore.py::test_apply_restores_the_unrelated_note_with_its_vector_and_only_it",
+    "tests/swarm/test_learned_restore.py::test_a_second_apply_restores_nothing",
+    "tests/swarm/test_learned_restore.py::test_a_seat_at_its_cap_takes_canon_then_insight_then_the_newest_and_the_rest_stay_retired",
+    "tests/swarm/test_learned_restore.py::test_a_left_out_note_is_restored_by_a_later_run_once_its_seat_has_room",
+    "tests/swarm/test_learned_restore.py::test_a_left_out_note_changed_since_it_was_read_is_not_counted",
+    "tests/swarm/test_learned_restore.py::test_a_seat_with_room_after_a_seat_at_its_cap_keeps_the_capped_notes_listed",
+    "tests/swarm/test_learned_restore.py::test_only_the_registers_own_record_of_a_note_of_the_seat_is_read",
+    "tests/swarm/test_learned_restore.py::test_the_configured_floor_decides_what_is_unrelated",
+    "tests/swarm/test_learned_restore.py::test_a_note_changed_since_it_was_read_is_not_counted_as_restored",
+    "tests/swarm/test_learned_restore.py::test_the_command_refuses_before_it_reads_a_note",
+    "tests/swarm/test_learned_restore.py::test_a_gateway_that_fails_for_every_text_is_named_once_and_nothing_is_written",
+    "tests/swarm/test_learned_restore.py::test_a_gateway_that_fails_for_one_text_leaves_its_note_unjudged_and_the_run_goes_on",
+    "tests/swarm/test_learned_restore.py::test_a_vector_store_that_fails_for_one_note_names_it_and_the_run_goes_on",
+    "tests/swarm/test_learned_restore.py::test_a_seat_write_that_fails_takes_the_vector_back",
+    "tests/swarm/test_learned_restore.py::test_a_vector_that_redis_will_not_take_back_is_named_and_the_run_goes_on",
+    "tests/test_note_restore_check.py::test_the_shipped_build_holds_every_part",
+    "tests/test_note_restore_check.py::test_the_check_runs_as_a_module",
+    "tests/test_note_restore_check.py::test_a_restore_that_ignores_the_cosine_fails_by_name",
+    "tests/test_note_restore_check.py::test_a_restore_that_misses_a_superseded_note_fails_by_name",
+    "tests/test_note_restore_check.py::test_a_restore_that_ignores_the_cap_fails_by_name"
+  ]
+}

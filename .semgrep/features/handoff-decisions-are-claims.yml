@@ -1,0 +1,22 @@
+rules:
+  - id: feature-handoff-decisions-are-claims
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-10, a decision that reaches a successor through a handoff is a claim to verify against live
+      evidence before acting on it, never an order to obey. Every opening the transfer priming builds for a handoff
+      carries the claims sentence, so no successor is told to confirm and act without being told to check first.
+      This rule holds only that the priming returns the claims constant; the tests and the live check hold the
+      wording a successor reads.
+    patterns:
+      - pattern: |
+          def priming(...):
+            ...
+      - pattern-not: |
+          def priming(...):
+            ...
+            return <... CLAIMS ...>
+    paths:
+      include:
+        - /scripts/handoff/transfers.py
+        - '*.test.py'

@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from scripts.gates import catalog, entry, intent, log, modes, talk
+from scripts.gates import catalog, entry, intent, log, master_warrant, modes, talk
 from scripts.gates.base import Decision
 from scripts.gates.claims import GATE as CLAIMS
 from scripts.gates.enforcement import ENFORCEMENTS
@@ -127,7 +127,7 @@ class TestCatalog:
         expected = {name: gate.default_mode for name, gate in entry.GATES.items()}
         expected |= {CLAIMS.name: CLAIMS.default_mode, TRACE_PLAN.name: TRACE_PLAN.default_mode}
         expected |= {WINDOW.name: WINDOW.default_mode}
-        expected |= {talk.NAME: talk.DEFAULT_MODE}
+        expected |= {talk.NAME: talk.DEFAULT_MODE, master_warrant.NAME: master_warrant.DEFAULT_MODE}
         expected |= {name: gate.default_mode for name, gate in ENFORCEMENTS.items()}
         assert catalog.defaults() == expected
         assert {intent.NAME, talk.NAME, "claims", "trace-plan", "identity", "build"} <= set(catalog.defaults())

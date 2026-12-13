@@ -517,6 +517,24 @@ def test_the_scanner_waits_for_the_large_report_upload_answer(tmp_path: Path) ->
     assert not any(argument.startswith("-Dsonar.scanner.responseTimeout=") for argument in arguments)
 
 
+@pytest.mark.feature("sonar-scanner-upload-socket-timeout")
+@pytest.mark.parametrize("option", ["", "-Dsonar.scanner.socketTimeout=60"])
+def test_the_upload_contract_kills_missing_and_shorter_scanner_timeouts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, option: str
+) -> None:
+    original = _step
+
+    def planted(name: str) -> dict[str, str]:
+        step = dict(original(name))
+        if name == "SonarQube Scan":
+            step["run"] = step["run"].replace("-Dsonar.scanner.socketTimeout=600", option)
+        return step
+
+    monkeypatch.setitem(globals(), "_step", planted)
+    with pytest.raises(AssertionError):
+        test_the_scanner_waits_for_the_large_report_upload_answer(tmp_path)
+
+
 def test_the_scanner_heap_is_raised_and_its_pauses_logged():
     opts = _step("SonarQube Scan")["env"]["SONAR_SCANNER_JAVA_OPTS"].split()
     assert "-Xmx3g" in opts

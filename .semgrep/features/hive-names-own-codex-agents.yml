@@ -1,0 +1,26 @@
+rules:
+  - id: feature-hive-names-own-codex-agents
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A hive lists a managed Codex agent as live only when its transport record names no host or this host:
+      server_alive returns None for another host, and counting that as live kept every Codex agent whose hive pod
+      restarted listed on every hive, so the tick never retired it and its inbox sat undelivered for hours.
+    patterns:
+      - pattern-inside: |
+          class HerdrRuntime:
+            ...
+      - pattern: |
+          def live_names(self, ...):
+            ...
+      - pattern-not: |
+          def live_names(self, ...):
+            ...
+            $HERE = socket.gethostname()
+            ...
+            <... $RECORD.host_id != $HERE ...>
+            ...
+    paths:
+      include:
+        - /scripts/swarm/runtime.py
+        - '*.test.py'

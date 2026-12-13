@@ -1,0 +1,10 @@
+rules:
+  - id: feature-ledger-load-process-cpu-budgets
+    languages: [python]
+    severity: ERROR
+    message: Grade writer and read server CPU separately against their process budgets.
+    pattern: busiest_window($RESULTS["cpu"])
+    paths:
+      include:
+        - /tests/ledger_load/gate.py
+        - '*.test.py'

@@ -25,6 +25,9 @@
   "hive drain notice": [
    "running"
   ],
+  "hive rollout halt": [
+   "running"
+  ],
   "hive sweep": [
    "running"
   ],
@@ -69,6 +72,9 @@
    "running"
   ],
   "seat alarm": [
+   "running"
+  ],
+  "slave-seats": [
    "running"
   ],
   "status publish": [

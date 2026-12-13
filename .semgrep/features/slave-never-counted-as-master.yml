@@ -1,0 +1,15 @@
+rules:
+  - id: feature-slave-never-counted-as-master
+    languages: [python]
+    severity: ERROR
+    message: >-
+      scripts/swarm_v2/masters.py computes which seats are live master seats and must never recognize the slave
+      lane there: counting a slave would let it join masters.held, number as a master seat and become the front
+      door's acting lead. Pair a slave from scripts.swarm_v2.slave_seats instead, which keeps the lanes apart.
+    pattern-either:
+      - pattern: $AGENT.lane == "slave"
+      - pattern: $AGENT.lane == SLAVE
+    paths:
+      include:
+        - /scripts/swarm_v2/masters.py
+        - slave-never-counted-as-master.test.py

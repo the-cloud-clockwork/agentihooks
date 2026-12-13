@@ -4,7 +4,7 @@ order, and each is claimed by exactly one live master, in round robin seat order
 from typing import Any, cast
 
 from scripts.inbox import intent
-from scripts.inbox.seats import is_seat, master_of
+from scripts.inbox.seats import is_seat, master_of, seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.inbox.store import POOL_HOLDER, POOL_SKIP
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
@@ -46,6 +46,11 @@ def turn(live: list[str], last: str, skip: str | None) -> str:
     choices = [seat for seat in live if seat != skip] or live
     later = [seat for seat in choices if last and number(seat) > number(last)]
     return (later or choices)[0]
+
+
+def _keeps_master_sender(sender: str, *, scheduler_cron: bool) -> bool:
+    role = sender.partition("@")[0].partition("-")[0]
+    return role == "slave" or (role == "master" and not scheduler_cron)
 
 
 class MasterPool:
@@ -184,7 +189,9 @@ class MasterPool:
                 continue
         return None
 
-    def _try_claim(self, slug, live, routed):
+    def _try_claim(self, slug: str, live: list[str], routed: dict[str, str | None] | None) -> "object | None":
+        from scripts.swarm_v2 import slave_seats
+
         pool, last = self.key(slug), self.key(slug, "last")
         with self.redis.pipeline() as pipe:
             pipe.watch(pool, last)
@@ -195,7 +202,7 @@ class MasterPool:
                     pipe.srem(self.inbox.key("pools"), slug)
                     pipe.execute()
                 return None
-            if not live:
+            if not live and slug:
                 return None
             item_key = self.inbox.key("item", head[0])
             pipe.watch(item_key)
@@ -205,16 +212,32 @@ class MasterPool:
                 pipe.execute()
                 return DROPPED
             item = self.inbox.get(head[0])
+            if not slug:
+                pipe.multi()
+                pipe.zrem(pool, item.id)
+                self.inbox.stage_pending(pipe, item, item.address)
+                pipe.execute()
+                return item
             skip = pipe.hget(item_key, POOL_SKIP)
             seat = (routed or {}).get(item.id)
             if seat not in live or seat == skip:
                 seat = turn(live, pipe.get(last) or "", skip)
+            slave_bare = slave_seats.slave_of(seat.partition("@")[0])  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportOptionalMemberAccess]
+            slave_address = seat_address(slug, slave_bare) if slave_bare else ""  # pyright: ignore[reportUnknownArgumentType]
+            delivered = seat  # pyright: ignore[reportUnknownVariableType]
+            if (
+                slave_address
+                and pipe.hget(self.inbox.seats.key(slave_address), "occupant")
+                and not item.ref.startswith("inbox-escalation:")
+                and not _keeps_master_sender(item.sender, scheduler_cron=item.scheduler_cron)
+            ):
+                delivered = slave_address
             pipe.multi()
             pipe.zrem(pool, item.id)
             pipe.set(last, seat)
             pipe.sadd(self.key(slug, "holders"), seat)
             if routed is not None:
                 intent.remember(pipe, self, slug, seat, item)
-            moved = self.inbox.stage_claim(pipe, item, seat, CLAIMER)
+            moved = self.inbox.stage_claim(pipe, item, delivered, CLAIMER)
             pipe.execute()
             return moved

@@ -1,0 +1,14 @@
+{
+  "id": "slave-launch-clones-master",
+  "origin": "operator",
+  "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run. The slaves are rhe ones that will handle crons and all the shits that are over saturating the master everything that is not primary coding lr main tasks work goes to its slave, and the slave pings masters with reports every 30 mins only or asks the master stuff only when necessary. An slave has the same permissions that a master exactly the same profile model and effort. It is a clone bht with different name that work in in secondary type of work and lives to obey the master but it is as autonomous as possible.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-progress-stall",
+  "behaviour": "A slave's launch assignment clones its live master's own harness, model and account, with the master profile and the master's own front-door-versus-backend effort split (slave-lane-quota-route-parity already covers launch_front and the runtime quota-account seams this builds on).",
+  "seam": "scripts.swarm_v2.slave_seats._launch_assignment",
+  "semgrep_rule": "feature-slave-launch-clones-master",
+  "live_check": ["python", "-m", "scripts.swarm_v2.slave_seats"],
+  "tests": [
+    "tests/swarm/test_slave_seats.py::test_launch_assignment_clones_the_masters_harness_model_and_account"
+  ]
+}

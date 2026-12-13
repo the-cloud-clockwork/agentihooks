@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 
+from scripts.ci_test_helpers import helpers as ci_helpers
+
 INTEGRATION = "refs/remotes/origin/dev"
 HELD: dict[Path, tuple[dict[Path, str], dict[tuple[Path, bool], list[str]]]] = {}
 TESTS = "actions/workflows/test.yml/runs"
@@ -64,7 +66,19 @@ def discover_changes(root: Path, base: str | list[str], head: str) -> dict[str, 
     for own in bases:
         # One numstat diff fetches the missing blobs of a blobless clone; each diff or show would fetch its own.
         subprocess.check_output(
-            ["git", "diff", "--no-renames", "--numstat", own, head, "--", "hooks/*.py", "scripts/*.py", "tests/*.py"],
+            [
+                "git",
+                "diff",
+                "--no-renames",
+                "--numstat",
+                own,
+                head,
+                "--",
+                "hooks/*.py",
+                "scripts/*.py",
+                ".github/coverage/*.py",
+                "tests/*.py",
+            ],
             cwd=root,
         )
     given, *newer = [changes_since(root, own, head) for own in bases]
@@ -165,6 +179,8 @@ def moved_lines(root: Path, comparison: str) -> dict[str, set[int]]:
         "--",
         "hooks/",
         "scripts/",
+        ".github/coverage/",
+        *ci_helpers(root),
     ]
     moved: dict[str, set[int]] = {}
     current: set[int] = set()
@@ -190,7 +206,18 @@ def changes_since(root: Path, base: str, head: str) -> dict[str, set[int]]:
     comparison = f"{base}...{head}"
     names = (
         subprocess.check_output(
-            ["git", "diff", "--name-only", "-z", comparison, "--", "hooks/", "scripts/"],
+            [
+                "git",
+                "diff",
+                "--name-only",
+                "-z",
+                comparison,
+                "--",
+                "hooks/",
+                "scripts/",
+                ".github/coverage/",
+                *ci_helpers(root),
+            ],
             cwd=root,
         )
         .decode()
@@ -328,6 +355,8 @@ def reaching_tests(root: Path, source: Path, helpers: bool, texts: dict[Path, st
         path
         for path, text in texts.items()
         if (module in text and named.search(text))
+        or source.as_posix().startswith(".github/coverage/")
+        and source.as_posix() in text
         or path.name == f"test_{source.stem}.py"
         or source.suffix == ".js"
         and source.name in text

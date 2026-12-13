@@ -78,12 +78,26 @@ def found(jobs: queue.Queue, job: str) -> queue.Job:
 
 
 def post(lab: leases.Leases, signer: Signer, path: str, body: object) -> tuple[int, dict[str, Any]]:
+    if path == "/lease" and isinstance(body, dict):
+        body = {"memory_bytes": 100 * 1024**3, "free_memory_bytes": 100 * 1024**3, **body}
     return lease_api.respond(lab, signer, "POST", path, json.dumps(body).encode())
 
 
 def granted(lab: leases.Leases, signer: Signer, jobs: queue.Queue) -> dict[str, Any]:
     jobs.enqueue([Unit(kind="test", key="a", members=("tests/a.py::t",))], "h1", {}, "b1", "g1")
-    status, body = post(lab, signer, "/lease", {"worker": "w1", "free_slots": 1, "capabilities": [], "wait_ms": 0})
+    status, body = post(
+        lab,
+        signer,
+        "/lease",
+        {
+            "worker": "w1",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": [],
+            "wait_ms": 0,
+        },
+    )
     assert status == 200
     return body["leases"][0]
 
@@ -103,6 +117,7 @@ def test_lease_returns_the_grant_payload(lab: leases.Leases, signer: Signer, job
         "key": "a",
         "members": ["tests/a.py::t"],
         "slots": 1,
+        "memory_bytes": 1024**3,
         "expires_ms": 1500,
     }
 
@@ -115,7 +130,15 @@ def test_lease_ignores_a_request_field_it_does_not_know(lab: leases.Leases, sign
         lab,
         signer,
         "/lease",
-        {"worker": "w1", "free_slots": 1, "capabilities": [], "wait_ms": 0, "priority": "high"},
+        {
+            "worker": "w1",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": [],
+            "wait_ms": 0,
+            "priority": "high",
+        },
     )
 
     assert status == 200
@@ -131,6 +154,7 @@ def test_lease_ignores_a_request_field_it_does_not_know(lab: leases.Leases, sign
         "key": "a",
         "members": ["tests/a.py::t"],
         "slots": 1,
+        "memory_bytes": 1024**3,
         "expires_ms": 1500,
     }
 
@@ -145,14 +169,34 @@ def test_lease_passes_capabilities_and_caps_the_wait(
     )
 
     assert post(
-        lab, signer, "/lease", {"worker": "w1", "free_slots": 1, "capabilities": ["net"], "wait_ms": 10**9}
+        lab,
+        signer,
+        "/lease",
+        {
+            "worker": "w1",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": ["net"],
+            "wait_ms": 10**9,
+        },
     ) == (
         200,
         {"leases": []},
     )
     assert clock.now == 1000 + lease_api.MAX_WAIT_MS
     status, body = post(
-        lab, signer, "/lease", {"worker": "w1", "free_slots": 1, "capabilities": ["browser"], "wait_ms": 0}
+        lab,
+        signer,
+        "/lease",
+        {
+            "worker": "w1",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": ["browser"],
+            "wait_ms": 0,
+        },
     )
     assert status == 200
     assert [grant["job"] for grant in body["leases"]] == ["h1:test:web"]
@@ -243,7 +287,19 @@ def test_a_stale_workers_lease_is_answered_426_with_no_grant_and_records_no_offe
     jobs.enqueue([Unit(kind="test", key="a", members=("tests/a.py::t",))], "h1", {})
     stale = staled_lab(jobs, clock, frozenset({"w1"}))
 
-    assert post(stale, signer, "/lease", {"worker": "w1", "free_slots": 1, "capabilities": [], "wait_ms": 0}) == (
+    assert post(
+        stale,
+        signer,
+        "/lease",
+        {
+            "worker": "w1",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": [],
+            "wait_ms": 0,
+        },
+    ) == (
         426,
         {"error": "stale worker"},
     )
@@ -265,7 +321,19 @@ def test_a_worker_that_is_not_stale_is_answered_200_as_today(jobs: queue.Queue, 
     jobs.enqueue([Unit(kind="test", key="a", members=("tests/a.py::t",))], "h1", {})
     stale = staled_lab(jobs, clock, frozenset({"w2"}))
 
-    status, body = post(stale, signer, "/lease", {"worker": "w1", "free_slots": 1, "capabilities": [], "wait_ms": 0})
+    status, body = post(
+        stale,
+        signer,
+        "/lease",
+        {
+            "worker": "w1",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": [],
+            "wait_ms": 0,
+        },
+    )
 
     assert status == 200
     assert [grant["job"] for grant in body["leases"]] == ["h1:test:a"]
@@ -296,9 +364,30 @@ def test_bad_requests(lab: leases.Leases, signer: Signer, method: str, path: str
     "body",
     [
         {"worker": "w", "free_slots": True, "capabilities": [], "wait_ms": 0},
-        {"worker": "w", "free_slots": 1, "capabilities": ["net", 3], "wait_ms": 0},
-        {"worker": "w", "free_slots": 1, "capabilities": "net", "wait_ms": 0},
-        {"worker": 4, "free_slots": 1, "capabilities": [], "wait_ms": 0},
+        {
+            "worker": "w",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": ["net", 3],
+            "wait_ms": 0,
+        },
+        {
+            "worker": "w",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": "net",
+            "wait_ms": 0,
+        },
+        {
+            "worker": 4,
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": [],
+            "wait_ms": 0,
+        },
     ],
 )
 def test_lease_refuses_malformed_fields(lab: leases.Leases, signer: Signer, body: dict[str, Any]) -> None:
@@ -319,7 +408,19 @@ def test_answer_passes_its_own_bundler_to_respond(lab: leases.Leases, signer: Si
     import base64
 
     jobs.enqueue([Unit(kind="test", key="a", members=("tests/a.py::t",))], "h1", {}, "b1", "g1", graded_commit="m" * 40)
-    _, body = post(lab, signer, "/lease", {"worker": "w1", "free_slots": 1, "capabilities": [], "wait_ms": 0})
+    _, body = post(
+        lab,
+        signer,
+        "/lease",
+        {
+            "worker": "w1",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": [],
+            "wait_ms": 0,
+        },
+    )
     grant = body["leases"][0]
 
     def bundler(sha: str) -> bytes | None:
@@ -346,7 +447,19 @@ def test_serve_wires_its_bundler_into_the_bundle_route(lab: leases.Leases, signe
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
-        _, grant_body = post(lab, signer, "/lease", {"worker": "w1", "free_slots": 1, "capabilities": [], "wait_ms": 0})
+        _, grant_body = post(
+            lab,
+            signer,
+            "/lease",
+            {
+                "worker": "w1",
+                "free_slots": 1,
+                "free_memory_bytes": 100 * 1024**3,
+                "memory_bytes": 100 * 1024**3,
+                "capabilities": [],
+                "wait_ms": 0,
+            },
+        )
         grant = grant_body["leases"][0]
         request = urllib.request.Request(
             f"{base_url}/bundle",
@@ -387,7 +500,16 @@ def test_server_refuses_a_bad_content_length(lab: leases.Leases, signer: Signer,
 def test_server_reads_a_body_at_the_cap(lab: leases.Leases, signer: Signer) -> None:
     import http.client
 
-    body = json.dumps({"worker": "w1", "free_slots": 1, "capabilities": [], "wait_ms": 0}).encode()
+    body = json.dumps(
+        {
+            "worker": "w1",
+            "free_slots": 1,
+            "free_memory_bytes": 100 * 1024**3,
+            "memory_bytes": 100 * 1024**3,
+            "capabilities": [],
+            "wait_ms": 0,
+        }
+    ).encode()
     body += b" " * (lease_api.MAX_BODY_BYTES - len(body))
     server = lease_api.serve("127.0.0.1", 0, lab, signer)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -414,7 +536,16 @@ def test_server_round_trip(lab: leases.Leases, signer: Signer, jobs: queue.Queue
     try:
         request = urllib.request.Request(
             f"{base}/lease",
-            data=json.dumps({"worker": "w1", "free_slots": 1, "capabilities": [], "wait_ms": 0}).encode(),
+            data=json.dumps(
+                {
+                    "worker": "w1",
+                    "free_slots": 1,
+                    "free_memory_bytes": 100 * 1024**3,
+                    "memory_bytes": 100 * 1024**3,
+                    "capabilities": [],
+                    "wait_ms": 0,
+                }
+            ).encode(),
             method="POST",
         )
         with urllib.request.urlopen(request, timeout=10) as response:

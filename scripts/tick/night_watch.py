@@ -28,7 +28,7 @@ def _seat(snapshot: dict[str, Any], state: dict[str, Any]) -> list[tuple[str, ..
     recent = [at for at in state.get("respawns", []) if now - at < watch.RESPAWN_WINDOW_MS]
     due = now - episode.get("respawned", episode["since"]) >= watch.SEAT_MS
     actions: list[tuple[str, ...]] = []
-    if due and len(recent) < watch.RESPAWNS and snapshot["mode"] != "off":
+    if due and not watch.next_respawn_ms(recent, now) and snapshot["mode"] != "off":
         episode["respawned"] = now
         state["respawns"] = [*recent, now]
         reason = f"front door master seat empty {minutes} minutes: {why}"

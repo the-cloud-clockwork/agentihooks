@@ -5,6 +5,7 @@ import functools
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -53,10 +54,11 @@ from scripts.swarm.pane import (
     selection_prompt,
     typed_input,
 )
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, connect
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, connect
 from scripts.swarm.tick import Placed, SpawnError
-from scripts.swarm_v2 import front_door, masters
+from scripts.swarm_v2 import front_door, masters, slave_seats
 
+MASTER_LANES = frozenset({MASTER, SLAVE})
 SWARM_HOME = Path.home() / ".agentihooks" / "swarm"
 SPAWN_TIMEOUT_S = 300
 RESUME_CHECKS, RESUME_CHECK_S = 30, 2
@@ -168,7 +170,7 @@ def _model_args(
 
 
 def preserves_effort(recorded: bool, lane: str) -> bool:
-    return recorded and lane != MASTER
+    return recorded and lane not in MASTER_LANES
 
 
 def _lane_default(lane: str, agent: str, chosen: dict[str, Any], config: Any = None) -> model_pick.ModelPick:
@@ -432,10 +434,10 @@ class HerdrRuntime:
             if (window := quota_handoff.trigger(row, thresholds))
         }
 
-    def _quota_open(self, lane):
+    def _quota_open(self, lane: str) -> list[capacity.Account]:
         from scripts.swarm import capacity, quota_handoff
 
-        rows = capacity.unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
+        rows = capacity.unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
         thresholds = quota_handoff.Thresholds.from_env(dict(os.environ))
         return [row for row in rows if not quota_handoff.trigger(row, thresholds)]
 
@@ -691,7 +693,7 @@ class HerdrRuntime:
                 return f"has no seat in the {lane} allocation"
             return quota_handoff.exclusion(row, thresholds, predecessor)
 
-        rows = capacity.unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
+        rows = capacity.unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
         candidates = [row for row in rows if not blocked(row)]
         preferred = [row for row in candidates if planned and row.harness == planned[0]]
         order = agent_choice.preferring(saved["harness"])
@@ -760,13 +762,13 @@ class HerdrRuntime:
         harness = getattr(self, "_quota_tasks", {}).get(task_id)
         return (harness, getattr(self, "_quota_task_accounts", {}).get(task_id)) if harness else None
 
-    def _quota_account(self, agent, preferred, excluded, lane):
+    def _quota_account(self, agent: str, preferred: str | None, excluded: str | None, lane: str) -> capacity.Account:
         from scripts.swarm.capacity import offered, pick, unreserved
 
         eligible = [row for row in self._quota_eligible(agent, lane) if row.name != excluded]
         row = next((row for row in eligible if row.name == preferred), None)
         if row is None:
-            rows = unreserved(self._quota_accounts) if lane == MASTER else self._quota_accounts
+            rows = unreserved(self._quota_accounts) if lane in MASTER_LANES else self._quota_accounts
             rows = [row for row in rows if row.harness == agent]
             seat = pick(offered(rows, {(row.harness, row.name) for row in rows if row not in eligible}))
             if seat is None:
@@ -813,12 +815,14 @@ class HerdrRuntime:
             return self._saved_choice(saved, profile, quota_transfer, environ)
         return self._rotation(requested, environ, _prefer(profile, avoid))
 
-    def _route_kind(self, lane, harness, task, slug, forced=()):
+    def _route_kind(self, lane: str, harness: str, task: dict[str, Any], slug: str, forced: Sequence[str] = ()) -> str:
         if forced:
             return "interactive"
         if master_claude_login.enabled(slug, task.get("seat", ""), lane, harness or "claude"):
             return "subscription" if self._master_account_spent() else "interactive"
         explicit = task.get("route_kind")
+        if lane == SLAVE:
+            return explicit or "subscription"
         front = front_door.holds(slug, task.get("seat", ""))
         if explicit or lane != MASTER or harness not in ("", "claude") or not front:
             return explicit or "subscription"
@@ -960,7 +964,7 @@ class HerdrRuntime:
             if agent == "claude"
             else codex_plan_mode(environ, daemon.local_checkout(config.repo))
         )
-        front = front_door.holds(config.slug, task.get("seat", ""))
+        front = slave_seats.launch_front(config.slug, lane, task.get("seat", ""))
         login = bool(forced)
         repick = route_kind != "interactive" and (hasattr(self, "_quota_accounts") or (admitted and quota_transfer))
         route = forced or (
@@ -1284,17 +1288,32 @@ class HerdrRuntime:
         found = self._get(herdr_target(name)) or {}
         return Placed(pane_id=found.get("pane_id", ""), harness=found.get("agent", ""))
 
-    def live_names(self):
+    def live_names(self, *, others: bool = True) -> set[str]:
+        from scripts.hive.reports import Reports
+        from scripts.swarm.commands import hive_id
         from scripts.terminate_agent import sessions
 
         ordinary = {s.name for s in sessions() if s.name}
         managed = self._managed_agents()
+        here = socket.gethostname()
+        records = {name: self._managed_record(agent) for name, agent in managed.items()}
+        foreign = {
+            name for name, record in records.items() if record is not None and record.host_id and record.host_id != here
+        }
         names = (ordinary - managed.keys()) | {
             name
-            for name, agent in managed.items()
-            if live_binding.server_alive(self._managed_record(agent)) is not False
+            for name, record in records.items()
+            if name not in foreign and live_binding.server_alive(record) is not False
         }
-        return names | self.hive.names() if self.hive is not None else names
+        if self.hive is not None:
+            return names | self.hive.names()
+        if not foreign or not others:
+            return names
+        own = hive_id()
+        elsewhere = {
+            name for hive, report in Reports(connect().redis).live().items() if hive != own for name in report["names"]
+        }
+        return names | (foreign & elsewhere)
 
     def _managed_agents(self):
         from scripts.swarm.store import Unreachable
@@ -1706,7 +1725,8 @@ class HerdrRuntime:
             Orders(self.hive.redis).command(host, _command("nudge", agent, text, uuid.uuid4().hex))
             return None
         if agent.runtime_backend != "local":
-            return
+            print(f"swarm: no nudge for {agent.name}: the {agent.runtime_backend} backend takes none", file=sys.stderr)
+            return None
         try:
             if live_binding.managed(agent):
                 from scripts.inbox.store import InboxStore

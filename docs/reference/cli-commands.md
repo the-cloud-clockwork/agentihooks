@@ -412,6 +412,28 @@ the instruction register environment settings; `REDIS_URL` selects the vector st
 
 ---
 
+## `agentihooks swarm <slug> culture`
+
+Read and write a swarm's shared culture text.
+
+```bash
+agentihooks swarm my-swarm culture show                  # print the culture
+agentihooks swarm my-swarm culture add "One instruction line"
+agentihooks swarm my-swarm culture set culture.md        # replace it from a file
+agentihooks swarm my-swarm culture check                 # operator rules the culture and canon no longer hold
+agentihooks swarm my-swarm culture check --bundle ~/dev/agentihooks-bundle
+```
+
+`check` only reads. It loads the [operator rule register](operator-rules.md) from
+the linked bundle, or the folder `--bundle` names, takes the rules the register
+recorded from swarm culture or seat canon, and prints JSON: `swarm`, `checked`,
+`present` (the ids the culture or a live canon note on any master seat still holds) and
+`missing` (each other rule's `id`, `kind` and `words`). A missing rule is added
+back by the master with `culture add` or a canon note. With no linked bundle or
+no register the command fails and names what is missing.
+
+---
+
 ## `agentihooks claude` / `agenti`
 
 Launch Claude Code on one of the `AH_CC_TOKEN_<slug>` accounts, with
@@ -424,6 +446,7 @@ agenti --route work             # force AH_CC_TOKEN_work, ignore the cap
 agenti --model fable            # Fable models also weigh the separate Fable quota
 agenti --route api              # force the api side; fails when no api endpoint is configured
 agenti --route claude-ai        # a stored claude ai login; only a front door master falls back to a token
+agenti --route claude-ai --slot 2   # only stored claude ai login slot 2, whatever quota it has left
 ```
 
 `--route claude-ai` picks a stored claude ai login by
@@ -989,7 +1012,7 @@ Room messages remain stored. Status and master context expose the executable
 name and lifecycle capabilities without argument values. Initial launch,
 manual or forced relaunch and automatic retry reuse the saved recipe.
 
-## `agentihooks seat brief`, `seat notes`, `seat handoff`, `seat recap`
+## `agentihooks seat brief`, `seat notes`, `seat handoff`, `seat recap`, `seat show`
 
 `seat brief` prints the seat this session holds, read only, in this order: the
 swarm culture, its handoff, the latest recap, canon notes and its own newest notes,
@@ -1005,7 +1028,9 @@ two and own notes two. Handoff and latest recap together never take more than th
 three tenths; room they leave goes to culture, canon and own notes, and room any of
 those three leave goes to the next in that order. A latest recap whose sections the
 handoff carries prints `Held whole in the handoff above.` while the handoff prints
-whole. Notes print whole, newest first. A clipped part ends on one line such as
+whole. Notes print whole, newest first; a swarm seat's notes each carry their age in
+whole days since their stored `at` and a mark to check before acting when that age
+is past 14 days. A clipped part ends on one line such as
 `Culture clipped: 14985 bytes dropped; read it whole with agentihooks swarm <slug>
 culture show.`; the handoff and recap lines name `agentihooks seat handoff` and
 `agentihooks seat recap`, and a quick seat names its file. The footer reads `<n>
@@ -1023,6 +1048,23 @@ footer and clip lines prints the error and exits 1.
 agentihooks seat brief
 agentihooks seat notes --page 2
 agentihooks seat handoff
+agentihooks seat show
+```
+
+`seat show` prints only the seat address the session's agent record holds in its
+swarm, such as `slave@<slug>`, and an empty line for a session with no seat. It reads
+no culture, notes or traces, so a script that must act from one seat can call it on
+every run; a store failure prints the error and exits 1.
+
+## `agentihooks progress-data`
+
+`progress-data <slug>` prints the ledger collections the progress email links
+(tasks, freezes, plans, phases, followups and alerts) as one JSON object. The
+progress email skill's collect step runs it, so it reads the ledger through the
+agentihooks command and its own interpreter with no path setup.
+
+```bash
+agentihooks progress-data rig-grade-swarm
 ```
 
 ## `agentihooks classify`, `classifier stats`, `classifier eval`

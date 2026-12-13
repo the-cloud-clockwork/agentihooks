@@ -1,6 +1,7 @@
 import argparse
 import ast
 import json
+import multiprocessing
 import re
 import subprocess
 import sys
@@ -113,7 +114,7 @@ def measure(tree: Path) -> dict[str, dict[str, int]]:
     hits = _ruff(list(sources))
     reported = {Path(hit["filename"]) for hit in hits}
     needed = [path for path, text in sources.items() if path in reported or len(text.splitlines()) > FUNCTION_LINES]
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(mp_context=multiprocessing.get_context("spawn")) as pool:
         parsed = dict(zip(needed, pool.map(functions, [sources[path] for path in needed])))
     defs = {path: parsed.get(path, {}) for path in sources}
     measured = {}

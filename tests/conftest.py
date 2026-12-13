@@ -379,6 +379,7 @@ def _isolate_real_user_paths(
     # the operator's real condition scripts and write the real cache and counters.
     fake_state_dir = fake_home / ".agentihooks"
     monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", fake_state_dir)
+    monkeypatch.setattr("scripts.swarm.runtime.SWARM_HOME", fake_state_dir / "swarm")
     monkeypatch.setattr("hooks.context.voice_output._FLAG_DIR", fake_state_dir / "voice_flags")
     monkeypatch.setattr("hooks.context.voice_output._QUOTA_FLAG", fake_state_dir / "voice_flags" / "quota_exhausted")
     monkeypatch.setattr("hooks.context.voice_output._LAST_SPOKE_FLAG", fake_state_dir / "voice_flags" / "last_spoke_ts")
@@ -622,6 +623,13 @@ def _switch_interval_restored():
 
 
 @pytest.fixture(autouse=True)
+def _fresh_config_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import config_probes
+
+    monkeypatch.setattr(config_probes, "RUNNING", {})
+
+
+@pytest.fixture(autouse=True)
 def _swarm_tick_reaps_no_real_process(tmp_path, monkeypatch):
     from scripts.swarm import tick_reaper
 
@@ -710,6 +718,14 @@ def _swarm_master_launch_runs_inline(request: Any, monkeypatch: Any) -> None:
 
     if not getattr(request.module, "MASTER_TICK_SPAWN", False):
         monkeypatch.setattr(master_tick_launch, "start", lambda *args: tick._master(*args))
+
+
+@pytest.fixture(autouse=True)
+def _swarm_seat_launch_runs_inline(request: Any, monkeypatch: Any) -> None:
+    from scripts.swarm import seat_launch
+
+    if not getattr(request.module, "SEAT_LAUNCH_SPAWN", False):
+        monkeypatch.setattr(seat_launch, "start", lambda *args: [seat_launch.place(*args)])
 
 
 @pytest.fixture(autouse=True)

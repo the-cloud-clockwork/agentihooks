@@ -29,7 +29,7 @@ def unit(key: str, kind: str = "test") -> Unit:
 
 
 def test_enqueue_records_pending_jobs_in_order_per_head(jobs: queue.Queue) -> None:
-    needs = {"b": queue.Requirement(slots=3, capabilities=frozenset({"net", "browser"}))}
+    needs = {"b": queue.Requirement(slots=3, capabilities=frozenset({"net", "browser"}), memory_bytes=1024**3)}
 
     ids = jobs.enqueue([unit("a"), unit("b"), unit("c", kind="mutant")], "h1", needs)
 
@@ -43,13 +43,15 @@ def test_enqueue_records_pending_jobs_in_order_per_head(jobs: queue.Queue) -> No
         id="h1:test:b",
         head="h1",
         unit=unit("b"),
-        requirement=queue.Requirement(slots=3, capabilities=frozenset({"net", "browser"})),
+        requirement=queue.Requirement(slots=3, capabilities=frozenset({"net", "browser"}), memory_bytes=1024**3),
         state="pending",
         attempts=0,
         worker="",
         outcome="",
     )
-    assert found(jobs, "h1:test:a").requirement == queue.Requirement(slots=1, capabilities=frozenset())
+    assert found(jobs, "h1:test:a").requirement == queue.Requirement(
+        slots=1, capabilities=frozenset(), memory_bytes=1024**3
+    )
 
 
 @pytest.mark.feature("lab-worker-executors")

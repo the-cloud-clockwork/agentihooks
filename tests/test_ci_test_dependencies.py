@@ -1123,6 +1123,8 @@ PINNED_TOOL_STEPS = {
     (".github/workflows/semgrep.yml", "charts", "Install PyYAML and Semgrep"): ("pyyaml", "semgrep"),
     (".github/workflows/semgrep.yml", "feature-tests", "Install PyYAML"): ("pyyaml",),
     (".github/workflows/semgrep.yml", "feature-tests", "Install Semgrep"): ("semgrep",),
+    (".github/workflows/semgrep.yml", "gates", "Install PyYAML"): ("pyyaml",),
+    (".github/workflows/semgrep.yml", "gates", "Install Semgrep"): ("semgrep",),
     (".github/workflows/semgrep.yml", "scan", "Install PyYAML"): ("pyyaml",),
     (".github/workflows/semgrep.yml", "scan", "Install Semgrep"): ("semgrep",),
     (".github/workflows/test.yml", "coverage-baseline", "Install coverage"): ("coverage",),

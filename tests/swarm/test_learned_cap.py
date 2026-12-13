@@ -426,7 +426,10 @@ def test_learned_command_reports_invalid_cap(
     monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "invalid")
     before = store.memory.learned("master@sw")
     capsys.readouterr()
-    assert run("sw", "--as", "master@a1b2c3-0001", "learned", "kept because useful") == 1
+    assert (
+        run("sw", "--as", "master@a1b2c3-0001", "learned", "kept because merged pull request 15790 showed it useful")
+        == 1
+    )
     assert capsys.readouterr().err == "swarm: AGENTIHOOKS_SEAT_LEARNED_CAP must be a non negative integer\n"
     assert store.memory.learned("master@sw") == before
 
@@ -438,16 +441,29 @@ def test_learned_command_helper_preserves_note_fields_and_output(
     from scripts.swarm.learned_cli import learn
 
     store, _, _ = env
-    args = cli.build_parser().parse_args(["sw", "learned", "kept because useful", "--maturity", "insight"])
+    args = cli.build_parser().parse_args(
+        ["sw", "learned", "kept because merged pull request 15790 showed it useful", "--maturity", "insight"]
+    )
     learn(store, "eng-9@sw", "engineer@a1b2c3-0009", args, 1234)
     assert json.loads(capsys.readouterr().out) == {
         "seat": "eng-9@sw",
-        "learned": "kept because useful",
+        "learned": "kept because merged pull request 15790 showed it useful",
         "maturity": "insight",
-        "failed": [{"ref": "1", "text": "kept because useful", "reason": "instruction gateway is not configured"}],
+        "failed": [
+            {
+                "ref": "1",
+                "text": "kept because merged pull request 15790 showed it useful",
+                "reason": "instruction gateway is not configured",
+            }
+        ],
     }
     assert store.memory.learned("eng-9@sw") == [
-        {"occupant": "engineer@a1b2c3-0009", "text": "kept because useful", "at": 1234, "maturity": "insight"}
+        {
+            "occupant": "engineer@a1b2c3-0009",
+            "text": "kept because merged pull request 15790 showed it useful",
+            "at": 1234,
+            "maturity": "insight",
+        }
     ]
     assert store.redis.smembers(store.memory.learned_index("sw")) == {"eng-9@sw"}
 
@@ -461,14 +477,36 @@ def test_learned_command_preserves_occupant_timestamp_and_output(
     assert run("sw", "start") == 0
     monkeypatch.setattr(cli, "now_ms", lambda: 1234)
     capsys.readouterr()
-    assert run("sw", "--as", "master@a1b2c3-0001", "learned", "kept because useful", "--maturity", "insight") == 0
+    assert (
+        run(
+            "sw",
+            "--as",
+            "master@a1b2c3-0001",
+            "learned",
+            "kept because merged pull request 15790 showed it useful",
+            "--maturity",
+            "insight",
+        )
+        == 0
+    )
     assert json.loads(capsys.readouterr().out) == {
         "seat": "master@sw",
-        "learned": "kept because useful",
+        "learned": "kept because merged pull request 15790 showed it useful",
         "maturity": "insight",
-        "failed": [{"ref": "1", "text": "kept because useful", "reason": "instruction gateway is not configured"}],
+        "failed": [
+            {
+                "ref": "1",
+                "text": "kept because merged pull request 15790 showed it useful",
+                "reason": "instruction gateway is not configured",
+            }
+        ],
     }
     assert store.memory.learned("master@sw") == [
-        {"occupant": "master@a1b2c3-0001", "text": "kept because useful", "at": 1234, "maturity": "insight"}
+        {
+            "occupant": "master@a1b2c3-0001",
+            "text": "kept because merged pull request 15790 showed it useful",
+            "at": 1234,
+            "maturity": "insight",
+        }
     ]
     assert store.redis.smembers(store.memory.learned_index("sw")) == {"master@sw"}

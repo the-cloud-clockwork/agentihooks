@@ -1,0 +1,14 @@
+{
+  "id": "queue-shard-ceiling-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-split-shard-cap",
+  "behaviour": "Automatic merge queue sizing adds shards up to twenty eight when twenty four exceed the unchanged six hundred second safe budget, providing at least ten percent margin on the recorded workload while explicit over budget plans remain rejected.",
+  "seam": "tests.queue_shards.matrix",
+  "tests": [
+    "tests/test_queue_shards.py::test_queue_sizing_adds_a_shard_when_twenty_four_exceed_the_safe_budget"
+  ],
+  "semgrep_rule": "feature-queue-shard-ceiling-budget",
+  "rules": [
+    "feature-queue-shard-ceiling-budget"
+  ]
+}

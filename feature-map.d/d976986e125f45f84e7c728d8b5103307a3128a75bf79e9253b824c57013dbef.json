@@ -1,0 +1,13 @@
+{
+  "id": "init-rechecks-dependencies-past-the-stamp",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-vm-google-client-secret",
+  "behaviour": "agentihooks init checks and installs every declared dependency even when the deps stamp is fresh, because init rewrites the user MCP servers and settings that dependency checks read; a stamp written before that init, such as one from before a profile change added the Google MCP servers, never suppresses the google MCP client secret install. The forced run writes a fresh stamp, so later explicit and session start runs keep skipping the checks inside its lifetime.",
+  "seam": "scripts.install.cmd_init_unified and scripts.deps_preflight.ensure",
+  "tests": [
+    "tests/test_deps_preflight.py::test_init_runs_the_forced_preflight_once_after_installing_settings",
+    "tests/test_deps_preflight.py::test_forced_ensure_installs_a_dependency_a_fresh_stamp_would_skip",
+    "tests/test_deps_preflight.py::test_forced_ensure_records_a_fresh_stamp_for_later_runs",
+    "tests/test_deps_preflight.py::test_forced_ensure_without_a_manifest_installs_nothing"
+  ]
+}

@@ -1,0 +1,15 @@
+rules:
+  - id: feature-swarm-pinned-caps-hold
+    languages: [python]
+    severity: ERROR
+    message: >-
+      An operator set lane cap is a ceiling autoscale never exceeds. Pass the autoscale ceilings through
+      plan_cap_floor.held with the swarm config, so a pinned cap bounds every lane and a stored zero plan cap
+      still yields one plan seat while plan work is ready.
+    patterns:
+      - pattern: plan_cap_floor.ceilings(...)
+      - pattern-not-inside: plan_cap_floor.held($CONFIG, plan_cap_floor.ceilings(...), ...)
+    paths:
+      include:
+        - /scripts/swarm/
+        - '*.test.py'

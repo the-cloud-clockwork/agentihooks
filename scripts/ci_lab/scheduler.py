@@ -16,6 +16,7 @@ commit's grades on the scheduler port, metrics on the metrics port, both from on
 """
 
 import argparse
+import copy
 import io
 import json
 import logging
@@ -73,7 +74,7 @@ from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRef
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import DROPPED, FAILED, PASSED, UNGRADED
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue
+from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids
@@ -193,6 +194,7 @@ POST_HOLD_MS = 60_000
 INTERVAL_S = 2.0
 LEASE_TTL_MS = 120_000
 LEASE_POLL_MS = 500
+LEASE_STORE_LIMITS: dict[str, Any] = {"connect_timeout": 5, "read_timeout": 5, "retries": {"total_max_attempts": 1}}
 UNIT_ESTIMATE_S = 60.0
 READY_MS = 2 * lease_api.MAX_WAIT_MS
 REFRESH_MS = 15_000
@@ -1870,10 +1872,13 @@ class Scheduler:
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
                 if prompt:
-                    self.queue.enqueue(prompt, state.head, {}, base, state.grader, state.tier, state.graded_commit)
-                if spare:
                     self.queue.enqueue(
-                        spare, state.head, {}, base, state.grader, int(Priority.PULL_REQUEST), state.graded_commit
+                        prompt, state.head, charged(prompt), base, state.grader, state.tier, state.graded_commit
+                    )
+                if spare:
+                    priority = int(Priority.PULL_REQUEST)
+                    self.queue.enqueue(
+                        spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit
                     )
                 if (state.repo, state.head) in self._reached:
                     self.queue.demote(state.head)
@@ -2218,38 +2223,28 @@ class StoredManifests:
 
     def __call__(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         """Return the manifest of the first commit that has one stored, with the notes of its commit merged into its
-        test records, or among the newest one fetched, which no note names yet; None when none has. Every call first
-        removes the notes of commits with no stored manifest."""
+        test records, or among the newest one fetched, which no note names yet; None when none has. Each commit's
+        manifest key is looked up on its own, so a read never lists the whole folder."""
         slug = _slug(repo)
         folder = manifest_folder(slug)
-        stored = frozenset(self.objects.keys(folder))
-        self._prune(folder, stored)
         for index, commit in enumerate(commits):
             path = f"{folder}{commit}.json"
-            if path in stored:
-                return self._merged(UNPACK(json.loads(self.objects.read(path))), folder, stored)
+            if self.objects.exists(path):
+                return self._merged(UNPACK(json.loads(self.objects.read(path))), folder)
             packed = self.fetch(slug, commit) if index < MANIFEST_DEPTH else None
             if packed is not None:
                 self.objects.write_once(path, packed)
                 return UNPACK(json.loads(packed))
         return None
 
-    def _prune(self, folder: str, stored: frozenset[str]) -> None:
-        """Remove each note whose commit folder names no stored manifest, a note written without a commit folder
-        included."""
-        notes = folder + NOTES
-        for name in [path for path in stored if path.startswith(notes)]:
-            if f"{folder}{PurePosixPath(name).parent.name}.json" not in stored:
-                self.objects.remove(name)
-
-    def _merged(self, manifest: dict[str, Any], folder: str, stored: frozenset[str]) -> dict[str, Any]:
+    def _merged(self, manifest: dict[str, Any], folder: str) -> dict[str, Any]:
         """Return the manifest with the files of each note of its commit added to the outside list of every test record
         the note names, and of every test module the note names that no record holds to that module's list under
         `expand_tests.UNLISTED`, present only when a note names such a module."""
         records: dict[str, dict[str, Any]] = manifest["tests"]
         unlisted: dict[str, list[str]] = {}
         notes = f"{folder}{NOTES}{manifest['commit']}/"
-        for name in sorted(path for path in stored if path.startswith(notes)):
+        for name in self.objects.keys(notes):
             note = json.loads(self.objects.read(name))
             for test in note["tests"]:
                 if test in records:
@@ -2413,7 +2408,9 @@ class MirrorExpander:
 
     def dev_reaches(self, repo: str, head: str) -> bool:
         mirror = self._mirror(repo)
-        return self.descends(repo, head, self._dev_head(repo, mirror))
+        dev = self._dev_head(repo, mirror)
+        mirror.fetch(head, timeout=GROUPS_TIMEOUT_S)
+        return self.descends(repo, head, dev)
 
     def descends(self, repo: str, ancestor: str, head: str) -> bool:
         mirror = self._mirror(repo)
@@ -2916,9 +2913,9 @@ def _sleep_ms(ms: int) -> None:
     time.sleep(ms / 1000)
 
 
-def storage(environ: Mapping[str, str]) -> S3Objects:
+def storage(environ: Mapping[str, str], limits: Mapping[str, Any] | None = None) -> S3Objects:
     """Return the lab objects in the MinIO bucket the environment names, through an S3 client that signs worker
-    upload URLs with SigV4 over the host alone, so a worker PUT may carry any Content-Type."""
+    upload URLs with SigV4 over the host alone, so a worker PUT may carry any Content-Type, within botocore limits."""
     import boto3  # pyright: ignore[reportMissingTypeStubs]
     from botocore.config import Config  # pyright: ignore[reportMissingTypeStubs]
 
@@ -2926,7 +2923,7 @@ def storage(environ: Mapping[str, str]) -> S3Objects:
         "s3",
         endpoint_url=environ[MINIO_ENDPOINT],
         region_name="us-east-1",
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, **copy.deepcopy(limits or {})),
         aws_access_key_id=environ[MINIO_ACCESS_KEY],
         aws_secret_access_key=environ[MINIO_SECRET_KEY],
     )
@@ -2950,7 +2947,7 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     relaying = relay.build(environ, scheduler, heads.consumer(relay.DURABLE, relay.SUBJECT))
     if environ.get(REINDEX_ON_START) == "true":
         print(f"reindexed {scheduler.store.reindex()} verdicts", flush=True)
-    manifests = partial(stored_manifest, scheduler.objects)
+    manifests = partial(stored_manifest, storage(environ, LEASE_STORE_LIMITS))
     leases = Leases(
         scheduler.queue,
         LEASE_TTL_MS,

@@ -725,7 +725,7 @@ def test_the_command_accepts_a_discovered_catalog_plant(
 def test_a_step_plant_uses_its_job_check_and_requires_its_diagnostic(repository: Path, diagnostic: str) -> None:
     catalog = repository / "tests/ci_lab/plants/lint.json"
     definition = json.loads(catalog.read_text())
-    definition["gate"] = "semgrep/scan/rule-exceptions-only-shrink"
+    definition["gate"] = "semgrep/gates/rule-exceptions-only-shrink"
     definition["reason"] = f"{diagnostic}: the step diagnostic"
     catalog.write_text(json.dumps(definition))
     lab = Lab(repository)

@@ -1,0 +1,13 @@
+{
+  "id": "hive-init-guard-env-restore",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-init-guard",
+  "behaviour": "agentihooks init, run with no --target, installs every default target (claude then codex) in one process through run_init's per-target loop. The loop restores CLAUDE_CONFIG_DIR, CODEX_HOME, COPILOT_HOME, AGENTIHOOKS_SWARM and AGENTIHOOKS_PROFILE to the values they held before the loop started, right before every target's own cmd_init_unified call, so a target whose install re-renders an existing profile home (render_claude's _load_claude_runtime_env call, reached through install_global's _rerender_profile_homes) and in doing so repopulates AGENTIHOOKS_SWARM/AGENTIHOOKS_PROFILE from an AGENTIHOOKS_HOME *.env file can never leak that value into the next target's own install-guard refusal check.",
+  "seam": "scripts.init_reporter.run_init over scripts.install.cmd_init_unified and scripts.install._refuse_inside_rendered_home",
+  "tests": [
+    "tests/test_init_reporter.py::test_run_init_restores_the_guard_env_between_targets"
+  ],
+  "rules": [
+    "hive-init-guard-env-restore"
+  ]
+}

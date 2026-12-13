@@ -245,6 +245,38 @@ def test_session_account_reads_the_agent_process(tmp_path):
     assert acc.session_account(102, root) == "beta"
 
 
+def test_ppid_reads_the_parent_from_the_stat_file(tmp_path: Path) -> None:
+    root = tmp_path / "proc"
+    _proc(root, 500, "claude", 42, ["claude"], {})
+
+    assert acc._ppid(500, root) == 42
+
+
+def test_ppid_is_zero_when_the_stat_file_is_missing(tmp_path: Path) -> None:
+    root = tmp_path / "proc"
+    (root / "501").mkdir(parents=True)
+
+    assert acc._ppid(501, root) == 0
+
+
+def test_ppid_is_zero_when_the_stat_file_has_no_numeric_ppid(tmp_path: Path) -> None:
+    root = tmp_path / "proc"
+    d = root / "502"
+    d.mkdir(parents=True)
+    (d / "stat").write_text("502 (claude) S x 0 0\n")
+
+    assert acc._ppid(502, root) == 0
+
+
+def test_ppid_is_zero_when_the_stat_file_has_no_field_after_the_state(tmp_path: Path) -> None:
+    root = tmp_path / "proc"
+    d = root / "503"
+    d.mkdir(parents=True)
+    (d / "stat").write_text("503 (claude) S\n")
+
+    assert acc._ppid(503, root) == 0
+
+
 def test_live_codex_sessions_count_interactive_codex_and_exec_runs(tmp_path):
     root = tmp_path / "proc"
     _proc(root, 200, "codex", 1, ["/home/u/.local/bin/codex"], {})

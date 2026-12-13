@@ -70,7 +70,7 @@ def test_the_record_and_its_uploads_run_after_a_cancel_on_same_repo_pull_request
     assert step["if"].startswith("always() && ")
     assert "cancelled()" not in step["if"]
     condition = re.sub(r" && hashFiles\('[^']+'\) != ''$", "", step["if"].removeprefix("always() && "))
-    ran = {**SAME_REPO, "steps.tests.outcome": "cancelled"}
+    ran = {**SAME_REPO, "steps.tests.outcome": "cancelled", "steps.branch-record.outputs.ready": "true"}
     assert _evaluate(condition, ran)
     for event in ("merge_group", "push", "workflow_dispatch"):
         assert not _evaluate(condition, {**ran, "github.event_name": event})
@@ -153,7 +153,7 @@ def test_the_writer_plugins_load_on_the_command_line_with_their_folders(job):
 
 
 @pytest.mark.parametrize("started", [True, False], ids=["results", "cancelled-before-the-first-test"])
-def test_the_record_step_passes_every_flag_the_writer_parses(tmp_path, started):
+def test_the_record_step_passes_every_flag_the_writer_parses(tmp_path: Path, started: bool) -> None:
     step = _step("unit", "Record this leg's passed tests")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -177,6 +177,7 @@ def test_the_record_step_passes_every_flag_the_writer_parses(tmp_path, started):
         "GITHUB_RUN_ATTEMPT": "2",
         "LEG": "7",
         "ENVIRONMENT": "venv-key",
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
     }
     result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=leg, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -191,6 +192,7 @@ def test_the_record_step_passes_every_flag_the_writer_parses(tmp_path, started):
         "environment": "venv-key",
     }
     assert "Branch record for leg 7" in result.stdout
+    assert (tmp_path / "output").read_text() == "ready=true\n"
 
 
 def _planner_repo(tmp_path: Path, branch_planner: bool, filter_copy: str) -> Path:

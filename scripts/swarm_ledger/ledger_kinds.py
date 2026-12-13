@@ -1,6 +1,7 @@
 """Task kinds and their proof contracts: what a task of each kind must carry before it can be marked done."""
 
 import re
+from typing import Any
 
 KINDS = ("code", "ci", "ops", "troubleshoot", "tune", "research", "plan", "workflow", "review")
 BRANCHED = ("code", "ci")
@@ -8,7 +9,8 @@ WORKFLOW_FIELDS = ("workflow", "case")
 WORKFLOW_PROOF = {"workflow": "passed", "verdict": "pass"}
 CONTRACT_KEYS = ("must", "check", "judge")
 CONTRACT_TIMES = ("after_at",)
-CONTRACT_FLAGS = ("push", "after", "feature")
+CONTRACT_FLAGS = ("push", "after", "feature", "regression")
+REGRESSION_PHASE = re.compile(r"\bregressions?\b", re.IGNORECASE)
 FLAG_VALUES = ("yes", "no")
 PROOF_KEYS = (
     "command",
@@ -39,6 +41,19 @@ def kind(task):
 
 def after(task):
     return kind(task) in BRANCHED and (task.get("contract") or {}).get("after") == "yes"
+
+
+def regression(task: dict[str, Any]) -> bool:
+    """Whether the task carries the regression contract: it closes only with all four protections mapped."""
+    contract: Any = task.get("contract") or {}
+    return contract.get("regression") == "yes"
+
+
+def phase_contract(contract: dict[str, str], phase: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """The task's contract field, flagged regression when its phase title names regressions and the add left it unset."""
+    named = REGRESSION_PHASE.search(str(phase.get("title")))
+    flagged = {**contract, "regression": "yes"} if named and "regression" not in contract else contract
+    return {"contract": flagged} if flagged else {}
 
 
 def read_only(task):

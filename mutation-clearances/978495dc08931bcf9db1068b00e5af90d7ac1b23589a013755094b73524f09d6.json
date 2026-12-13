@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/learned_restore.py:scripts.swarm.learned_restore.x_restore:c562801698892c7a8062425a098f56de38570996c5979a621d76869879b206ca": {
+    "reader": "standards_reader",
+    "reason": "NoteSource.namespace reads only self.address and memory is not touched on this path, so NoteSource(None, seat).namespace returns the same string and the vector, the store.put and every output are unchanged."
+  }
+}

@@ -1,5 +1,6 @@
 import json
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -124,7 +125,7 @@ def test_a_grant_carries_the_base_and_grader_revision_of_its_job(jobs: queue.Que
 
     [grant] = lab.lease("w1", 1, frozenset(), 0)
 
-    assert grant == leases.Grant("h1:test:a", grant.token, "h1", unit("a"), 1, 1500, "b1", "g1")
+    assert grant == leases.Grant("h1:test:a", grant.token, "h1", unit("a"), 1, 1500, "b1", "g1", memory_bytes=1024**3)
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
@@ -246,6 +247,81 @@ def test_long_poll_returns_empty_at_the_deadline(lab: leases.Leases, clock: Cloc
     assert lab.lease("w1", 1, frozenset(), 101) == []
     assert clock.sleeps == [50, 50, 1]
     assert clock.now == 1101
+
+
+@pytest.mark.feature("lab-lease-scan-deadline")
+@pytest.mark.parametrize("selection", ["unsuitable", "contended", "partial"])
+def test_a_positive_wait_bounds_selection_and_returns_claimed_grants(
+    jobs: queue.Queue, lab: leases.Leases, clock: Clock, monkeypatch: pytest.MonkeyPatch, selection: str
+) -> None:
+    pending = [unit(f"{number:03}") for number in range(64)]
+    needs = {item.key: queue.Requirement(slots=3) for item in pending} if selection == "unsuitable" else {}
+    jobs.enqueue(pending, "h1", needs, rank=1)
+    read = jobs.job
+    claim = jobs.claim
+    claimed = False
+
+    def reading(job: str) -> queue.Job | None:
+        clock.now += 10
+        return read(job)
+
+    def claiming(job: queue.Job, worker: str, token: str, expires_ms: int, leased_ms: int, memory_bytes: int) -> bool:
+        nonlocal claimed
+        if selection == "contended" or (selection == "partial" and claimed):
+            return False
+        result = claim(job, worker, token, expires_ms, leased_ms, memory_bytes)
+        claimed = claimed or result
+        return result
+
+    monkeypatch.setattr(jobs, "job", reading)
+    monkeypatch.setattr(jobs, "claim", claiming)
+    grants = lab.lease("w1", 2, frozenset(), 25)
+
+    assert clock.now <= 1030
+    assert [grant.job for grant in grants] == (["h1:test:000"] if selection == "partial" else [])
+
+
+@pytest.mark.feature("lab-lease-scan-deadline")
+@pytest.mark.parametrize("wait_ms", [1, 25])
+@pytest.mark.parametrize("phase", ["ordered", "job", "manifest"])
+def test_expiry_between_candidate_operations_preserves_an_earlier_grant(
+    jobs: queue.Queue, lab: leases.Leases, clock: Clock, monkeypatch: pytest.MonkeyPatch, wait_ms: int, phase: str
+) -> None:
+    pending = [unit(f"{number:03}") for number in range(2)]
+    jobs.enqueue(pending, "h1", {}, rank=1)
+    ordered = jobs.ordered
+    read = jobs.job
+    manifest = lab.manifests
+    deadline = clock.now + wait_ms
+    reads: list[str] = []
+    manifests: list[str] = []
+
+    def ordering() -> Iterator[str]:
+        for number, job_id in enumerate(ordered()):
+            if number == 1 and phase == "ordered":
+                clock.now = deadline
+            yield job_id
+
+    def reading(job_id: str) -> queue.Job | None:
+        reads.append(job_id)
+        if job_id == "h1:test:001" and phase == "job":
+            clock.now = deadline
+        return read(job_id)
+
+    def loading(item: Unit) -> str:
+        manifests.append(item.key)
+        if item.key == pending[1].key and phase == "manifest":
+            clock.now = deadline
+        return manifest(item)
+
+    monkeypatch.setattr(jobs, "ordered", ordering)
+    monkeypatch.setattr(jobs, "job", reading)
+    lab.manifests = loading
+    grants = lab.lease("w1", 2, frozenset(), wait_ms)
+
+    assert [grant.job for grant in grants] == ["h1:test:000"]
+    assert reads == (["h1:test:000"] if phase == "ordered" else ["h1:test:000", "h1:test:001"])
+    assert manifests == ([item.key for item in pending] if phase == "manifest" else [pending[0].key])
 
 
 def test_heartbeat_keeps_the_lease(jobs: queue.Queue, lab: leases.Leases, clock: Clock) -> None:

@@ -1,0 +1,11 @@
+{
+  "id": "semgrep-scan-timeout-covers-setup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-semgrep-timeout-setup",
+  "behaviour": "The Semgrep scan job's timeout covers the slowest measured time from job start to its parallel scan step plus that step's own bound, and the gate steps that used to run before the scan run in their own gates job beside it, so slow gates cannot cancel a scan that would pass.",
+  "seam": "the timeout of job scan and of its last step, and the job gates, in .github/workflows/semgrep.yml",
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_scan_job_timeout_covers_the_measured_setup_and_the_scan_step_bound",
+    "tests/test_ci_semgrep.py::test_the_gates_before_the_scan_run_in_their_own_job_beside_the_scan"
+  ]
+}

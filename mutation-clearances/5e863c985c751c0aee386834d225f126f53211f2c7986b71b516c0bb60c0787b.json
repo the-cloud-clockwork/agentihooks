@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/operator_rules.py:scripts.instruction_register.operator_rules.x_main:75ded88b4d9b7d3b8cbacd78100cf811045ad402bf903209c4ec3241d3c0a095": {
+    "reader": "standards_reader",
+    "reason": "The root default Path() is not passed through type, and a string root gives the same Path through str / PAGE (Path.__rtruediv__), including an empty string which normalizes to the current folder; the only use is args.root / PAGE, so the file read, write and printed path are identical."
+  }
+}

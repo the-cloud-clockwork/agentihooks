@@ -222,3 +222,7 @@ claim:{{ .persistentVolumeClaim.claimName }}
 {{ toJson . }}
 {{- end -}}
 {{- end }}
+
+{{- define "swarm.workerProgressDeadlineSeconds" -}}
+600
+{{- end }}

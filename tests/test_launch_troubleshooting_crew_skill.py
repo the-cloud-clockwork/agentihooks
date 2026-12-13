@@ -207,7 +207,7 @@ def test_scout_stops_other_work_sets_the_lane_and_records_the_order(
         *[scout_add(n, spare) for n in range(2, 6)],
         focus(f"tasks/{CID}-scout-1", "--only", quote=HIS),
         *[focus(f"tasks/{CID}-scout-{n}", "--bottom", quote=HIS) for n in range(2, 6)],
-        ["agentihooks", "swarm", "demo", "learned", canon, "--maturity", "canon"],
+        ["agentihooks", "swarm", "demo", "learned", canon, "--maturity", "canon", "--warrant", HIS],
     ]
     assert crew.ORDER in canon and " because " in canon
     assert [c for c in ledger.calls if c not in ledger.writes()] == [

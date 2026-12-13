@@ -1,0 +1,35 @@
+rules:
+  - id: feature-count-floor-fixture-isolation
+    languages: [python]
+    severity: ERROR
+    message: Synthetic count floor collectors must disable unrelated installed pytest plugins.
+    patterns:
+      - pattern: |
+          def _synthetic_collection_environment(...):
+            ...
+      - pattern-not: |
+          def _synthetic_collection_environment(...):
+            ...
+            $ENV.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+            ...
+    paths:
+      include:
+        - /tests/test_count_floor.py
+        - '*.test.py'
+  - id: feature-count-floor-fixture-cli-startup
+    languages: [python]
+    severity: ERROR
+    message: The admission fixture calls the floor directly; dedicated CLI tests retain subprocess coverage.
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              def _floor(...):
+                ...
+          - pattern-inside: |
+              def _recorded_floor(...):
+                ...
+      - pattern: subprocess.run([$PYTHON, "-m", "tests.count_floor", ...], ...)
+    paths:
+      include:
+        - /tests/test_count_floor.py
+        - '*.test.py'

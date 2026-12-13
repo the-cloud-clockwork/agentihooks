@@ -1,0 +1,6 @@
+{
+  "scripts/instruction_register/swarm.py:scripts.instruction_register.swarm.x_unindex_notes:cec9043e3806f86ab132eeb43ae11ed110f1607b47cc1e51fc2702320a6051e0": {
+    "reader": "standards_reader",
+    "reason": "NoteSource.namespace reads only the address; the memory field is read only by entries and remove, and unindex_notes uses NoteSource solely for namespace, so passing None leaves every deleted key unchanged."
+  }
+}

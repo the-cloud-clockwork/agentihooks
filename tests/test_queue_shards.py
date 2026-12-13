@@ -46,14 +46,14 @@ def test_a_merge_group_over_the_target_asks_for_twenty_four_unit_shards_of_the_s
     tests.mkdir()
     (tests / "test_parallel.py").write_text("")
     script = (
-        "import sys; from pathlib import Path; from tests.queue_shards import matrix;"
+        "import sys; from pathlib import Path; from tests.queue_shards import MAX_SHARDS, matrix;"
         " root = Path(sys.argv[1]);"
-        " print(len(matrix(root, {'3.12': {f'tests/test_parallel.py::test_{i}': 6.0 for i in range(4000)}})))"
+        " print(len(matrix(root, {'3.12': {f'tests/test_parallel.py::test_{i}': 6.0 for i in range(4000)}})) == MAX_SHARDS)"
     )
     result = subprocess.run([sys.executable, "-c", script, str(tmp_path)], cwd=_ROOT, capture_output=True, text=True)
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines()[-1] == "24"
+    assert result.stdout.splitlines()[-1] == "True"
 
 
 # Forty merge group runs of 27 October planned at forty shards from one durations snapshot: every even shard carried a
@@ -865,13 +865,14 @@ def test_recorded_queue_workloads_fit_the_existing_runner_pool(
 @pytest.mark.usefixtures("_production_queue_limits")
 @pytest.mark.feature("queue-shards-test-step-margin")
 @pytest.mark.parametrize(
-    ("total_seconds", "expected_shards"), [(15245.9, 24), (15952.0, 24), (18077.4, 24), (100.0, 12)]
+    ("total_seconds", "expected_shards"), [(15245.9, 25), (15952.0, 27), (18077.4, 28), (100.0, 12)]
 )
 def test_recorded_queue_workloads_add_capacity_for_runner_variation(
     tmp_path: Path, total_seconds: float, expected_shards: int
 ) -> None:
-    from tests.queue_shards import matrix
+    from tests.queue_shards import MAX_SHARDS, matrix
 
+    expected_shards = min(MAX_SHARDS, expected_shards)
     path = tmp_path / "tests/test_recorded.py"
     path.parent.mkdir()
     path.write_text("")
@@ -881,6 +882,26 @@ def test_recorded_queue_workloads_add_capacity_for_runner_variation(
 
     assert len(planned) == expected_shards
     assert {entry["total"] for entry in planned} == {expected_shards}
+
+
+@pytest.mark.usefixtures("_production_queue_limits")
+@pytest.mark.feature("queue-shard-ceiling-budget")
+def test_queue_sizing_adds_a_shard_when_twenty_four_exceed_the_safe_budget(tmp_path: Path) -> None:
+    from tests.queue_shards import STEP_SECONDS, matrix
+
+    path = tmp_path / "tests/test_recorded.py"
+    path.parent.mkdir()
+    path.write_text("")
+    measured = {f"tests/test_recorded.py::test_{index}": 26000 / 4000 for index in range(4000)}
+
+    with pytest.raises(SystemExit, match="600s safe budget"):
+        matrix(tmp_path, {"3.12": measured}, {"3.12": 24}, cpu_request=1.85)
+
+    planned = matrix(tmp_path, {"3.12": measured}, cpu_request=1.85)
+
+    assert len(planned) == 28
+    assert {entry["total"] for entry in planned} == {28}
+    assert 0 < planned[0]["predicted_seconds"] < STEP_SECONDS * 5 / 6 * 0.9
 
 
 @pytest.mark.feature("queue-shards-balance-wall-seconds")

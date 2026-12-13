@@ -2012,6 +2012,29 @@ def test_the_hub_admits_a_launch_for_a_hive_below_its_max_agents(
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.feature("hive-worker-count-excludes-slave-seat")
+def test_the_hub_admits_an_eng_launch_for_a_hive_at_two_holding_one_ci_agent_and_one_slave(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from dataclasses import replace
+
+    from scripts.swarm.store import AgentRecord
+
+    _hive_holding(rig, monkeypatch, "2", 0)
+    for lane, seat in (("ci", "ci-1"), ("slave", "slave")):
+        record = AgentRecord(
+            rig.store.next_name(SLUG, lane), lane, "", seat=f"{seat}@{SLUG}", started_at=1, hive="hive-a"
+        )
+        rig.store.put_agent(SLUG, replace(rig.store.start_execution(SLUG, record), state="working"))
+
+    admitted = rig.admitter.admit(SLUG, ask())
+
+    assert admitted is not None
+    assert admitted["hive"] == "hive-a"
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+    assert capsys.readouterr().err == ""
+
+
 def _lineage_running(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, slug: str, expert: str) -> str:
     """Hive A one below its cap of two beside a running expert lineage of the swarm whose expert, seated on another
     hive, is in the given state; no expert record at all when the state is empty. Returns the lineage id."""

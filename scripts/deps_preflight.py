@@ -12,6 +12,8 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
+import socket
 import subprocess
 import sys
 import time
@@ -19,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hooks.context.profile_chain import layer_root
-from scripts import mcp_daemon, tool_deps
+from scripts import dependency_environment, mcp_daemon, tool_deps
 
 try:
     import fcntl
@@ -128,6 +130,7 @@ def stamp_fresh(*paths: Path) -> bool:
         return False
     return (
         stamp.get("failed") == []
+        and (not os.environ.get("AGENTIHOOKS_HIVE_ID") or stamp.get("hostname") == socket.gethostname())
         and stamp.get("manifest_sha") == _sha(*paths)
         and time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
     )
@@ -135,7 +138,12 @@ def stamp_fresh(*paths: Path) -> bool:
 
 def _run(argv: tuple[str, ...], timeout: float) -> bool:
     try:
-        return subprocess.run(argv, capture_output=True, timeout=timeout, check=False).returncode == 0
+        return (
+            subprocess.run(
+                argv, capture_output=True, timeout=timeout, check=False, env=dependency_environment.environment()
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -146,7 +154,9 @@ def _tail(text: str, lines: int = 10) -> str:
 
 def _run_install(argv: tuple[str, ...], timeout: float) -> tuple[int, str]:
     try:
-        result = subprocess.run(argv, capture_output=True, timeout=timeout, check=False)
+        result = subprocess.run(
+            argv, capture_output=True, timeout=timeout, check=False, env=dependency_environment.install_environment()
+        )
         return result.returncode, _tail(result.stderr.decode(errors="replace"))
     except subprocess.TimeoutExpired as exc:
         stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
@@ -240,16 +250,16 @@ def _report_failure(dep: Dep, action: str, exit_code: int, stderr_tail: str, *, 
         print(stderr_tail, file=sys.stderr)
 
 
-def ensure(*, quiet: bool = False) -> int:
+def ensure(*, quiet: bool = False, force: bool = False) -> int:
     from scripts.skill_links import repair
 
     repair()
     refresh_codex_wrapper("deps")
     paths = manifest_paths()
-    if not paths or stamp_fresh(*paths):
+    if not paths or (not force and stamp_fresh(*paths)):
         return 0
     with _lock():
-        if stamp_fresh(*paths):
+        if not force and stamp_fresh(*paths):
             return 0
         install_declared(quiet=quiet)
         missing_system = []
@@ -272,7 +282,11 @@ def ensure(*, quiet: bool = False) -> int:
             print(f"[agentihooks] deps: {dep.id} is missing and needs the operator: {dep.hint}", file=sys.stderr)
         if missing_system:
             return EXIT_MISSING_SYSTEM
-        _stamp().write_text(json.dumps({"manifest_sha": _sha(*paths), "ok_at": time.time(), "failed": failed}))
+        _stamp().write_text(
+            json.dumps(
+                {"manifest_sha": _sha(*paths), "ok_at": time.time(), "failed": failed, "hostname": socket.gethostname()}
+            )
+        )
         return 0
 
 

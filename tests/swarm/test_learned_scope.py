@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 
+from scripts.inbox import note_age
 from scripts.swarm import priming_trace, prompt
 from scripts.tick.steps.place import primed
 from tests.helpers.seat import seat_agent
@@ -30,9 +31,10 @@ def test_returned_notes_stay_with_the_caller_and_shared_guidance(
         ("shared canon", "canon"),
         ("shared insight", "insight"),
     ]
+    written = note_age.now_ms()
     for seat, notes in ((agent.seat, own), ("ci-1@sw", foreign)):
         for text, maturity in notes:
-            store.memory.learn(seat, "previous occupant", text, 1, maturity)
+            store.memory.learn(seat, "previous occupant", text, written, maturity)
     store.memory.learn("eng-1@another", "other swarm", "other swarm canon", 1, "canon")
     store.memory.add_recap("ci-1@sw", "previous occupant", "old task", "unrelated recap", at=1)
     for seat in (agent.seat, "ci-1@sw"):
@@ -55,9 +57,12 @@ def test_returned_notes_stay_with_the_caller_and_shared_guidance(
         arguments = ("--all",) if entrypoint == "all" else ()
         assert run("sw", "--as", agent.name, "learned", *arguments) == 0
         returned = capsys.readouterr().out
-        expected = {f"{agent.seat}\t{number}\t{maturity}\t{text}" for number, (text, maturity) in enumerate(own, 1)}
+        expected = {
+            f"{agent.seat}\t{number}\t{maturity}\t0 days old\t{text}\t"
+            for number, (text, maturity) in enumerate(own, 1)
+        }
         expected.update(
-            f"ci-1@sw\t{number}\t{maturity}\t{text}"
+            f"ci-1@sw\t{number}\t{maturity}\t0 days old\t{text}\t"
             for number, (text, maturity) in enumerate(foreign, 1)
             if entrypoint == "all" or maturity in ("canon", "insight")
         )

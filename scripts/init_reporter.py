@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import sys
 from argparse import Namespace
@@ -15,6 +16,27 @@ from scripts.targets import DEFAULT_TARGETS, TargetAdapter
 
 _DIAGNOSTIC = re.compile(r"\[(?:WARN|!!)\]|\b(?:warning|error|failed|could not|not found)\b", re.IGNORECASE)
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+_RENDERED_HOME_GUARD_ENV = (
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "COPILOT_HOME",
+    "AGENTIHOOKS_SWARM",
+    "AGENTIHOOKS_PROFILE",
+)
+
+
+def _snapshot_guard_env() -> dict[str, str]:
+    return {key: os.environ[key] for key in _RENDERED_HOME_GUARD_ENV if key in os.environ}
+
+
+def _restore_guard_env(saved: dict[str, str]) -> None:
+    for key in _RENDERED_HOME_GUARD_ENV:
+        if key in saved:
+            os.environ[key] = saved[key]
+        else:
+            os.environ.pop(key, None)
 
 
 class InstallOutput(TextIOBase):
@@ -132,6 +154,7 @@ def run_init(args: Namespace, installer: ModuleType) -> None:
     if args.with_copilot and "copilot" not in targets:
         targets = (*targets, "copilot")
     seen: set[str] = set()
+    guarded_env = _snapshot_guard_env()
     for index, target in enumerate(targets):
         target_args = deepcopy(args)
         target_args.install_target = target
@@ -155,6 +178,7 @@ def run_init(args: Namespace, installer: ModuleType) -> None:
             installed["user_bundle"] = installer._get_user_bundle_path()
             return installed
 
+        _restore_guard_env(guarded_env)
         report_target(
             lambda: installer.cmd_init_unified(target_args),
             installer.get_adapter(target),

@@ -104,6 +104,11 @@ def test_dispatch_seats_use_the_same_label_rules():
     assert naming.seat_label("dispatch", 2) == "dispatch-2"
 
 
+def test_slave_seats_use_the_same_label_rules() -> None:
+    assert naming.seat_label("slave", 1) == "slave"
+    assert naming.seat_label("slave", 2) == "slave-2"
+
+
 def test_herdr_agent_names_trim_generated_separators():
     assert herdr_host.agent_name("__Name--") == "name"
 

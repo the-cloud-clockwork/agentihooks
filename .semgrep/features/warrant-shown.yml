@@ -1,0 +1,32 @@
+rules:
+  - id: feature-warrant-shown
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A canon note shows its warrant wherever a seat reads its notes and the learned listing
+      prints six columns: build a note line from warrant.shown and a listing line from learned_cli.row, never
+      from the bare text. This rule holds only that no module under scripts or hooks prints the aged line with
+      the bare text or the four column listing line, and that the learned command prints no listing line of its
+      own; the tests and the live check hold the printed warrant, the
+      age and warrant columns and the hard gate themselves. The scan of every reader of a note's age hands on
+      only the sources that name the note age module: a source read straight from its path into the reader
+      parses the whole tree, which cost the test tens of CPU seconds and crashed its worker at promotion.
+    pattern-either:
+      - patterns:
+          - pattern: $READ($PATH.read_text(...))
+          - pattern-inside: |
+              def _readers_under(...):
+                  ...
+      - pattern: 'f"- {note_age.label($NOTE, $NOW)}: {$NOTE[''text'']}"'
+      - pattern: 'f"{$NOTE[''seat'']}\t{$NOTE[''number'']}\t{$NOTE[''maturity'']}\t{$NOTE[''text'']}"'
+      - patterns:
+          - pattern: print(...)
+          - pattern-inside: |
+              def _list_learned(...):
+                  ...
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - /tests/swarm/test_warrant_shown.py
+        - '*.test.py'

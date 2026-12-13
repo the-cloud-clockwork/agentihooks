@@ -96,6 +96,8 @@ def test_no_judged_refs_preserves_existing_entries(ports: Mock) -> None:
 
 @pytest.mark.feature("instruction-register-engine")
 def test_partial_source_failure_reports_progress_and_retry_finishes(ports: Mock) -> None:
+    ports.store.put("seat", Instruction("other", "unrelated instruction"), (1.0, 0.0))
+    ports.reset_mock()
     ports.reranker.rerank.return_value = (
         Candidate(Instruction("old", "old instruction"), 1.0),
         Candidate(Instruction("other", "unrelated instruction"), 1.0),
@@ -155,6 +157,7 @@ def test_vector_delete_failure_reports_source_removal_and_retries_idempotently(p
 
 @pytest.mark.feature("instruction-register-engine")
 def test_vector_delete_failure_keeps_later_refs_pending(ports: Mock) -> None:
+    ports.store.put("seat", Instruction("other", "unrelated instruction"), (1.0, 0.0))
     ports.reranker.rerank.return_value = (
         Candidate(Instruction("old", "old instruction"), 1.0),
         Candidate(Instruction("other", "unrelated instruction"), 1.0),
@@ -284,6 +287,7 @@ def test_removal_keeps_an_entry_rewritten_after_the_judge_saw_it(ports: Mock) ->
 
 @pytest.mark.feature("instruction-register-engine")
 def test_a_failed_removal_still_reports_the_refusal_before_it(ports: Mock) -> None:
+    ports.store.put("seat", Instruction("other", "unrelated instruction"), (1.0, 0.0))
     ports.reranker.rerank.return_value = (
         Candidate(Instruction("old", "old instruction"), 1.0),
         Candidate(Instruction("other", "unrelated instruction"), 1.0),
@@ -806,6 +810,7 @@ def test_a_resumed_reason_stays_verbatim_ahead_of_a_later_stage_failure(ports: M
 
 @pytest.mark.feature("instruction-register-engine")
 def test_a_vector_delete_failure_after_a_refusal_reports_the_kept_instruction(ports: Mock) -> None:
+    ports.store.put("seat", Instruction("other", "unrelated instruction"), (1.0, 0.0))
     ports.reranker.rerank.return_value = (
         Candidate(Instruction("old", "old instruction"), 1.0),
         Candidate(Instruction("other", "unrelated instruction"), 1.0),

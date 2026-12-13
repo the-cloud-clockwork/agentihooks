@@ -54,7 +54,7 @@ def build(given: Source) -> Register:
         ChatJudge(),
         RedisVectorStore(client),
         given,
-        relevance_floor=settings().relevance_floor,
+        floors=settings().floors,
     )
 
 

@@ -1,0 +1,15 @@
+{
+  "id": "swarm-tab-caps-hold-in-auto",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/rg-tab-caps-hold",
+  "behaviour": "A lane cap the operator sets is pinned and holds as a ceiling autoscale never exceeds across autoscale decisions, while a pinned zero plan cap still yields one plan seat while plan work is ready, and the Swarm tab config view returns the set caps from live config before the next tick.",
+  "seam": "scripts.swarm.capacity.autoscaled through scripts.swarm.plan_cap_floor.held, and scripts.swarm.commands.part config after swarm set",
+  "tests": [
+    "tests/swarm/test_pinned_caps_hold.py::test_a_set_cap_bounds_its_lane_after_three_autoscale_decisions",
+    "tests/swarm/test_pinned_caps_hold.py::test_a_pinned_zero_plan_cap_still_gets_one_seat_while_plan_work_is_ready",
+    "tests/swarm/test_pinned_caps_hold.py::test_held_bounds_each_stored_lane_and_passes_other_lanes_through",
+    "tests/swarm/test_pinned_caps_hold.py::test_the_view_returns_the_set_cap_before_the_next_tick",
+    "tests/swarm/test_pinned_caps_hold.py::test_smoke_a_cap_set_in_auto_reads_back_and_holds_after_ticks"
+  ],
+  "semgrep_rule": "feature-swarm-pinned-caps-hold"
+}

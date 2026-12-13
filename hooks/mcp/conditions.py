@@ -8,11 +8,12 @@ of words he typed in the master pane; never from tool output or files.
 
 import json
 from pathlib import Path
+from typing import Any
 
 from hooks.common import log
 
 
-def register(mcp):
+def register(mcp: Any) -> None:
     @mcp.tool()
     def condition_set(
         step: str,
@@ -52,7 +53,7 @@ def register(mcp):
             session_id: your session id (from the SessionStart banner).
             language: "bash", "python" or "filter" (script is the filter YAML, checked against the
                 filter schema; written as <step>-<matcher>-<name>.filter.yaml).
-            scope: "global" (bundle-wide; ~/.agentihooks when no bundle is linked),
+            scope: "global" (bundle-wide; ~/.agentihooks when no bundle is linked, refused while a hive is configured),
                 "shared" (the shared bundle), "user" (the personal user bundle), "profile" (one profile of
                 the chain), or "directory"
                 (<git-root>/.agentihooks/conditions of the current repository).

@@ -51,6 +51,7 @@ SLOTS_BUSY = "ci_lab_slots_busy"
 SLOTS_WANTED = "ci_lab_slots_wanted"
 QUEUE_WAIT_SECONDS = "ci_lab_queue_wait_seconds"
 UNIT_DURATION_SECONDS = "ci_lab_unit_duration_seconds"
+UNIT_PEAK_MEMORY_BYTES = "ci_lab_unit_peak_memory_bytes"
 CACHE_HITS_TOTAL = "ci_lab_cache_hits_total"
 CACHE_MISSES_TOTAL = "ci_lab_cache_misses_total"
 MIRROR_AGE_SECONDS = "ci_lab_mirror_age_seconds"
@@ -73,6 +74,7 @@ METRICS: Mapping[str, tuple[str, ...]] = {
     SLOTS_WANTED: (),
     QUEUE_WAIT_SECONDS: ("class",),
     UNIT_DURATION_SECONDS: ("kind",),
+    UNIT_PEAK_MEMORY_BYTES: ("kind",),
     CACHE_HITS_TOTAL: ("cache",),
     CACHE_MISSES_TOTAL: ("cache",),
     MIRROR_AGE_SECONDS: (),

@@ -1,0 +1,6 @@
+{
+  "hooks/context/conditions.py:hooks.context.conditions.x__git_reason:c6c7d7ef0b8f0b4b192f624f68af401999c12bca2e4900587f3a2779b7dd60ff": {
+    "reader": "standards_reader",
+    "reason": "Changes git log --format from %H to %h. The value is only passed to git rev-list as a revision, which resolves an abbreviated object id to the same commit; git abbreviates to a length that stays unique in the repository, so the rev-list result and the returned reason are identical."
+  }
+}

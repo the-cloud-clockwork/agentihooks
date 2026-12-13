@@ -8,14 +8,12 @@ agentihooks swarm <id> close [--note TEXT] [--now] | reopen | remove
 agentihooks swarm <id> snapshot | shutdown | restore [--from FILE]
 agentihooks swarm <id> take-master [--replace] | master up | master move --to HIVE
 agentihooks swarm <id> set KEY=VALUE | autoscale | verdict | freeze | focus | unfreeze
-agentihooks swarm <id> learned [--all]  caller notes and shared guidance; --all lists every seat
-agentihooks swarm <id> learned TEXT [--maturity data|note|insight|canon]
+agentihooks swarm <id> learned [--all] | TEXT [--maturity data|note|insight|canon]  --all lists every seat's notes
 agentihooks swarm <id> promote SEAT NUMBER insight|canon --reason TEXT | retire SEAT NUMBER --reason TEXT
 agentihooks swarm <id> culture add TEXT | culture set FILE | culture show | reindex
 Agent identity comes from --as or AGENTIHOOKS_AGENT_NAME.
 Agent work: issue URL | pr URL | branch | publish | review | done | block NOTE | progress | wait
-Continuity: handoff DOC | park DOC | ready DOC | restack | confirm-handoff | restore-decision
-Use each command's --help for its arguments.
+Continuity: handoff DOC | park DOC | ready DOC | restack | confirm-handoff | restore-decision. Use --help for arguments.
 """
 
 import argparse
@@ -58,7 +56,7 @@ from scripts.hive import scope
 from scripts.inbox import exits, outbox
 from scripts.inbox import relay as relay
 from scripts.inbox import wake as wake
-from scripts.inbox.seats import CANON, SeatError, is_seat, seat_address
+from scripts.inbox.seats import CANON
 from scripts.inbox.seats import DEFAULT_MATURITY as DEFAULT_MATURITY
 from scripts.inbox.seats import MATURITIES as MATURITIES
 from scripts.inbox.store import InboxError, InboxStore
@@ -141,7 +139,7 @@ from scripts.swarm.health import findings as health
 from scripts.swarm.ledger_client import FreezeWords, LedgerClient, LedgerGone, LedgerRefused
 from scripts.swarm.pull_head import PULL_SECONDS as PULL_SECONDS
 from scripts.swarm.pull_head import PullHead, pull_branch
-from scripts.swarm.runtime import REPO_VARIABLE, HerdrRuntime, deferring
+from scripts.swarm.runtime import MASTER_LANES, REPO_VARIABLE, HerdrRuntime, deferring
 from scripts.swarm.status import (
     agent_hive,
     auto_snapshot,
@@ -154,6 +152,7 @@ from scripts.swarm.status import (
     transport,
     verdict_store,
     wait_label,
+    warrant_text,
 )
 from scripts.swarm.store import (
     APP_SERVER_TRANSPORT,
@@ -166,6 +165,7 @@ from scripts.swarm.store import (
     EVENTS_ENGINE,
     FULL,
     MASTER,
+    ONLY_MASTER_CULTURE,
     AgentRecord,
     RedisStore,
     SwarmConfig,
@@ -184,7 +184,7 @@ from scripts.swarm_ledger import (
     task_branches,
     workflow_task,
 )
-from scripts.swarm_v2 import front_door, master_scale, masters
+from scripts.swarm_v2 import front_door, master_scale, masters, slave_seats
 from scripts.swarm_v2.runtime.routed import routed
 from scripts.tick import engine, hook_reads, pool
 from scripts.tick import registry as step_registry
@@ -1221,7 +1221,9 @@ def on_ledger_host(slug: str, environ: MutableMapping[str, str] = os.environ) ->
         environ.pop(hosted_probe.HOSTED_ENV)
 
 
-def cmd_master(store, args):
+def cmd_master(store: RedisStore, args: argparse.Namespace) -> None:
+    if args.action == "revive":
+        return slave_seats.command(store, args, _master_or_operator)
     if args.action == "move":
         print(json.dumps(master_move.order(store, args.slug, args.to, now_ms())))
         return
@@ -1672,6 +1674,7 @@ def cmd_status(store: Any, args: Any) -> None:
         print(
             f"gate  {modes.label(row['kind'])}  {row.get('gate')}  {row.get('agent')}  {row.get('task')}  {row.get('reason')}"
         )
+    sys.stdout.write(warrant_text(args.slug))
 
 
 def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
@@ -1815,7 +1818,9 @@ def _caller(args):
     return args.name or Who.from_env().name
 
 
-def _master_or_operator(store, args, message):
+def _master_or_operator(
+    store: RedisStore, args: argparse.Namespace, message: str, lanes: frozenset[str] = frozenset({MASTER})
+) -> str:
     store.config(args.slug)
     name = _caller(args)
     if name in ("", "operator"):
@@ -1824,7 +1829,7 @@ def _master_or_operator(store, args, message):
             return "operator"
         name = session.name
     agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if agent is None or agent.lane != MASTER:
+    if agent is None or agent.lane not in lanes:
         raise SwarmError(message)
     return name
 
@@ -2626,69 +2631,64 @@ def _own_rows(ledger, slug, task_id):
 def cmd_learned(store: Any, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
+    if args.retired and (args.text or args.prune):
+        raise SwarmError(learned_cli.RETIRED_LISTS)
     if args.prune:
         _master_or_operator(store, args, "only the master or the operator prunes learned notes")
         learned_cli.prune(store, args, now_ms())
         return
     if not args.text:
         seat = "" if args.all else _seat(_me(store, args))
-        _list_learned(store, args.slug, seat, all_seats=args.all)
+        _list_learned(store, args.slug, seat, all_seats=args.all, retired=args.retired)
         return
     agent = _me(store, args)
-    if args.maturity == CANON and agent.lane != MASTER:
+    if args.maturity == CANON and agent.lane not in MASTER_LANES:
         raise SwarmError(ONLY_MASTER_CANON)
     if not re.fullmatch(r".*\w.*\bbecause\b.*\w.*", args.text, re.IGNORECASE | re.DOTALL):
         raise SwarmError("a learned note needs a because clause with a reason")
     if refused := quarantine.patch_refusal(args.text):
         raise SwarmError(refused)
-    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms())
+    learned_cli.learn(store, _seat(agent), agent.name, args, now_ms(), args.warrant, agent)
 
 
-def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool) -> None:
+def _list_learned(store: Any, slug: str, seat: str, *, all_seats: bool, retired: bool) -> None:
+    from scripts.swarm import learned_cli
+
     store.config(slug)
-    for note in store.memory.scoped(slug, seat, all_seats=all_seats):
-        print(f"{note['seat']}\t{note['number']}\t{note['maturity']}\t{note['text']}")
+    learned_cli.listing(store.memory.scoped(slug, seat, all_seats=all_seats, retired=retired), now_ms(), retired)
 
 
-def cmd_promote(store, args):
+def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
+    canon = args.maturity == CANON
+    lanes = frozenset({MASTER})
+    name = _master_or_operator(store, args, ONLY_MASTER_CANON, lanes) if canon else _caller(args) or "operator"
     store.config(args.slug)
-    name = _caller(args)
-    agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if args.maturity == CANON and agent is not None and agent.lane != MASTER:
-        raise SwarmError(ONLY_MASTER_CANON)
-    seat = _swarm_seat(args.slug, args.seat)
-    try:
-        entry = store.memory.promote(seat, args.number, args.maturity, name or "operator", args.reason, now_ms())
-    except SeatError as exc:
-        raise SwarmError(str(exc)) from exc
-    print(json.dumps({"seat": seat, "number": args.number, "maturity": entry["maturity"]}))
+    learned_cli.promote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
 
-def cmd_retire(store, args):
-    store.config(args.slug)
-    name = _caller(args) or "operator"
-    agent = next((a for a in store.agents(args.slug) if a.name == name), None)
-    if agent is not None and agent.lane != MASTER:
-        raise SwarmError(ONLY_MASTER_RETIRE)
-    seat = _swarm_seat(args.slug, args.seat)
-    try:
-        store.memory.retire(seat, args.number, name, args.reason, now_ms())
-    except SeatError as exc:
-        raise SwarmError(str(exc)) from exc
-    print(json.dumps({"seat": seat, "number": args.number, "retired": True}))
+def cmd_retire(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
+    name = _master_or_operator(store, args, ONLY_MASTER_RETIRE, MASTER_LANES)
+    learned_cli.retire(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
 
-def _swarm_seat(slug, seat):
-    address = seat if is_seat(seat) else seat_address(slug, seat)
-    if not address.endswith(f"@{slug}"):
-        raise SwarmError(f"{seat} is not a seat of swarm {slug}")
-    return address
+def cmd_demote(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
+    name = _master_or_operator(store, args, learned_cli.ONLY_MASTER_DEMOTE, MASTER_LANES)
+    learned_cli.demote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
 
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import instruction_cli
 
-    instruction_cli.culture(store, args, _read)
+    by = ""
+    if args.action != "show":
+        by = _master_or_operator(store, args, ONLY_MASTER_CULTURE, MASTER_LANES)
+    instruction_cli.culture(store, args, _read, by)
 
 
 def cmd_reindex(store: RedisStore, args: argparse.Namespace) -> None:

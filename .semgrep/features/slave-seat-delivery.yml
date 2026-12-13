@@ -1,0 +1,20 @@
+rules:
+  - id: feature-slave-seat-delivery
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Pool admission must use the final delivery address. Preserve inbox escalation
+      provenance through direct rerouting and keep pooled escalations on masters.
+    pattern-either:
+      - pattern: self.pool.masters_for($SENDER, requested)
+      - patterns:
+          - pattern: slave_seats.reroute_item($REDIS, $SENDER, $ADDRESS, ...)
+          - pattern-not: slave_seats.reroute_item($REDIS, $SENDER, $ADDRESS, ..., ref=$REF, ...)
+      - pattern: |
+          if $ADDRESS and $PIPE.hget($KEY, "occupant"):
+              delivered = $ADDRESS
+    paths:
+      include:
+        - /scripts/inbox/store.py
+        - /scripts/inbox/pool.py
+        - slave-seat-delivery.test.py

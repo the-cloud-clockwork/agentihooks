@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:f1c3e1e0490a75e7c60d5a4ba4492ad45d7afb4e2cf2461ea216dd4c4210bdc9": {
+    "reader": "standards-reader",
+    "reason": "XX separators retain every complete problem message and newline; cosmetic failure formatting only."
+  }
+}

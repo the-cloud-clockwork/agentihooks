@@ -42,5 +42,6 @@ def test_the_plan_job_uses_only_its_local_actions_and_takes_shards_from_refine_f
         "./.workflow-revision/.github/actions/nats-server",
         "./.workflow-revision/.github/actions/browser-cache",
         "./.workflow-revision/.github/actions/retry-upload",
+        "./.workflow-revision/.github/actions/setup-uv",
     }
     assert plan["outputs"]["shards"] == "${{ steps.refine.outputs.shards || steps.plan.outputs.shards }}"

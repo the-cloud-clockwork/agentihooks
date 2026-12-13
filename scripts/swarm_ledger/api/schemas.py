@@ -282,7 +282,7 @@ def check_operations(payload: dict, core: ModuleType, task_ids: tuple) -> list:
     return operations
 
 
-UNGUARDED = ("ack", "task_add")
+UNGUARDED = ("ack", "join", "task_add")
 
 
 def target(op: dict) -> str:

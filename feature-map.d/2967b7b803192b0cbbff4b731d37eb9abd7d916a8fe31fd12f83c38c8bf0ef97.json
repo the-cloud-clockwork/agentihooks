@@ -1,0 +1,12 @@
+{
+  "id": "probe-state-isolated-across-test-directories",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3003",
+  "behaviour": "Every test directory receives a fresh configuration probe registry, so a live mock retained by a root or hive test never suppresses a later real snapshot or contaminates another root test.",
+  "seam": "root pytest fixture over config_probes.RUNNING and ordered root and hive test execution",
+  "tests": [
+    "tests/test_probe_isolation.py::test_a_root_test_starts_with_an_empty_probe_map",
+    "tests/test_probe_isolation.py::test_the_next_root_test_gets_a_fresh_probe_map",
+    "tests/test_probe_isolation.py::test_probe_registry_isolation_spans_root_and_hive_tests"
+  ]
+}

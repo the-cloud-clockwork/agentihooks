@@ -10,7 +10,7 @@ from typing import Any
 
 from scripts.hive import registry
 from scripts.swarm import bottleneck_status, execution_card, lease
-from scripts.swarm.store import RedisStore
+from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_v2.herdr import visibility
 
 TRANSFERS_PUBLISHED = 100
@@ -134,6 +134,34 @@ def published_findings(store: RedisStore, slug: str) -> list[dict[str, Any]] | N
     return json.loads(raw or "{}").get("status", {}).get("findings")  # pyright: ignore[reportUnknownArgumentType]
 
 
+LIVE_FIELDS = (
+    "scaling",
+    "caps_pinned",
+    "max_eng",
+    "max_ci",
+    "max_plan",
+    "masters_step",
+    "effort_min",
+    "effort_max",
+    "focus_weight",
+    "claude_model",
+    "codex_model",
+)
+
+
+def live_config(status: dict[str, Any], config: SwarmConfig) -> dict[str, Any]:
+    """The swarm config the page shows: the one the last tick published, with the control state and every Swarm tab
+    control it carries read from the stored config as it is now, so a cap, effort or state set since that tick reads
+    back at once."""
+    stored = config.__dict__
+    published = status.get("config", stored)
+    live = {key: stored[key] for key in LIVE_FIELDS if key in published and key in stored} | {
+        "state": config.state,
+        "autonomy": config.autonomy,
+    }
+    return {**published, **live}
+
+
 def view(store: RedisStore, slug: str) -> dict:
     from scripts.swarm import context_view, lifecycle, quota_refresh, recovery_view, tick_activity
 
@@ -149,7 +177,7 @@ def view(store: RedisStore, slug: str) -> dict:
         **status,
         "last_tick_activity": tick_activity.read(store, slug),
         "top_bottleneck": bottleneck_status.report(store, slug, now),
-        "config": {**status.get("config", config.__dict__), "state": config.state, "autonomy": config.autonomy},
+        "config": live_config(status, config),
         "commands": rows(store, slug),
         "terminals": terminals,
         "executions": executions,
@@ -166,8 +194,7 @@ def part(store: RedisStore, slug: str, name: str) -> dict[str, Any]:
     data = shared_published(store, slug)
     status = data.get("status", {"agents": [], "tasks": {}})
     if name == "config":
-        config = store.config(slug)
-        value = {**status.get("config", config.__dict__), "state": config.state, "autonomy": config.autonomy}
+        value = live_config(status, store.config(slug))
     elif name in ("quota", "executions", "ledger_state_projection_errors", "lifecycle"):
         value = stored_part(store, slug, name, status)
     elif name in status:

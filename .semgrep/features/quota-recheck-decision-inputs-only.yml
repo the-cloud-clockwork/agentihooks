@@ -1,0 +1,26 @@
+rules:
+  - id: feature-quota-recheck-decision-inputs-only
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The quota refresh staleness recheck compares only the numeric snapshot, heads, reservations
+      and details minus the live host sample the decision uses. Never widen snapshot_authority to
+      carry the whole gather() result, never compare found/fresh directly instead of through
+      snapshot_authority, never keep a "host" key in the compared details, stripped reason or
+      not, and never keep autoscale's "reason" text either — it restates the same live host room
+      number in prose, so it jitters between the two gather() calls just like the host dict it
+      sits beside. Unrelated ledger or agent-record churn, host-sample jitter and the reason text
+      alike must not raise RevisionConflict.
+    paths:
+      include:
+        - /scripts/tick/quota_path.py
+        - quota-recheck-decision-inputs-only.test.py
+    pattern-either:
+      - pattern: 'return {**$FOUND, "details": $DETAILS}'
+      - pattern: found != fresh
+      - pattern: fresh != found
+      - pattern: found == fresh
+      - pattern: fresh == found
+      - pattern: 'details = {**$DETAILS, "host": $HOST}'
+      - pattern: '$DETAILS["autoscale"] = {**$SCALED, "host": $HOST}'
+      - pattern: '$DETAILS["autoscale"] = {$K: $V for $K, $V in $X.items() if $K != "host"}'

@@ -1,0 +1,20 @@
+{
+  "id": "master-revive-shared-budget",
+  "origin": "regression",
+  "operator_words": "protect the slave against regression and give slaves retries so a slave is never down, the same as the master. When a master is down, the slave's first priority is to bring its master back.",
+  "ordered_at": "2026-12-12",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-revive-by-slave",
+  "behaviour": "Master respawns share one budget per master seat with the night watch, kept in the night watch state: three in a rolling hour, at least five minutes apart; the front door uses the night watch's own respawn list, so a slave revive and a night watch respawn count alike; a refused revive names the next allowed time; a take that loses its compare and set to a concurrent writer reads the budget again; a due night watch respawn of the front door also waits five minutes after a slave revive.",
+  "seam": "scripts.swarm.health.night_watch.take_respawn, scripts.swarm.health.night_watch.next_respawn_ms, scripts.swarm.health.night_watch.respawn_key, scripts.swarm_v2.slave_seats.revive, scripts.tick.night_watch._seat",
+  "semgrep_rule": "feature-master-revive-shared-budget",
+  "tests": [
+    "tests/tick/steps/test_master_revive.py::test_a_revive_inside_five_minutes_of_the_last_respawn_names_the_next_allowed_time",
+    "tests/tick/steps/test_master_revive.py::test_the_night_watch_respawns_count_against_the_slave_revive",
+    "tests/tick/steps/test_master_revive.py::test_a_numbered_seat_keeps_its_own_budget_list",
+    "tests/tick/steps/test_master_revive.py::test_the_take_bumps_the_night_watch_generation_and_drops_respawns_older_than_an_hour",
+    "tests/tick/steps/test_master_revive.py::test_next_respawn_time_follows_three_an_hour_five_minutes_apart",
+    "tests/tick/steps/test_master_revive.py::test_a_take_that_loses_its_compare_and_set_reads_the_budget_again",
+    "tests/tick/steps/test_master_revive.py::test_a_take_that_keeps_losing_waits_one_revive_gap",
+    "tests/tick/test_night_watch_worker.py::test_a_due_night_watch_respawn_waits_five_minutes_after_a_slave_revive"
+  ]
+}

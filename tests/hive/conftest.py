@@ -17,13 +17,6 @@ def _no_headroom_thread(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _fresh_config_probes(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.hive import config_probes
-
-    monkeypatch.setattr(config_probes, "RUNNING", {})
-
-
-@pytest.fixture(autouse=True)
 def _no_bus_scheduler_state(monkeypatch):
     from scripts.events import scheduler_state
 

@@ -1,0 +1,16 @@
+# ok: operator-rules-page-generated
+---
+# ok: operator-rules-page-generated
+title: Operator rules
+# ok: operator-rules-page-generated
+## operator-0123456789abcdef
+# ok: operator-rules-page-generated
+> - words inside the quote may start with a dash
+# ok: operator-rules-page-generated
+Date: unknown. Source: `.claude/rules/worktrees.md`.
+# ruleid: operator-rules-page-generated
+- a hand written rule
+# ruleid: operator-rules-page-generated
+| id | words |
+# ruleid: operator-rules-page-generated
+1. a numbered hand written rule

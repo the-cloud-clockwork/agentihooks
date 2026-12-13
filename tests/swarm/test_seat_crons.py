@@ -646,3 +646,104 @@ def test_an_email_state_without_an_explicit_off_keeps_the_live_email_cron(
         f"warning: the master seat crons of sw keep the {EMAIL} cron without an enabled {where.email}"
         in capsys.readouterr().err
     )
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_on_slave_placed_adds_the_slave_report_cron(env: Env) -> None:
+    created()
+    slave = "slave@sw"
+    seat_crons.on_slave_placed(SLUG, slave, SEAT)
+    assert schedules(slave) == [seat_crons.SLAVE_REPORT.expression]
+    view = next(v for v in aimed(slave) if v["expression"] == seat_crons.SLAVE_REPORT.expression)
+    assert "--fyi" in view["payload"] and SEAT in view["payload"]
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_on_slave_retired_cancels_the_slave_report_cron(env: Env) -> None:
+    created()
+    slave = "slave@sw"
+    seat_crons.on_slave_placed(SLUG, slave, SEAT)
+    by_hand(NUDGE, slave)
+    seat_crons.on_slave_retired(SLUG, slave)
+    assert schedules(slave) == []
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_on_slave_placed_warns_with_the_slug_and_the_right_word_when_the_scheduler_errs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing_ensure(on: object, slave: str, master: str) -> None:
+        raise SwarmError("no host")
+
+    monkeypatch.setattr(seat_crons, "ensure_slave", failing_ensure)
+    seat_crons.on_slave_placed(SLUG, "slave@sw", SEAT)
+    assert capsys.readouterr().err == f"warning: the master seat crons of {SLUG} were not ensured: no host\n"
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_on_slave_retired_warns_with_the_slug_and_the_right_word_when_the_scheduler_errs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing_cancel(on: object, slave: str) -> None:
+        raise SwarmError("no host")
+
+    monkeypatch.setattr(seat_crons, "cancel_slave", failing_cancel)
+    seat_crons.on_slave_retired(SLUG, "slave@sw")
+    assert capsys.readouterr().err == f"warning: the master seat crons of {SLUG} were not cancelled: no host\n"
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_ensure_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.bus import StateStore
+
+    created()
+    on = seat_crons.scheduler()
+    real_held = seat_crons.held
+    captured: list[str] = []
+
+    def spying_held(state: StateStore, name: str, wait_s: float) -> object:
+        captured.append(name)
+        return real_held(state, name, wait_s)
+
+    monkeypatch.setattr(seat_crons, "held", spying_held)
+    seat_crons.ensure_slave(on, "slave@sw", SEAT)
+    assert captured == [on.name(seat_crons.LOCK)]
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_cancel_slave_takes_its_lock_by_the_seat_crons_lock_name(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.bus import StateStore
+
+    created()
+    on = seat_crons.scheduler()
+    real_held = seat_crons.held
+    captured: list[str] = []
+
+    def spying_held(state: StateStore, name: str, wait_s: float) -> object:
+        captured.append(name)
+        return real_held(state, name, wait_s)
+
+    monkeypatch.setattr(seat_crons, "held", spying_held)
+    seat_crons.ensure_slave(on, "slave@sw", SEAT)
+    captured.clear()
+    seat_crons.cancel_slave(on, "slave@sw")
+    assert captured == [on.name(seat_crons.LOCK)]
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_ensure_slave_keeps_one_schedule_across_a_repeated_call(env: Env) -> None:
+    created()
+    slave = "slave@sw"
+    on = seat_crons.scheduler()
+    seat_crons.ensure_slave(on, slave, SEAT)
+    first = ids(slave)
+    seat_crons.ensure_slave(on, slave, SEAT)
+    assert ids(slave) == first
+
+
+@pytest.mark.feature("slave-report-cron")
+def test_slave_report_cron_is_every_thirty_minutes_and_fyi_only() -> None:
+    assert seat_crons.SLAVE_REPORT.expression == "9,39 * * * *"
+    text = seat_crons.SLAVE_REPORT.prompt.format(master=FRONT)
+    assert "--fyi" in text
+    assert FRONT in text

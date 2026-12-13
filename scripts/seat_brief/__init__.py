@@ -40,7 +40,12 @@ def build_parser() -> argparse.ArgumentParser:
     """The agentihooks seat command line; every command reads only."""
     parser = argparse.ArgumentParser(prog="agentihooks seat", description="Read the seat this session holds.")
     parser.set_defaults(page=1)
+    parser.set_defaults(read=seat_text)
     commands = parser.add_subparsers(required=True)
+    show = commands.add_parser(
+        "show", help="Print the seat address this session holds, an empty line when it holds none"
+    )
+    show.set_defaults(read=address_text)
     brief = commands.add_parser("brief", help="Print culture, continuity and newest notes within a byte budget")
     brief.set_defaults(show=brief_text)
     notes = commands.add_parser("notes", help="Print the notes the brief left out, one page within the byte budget")
@@ -48,6 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
     notes.set_defaults(show=notes_page)
     commands.add_parser("handoff", help="Print the seat's whole handoff").set_defaults(show=handoff_text)
     commands.add_parser("recap", help="Print the seat's whole latest recap").set_defaults(show=recap_text)
+    checkpoints = commands.add_parser("checkpoints", help="Print newest master interaction records")
+    checkpoints.add_argument("--limit", type=int, default=3)
+    checkpoints.set_defaults(read=checkpoint_text)
     return parser
 
 
@@ -201,8 +209,28 @@ def paged(notes: tuple[str, ...], max_bytes: int) -> list[tuple[str, ...]]:
     return [tuple(page) for page in pages]
 
 
+def checkpoint_text(args: argparse.Namespace, environ: Mapping[str, str]) -> str:
+    from scripts.swarm import checkpoints
+
+    if args.limit < 1:
+        raise ValueError("checkpoint limit must be positive")
+    seat = sources.address(environ)
+    if not seat.startswith("master@"):
+        return NONE
+    return checkpoints.latest(seat.removeprefix("master@"), args.limit) or NONE
+
+
 def brief_text(brief: sources.Brief, max_bytes: int, *_: object) -> str:
-    return render(brief, max_bytes)
+    if not brief.seat.startswith("master@"):
+        return render(brief, max_bytes)
+    from scripts.swarm import checkpoints
+
+    records = checkpoints.latest(brief.seat.removeprefix("master@"))
+    if not records:
+        return render(brief, max_bytes)
+    part = Part("Checkpoints", records, "agentihooks seat checkpoints")
+    prefix = f"Checkpoints:\n{fit(part, max_bytes // 3)}\n"
+    return prefix + render(brief, max_bytes - len(prefix.encode("utf-8")))
 
 
 def notes_page(brief: sources.Brief, max_bytes: int, page: int) -> str:
@@ -221,14 +249,23 @@ def recap_text(brief: sources.Brief, *_: object) -> str:
     return brief.recap.strip() or NONE
 
 
+def seat_text(args: argparse.Namespace, environ: Mapping[str, str]) -> str:
+    """The seat command's text read from the seat's brief, or the no seat line."""
+    source = sources.find(environ)
+    brief = source.brief() if source else None
+    budget = int(environ.get("AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES", str(DEFAULT_MAX_BYTES)))
+    return args.show(brief, budget, args.page) if brief else NO_SEAT
+
+
+def address_text(_: argparse.Namespace, environ: Mapping[str, str]) -> str:
+    return sources.address(environ)
+
+
 def main(argv: list[str], environ: Mapping[str, str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     environ = os.environ if environ is None else environ
     try:
-        source = sources.find(environ)
-        brief = source.brief() if source else None
-        budget = int(environ.get("AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES", str(DEFAULT_MAX_BYTES)))
-        output = args.show(brief, budget, args.page) if brief else NO_SEAT
+        output = args.read(args, environ)
     except (SwarmError, OSError, ValueError, *store_errors()) as exc:
         print(f"seat brief: {exc}", file=sys.stderr)
         return 1

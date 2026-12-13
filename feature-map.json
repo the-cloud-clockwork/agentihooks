@@ -2,6 +2,71 @@
   "fragments": true,
   "features": [
     {
+      "id": "merge-queue-checks-timed-out-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-requeue-timed-out-head",
+      "behaviour": "An unchanged pull request head may queue again when its last merge group run was cancelled and GitHub removed the pull request from the merge queue for checks timed out after the newest run of that group began, every job page lists and no job other than the Queue gate summary concluded failure, timed out or startup failure; no failure log is read for that group. A cancelled job without a start time, another removal reason, a removal no newer than the run, an unreadable removal, incomplete job pages, an unknown job conclusion, a failed job or a group run that did not end cancelled keep the refusal.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner replaying the recorded cancelled merge group and answering the pull request's latest merge queue removal",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_the_recorded_checks_timed_out_group_lets_the_unchanged_head_queue",
+        "tests/swarm/test_queue_exit.py::test_a_failed_job_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_another_removal_reason_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_removal_no_newer_than_the_group_run_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_removal_before_the_newest_run_of_the_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_an_unreadable_removal_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_incomplete_job_pages_in_the_timed_out_group_still_refuse",
+        "tests/swarm/test_queue_exit.py::test_an_empty_job_listing_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_an_unknown_job_conclusion_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_without_a_start_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_timed_out_removal_after_a_failed_group_run_still_refuses_without_reading_it"
+      ]
+    },
+    {
+      "id": "swarm-canon-promotion-authority",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-no-canon",
+      "behaviour": "Canon promotion refuses slave callers without changing the note, while master and operator callers remain accepted.",
+      "seam": "agentihooks swarm promote canon caller check",
+      "tests": [
+        "tests/swarm/test_knowledge_authority.py::test_only_the_master_or_operator_promotes_to_canon"
+      ]
+    },
+    {
+      "id": "ci-image-uv",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2719",
+      "behaviour": "Unprotected self hosted CI verifies the exact uv release supplied by the runner image without downloading it; hosted jobs retain pinned setup and restored environments keep their setup shortcut.",
+      "seam": "shared CI uv setup and workflow callers",
+      "tests": [
+        "tests/test_ci_image_uv.py::test_self_hosted_uv_callers_use_the_shared_action",
+        "tests/test_ci_image_uv.py::test_shared_uv_downloads_only_on_hosted_runners",
+        "tests/test_ci_image_uv.py::test_replay_head_gets_uv_from_the_workflow_revision",
+        "tests/test_ci_image_uv.py::test_image_uv_checks_the_exact_version"
+      ]
+    },
+    {
+      "id": "count-floor-synthetic-collection-isolation",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-count-floor-test-overhead",
+      "behaviour": "Synthetic count floor fixture trees collect real tests in separate processes without loading unrelated installed pytest plugins.",
+      "seam": "count floor synthetic collection environment fixture",
+      "tests": [
+        "tests/test_count_floor.py::test_synthetic_collectors_skip_unrelated_plugin_autoload"
+      ],
+      "semgrep_rule": "feature-count-floor-fixture-isolation"
+    },
+    {
+      "id": "count-floor-fixture-collection-reuse",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-count-floor-test-overhead",
+      "behaviour": "Synthetic count floor admission fixtures capture the floor directly and reuse only successful identical real collections, with independent returned lists and fresh collection for changed inputs, selection or environment, side effects, symlinks, persistent caches and unsuccessful collections.",
+      "seam": "_floor direct capture and _collect_fixtures collection reuse",
+      "tests": [
+        "tests/test_count_floor.py::test_fixture_collection_reuses_only_successful_identical_inputs"
+      ],
+      "semgrep_rule": "feature-count-floor-fixture-cli-startup"
+    },
+    {
       "id": "protected-current-lab-verdict-transport",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-stale-outputs",
@@ -427,7 +492,7 @@
       "id": "lab-shadow-reusable-caller-pairing",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2804",
-      "behaviour": "Shadow discovery groups reusable static jobs by their calling job, so a bare semgrep lab verdict pairs with all three Actions children in the report and recorder. Any failed child fails the report group, a running or cancelled child excludes the head, and the latest child completion determines the Actions completion time. Explicit labelled mapping collections retain their existing behavior.",
+      "behaviour": "Shadow discovery groups reusable static jobs by their calling job, so a bare semgrep lab verdict pairs with all four Actions children in the report and recorder. Any failed child fails the report group, a running or cancelled child excludes the head, and the latest child completion determines the Actions completion time. Explicit labelled mapping collections retain their existing behavior.",
       "seam": "scripts.ci_lab.shadow.static_jobs and Shadow.observe, and scripts.ci_lab.shadow_report.head using the discovered workflow jobs",
       "tests": [
         "tests/ci_lab/test_shadow_report.py::test_bare_semgrep_pairs_with_all_reusable_actions_jobs",
@@ -816,6 +881,17 @@
       ]
     },
     {
+      "id": "lab-lease-manifest-store-bounded",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-hang",
+      "behaviour": "A lease reads a unit's stored manifest through an object store client with five second connect and read timeouts and one attempt, so a MinIO that accepts and never answers fails the lease call well inside the worker's sixty second lease timeout instead of holding the lease handler thread.",
+      "seam": "Scheduler service manifests port, storage limits, stored_manifest and Leases",
+      "tests": [
+        "tests/ci_lab/test_lease_store_timeout.py::test_a_lease_fails_within_its_store_timeout_when_minio_stalls",
+        "tests/ci_lab/test_lease_store_timeout.py::test_building_the_lease_store_client_leaves_the_shared_limits_unchanged"
+      ]
+    },
+    {
       "id": "lab-manifest-records-bounded",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-manifest-restore-redis-flood",
@@ -1165,7 +1241,7 @@
       "id": "lab-pull-request-reusable-job-units",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2722",
-      "behaviour": "A hotfix or pull request grade frames each job its Gate Required rules require with the job's own units and the units of every reusable workflow job it calls, which the mirror expander files under the calling job, a slash and the called job, so the Tests workflow's semgrep job grades its scan, feature tests and charts units under semgrep instead of framing semgrep as a gate with no units, which passes, or posting it as skipped when it is authoritative. Promotion and backfill grades keep the labelled keys.",
+      "behaviour": "A hotfix or pull request grade frames each job its Gate Required rules require with the job's own units and the units of every reusable workflow job it calls, which the mirror expander files under the calling job, a slash and the called job, so the Tests workflow's semgrep job grades its scan, gates, feature tests and charts units under semgrep instead of framing semgrep as a gate with no units, which passes, or posting it as skipped when it is authoritative. Promotion and backfill grades keep the labelled keys.",
       "seam": "scripts.ci_lab.scheduler.frame over a gates mapping that holds units under labelled reusable workflow job keys",
       "tests": [
         "tests/ci_lab/test_skipped_gates.py::test_a_pull_request_frame_grades_each_reusable_workflow_job_under_the_job_that_calls_it"
@@ -1947,6 +2023,53 @@
         "tests/test_conditions.py::TestPreToolUseEnvelope::test_auto_mode_drops_rewrite_without_decision",
         "tests/test_conditions.py::TestPreToolUseEnvelope::test_auto_mode_explicit_allow_applies_rewrite",
         "tests/test_conditions.py::TestPreToolUseEnvelope::test_explicit_ask_without_rewrite_is_emitted"
+      ]
+    },
+    {
+      "id": "conditions-local-only-detected",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/rg-conditions-guard",
+      "behaviour": "Hives load conditions only from the root bundle in git. agentihooks conditions --local-only names every active condition whose file is in the runtime store, a shared or user bundle or a linked profile, or a bundle, profile or repo file that is untracked, modified or not on origin's default branch, and exits 1 when any exist and 0 when none do; it refuses --step, --tool and --command with exit 2. A condition_set while a hive is configured (hive id or URL in the environment, a saved hive env file or a valid seeded hive id) refuses every layer a hive never loads, the runtime store fallback included, and names agentihooks init --bundle; without a hive the fallback stays and clearing a global condition is never refused.",
+      "seam": "conditions.local_only over conditions.inventory, conditions.hive_configured, conditions.create_condition scope global, and the install conditions command",
+      "semgrep_rule": "feature-conditions-target-dir",
+      "tests": [
+        "tests/test_conditions_local_only.py::TestRuntimeFallbackWithoutAHive::test_global_without_a_bundle_or_hive_lands_in_the_runtime_store",
+        "tests/test_conditions_local_only.py::TestRuntimeFallbackWithoutAHive::test_clearing_a_global_condition_works_with_a_hive_set",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_global_write_with_a_hive_and_no_bundle_is_refused",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_saved_hive_env_counts_as_a_configured_hive",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_no_hive_settings_means_no_hive",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_seeded_hive_id_counts_as_a_configured_hive",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_an_installation_without_a_hive_id_is_not_a_hive",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_swarm_hive_id_counts_as_a_configured_hive",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_global_write_with_a_hive_and_a_bundle_goes_to_the_bundle",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_runtime_condition_is_listed_and_fails_the_check",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_committed_and_pushed_bundle_condition_passes",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_an_uncommitted_bundle_condition_is_listed",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_modified_bundle_condition_is_listed",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_an_unpushed_bundle_condition_is_listed",
+        "tests/test_conditions_local_only.py::TestCommand::test_the_local_only_option_parses_and_defaults_off",
+        "tests/test_conditions_local_only.py::TestCommand::test_the_report_names_each_condition_and_returns_one",
+        "tests/test_conditions_local_only.py::TestCommand::test_an_empty_report_returns_zero",
+        "tests/test_conditions_local_only_smoke.py::test_the_smoke_lists_a_runtime_condition_then_passes_once_it_is_gone",
+        "tests/test_conditions_local_only.py::TestCommand::test_local_only_refuses_the_step_and_tool_filters",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_malformed_seeded_hive_id_is_not_a_hive",
+        "tests/test_conditions_local_only.py::TestHiveRefusal::test_a_shared_scope_write_with_a_hive_is_refused",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_condition_pushed_only_to_a_feature_branch_is_listed",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_a_pushed_shared_bundle_condition_is_listed",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_an_unpushed_commit_restoring_the_pushed_content_is_listed",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_profiles_count_only_inside_the_root_bundle_repo",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_repo_files_outside_git_or_without_origin_are_named",
+        "tests/test_conditions_local_only.py::TestLocalOnlyListing::test_the_command_refuses_a_step_filter_with_local_only",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_origin_head_names_a_default_branch_outside_the_fallbacks",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_checkout_behind_origin_on_the_condition_is_listed",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_file_name_that_looks_like_an_option_is_read_as_a_path",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_an_unknown_layer_is_named_by_its_source",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_no_root_bundle_means_no_root_repo",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_built_in_entries_are_skipped_and_later_entries_still_listed",
+        "tests/test_conditions_local_only.py::TestCommandOptions::test_the_options_keep_their_choices_defaults_and_help",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_dash_named_condition_behind_origin_is_listed",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_checkout_without_origin_has_an_empty_default",
+        "tests/test_conditions_local_only.py::TestGitReasonEdges::test_a_profile_write_inside_the_root_bundle_is_allowed_with_a_hive"
       ]
     },
     {
@@ -7463,6 +7586,34 @@
       ]
     },
     {
+      "id": "inbox-wake-outcomes-recorded",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/rg-wake-observe",
+      "behaviour": "A wake that does nothing records why on the item's history and the tick or hub log: a hive that stopped reporting, a failed pane prompt, a missing hook beat, a hive that answered the last wake order with a refusal such as FOREIGN or has not answered it, which holds that pass's order and lets the next pass order again, once per reason in a row and outside the window clock; every due item of one agent shares the outcome of a single wake try per pass; a nudge to a backend that is not local logs its reason to the tick log and still counts as sent.",
+      "seam": "The wake outcome records in scripts.inbox.wake, Orders.command_ack in scripts.hive.orders and Runtime.nudge in scripts.swarm.runtime",
+      "semgrep_rule": "feature-wake-outcomes-recorded",
+      "tests": [
+        "tests/inbox/test_wake_outcomes.py::test_a_hive_that_stopped_reporting_records_why_the_wake_failed",
+        "tests/inbox/test_wake_outcomes.py::test_a_failed_pane_prompt_records_its_reason_once_and_the_wake_stays_unspent",
+        "tests/inbox/test_wake_outcomes.py::test_a_codex_pane_that_cannot_be_prompted_when_mail_lands_records_why",
+        "tests/inbox/test_wake_outcomes.py::test_an_immediate_wake_and_a_failed_one_both_reach_the_tick_log",
+        "tests/inbox/test_wake_outcomes.py::test_two_skipped_wakes_in_one_pass_both_reach_the_tick_log",
+        "tests/inbox/test_wake_outcomes.py::test_a_failed_wake_and_a_wake_in_one_pass_both_reach_the_tick_log",
+        "tests/inbox/test_wake_outcomes.py::test_a_prompt_failure_with_no_message_is_named_by_its_type",
+        "tests/inbox/test_wake_outcomes.py::test_the_hive_wake_order_key_expires_with_the_command_receipt",
+        "tests/inbox/test_wake_outcomes.py::test_a_hive_pane_with_no_hook_beat_records_the_skipped_wake",
+        "tests/inbox/test_wake_outcomes.py::test_a_skipped_wake_keeps_the_escalation_window",
+        "tests/inbox/test_wake_outcomes.py::test_a_foreign_hive_answer_is_recorded_and_no_order_is_repeated_until_it_is_read",
+        "tests/inbox/test_wake_outcomes.py::test_two_due_items_share_one_refused_hive_answer_in_a_pass",
+        "tests/inbox/test_wake_outcomes.py::test_an_unanswered_hive_wake_order_is_recorded_and_held_for_one_pass",
+        "tests/inbox/test_wake_outcomes.py::test_a_done_hive_answer_lets_the_next_wake_order_go_out",
+        "tests/inbox/test_wake_outcomes.py::test_the_command_answer_reads_none_until_the_hive_answers",
+        "tests/inbox/test_wake_outcomes.py::test_a_nudge_to_a_backend_that_is_not_local_logs_its_reason",
+        "tests/test_wake_foreign_smoke.py::test_a_wake_pass_against_a_hive_that_answers_foreign_records_the_refusal",
+        "tests/hub/test_inbox_wake.py::test_a_failed_hub_wake_is_logged_with_its_reason"
+      ]
+    },
+    {
       "id": "inbox-escalation",
       "origin": "inventory",
       "behaviour": "An unread item is retried three times, then goes to the master seat, then to the operator one window later; an item for the master goes straight to the operator and an unread notice for information is never escalated.",
@@ -8057,14 +8208,23 @@
       ]
     },
     {
+      "id": "lab-manifest-read-unlisted-folder",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-hang",
+      "behaviour": "A stored manifest read at grade start checks each wanted commit's manifest key on its own and lists only the notes folder of the commit it returns, so the scheduler never lists or parses the whole manifest folder of a repository, which held 56293 keys on 12 December and starved the lease handler.",
+      "seam": "scripts.ci_lab.scheduler.StoredManifests over the local object store, Objects.exists",
+      "tests": [
+        "tests/ci_lab/test_scheduler.py::test_a_manifest_read_looks_up_its_commits_and_never_lists_the_manifest_folder"
+      ]
+    },
+    {
       "id": "lab-outside-notes-per-commit",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-outside-notes-per-commit",
-      "behaviour": "A lab grade keeps the dev commit of the dependency manifest its test units were keyed on, and a graded job's outside note is stored under that commit in its repository's manifest folder. A stored manifest read merges only the notes of the returned manifest's commit, so a note written while grades keyed on an older manifest leaves the outside lists and test unit keys of a newer commit unchanged. Every read removes the notes of commits with no stored manifest, including notes written before notes carried a commit, and keeps the notes of stored commits and of other repositories.",
+      "behaviour": "A lab grade keeps the dev commit of the dependency manifest its test units were keyed on, and a graded job's outside note is stored under that commit in its repository's manifest folder. A stored manifest read merges only the notes of the returned manifest's commit, so a note written while grades keyed on an older manifest leaves the outside lists and test unit keys of a newer commit unchanged.",
       "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand, scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store, scripts.ci_lab.scheduler.StoredManifests and scripts.ci_lab.expand_tests.units",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_note_of_an_older_manifest_commit_leaves_a_newer_commit_key_unchanged",
-        "tests/ci_lab/test_scheduler.py::test_a_manifest_read_removes_the_notes_of_commits_with_no_stored_manifest",
         "tests/ci_lab/test_scheduler.py::test_a_grade_that_keyed_no_manifest_writes_no_outside_note",
         "tests/ci_lab/test_store.py::test_objects_remove_one_path_and_take_a_missing_one_as_gone"
       ]
@@ -9311,6 +9471,7 @@
         "tests/swarm/test_parser_equivalence.py::test_recorded_arguments_cover_every_parser_leaf",
         "tests/swarm/test_parser_equivalence.py::test_namespaces_help_and_refusals_equal_recorded_base",
         "tests/swarm/test_parser_equivalence.py::test_equivalence_reporting_accepts_current_and_rejects_stale_records",
+        "tests/swarm/test_parser_equivalence.py::test_a_stale_builder_refusal_names_the_first_differing_byte_and_stays_short",
         "tests/swarm/test_parser_equivalence.py::test_recorded_invalid_arguments_are_refused",
         "tests/swarm/test_parser_equivalence.py::test_builder_resolves_current_cli_handlers",
         "tests/swarm/test_parser_equivalence.py::test_parser_is_separate_and_cli_has_size_headroom",
@@ -11036,11 +11197,10 @@
       "id": "hive-rollout-lease-failed-sync",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2209",
-      "behaviour": "A hive whose sync fails after it takes the hive rollout lease frees it through the SyncFail abandon hook, even over an unserving replacement, and a lease whose renew time plus its duration has passed is taken over by a hive still inside its acquire wait, so one stuck hive never holds every other hive on the old release.",
+      "behaviour": "A hive whose sync fails after it takes the hive rollout lease frees it through the SyncFail abandon hook, even over an unserving replacement, so a hive whose sync never actually changed anything never holds every other hive back.",
       "seam": "scripts.hive.rollout acquire and abandon",
       "tests": [
-        "tests/hive/test_rollout.py::test_a_failed_sync_frees_the_lease_for_the_next_hive",
-        "tests/hive/test_rollout.py::test_a_lease_left_by_a_dead_sync_expires_to_the_waiting_hive"
+        "tests/hive/test_rollout.py::test_a_failed_sync_frees_the_lease_for_the_next_hive"
       ]
     },
     {
@@ -16717,12 +16877,14 @@
     {
       "id": "preparse-plugins-import-no-graded-module",
       "origin": "regression",
+      "semgrep_rule": "feature-preparse-plugins-import-no-graded-module",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-44318348402-0",
-      "behaviour": "Every tests plugin that the workflows, their actions, the pytest config or the CI lab pass to pytest with -p imports no hooks or scripts module when it loads. pytest imports those plugins before pytest-cov starts measuring in any process, so the graded packages first import after measuring starts in the controller and the coverage ratchet sees the import time lines of the scripts package and scripts.gh_config on every head.",
-      "seam": "a fresh interpreter per plugin imports each tests plugin named after -p and lists the hooks and scripts modules its import added to sys.modules",
+      "behaviour": "Every repository plugin that the workflows, their actions, the pytest config or the CI lab pass to pytest with -p imports no hooks or scripts module when it loads. pytest imports those plugins before pytest-cov starts measuring in any process, so the graded packages first import after measuring starts in the controller and the coverage ratchet sees the import time lines of the scripts package and scripts.gh_config on every head.",
+      "seam": "a fresh interpreter per plugin imports each repository plugin named after -p and lists the hooks and scripts modules its import added to sys.modules",
       "tests": [
         "tests/test_plugin_imports.py::test_no_preparse_plugin_imports_a_hooks_or_scripts_module_when_it_loads",
-        "tests/test_plugin_imports.py::test_the_import_check_reports_each_graded_module_an_import_adds"
+        "tests/test_plugin_imports.py::test_the_import_check_reports_each_graded_module_an_import_adds",
+        "tests/test_plugin_imports.py::test_discovery_includes_every_repository_plugin"
       ]
     },
     {
@@ -18720,6 +18882,41 @@
       ]
     },
     {
+      "id": "lab-worker-memory-admission",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-memory-admission",
+      "behaviour": "Lab workers reserve each unit kind memory charge against their own finite cgroup memory budget with worker overhead reserved. Five heavy mutation units cannot fit an eight GiB worker; running units retain their charge until their executor finishes. Semgrep scanner and fixture pools fit the lease slots. Lease recovery retains every attempt start, last heartbeat, expiry and reap time so execution and expiry detection remain distinguishable. A retry after a finished attempt archives that attempt with its outcome before the next claim. A worker with a zero memory budget says so once. Every unit report carries its measured peak resident memory, published per kind.",
+      "seam": "scripts.ci_lab.queue requirements, Leases.lease and Worker.run_once",
+      "tests": [
+        "tests/ci_lab/test_worker_memory.py::test_five_mutation_units_do_not_fit_an_eight_gib_worker",
+        "tests/ci_lab/test_worker_memory.py::test_running_units_keep_their_memory_charge_until_the_executor_ends",
+        "tests/ci_lab/test_worker_memory.py::test_cgroup_budget_reserves_worker_usage_and_overhead",
+        "tests/ci_lab/test_worker_memory.py::test_missing_or_unlimited_cgroup_never_uses_host_memory",
+        "tests/ci_lab/test_worker_memory.py::test_worker_startup_reads_its_cgroup_budget",
+        "tests/ci_lab/test_worker_memory.py::test_http_leases_share_one_memory_budget_across_requests",
+        "tests/ci_lab/test_worker_memory.py::test_small_units_can_fill_the_memory_a_heavy_unit_leaves",
+        "tests/ci_lab/test_worker_memory.py::test_legacy_jobs_keep_a_positive_kind_charge",
+        "tests/ci_lab/test_worker_memory.py::test_http_rejects_invalid_memory_offers",
+        "tests/ci_lab/test_worker_memory.py::test_recovery_keeps_each_attempt_start_heartbeat_expiry_and_reap",
+        "tests/ci_lab/test_worker_memory.py::test_custom_memory_charge_survives_storage_and_http",
+        "tests/ci_lab/test_worker_memory.py::test_an_old_held_lease_without_a_charge_still_reserves_memory",
+        "tests/ci_lab/test_worker_memory.py::test_no_heartbeat_is_recorded_as_zero_when_only_expiry_is_extended",
+        "tests/ci_lab/test_worker_memory.py::test_memory_offer_boundaries",
+        "tests/ci_lab/test_worker_memory.py::test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler",
+        "tests/ci_lab/test_worker_memory.py::test_cgroup_scalar_boundaries_and_missing_usage",
+        "tests/ci_lab/test_worker_memory.py::test_static_sandbox_uses_lease_slots_and_trusted_startup_code",
+        "tests/test_ci_semgrep_workers.py::test_scanner_and_fixture_pools_fit_the_lease_slots",
+        "tests/ci_lab/test_worker_memory.py::test_a_zero_memory_budget_is_reported_once_and_leases_nothing",
+        "tests/ci_lab/test_worker_memory.py::test_a_one_byte_memory_budget_is_not_reported_as_zero",
+        "tests/test_ci_mutation_runner.py::test_process_peak_is_the_reaped_rusage_maxrss_in_bytes",
+        "tests/test_ci_mutation_runner.py::test_process_exit_records_its_status_on_the_process",
+        "tests/ci_lab/test_worker_memory.py::test_a_crash_retried_after_completion_keeps_its_attempt_beside_a_later_reap",
+        "tests/ci_lab/test_worker_memory.py::test_a_process_run_measures_its_peak_resident_memory",
+        "tests/ci_lab/test_worker_memory.py::test_a_unit_report_carries_the_peak_of_its_sandboxed_runs_once",
+        "tests/ci_lab/test_worker_memory.py::test_the_scheduler_publishes_each_kinds_last_measured_peak"
+      ]
+    },
+    {
       "id": "lab-obsolete-merged-retirement",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-obsolete-merged",
@@ -18755,6 +18952,39 @@
       ],
       "rules": [
         "lab-merged-retirement-without-proof-or-ownership"
+      ]
+    },
+    {
+      "id": "lab-test-argument-file",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-env-argv-too-long",
+      "behaviour": "Lab test batches preserve their exact selected node ids when a parametrized node exceeds the kernel per argument limit, including spaces and quotes, without running unselected tests.",
+      "seam": "scripts.ci_lab.run_tests.run and Sandbox.run process launch",
+      "tests": [
+        "tests/ci_lab/test_run_tests.py::test_a_batch_runs_only_its_selected_tests_when_a_node_exceeds_the_kernel_argument_limit"
+      ]
+    },
+    {
+      "id": "hive-launch-profile-override",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-launch-profile-override",
+      "behaviour": "The claude command retains an exported launch profile over primary and companion environment files, loads an absent profile from files, and preserves existing unrelated setting and proof Redis precedence.",
+      "seam": "scripts.install.cmd_claude runtime environment loading and scripts.runtime_env.shell_kept",
+      "tests": [
+        "tests/test_hive_launch_profile_override.py::test_claude_keeps_exported_profile_over_companion_environment",
+        "tests/test_hive_launch_profile_override.py::test_shell_kept_preserves_only_exported_profile_and_proof_redis"
+      ],
+      "semgrep_rule": "feature-hive-launch-profile-override"
+    },
+    {
+      "id": "lab-lease-scan-deadline",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-hang-1486",
+      "behaviour": "Positive worker lease waits bound candidate selection cooperatively and return accumulated grants when their deadline expires, including unsuitable jobs and contended claims. Zero wait scans preserve immediate selection beyond unsuitable pages.",
+      "seam": "scripts.ci_lab.leases.Leases.lease with a controlled clock over the pending queue",
+      "tests": [
+        "tests/ci_lab/test_leases.py::test_a_positive_wait_bounds_selection_and_returns_claimed_grants",
+        "tests/ci_lab/test_leases.py::test_expiry_between_candidate_operations_preserves_an_earlier_grant"
       ]
     }
   ],
@@ -18915,6 +19145,11 @@
       "id": "lab-scheduler-budget-classes",
       "reason": "The operator removed daily compute budgeting and class shedding. Slot admission, budget free runtime configuration and metrics are covered by lab-slot-admission, lab-runtime-no-budget and lab-metrics-no-budget.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove"
+    },
+    {
+      "id": "slave-seat-tick-step",
+      "reason": "The slave seats tick step now launches each slave seat through a detached child. Its registration test moved to slave-seat-launch-detached, which covers the step and the launch.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-detached-seat-launches"
     }
   ]
 }

@@ -1524,6 +1524,23 @@ def test_touches_code_names_only_hooks_or_scripts_python_changes(tmp_path, chang
     assert plan.touches_code(tmp_path, "base", "HEAD") is touched
 
 
+@pytest.mark.parametrize(("changed", "touched"), [("tests/shards.py", True), ("tests/unrun.py", False)])
+@pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
+def test_touches_code_names_a_ci_helper_a_workflow_runs(tmp_path: Path, changed: str, touched: bool) -> None:
+    _git(tmp_path, "init", "-q")
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text("run: python -m tests.shards\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "shards.py").write_text("VALUE = 0\n")
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "commit", "-qm", "base")
+    _git(tmp_path, "branch", "base")
+    (tmp_path / changed).write_text("VALUE = 1\n")
+    _git(tmp_path, "add", changed)
+    _git(tmp_path, "commit", "-qm", "change")
+    assert plan.touches_code(tmp_path, "base", "HEAD") is touched
+
+
 @pytest.mark.parametrize("source, matched", [("sample", False), ("sample", True), ("plain", False)])
 def test_planning_refuses_an_unmatched_module_before_publishing_statistics(tmp_path, monkeypatch, source, matched):
     _project(tmp_path, {})

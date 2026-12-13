@@ -556,6 +556,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         task["rank"] = ledger_rank.canonical(op["rank"])
     task.update({k: v for k, v in sized(op).items() if k in DIFFICULTY_FIELDS})
     phase = next((p for p in doc.get("phases", []) if p["id"] == task["phase"]), {})
+    task.update(ledger_kinds.phase_contract(task.get("contract", {}), phase))
     if plan_url := op.get("plan_url") or phase.get("plan_url"):
         task["plan_url"] = plan_url
     if "plan_slice" in op:
@@ -765,7 +766,7 @@ def _update_fields(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, An
 def _block_author(by: str) -> bool:
     lane_of = ports.swarm().naming.lane_of
 
-    return by == "operator" or lane_of(by) == "master"
+    return by == "operator" or lane_of(by) in ("master", "slave")
 
 
 def _held_block(task: dict, op: dict, ctx: OpContext) -> bool:

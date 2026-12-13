@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.context import context_recycle
 from scripts.swarm import expert_launch, expert_lineage, outage, spawn_counts
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 
 if TYPE_CHECKING:
     from scripts.swarm.tick import Ledger, Runtime
@@ -33,7 +33,7 @@ def _owns(store: RedisStore, slug: str, agent: AgentRecord, ledger: Any) -> bool
         return False
     if agent.seat and store.seats.occupant(agent.seat).occupant != agent.name:
         return False
-    if agent.lane == MASTER:
+    if agent.lane in (MASTER, SLAVE):
         return True
     if agent.lane == expert_launch.LANE:
         return expert_lineage.goes_on(store, slug, agent)

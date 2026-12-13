@@ -1,0 +1,6 @@
+{
+  "scripts/launch_admission.py:scripts.launch_admission.x__records:f76d151963fac6c8dc0383ce877408ebc7761554d1ed6a07d8055ddda2f1ecd1": {
+    "reader": "standards-reader",
+    "reason": "Synthetic harness is unused by every admission consumer; AgentRecord performs no constructor validation."
+  }
+}

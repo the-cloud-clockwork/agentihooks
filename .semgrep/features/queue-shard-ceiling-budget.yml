@@ -1,0 +1,14 @@
+rules:
+  - id: feature-queue-shard-ceiling-budget
+    languages: [python]
+    severity: ERROR
+    message: Queue sizing needs at least twenty eight shards to keep the restored workload ten percent below its safe budget.
+    patterns:
+      - pattern: MAX_SHARDS = $COUNT
+      - metavariable-comparison:
+          metavariable: $COUNT
+          comparison: $COUNT < 28
+    paths:
+      include:
+        - /tests/queue_shards.py
+        - '*.test.py'

@@ -52,14 +52,14 @@ stays checked out in `$GITHUB_WORKSPACE`.
 | Job | Revision | Source |
 | --- | --- | --- |
 | Tests `lint` | The commit of `$RUNNER_TEMP/base`, which `Check out the base revision` adds at `git merge-base "$BASE" HEAD` | A pull request into `dev` checks out `github.sha`, the merge commit GitHub built at the push, so its merge base with `origin/dev` is that commit's first parent: the `dev` head the merge would land on. A new push builds a new merge commit on current `dev`, so the grader follows `dev` even when the event's base sha is stale. A manual dispatch uses the merge base of its `base` input and the dispatched commit |
-| Semgrep `scan` and `charts` | `git merge-base "$BASE" HEAD`, with `BASE: ${{ inputs.base }}` | The caller's `base` input and the checked out commit. The Tests workflow passes `origin/dev` for a pull request into `dev`, so the grader is the same first parent as in `lint`, not the `dev` tip when the job runs. Otherwise it passes the pull request base sha, the merge group base sha, the push `before` sha or its own `base` input, in that order. The Proofs workflow's `semgrep` proof passes its `base` input |
+| Semgrep `scan`, `gates` and `charts` | `git merge-base "$BASE" HEAD`, with `BASE: ${{ inputs.base }}` | The caller's `base` input and the checked out commit. The Tests workflow passes `origin/dev` for a pull request into `dev`, so the grader is the same first parent as in `lint`, not the `dev` tip when the job runs. Otherwise it passes the pull request base sha, the merge group base sha, the push `before` sha or its own `base` input, in that order. The Proofs workflow's `semgrep` proof passes its `base` input |
 {% endraw %}
 
 The grader checkout step in both workflows:
 
 ```bash
 git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"   # lint job
-git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"                 # Semgrep scan and charts jobs
+git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"                 # Semgrep scan, gates and charts jobs
 ```
 
 Each of these jobs checks out with `fetch-depth: 0`, so `origin/dev` and its
@@ -79,12 +79,13 @@ manual dispatches. `lint` and `semgrep` are also skipped when the
 | --- | --- | --- | --- |
 | Tests `lint-actions` | `Refuse marker key vector drift from kernel dev` | `python -m scripts.ci_marker_vectors`, run from `$RUNNER_TEMP/grader` | `tests/fixtures/marker-idempotency-vectors.json` under `--root "$GITHUB_WORKSPACE"` |
 | Tests `lint-actions` | `Hold the static gates the released lab reads equal to the gates the head reads` | `python -m scripts.ci_lab.discovery_parity`, run from `$RUNNER_TEMP/grader`, or from the head while the grader holds no copy of the module, which only the pull request that introduces it meets | The workflow, its registry and its exclusion catalog under `--head "$GITHUB_WORKSPACE"`, read once by the `scripts` folder of `main` and once by the head's own, and those under `--base "$RUNNER_TEMP/base"`, read by the `scripts` folder of `main` |
+| Tests `lint-actions` | `Hold the compiled master persona to its room under the ceiling` | `python -m scripts.ci_persona_room`, run from `$RUNNER_TEMP/grader`, or from the head while the grader holds no copy of the module, which only the pull request that introduces it meets | The master role under `--agentihooks "$GITHUB_WORKSPACE"`, compiled by the head's own `agentihooks profile persona master` with bundle `dev` under `--bundle "$RUNNER_TEMP/bundle"`, the kernel's brain profile under `--linked` and the swarm brain overlay |
 | Tests `lint` | `Lint check` | `ruff check` with the grader's `pyproject.toml` | The code. A second `ruff check` also applies the head's own config, so a rule the head adds holds too |
 | Tests `lint` | `Format check` | `ruff format --check` with the grader's `pyproject.toml` | The code |
 | Tests `lint` | `Check every pull request job is a need of Gate Required` | `python -m scripts.ci_wiring`, run from `$RUNNER_TEMP/grader` | The workflows under `--root "$GITHUB_WORKSPACE"` |
 | Semgrep `scan` | `Own rules hold on their fixtures and the code` | The rules in the grader's `.semgrep` | The code, scanned with the head's `.semgrep` as well. The head rules' own fixture tests run first |
-| Semgrep `scan` | `Outage rules for tests hold on every test file` | The grader's copy of each rule the step names in `RULES`, when the grader holds it | Every test file under `tests`, scanned with the head's copy of each rule as well. `.semgrepignore` skips `tests/`, so the step passes `--x-ignore-semgrepignore-files`, and any finding fails it |
-| Semgrep `scan` | `New test waits keep a bound of ten seconds or more` | The grader's copy of the test wait bound rule `RULE` names, when the grader holds it | The test files under `tests` that changed since the merge base of the head and the base, scanned past `.semgrepignore` with the head's copy of the rule as well and compared with `--baseline-commit` against that merge base. A wait the merge base already holds passes; a new one fails it |
+| Semgrep `gates` | `Outage rules for tests hold on every test file` | The grader's copy of each rule the step names in `RULES`, when the grader holds it | Every test file under `tests`, scanned with the head's copy of each rule as well. `.semgrepignore` skips `tests/`, so the step passes `--x-ignore-semgrepignore-files`, and any finding fails it |
+| Semgrep `gates` | `New test waits keep a bound of ten seconds or more` | The grader's copy of the test wait bound rule `RULE` names, when the grader holds it | The test files under `tests` that changed since the merge base of the head and the base, scanned past `.semgrepignore` with the head's copy of the rule as well and compared with `--baseline-commit` against that merge base. A wait the merge base already holds passes; a new one fails it |
 | Semgrep `scan` | `Fail on findings new against the base` | The rules in the grader's `.semgrep-incidents` | The code, compared against the merge base with the head's `.semgrep-incidents` and the `p/ci`, `p/secrets` and `p/python` registry rules |
 | Semgrep `charts` | `Guard rules hold on their fixtures and at their computed floors` | `scripts/ci_semgrep_floors.py`, read from the fetched base with `git show`. This step keeps a fallback: when the base has no copy of the script, the head's copy runs | The guard rules and their fixtures |
 | Semgrep `charts` | `A chart version bump leaves every pod template unchanged` | `tests/ci_charts/chart_pod_templates.py` | The charts under `deploy` in `--root "$GITHUB_WORKSPACE"` |
@@ -482,6 +483,10 @@ The counts follow the charts and values files under `deploy`.
 | --- | --- | --- | --- |
 | `scripts.ci_marker_vectors` | `kernel_vectors` | required | Path to the kernel's `marker-idempotency-vectors.json` |
 | `scripts.ci_marker_vectors` | `--root` | The checkout holding the script | Tree whose `tests/fixtures/marker-idempotency-vectors.json` is compared |
+| `scripts.ci_persona_room` | `--agentihooks` | required | The checkout whose master role is compiled, by that checkout's own renderer |
+| `scripts.ci_persona_room` | `--bundle` | required | The bundle the persona compiles with |
+| `scripts.ci_persona_room` | `--linked NAME=PATH` | none | A linked profile the persona must carry; repeat for more |
+| `scripts.ci_persona_room` | `--home` | required | A new folder for the compiler's home; an existing one is refused |
 | `chart_pod_templates.py`, `chart_timers.py` | `--root` | The checkout holding the script | Tree whose `deploy` charts are rendered |
 
 No environment variable changes these steps. The grader revision follows the
@@ -490,6 +495,7 @@ event, as described under [The protected grader checkout](#the-protected-grader-
 | Script | Exit 0 | Exit 1 |
 | --- | --- | --- |
 | `scripts.ci_marker_vectors` | The fixture matches the kernel file | The bytes differ, or the fixture is missing |
+| `scripts.ci_persona_room` | The master persona keeps at least 5000 characters of room under the 150000 character ceiling | It keeps less, it does not compile, or it was compiled without a linked profile or the swarm brain overlay |
 | `chart_timers.py` | No chart renders a CronJob and every render succeeds | No chart under `deploy`, a CronJob renders, or a render fails |
 | `chart_pod_templates.py` | No pod template changes with the chart version | No chart under `deploy`, a pod template changes, a render fails, or no pod template was compared |
 
@@ -526,7 +532,7 @@ and `tests/test_gate_protected_lab_authority.py`:
 | `grader-gates-fail-closed-on-stale-base` | A stale grader copy that refuses `--root` fails the marker step with exit 2 and each chart step with the refusal, exit 1. A grader without the for loop gate fails that step with exit 1. A planted head copy that exits 0 never runs |
 | `chart-checks-refuse-a-grader-that-ignores-root` | A grader copy that ignores its arguments, prints a clean summary and exits 0 makes each chart step refuse with exit 1, and its summary never reaches the step output |
 | `lint-gates-grade-from-grader` | A head that drops a ruff rule, ships a shadow `ruff` package, changes the formatter config, or rewrites the wiring, marker, for loop or chart check to pass itself stays red. The marker check reads the fixture under its `--root` and runs after the grader checkout. Each Semgrep job checks out the merge base of the caller's `base` and the head as the grader and scans with both rule sets |
-| `graders-follow-the-merge-base-of-the-graded-tree` | Run over a merge commit built between a stale event base and a newer `dev` tip, with and without the head having merged `dev`, the lint grader step that `lint` and `lint-actions` share and the Semgrep `scan` and `charts` grader steps check out the merge commit's first parent, the same revision as the lint base worktree. Only the grader checkouts the test lists still read the pull request event base, so a new one fails and a fixed one must leave the list. The charts floors check grades against that revision, and the rule exceptions step compares each allowlist with the merge base, so an entry `dev` removed after the push passes and an entry the head adds still fails |
+| `graders-follow-the-merge-base-of-the-graded-tree` | Run over a merge commit built between a stale event base and a newer `dev` tip, with and without the head having merged `dev`, the lint grader step that `lint` and `lint-actions` share and the Semgrep `scan`, `gates` and `charts` grader steps check out the merge commit's first parent, the same revision as the lint base worktree. Only the grader checkouts the test lists still read the pull request event base, so a new one fails and a fixed one must leave the list. The charts floors check grades against that revision, and the rule exceptions step compares each allowlist with the merge base, so an entry `dev` removed after the push passes and an entry the head adds still fails |
 | `protected-lint-grades-the-pull-request-head` | The protected gate step grades the pull request head, or `github.sha` outside a pull request, so frozen changes that landed on `dev` after the event base are never blamed on a pull request behind `dev`, and a frozen file edit in the head is still refused. See [Guards](#guards) |
 | `protected-grader-quick-lab-authority-job` | The cut job with its exemption grades clean with no job, either shard, both shards or `lint` moved onto it, cut from the reviewed or the pinned rendering. Any other form of the job is refused and gains neither its exemption nor the shards. A shard reading the job without the cut is refused, every other read is refused, a job cut the same way under another name gains nothing, a base that wires the job keeps the head to the cut, and `lab-verdict` itself stays whole. See [Quick lab authority job](#quick-lab-authority-job) |
 

@@ -33,6 +33,7 @@ DELEGATED_CLIS = {
     "safety-nudge": "scripts.swarm.safety_nudge",
     "quick": "scripts.quick.cli",
     "seat": "scripts.seat_brief",
+    "progress-data": "scripts.swarm.progress_data",
     "ci-lab-scheduler": "scripts.ci_lab.contract:scheduler",
     "ci-lab-worker": "scripts.ci_lab.contract:worker",
     "ci": "scripts.ci_lab.evidence:ci",

@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_v2/slave_seats.py:scripts.swarm_v2.slave_seats.x_run:ee7c333bc7116cee950cb5e1731ddad31491057626de3f55872f45014a7ef19a": {
+    "reader": "standards_reader",
+    "reason": "seat here iterates respawn_records(store, slug) keys, written only by _keep/_record_failure in this same module as seat_address(slug, slave_bare). slave_bare comes only from slave_of(master_bare), which returns '', SLAVE or f\"{SLAVE}-N\" (fixed labels, never user text), and slug matches SLUG_RE, which excludes '@'. Every such key therefore holds exactly one '@', so partition(\"@\")[0] and rpartition(\"@\")[0] return the same prefix; there is no legacy or externally supplied value on this path."
+  }
+}

@@ -125,6 +125,7 @@ def _grant(grant: Grant) -> dict[str, Any]:
         "key": grant.unit.key,
         "members": list(grant.unit.members),
         "slots": grant.slots,
+        "memory_bytes": grant.memory_bytes,
         "expires_ms": grant.expires_ms,
         **({"manifest": grant.unit.manifest} if grant.unit.manifest else {}),
         **({"manifest_digest": grant.unit.manifest_digest} if grant.unit.manifest_digest else {}),
@@ -140,7 +141,11 @@ def _lease(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Repl
     wait_ms = min(_number(data, "wait_ms"), MAX_WAIT_MS)
     if leases.stale(worker):
         return STALE, {"error": "stale worker"}
-    grants = leases.lease(worker, free_slots, capabilities, wait_ms)
+    free_memory = _number(data, "free_memory_bytes")
+    memory = _number(data, "memory_bytes")
+    if free_memory < 0 or free_memory > memory:
+        raise BadRequest
+    grants = leases.lease(worker, free_slots, capabilities, wait_ms, free_memory, memory)
     return 200, {"leases": [_grant(grant) for grant in grants]}
 
 

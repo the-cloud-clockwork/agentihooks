@@ -1,0 +1,295 @@
+from typing import Any
+
+import pytest
+
+from hooks.context import inbox_delivery
+from scripts.inbox import wake
+from scripts.inbox.pool import MasterPool
+from scripts.inbox.store import InboxStore, Item
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from tests.inbox.test_wake import FakeHerdr, FakeLedger
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("slave-seat-delivery")]
+
+SLUG = "sw"
+FRONT = "master@sw"
+SECOND = "master-2@sw"
+SLAVE = "slave@sw"
+
+
+@pytest.fixture
+def swarm() -> RedisStore:
+    import fakeredis
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
+    for seat, name, lane in (
+        (FRONT, "sw-master-1", "master"),
+        (SECOND, "sw-master-2", "master"),
+        (SLAVE, "sw-slave-1", "slave"),
+        ("slave-2@sw", "sw-slave-2", "slave"),
+    ):
+        store.put_agent(SLUG, AgentRecord(name, lane, lane, seat=seat, state="working"))
+        store.seats.occupy(seat, name, at=1)
+    return store
+
+
+@pytest.mark.parametrize("cron", [False, True])
+@pytest.mark.feature("slave-seat-delivery")
+def test_rerouted_master_mail_is_claimed_by_the_live_slave(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, cron: bool
+) -> None:
+    inbox = InboxStore(swarm.redis, session_id="slave-session", scheduler_cron=cron)
+    sender = "master@sw" if cron else "eng@abcdef-0001"
+    item = inbox.send(sender, FRONT, "delivery canary")
+    assert item.address == SLAVE
+    assert inbox.redis.zscore(inbox.pool.key(""), item.id) is None
+    assert [row.id for row in inbox.pending_mail("sw-slave-1")] == [item.id]
+    monkeypatch.setattr(inbox_delivery, "connect", lambda env: inbox)
+    rendered = inbox_delivery.pending_context("slave-session", {"AGENTIHOOKS_AGENT_NAME": "sw-slave-1"})
+    assert "delivery canary" in rendered
+    assert inbox.get(item.id).state == "delivered"
+    assert inbox.get(item.id).sender == sender
+    assert inbox.history(item.id)[-1]["by"] == "sw-slave-1"
+
+
+@pytest.mark.parametrize("masters", [1, 2])
+@pytest.mark.feature("slave-seat-delivery")
+def test_unread_slave_escalation_reaches_a_master_with_a_paired_live_slave(swarm: RedisStore, masters: int) -> None:
+    if masters == 1:
+        swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master", seat=SECOND, state="finished"))
+    inbox = InboxStore(swarm.redis, session_id="slave-session")
+    item = inbox.send("eng@abcdef-0001", SLAVE, "unread work")
+    agents = swarm.agents(SLUG)
+    wake.wake_pass(inbox, SLUG, agents, FakeHerdr({}), FakeLedger(), item.created_at + 300_000, 300_000)
+    raised = [row for seat in (FRONT, SECOND) for row in inbox.inbox(seat)]
+    assert len(raised) == 1
+    assert raised[0].ref == f"inbox-escalation:{item.id}"
+    assert raised[0].sender == "swarm"
+    assert raised[0].address in (FRONT, SECOND)
+    assert all(row.ref != raised[0].ref for row in inbox.inbox(SLAVE))
+    receiver = swarm.seats.occupant(raised[0].address).occupant
+    assert inbox.deliver(raised[0].id, receiver) is not None
+
+
+@pytest.mark.parametrize("escalation", [False, True])
+@pytest.mark.feature("slave-seat-delivery")
+def test_pool_redirect_preserves_escalations_while_routing_ordinary_work_to_slaves(
+    swarm: RedisStore, escalation: bool
+) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE, state="finished"))
+    inbox = InboxStore(swarm.redis)
+    ref = "inbox-escalation:unread" if escalation else "scheduled:work"
+    items = [inbox.send("swarm", FRONT, f"work {n}", ref=ref) for n in range(2)]
+    expected = [FRONT, SECOND] if escalation else [SLAVE, "slave-2@sw"]
+    assert [inbox.get(item.id).address for item in items] == expected
+    assert [inbox.get(item.id).ref for item in items] == [ref, ref]
+
+
+def _strand(inbox: InboxStore, item_id: str) -> None:
+    item = inbox.get(item_id)
+    with inbox.redis.pipeline() as pipe:
+        pipe.zrem(inbox.key("pending", item.address), item.id)
+        pipe.srem(inbox.key("waiting"), item.address)
+        pipe.sadd(inbox.key("indexed"), item.address)
+        pipe.zadd(inbox.pool.key(""), {item.id: item.sequence})
+        pipe.sadd(inbox.key("pools"), "")
+        pipe.execute()
+
+
+@pytest.mark.feature("slave-seat-delivery")
+def test_pool_maintenance_recovers_stranded_slave_mail_once(swarm: RedisStore) -> None:
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("eng@abcdef-0001", SLAVE, "stranded work")
+    _strand(inbox, item.id)
+    assert inbox.pending_mail("sw-slave-1") == []
+    assert [row.id for row in inbox.pool.distribute_all()] == [item.id]
+    assert inbox.pool.distribute_all() == []
+    assert [row.id for row in inbox.pending_mail("sw-slave-1")] == [item.id]
+    assert inbox.redis.zcard(inbox.pool.key("")) == 0
+    assert not inbox.redis.sismember(inbox.key("pools"), "")
+    assert inbox.redis.get(inbox.key("open-size", SLAVE)) == "1"
+    assert inbox.deliver(item.id, "sw-slave-1") is not None
+
+
+@pytest.mark.parametrize("state", ["delivered", "confirmed", "done", "missing"])
+@pytest.mark.feature("slave-seat-delivery")
+def test_pool_recovery_drops_stale_entries_without_reopening_mail(swarm: RedisStore, state: str) -> None:
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("eng@abcdef-0001", SLAVE, "old work")
+    _strand(inbox, item.id)
+    key = inbox.key("item", item.id)
+    if state == "missing":
+        inbox.redis.delete(key)
+    else:
+        inbox.redis.hset(key, "state", state)
+    assert inbox.pool.distribute_all() == []
+    assert inbox.redis.zcard(inbox.pool.key("")) == 0
+    assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
+    assert inbox.redis.hget(key, "state") == (None if state == "missing" else state)
+
+
+@pytest.mark.feature("slave-seat-delivery")
+def test_pool_recovery_retries_an_item_changed_before_commit(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("eng@abcdef-0001", SLAVE, "racing work")
+    _strand(inbox, item.id)
+    stage = inbox.stage_pending
+    changed = False
+
+    def settle_before_stage(pipe: Any, row: Any, address: str) -> None:
+        nonlocal changed
+        if not changed:
+            changed = True
+            inbox.redis.hset(inbox.key("item", item.id), "state", "done")
+        stage(pipe, row, address)
+
+    monkeypatch.setattr(inbox, "stage_pending", settle_before_stage)
+    assert inbox.pool.distribute_all() == []
+    assert changed
+    assert inbox.get(item.id).state == "done"
+    assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
+    assert inbox.redis.zcard(inbox.pool.key("")) == 0
+
+
+@pytest.mark.feature("slave-seat-delivery")
+def test_empty_pool_claim_restores_the_actual_pending_index(swarm: RedisStore) -> None:
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("eng@abcdef-0001", SLAVE, "stranded work")
+    _strand(inbox, item.id)
+    recovered = MasterPool._try_claim(inbox.pool, "", [], None)
+    assert isinstance(recovered, Item)
+    assert recovered.id == item.id
+    assert inbox.redis.zscore(inbox.pool.key(""), item.id) is None
+    assert inbox.redis.zscore(inbox.key("pending", SLAVE), item.id) == item.created_at
+    assert inbox.get(item.id).address == SLAVE
+    assert inbox.get(item.id).state == "pending"
+
+
+@pytest.mark.feature("slave-seat-delivery")
+def test_pool_claim_keeps_escalation_at_its_selected_master(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    inbox = InboxStore(swarm.redis)
+    with monkeypatch.context() as held:
+        held.setattr(inbox.pool, "distribute", lambda slug: [])
+        item = inbox.send("swarm", FRONT, "unread slave work", ref="inbox-escalation:unread")
+    claimed = MasterPool._try_claim(inbox.pool, SLUG, [FRONT], None)
+    assert isinstance(claimed, Item)
+    assert claimed.id == item.id
+    assert claimed.address == FRONT
+    assert inbox.get(item.id).address == FRONT
+    assert inbox.redis.zscore(inbox.key("pending", FRONT), item.id) == item.created_at
+    assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
+
+
+@pytest.mark.feature("slave-master-seat-loop")
+@pytest.mark.parametrize("selected", [FRONT, SECOND])
+@pytest.mark.parametrize(
+    "sender", ["slave", "master", "slave@abcdef-0001", "slave-2@sw", "master@abcdef-0001", "master-2@sw"]
+)
+def test_pool_claim_keeps_slave_and_master_senders_at_a_master(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, selected: str, sender: str
+) -> None:
+    inbox = InboxStore(swarm.redis)
+    with monkeypatch.context() as held:
+        held.setattr(inbox.pool, "distribute", lambda slug: [])
+        item = inbox.send(sender, FRONT, "reach a master")
+    claimed = MasterPool._try_claim(inbox.pool, SLUG, [selected], None)
+    assert isinstance(claimed, Item)
+    assert claimed.id == item.id
+    assert claimed.address == selected
+    assert claimed.sender == sender
+    assert inbox.get(item.id).address == selected
+    assert inbox.redis.zscore(inbox.key("pending", selected), item.id) == item.created_at
+    assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
+    assert inbox.redis.zcard(inbox.key("pending", "slave-2@sw")) == 0
+
+
+@pytest.mark.feature("slave-master-seat-loop")
+@pytest.mark.parametrize("sender", ["slave@abcdef-0001", "master@abcdef-0001"])
+def test_slave_and_master_senders_keep_a_live_explicit_backend_master(swarm: RedisStore, sender: str) -> None:
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send(sender, SECOND, "reach the backend master")
+    assert item.address == SECOND
+    assert inbox.get(item.id).address == SECOND
+    assert inbox.redis.zscore(inbox.key("pending", SECOND), item.id) == item.created_at
+    assert inbox.redis.zcard(inbox.key("pending", "slave-2@sw")) == 0
+
+
+@pytest.mark.feature("slave-master-seat-loop")
+@pytest.mark.parametrize("fresh", [False, True])
+def test_master_cron_pool_fallback_reaches_the_selected_masters_slave(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, fresh: bool
+) -> None:
+    swarm.redis.hdel(swarm.seats.key(SLAVE), "occupant")
+    inbox = InboxStore(swarm.redis, scheduler_cron=True)
+    with monkeypatch.context() as held:
+        held.setattr(inbox.pool, "distribute", lambda slug: [])
+        item = inbox.send("master@abcdef-0001", FRONT, "scheduled master work")
+    assert item.scheduler_cron is True
+    claiming = InboxStore(swarm.redis) if fresh else inbox
+    claimed = MasterPool._try_claim(claiming.pool, SLUG, [SECOND], None)
+    assert isinstance(claimed, Item)
+    assert claimed.id == item.id
+    assert claimed.address == "slave-2@sw"
+    assert claimed.scheduler_cron is True
+    assert inbox.get(item.id).address == "slave-2@sw"
+    assert inbox.redis.zscore(inbox.key("pending", "slave-2@sw"), item.id) == item.created_at
+    assert inbox.redis.zcard(inbox.key("pending", SECOND)) == 0
+
+
+@pytest.mark.feature("slave-master-seat-loop")
+@pytest.mark.parametrize("sender", ["engineer@abcdef-0001", "masterful@sw", "slaveholder@sw"])
+def test_ordinary_pool_sender_still_reaches_a_slave(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, sender: str
+) -> None:
+    swarm.redis.hdel(swarm.seats.key(SLAVE), "occupant")
+    inbox = InboxStore(swarm.redis)
+    with monkeypatch.context() as held:
+        held.setattr(inbox.pool, "distribute", lambda slug: [])
+        item = inbox.send(sender, FRONT, "ordinary work")
+    claimed = MasterPool._try_claim(inbox.pool, SLUG, [SECOND], None)
+    assert isinstance(claimed, Item)
+    assert claimed.address == "slave-2@sw"
+    assert claimed.scheduler_cron is False
+    assert inbox.get(item.id).address == "slave-2@sw"
+    assert inbox.redis.zscore(inbox.key("pending", "slave-2@sw"), item.id) == item.created_at
+    assert inbox.redis.zcard(inbox.key("pending", SECOND)) == 0
+
+
+@pytest.mark.feature("slave-master-seat-loop")
+def test_legacy_pool_item_defaults_to_an_ordinary_master_message(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inbox = InboxStore(swarm.redis)
+    with monkeypatch.context() as held:
+        held.setattr(inbox.pool, "distribute", lambda slug: [])
+        item = inbox.send("master@abcdef-0001", FRONT, "legacy master work")
+    swarm.redis.hdel(inbox.key("item", item.id), "scheduler_cron")
+    assert InboxStore(swarm.redis).get(item.id).scheduler_cron is False
+    claimed = MasterPool._try_claim(InboxStore(swarm.redis).pool, SLUG, [FRONT], None)
+    assert isinstance(claimed, Item)
+    assert claimed.address == FRONT
+    assert claimed.scheduler_cron is False
+    assert inbox.redis.zscore(inbox.key("pending", FRONT), item.id) == item.created_at
+    assert inbox.redis.zcard(inbox.key("pending", SLAVE)) == 0
+
+
+@pytest.mark.feature("slave-master-seat-loop")
+@pytest.mark.parametrize("cron", [False, True])
+def test_scheduler_provenance_keeps_the_legacy_wire_shape_when_false(swarm: RedisStore, cron: bool) -> None:
+    inbox = InboxStore(swarm.redis, scheduler_cron=cron)
+    item = inbox.send("operator", FRONT, "wire compatibility")
+    raw = swarm.redis.hgetall(inbox.key("item", item.id))
+    assert raw.get("scheduler_cron") == ("True" if cron else None)
+    assert raw["fyi"] == "False"
+    assert InboxStore(swarm.redis).get(item.id).scheduler_cron is cron
+
+
+@pytest.mark.feature("slave-seat-delivery")
+def test_direct_reroute_preserves_escalation_provenance(swarm: RedisStore) -> None:
+    from scripts.swarm_v2.slave_seats import reroute_item
+
+    assert reroute_item(swarm.redis, "swarm", FRONT, ref="inbox-escalation:unread") == FRONT
+    assert reroute_item(swarm.redis, "swarm", FRONT, ref="scheduled:work") == SLAVE

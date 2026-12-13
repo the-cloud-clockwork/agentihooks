@@ -1,0 +1,43 @@
+{
+  "id": "seat-note-age",
+  "origin": "operator",
+  "operator_words": "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
+  "behaviour": "Every learned note of a swarm seat shows its age wherever a seat reads its notes: the seat brief and seat notes pages and the MCP seat resource. A note strictly more than 14 days old is marked to check before acting. scripts.inbox.note_age computes the age and the label from the note's stored at in epoch milliseconds; stored notes are never rewritten. The agentihooks swarm <slug> learned listing is outside this entry.",
+  "seam": "scripts.inbox.note_age.age, scripts.inbox.note_age.label, scripts.seat_brief.sources.seat_notes, scripts.swarm.prompt.learned_lines, hooks.mcp.culture.seat_text",
+  "semgrep_rule": "feature-seat-note-age",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.seat_note_age"
+  ],
+  "tests": [
+    "tests/inbox/test_note_age.py::test_a_note_with_no_at_has_no_age",
+    "tests/inbox/test_note_age.py::test_a_note_with_a_non_integer_at_has_no_age",
+    "tests/inbox/test_note_age.py::test_a_note_as_old_as_the_clock_is_zero_days_old",
+    "tests/inbox/test_note_age.py::test_exactly_one_day_reads_as_one_day_old",
+    "tests/inbox/test_note_age.py::test_exactly_two_days_reads_as_two_days_old",
+    "tests/inbox/test_note_age.py::test_a_clock_before_the_note_reads_as_zero_days_old",
+    "tests/inbox/test_note_age.py::test_exactly_fourteen_days_is_not_marked",
+    "tests/inbox/test_note_age.py::test_fourteen_days_plus_one_millisecond_is_marked",
+    "tests/inbox/test_note_age.py::test_fifteen_days_is_marked",
+    "tests/inbox/test_note_age.py::test_label_with_a_time_appends_the_age",
+    "tests/inbox/test_note_age.py::test_label_with_no_time_is_the_bare_maturity",
+    "tests/inbox/test_note_age.py::test_now_ms_reads_the_wall_clock_in_milliseconds",
+    "tests/inbox/test_note_age.py::test_printing_a_note_leaves_the_stored_note_as_it_was",
+    "tests/seat_brief/test_budget.py::test_seat_notes_prints_the_age_and_mark_and_leaves_a_note_with_no_at_unchanged",
+    "tests/seat_brief/test_seat_brief.py::test_a_fresh_own_note_and_a_stale_canon_note_print_both_labels",
+    "tests/swarm/test_seat_priming.py::test_learned_lines_prints_the_age_label_for_each_note",
+    "tests/swarm/test_seat_priming.py::test_learned_lines_without_a_clock_reads_the_wall_clock",
+    "tests/test_mcp_culture.py::test_the_seat_resource_passes_the_clock_to_the_note_age",
+    "tests/test_seat_note_age_check.py::test_the_shipped_build_holds_every_renderer",
+    "tests/test_seat_note_age_check.py::test_a_seat_brief_renderer_that_drops_the_age_or_the_mark_fails_by_name",
+    "tests/test_seat_note_age_check.py::test_a_priming_renderer_that_drops_the_age_or_the_mark_fails_itself_and_the_seat_resource",
+    "tests/test_seat_note_age_check.py::test_a_seat_resource_that_prints_bare_lines_fails_by_name",
+    "tests/test_seat_note_age_check.py::test_a_label_that_drops_the_age_or_the_mark_fails_every_renderer",
+    "tests/test_seat_note_age_check.py::test_a_label_that_marks_a_fresh_note_fails_every_renderer",
+    "tests/test_seat_note_age_check.py::test_run_as_a_program_the_check_exits_with_its_status",
+    "tests/test_seat_note_age_check.py::test_a_name_with_no_expected_line_stops_the_check"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/hive_rollout_halt.py:scripts.tick.steps.hive_rollout_halt.x__hive_rollout_halt:a6dd7d8cf4bcf075e94d187a10d4c5d0f0be9ad7392c12fdb1a0b27a04a891e3": {
+    "reader": "standards_reader",
+    "reason": "Mutates the type-string literal inside cast(\"list[dict[str, str]]\", ...) to \"LIST[DICT[STR, STR]]\" (upper-cased). typing.cast never evaluates its first argument at runtime, so this mutant is behaviourally identical to the original and cannot be killed by any test."
+  }
+}

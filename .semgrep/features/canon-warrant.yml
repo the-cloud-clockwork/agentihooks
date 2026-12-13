@@ -1,0 +1,29 @@
+rules:
+  - id: feature-canon-warrant
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-10, a learned note becomes canon only with its warrant: a seat memory learn or promote
+      call passes warrant=held, where held = _warrant(...) cleaned the warrant and refused canon without one
+      in the same function. This rule holds only that no write reaches the seat memory around that refusal;
+      the tests and the live check hold the refusal, the stored field and the printed line themselves.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $STORE.memory.learn(...)
+              - pattern: $STORE.memory.promote(...)
+          - pattern-not: $STORE.memory.$WRITE(..., warrant=held, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: $STORE.memory.learn(...)
+              - pattern: $STORE.memory.promote(...)
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+                  held = _warrant(...)
+                  ...
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'

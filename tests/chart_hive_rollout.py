@@ -51,6 +51,16 @@ def test_every_roll_acquires_before_sync_and_releases_after_serving() -> None:
     }
     abandon = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "SyncFail")
     assert "abandon" in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
+    acquire = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync")
+    acquire_command = acquire["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert acquire_command[acquire_command.index("--cool-off-seconds") + 1] == "1800"
+    release = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PostSync")
+    assert "--cool-off-seconds" not in release["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert "--cool-off-seconds" not in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
+    release_command = release["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert release_command[release_command.index("--start-probe-seconds") + 1] == "120"
+    assert "--start-probe-seconds" not in acquire_command
+    assert "--start-probe-seconds" not in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
     for job in jobs:
         assert job["spec"]["ttlSecondsAfterFinished"] == 3600
         assert job["spec"]["activeDeadlineSeconds"] > ROLLOUT.ACQUIRE_SECONDS > ROLLOUT.LEASE_SECONDS
@@ -122,6 +132,24 @@ def test_a_drain_that_consumes_the_rollout_budget_is_refused() -> None:
         assert "workers.rollout.drainSeconds must be between 0 and 1500" in error.stderr
     else:
         raise AssertionError("an hour long drain must not render")
+
+
+def test_a_start_probe_outside_its_range_is_refused() -> None:
+    for seconds in ("1201", "-1"):
+        try:
+            render(f"workers.rollout.startProbeSeconds={seconds}")
+        except subprocess.CalledProcessError as error:
+            assert "workers.rollout.startProbeSeconds must be between 0 and 1200" in error.stderr
+        else:
+            raise AssertionError(f"a {seconds} second start probe must not render")
+    release = next(
+        item
+        for item in render("workers.rollout.startProbeSeconds=1200")
+        if item["kind"] == "Job" and item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PostSync"
+    )
+    command = release["spec"]["template"]["spec"]["containers"][0]["command"]
+    assert command[command.index("--start-probe-seconds") + 1] == "1200"
+    assert release["spec"]["activeDeadlineSeconds"] > 4 * 1200
 
 
 def test_the_release_stamp_annotates_only_leased_hive_pods():
@@ -212,6 +240,43 @@ def test_each_released_chart_restamps_a_leased_release_tag_hive_with_its_own_ver
     assert release_stamps(render_released("dev", "workers.image.tag=release")) == [None]
 
 
+def test_the_acquire_hook_names_its_release_and_pod_so_it_can_keep_a_current_worker() -> None:
+    def hooks(objects: list[dict]) -> dict[str, dict]:
+        return {
+            item["metadata"]["name"].rsplit("-", 1)[-1]: item["spec"]["template"]["spec"]["containers"][0]
+            for item in objects
+            if item["kind"] == "Job"
+        }
+
+    released = hooks(render_released("2.17.467", "workers.image.tag=release"))
+    command = released["acquire"]["command"]
+    assert command[command.index("--release") + 1] == "2.17.467"
+    assert {"name": "POD_NAME", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}} in released["acquire"]["env"]
+    assert all("--release" not in released[action]["command"] for action in ("release", "abandon"))
+    assert all("--release" not in container["command"] for container in hooks(render()).values())
+    same = hooks(render_released("2.17.467", "workers.image.tag=release", "workers.rollout.release=2.17.467"))
+    assert "--release" in same["acquire"]["command"]
+    override = hooks(render_released("2.17.467", "workers.image.tag=release", "workers.rollout.release=by-hand"))
+    assert "--release" not in override["acquire"]["command"]
+    objects = render()
+    role = next(
+        item
+        for item in objects
+        if item["kind"] == "Role" and any("events" in rule["resources"] for rule in item["rules"])
+    )
+    granted = {(resource, tuple(rule["verbs"])) for rule in role["rules"] for resource in rule["resources"]}
+    assert granted == {
+        ("deployments", ("get", "update")),
+        ("replicasets", ("get", "list", "update")),
+        ("pods", ("get", "list")),
+        ("events", ("create",)),
+    }
+    deployments = next(rule for rule in role["rules"] if "deployments" in rule["resources"])
+    assert deployments["resourceNames"] == [
+        item["metadata"]["name"] for item in objects if item["kind"] == "Deployment"
+    ]
+
+
 def test_worker_sandbox_profiles_preserve_shared_security() -> None:
     objects = render(
         "hiveOnly=false",
@@ -257,10 +322,78 @@ def test_worker_sandbox_profiles_require_a_pair() -> None:
             raise AssertionError("a native worker sandbox requires both profiles")
 
 
+def test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused() -> None:
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=10m")
+    except subprocess.CalledProcessError as error:
+        assert (
+            "workers.rollout.syncWindow.duration 10m is shorter than the 2220 second rollout "
+            "(drainSeconds plus the 600 second progress deadline plus the 120 second start probe plus 300) "
+            "plus the 1800 second cool off; "
+            "set syncWindow.overrun or a longer window"
+        ) in error.stderr
+    else:
+        raise AssertionError("a ten minute window without overrun must not render")
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h6m59s")
+    except subprocess.CalledProcessError as error:
+        assert "duration 1h6m59s is shorter than the 2220 second rollout" in error.stderr
+        assert "plus the 1800 second cool off" in error.stderr
+    else:
+        raise AssertionError("a window with room for the rollout but not its cool off must not render")
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=ten")
+    except subprocess.CalledProcessError as error:
+        assert "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" in error.stderr
+    else:
+        raise AssertionError("an unreadable window duration must not render")
+    try:
+        render("workers.rollout.syncWindow.schedule=0 */3 * * *")
+    except subprocess.CalledProcessError as error:
+        assert "workers.rollout.syncWindow.duration must be a duration such as 1h or 45m" in error.stderr
+    else:
+        raise AssertionError("a window with no duration must not render")
+
+
+def test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none() -> None:
+    def hooks(*settings: str) -> dict[str, list[str]]:
+        return {
+            item["metadata"]["name"].rsplit("-", 1)[-1]: item["spec"]["template"]["spec"]["containers"][0]["command"]
+            for item in render(*settings)
+            if item["kind"] == "Job"
+        }
+
+    window = ("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=1h7m")
+    fitting = hooks(*window, "workers.rollout.syncWindow.timeZone=Europe/Madrid")
+    acquire = fitting["acquire"]
+    assert acquire[acquire.index("--sync-window-schedule") :] == [
+        "--sync-window-schedule",
+        "0 */3 * * *",
+        "--sync-window-seconds",
+        "4020",
+        "--sync-window-time-zone",
+        "Europe/Madrid",
+        "--rollout-seconds",
+        "2220",
+    ]
+    assert all("--sync-window-schedule" not in fitting[action] for action in ("release", "abandon"))
+    shorter = hooks(*window, "workers.rollout.drainSeconds=600")["acquire"]
+    assert shorter[shorter.index("--rollout-seconds") + 1] == "1620"
+    assert shorter[shorter.index("--sync-window-time-zone") + 1] == "UTC"
+    overrun = hooks(
+        "workers.rollout.syncWindow.schedule=0 */3 * * *",
+        "workers.rollout.syncWindow.duration=10m",
+        "workers.rollout.syncWindow.overrun=true",
+    )
+    assert all("--sync-window-schedule" not in command for command in overrun.values())
+    assert all("--sync-window-schedule" not in command for command in hooks().values())
+
+
 if __name__ == "__main__":
     test_every_roll_acquires_before_sync_and_releases_after_serving()
     test_hives_in_one_release_have_distinct_sync_waves()
     test_a_drain_that_consumes_the_rollout_budget_is_refused()
+    test_a_start_probe_outside_its_range_is_refused()
     test_disabled_rollouts_do_not_require_a_new_worker_image()
     test_storage_preparation_is_not_suppressed_by_native_rollout_hooks()
     test_the_release_stamp_annotates_only_leased_hive_pods()
@@ -268,7 +401,10 @@ if __name__ == "__main__":
     test_a_released_chart_runs_its_hooks_on_the_hive_worker_of_its_own_version()
     test_a_chart_whose_app_version_is_neither_a_release_nor_dev_is_refused()
     test_each_released_chart_restamps_a_leased_release_tag_hive_with_its_own_version()
+    test_the_acquire_hook_names_its_release_and_pod_so_it_can_keep_a_current_worker()
     test_worker_sandbox_profiles_preserve_shared_security()
     test_default_worker_sandbox_security_is_unchanged()
     test_worker_sandbox_profiles_require_a_pair()
+    test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused()
+    test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none()
     print("Shared rollout hooks, sequential hive waves, readiness and bounded drain: passed")

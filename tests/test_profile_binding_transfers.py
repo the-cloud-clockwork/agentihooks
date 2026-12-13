@@ -211,12 +211,15 @@ def test_a_lane_resume_keeps_its_exact_recorded_effort(tmp_path):
     ("recorded", "lane", "expected"),
     [
         (True, "master", False),
+        (True, "slave", False),
         (True, "eng", True),
         (True, "ci", True),
         (False, "eng", False),
         (False, "master", False),
+        (False, "slave", False),
     ],
 )
+@pytest.mark.feature("slave-lane-quota-route-parity")
 def test_only_a_lane_keeps_its_recorded_effort(recorded, lane, expected):
     assert runtime.preserves_effort(recorded, lane) is expected
 

@@ -1,0 +1,18 @@
+rules:
+  - id: feature-master-golden-rules
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-10, the golden rules of seat knowledge live word for word in the master role profile and only
+      the operator changes them. The live check holds the whole file to a digest written out in the check, so a
+      changed word fails it; a digest computed from the file under check, or read from anywhere else, would pass any
+      text. This rule holds only that the pin stays a written out string; the live check and its tests hold the file
+      to that pin. A commit that changes the file and the pin together changes the golden rules: that is the
+      operator's order to give and a reviewer's to refuse.
+    patterns:
+      - pattern: GOLDEN_SHA256 = $DIGEST
+      - pattern-not: GOLDEN_SHA256 = "..."
+    paths:
+      include:
+        - /scripts/feature_checks/seat_knowledge.py
+        - '*.test.py'

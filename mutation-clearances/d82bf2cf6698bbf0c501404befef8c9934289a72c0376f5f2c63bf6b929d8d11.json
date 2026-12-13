@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:eeec5ecbbf2ea0e130220b33c513ead449c0e54c53f02d406a460eee2a72d7b3": {
+    "reader": "standards-reader",
+    "reason": "typing.cast returns its second argument unchanged; its type argument has no runtime effect."
+  }
+}

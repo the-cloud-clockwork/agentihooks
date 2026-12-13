@@ -1,0 +1,22 @@
+rules:
+  - id: hive-init-guard-env-restore
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A loop that calls cmd_init_unified once per install target must restore the install guard's env
+      (CLAUDE_CONFIG_DIR, CODEX_HOME, COPILOT_HOME, AGENTIHOOKS_SWARM, AGENTIHOOKS_PROFILE) before every
+      call. Without it, one target's render_claude() can leak a real AGENTIHOOKS_SWARM/AGENTIHOOKS_PROFILE
+      value from an AGENTIHOOKS_HOME *.env file into the next target's own guard check, which then refuses
+      the whole agentihooks init run — the hive crashloop this rule guards against.
+    paths:
+      include:
+        - /scripts/init_reporter.py
+        - hive-init-guard-env-restore.py
+    patterns:
+      - pattern-inside: |
+          for $INDEX, $TARGET in enumerate($TARGETS):
+              ...
+      - pattern: $INSTALLER.cmd_init_unified(...)
+      - pattern-not-inside: |
+          _restore_guard_env(...)
+          ...

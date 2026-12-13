@@ -28,7 +28,7 @@ trap cleanup EXIT
 values=(
   --set workers.replicas=1 --set workers.maxAgents=1
   --set workers.memoryPerAgentMi.request=128 --set workers.memoryPerAgentMi.limit=512
-  --set workers.rollout.enabled=true --set "workers.rollout.drainSeconds=$drain"
+  --set workers.rollout.enabled=true --set "workers.rollout.drainSeconds=$drain" --set workers.rollout.startProbeSeconds=10
   --set "workers.image.repository=${image%:*}" --set "workers.image.tag=${image##*:}"
   --set workers.image.pullPolicy=Never
   --set workers.credentialSecret.name=kind-hive-drain-join --set workers.credentialSecret.key=credential
@@ -181,6 +181,43 @@ print(
     f"and the roll lease stayed held through {samples} drain readings"
 )
 EOF
+
+hive_pods() { kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$hive-" || true; }
+before="$(hive_pods)"
+kubectl delete job "$release-rollout-acquire" --wait=true
+rollout_objects acquire | python3 -c '
+import sys, yaml
+docs = [doc for doc in yaml.safe_load_all(sys.stdin) if doc]
+for doc in docs:
+    doc["spec"]["template"]["spec"]["containers"][0]["command"] += ["--release", "third"]
+yaml.safe_dump_all(docs, sys.stdout)
+' | kubectl apply -f -
+if ! kubectl wait --for=condition=complete "job/$release-rollout-acquire" --timeout 3m; then
+  kubectl logs "job/$release-rollout-acquire" --tail 50 || true
+  printf 'the restamping acquire job did not complete\n' >&2
+  exit 1
+fi
+kept_log="$(kubectl logs "job/$release-rollout-acquire")"
+if [[ $kept_log != *"hive worker $hive already runs release third; kept without a restart"* ]]; then
+  printf '%s\n' "$kept_log" | tail -n 50
+  kubectl get deployment "$hive" -o 'custom-columns=NAME:.metadata.name,GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration,PAUSED:.spec.paused,DESIRED:.spec.replicas,UPDATED:.status.updatedReplicas,READY:.status.readyReplicas,AVAILABLE:.status.availableReplicas,REVISION:.metadata.annotations.deployment\.kubernetes\.io/revision,RELEASE:.spec.template.metadata.annotations.agentihooks\.io/release' || true
+  kubectl get replicasets -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.ownerReferences[*].name,REVISION:.metadata.annotations.deployment\.kubernetes\.io/revision,RELEASE:.spec.template.metadata.annotations.agentihooks\.io/release,DESIRED:.spec.replicas,READY:.status.readyReplicas' || true
+  kubectl get pods -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.ownerReferences[*].name,DELETING:.metadata.deletionTimestamp,CONTAINERS:.status.containerStatuses[*].name,READY:.status.containerStatuses[*].ready,IMAGE:.status.containerStatuses[*].imageID' || true
+  kubectl auth can-i get replicasets --as="system:serviceaccount:default:$release-rollout" || true
+  printf 'the acquire job did not keep hive %s on its own release image\n' "$before" >&2
+  exit 1
+fi
+apply_hive third
+after="$(hive_pods)"
+if [[ -z $before || $after != "$before" ]]; then
+  printf 'a stamp only sync recreated hive %s as %s\n' "$before" "$after" >&2
+  exit 1
+fi
+if [[ "$(kubectl get deployment "$hive" -o jsonpath='{.spec.paused}')" == "true" ]]; then
+  printf 'the restamp left deployment %s paused\n' "$hive" >&2
+  exit 1
+fi
+printf 'hive %s kept its pod through a stamp only sync onto the release it already runs\n' "$before"
 
 run_job release
 if [[ -n "$(holder)" ]]; then

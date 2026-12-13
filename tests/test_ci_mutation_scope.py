@@ -188,6 +188,33 @@ def test_diff_discovers_only_changed_source_python_files(tmp_path):
     assert discover_changes(tmp_path, base, "HEAD") == {"hooks/new.py": {1, 2}, "scripts/space name.py": {1, 2}}
 
 
+@pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
+def test_diff_discovers_a_changed_ci_helper_but_not_test_files_or_unrun_helpers(tmp_path: Path) -> None:
+    import subprocess
+
+    from scripts.ci_mutation.scope import discover_changes
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=tmp_path).decode().strip()
+
+    git("init")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "test")
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text("run: python -m tests.shards --root .\n")
+    (tmp_path / "tests").mkdir()
+    for name in ("shards.py", "unrun.py", "test_shards.py"):
+        (tmp_path / "tests" / name).write_text("VALUE = 1\n")
+    git("add", "--all")
+    git("commit", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    for name in ("shards.py", "unrun.py", "test_shards.py"):
+        (tmp_path / "tests" / name).write_text("VALUE = 1\n\n\ndef f():\n    return 2\n")
+    git("add", "--all")
+    git("commit", "-m", "head")
+    assert discover_changes(tmp_path, base, "HEAD") == {"tests/shards.py": {2, 3, 4, 5}}
+
+
 def _repo(tmp_path):
     import subprocess
 
@@ -611,7 +638,9 @@ def test_weakened_tests_name_every_test_change_beyond_added_tests(tmp_path):
     assert weakened_tests(tmp_path, base, "HEAD") == {"tests/test_skip.py", "tests/test_moved.py"}
 
 
-def test_discovery_fetches_each_base_diff_in_one_request_before_reading_files(tmp_path, monkeypatch):
+def test_discovery_fetches_each_base_diff_in_one_request_before_reading_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.ci_mutation import scope
 
     git, commit = _repo(tmp_path)
@@ -628,7 +657,7 @@ def test_discovery_fetches_each_base_diff_in_one_request_before_reading_files(tm
     monkeypatch.setattr(scope.subprocess, "check_output", recorded)
     monkeypatch.setattr(scope, "select_tests", lambda root, path: [])
     scope.discover_changes(tmp_path, [first, second], "HEAD")
-    paths = ["--", "hooks/*.py", "scripts/*.py", "tests/*.py"]
+    paths = ["--", "hooks/*.py", "scripts/*.py", ".github/coverage/*.py", "tests/*.py"]
     assert calls[:2] == [
         (["git", "diff", "--no-renames", "--numstat", first, "HEAD", *paths], {"cwd": tmp_path}),
         (["git", "diff", "--no-renames", "--numstat", second, "HEAD", *paths], {"cwd": tmp_path}),

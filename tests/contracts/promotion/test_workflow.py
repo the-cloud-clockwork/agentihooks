@@ -26,6 +26,7 @@ NON_GATING: dict[str, str] = {
     "swarm-image.yml": "builds and pushes the dev swarm image",
     "swarm-node-base.yml": "copies the locked worker base into the org registry",
     "swarm-node-image.yml": "builds, qualifies and publishes the worker image and moves its dev tag; a release tags it",
+    "vm-release.yml": "raises the automation VM pin in antoncore and merges its green raise pull requests",
 }
 
 

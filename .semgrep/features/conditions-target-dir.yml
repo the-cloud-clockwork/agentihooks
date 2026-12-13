@@ -1,0 +1,36 @@
+rules:
+  - id: feature-conditions-target-dir
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-06, hives load conditions only from the root bundle in git: create_condition must write the
+      condition file under the folder target_dir chose and refuse every layer a hive never loads while a hive is configured, and
+      no other function in the conditions module may move a file into place with os.replace.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def create_condition(...):
+                ...
+          - pattern-not: |
+              def create_condition(...):
+                ...
+                $LAYER, $DIR = target_dir(...)
+                if hive_configured() and _layer_reason($LAYER, $DIR):
+                    raise ConditionError(HIVE_REFUSAL)
+                $PATH = $DIR / $FILE
+                ...
+                os.replace($TMP, $PATH)
+                ...
+      - patterns:
+          - pattern: os.replace(...)
+          - pattern-not-inside: |
+              def create_condition(...):
+                ...
+          - pattern-not-inside: |
+              def _rebuild(...):
+                ...
+    paths:
+      include:
+        - /hooks/context/conditions.py
+        - /hooks/mcp/conditions.py
+        - '*.test.py'

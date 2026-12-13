@@ -1,0 +1,6 @@
+{
+  "scripts/hive/rollout.py:scripts.hive.rollout.x_apps_path:092ff9b62a6748b4234ff6da06af91c63abbfbfd53046e327b5be11dee2c40ed": {
+    "reader": "standards_reader",
+    "reason": "Mutates quote(name, safe='') to safe='XXXX' in apps_path. urllib.parse.quote never escapes ASCII letters, so adding X to safe changes no output for any input; it cannot be distinguished by any test."
+  }
+}

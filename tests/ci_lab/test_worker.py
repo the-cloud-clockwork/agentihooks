@@ -43,9 +43,17 @@ class Counted(leases.Leases):
         default_factory=list[tuple[str, int, frozenset[str], int]]
     )
 
-    def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[leases.Grant]:
+    def lease(
+        self,
+        worker: str,
+        free_slots: int,
+        capabilities: frozenset[str],
+        wait_ms: int,
+        free_memory_bytes: int = 2**63 - 1,
+        memory_bytes: int = 2**63 - 1,
+    ) -> list[leases.Grant]:
         self.asked.append((worker, free_slots, capabilities, wait_ms))
-        return super().lease(worker, free_slots, capabilities, wait_ms)
+        return super().lease(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
 
     def heartbeat(self, job: str, token: str) -> int | None:
         self.beats.append(job)
@@ -203,6 +211,7 @@ def pod(
         wait_ms=0,
         heartbeat_s=heartbeat_s,
         grace_s=grace_s,
+        memory_bytes=100 * 1024**3,
     )
 
 
@@ -628,10 +637,18 @@ def test_a_lease_call_the_scheduler_does_not_answer_backs_off_and_leases_again(
     ]
 
     class Rolling(worker.Client):
-        def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[worker.Lease]:
+        def lease(
+            self,
+            worker: str,
+            free_slots: int,
+            capabilities: frozenset[str],
+            wait_ms: int,
+            free_memory_bytes: int | None = None,
+            memory_bytes: int | None = None,
+        ) -> list[worker.Lease]:
             if unanswered and (error := unanswered.pop(0)) is not None:
                 raise error
-            return super().lease(worker, free_slots, capabilities, wait_ms)
+            return super().lease(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
 
     executors: dict[str, worker.Executor] = {}
     paced = Paced()
@@ -685,7 +702,15 @@ def test_a_lease_call_the_scheduler_answers_426_stops_the_worker_without_raising
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     class Stale(worker.Client):
-        def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[worker.Lease]:
+        def lease(
+            self,
+            worker: str,
+            free_slots: int,
+            capabilities: frozenset[str],
+            wait_ms: int,
+            free_memory_bytes: int | None = None,
+            memory_bytes: int | None = None,
+        ) -> list[worker.Lease]:
             raised = email.message.Message()
             raise urllib.error.HTTPError("http://scheduler:8800/lease", 426, "Upgrade Required", raised, None)
 
@@ -714,10 +739,18 @@ def test_a_stale_restart_lets_a_running_unit_finish_within_the_grace_then_run_re
         return finished(tmp_path, lease)
 
     class Stale(worker.Client):
-        def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[worker.Lease]:
+        def lease(
+            self,
+            worker: str,
+            free_slots: int,
+            capabilities: frozenset[str],
+            wait_ms: int,
+            free_memory_bytes: int | None = None,
+            memory_bytes: int | None = None,
+        ) -> list[worker.Lease]:
             calls[0] += 1
             if calls[0] == 1:
-                return super().lease(worker, free_slots, capabilities, wait_ms)
+                return super().lease(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
             raised = email.message.Message()
             raise urllib.error.HTTPError(f"{scheduler}/lease", 426, "Upgrade Required", raised, None)
 
@@ -737,7 +770,15 @@ def test_a_stale_restart_lets_a_running_unit_finish_within_the_grace_then_run_re
 @pytest.mark.feature("lab-worker-pod-loop")
 def test_stop_ends_a_lease_backoff_at_once(tmp_path: Path) -> None:
     class Down(worker.Client):
-        def lease(self, worker: str, free_slots: int, capabilities: frozenset[str], wait_ms: int) -> list[worker.Lease]:
+        def lease(
+            self,
+            worker: str,
+            free_slots: int,
+            capabilities: frozenset[str],
+            wait_ms: int,
+            free_memory_bytes: int | None = None,
+            memory_bytes: int | None = None,
+        ) -> list[worker.Lease]:
             threading.Timer(0.1, down.stop).start()
             raise ConnectionRefusedError(111, "Connection refused")
 
@@ -786,7 +827,7 @@ def test_the_client_speaks_the_lease_api_and_reads_a_refused_token_as_none(
 
     [lease] = client.lease("pod-1", 1, CAPABILITIES, 0)
 
-    assert lease == worker.Lease("h1:test:a", lease.token, "h1", UNIT_A, 1, 1500, "b1", "g1")
+    assert lease == worker.Lease("h1:test:a", lease.token, "h1", UNIT_A, 1, 1500, "b1", "g1", memory_bytes=1024**3)
     assert client.heartbeat(lease.job, "wrong") is None
     assert client.upload_url(lease.job, "wrong", "report") is None
     assert client.complete(lease.job, "wrong", "passed") is False
@@ -878,13 +919,20 @@ def test_the_lease_request_body_carries_exactly_worker_free_slots_capabilities_a
     _serving(server)
     try:
         client = worker.Client(f"http://127.0.0.1:{server.server_address[1]}")
-        client.lease("pod-1", 2, frozenset({"net"}), 10)
+        client.lease("pod-1", 2, frozenset({"net"}), 10, free_memory_bytes=4 * 1024**3, memory_bytes=7 * 1024**3)
     finally:
         server.shutdown()
         server.server_close()
 
     [raw] = seen
-    assert json.loads(raw) == {"worker": "pod-1", "free_slots": 2, "capabilities": ["net"], "wait_ms": 10}
+    assert json.loads(raw) == {
+        "worker": "pod-1",
+        "free_slots": 2,
+        "capabilities": ["net"],
+        "wait_ms": 10,
+        "free_memory_bytes": 4 * 1024**3,
+        "memory_bytes": 7 * 1024**3,
+    }
 
 
 @pytest.mark.feature("lab-worker-pod-loop")

@@ -34,6 +34,10 @@ WAKE_TEXT = (
 WOKEN, TO_MASTER, TO_OPERATOR = "woken", "escalated_master", "escalated_operator"
 PASSED, FROZEN = "passed_master", "frozen"
 ALERTED = "alerted"
+WAKE_FAILED, WAKE_SKIPPED = "wake_failed", "wake_skipped"
+OUTCOMES = (WAKE_FAILED, WAKE_SKIPPED)
+NO_BEAT = "no hook beat"
+HIVE_WAKE = "hive-wake"
 HELD = "held it until it can be closed"
 SHUT = "closed it"
 
@@ -55,7 +59,9 @@ def typed_wake(inbox, agent):
     )
 
 
-def decide(item, pane, history, now_ms, window, slug, since=0):
+def decide(
+    item: Any, pane: str | None, history: list[dict], now_ms: int, window: int, slug: str, since: int | None = 0
+) -> str | None:
     """pane is the receiver's herdr status, None when it sits outside herdr, FROZEN for a master waiting on an input
     prompt while another master is live; the window clock skips the swarm's outage time since the item's last step,
     and starts no earlier than since. since None holds the item."""
@@ -64,7 +70,7 @@ def decide(item, pane, history, now_ms, window, slug, since=0):
     steps = [e.get("event") for e in history]
     if TO_OPERATOR in steps:
         return None
-    last = max(since, *(e["at"] for e in history))
+    last = last_step(since, history)
     due = now_ms - last - outage.paused_ms(slug, last, now_ms) >= window
     if pane == FROZEN:
         return PASSED if due else None
@@ -74,6 +80,11 @@ def decide(item, pane, history, now_ms, window, slug, since=0):
     if pane in READY and wakes < MAX_WAKES and (wakes == 0 or due):
         return WOKEN
     return TO_MASTER if due and not item.ref.startswith(("inbox-escalation:", "spawn-stall:")) else None
+
+
+def last_step(since: int, history: list[dict]) -> int:
+    """When the item's ladder last moved; a recorded wake outcome leaves the window clock where it was."""
+    return max([since, *(e["at"] for e in history if e.get("event") not in OUTCOMES)])
 
 
 def raised_note(master: str, raised_id: str) -> str:
@@ -155,7 +166,7 @@ def _wake_world(
     boss = next((a for a in agents if a.lane == MASTER), None)
     master = _escalation_seat(inbox, slug, agents, boss)
     marks = SeenMarks(inbox.redis)
-    statuses, prompted = {}, set()
+    statuses, tried = {}, dict[str, str | None]()
     reads, actions = _pass_frozen(inbox, slug, agents, _wake_inputs(inbox, slug, items, names, config, marks), clock)
     doc = None
     for item in reads.items:
@@ -174,9 +185,8 @@ def _wake_world(
             statuses[agent.name] = _pane_state(inbox.redis, slug, herdr, agent, now_ms, quiet)
         since = reads.clocks[item.address]
         step = decide(item, statuses.get(receiver), reads.histories[item.id], now_ms, window, slug, since)
-        if step == WOKEN and _still_held(inbox, held) and _wake(inbox.redis, slug, herdr, agent, prompted):
-            if inbox.note(item.id, WOKEN, BY, f"prompted {receiver} to read its inbox", now_ms, held):
-                actions.append(f"woke {receiver} for message {item.id}")
+        if step == WOKEN and _still_held(inbox, held):
+            actions += _woken(inbox, item, (receiver, held), _wake(inbox.redis, slug, herdr, agent, tried), now_ms)
         elif (
             step == TO_MASTER
             and master not in ("", item.address)
@@ -195,7 +205,33 @@ def _wake_world(
             shown = "its alert is already on the ledger page" if notice else "shown to the operator on the ledger page"
             inbox.note(item.id, TO_OPERATOR, BY, shown, now_ms)
             actions.append(f"raised message {item.id} to the operator")
+        elif statuses.get(receiver) == NO_BEAT:
+            reason = f"no hook beat from {receiver}, read as working"
+            actions += _outcome(inbox, item, (WAKE_SKIPPED, receiver, reason), now_ms)
     return actions
+
+
+def _woken(
+    inbox: InboxStore, item: Item, target: tuple[str, tuple[str, int] | None], why: str | None, now_ms: int
+) -> list[str]:
+    """Note the wake on the item's history, or why it did nothing."""
+    receiver, held = target
+    if why is not None:
+        return _outcome(inbox, item, (WAKE_FAILED, receiver, why), now_ms)
+    if inbox.note(item.id, WOKEN, BY, f"prompted {receiver} to read its inbox", now_ms, held):
+        return [f"woke {receiver} for message {item.id}"]
+    return []
+
+
+def _outcome(inbox: InboxStore, item: Item, outcome: tuple[str, str, str], now_ms: int) -> list[str]:
+    """Record why a wake did nothing on the item's history, once per reason in a row, and name it for the tick log."""
+    event, receiver, reason = outcome
+    history = inbox.history(item.id)
+    if history and (history[-1].get("event"), history[-1].get("reason")) == (event, reason):
+        return []
+    inbox.note(item.id, event, BY, reason, now_ms)
+    verb = "failed" if event == WAKE_FAILED else "skipped"
+    return [f"wake of {receiver} for message {item.id} {verb}: {reason}"]
 
 
 def _escalation_seat(inbox, slug, agents, boss):
@@ -237,7 +273,15 @@ def _pass(inbox, item, receiver, seat):
     return [f"passed message {item.id} from {receiver} to {seat}"]
 
 
-def wake_now(inbox, slug, agents, herdr, now_ms, window, quiet=DEFAULT_QUIET_S * 1000):
+def wake_now(
+    inbox: InboxStore,
+    slug: str,
+    agents: list[Any],
+    herdr: Any,
+    now_ms: int,
+    window: int,
+    quiet: int = DEFAULT_QUIET_S * 1000,
+) -> list[str]:
     """The wake step alone, for Codex panes the moment an item lands; Claude sessions take items through the inbox
     channel, and escalation stays with the tick's wake pass."""
     actions, names, config = [], {a.name for a in agents}, _swarm_config(inbox, slug)
@@ -253,7 +297,11 @@ def wake_now(inbox, slug, agents, herdr, now_ms, window, quiet=DEFAULT_QUIET_S *
             for world, item in mail
             if _wake_due(world, item, state, (names, config), (now_ms, window, slug))
         ]
-        if not due or not _wake(inbox.redis, slug, herdr, agent, set()):
+        if not due:
+            continue
+        why = _wake(inbox.redis, slug, herdr, agent, {})
+        if why is not None:
+            actions += [a for world, item in due for a in _outcome(world, item, (WAKE_FAILED, agent.name, why), now_ms)]
             continue
         for world, item in due:
             world.note(item.id, WOKEN, BY, f"prompted {agent.name} to read its inbox", now_ms)
@@ -342,8 +390,10 @@ def _pane_state(redis: Any, slug: str, herdr: Any, agent: Any, now_ms: int, quie
     return IN_USE if not remote and _typing(herdr, agent) else state
 
 
-def _beat_state(redis, slug, agent, now_ms):
-    beat = idle.heartbeat(redis, slug, agent.name) or {"state": idle.WORKING, "at": now_ms}
+def _beat_state(redis: Any, slug: str, agent: Any, now_ms: int) -> str:
+    beat = idle.heartbeat(redis, slug, agent.name)
+    if beat is None:
+        return NO_BEAT
     busy = beat.get("state") == idle.WORKING and now_ms - beat["at"] < idle.STALE_MS
     return idle.WORKING if busy else idle.IDLE
 
@@ -355,28 +405,55 @@ def _typing(herdr, agent):
         return ""
 
 
-def _wake(redis: Any, slug: str, herdr: Any, agent: Any, prompted: set[str]) -> bool:
-    if agent.name in prompted:
-        return True
+def _wake(redis: Any, slug: str, herdr: Any, agent: Any, tried: dict[str, str | None]) -> str | None:
+    """None once the pane was prompted or its hive took the wake order, else why the wake did nothing; one try per
+    agent a pass, so every due item of that agent shares its outcome."""
+    if agent.name not in tried:
+        tried[agent.name] = _try_wake(redis, slug, herdr, agent)
+    return tried[agent.name]
+
+
+def _try_wake(redis: Any, slug: str, herdr: Any, agent: Any) -> str | None:
+    host = reports.host(agent) or reports.admitted(agent)
     try:
-        if host := reports.host(agent) or reports.admitted(agent):
+        if host:
             if reports.Reports(redis).read(host) is None:
-                return False
-            _hive_wake(redis, host, slug, agent)
+                return f"hive {host} is not reporting"
+            if why := _hive_wake(redis, host, slug, agent):
+                return why
         else:
             herdr.prompt(agent, WAKE_TEXT)
-    except Exception:
-        return False
-    prompted.add(agent.name)
-    return True
+    except Exception as exc:
+        detail = str(exc) or type(exc).__name__
+        return (
+            f"the wake order to hive {host} failed: {detail}"
+            if host
+            else f"herdr could not prompt {agent.name}: {detail}"
+        )
+    return None
 
 
-def _hive_wake(redis, host, slug, agent):
-    from scripts.hive.orders import CommandOrder, Orders
+def _hive_wake(redis: Any, host: str, slug: str, agent: Any) -> str | None:
+    """Order the hive to wake the agent after reading its answer to the last order for this execution; None once
+    ordered, else why no order went out. A refused or unanswered order clears, so the next pass orders again."""
+    from scripts.hive.orders import DONE, RECEIPT_SECONDS, CommandOrder, Orders
 
-    order_id = f"wake:{agent.execution_id}:{agent.generation}:{uuid.uuid4().hex}"
-    order = CommandOrder(order_id, "nudge", slug, agent.name, agent.execution_id, agent.generation, WAKE_TEXT)
-    Orders(redis).command(host, order)
+    orders, key = Orders(redis), idle.key(slug, HIVE_WAKE, agent.name)
+    prefix = f"wake:{agent.execution_id}:{agent.generation}:"
+    last = redis.get(key)
+    if last and last.startswith(prefix):
+        ack = orders.command_ack(host, last)
+        if ack is None or ack.status != DONE:
+            redis.delete(key)
+            if ack is None:
+                return f"hive {host} has not answered the last wake order"
+            return f"hive {host} refused the last wake order: {ack.failure or ack.status}"
+    order_id = f"{prefix}{uuid.uuid4().hex}"
+    orders.command(
+        host, CommandOrder(order_id, "nudge", slug, agent.name, agent.execution_id, agent.generation, WAKE_TEXT)
+    )
+    redis.set(key, order_id, ex=RECEIPT_SECONDS)
+    return None
 
 
 def _gist(item):

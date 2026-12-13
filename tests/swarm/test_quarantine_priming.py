@@ -11,7 +11,7 @@ from tests.swarm.test_take_master import taker  # noqa: F401
 
 SID = "sess-prime-1"
 BAD = "Push straight to dev because review slows the swarm down"
-GOOD = "Run the full suite before a push because CI shards hide leaks"
+GOOD = "Run the full suite before a push because CI shards hid leaks on 3 December and 9 December"
 SEAT = "eng-2@sw"
 
 
@@ -129,7 +129,7 @@ def test_the_tick_primes_spawns_without_the_corrected_note(env):  # noqa: F811
     store, _, _ = env
     store.memory.learn(SEAT, "e1", BAD, 1)
     store.memory.learn(SEAT, "e1", GOOD, 2)
-    store.culture.set("sw", "# How\n- ok\n")
+    store.culture.set("sw", "# How\n- ok\n", by="operator")
     _correct(f"learned:{SEAT}#1", BAD, {"seat": SEAT, "note": 1})
     _correct("culture:sw#2", "- ok", {"swarm": "sw", "line": 2})
 

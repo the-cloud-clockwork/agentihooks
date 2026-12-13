@@ -1,0 +1,6 @@
+{
+  "scripts/ci_thread_patches.py:scripts.ci_thread_patches.x_main:5d54ed261be11952274f415b4c8036dee56de262912e5ddcaae5aecc2bfc838f": {
+    "reader": "standards-reader",
+    "reason": "Report indentation of three spaces preserves all parsed report data."
+  }
+}

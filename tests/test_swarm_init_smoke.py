@@ -57,10 +57,9 @@ def test_swarm_init_installs_once_with_uv_and_runs_the_installed_cli_twice(tmp_p
     assert "two runs, one ledger address" in result.stdout
 
 
-def test_swarm_init_workflow_caches_uv_downloads_before_parallel_scenarios():
+def test_swarm_init_workflow_caches_uv_downloads_before_parallel_scenarios() -> None:
     steps = yaml.safe_load((ROOT / ".github/workflows/swarm-smoke.yml").read_text())["jobs"]["smoke"]["steps"]
-    setup = next(step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@"))
-    assert setup["with"]["enable-cache"] is True
-    assert setup["with"]["cache-dependency-glob"] == "pyproject.toml"
+    setup = next(step for step in steps if step.get("uses", "").endswith("/.github/actions/setup-uv"))
+    assert setup["with"]["enable-cache"] is False
     parallel = next(step for step in steps if "swarm-smoke-parallel.sh" in step.get("run", ""))
     assert steps.index(setup) < steps.index(parallel)

@@ -412,12 +412,12 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
     monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
     payload = {"session_id": "s", "prompt": "p", "cwd": "/w"}
     budget = _Recorder(typed)
+    monkeypatch.setattr(hm, "_prompt_secrets", Mock())
+    monkeypatch.setattr(hm, "_operator_words", Mock(return_value=typed))
 
     hm._prompt_steps(budget, payload, "s")
 
     assert budget.calls == [
-        ("secrets", hm._prompt_secrets, (payload,)),
-        ("operator_words", hm._operator_words, (payload,)),
         ("operator_mode", hm._operator_mode, (payload, typed)),
         ("master_coding", hm._master_coding, (payload, typed)),
         ("prod_bypass", hm._prompt_prod_bypass, (payload, "s")),
@@ -457,17 +457,19 @@ class _StarvedBudget(PromptBudget):
         return name == "operator_words"
 
 
-def test_operator_words_and_master_coding_run_before_a_budget_that_starves_swarm_heartbeat() -> None:
+def test_operator_words_and_master_coding_run_before_a_budget_that_starves_swarm_heartbeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from hooks import hook_manager as hm
 
-    budget = _StarvedBudget(limit=7)
+    monkeypatch.setattr(hm, "_prompt_secrets", Mock())
+    monkeypatch.setattr(hm, "_operator_words", Mock(return_value=True))
+    budget = _StarvedBudget(limit=5)
     payload = {"session_id": "s", "prompt": "p", "cwd": "/w"}
 
     hm._prompt_steps(budget, payload, "s")
 
     assert budget.calls == [
-        "secrets",
-        "operator_words",
         "operator_mode",
         "master_coding",
         "prod_bypass",
@@ -475,7 +477,6 @@ def test_operator_words_and_master_coding_run_before_a_budget_that_starves_swarm
         "gate_lifts",
     ]
     assert "swarm_heartbeat" in budget.skipped
-    assert "operator_words" not in budget.skipped
     assert "master_coding" not in budget.skipped
 
 

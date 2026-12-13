@@ -577,7 +577,7 @@ STEPS = (
         "settle",
         CLOSE,
         held(_settle),
-        budgets.SPAWN_NEEDS,
+        budgets.SPAWN_NEEDS | {"dispatch seat"},
         frozenset({AGENTS, TASKS, SWARM}) | pass_domains("config", "rows", "doc"),
         frozenset({AGENTS, TASKS, SWARM}),
     ),

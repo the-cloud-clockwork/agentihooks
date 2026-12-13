@@ -1,0 +1,46 @@
+import pytest
+
+from scripts.tick import registry
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_quota_notice() -> None:
+    steps = {step.name: step for wave in registry.waves() for step in wave}
+    quota = steps["quota notice"]
+
+    assert not getattr(quota, "placing", False)
+    assert quota.needs >= {"codex hook order", "master down", "tick master", "master scale", "seat alarm"}
+    assert "quota notice" in steps["dispatch seat"].needs
+    assert quota.group == "placement notices"
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+def test_quota_notice_uses_its_named_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.swarm import quota_notice
+    from scripts.tick.steps import DEADLINE, budgets, place
+
+    child = object()
+    deadline = SimpleNamespace(child=Mock(return_value=child))
+    floor = Mock(return_value=5)
+    bounded = Mock(return_value=7)
+    monkeypatch.setattr(budgets, "floor_of", floor)
+    monkeypatch.setattr(budgets, "floored", bounded)
+    values = {key: object() for key in ("slug", "config", "store", "ledger", "runtime", "now_ms")}
+    values[DEADLINE] = deadline
+    invoke = Mock(return_value=["quota refreshed"])
+    tick = SimpleNamespace(skip_refused=invoke)
+
+    actions = getattr(place, "_quota_notice")(tick, values.__getitem__)
+
+    assert actions == ["quota refreshed"]
+    floor.assert_called_once_with("quota notice")
+    bounded.assert_called_once_with("quota notice", 5)
+    deadline.child.assert_called_once_with(7)
+    invoke.assert_called_once_with(
+        quota_notice.refresh,
+        *(values[key] for key in ("slug", "config", "store", "ledger", "runtime", "now_ms")),
+        child,
+    )

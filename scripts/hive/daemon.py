@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions, broadcast, profile_chain
 from scripts import claude_quota_balancer as balancer
-from scripts import codex_router, github_app_cli, master_claude_login, session_bands, updater
+from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
 from scripts.hive import bundle_refresh, dispatch, master_login_recovery, quota_refresh, registry
 from scripts.routing import claude_api, codex_api
@@ -462,7 +462,7 @@ def unit(binary: str) -> str:
     return (
         "[Unit]\nDescription=agentihooks hive heartbeat\n\n"
         "[Service]\nType=simple\n"
-        "Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin\n"
+        f"Environment={json.dumps('PATH=' + dependency_environment.executable_path().replace('%', '%%'))}\n"
         "EnvironmentFile=-%h/.agentihooks/.env\n"
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"
@@ -779,6 +779,24 @@ def _executions(redis: "Redis", local_id: str, processes: dict[str, dict[int, st
                 continue
             counted.add(identity)
             found.setdefault(f"{agent.harness}:{account}", []).append(agent.execution_id)
+    return _standalone_executions(processes, local_id, counted, found)
+
+
+def _standalone_executions(
+    processes: dict[str, dict[int, str]], local_id: str, counted: set[tuple[str, int]], found: dict[str, list[str]]
+) -> dict[str, list[str]]:
+    from scripts.hive.account_slots import ADMITTED_EXECUTION, ADMITTED_HIVE
+    from scripts.terminate_agent import agent_environ
+
+    for harness, local_processes in processes.items():
+        for pid, account in local_processes.items():
+            if (harness, pid) in counted:
+                continue
+            machine, execution = agent_environ(pid, (ADMITTED_HIVE, ADMITTED_EXECUTION))
+            if machine == local_id and execution:
+                observed = found.setdefault(f"{harness}:{account}", [])
+                if execution not in observed:
+                    observed.append(execution)
     return found
 
 
@@ -801,7 +819,7 @@ def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> di
     hosted = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 
-    report = {"names": sorted(herdr.live_names()), "panes": {}, "executions": {}}
+    report = {"names": sorted(herdr.live_names(others=False)), "panes": {}, "executions": {}}
     report["observed_at"] = int(time.time() * 1000)
     report["started_at"] = started_ms()
     admitted = [agent for _, agent in records if not agent.runtime_target and agent.hive == local_id]

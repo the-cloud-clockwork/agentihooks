@@ -1,0 +1,42 @@
+rules:
+  - id: feature-wake-outcomes-recorded
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Every hive wake that does nothing records why: _wake, _try_wake and _hive_wake return a reason string for each
+      failure, never False and never None from a failure branch, and _hive_wake reads the hive's answer to its last
+      order through command_ack before it sends another.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  def _wake(...):
+                    ...
+              - pattern-inside: |
+                  def _try_wake(...):
+                    ...
+              - pattern-inside: |
+                  def _hive_wake(...):
+                    ...
+          - pattern-either:
+              - pattern: return False
+              - patterns:
+                  - pattern-inside: |
+                      try:
+                        ...
+                      except $E:
+                        ...
+                  - pattern: return None
+      - patterns:
+          - pattern: |
+              def _hive_wake(...):
+                ...
+          - pattern-not: |
+              def _hive_wake(...):
+                ...
+                <... $ORDERS.command_ack(...) ...>
+                ...
+    paths:
+      include:
+        - /scripts/inbox/wake.py
+        - '*.test.py'

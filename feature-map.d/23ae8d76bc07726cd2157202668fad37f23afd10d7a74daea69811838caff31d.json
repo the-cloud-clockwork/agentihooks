@@ -1,0 +1,24 @@
+{
+  "id": "slave-seat-hive-placement",
+  "origin": "regression",
+  "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-seat-placement",
+  "behaviour": "Under the distributed controller a master's slave seat is placed on a hive beside its master: the controller's hive lane check accepts the slave lane like the master lane, the slave seats step pins the slave's placement and spawn task to the hive its master's record names, and hive launch applies the master hive list to the slave so it is admitted on its master's listed hive. The real hive controller Placement routes a slave pinned to its master's hive through the hive backend.",
+  "seam": "scripts.swarm.controller._hive_lane, scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats._place, scripts.hive.launch.HiveLaunch._placeable, scripts.swarm_v2.runtime.routed.hive_controller, scripts.swarm_v2.runtime.base.Placement.backend_for",
+  "semgrep_rule": "feature-slave-seat-hive-placement",
+  "tests": [
+    "tests/hive/test_slave_hive_placement.py::test_the_hive_lane_check_accepts_the_slave_like_the_master",
+    "tests/hive/test_slave_hive_placement.py::test_the_distributed_controller_places_the_slave_on_a_hive_that_hosts_its_master",
+    "tests/hive/test_slave_hive_placement.py::test_a_slave_pinned_to_its_masters_hive_is_selected_there",
+    "tests/hive/test_slave_hive_placement.py::test_the_distributed_controller_spawns_the_pinned_slave_through_the_hive_runtime",
+    "tests/hive/test_slave_hive_placement.py::test_a_slave_pinned_to_a_gone_hive_waits_for_its_masters_hive",
+    "tests/hive/test_slave_hive_placement.py::test_the_master_hive_list_admits_the_slave_on_its_masters_listed_hive",
+    "tests/hive/test_slave_hive_placement.py::test_the_distributed_controller_still_places_an_engineer_on_a_headless_hive",
+    "tests/hive/test_slave_hive_placement.py::test_run_pins_the_slave_placement_to_its_masters_hive",
+    "tests/hive/test_slave_hive_placement.py::test_run_leaves_the_slave_unpinned_when_its_master_names_no_hive",
+    "tests/hive/test_slave_hive_placement.py::test_place_spawns_the_slave_pinned_to_its_masters_hive",
+    "tests/hive/test_slave_hive_placement.py::test_place_spawns_the_slave_unpinned_when_its_master_names_no_hive",
+    "tests/hive/test_slave_hive_placement.py::test_the_hive_controller_routes_a_slave_pinned_to_its_masters_hive"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "id": "culture-write-authority",
+  "origin": "operator",
+  "operator_words": "Now launch a lineage agent in xhigh effort to work on everything the gdoc we just creayed about open rig demands.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-openrig-seat-hygiene",
+  "behaviour": "The swarm store checks the caller every culture write names. A culture built by the store refuses set and add for a named caller that is not the operator, a master or a slave at work in the swarm, or a master or a slave at work in the Doctor crew that watches it, which is the swarm of the Doctor template that carries the swarm's Doctor name; a write that names no caller is refused as an unknown caller. The refusal comes before the first write and says only the master or the operator changes the swarm culture. The store checks the name it is handed and does not find out who is calling: each path checks its own caller first and hands that name on. agentihooks swarm <slug> culture set and culture add hand on the name their own check returned. agentihooks doctor <slug> intervene culture hands on the session it runs in, and its intervention lets through the operator and a master or a slave of the Doctor crew: anyone else, the watched swarm's own master included, and any name while the Doctor swarm seats no master, is refused before the culture file is read and before the watched swarm's culture changes. A culture built with no store has no swarm to ask and checks nothing; no module under scripts or hooks builds one to write through it.",
+  "seam": "scripts.inbox.seats.SwarmCulture.set, scripts.inbox.seats.SwarmCulture.add, scripts.swarm.store.RedisStore.culture_writer, scripts.swarm.store.RedisStore.masters, scripts.swarm.cli.cmd_culture, scripts.swarm.instruction_cli.culture, scripts.doctor.interventions.culture, scripts.doctor.cli.cmd_intervene",
+  "semgrep_rule": "feature-culture-write-authority",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.knowledge_authority"
+  ],
+  "tests": [
+    "tests/swarm/test_knowledge_authority.py::test_the_store_refuses_a_culture_write_by_anyone_but_a_master_or_the_operator",
+    "tests/swarm/test_knowledge_authority.py::test_the_store_lets_the_operator_the_master_and_the_slave_change_the_culture",
+    "tests/doctor/test_interventions.py::test_culture_refuses_anyone_but_the_crew_master_or_the_operator_before_it_reads_the_file",
+    "tests/doctor/test_interventions.py::test_culture_refuses_a_crew_name_while_the_doctor_swarm_seats_no_master",
+    "tests/doctor/test_interventions.py::test_culture_lets_the_operator_and_the_crew_master_through",
+    "tests/doctor/test_interventions.py::test_the_store_lets_the_crew_master_change_the_watched_culture_and_refuses_a_crew_worker",
+    "tests/test_knowledge_authority_check.py::test_a_store_check_that_lets_everyone_through_fails_the_store_write_by_name",
+    "tests/test_knowledge_authority_check.py::test_a_store_check_that_refuses_everyone_fails_the_store_write_by_name",
+    "tests/test_knowledge_authority_check.py::test_a_culture_that_writes_before_it_asks_fails_the_store_write_by_name",
+    "tests/swarm/test_knowledge_authority.py::test_the_store_refuses_a_slave_that_has_finished",
+    "tests/swarm/test_knowledge_authority.py::test_a_culture_built_with_no_store_has_no_swarm_to_ask_and_checks_nothing",
+    "tests/swarm/test_knowledge_authority.py::test_the_culture_command_hands_the_name_its_check_returned_to_the_store",
+    "tests/doctor/test_interventions.py::test_the_store_refuses_the_master_of_another_swarm_and_of_a_swarm_that_only_carries_the_doctor_name",
+    "tests/doctor/test_interventions.py::test_intervene_hands_the_session_it_runs_in_to_the_intervention",
+    "tests/test_knowledge_authority_check.py::test_a_store_that_builds_its_culture_with_no_check_fails_the_store_write_by_name",
+    "tests/test_knowledge_authority_check.py::test_a_culture_write_that_neither_refuses_nor_asks_redis_is_called_silent",
+    "tests/test_knowledge_authority_check.py::test_the_store_write_asks_each_caller_with_the_fixed_swarm_and_text",
+    "tests/swarm/test_knowledge_authority.py::test_a_write_that_names_no_caller_asks_the_check_with_an_empty_name",
+    "tests/swarm/test_knowledge_authority.py::test_the_culture_command_hands_no_name_on_when_it_only_shows",
+    "tests/swarm/test_knowledge_authority.py::test_the_culture_function_hands_an_empty_name_on_by_default"
+  ]
+}

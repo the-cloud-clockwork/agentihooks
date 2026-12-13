@@ -82,6 +82,7 @@ class Item:
     fyi: bool = False
     task: str = ""
     delivery_session: str = ""
+    scheduler_cron: bool = False
 
 
 def now_ms():
@@ -149,6 +150,8 @@ class InboxStore:
         persist: Any = None,
         session_id: str = "",
         world: str | None = None,
+        scheduler_cron: bool = False,
+        keep_seat: bool = False,
     ) -> None:
         """world is the hive member whose keys hold this inbox, '' for the controller's; it defaults to this process's
         own member."""
@@ -159,6 +162,8 @@ class InboxStore:
         self.redis = redis
         self.persist = persist
         self.session_id = session_id
+        self.scheduler_cron = scheduler_cron
+        self.keep_seat = keep_seat
         self.seats = SeatRegistry(redis)
         self.names = NameRegistry(redis)
         self.world = scope.member() if world is None else world
@@ -218,13 +223,22 @@ class InboxStore:
         if not (sender and address and text.strip()):
             raise InboxError("a message needs a sender, an address and text")
         from scripts.hive import scope
+        from scripts.swarm_v2 import slave_seats
 
         requested = self.names.resolve(address)
         sender = self.names.resolve(sender)
         requested, address = self.pool.rerouted(requested, self.seats.recipient(requested))
+        if not self.keep_seat:
+            address = slave_seats.reroute_item(self.redis, sender, address, scheduler_cron=self.scheduler_cron, ref=ref)
         home = self.home(address)
         if home != self.world and not scope.member():
-            routed = InboxStore(self.redis, persist=self.persist, world=home)
+            routed = InboxStore(
+                self.redis,
+                persist=self.persist,
+                world=home,
+                scheduler_cron=self.scheduler_cron,
+                keep_seat=self.keep_seat,
+            )
             return routed.send(sender, requested, text, ref, fyi, task, item_id)
         at = now_ms()
         item = Item(
@@ -239,9 +253,10 @@ class InboxStore:
             sequence=self.redis.incr(self.key("sequence", address)),
             fyi=fyi,
             task=task,
+            scheduler_cron=self.scheduler_cron,
         )
         key = self.key("item", item.id)
-        masters = self.pool.masters_for(sender, requested) if home == self.world else []
+        masters = self.pool.masters_for(sender, address) if home == self.world and requested == address else []
         with self.redis.pipeline() as pipe:
             if item_id:
                 pipe.watch(key)
@@ -1244,8 +1259,8 @@ def _index_current(indexed, size, total: int) -> bool:
     return bool(indexed) and size is not None and int(size) == total
 
 
-def _fields(item):
-    return {k: str(v) for k, v in asdict(item).items()}
+def _fields(item: Item) -> dict[str, str]:
+    return {k: str(v) for k, v in asdict(item).items() if k != "scheduler_cron" or v}
 
 
 def _order(item: Item) -> tuple[int, int, str]:
@@ -1268,7 +1283,7 @@ def _item(raw, item_id):
     return _parsed(raw)
 
 
-def _parsed(raw):
+def _parsed(raw: dict[str, str]) -> Item:
     known = {field.name for field in fields(Item)}
     return Item(
         **{
@@ -1277,6 +1292,7 @@ def _parsed(raw):
             "updated_at": int(raw["updated_at"]),
             "sequence": int(raw.get("sequence", 0)),
             "fyi": raw.get("fyi") == "True",
+            "scheduler_cron": raw.get("scheduler_cron") == "True",
         }
     )
 

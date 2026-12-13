@@ -1,0 +1,15 @@
+rules:
+  - id: feature-hive-launch-profile-override
+    languages: [python]
+    severity: ERROR
+    message: Keep the exported launch profile among the runtime shell keys before loading companion environment files.
+    paths:
+      include:
+        - /scripts/runtime_env.py
+        - hive-launch-profile-override.test.py
+    patterns:
+      - pattern-inside: |
+          def shell_kept(...):
+              ...
+      - pattern: return $KEYS
+      - pattern-not: return $REDIS | ({"AGENTIHOOKS_PROFILE"} & set(environ))

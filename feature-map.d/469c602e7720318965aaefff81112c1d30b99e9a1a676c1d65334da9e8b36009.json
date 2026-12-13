@@ -1,0 +1,30 @@
+{
+  "id": "slave-seat-delivery",
+  "origin": "operator",
+  "operator_words": "Items sent to the front door slave seat reach the live slave; escalations of unread slave items reach a live master session.",
+  "ordered_at": "2026-12-12",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-seat-delivery",
+  "behaviour": "Pool admission uses the final delivery address. Rerouted slave mail stays claimable by its current live occupant, including scheduler mail. Normal pool maintenance recovers pending mail stranded in the empty slug pool once without reopening received or settled mail. Unread escalation provenance preserves the selected master through both direct and pool routing.",
+  "seam": "scripts.inbox.store.InboxStore.send, scripts.inbox.pool.MasterPool.distribute_all, scripts.inbox.pool.MasterPool._try_claim, scripts.swarm_v2.slave_seats.reroute_item, hooks.context.inbox_delivery.pending_context",
+  "semgrep_rule": "feature-slave-seat-delivery",
+  "tests": [
+    "tests/inbox/test_slave_seat_delivery.py::test_rerouted_master_mail_is_claimed_by_the_live_slave",
+    "tests/inbox/test_slave_seat_delivery.py::test_unread_slave_escalation_reaches_a_master_with_a_paired_live_slave",
+    "tests/inbox/test_slave_seat_delivery.py::test_pool_redirect_preserves_escalations_while_routing_ordinary_work_to_slaves",
+    "tests/inbox/test_slave_seat_delivery.py::test_pool_maintenance_recovers_stranded_slave_mail_once",
+    "tests/inbox/test_slave_seat_delivery.py::test_pool_recovery_drops_stale_entries_without_reopening_mail",
+    "tests/inbox/test_slave_seat_delivery.py::test_pool_recovery_retries_an_item_changed_before_commit",
+    "tests/inbox/test_slave_seat_delivery.py::test_empty_pool_claim_restores_the_actual_pending_index",
+    "tests/inbox/test_slave_seat_delivery.py::test_pool_claim_keeps_escalation_at_its_selected_master",
+    "tests/inbox/test_slave_seat_delivery.py::test_direct_reroute_preserves_escalation_provenance"
+  ],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.install",
+    "msg",
+    "inbox",
+    "--of",
+    "slave@rig-grade-swarm"
+  ]
+}

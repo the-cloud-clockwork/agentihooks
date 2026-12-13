@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_v2/slave_seats.py:scripts.swarm_v2.slave_seats.x__retire_orphans:932a2a7db2f79e216f61bfb5417aedcf8e4167577e656a2f68928b9ea33ed16f": {
+    "reader": "master@323133-1576",
+    "reason": "Mutates the \"\" fallback in `bare = agent.seat.partition(\"@\")[0] if agent.seat else \"\"` to \"XXXX\". SLAVE is the fixed constant \"slave\"; neither \"\" nor \"XXXX\" equals it or starts with \"slave-\", so is_slave_bare(bare) is False either way and the function takes the same continue branch. master_of_slave(bare), the only other read of bare, is unreachable there because `not is_slave_bare(bare) or ...` short-circuits on the True left side. No input distinguishes the two literals."
+  }
+}
