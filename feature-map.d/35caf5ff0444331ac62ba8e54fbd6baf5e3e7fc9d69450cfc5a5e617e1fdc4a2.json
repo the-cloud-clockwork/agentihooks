@@ -12,6 +12,6 @@
     "tests/tick/steps/test_slave_seats_direct.py::test_a_capacity_refused_slave_spawn_hands_its_transfer_to_the_next_placement",
     "tests/tick/steps/test_slave_seats_direct.py::test_a_capacity_refused_slave_spawn_reports_a_wait_and_not_a_failure",
     "tests/tick/steps/test_slave_seats_direct.py::test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_retry",
-    "tests/tick/steps/test_slave_seats_direct.py::test_a_seat_failure_raised_before_any_spawn_is_not_marked_spawned"
+    "tests/tick/steps/test_slave_seats_direct.py::test_a_seat_failure_that_names_no_spawn_fails_the_slave_transfer"
   ]
 }

@@ -720,11 +720,27 @@ def test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_ret
     assert slave_seats.respawn_records(swarm, SLUG)[SLAVE_FRONT]["failures"] == 1
 
 
-@pytest.mark.feature("slave-successor-transfer")
-def test_a_seat_failure_raised_before_any_spawn_is_not_marked_spawned() -> None:
-    failed = seat_spawn.SeatFailed(AgentRecord("sw-slave-1", "slave", "slave"), RuntimeError("the launch broke"))
+def test_a_seat_failure_that_names_no_spawn_fails_the_slave_transfer(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = seat_spawn.place_seat
 
-    assert failed.spawned is False
+    def unmarked(*args: Any) -> Any:
+        try:
+            return real(*args)
+        except seat_spawn.SeatFailed as failed:
+            raise seat_spawn.SeatFailed(failed.record, failed.error) from failed.error
+
+    def broken(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
+        raise RuntimeError("the launch broke")
+
+    monkeypatch.setattr(seat_spawn, "place_seat", unmarked)
+    row = _slave_transfer(swarm)
+    master_agent = _slave_master(swarm)
+    runtime = SimpleNamespace(spawn=broken, retire=lambda agent: None)
+    slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
+
+    assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
 
 
 def _place_after_one_failed_spawn(
