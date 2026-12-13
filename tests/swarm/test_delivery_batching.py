@@ -625,3 +625,35 @@ def test_client_uses_one_projected_relation_query(monkeypatch: pytest.MonkeyPatc
     target = urlsplit(calls[0][1])
     assert target.path == "tasks"
     assert parse_qs(target.query) == {"siblings": ["lead"], "fields": [",".join(delivery_relations.FIELDS)]}
+
+
+@pytest.mark.feature("related-delivery-batching")
+def test_readiness_snapshot_shares_one_batching_view_and_refreshes_next_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import delivery_batching, readiness
+
+    rows = {row["id"]: row for row in [related("first"), related("second"), task("alone", territory=())]}
+    doc = {"tasks": list(rows.values())}
+    original = delivery_batching.claim_view
+    calls: list[int] = []
+
+    def counted(items: list[dict[str, Any]]) -> set[str]:
+        calls.append(len(items))
+        return original(items)
+
+    monkeypatch.setattr(delivery_batching, "claim_view", counted)
+    monkeypatch.setattr(readiness.claim_hold, "holds", lambda *args: False)
+    view = readiness.Snapshot("", rows, doc, {}, "", lambda _: False, lambda _: True)
+    for _ in range(2):
+        assert readiness.claimable(rows["alone"], "eng", view)
+        assert not readiness.claimable(rows["first"], "eng", view)
+        assert not readiness.claimable(rows["second"], "eng", view)
+    assert calls == [3]
+    rows["first"]["group_members"] = ["second"]
+    rows["second"]["merged_into"] = "first"
+    fresh = readiness.Snapshot("", rows, doc, {}, "", lambda _: False, lambda _: True)
+    assert readiness.claimable(rows["first"], "eng", fresh)
+    assert not readiness.claimable(rows["second"], "eng", fresh)
+    assert not readiness.claimable(rows["first"], "eng", view)
+    reused = readiness.Snapshot("", fresh.rows, doc, {}, "", lambda _: False, lambda _: True)
+    assert readiness.claimable(rows["first"], "eng", reused)
+    assert calls == [3, 3]

@@ -50,6 +50,10 @@ class Snapshot:
     claimed: Callable[[str], bool]
     admits: Callable[[dict], bool]
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.rows, delivery_batching.ClaimRows):
+            object.__setattr__(self, "rows", delivery_batching.ClaimRows(self.rows))
+
     @cached_property
     def classes(self) -> Classes:
         """The classes of the snapshot's offers, worked out once for every read of the snapshot."""
