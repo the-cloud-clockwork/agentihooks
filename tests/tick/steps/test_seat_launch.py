@@ -469,6 +469,44 @@ def test_the_master_child_skips_a_seat_that_left_the_master_count_after_the_pass
 
 
 @pytest.mark.feature("master-fill-launch-detached")
+def test_a_reserved_master_child_skips_a_seat_the_shrinking_pass_no_longer_fills(
+    store: RedisStore, calls: list[tuple[list[str], dict[str, Any]]]
+) -> None:
+    seats = MasterSeats(store.redis)
+    seats.set_count(SLUG, 3)
+    doc: dict[str, Any] = {"phases": []}
+
+    def never(*args: Any) -> None:
+        raise AssertionError("the pass must not spawn")
+
+    runtime = _held_runtime(live_names=set, has_capacity=lambda config: True, spawn=never)
+    config = store.config(SLUG)
+    third = f"master-3@{SLUG}"
+    assert master_fill.run(SLUG, config, store, runtime, doc, 5) == [
+        f"started detached master launch 4321 in seat {SECOND}",
+        f"started detached master launch 4321 in seat {third}",
+    ]
+    assert master_fill.run(SLUG, config, store, runtime, doc, 6, 2) == []
+    fake = FakeRuntime()
+    action = master_fill.launch(SLUG, config, store, fake, "master-3", {"owns": [], "masters": 3}, 7)
+    assert action == f"master launch skipped in seat {third}: the seat left the master count"
+    assert fake.masters == []
+    assert seats.count(SLUG) == 3
+    assert len(calls) == 2
+
+
+@pytest.mark.feature("master-fill-launch-detached")
+def test_the_master_child_skips_a_retired_seat_still_inside_the_count(store: RedisStore) -> None:
+    seats = MasterSeats(store.redis)
+    seats.set_count(SLUG, 3)
+    seats.retire(SLUG, SECOND, 4)
+    runtime = FakeRuntime()
+    action = master_fill.launch(SLUG, store.config(SLUG), store, runtime, "master-2", {"owns": [], "masters": 3}, 5)
+    assert action == f"master launch skipped in seat {SECOND}: the seat left the master count"
+    assert runtime.masters == []
+
+
+@pytest.mark.feature("master-fill-launch-detached")
 def test_the_master_child_rechecks_the_session_slot_and_records_its_refusal(store: RedisStore) -> None:
     from scripts.swarm import master_refusals
 

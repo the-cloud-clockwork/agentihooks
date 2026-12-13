@@ -12,6 +12,7 @@ from scripts.swarm_v2.masters_channel import SWARM
 
 ENDED = "stopping"
 ASSIGNMENTS = "launch-assignments"
+FILL = "fill-limit"
 SPAWNED = "spawned master {name} in seat {seat}"
 FAILED = "master spawn failed in seat {seat}: {error}"
 LEFT = "master launch skipped in seat {seat}: the seat left the master count"
@@ -33,6 +34,7 @@ def run(
         return []
     seats = masters.MasterSeats(store.redis)
     count = seats.count(slug) if limit is None else limit
+    store.redis.hset(seats.key(slug), FILL, count)
     actions = seat_launch.results(store, slug, MASTER) + retire_stuck(slug, store, runtime, now_ms)
     taken = taken_seats(store, slug, runtime.live_names())
     empty = [masters.seat(i) for i in range(2, count + 1) if seat_address(slug, masters.seat(i)) not in taken]
@@ -118,6 +120,12 @@ def _assignment(store: RedisStore, slug: str, seat_name: str, doc: dict[str, Any
     return {"owns": owns, "masters": seats.count(slug)}
 
 
+def _fill_limit(store: RedisStore, slug: str) -> int:
+    seats = masters.MasterSeats(store.redis)
+    count = seats.count(slug)
+    return min(count, int(store.redis.hget(seats.key(slug), FILL) or count))
+
+
 def launch(
     slug: str,
     config: SwarmConfig,
@@ -140,7 +148,8 @@ def launch(
         return tick.primed(store, slug, record.seat, task)  # pyright: ignore[reportUnknownArgumentType]
 
     seat = {"id": seat_name, "seat": seat_address(slug, seat_name)}
-    if seat["seat"] not in masters.seats(slug, masters.MasterSeats(store.redis).count(slug)):
+    retired = masters.MasterSeats(store.redis).retired(slug)
+    if seat["seat"] not in masters.seats(slug, _fill_limit(store, slug)) or seat["seat"] in retired:
         return LEFT.format(seat=seat["seat"])
     if refused := seat_spawn.placed_elsewhere(runtime, MASTER, seat) or seat_spawn.no_slot(config, runtime, MASTER):
         return master_refusals.record(store, slug, seat_name, refused, now_ms)[0]
