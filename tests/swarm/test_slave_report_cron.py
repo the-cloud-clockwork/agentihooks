@@ -121,6 +121,8 @@ def test_controller_retirement_removes_slave_report_cron(scheduled_swarm: tuple[
     slave_seats._place(SLUG, store.config(SLUG), store, _runtime(store), "slave", master, 777)
     assert len(seat_crons.aimed(on, f"slave@{SLUG}")) == 1
     store.put_agent(SLUG, replace(master, state="finished"))
+    [slave] = [agent for agent in store.agents(SLUG) if agent.lane == "slave"]
+    store.put_agent(SLUG, replace(slave, state="stopped"))
 
     actions = slave_seats.run(SLUG, store.config(SLUG), store, _runtime(store), {}, 888)
 
