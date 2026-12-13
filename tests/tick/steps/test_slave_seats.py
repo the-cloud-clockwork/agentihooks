@@ -25,7 +25,7 @@ def test_slave_seats() -> None:
         "master seats",
         "tick",
         "slave-seat-tick-step",
-        frozenset(),
+        frozenset({"coordination", "inbox", "ledger"}),
         True,
         True,
     )
