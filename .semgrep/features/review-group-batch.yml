@@ -1,0 +1,14 @@
+rules:
+  - id: feature-review-group-batch
+    languages: [python]
+    severity: ERROR
+    message: The review pass batches uncached group records instead of making synchronous per head reads.
+    patterns:
+      - pattern-inside: |
+          def review_pass(...):
+            ...
+      - pattern: record.group_of(...)
+    paths:
+      include:
+        - /scripts/tick/steps/review.py
+        - '*.test.py'
