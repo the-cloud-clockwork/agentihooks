@@ -58,7 +58,9 @@ def halted(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> list[d
             continue
         spec = lease.get("spec", {})
         holder = spec.get("holderIdentity") or ""
-        marker = (lease.get("metadata") or {}).get("annotations", {}).get(RELEASE_FAILED_ANNOTATION)
+        metadata: dict[str, Any] = lease.get("metadata") or {}
+        annotations: dict[str, Any] = metadata.get("annotations") or {}
+        marker: str | None = annotations.get(RELEASE_FAILED_ANNOTATION)
         genuine_failure = bool(marker) and marker != CHECKING_MARK
         if not holder or not (expired(spec, time.time()) or genuine_failure):
             continue
