@@ -380,8 +380,9 @@ def release(
     never confirmed healthy. A start probe that finds a pod failed rewrites it START_PROBE_FAILED_MARK, and every
     later release on that lease, such as the hook Job's retry, raises PROBE_FAILED on that or OUTCOME_UNRECORDED on
     CHECKING_MARK without reading or writing, so only the master's clear frees it; a refused API read rewrites it
-    1, which a later release that passes may still free. Each write retries itself alone on a Conflict; when the outcome write exhausts its
-    retries the original failure is raised and the lease keeps CHECKING_MARK, not the rewritten outcome."""
+    1, which a later release that passes may still free. Each write retries itself alone on a Conflict; when the
+    outcome write exhausts its retries the original failure is raised and the lease keeps CHECKING_MARK, not the
+    rewritten outcome."""
     path = lease_path(namespace, name)
     lease = owned_lease(api, path, owner)
     metadata: Json = lease.get("metadata") or {}
