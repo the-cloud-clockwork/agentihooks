@@ -62,7 +62,7 @@ def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
         visited.update(component)
         owners = {owner(member, lookup.rows) for member in component}
         files = intended([lookup.rows[member] for member in component])
-        if len(owners) == 1 and "" not in owners and (files is None or len(files) <= MAX_FILES):
+        if len(owners) == 1 and "" not in owners and (len(component) == 1 or files is None or len(files) <= MAX_FILES):
             admitted.update(owners)
     return admitted
 
