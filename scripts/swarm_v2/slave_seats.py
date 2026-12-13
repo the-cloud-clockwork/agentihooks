@@ -431,11 +431,6 @@ def _redirect_to_master(store: RedisStore, slug: str, slave_seat: str, master_ba
             inbox.redirect(item.id, SWARM, front, f"its slave {slave_seat} retired")
 
 
-def clock(ms: int) -> str:
-    """A respawn budget time in plain UTC for a refused revive."""
-    return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%d %H:%M UTC")
-
-
 def down_records(store: RedisStore, slug: str) -> dict[str, dict[str, Any]]:
     """Each down master seat address to its episode record: since_ms, item, alerted, expired, last."""
     found: dict[str, str] = store.redis.hgetall(store.key(slug, MASTER_DOWN))  # pyright: ignore[reportUnknownMemberType]
