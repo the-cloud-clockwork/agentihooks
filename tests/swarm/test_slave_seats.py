@@ -183,7 +183,7 @@ def test_retire_orphans_drops_a_slave_whose_master_seat_is_gone(swarm) -> None:
 
 
 @pytest.mark.feature("slave-survives-master-down")
-def test_a_pass_retires_the_slave_of_a_removed_master_seat_at_once(swarm) -> None:
+def test_a_pass_retires_the_slave_of_a_removed_master_seat_at_once(swarm: RedisStore) -> None:
     swarm.put_agent(SLUG, AgentRecord("sw-slave-2", "slave", "slave", seat=SLAVE_SECOND, state="working"))
     swarm.seats.occupy(SLAVE_SECOND, "sw-slave-2", at=1)
 
@@ -191,7 +191,7 @@ def test_a_pass_retires_the_slave_of_a_removed_master_seat_at_once(swarm) -> Non
         def live_names(self) -> set[str]:
             return {"sw-slave-2"}
 
-        def retire(self, agent, homes) -> bool:
+        def retire(self, agent: AgentRecord, homes: Any) -> bool:
             return True
 
     actions = slave_seats.run(SLUG, swarm.config(SLUG), swarm, _Runtime(), {}, 1_000_000)

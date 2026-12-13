@@ -94,6 +94,22 @@ def test_a_worker_timeout_has_no_parent_effect_and_the_next_pass_recovers(
     assert rig.respawned == [NOW + 10 * MINUTE]
 
 
+@pytest.mark.feature("master-revive-shared-budget")
+def test_a_due_night_watch_respawn_waits_five_minutes_after_a_slave_revive(store: RedisStore) -> None:
+    enforce(store)
+    rig = Rig()
+    run(store, rig, NOW)
+    run(store, rig, NOW + 4 * MINUTE)
+    run(store, rig, NOW + 8 * MINUTE)
+    assert night_watch.take_respawn(store, SLUG, "master", NOW + 9 * MINUTE) == 0
+    run(store, rig, NOW + 10 * MINUTE)
+    run(store, rig, NOW + 13 * MINUTE)
+    assert rig.respawned == []
+    run(store, rig, NOW + 14 * MINUTE)
+    assert rig.respawned == [NOW + 14 * MINUTE]
+    assert night_watch.read(store, SLUG)["respawns"] == [NOW + 9 * MINUTE, NOW + 14 * MINUTE]
+
+
 @pytest.mark.feature("night-watch-decisions-deterministic")
 @pytest.mark.parametrize("mode", ["enforce", "observe", "off"])
 def test_worker_decisions_match_the_recorded_in_process_watch(store: RedisStore, mode: str) -> None:

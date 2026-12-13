@@ -287,6 +287,30 @@ def test_a_refused_alert_is_raised_on_the_next_pass_and_a_refused_close_is_retri
     assert slave_seats.down_records(swarm, SLUG) == {}
 
 
+@pytest.mark.feature("slave-revives-master")
+def test_a_pass_with_no_ledger_client_keeps_the_raise_and_the_close_pending(
+    swarm: RedisStore, respawns: list[tuple[str, int]], mail: list[tuple[str, str]]
+) -> None:
+    def bare(now_ms: int) -> list[str]:
+        return slave_seats.run(SLUG, swarm.config(SLUG), swarm, runtime, {}, now_ms, None)
+
+    _spend(swarm, slave_seats.MASTER, [START_MS, START_MS + 1, START_MS + 2])
+    runtime, ledger = Runtime({"sw-slave-1"}), Ledger()
+    bare(START_MS)
+    actions = bare(START_MS + slave_seats.REVIVE_GRACE_MS)
+    assert slave_seats.MASTER_LOST_RAISED.format(master=FRONT) not in actions and mail == []
+    assert not slave_seats.down_records(swarm, SLUG)[FRONT]["alerted"]
+    _pass(swarm, runtime, START_MS + 3 * MINUTE_MS, ledger)
+    assert [raised[3] for raised in ledger.raised] == [FRONT] and len(mail) == 1
+    _hold_front(swarm)
+    runtime.live.add("sw-master-1")
+    bare(START_MS + 4 * MINUTE_MS)
+    assert ledger.closed == [] and FRONT in slave_seats.down_records(swarm, SLUG)
+    _pass(swarm, runtime, START_MS + 5 * MINUTE_MS, ledger)
+    assert ledger.closed == [(SLUG, FRONT, slave_seats.MASTER_HELD)]
+    assert slave_seats.down_records(swarm, SLUG) == {}
+
+
 @pytest.mark.feature("master-revive-shared-budget")
 def test_a_revive_inside_five_minutes_of_the_last_respawn_names_the_next_allowed_time(swarm: RedisStore) -> None:
     calls: list[int] = []

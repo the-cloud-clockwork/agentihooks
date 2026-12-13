@@ -510,12 +510,11 @@ def _alert_master(slug: str, store: RedisStore, ledger: Any, address: str, now_m
 
     bare, record = address.partition("@")[0], down_records(store, slug)[address]
     attempts = night_watch.recent_respawns(night_watch.read(store, slug), bare, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    if record["alerted"] or len(attempts) < night_watch.RESPAWNS:
+    if ledger is None or record["alerted"] or len(attempts) < night_watch.RESPAWNS:
         return []
     text = MASTER_LOST.format(master=address, slug=slug, attempts=len(attempts), last=record.get("last", "none"))
     try:
-        if ledger is not None:
-            ledger.raise_alert(slug, REVIVE_SOURCE, text, item=address)
+        ledger.raise_alert(slug, REVIVE_SOURCE, text, item=address)
     except (SwarmError, OSError) as error:
         return [NO_MASTER_ALERT.format(master=address, error=error)]
     _save_down(store, slug, address, {**record, "alerted": True})
@@ -539,8 +538,10 @@ def _master_back(slug: str, store: RedisStore, ledger: Any, address: str, record
     from scripts.inbox.store import InboxError, InboxStore
     from scripts.swarm_v2.masters_channel import SWARM
 
+    if record["alerted"] and ledger is None:
+        return []
     try:
-        if record["alerted"] and ledger is not None:
+        if record["alerted"]:
             ledger.close_item_alerts(slug, address, MASTER_HELD)
     except (SwarmError, OSError) as error:
         return [NO_MASTER_ALERT.format(master=address, error=error)]
