@@ -2307,7 +2307,7 @@ def test_missing_ledgers_and_unsupported_operation_methods(live):
     assert error.value.envelope() == {"error": {"code": "method_not_allowed", "message": "Use a resource operation"}}
 
 
-def test_literal_resource_guards_for_threads_members_and_artifacts(live):
+def test_literal_resource_guards_for_threads_members_and_artifacts(live: dict[str, Any]) -> None:
     operations = [
         ("members", {"op": "leave", "id": "leave-guard", "by": "api-reader"}),
         ("chat", {"op": "edit", "id": "seed-chat-one", "thread": "chat", "text": "Edited"}),
