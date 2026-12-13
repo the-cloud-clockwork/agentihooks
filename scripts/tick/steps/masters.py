@@ -619,7 +619,8 @@ def respawn_seat(
         return _respawn_front(slug, config, store, runtime, now_ms, drop or partial(store.drop_agent, slug), True)
     if tick.seat_address(slug, seat) in master_fill.taken_seats(store, slug, runtime.live_names()):  # pyright: ignore[reportUnknownMemberType]
         return []
-    return [master_fill._place(slug, config, store, runtime, seat, now_ms, doc)]  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+    payload = master_fill._assignment(store, slug, seat, doc)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+    return [master_fill.launch(slug, config, store, runtime, seat, payload, now_ms)]  # pyright: ignore[reportUnknownMemberType]
 
 
 def place_master(slug: Any, store: Any, runtime: Any, now_ms: Any) -> Any:

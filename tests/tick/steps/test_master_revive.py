@@ -492,8 +492,8 @@ def test_respawn_seat_fills_an_empty_numbered_seat_and_leaves_a_taken_one(
     placed: list[str] = []
     monkeypatch.setattr(
         master_fill,
-        "_place",
-        lambda slug, config, store, runtime, seat, now, doc: placed.append(seat) or f"spawned in {seat}",
+        "launch",
+        lambda slug, config, store, runtime, seat, payload, now: placed.append(seat) or f"spawned in {seat}",
     )
     assert master_steps.respawn_seat(SLUG, swarm, Runtime(set()), "master-2", START_MS, {}) == ["spawned in master-2"]
     swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master-2", seat=SECOND, state="working"))
