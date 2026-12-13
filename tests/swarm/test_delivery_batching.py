@@ -619,3 +619,29 @@ def test_a_fold_over_twenty_intended_files_is_refused() -> None:
     op = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/lead", "members": ["member"]}
     context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
     assert ledger_groups.apply(document, op, context)
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_lone_task_past_twenty_intended_files_stays_claimable() -> None:
+    alone = related("alone")
+    alone["intended_files"] = [f"scripts/alone{n}.py" for n in range(delivery_batching.MAX_FILES + 1)]
+    assert delivery_batching.claim_view([alone]) == {"alone"}
+    assert not delivery_batching.held(alone, {"alone": alone})
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_the_stage_claim_reads_one_claim_view_for_every_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import stages
+
+    rows = [related("first"), related("second")]
+    views: list[int] = []
+    view = delivery_batching.claim_view
+
+    def counted(tasks: Any) -> set[str]:
+        views.append(len(tasks))
+        return view(tasks)
+
+    monkeypatch.setattr(delivery_batching, "claim_view", counted)
+    claim = stages.Claim({**doc(*rows), "phases": []}, "")
+    assert [claim(row) for row in rows] == [False, False]
+    assert views == [2]
