@@ -5,6 +5,7 @@ as a master seat (`scripts.swarm_v2.masters.held` stays master lane only), never
 the operator question tool or the masters channel: those stay keyed on the master lane alone.
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -587,3 +588,11 @@ def revive_command(store: RedisStore, slug: str, caller: str, seat: str | None, 
     return master_steps.revive_master(slug, store, runtime, now_ms, target) or [
         REVIVE_NOT_RUN.format(master=seat_address(slug, target))
     ]
+
+
+def command(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import cli
+
+    caller = cli._master_or_operator(store, args, REVIVE_REFUSED, frozenset({SLAVE}))
+    runtime = cli.routed(herdr=cli.HerdrRuntime())
+    print(json.dumps(revive_command(store, args.slug, caller, args.seat, cli.now_ms(), runtime)))

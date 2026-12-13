@@ -167,7 +167,6 @@ from scripts.swarm.store import (
     FULL,
     MASTER,
     ONLY_MASTER_CULTURE,
-    SLAVE,
     AgentRecord,
     RedisStore,
     SwarmConfig,
@@ -1225,10 +1224,7 @@ def on_ledger_host(slug: str, environ: MutableMapping[str, str] = os.environ) ->
 
 def cmd_master(store: RedisStore, args: argparse.Namespace) -> None:
     if args.action == "revive":
-        caller = _master_or_operator(store, args, slave_seats.REVIVE_REFUSED, frozenset({SLAVE}))
-        runtime = routed(herdr=HerdrRuntime())
-        print(json.dumps(slave_seats.revive_command(store, args.slug, caller, args.seat, now_ms(), runtime)))
-        return
+        return slave_seats.command(store, args)
     if args.action == "move":
         print(json.dumps(master_move.order(store, args.slug, args.to, now_ms())))
         return
