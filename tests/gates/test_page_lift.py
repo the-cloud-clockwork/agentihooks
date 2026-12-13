@@ -365,7 +365,7 @@ class TestCommand:
         monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", ME)
         assert cli.main([SLUG, "lift", ME, "watch"]) == 1
         assert capsys.readouterr().err == (
-            f"swarm: only the operator or the master of swarm {SLUG} uses its swarm controls, and {ME} is neither\n"
+            f"swarm: only the operator or a live master of any swarm uses the controls of swarm {SLUG}, and {ME} is neither\n"
         )
         assert rows() == []
 

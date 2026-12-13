@@ -139,7 +139,7 @@ def test_a_master_is_refused_before_the_terminal_is_built(store, tmp_path):
 def test_the_principal_reads_the_given_environment(store, monkeypatch):
     monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME", raising=False)
     named = {"AGENTIHOOKS_AGENT_NAME": ENGINEER}
-    refused = f"only the operator or the master of swarm {SWARM} uses its swarm controls, and  is neither"
+    refused = f"only the operator or a live master of any swarm uses the controls of swarm {SWARM}, and  is neither"
 
     assert swarm_error(lambda: operator_terminal.principal(store, SWARM, Who(), named)) == refused
     assert swarm_error(lambda: operator_terminal.command(store, SWARM, EXE_A, named, Who())) == refused
@@ -150,7 +150,9 @@ def test_an_engineer_session_has_no_terminal_principal(store):
 
     assert swarm_error(
         lambda: operator_terminal.principal(store, SWARM, who, {"AGENTIHOOKS_AGENT_NAME": ENGINEER})
-    ) == (f"only the operator or the master of swarm {SWARM} uses its swarm controls, and {ENGINEER} is neither")
+    ) == (
+        f"only the operator or a live master of any swarm uses the controls of swarm {SWARM}, and {ENGINEER} is neither"
+    )
 
 
 def test_an_unknown_execution_is_refused_before_any_connection(store, tmp_path):
