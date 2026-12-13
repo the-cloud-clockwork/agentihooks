@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_ledger/ledger_groups.py:scripts.swarm_ledger.ledger_groups.x__check_transfer:b729d7eb5ab7cd7fb6d7d3cea9cacc531f8888e61cec22caf874236a6da69aea": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its second argument unchanged at runtime, so cast(None, value) yields the same expected object as cast(dict[str, Any], value)."
+  }
+}

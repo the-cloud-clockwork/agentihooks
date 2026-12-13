@@ -195,3 +195,9 @@ class Swarm(ports.Swarm):
         from scripts.swarm import delivery_relations
 
         return delivery_relations
+
+    @property
+    def delivery_batching(self) -> ModuleType:
+        from scripts.swarm import delivery_batching
+
+        return delivery_batching

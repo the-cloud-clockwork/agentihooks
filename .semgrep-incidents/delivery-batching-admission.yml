@@ -1,0 +1,20 @@
+rules:
+  - id: delivery-transfer-fence-bypass
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger_groups.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Delivery folds must retain owner and scope fences before changing membership.
+    patterns:
+      - pattern: |
+          def _group(...):
+              ...
+      - pattern-not: |
+          def _group(...):
+              ...
+              if $REASON := _fence_error($GROUP, $OP) or _transfer_error($GROUP, $OP, $KNOWN) or ...:
+                  ...
+                  return False
+              ...
