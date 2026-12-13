@@ -373,7 +373,7 @@ def test_release_preserves_the_first_probe_failure_when_its_marker_conflicts(
 
     def request(method: str, path: str, body: Any = None) -> Any:
         nonlocal marker_writes
-        marker = body["metadata"].get("annotations", {}).get(module.RELEASE_FAILED_ANNOTATION)
+        marker = body is not None and body["metadata"].get("annotations", {}).get(module.RELEASE_FAILED_ANNOTATION)
         if method == "PUT" and marker == module.START_PROBE_FAILED_MARK:
             marker_writes += 1
             if marker_writes <= conflicts:
