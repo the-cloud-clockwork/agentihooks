@@ -1,0 +1,74 @@
+rules:
+  - id: delivery-claim-batching-bypass
+    paths:
+      include:
+        - /scripts/swarm/readiness.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Claim readiness must retain shared delivery admission.
+    patterns:
+      - pattern: |
+          def ready(...):
+              ...
+      - pattern-not: |
+          def ready(...):
+              return (... and not delivery_batching.held($TASK, $ROWS) and ...)
+  - id: delivery-transfer-fence-bypass
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger_groups.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Delivery folds must retain owner and scope fences before changing membership.
+    patterns:
+      - pattern: |
+          def _group(...):
+              ...
+      - pattern-not: |
+          def _group(...):
+              ...
+              if $REASON := _fence_error($GROUP, $OP) or _transfer_error($GROUP, $OP, $KNOWN) or ...:
+                  ...
+                  return False
+              ...
+  - id: delivery-atomic-claim-bypass
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger_tasks.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Authoritative claims must recheck the sibling delivery before mutation.
+    patterns:
+      - pattern: |
+          def _gated(...):
+              ...
+      - pattern-not: |
+          def _gated(...):
+              ...
+              if ... and delivery_batching.held($TASK, $ROWS):
+                  ...
+                  return False
+              ...
+  - id: delivery-snapshot-fold-bypass
+    paths:
+      include:
+        - /scripts/swarm/grouping.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: A successful fold must update the original claim snapshot rather than relation index copies.
+    patterns:
+      - pattern: |
+          def _apply(...):
+              ...
+      - pattern-not: |
+          def _apply(...):
+              ...
+              $KNOWN[$LEAD]["group_members"] = $MEMBERS
+              ...
+              for $MEMBER in ...:
+                  $KNOWN[$MEMBER]["merged_into"] = $LEAD
+              ...

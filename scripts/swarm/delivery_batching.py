@@ -1,37 +1,105 @@
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from typing import Any
 
+from scripts.swarm import delivery_relations
+
 MAX_FILES = 20
-FENCE: tuple[str, ...] = ()
+FENCE = (
+    "state",
+    "claimed_by",
+    "claim_generation",
+    "branch",
+    "group_members",
+    "merged_into",
+    "territory",
+    "repository_ids",
+    "repositories",
+    "doc_items",
+    "doc_item",
+    "seams",
+    "phase",
+    "plan_url",
+    "plan_slice",
+    "slice",
+    "intended_files",
+    "description",
+    "contract",
+)
 
 
 def owner(task_id: str, rows: Mapping[str, Mapping[str, Any]]) -> str:
-    raise NotImplementedError
+    seen: set[str] = set()
+    while task_id in rows and task_id not in seen:
+        seen.add(task_id)
+        parent = rows[task_id].get("merged_into")
+        if not parent:
+            return task_id
+        if task_id not in rows.get(str(parent), {}).get("group_members", []):
+            return ""
+        task_id = str(parent)
+    return ""
 
 
 def intended(rows: Sequence[Mapping[str, Any]]) -> set[str] | None:
-    raise NotImplementedError
+    files: set[str] = set()
+    for row in rows:
+        names = delivery_relations.strings(row, "intended_files")
+        if not names or any(not delivery_relations.area(name) for name in names):
+            return None
+        files.update(map(delivery_relations.area, names))
+    return files
 
 
 def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
-    raise NotImplementedError
+    lookup = delivery_relations.index(rows)
+    admitted: set[str] = set()
+    visited: set[str] = set()
+    for task_id in lookup.rows:
+        if task_id in visited:
+            continue
+        component = lookup.component(task_id)
+        visited.update(component)
+        owners = {owner(member, lookup.rows) for member in component}
+        files = intended([lookup.rows[member] for member in component])
+        if len(owners) == 1 and "" not in owners and (files is None or len(files) <= MAX_FILES):
+            admitted.update(owners)
+    return admitted
 
 
 class ClaimRows(dict[str, dict[str, Any]]):
-    admitted: set[str]
+    def __init__(self, rows: Mapping[str, dict[str, Any]]) -> None:
+        super().__init__(rows)
+        self.admitted = claim_view(list(rows.values()))
 
 
 def held(task: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]) -> bool:
-    raise NotImplementedError
+    if task.get("kind", "code") not in ("code", "ci"):
+        return False
+    if isinstance(rows, ClaimRows) and task["id"] in rows:
+        admitted = rows.admitted
+    else:
+        admitted = claim_view(list({**rows, task["id"]: task}.values()))
+    return task["id"] not in admitted
 
 
 def scope(group: Sequence[dict[str, Any]], known: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]] | None:
-    raise NotImplementedError
+    included = {row["id"]: row for row in group}
+    pending = list(included.values())
+    while pending:
+        for member in pending.pop().get("group_members", []):
+            if member not in known:
+                return None
+            if member not in included:
+                included[member] = known[member]
+                pending.append(known[member])
+    return list(included.values())
 
 
 def fence(row: Mapping[str, Any]) -> dict[str, Any]:
-    raise NotImplementedError
+    defaults: dict[str, Any] = {"state": "open", "claimed_by": "", "claim_generation": 0, "branch": ""}
+    return deepcopy({key: row.get(key, defaults.get(key)) for key in FENCE})
 
 
 def fenced(rows: Sequence[Mapping[str, Any]], expected: Mapping[str, Any]) -> bool:
-    raise NotImplementedError
+    return set(expected) == {row["id"] for row in rows} and all(expected.get(row["id"]) == fence(row) for row in rows)
