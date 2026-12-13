@@ -1,5 +1,6 @@
 import json
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -278,6 +279,49 @@ def test_a_positive_wait_bounds_selection_and_returns_claimed_grants(
 
     assert clock.now <= 1030
     assert [grant.job for grant in grants] == (["h1:test:000"] if selection == "partial" else [])
+
+
+@pytest.mark.feature("lab-lease-scan-deadline")
+@pytest.mark.parametrize("wait_ms", [1, 25])
+@pytest.mark.parametrize("phase", ["ordered", "job", "manifest"])
+def test_expiry_between_candidate_operations_preserves_an_earlier_grant(
+    jobs: queue.Queue, lab: leases.Leases, clock: Clock, monkeypatch: pytest.MonkeyPatch, wait_ms: int, phase: str
+) -> None:
+    pending = [unit(f"{number:03}") for number in range(2)]
+    jobs.enqueue(pending, "h1", {}, rank=1)
+    ordered = jobs.ordered
+    read = jobs.job
+    manifest = lab.manifests
+    deadline = clock.now + wait_ms
+    reads: list[str] = []
+    manifests: list[str] = []
+
+    def ordering() -> Iterator[str]:
+        for number, job_id in enumerate(ordered()):
+            if number == 1 and phase == "ordered":
+                clock.now = deadline
+            yield job_id
+
+    def reading(job_id: str) -> queue.Job | None:
+        reads.append(job_id)
+        if job_id == "h1:test:001" and phase == "job":
+            clock.now = deadline
+        return read(job_id)
+
+    def loading(item: Unit) -> str:
+        manifests.append(item.key)
+        if item.key == pending[1].key and phase == "manifest":
+            clock.now = deadline
+        return manifest(item)
+
+    monkeypatch.setattr(jobs, "ordered", ordering)
+    monkeypatch.setattr(jobs, "job", reading)
+    lab.manifests = loading
+    grants = lab.lease("w1", 2, frozenset(), wait_ms)
+
+    assert [grant.job for grant in grants] == ["h1:test:000"]
+    assert reads == (["h1:test:000"] if phase == "ordered" else ["h1:test:000", "h1:test:001"])
+    assert manifests == ([item.key for item in pending] if phase == "manifest" else [pending[0].key])
 
 
 def test_heartbeat_keeps_the_lease(jobs: queue.Queue, lab: leases.Leases, clock: Clock) -> None:

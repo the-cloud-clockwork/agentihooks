@@ -18867,7 +18867,8 @@
       "behaviour": "Positive worker lease waits bound candidate selection cooperatively and return accumulated grants when their deadline expires, including unsuitable jobs and contended claims. Zero wait scans preserve immediate selection beyond unsuitable pages.",
       "seam": "scripts.ci_lab.leases.Leases.lease with a controlled clock over the pending queue",
       "tests": [
-        "tests/ci_lab/test_leases.py::test_a_positive_wait_bounds_selection_and_returns_claimed_grants"
+        "tests/ci_lab/test_leases.py::test_a_positive_wait_bounds_selection_and_returns_claimed_grants",
+        "tests/ci_lab/test_leases.py::test_expiry_between_candidate_operations_preserves_an_earlier_grant"
       ]
     }
   ],
