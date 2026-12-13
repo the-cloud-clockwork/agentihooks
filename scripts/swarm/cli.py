@@ -2199,10 +2199,10 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
         tasks = LedgerClient().tasks(args.slug)
         result = queue_priority.request(store, args.slug, args.url, sender, tasks, lift=args.lift)
     else:
-        hotfix = args.action == "queue" and _hotfix_master(store, args)
-        caller = _me(store, args) if args.action != "state" and not hotfix else None
-        master = args.action == "queue" and caller is not None and caller.lane == MASTER
+        master = args.action == "queue" and _hotfix_master(store, args)
+        caller = _me(store, args) if args.action != "state" else None
         stalled = master_queue.route(store, args.slug, args.url, LedgerClient()) if master else None
+        hotfix = master and stalled is None
         tasked = caller is not None and not hotfix and stalled is None and caller.lane != expert_launch.LANE
         agent = _worker(store, args) if tasked else None
         context = {"swarm": args.slug, **(stalled or {"task": agent.task})} if agent or stalled else None
