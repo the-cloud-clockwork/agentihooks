@@ -837,10 +837,10 @@ def test_the_cap_records_its_count_key_boundary_and_recovery_handoff_exactly(
 def test_a_deliberate_exit_overrides_a_pending_outage_recovery(store):
     import json
 
-    from scripts.swarm import deliberate_exit, resume
+    from scripts.swarm import deliberate_exit, fencing, resume
 
     ledger, runtime, agent = prepared_recovery(store)
-    identity = resume._recovery_identity(store, "sw", agent)
+    identity = resume._recovery_identity(agent, fencing.read_claims(store, "sw"))
     record = {"state": "pending", "attempts": 0, "identity": identity, "last_at": 0}
     store.redis.hset(store.key("sw", resume.RECOVERY), agent.name, json.dumps(record))
     assert resume.recovery_pending(store, "sw", agent) is True

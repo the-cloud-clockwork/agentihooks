@@ -694,7 +694,7 @@ STEPS = (
         effects=frozenset({"ledger", "runtime", "inbox"}),
         feature="swarm-tick-agents-reap",
     ),
-    CallStep("recover outages", "agents", _recover_outages, LISTED, ROWS),
+    CallStep("recover outages", "agents", _recover_outages, LISTED, ROWS, feature="swarm-tick-agents-recover-outages"),
     CallStep("strays", "agents", _strays_step, frozenset({"drained resume"}), pass_domains("config"), lane=SLOW),
     CallStep("failed panes", "agents", _failed_panes, lane=SLOW),
     CallStep(

@@ -302,17 +302,58 @@ def _recovery_record(store, slug, agent):
     return json.loads(raw) if raw else {}
 
 
-def _recovery_owner(store: RedisStore, slug: str, agent: AgentRecord, rows: dict[str, Any], now_ms: int) -> bool:
+@dataclass(frozen=True)
+class PassReads:
+    """What outage tracking reads once per pass: the listed agents' recovery records, the fencing claims section,
+    each candidate task's claim holder and each candidate seat's occupant."""
+
+    claims: dict[str, Any]
+    holders: dict[str, str | None]
+    occupants: dict[str, str]
+    records: dict[str, dict[str, Any]]
+
+
+def _candidate(agent: AgentRecord, rows: dict[str, Any]) -> bool:
     task = rows.get(agent.task, {})
     if agent.lane == MASTER or agent.state != "working":
         return False
-    if task.get("done") or task.get("state") not in {"claimed", "pr"} or task.get("claimed_by") != agent.name:
+    return not task.get("done") and task.get("state") in {"claimed", "pr"} and task.get("claimed_by") == agent.name
+
+
+def _pass_reads(
+    store: RedisStore, slug: str, candidates: list[AgentRecord], claims: dict[str, Any], listed: list[AgentRecord]
+) -> PassReads:
+    names = [agent.name for agent in listed]
+    tasks = sorted({agent.task for agent in candidates})
+    seats = sorted({agent.seat for agent in candidates if agent.seat})
+    found: list[Any] = []
+    if names or tasks:
+        with store.redis.pipeline() as pipe:
+            if names:
+                pipe.hmget(store.key(slug, RECOVERY), names)
+            if tasks:
+                pipe.mget([store.key(slug, "claim", task) for task in tasks])
+            for seat in seats:
+                pipe.hget(store.seats.key(seat), "occupant")
+            found = pipe.execute()
+    raw = found.pop(0) if names else []
+    holders = found.pop(0) if tasks else []
+    return PassReads(
+        claims,
+        dict(zip(tasks, holders)),
+        {seat: occupant or "" for seat, occupant in zip(seats, found)},
+        {name: json.loads(value) if value else {} for name, value in zip(names, raw)},
+    )
+
+
+def _recovery_owner(agent: AgentRecord, rows: dict[str, Any], now_ms: int, reads: PassReads) -> bool:
+    if not _candidate(agent, rows):
         return False
-    if store.claimant(slug, agent.task) != agent.name:
+    if reads.holders.get(agent.task) != agent.name:
         return False
-    if agent.seat and store.seats.occupant(agent.seat).occupant != agent.name:
+    if agent.seat and reads.occupants.get(agent.seat, "") != agent.name:
         return False
-    claim = fencing.read_claims(store, slug).get(agent.task)
+    claim = reads.claims.get(agent.task)
     if not claim:
         return not agent.execution_id or agent.runtime_backend == "local"
     return (
@@ -324,8 +365,8 @@ def _recovery_owner(store: RedisStore, slug: str, agent: AgentRecord, rows: dict
     )
 
 
-def _recovery_identity(store: RedisStore, slug: str, agent: AgentRecord) -> list[Any]:
-    claim = fencing.read_claims(store, slug).get(agent.task)
+def _recovery_identity(agent: AgentRecord, claims: dict[str, Any]) -> list[Any]:
+    claim = claims.get(agent.task)
     generation = claim["generation"] if claim else 0
     return [agent.task, agent.seat, agent.execution_id, agent.generation, generation]
 
@@ -334,13 +375,18 @@ def track_outages(slug: str, store: RedisStore, runtime: "Runtime", rows: dict, 
     records = outage.read(slug)
     key = store.key(slug, RECOVERY)
     live = runtime.live_names()
-    for agent in store.agents(slug):
-        previous = _recovery_record(store, slug, agent)
-        if not _recovery_owner(store, slug, agent, rows, now_ms):
+    agents = store.agents(slug)
+    claims = fencing.read_claims(store, slug)
+    reads = _pass_reads(store, slug, [agent for agent in agents if _candidate(agent, rows)], claims, agents)
+    owners = {agent.name for agent in agents if _recovery_owner(agent, rows, now_ms, reads)}
+    seen = idle.heartbeats_and_waits(store.redis, slug, sorted(owners))
+    for agent in agents:
+        previous = reads.records[agent.name]
+        if agent.name not in owners:
             if previous:
                 store.redis.hdel(key, agent.name)
             continue
-        heartbeat = idle.heartbeat(store.redis, slug, agent.name)
+        heartbeat, waiting = seen[agent.name]
         started = max(agent.started_at, agent.launched_at)
         last_work = max(started, (heartbeat or {}).get("at", 0))
         if previous.get("state") == "pending":
@@ -355,16 +401,11 @@ def track_outages(slug: str, store: RedisStore, runtime: "Runtime", rows: dict, 
                 previous["state"] = "done"
                 store.redis.hset(key, agent.name, json.dumps(previous))
             continue
-        identity = _recovery_identity(store, slug, agent)
+        identity = _recovery_identity(agent, claims)
         if previous.get("episodes") == episodes and previous.get("identity") == identity:
             continue
         observed = runtime.observe(agent)
-        state = idle.verdict(
-            observed.state,
-            heartbeat,
-            idle.wait(store.redis, slug, agent.name),
-            now_ms,
-        )
+        state = idle.verdict(observed.state, heartbeat, waiting, now_ms)
         stalled = agent.name not in live or bool(observed.provider_error) or state == idle.IDLE
         if not stalled and any(record["ended_at"] is None for record in records.values()):
             continue
@@ -388,14 +429,16 @@ def recovery_pending(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
     return (
         record.get("state") == "pending"
         and record["attempts"] < RECOVERY_ATTEMPTS
-        and record["identity"] == _recovery_identity(store, slug, agent)
+        and record["identity"] == _recovery_identity(agent, fencing.read_claims(store, slug))
         and not deliberate_exit.recorded(store, slug, agent.name)
     )
 
 
 def recovery_exhausted(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
     record = _recovery_record(store, slug, agent)
-    return record.get("state") == "exhausted" and record["identity"] == _recovery_identity(store, slug, agent)
+    return record.get("state") == "exhausted" and record["identity"] == _recovery_identity(
+        agent, fencing.read_claims(store, slug)
+    )
 
 
 def recovery_holds(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> bool:
@@ -410,13 +453,14 @@ def recovery_blocker(store: RedisStore, slug: str, agent: AgentRecord) -> str:
     return record.get("blocked") or f"{record['attempts']} of {RECOVERY_ATTEMPTS} resume attempts made"
 
 
-def _recovery_current(store, slug, agent, context):
+def _recovery_current(store: RedisStore, slug: str, agent: AgentRecord, context: "RestoreContext") -> bool:
     rows = {task["id"]: task for task in pass_state(context.ledger, slug)["tasks"]}
     record = _recovery_record(store, slug, agent)
-    return (
-        record.get("state") == "pending"
-        and record["identity"] == _recovery_identity(store, slug, agent)
-        and _recovery_owner(store, slug, agent, rows, context.at)
+    if record.get("state") != "pending" or not _candidate(agent, rows):
+        return False
+    claims = fencing.read_claims(store, slug)
+    return record["identity"] == _recovery_identity(agent, claims) and _recovery_owner(
+        agent, rows, context.at, _pass_reads(store, slug, [agent], claims, [])
     )
 
 
@@ -429,8 +473,8 @@ def _recovery_text(slug, agent, task):
     )
 
 
-def _hold_reason(store, slug, agent, context, live, observed):
-    if not _recovery_current(store, slug, agent, context):
+def _hold_reason(owned: bool, live: bool, observed: Any) -> str:
+    if not owned:
         return "its task ownership changed"
     if not live or (not observed.provider_error and observed.state == idle.WORKING):
         return ""
@@ -441,6 +485,35 @@ def _hold_reason(store, slug, agent, context, live, observed):
     return ""
 
 
+def _pending_owners(
+    store: RedisStore, slug: str, rows: dict[str, Any], now_ms: int
+) -> tuple[PassReads, list[AgentRecord]]:
+    """The pass reads and the listed agents whose pending recovery still matches their claim, ownership and exit."""
+    agents = store.agents(slug)
+    records = _pass_reads(store, slug, [], {}, agents).records
+    retryable = [
+        agent
+        for agent in agents
+        if records[agent.name].get("state") == "pending" and records[agent.name]["attempts"] < RECOVERY_ATTEMPTS
+    ]
+    if not retryable:
+        return PassReads({}, {}, {}, records), []
+    claims = fencing.read_claims(store, slug)
+    due = [agent for agent in retryable if records[agent.name]["identity"] == _recovery_identity(agent, claims)]
+    found = _pass_reads(store, slug, [agent for agent in due if _candidate(agent, rows)], claims, [])
+    reads = replace(found, records=records)
+    owners = [agent for agent in due if _recovery_owner(agent, rows, now_ms, reads)]
+    exited = deliberate_exit.recorded_many(store, slug, [agent.name for agent in owners])
+    return reads, [agent for agent in owners if agent.name not in exited]
+
+
+def _pending_owner(store: RedisStore, slug: str, agent: AgentRecord, rows: dict[str, Any], now_ms: int) -> bool:
+    """Whether ``agent`` still owns a pending recovery, read fresh for that agent alone."""
+    if not recovery_pending(store, slug, agent) or not _candidate(agent, rows):
+        return False
+    return _recovery_owner(agent, rows, now_ms, _pass_reads(store, slug, [agent], fencing.read_claims(store, slug), []))
+
+
 def recover_outages(
     slug: str, store: RedisStore, ledger: "Ledger", runtime: "Runtime", rows: dict, now_ms: int
 ) -> list[str]:
@@ -449,14 +522,17 @@ def recover_outages(
     actions, live = [], runtime.live_names()
     context = RestoreContext(runtime, now_ms, ledger)
     key = store.key(slug, RECOVERY)
-    for agent in store.agents(slug):
-        if not recovery_pending(store, slug, agent) or not _recovery_owner(store, slug, agent, rows, now_ms):
+    reads, owners = _pending_owners(store, slug, rows, now_ms)
+    current = {task["id"]: task for task in pass_state(ledger, slug)["tasks"]} if owners else {}
+    for agent in owners:
+        if actions and not _pending_owner(store, slug, agent, rows, now_ms):
             continue
-        record = _recovery_record(store, slug, agent)
+        record = reads.records[agent.name]
         observed = runtime.observe(agent)
         if record["last_at"] == now_ms:
             continue
-        if held := _hold_reason(store, slug, agent, context, agent.name in live, observed):
+        owned = _recovery_owner(agent, current, now_ms, reads)
+        if held := _hold_reason(owned, agent.name in live, observed):
             store.redis.hset(key, agent.name, json.dumps({**record, "blocked": held}))
             continue
         record.pop("blocked", None)

@@ -51,6 +51,11 @@ def records_of(doc: dict) -> list[AgentRecord]:
     return sorted(rows.values(), key=lambda a: (a.seat, a.generation))
 
 
+def hive_of(row: Any) -> str:
+    hive = cast(dict[str, Any], row.value).get("hive") if row is not None else None
+    return hive if isinstance(hive, str) else ""
+
+
 def occupants_of(doc: dict) -> dict[str, AgentRecord]:
     heads = latest(doc["executions"].values(), "seat")
     return {seat: _record(heads[seat]) for seat in sorted(heads)}
@@ -159,8 +164,7 @@ class ExecutionRegistry:
         port = fencing.records(self.store, slug)
         head = port.record(slug, "by-name", name)
         row = port.record(slug, "executions", cast(str, head.value)) if head is not None else None
-        hive = cast(dict[str, Any], row.value).get("hive") if row is not None else None
-        return hive if isinstance(hive, str) else ""
+        return hive_of(row)
 
     def agents(self, slug: str) -> list[AgentRecord]:
         projections, desired = self.store.projections(slug)

@@ -5,6 +5,7 @@ the wait. The agent is idle only when the pane reads idle, the heartbeat does no
 """
 
 import json
+from typing import Any, cast
 
 from scripts.swarm.delivery import READY
 from scripts.swarm.store import PREFIX, SwarmError
@@ -36,6 +37,28 @@ def heartbeat(redis, slug, name):
     name, prefix = _resolved(redis, slug, name)
     raw = redis.get(key(slug, "heartbeat", name, prefix))
     return json.loads(raw) if raw else None
+
+
+def heartbeats_and_waits(
+    redis: Any, slug: str, names: list[str]
+) -> dict[str, tuple[dict[str, Any] | None, dict[str, Any] | None]]:
+    """Each name's heartbeat and wait as ``heartbeat`` and ``wait`` read them, for many names at once."""
+    from scripts.hive import scope
+    from scripts.swarm.naming import NameRegistry
+
+    if not names:
+        return {}
+    resolved = cast(dict[str, str], cast(Any, NameRegistry(redis)).resolve_many(names))
+    current = list(dict.fromkeys(resolved.values()))
+    own = scope.member()
+    placed = dict.fromkeys(current, own) if own else scope.host_many(redis, slug, current)
+    keys = [
+        key(slug, kind, resolved[name], f"{scope.root(placed[resolved[name]])}:swarm")
+        for name in names
+        for kind in ("heartbeat", "wait")
+    ]
+    found = [json.loads(raw) if raw else None for raw in redis.mget(keys)]
+    return {name: (found[2 * index], found[2 * index + 1]) for index, name in enumerate(names)}
 
 
 def prompted(redis, slug, name, at):
