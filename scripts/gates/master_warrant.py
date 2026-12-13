@@ -15,7 +15,7 @@ from typing import Any, cast
 from scripts.gates import log
 from scripts.gates.base import Who
 
-NAME = "master-warrant"
+NAME = "warrant"
 DEFAULT_MODE = "enforce"
 MODES = ("enforce", "observe", "off")
 MASTER_LANES = ("master", "slave")

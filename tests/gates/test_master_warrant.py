@@ -135,7 +135,7 @@ def test_a_comment_without_a_warrant_is_refused(text: str) -> None:
 
 @pytest.mark.feature("master-warrant")
 def test_the_refusals_keep_their_words() -> None:
-    assert master_warrant.NAME == "master-warrant"
+    assert master_warrant.NAME == "warrant"
     assert master_warrant.DEFAULT_MODE == "enforce"
     assert master_warrant.MASTER_LANES == ("master", "slave")
     assert master_warrant.WINDOW_MS == 86_400_000
@@ -158,10 +158,10 @@ def test_the_refusals_keep_their_words() -> None:
     ("gates", "mode"),
     [
         ({}, "enforce"),
-        ({"master-warrant": "observe"}, "observe"),
-        ({"master-warrant": "off"}, "off"),
-        ({"master-warrant": "enforce"}, "enforce"),
-        ({"master-warrant": "maybe"}, "enforce"),
+        ({"warrant": "observe"}, "observe"),
+        ({"warrant": "off"}, "off"),
+        ({"warrant": "enforce"}, "enforce"),
+        ({"warrant": "maybe"}, "enforce"),
         ({"talk": "off"}, "enforce"),
     ],
 )
@@ -171,16 +171,16 @@ def test_the_mode_comes_from_the_swarm_gates_entry(gates: dict[str, str], mode: 
 
 @pytest.mark.feature("master-warrant")
 def test_the_catalog_offers_the_gate_at_its_default() -> None:
-    assert catalog.defaults()["master-warrant"] == "enforce"
+    assert catalog.defaults()["warrant"] == "enforce"
 
 
 @pytest.mark.feature("master-warrant")
 def test_counts_take_only_this_gates_denies_per_agent() -> None:
     log_rows: list[dict[str, Any]] = [
-        {"gate": "master-warrant", "kind": "deny", "agent": "master@a"},
-        {"gate": "master-warrant", "kind": "deny", "agent": "master@a"},
-        {"gate": "master-warrant", "kind": "observe", "agent": "master@a"},
-        {"gate": "master-warrant", "kind": "deny", "agent": "slave@b"},
+        {"gate": "warrant", "kind": "deny", "agent": "master@a"},
+        {"gate": "warrant", "kind": "deny", "agent": "master@a"},
+        {"gate": "warrant", "kind": "observe", "agent": "master@a"},
+        {"gate": "warrant", "kind": "deny", "agent": "slave@b"},
         {"gate": "talk", "kind": "deny", "agent": "master@a"},
     ]
     assert master_warrant.counts(log_rows) == {"master@a": 2, "slave@b": 1}
@@ -191,7 +191,7 @@ def test_refusals_count_the_last_day_of_the_gate_log(tmp_path: Path) -> None:
     now = 10 * master_warrant.WINDOW_MS
     who = Who(name=MASTER, swarm=SWARM)
     for at in (now - master_warrant.WINDOW_MS - 1, now - master_warrant.WINDOW_MS, now):
-        gate_log.append(SWARM, gate_log.Row.of("master-warrant", "deny", who, "learned", "r", at), tmp_path)
+        gate_log.append(SWARM, gate_log.Row.of("warrant", "deny", who, "learned", "r", at), tmp_path)
     assert master_warrant.refusals(SWARM, now, tmp_path) == {MASTER: 2}
 
 
@@ -232,7 +232,7 @@ def test_a_master_note_without_a_warrant_is_refused_and_logged(
     assert run("sw", "--as", MASTER, "learned", text) == 1
     assert capsys.readouterr().err == f"swarm: {refused}\n"
     assert swarm.memory.learned("master@sw") == []
-    assert rows(tmp_path) == [("master-warrant", "deny", MASTER, "learned", refused)]
+    assert rows(tmp_path) == [("warrant", "deny", MASTER, "learned", refused)]
     assert [r["task"] for r in gate_log.since(SWARM, 0, tmp_path)] == [""]
 
 
@@ -269,7 +269,7 @@ def test_the_canon_warrant_joins_the_note_and_keeps_its_own_refusal_first(
     words = 'the operator typed: "restart by hand"'
     assert run("sw", "--as", MASTER, "learned", BARE, "--maturity", "canon", "--warrant", words) == 0
     assert [note["text"] for note in swarm.memory.learned("master@sw")] == [BARE]
-    assert rows(tmp_path) == [("master-warrant", "deny", MASTER, "learned", master_warrant.NOTE_NEEDS)]
+    assert rows(tmp_path) == [("warrant", "deny", MASTER, "learned", master_warrant.NOTE_NEEDS)]
 
 
 @pytest.mark.feature("master-warrant")
@@ -290,10 +290,10 @@ def test_observe_writes_the_note_and_logs_the_would_be_refusal(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    swarm = _seated(env, tmp_path, monkeypatch, **{"master-warrant": "observe"})
+    swarm = _seated(env, tmp_path, monkeypatch, **{"warrant": "observe"})
     assert run("sw", "--as", MASTER, "learned", ONE) == 0
     assert [note["text"] for note in swarm.memory.learned("master@sw")] == [ONE]
-    assert rows(tmp_path) == [("master-warrant", "observe", MASTER, "learned", master_warrant.ONE_INCIDENT)]
+    assert rows(tmp_path) == [("warrant", "observe", MASTER, "learned", master_warrant.ONE_INCIDENT)]
 
 
 @pytest.mark.feature("master-warrant")
@@ -302,7 +302,7 @@ def test_off_writes_the_note_and_logs_nothing(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    swarm = _seated(env, tmp_path, monkeypatch, **{"master-warrant": "off"})
+    swarm = _seated(env, tmp_path, monkeypatch, **{"warrant": "off"})
     assert run("sw", "--as", MASTER, "learned", ONE) == 0
     assert [note["text"] for note in swarm.memory.learned("master@sw")] == [ONE]
     assert rows(tmp_path) == []
@@ -355,7 +355,7 @@ def test_a_master_comment_or_follow_up_without_a_warrant_is_refused(
     assert rejected == [op["id"]]
     assert state["_meta"]["warnings"] == [master_warrant.TALK_NEEDS]
     assert inner.ops == []
-    assert rows(tmp_path, LEDGER) == [("master-warrant", "deny", LEDGER_MASTER, "ledger", master_warrant.TALK_NEEDS)]
+    assert rows(tmp_path, LEDGER) == [("warrant", "deny", LEDGER_MASTER, "ledger", master_warrant.TALK_NEEDS)]
 
 
 @pytest.mark.feature("master-warrant")
@@ -402,7 +402,7 @@ def test_a_reply_to_the_operator_is_exempt(redis: Any, tmp_path: Path) -> None:
     _, rejected = write(redis, tmp_path, unanswered, inner)
     assert rejected == ["c3"]
     assert inner.ops == [reply]
-    assert rows(tmp_path, LEDGER) == [("master-warrant", "deny", LEDGER_MASTER, "ledger", master_warrant.TALK_NEEDS)]
+    assert rows(tmp_path, LEDGER) == [("warrant", "deny", LEDGER_MASTER, "ledger", master_warrant.TALK_NEEDS)]
 
 
 @pytest.mark.feature("master-warrant")
@@ -430,7 +430,7 @@ def test_a_reply_by_id_to_an_operator_line_is_exempt(redis: Any, tmp_path: Path)
 @pytest.mark.feature("master-warrant")
 @pytest.mark.parametrize(("mode", "kinds"), [("observe", ["observe"]), ("off", [])])
 def test_observe_and_off_let_the_write_land(redis: Any, tmp_path: Path, mode: str, kinds: list[str]) -> None:
-    RedisStore(redis).update(LEDGER, gates={"master-warrant": mode})
+    RedisStore(redis).update(LEDGER, gates={"warrant": mode})
     inner = Passed()
     _, rejected = write(redis, tmp_path, comment(LEDGER_MASTER, "Watching"), inner)
     assert rejected == []
@@ -450,9 +450,7 @@ def test_a_crashed_gate_lets_the_write_through_and_logs_it(redis: Any, tmp_path:
     _, rejected = core.sync(LEDGER, ops=[comment(LEDGER_MASTER, "Watching")], gate=gate)
     assert rejected == []
     assert len(inner.ops) == 1
-    assert rows(tmp_path, LEDGER) == [
-        ("master-warrant", "fail-open", LEDGER_MASTER, "ledger", "ConnectionError: no redis")
-    ]
+    assert rows(tmp_path, LEDGER) == [("warrant", "fail-open", LEDGER_MASTER, "ledger", "ConnectionError: no redis")]
 
 
 @pytest.mark.feature("master-warrant")
@@ -463,7 +461,7 @@ def test_a_swarm_without_a_config_lets_the_write_through_and_logs_it(redis: Any,
     assert rejected == []
     assert len(inner.ops) == 1
     assert rows(tmp_path, "no-such-swarm") == [
-        ("master-warrant", "fail-open", LEDGER_MASTER, "ledger", "SwarmError: no swarm no-such-swarm")
+        ("warrant", "fail-open", LEDGER_MASTER, "ledger", "SwarmError: no swarm no-such-swarm")
     ]
 
 
