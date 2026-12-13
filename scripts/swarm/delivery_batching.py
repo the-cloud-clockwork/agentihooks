@@ -74,7 +74,7 @@ class ClaimRows(dict[str, dict[str, Any]]):
 
 
 def held(task: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]) -> bool:
-    if task.get("kind", "code") not in ("code", "ci"):
+    if (task.get("kind") or "code") not in ("code", "ci"):
         return False
     if isinstance(rows, ClaimRows) and task["id"] in rows:
         admitted = rows.admitted

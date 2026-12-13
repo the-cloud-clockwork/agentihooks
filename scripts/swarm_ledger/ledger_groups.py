@@ -180,7 +180,12 @@ def _group(known: dict[str, dict[str, Any]], op: dict[str, Any], ctx: OpContext)
     if any(task_id not in known for task_id in (lead_id, *op["members"])):
         return False
     previous = known[lead_id].get("group_members", [])
-    if set(op["members"]).issubset(previous) and all(known[m].get("merged_into") == lead_id for m in op["members"]):
+    recorded = known[lead_id].get("group_transfers", {})
+    if (
+        set(op["members"]).issubset(previous)
+        and all(known[m].get("merged_into") == lead_id for m in op["members"])
+        and all(recorded.get(member) == transfer for member, transfer in op.get("transfers", {}).items())
+    ):
         return True
     group = [known[lead_id], *(known[m] for m in op["members"])]
     included = delivery_batching.scope(group, known)
