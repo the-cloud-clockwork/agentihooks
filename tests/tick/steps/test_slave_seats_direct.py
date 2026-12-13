@@ -642,12 +642,16 @@ def test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_t
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     row = _slave_transfer(swarm)
-    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, RuntimeError("the launch broke"))
+    raw = "clone of https://deploy@git.example/repo.git failed with API_KEY=" + "k" * 16 + " set"
+    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, RuntimeError(raw))
 
     confirmed = transfers.confirm(swarm, SLUG, task["transfer"]["id"], _placed_slave(swarm), "Read the inbox.", 900)
 
     assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
-    assert transfers.get(swarm, SLUG, row["id"])["binding"]["reason"] == "the launch broke"
+    assert (
+        transfers.get(swarm, SLUG, row["id"])["binding"]["reason"]
+        == "clone of https://git.example/repo.git failed with [REDACTED:generic_secret] set"
+    )
     assert confirmed["retry_of"] == row["id"]
     assert confirmed["successor"] == name
     assert confirmed["continuity"]["state"] == "confirmed"
