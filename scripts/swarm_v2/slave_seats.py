@@ -12,7 +12,7 @@ from typing import Any
 
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import effort_range, reaper, seat_spawn
+from scripts.swarm import effort_range, expert_seat, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
@@ -21,6 +21,7 @@ from scripts.swarm_v2 import front_door, masters
 ENDED = "stopping"
 SPAWNED = "spawned slave {name} in seat {seat}"
 FAILED = "slave spawn failed in seat {seat}: {error}"
+WAITS = "slave seat {seat} waits: {error}"
 RETIRED = "retired orphaned slave {name} in seat {seat}: its master seat is no longer live"
 STUCK = "could not retire orphaned slave {name}, retrying next tick"
 RESPAWN = "slave-respawn"
@@ -347,11 +348,14 @@ def _place(
             slug, config, store, runtime, seat_spawn.Seat(SLAVE, slave_bare), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
+        store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         if seat_spawn.room_refused(failed.error):  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
             transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            return WAITS.format(seat=failed.record.seat, error=failed.error), False
+        if failed.spawned:
+            transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         else:
-            transfers.failed(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            transfers.failed(store, slug, failed.record, expert_seat.failure_text(failed.error))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         _record_failure(store, slug, failed.record.seat, failed.error, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         return FAILED.format(seat=failed.record.seat, error=failed.error), True  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
