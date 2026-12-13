@@ -61,6 +61,9 @@ UPDATABLE = (
     "needs",
     "covers_job",
     "doc_items",
+    "repository_ids",
+    "seams",
+    "intended_files",
     "watchdog",
     "enhances",
     "recovery",
@@ -93,6 +96,9 @@ LIST_FIELDS = (
     "repositories",
     "needs",
     "doc_items",
+    "repository_ids",
+    "seams",
+    "intended_files",
     "review_readers",
 )
 OVERLAY_CAP = 3
@@ -362,12 +368,15 @@ def check_pull_scopes(fields: dict) -> None:
 
 
 def check_lists(fields: dict[str, Any]) -> None:
+    delivery_relations = ports.swarm().delivery_relations
+
     check_repository_branches(fields)
     check_pull_scopes(fields)
     for key in LIST_FIELDS:
         value = fields.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
             raise ValueError(f"{key} must be a list of nonempty strings")
+    delivery_relations.validate(fields)
     if not all(Path(repo).is_absolute() for repo in fields.get("repositories", [])):
         raise ValueError("repositories must list absolute local repository paths")
     if len(set(fields.get("overlays", []))) > OVERLAY_CAP:
@@ -501,6 +510,10 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "not_duplicate",
         "repositories",
         "repository_branches",
+        "repository_ids",
+        "doc_items",
+        "seams",
+        "intended_files",
         "slice",
         "follow_up",
         "critical",
