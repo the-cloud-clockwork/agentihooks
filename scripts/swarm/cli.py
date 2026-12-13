@@ -1223,7 +1223,7 @@ def on_ledger_host(slug: str, environ: MutableMapping[str, str] = os.environ) ->
         environ.pop(hosted_probe.HOSTED_ENV)
 
 
-def cmd_master(store, args):
+def cmd_master(store: RedisStore, args: argparse.Namespace) -> None:
     if args.action == "revive":
         caller = _master_or_operator(store, args, slave_seats.REVIVE_REFUSED, frozenset({SLAVE}))
         runtime = routed(herdr=HerdrRuntime())

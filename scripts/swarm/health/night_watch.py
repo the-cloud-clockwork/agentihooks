@@ -28,6 +28,7 @@ SENDER = "swarm"
 SEAT_MS, SPAWN_MS, GAP_MS = 10 * MINUTE_MS, 30 * MINUTE_MS, 5 * MINUTE_MS
 RESPAWNS, RESPAWN_WINDOW_MS = 3, 60 * MINUTE_MS
 REVIVE_GAP_MS = 5 * MINUTE_MS
+TAKE_ATTEMPTS = 3
 BUDGET_S = 30
 SEAT, SPAWN, MERGE = "seat", "spawn", "merge"
 SOURCES = (SEAT, SPAWN, MERGE)
@@ -236,16 +237,19 @@ def next_respawn_ms(recent: list[int], now_ms: int) -> int:
 
 def take_respawn(store: Any, slug: str, seat: str, now_ms: int) -> int:
     """Record one respawn of a master seat in the budget the night watch shares: 0 when taken, else the next allowed
-    time."""
+    time; a write that loses its compare and set to a concurrent writer reads the budget again."""
     key = store.key(slug, KEY)
-    raw = store.redis.get(key)
-    state = json.loads(raw) if raw else {}
-    recent = recent_respawns(state, seat, now_ms)
-    if wait := next_respawn_ms(recent, now_ms):
-        return wait
-    state[respawn_key(seat)] = [*recent, now_ms]
-    state["generation"] = state.get("generation", 0) + 1
-    return 0 if store.redis.eval(CAS, 1, key, raw or "", json.dumps(state)) else now_ms
+    for _ in range(TAKE_ATTEMPTS):
+        raw = store.redis.get(key)
+        state = json.loads(raw) if raw else {}
+        recent = recent_respawns(state, seat, now_ms)
+        if wait := next_respawn_ms(recent, now_ms):
+            return wait
+        state[respawn_key(seat)] = [*recent, now_ms]
+        state["generation"] = state.get("generation", 0) + 1
+        if store.redis.eval(CAS, 1, key, raw or "", json.dumps(state)):
+            return 0
+    return now_ms + REVIVE_GAP_MS
 
 
 def run(watch: Watch) -> list[str]:

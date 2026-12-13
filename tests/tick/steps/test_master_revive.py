@@ -335,6 +335,37 @@ def test_the_take_bumps_the_night_watch_generation_and_drops_respawns_older_than
 
 
 @pytest.mark.feature("master-revive-shared-budget")
+def test_a_take_that_loses_its_compare_and_set_reads_the_budget_again(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real, lost = swarm.redis.eval, [1]
+
+    def racing(*args: Any) -> Any:
+        if lost:
+            lost.pop()
+            swarm.redis.set(swarm.key(SLUG, night_watch.KEY), json.dumps({"generation": 7, "respawns": []}))
+            return 0
+        return real(*args)
+
+    monkeypatch.setattr(swarm.redis, "eval", racing)
+    assert night_watch.take_respawn(swarm, SLUG, slave_seats.MASTER, START_MS) == 0
+    assert night_watch.read(swarm, SLUG) == {"generation": 8, "respawns": [START_MS]}
+
+
+@pytest.mark.feature("master-revive-shared-budget")
+def test_a_take_that_keeps_losing_waits_one_revive_gap(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+
+    def losing(*args: Any) -> int:
+        calls.append(1)
+        return 0
+
+    monkeypatch.setattr(swarm.redis, "eval", losing)
+    assert night_watch.take_respawn(swarm, SLUG, slave_seats.MASTER, START_MS) == START_MS + night_watch.REVIVE_GAP_MS
+    assert len(calls) == night_watch.TAKE_ATTEMPTS
+
+
+@pytest.mark.feature("master-revive-shared-budget")
 def test_next_respawn_time_follows_three_an_hour_five_minutes_apart() -> None:
     assert night_watch.next_respawn_ms([], START_MS) == 0
     assert night_watch.next_respawn_ms([START_MS - night_watch.REVIVE_GAP_MS], START_MS) == 0
