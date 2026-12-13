@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1499 · 2026-12-13
+
+### 2026-12-13 · 02945d5f5a86 · #15882 · @agenticore-app
+
+**Add bounded repository scoped sibling queries**
+
+This change adds the `tasks?siblings=subject` query, letting the task list endpoint return other tasks sharing a repository with a given subject, scoped and bounded so results stay predictable. Missing or closed subjects now return a clear 404 with their refusal message instead of ambiguous output, and cases where a task is identified by both a local path and its canonical repository identity are handled explicitly rather than silently guessed. This is purely the read-side query and its contract; claim folding and queue admission behavior are deliberately left untouched and will follow in a later change.
+
 ## v2.17.1498 · 2026-12-13
 
 ### 2026-12-13 · 91b51b88b27f · #15886 · @agenticore-app
