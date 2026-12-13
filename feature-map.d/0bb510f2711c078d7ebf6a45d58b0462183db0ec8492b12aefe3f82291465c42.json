@@ -20,6 +20,8 @@
     "tests/ci_lab/test_scheduler_retire.py::test_the_mirror_expander_says_dev_reaches_only_heads_the_dev_head_descends_from",
     "tests/ci_lab/test_scheduler_retire.py::test_the_mirror_expander_fails_to_say_whether_dev_reaches_a_head_of_a_repository_git_cannot_list",
     "tests/ci_lab/test_scheduler_retire.py::test_a_merged_group_keeps_a_requeued_started_unit_after_budget_exhaustion",
-    "tests/ci_lab/test_scheduler_retire.py::test_a_live_merge_group_keeps_its_running_unit_after_budget_exhaustion"
+    "tests/ci_lab/test_scheduler_retire.py::test_a_live_merge_group_keeps_its_running_unit_after_budget_exhaustion",
+    "tests/ci_lab/test_scheduler_retire.py::test_dev_reachability_fetches_a_candidate_absent_from_the_mirror",
+    "tests/ci_lab/test_retirement_ancestry.py::test_dev_reachability_bounds_candidate_fetch_and_preserves_unknown"
   ]
 }
