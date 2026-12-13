@@ -53,3 +53,10 @@ def acquire(lease, owner, waiters):
     if wait_turn(waiters, owner):
         # ok: feature-hive-rollout-wait-order
         lease["spec"]["holderIdentity"] = owner
+
+
+def _release_success(api, path, owner):
+    lease = owned_lease(api, path, owner)
+    # ok: feature-hive-rollout-wait-order
+    lease["spec"]["holderIdentity"] = ""
+    return lease

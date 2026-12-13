@@ -23,6 +23,9 @@ rules:
       - pattern-not-inside: |
           def clear(...):
               ...
+      - pattern-not-inside: |
+          def _release_success(...):
+              ...
     paths:
       include:
         - /scripts/

@@ -14,6 +14,9 @@ rules:
                   ...
                   start_probe(...)
                   ...
+          - pattern-not-inside: |
+              def _release_success(...):
+                  ...
       - pattern: $ANNOTATIONS["agentihooks.io/healthy-at"] = $VALUE
       - pattern: '$ANNOTATIONS.update({HEALTHY_ANNOTATION: $VALUE, ...})'
     paths:

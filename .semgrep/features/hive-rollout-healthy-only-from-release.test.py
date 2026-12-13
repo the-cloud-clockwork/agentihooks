@@ -43,3 +43,11 @@ def abandon(annotations):
     # ok: feature-hive-rollout-healthy-only-from-release
     annotations.pop(HEALTHY_ANNOTATION, None)
     return annotations
+
+
+def _release_success(api, path, owner):
+    lease = owned_lease(api, path, owner)
+    annotations = lease["metadata"].setdefault("annotations", {})
+    # ok: feature-hive-rollout-healthy-only-from-release
+    annotations[HEALTHY_ANNOTATION] = str(time.time())
+    return lease
