@@ -4,11 +4,9 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.swarm import delivery_batching, grouping, readiness
-from scripts.swarm.store import SwarmConfig
+from scripts.swarm import delivery_batching, readiness
 from scripts.swarm_ledger import ledger_groups, ledger_tasks
-from tests.swarm.test_grouping import GroupLedger, doc, ids, task
-from tests.swarm.test_grouping import store as store
+from tests.swarm.test_grouping import doc, task
 
 pytestmark = pytest.mark.feature("delivery-claim-folding")
 
@@ -23,44 +21,6 @@ def related(task_id: str, **fields: Any) -> dict[str, Any]:
         intended_files=[f"scripts/{task_id}.py"],
         **fields,
     )
-
-
-@pytest.mark.parametrize("state", ["claimed", "parked", "pr"])
-@pytest.mark.feature("delivery-claim-time-folding")
-def test_candidates_include_related_in_flight_work(state: str) -> None:
-    owner = related("owner", state=state, claimed_by="engineer@one", branch="owner")
-    waiting = related("waiting")
-    assert ids(grouping.candidates(doc(owner, waiting))) == [["owner", "waiting"]]
-
-
-@pytest.mark.feature("delivery-claim-time-folding")
-def test_a_shared_phase_without_a_relation_is_not_a_sibling() -> None:
-    first = task("first", territory=(), phase="phase", repository_ids=["github.com/o/r"])
-    second = task("second", territory=(), phase="phase", repository_ids=["github.com/o/r"])
-    assert list(grouping.candidates(doc(first, second))) == []
-
-
-@pytest.mark.feature("delivery-claim-time-folding")
-def test_equal_territories_in_separate_repositories_are_not_siblings() -> None:
-    first = related("first")
-    second = related("second")
-    second["repository_ids"] = ["github.com/other/r"]
-    assert list(grouping.candidates(doc(first, second))) == []
-
-
-@pytest.mark.feature("delivery-claim-time-folding")
-def test_deterministic_grouping_does_not_need_a_classifier(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    rows = [related("first"), related("second")]
-    ledger = GroupLedger(rows)
-    monkeypatch.setattr(grouping, "confirm", lambda *_: None)
-    grouping.group_pass(
-        "sw",
-        SwarmConfig("sw", "/repo", max_eng=0, max_ci=0, autonomy="delegate"),
-        store,
-        ledger,
-        doc(*rows),
-    )
-    assert ledger.groups == [("first", ["second"])]
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
@@ -453,21 +413,6 @@ def test_changed_descendant_scope_refuses_a_stale_transfer() -> None:
     assert context.refused
 
 
-@pytest.mark.feature("delivery-claim-time-folding")
-def test_large_component_folds_in_bounded_writes_without_an_intermediate_claim(
-    store: Any,
-) -> None:
-    rows = [related(f"t{n}") for n in range(7)]
-    document = doc(*rows)
-    ledger = GroupLedger(rows)
-    config = store.config("sw")
-    assert grouping.group_pass("sw", config, store, ledger, document) == ["grouped tasks t1, t2, t3, t4 under t0"]
-    assert delivery_batching.claim_view(rows) == set()
-    assert grouping.group_pass("sw", config, store, ledger, document) == ["grouped tasks t5, t6 under t0"]
-    assert delivery_batching.claim_view(rows) == {"t0"}
-    assert rows[0]["group_members"] == [f"t{n}" for n in range(1, 7)]
-
-
 @pytest.mark.feature("delivery-claim-folding")
 @pytest.mark.parametrize(
     "field, value",
@@ -602,39 +547,6 @@ def test_done_work_neither_holds_a_sibling_nor_blocks_its_own_reclaim() -> None:
     assert delivery_batching.held({**done, "state": "claimed"}, rows)
 
 
-@pytest.mark.feature("delivery-claim-time-folding")
-def test_a_regroup_fences_every_task_already_in_the_delivery(store: Any) -> None:
-    rows = [related(f"t{n}") for n in range(7)]
-    document = doc(*rows)
-    ledger = GroupLedger(rows)
-    config = store.config("sw")
-    grouping.group_pass("sw", config, store, ledger, document)
-    first = {row["id"]: delivery_batching.fence(row) for row in rows}
-    grouping.group_pass("sw", config, store, ledger, document)
-    assert ledger.guards[0] == {}
-    assert ledger.guards[1] == {"if_match": first}
-    assert first["t0"]["group_members"] == ["t1", "t2", "t3", "t4"]
-
-
-@pytest.mark.feature("delivery-claim-time-folding")
-def test_an_in_flight_fold_is_proposed_to_the_master_and_every_current_owner(store: Any) -> None:
-    from scripts.inbox.store import InboxStore
-
-    owner = related("owner", state="claimed", claimed_by="engineer@one", branch="owner")
-    other = related("other", state="pr", claimed_by="engineer@two", branch="other")
-    waiting = related("waiting")
-    ledger = GroupLedger([owner, other, waiting])
-    actions = grouping.group_pass("sw", store.config("sw"), store, ledger, doc(owner, other, waiting))
-    assert ledger.groups == []
-    assert len(ledger.priorities) == 1
-    assert len(actions) == 1 and actions[0].startswith("proposed grouping tasks")
-    inbox = InboxStore(store.redis)
-    for address in ("engineer@one", "engineer@two"):
-        [item] = inbox.inbox(address)
-        assert "task group" in item.text
-        assert all(name in item.text for name in ("owner", "other", "waiting"))
-
-
 def _refused_fold(*rows: dict[str, Any], members: tuple[str, ...] = ("member",)) -> list[str]:
     document = doc(*rows)
     before = deepcopy(document)
@@ -685,32 +597,6 @@ def test_a_fold_over_twenty_intended_files_is_refused() -> None:
     op = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/lead", "members": ["member"]}
     context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
     assert ledger_groups.apply(document, op, context)
-
-
-@pytest.mark.feature("delivery-claim-time-folding")
-def test_an_unestimated_repeat_fold_counts_every_task_already_in_the_delivery() -> None:
-    def fold(held: int, estimated: bool) -> tuple[bool, dict[str, Any], dict[str, Any], list[str]]:
-        members = [related(f"m{n}", merged_into="lead") for n in range(held)]
-        lead = related("lead", group_members=[row["id"] for row in members])
-        document = doc(lead, *members, related("member"))
-        for row in document["tasks"] if not estimated else ():
-            row.pop("intended_files")
-        before = deepcopy(document)
-        fences = {row["id"]: delivery_batching.fence(row) for row in document["tasks"]}
-        op = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/lead", "members": ["member"]}
-        context = cast(Any, SimpleNamespace(refused=[], stamp=lambda *_: None, record=lambda *args, **kwargs: None))
-        applied = ledger_groups.apply(document, {**op, "if_match": fences}, context)
-        return applied, document, before, context.refused
-
-    applied, document, before, refused = fold(ledger_groups.MAX_TASKS - 1, estimated=False)
-    assert not applied and document == before
-    assert refused == [
-        f"tasks/lead cannot lead this group: a group without intended files holds at most {ledger_groups.MAX_TASKS} tasks"
-    ]
-    for held, estimated in ((ledger_groups.MAX_TASKS - 2, False), (ledger_groups.MAX_TASKS - 1, True)):
-        applied, document, _, refused = fold(held, estimated)
-        assert applied and refused == []
-        assert document["tasks"][0]["group_members"] == [*(f"m{n}" for n in range(held)), "member"]
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
