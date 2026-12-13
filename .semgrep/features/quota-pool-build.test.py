@@ -39,8 +39,82 @@ def _worker_cap_rebanded_in_capacity(five):
     return session_bands.five_hour_cap(five)
 
 
-def _worker_cap_through_its_module(five, week, environ):
+def _worker_cap_through_its_module(week, environ):
     from scripts import session_bands
 
     # ok: worker-cap-exhaustion
+    return session_bands.worker_cap(week, environ)
+
+
+def _worker_cap_gated_on_five_hours(five, week, environ):
+    # ruleid: week-only-worker-caps
     return session_bands.worker_cap(five, week, environ)
+
+
+def _drain_on_the_five_hour_floor(five):
+    # ruleid: week-only-worker-caps
+    return five < session_bands.HANDOFF_FIVE
+
+
+def _cap_from_both_windows(five, week):
+    # ruleid: week-only-worker-caps
+    return session_bands.cap(five, week)
+
+
+def _routing_on_the_lower_window(five, week):
+    # ruleid: week-only-worker-caps
+    return quota_state.claude_left(five, week)
+
+
+def _spend_order_on_five_hours(five, resets_at):
+    # ruleid: week-only-worker-caps
+    return session_bands.spend_by(five, resets_at)
+
+
+def _drain_on_the_five_hour_window(five):
+    # ruleid: week-only-worker-caps
+    return quota_state.draining(five, 5.0)
+
+
+def _drain_on_the_reading_five_hour_window(reading):
+    # ruleid: week-only-worker-caps
+    return quota_state.draining(reading.five_left)
+
+
+def _room_on_the_lower_window(five, week):
+    # ruleid: week-only-worker-caps
+    return min(five, week)
+
+
+def _reading_room_on_the_lower_window(reading):
+    # ruleid: week-only-worker-caps
+    return min(reading.five_left, reading.week_left)
+
+
+def _drain_freshness_on_the_five_hour_reset(account, now):
+    # ruleid: week-only-worker-caps
+    return quota_freshness.stale(account.get("observed_at"), (account.get("five_resets_at"), account.get("week_resets_at")), now)
+
+
+def _drain_on_the_week_window(week):
+    # ok: week-only-worker-caps
+    return quota_state.draining(week)
+
+
+def _drain_freshness_on_the_week_reset(account, now):
+    # ok: week-only-worker-caps
+    return quota_freshness.stale(account.get("observed_at"), (account.get("week_resets_at"),), now)
+
+
+def _worker_cap_on_the_week(week, environ):
+    from scripts import session_bands
+
+    # ok: week-only-worker-caps
+    return session_bands.worker_cap(week, environ)
+
+
+def _account_cap_on_the_week(week):
+    from scripts import session_bands
+
+    # ok: week-only-worker-caps
+    return session_bands.week_cap(week)

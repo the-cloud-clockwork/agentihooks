@@ -638,7 +638,7 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
     task = {**master(setup), "seat": "master@fixture", "forced": True, "controller_epoch": setup.held.epoch}
-    advertised = session_bands.worker_cap(80, 7, {})
+    advertised = session_bands.worker_cap(7, {})
     slot = {"harness": "claude", "account": "account", "kind": "subscription", "cap": advertised}
     write_hive(setup, excluded=[], ui="yes", slots=[slot])
     setup.herdr._quota_accounts = [Account("claude", "account", "CLOSED", 0, 80, 7, 0)]
@@ -652,7 +652,7 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
 
 
 @pytest.mark.feature("hive-front-door-master-floor")
-@pytest.mark.parametrize(("five", "week"), [(80, 7), (80, 10), (80, 2.5), (3, 50), (1.5, 50)])
+@pytest.mark.parametrize(("five", "week"), [(80, 7), (80, 10), (80, 2.5), (3, 8), (1.5, 9)])
 def test_the_front_door_master_places_on_its_master_login_closed_only_by_the_worker_drain_floor(
     setup: Any, monkeypatch: pytest.MonkeyPatch, five: float, week: float
 ) -> None:
@@ -858,16 +858,19 @@ def test_a_master_off_the_front_door_never_takes_a_slot_on_a_login_the_worker_dr
 
 
 @pytest.mark.feature("hive-front-door-master-floor")
-@pytest.mark.parametrize(("harness", "closed"), [("claude", False), ("codex", True)])
-def test_a_master_reads_the_worker_drain_rule_of_the_row_harness(
-    monkeypatch: pytest.MonkeyPatch, harness: str, closed: bool
+@pytest.mark.parametrize(
+    ("harness", "five", "week", "closed"),
+    [("claude", 3, 8, False), ("codex", 3, 8, False), ("claude", 3, 50, True), ("codex", 3, 50, True)],
+)
+def test_a_master_reads_the_worker_drain_rule_from_the_week_only_for_every_harness(
+    monkeypatch: pytest.MonkeyPatch, harness: str, five: float, week: float, closed: bool
 ) -> None:
     from scripts.hive import launch
     from scripts.routing.reservation import PRIMARY_RESERVE_ENV
     from scripts.swarm.capacity import Account
 
     monkeypatch.setenv(PRIMARY_RESERVE_ENV, "2")
-    assert launch._master_closed(Account(harness, "login", "CLOSED", 0, 3, 50, 0)) is closed
+    assert launch._master_closed(Account(harness, "login", "CLOSED", 0, five, week, 0)) is closed
 
 
 @pytest.mark.parametrize("login", [{}, {"claude": ""}])

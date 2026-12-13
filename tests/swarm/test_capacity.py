@@ -95,21 +95,21 @@ def test_launch_choices_skip_a_cached_claude_account_without_its_token(monkeypat
 
 @pytest.mark.feature("no-account-session-cap")
 @pytest.mark.parametrize(
-    ("five_used", "expected_cap"),
+    ("week_used", "expected_cap"),
     [(10, OPEN), (50, OPEN), (80, OPEN), (93, OPEN), (97, 0)],
 )
-def test_an_account_has_no_session_cap_until_its_five_hour_window_is_exhausted(
-    monkeypatch: pytest.MonkeyPatch, five_used: float, expected_cap: int
+def test_an_account_has_no_session_cap_until_its_week_is_exhausted(
+    monkeypatch: pytest.MonkeyPatch, week_used: float, expected_cap: int
 ) -> None:
     result = balancer.ProbeResult(
-        "a", "allowed", "NORMAL", 100 - five_used, balancer.QuotaWindow(used=five_used), balancer.QuotaWindow(used=0)
+        "a", "allowed", "NORMAL", 100 - week_used, balancer.QuotaWindow(used=0), balancer.QuotaWindow(used=week_used)
     )
     monkeypatch.setattr(balancer, "cached_observations", lambda **kw: [(100, result)])
     monkeypatch.setattr(capacity.account_sessions, "sessions_by_account", lambda **_: {})
     monkeypatch.setattr(capacity.codex_router, "accounts", lambda env: [])
     (row,) = capacity.accounts({"AH_CC_TOKEN_a": "fake"}, 100)
-    assert (row.cap, row.five_left, row.week_left) == (expected_cap, 100 - five_used, 100)
-    assert row.state == ("CLOSED" if expected_cap == 0 else "DRAIN" if five_used >= 90 else "OPEN")
+    assert (row.cap, row.five_left, row.week_left) == (expected_cap, 100, 100 - week_used)
+    assert row.state == ("CLOSED" if expected_cap == 0 else "DRAIN" if week_used >= 90 else "OPEN")
 
 
 def test_a_reset_window_raises_the_cap_and_the_effective_caps_on_the_next_tick(monkeypatch):
@@ -131,14 +131,14 @@ def test_a_reset_window_raises_the_cap_and_the_effective_caps_on_the_next_tick(m
     assert (after["effective"], after["placeable"]["claude"]) == ({"eng": 3, "ci": 1, "plan": 0, "review": 0}, OPEN - 1)
 
 
-def test_placement_spends_the_soonest_week_reset_first_only_above_the_handoff_margin():
+def test_placement_spends_the_soonest_week_reset_first() -> None:
     soon = replace(account("soon"), week_resets_at=1000)
     late = replace(account("late"), week_resets_at=9000)
     edge = capacity.Account("claude", "edge", "OPEN", 0, 5, 90, 2, 10)
-    assert [seat.spend_before for seat in capacity.offered([soon, late, edge])] == [1000, 9000, None]
+    assert [seat.spend_before for seat in capacity.offered([soon, late, edge])] == [1000, 9000, 10]
     config = SwarmConfig("sw", "/repo", max_eng=2, max_ci=0, max_plan=0)
     result = capacity.calculate(config, [late, edge, soon], [])
-    assert [slot["account"] for slot in result["placements"]["eng"]] == ["soon", "late"]
+    assert [slot["account"] for slot in result["placements"]["eng"]] == ["edge", "soon"]
 
 
 def test_a_stale_claude_reading_gets_no_seat(monkeypatch):
@@ -202,7 +202,7 @@ def test_accounts_judge_every_window_at_the_given_time_and_pass_the_environment(
         capacity.codex_router, "quotas", lambda p, environ: calls.append(("quotas", [a.name for a in p], environ)) or {}
     )
     assert capacity.accounts(env, now) == [
-        capacity.Account("claude", "a", "DRAIN", 0, 5.0, 100.0, OPEN, five_resets_at=now + 100),
+        capacity.Account("claude", "a", "OPEN", 0, 5.0, 100.0, OPEN, five_resets_at=now + 100),
         capacity.Account("codex", "default", "OPEN", 0, 60.0, 100.0, OPEN, five_resets_at=now + 100),
         capacity.Account("codex", "x", "UNKNOWN", 1, None, None, None),
     ]
@@ -2520,8 +2520,8 @@ def test_an_api_account_round_trips_through_the_route_argument(tmp_path, monkeyp
         ("codex", None, 92, "DRAIN", OPEN),
         ("codex", 0, None, "UNKNOWN", None),
         ("claude", None, 27, "OPEN", 12),
-        ("claude", 100, 27, "CLOSED", 0),
-        ("claude", 92, 27, "DRAIN", 12),
+        ("claude", None, 96, "CLOSED", 0),
+        ("claude", None, 92, "DRAIN", 12),
     ],
 )
 def test_aggregate_capacity_uses_the_codex_week_rule(monkeypatch, harness, five_used, week_used, state, cap):
@@ -2595,18 +2595,18 @@ def test_aggregate_capacity_keeps_missing_or_stale_codex_quota_unknown(monkeypat
         ({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes", "AGENTIHOOKS_HIVE_SESSION_CEILING": "8"}, 6, 0),
     ],
 )
-def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_a_limit(monkeypatch, environ, high, near):
+def test_hive_workers_are_admitted_more_at_high_quota_and_fewer_near_the_week_limit(monkeypatch, environ, high, near):
     from scripts.routing import aggregate
 
-    def record(account, five_used):
+    def record(account, week_used):
         quota = {
             "observed_at": 100,
-            "five_hour": {"used": five_used, "resets_at": 500},
-            "seven_day": {"used": 2, "resets_at": 600},
+            "five_hour": {"used": 2, "resets_at": 500},
+            "seven_day": {"used": week_used, "resets_at": 600},
         }
         return {"harness": "claude", "account": account, "kind": "pool", "sessions": 2, "quota": quota}
 
-    monkeypatch.setattr(aggregate, "current", lambda now: {"high": record("high", 4), "near": record("near", 96)})
+    monkeypatch.setattr(aggregate, "current", lambda now: {"high": record("high", 2), "near": record("near", 96)})
     rows = capacity.accounts(environ, 100, refresh=False)
     assert {row.name: capacity.free_seats(row) for row in rows} == {"high": high, "near": near}
 

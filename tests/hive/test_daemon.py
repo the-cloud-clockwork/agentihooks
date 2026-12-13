@@ -1827,7 +1827,7 @@ def test_hive_worker_caps_run_to_the_ceiling_until_exhausted(
     window = observations.QuotaWindow
     observations.cached_observations.return_value = [
         (120, observations.ProbeResult("high", "allowed", "OK", 60, window(4, 1000), window(2, 2000))),
-        (120, observations.ProbeResult("near", "allowed", "OK", 60, window(96, 1000), window(2, 2000))),
+        (120, observations.ProbeResult("near", "allowed", "OK", 60, window(4, 1000), window(96, 2000))),
     ]
     slots, _ = daemon._subscriptions(environ, {"claude": {}, "codex": {}}, 122)
     assert slots == [

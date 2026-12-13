@@ -76,9 +76,7 @@ def test_a_stale_full_report_after_a_newer_exhausted_one_keeps_the_exhausted_rea
     kept = world.publish(STALE_FULL)
     assert kept == newest == world.quota.latest(ACCOUNT, HARNESS)
     assert (newest.account, newest.harness, newest.five_used, newest.observed_ms) == (ACCOUNT, HARNESS, 100.0, 240000)
-    assert world.quota.reading(ACCOUNT, HARNESS) == quota.Reading(
-        ACCOUNT, HARNESS, quota.OBSERVED, 30.0, 0.0, 0.0, 38.0
-    )
+    assert world.quota.reading(ACCOUNT, HARNESS) == quota.Reading(ACCOUNT, HARNESS, quota.OBSERVED, 30.0, 0.0, 0.0, 0.0)
     assert world.quota.cap(ACCOUNT, HARNESS) == 0
     assert world.quota.quota_observation_age_seconds(ACCOUNT, HARNESS) == 30.0
     assert world.quota.stale_reports(ACCOUNT, HARNESS) == 1
@@ -224,9 +222,9 @@ def test_a_rejected_provider_status_leaves_no_room(world):
     assert world.quota.admit(ACCOUNT, HARNESS).reason == "exhausted"
 
 
-def test_a_passed_reset_restores_its_window(world):
+def test_a_passed_week_reset_restores_its_window(world) -> None:
     world.publish({**EXHAUSTED, "five_reset": 250})
-    assert world.quota.reading(ACCOUNT, HARNESS).routing_left == 38.0
+    assert world.quota.reading(ACCOUNT, HARNESS).routing_left == 0.0
     world.publish({**EXHAUSTED, "observed_ms": 250000, "five_reset": 270, "week_reset": 270})
     assert world.quota.reading(ACCOUNT, HARNESS).routing_left == 100.0
 
@@ -311,9 +309,9 @@ def test_an_exhausted_account_hands_off_to_its_configured_account(world):
 
 
 def test_a_handoff_target_needs_the_minimum_room(world):
-    world.publish({**INPUTS["spare"], "five_used": 100 - quota.MIN_ROUTING_LEFT}, account=SPARE)
+    world.publish({**INPUTS["spare"], "week_used": 100 - quota.MIN_ROUTING_LEFT}, account=SPARE)
     assert world.quota.admit(SPARE, HARNESS).action == quota.ADMIT
-    world.publish({**INPUTS["spare"], "observed_ms": 200001, "five_used": 95.5}, account=SPARE)
+    world.publish({**INPUTS["spare"], "observed_ms": 200001, "week_used": 95.5}, account=SPARE)
     assert world.quota.admit(ACCOUNT, HARNESS, SPARE).action == quota.WAIT
 
 
@@ -447,7 +445,7 @@ def test_an_observation_round_trips_and_converts_to_a_probe_result(world):
         ACCOUNT,
         "allowed_warning",
         quota.QuotaWindow(100.0, 18000),
-        quota.QuotaWindow(62.0, 600000),
+        quota.QuotaWindow(100.0, 600000),
     )
     failed = replace(observation, provider_status="error").probe()
     assert (failed.five_hour, failed.seven_day) == (quota.QuotaWindow(), quota.QuotaWindow())

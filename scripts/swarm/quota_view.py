@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
-from scripts import quota_freshness, quota_state
+from scripts import quota_freshness
 from scripts.routing.slots import API
 from scripts.swarm import capacity
 from scripts.swarm.health import harness_pin
@@ -12,7 +12,7 @@ from scripts.swarm.store import AUTO_SCALING
 
 
 def routing_left(account: dict) -> float | None:
-    return quota_state.routing_left(account["harness"], account["five_left"], account["week_left"])
+    return account["week_left"]
 
 
 def left_text(value: float | None) -> str:

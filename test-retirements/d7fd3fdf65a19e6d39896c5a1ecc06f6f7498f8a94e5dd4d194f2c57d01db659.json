@@ -1,0 +1,6 @@
+{
+  "tests/test_quota_state.py::test_balance_reads_a_window_whose_reset_passed_as_full_like_capacity": {
+    "reader": "standards-reader",
+    "reason": "The removed test covered the retired five hour gate, or was renamed to a week only equivalent in the same file; the Standards reader ruled each id dead behaviour or a direct replacement in review round one."
+  }
+}
