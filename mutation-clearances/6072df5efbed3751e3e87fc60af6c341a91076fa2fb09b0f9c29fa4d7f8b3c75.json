@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_ledger/ledger_groups.py:scripts.swarm_ledger.ledger_groups.x__check_transfer:dfe7a4b4b794fc675a8e426a853b23bfb24be19cfa34114c9b258ecd66428bde": {
+    "reader": "standards_reader",
+    "reason": "typing.cast returns its second argument unchanged at runtime, so set(cast(None, match)) builds the same set as set(cast(dict[str, Any], match))."
+  }
+}
