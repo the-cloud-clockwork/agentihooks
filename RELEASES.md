@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1489 · 2026-12-13
+
+### 2026-12-13 · ce8024e15009 · #15852 · @agenticore-app
+
+**Requeue an unchanged head whose merge group was removed for checks timed out**
+
+`require_fresh` now lets an unchanged head rejoin the merge queue after GitHub removes it with reason `checks_timed_out`, provided the removal postdates the last cancelled merge-group run and every job in that run concluded cleanly except `Queue gate summary`. Previously, such heads were wrongly refused because a cancelled job with no runner (like `Promotion ready`) yielded no failure log, blocking requeue. This fixes a real case (PR 15819) where a green head was stuck after a timeout ejection, while leaving all other refusal and requeue paths, signatures and existing tests unchanged.
+
 ## v2.17.1487 · 2026-12-13
 
 ### 2026-12-12 · 4941daa11ae4 · #15819 · @agenticore-app
