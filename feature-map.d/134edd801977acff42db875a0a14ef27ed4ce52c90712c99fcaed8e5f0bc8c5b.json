@@ -1,0 +1,10 @@
+{
+  "id": "hub-readiness-skips-a-failing-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-readiness-skip",
+  "behaviour": "A hub readiness pass that fails to publish one swarm's offers, such as a stream not found on the bus, skips that swarm and prints one line naming it and the error, then keeps publishing every later swarm's offers in the same pass.",
+  "seam": "Readiness.poll on the hub",
+  "tests": [
+    "tests/hub/test_readiness.py::test_a_swarms_readiness_failure_does_not_block_a_later_swarms_offers"
+  ]
+}
