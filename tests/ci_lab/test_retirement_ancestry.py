@@ -58,3 +58,28 @@ def test_development_head_listing_is_bounded_before_mirror_fetch(
     assert expander._dev_head(REPO, mirror) == HEAD_B
     assert runner.call_args.kwargs["timeout"] == 30.0
     mirror.fetch.assert_called_once_with(HEAD_B)
+
+
+@pytest.mark.feature("lab-retire-keeps-merged-groups")
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_dev_reachability_bounds_candidate_fetch_and_preserves_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unavailable: bool
+) -> None:
+    expander = _mirror(tmp_path)
+    failure = subprocess.TimeoutExpired("git fetch", 30.0)
+    mirror = Mock()
+    if unavailable:
+        mirror.fetch.side_effect = failure
+    ancestry = Mock(return_value=False)
+    monkeypatch.setattr(expander, "_mirror", Mock(return_value=mirror))
+    monkeypatch.setattr(expander, "_dev_head", Mock(return_value=HEAD_B))
+    monkeypatch.setattr(expander, "descends", ancestry)
+    if unavailable:
+        with pytest.raises(subprocess.TimeoutExpired) as error:
+            expander.dev_reaches(REPO, HEAD_A)
+        assert error.value is failure
+        ancestry.assert_not_called()
+    else:
+        assert expander.dev_reaches(REPO, HEAD_A) is False
+        ancestry.assert_called_once_with(REPO, HEAD_A, HEAD_B)
+    mirror.fetch.assert_called_once_with(HEAD_A, timeout=30.0)
