@@ -248,6 +248,38 @@ def test_long_poll_returns_empty_at_the_deadline(lab: leases.Leases, clock: Cloc
     assert clock.now == 1101
 
 
+@pytest.mark.feature("lab-lease-scan-deadline")
+@pytest.mark.parametrize("selection", ["unsuitable", "contended", "partial"])
+def test_a_positive_wait_bounds_selection_and_returns_claimed_grants(
+    jobs: queue.Queue, lab: leases.Leases, clock: Clock, monkeypatch: pytest.MonkeyPatch, selection: str
+) -> None:
+    pending = [unit(f"{number:03}") for number in range(64)]
+    needs = {item.key: queue.Requirement(slots=3) for item in pending} if selection == "unsuitable" else {}
+    jobs.enqueue(pending, "h1", needs, rank=1)
+    read = jobs.job
+    claim = jobs.claim
+    claimed = False
+
+    def reading(job: str) -> queue.Job | None:
+        clock.now += 10
+        return read(job)
+
+    def claiming(job: queue.Job, worker: str, token: str, expires_ms: int, leased_ms: int, memory_bytes: int) -> bool:
+        nonlocal claimed
+        if selection == "contended" or (selection == "partial" and claimed):
+            return False
+        result = claim(job, worker, token, expires_ms, leased_ms, memory_bytes)
+        claimed = claimed or result
+        return result
+
+    monkeypatch.setattr(jobs, "job", reading)
+    monkeypatch.setattr(jobs, "claim", claiming)
+    grants = lab.lease("w1", 2, frozenset(), 25)
+
+    assert clock.now <= 1030
+    assert [grant.job for grant in grants] == (["h1:test:000"] if selection == "partial" else [])
+
+
 def test_heartbeat_keeps_the_lease(jobs: queue.Queue, lab: leases.Leases, clock: Clock) -> None:
     jobs.enqueue([unit("a")], "h1", {})
     grant = lab.lease("w1", 1, frozenset(), 0)[0]
