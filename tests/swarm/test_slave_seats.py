@@ -424,10 +424,11 @@ def test_place_primes_the_slave_and_notifies_its_report_cron(
     monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: cron_calls.append(args))
     runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
 
-    result = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+    message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
     placed_name = next(a.name for a in swarm.agents(SLUG) if a.lane == "slave")
-    assert result == f"spawned slave {placed_name} in seat {SLAVE_FRONT}"
+    assert message == f"spawned slave {placed_name} in seat {SLAVE_FRONT}"
+    assert not failed
     assert tasks[0]["id"] == "slave"
     assert tasks[0]["master"] == "sw-master-1"
     assert tasks[0]["launch_assignment"]["effort"] == master(True)[0]
@@ -454,10 +455,11 @@ def test_place_drops_the_record_and_reports_the_error_when_spawn_fails(swarm: Re
 
     runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
 
-    result = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+    message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
-    assert "no room on the host" in result
-    assert result.startswith("slave spawn failed in seat")
+    assert "no room on the host" in message
+    assert message.startswith("slave spawn failed in seat")
+    assert failed
     assert not any(a.lane == "slave" for a in swarm.agents(SLUG))
 
 
@@ -473,9 +475,10 @@ def test_failed_slave_spawn_keeps_new_items_with_master(swarm: RedisStore) -> No
         raise RuntimeError("no room on the host")
 
     runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
-    result = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
+    message, failed = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
 
-    assert "no room on the host" in result
+    assert "no room on the host" in message
+    assert failed
     assert not any(agent.lane == "slave" for agent in swarm.agents(SLUG))
     assert swarm.seats.occupant(SLAVE_FRONT).occupant
     item = InboxStore(swarm.redis, session_id="s1").send("engineer@sw", FRONT, "status check")
@@ -548,7 +551,10 @@ def test_run_reports_a_placed_elsewhere_refusal(swarm: RedisStore) -> None:
     assert actions == ["no room for the slave"]
 
 
-def test_run_reports_a_no_slot_refusal(swarm: RedisStore) -> None:
+@pytest.mark.feature("slave-placed-first")
+def test_run_never_refuses_a_slave_on_a_full_session_slot_pool(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     swarm.put_agent(
         SLUG,
         AgentRecord(
@@ -565,8 +571,9 @@ def test_run_reports_a_no_slot_refusal(swarm: RedisStore) -> None:
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     config = swarm.config(SLUG)
     runtime = SimpleNamespace(live_names=lambda: {"sw-master-1"}, has_capacity=lambda config: False)
+    monkeypatch.setattr(slave_seats, "_place", lambda *args: ("placed!", False))
     actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 0)
-    assert actions == ["no session slot for the slave, waiting"]
+    assert actions == ["placed!"]
 
 
 def test_run_places_a_paired_master_with_no_refusal(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -596,9 +603,9 @@ def test_run_places_a_paired_master_with_no_refusal(swarm: RedisStore, monkeypat
         slave_bare: str,
         master: AgentRecord,
         now_ms: int,
-    ) -> str:
+    ) -> tuple[str, bool]:
         calls.append((slug, slave_bare, master.name, now_ms))
-        return "placed!"
+        return "placed!", False
 
     monkeypatch.setattr(slave_seats, "_place", fake_place)
     actions = slave_seats.run(SLUG, config, swarm, runtime, {}, 777)
