@@ -1,0 +1,35 @@
+rules:
+  - id: delivery-claim-batching-bypass
+    paths:
+      include:
+        - /scripts/swarm/readiness.py
+        - delivery-claim-time-folding.py
+    languages: [python]
+    severity: ERROR
+    message: Claim readiness must retain shared delivery admission.
+    patterns:
+      - pattern: |
+          def ready(...):
+              ...
+      - pattern-not: |
+          def ready(...):
+              return (... and not delivery_batching.held($TASK, $ROWS) and ...)
+  - id: delivery-atomic-claim-bypass
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger_tasks.py
+        - delivery-claim-time-folding.py
+    languages: [python]
+    severity: ERROR
+    message: Authoritative claims must recheck the sibling delivery before mutation.
+    patterns:
+      - pattern: |
+          def _gated(...):
+              ...
+      - pattern-not: |
+          def _gated(...):
+              ...
+              if ... and delivery_batching.held($TASK, $ROWS):
+                  ...
+                  return False
+              ...

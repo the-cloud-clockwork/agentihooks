@@ -51,6 +51,38 @@ def intended(rows: Sequence[Mapping[str, Any]]) -> set[str] | None:
     return files
 
 
+def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
+    lookup = delivery_relations.index(rows)
+    admitted: set[str] = set()
+    visited: set[str] = set()
+    for task_id in lookup.rows:
+        if task_id in visited:
+            continue
+        component = lookup.component(task_id)
+        visited.update(component)
+        owners = {owner(member, lookup.rows) for member in component}
+        files = intended([lookup.rows[member] for member in component])
+        if len(owners) == 1 and "" not in owners and (len(component) == 1 or files is None or len(files) <= MAX_FILES):
+            admitted.update(owners)
+    return admitted
+
+
+class ClaimRows(dict[str, dict[str, Any]]):
+    def __init__(self, rows: Mapping[str, dict[str, Any]]) -> None:
+        super().__init__(rows)
+        self.admitted = claim_view(list(rows.values()))
+
+
+def held(task: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]) -> bool:
+    if (task.get("kind") or "code") not in ("code", "ci"):
+        return False
+    if isinstance(rows, ClaimRows) and task["id"] in rows:
+        admitted = rows.admitted
+    else:
+        admitted = claim_view(list({**rows, task["id"]: task}.values()))
+    return task["id"] not in admitted
+
+
 def scope(group: Sequence[dict[str, Any]], known: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]] | None:
     included = {row["id"]: row for row in group}
     pending = list(included.values())
