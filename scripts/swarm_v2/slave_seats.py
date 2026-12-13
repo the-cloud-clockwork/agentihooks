@@ -16,7 +16,7 @@ from typing import Any
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import effort_range, reaper, seat_spawn
+from scripts.swarm import effort_range, expert_seat, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
@@ -394,16 +394,17 @@ def _place(
     except seat_spawn.SeatFailed as failed:
         from scripts.swarm.expert_seat import failure_text
 
-        waits = seat_spawn.room_refused(failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        if waits or failed.spawned:
+        store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        if seat_spawn.room_refused(failed.error):  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            return WAITS.format(seat=failed.record.seat, error=failed.error), False
+        if failed.spawned:
             transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         else:
             transfers.failed(store, slug, failed.record, failure_text(failed.error))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        if not waits:
-            _record_failure(store, slug, failed.record.seat, failed.error, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        _record_failure(store, slug, failed.record.seat, failed.error, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         error = redact(str(failed.error), mode="strict")
-        return (WAITS if waits else FAILED).format(seat=failed.record.seat, error=error), not waits  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        return FAILED.format(seat=failed.record.seat, error=error), True  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
     store.put_agent(slug, record)  # pyright: ignore[reportUnknownMemberType]
     store.clear_handoff(slug, slave_bare)  # pyright: ignore[reportUnknownMemberType]
