@@ -256,6 +256,10 @@ def _launch_assignment(master: AgentRecord, front: bool) -> dict[str, Any]:
     }
 
 
+def _title(master: str) -> str:
+    return f"slave of master {master}"
+
+
 def _beside(master: AgentRecord) -> dict[str, str]:
     """The hive pin that places a slave on the hive its master runs on, empty when the master names no hive."""
     return {"hive": master.hive} if master.hive else {}
@@ -318,7 +322,9 @@ def run(
         if (record := records.get(address)) and now_ms < record["next_ms"]:
             actions.append(WAITING.format(seat=address, at=clock(record["next_ms"]), failures=record["failures"]))
             continue
-        claim = seat_launch.SeatClaim(SLAVE, slave_bare, {"master": master_agent.name})
+        claim = seat_launch.SeatClaim(
+            SLAVE, slave_bare, {"title": _title(master_agent.name), "master": master_agent.name}
+        )
         actions += seat_launch.start(slug, config, store, runtime, claim, now_ms)
         actions += _alert(slug, store, ledger, address, master_agent)
     return actions
@@ -335,7 +341,7 @@ def _place(
         transfer: dict[str, Any] | None = transfers.attach(store, slug, record, seat=record.seat)
         task: dict[str, Any] = {
             "id": slave_bare,
-            "title": f"slave of master {master.name}",
+            "title": _title(master.name),
             "handoff": transfer["handoff"] if transfer and transfer["handoff"] else store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
             "transfer": transfer,
             "master": master.name,
