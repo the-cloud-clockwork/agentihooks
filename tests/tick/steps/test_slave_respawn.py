@@ -301,6 +301,7 @@ def test_with_no_ledger_client_the_alert_stays_unraised_until_a_ledger_takes_it(
     assert len(InboxStore(swarm.redis).inbox(FRONT)) == 1
 
 
+@pytest.mark.feature("slave-respawn-backoff")
 def test_clock_renders_epoch_milliseconds_as_a_utc_time(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TZ", "JST-9")
     time.tzset()
