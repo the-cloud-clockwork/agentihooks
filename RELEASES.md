@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1495 · 2026-12-13
+
+### 2026-12-13 · 276a4068ed0b · #15873 · @nestorcolt
+
+**Keep publishing work offers when one swarm's readiness fails**
+
+Since 09:32 UTC, a leftover proof swarm missing its JetStream inbox stream caused every readiness poll to throw a 404 before reaching any other swarm, because the loop had no per-swarm exception boundary—so neither production swarm received a task.ready offer for the entire outage. This change wraps each swarm's readiness publish/offers call in its own try/except, logging a skip line for the failing swarm while letting later swarms still get their offers published, restoring work distribution to healthy swarms despite one broken leftover.
+
 ## v2.17.1493 · 2026-12-13
 
 ### 2026-12-13 · e9349b3544a4 · #15843 · @agenticore-app
