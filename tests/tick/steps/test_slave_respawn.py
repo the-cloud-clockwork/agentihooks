@@ -475,7 +475,7 @@ def test_alert_does_nothing_once_both_the_raise_and_the_tell_already_succeeded(s
 @pytest.mark.feature("slave-respawn-alert")
 def test_alert_computes_the_item_id_from_the_seat_and_since_ms(swarm: RedisStore) -> None:
     since_ms = START_MS + 12345
-    record = {"failures": 3, "since_ms": since_ms, "error": "x"}
+    record = {"failures": 3, "since_ms": since_ms, "error": "x", slave_seats.FRESH: True}
     swarm.redis.hset(swarm.key(SLUG, slave_seats.RESPAWN), SLAVE_FRONT, json.dumps(record))
     master = AgentRecord("sw-master-1", "master", "master", seat=FRONT)
     slave_seats._alert(SLUG, swarm, Ledger(), SLAVE_FRONT, master)
@@ -488,7 +488,7 @@ def test_alert_does_not_retell_the_master_once_told_already_succeeded(
 ) -> None:
     from scripts.inbox.store import InboxStore
 
-    record = {"failures": 3, "since_ms": START_MS, "error": "x", slave_seats.TOLD: True}
+    record = {"failures": 3, "since_ms": START_MS, "error": "x", slave_seats.TOLD: True, slave_seats.FRESH: True}
     swarm.redis.hset(swarm.key(SLUG, slave_seats.RESPAWN), SLAVE_FRONT, json.dumps(record))
     master = AgentRecord("sw-master-1", "master", "master", seat=FRONT)
 
@@ -504,7 +504,7 @@ def test_alert_does_not_retell_the_master_once_told_already_succeeded(
 
 @pytest.mark.feature("slave-respawn-alert")
 def test_alert_does_not_reraise_once_the_ledger_already_took_it(swarm: RedisStore) -> None:
-    record = {"failures": 3, "since_ms": START_MS, "error": "x", slave_seats.RAISED: True}
+    record = {"failures": 3, "since_ms": START_MS, "error": "x", slave_seats.RAISED: True, slave_seats.FRESH: True}
     swarm.redis.hset(swarm.key(SLUG, slave_seats.RESPAWN), SLAVE_FRONT, json.dumps(record))
     master = AgentRecord("sw-master-1", "master", "master", seat=FRONT)
 

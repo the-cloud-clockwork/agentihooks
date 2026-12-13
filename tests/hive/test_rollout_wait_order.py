@@ -373,7 +373,8 @@ def test_release_preserves_the_first_probe_failure_when_its_marker_conflicts(
 
     def request(method: str, path: str, body: Any = None) -> Any:
         nonlocal marker_writes
-        if method == "PUT" and module.RELEASE_FAILED_ANNOTATION in body["metadata"].get("annotations", {}):
+        marker = body is not None and body["metadata"].get("annotations", {}).get(module.RELEASE_FAILED_ANNOTATION)
+        if method == "PUT" and marker == module.START_PROBE_FAILED_MARK:
             marker_writes += 1
             if marker_writes <= conflicts:
                 queued(cluster, waiting)
@@ -392,6 +393,35 @@ def test_release_preserves_the_first_probe_failure_when_its_marker_conflicts(
     annotations = cluster.lease["metadata"]["annotations"]
     assert module.HEALTHY_ANNOTATION not in annotations
     assert annotations.get(module.RELEASE_FAILED_ANNOTATION) == (
-        module.START_PROBE_FAILED_MARK if conflicts == 1 else None
+        module.START_PROBE_FAILED_MARK if conflicts == 1 else module.CHECKING_MARK
     )
     assert waiters(cluster) == waiting
+
+
+@pytest.mark.feature("hive-rollout-wait-order")
+def test_release_keeps_the_checking_mark_when_the_success_write_exhausts_its_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    cluster = Cluster()
+    module.acquire(cluster, "default", "shared", "holder", timeout=0)
+    writes = 0
+    original = cluster.request
+
+    def request(method: str, path: str, body: Any = None) -> Any:
+        nonlocal writes
+        if method == "PUT" and body["spec"].get("holderIdentity") == "":
+            writes += 1
+            raise module.Conflict()
+        return original(method, path, body)
+
+    monkeypatch.setattr(cluster, "request", request)
+    monkeypatch.setattr(module, "start_probe", lambda *args: None)
+
+    with pytest.raises(module.Conflict):
+        module.release(cluster, "default", "shared", "holder", "hive", "own", start_probe_seconds=120)
+
+    assert writes == module.WRITE_ATTEMPTS
+    assert cluster.lease["spec"]["holderIdentity"] == "holder"
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == module.CHECKING_MARK
+    assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]

@@ -642,11 +642,16 @@ def test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_t
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     row = _slave_transfer(swarm)
-    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, RuntimeError("the launch broke"))
+    raw = "clone of https://deploy@git.example/repo.git failed with API_KEY=" + "k" * 16 + " set"
+    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, RuntimeError(raw))
 
     confirmed = transfers.confirm(swarm, SLUG, task["transfer"]["id"], _placed_slave(swarm), "Read the inbox.", 900)
 
     assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
+    assert (
+        transfers.get(swarm, SLUG, row["id"])["binding"]["reason"]
+        == "clone of https://git.example/repo.git failed with [REDACTED:generic_secret] set"
+    )
     assert confirmed["retry_of"] == row["id"]
     assert confirmed["successor"] == name
     assert confirmed["continuity"]["state"] == "confirmed"
@@ -666,6 +671,81 @@ def test_a_capacity_refused_slave_spawn_hands_its_transfer_to_the_next_placement
     assert confirmed["binding"] == {"state": "pending"}
     assert confirmed["successor"] == name
     assert len(transfers.list_transfers(swarm, SLUG)) == 1
+
+
+def _slave_master(swarm: RedisStore) -> AgentRecord:
+    master_agent = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", account="acc-1", effort="high"
+    )
+    swarm.put_agent(SLUG, master_agent)
+    return master_agent
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_capacity_refused_slave_spawn_reports_a_wait_and_not_a_failure(swarm: RedisStore) -> None:
+    master_agent = _slave_master(swarm)
+    row = _slave_transfer(swarm)
+    refusal = tick.SpawnError("no listed master hive is live: root", "unavailable")
+
+    def refused(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
+        raise refusal
+
+    runtime = SimpleNamespace(spawn=refused, retire=lambda agent: None)
+    result = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
+
+    assert result == (f"slave seat {SLAVE_FRONT} waits: {refusal}", False)
+    assert transfers.get(swarm, SLUG, row["id"])["successor"] == ""
+    assert transfers.get(swarm, SLUG, row["id"])["binding"] == {"state": "pending"}
+    assert slave_seats.respawn_records(swarm, SLUG) == {}
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_retry(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm_v2.runtime import codex
+
+    row = _slave_transfer(swarm)
+    master_agent = _slave_master(swarm)
+
+    def broken_admission(*args: Any, **kwargs: Any) -> AgentRecord:
+        raise RuntimeError("admission broke")
+
+    monkeypatch.setattr(codex, "admit_legacy", broken_admission)
+    placed = tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
+    runtime = SimpleNamespace(spawn=lambda *args: placed, retire=lambda agent: None)
+    message, failed = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
+
+    kept = transfers.get(swarm, SLUG, row["id"])
+    assert (message, failed) == (f"slave spawn failed in seat {SLAVE_FRONT}: admission broke", True)
+    assert kept["successor"] == ""
+    assert kept["binding"] == {"state": "pending"}
+    assert len(transfers.list_transfers(swarm, SLUG)) == 1
+    assert slave_seats.respawn_records(swarm, SLUG)[SLAVE_FRONT]["failures"] == 1
+
+
+@pytest.mark.feature("slave-successor-transfer")
+def test_a_seat_failure_that_names_no_spawn_fails_the_slave_transfer(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = seat_spawn.place_seat
+
+    def unmarked(*args: Any) -> Any:
+        try:
+            return real(*args)
+        except seat_spawn.SeatFailed as failed:
+            raise seat_spawn.SeatFailed(failed.record, failed.error) from failed.error
+
+    def broken(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
+        raise RuntimeError("the launch broke")
+
+    monkeypatch.setattr(seat_spawn, "place_seat", unmarked)
+    row = _slave_transfer(swarm)
+    master_agent = _slave_master(swarm)
+    runtime = SimpleNamespace(spawn=broken, retire=lambda agent: None)
+    slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
+
+    assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
 
 
 def _place_after_one_failed_spawn(

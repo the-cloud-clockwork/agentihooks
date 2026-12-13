@@ -382,6 +382,7 @@ def build_slave(slug: str, repo: str, name: str, task: dict[str, Any], autonomy:
     lines = [
         f"You are {name}, a slave in swarm {slug}, working in the repo {repo}: {task['title']}.",
         f"Your master seat is {master}{held}.",
+        slave_seats.REVIVE_RULE.format(slug=slug),
         "You are cloned from your master with its profile, model and account, and you take the seat crons and "
         f"secondary work that reach its seat so it can stay with the operator. Run once: {led} join. {INBOX_LINE}",
         *priming_lines(task),

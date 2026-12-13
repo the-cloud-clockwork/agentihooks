@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.hive import registry, rollout_halts
-from scripts.hive.rollout import micro_time
+from scripts.hive.rollout import CHECKING_MARK, micro_time
 from scripts.swarm.store import RedisStore
 
 SLUG = "rig-grade-swarm"
@@ -64,6 +64,15 @@ def test_a_held_expired_lease_whose_hive_serves_the_swarm_is_halted(
 def test_a_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     registry.update(store.redis, "swarm-hive-001", [f"master-swarms={SLUG}"])
     _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=9_000.0))
+    monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
+
+
+def test_a_checking_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
+    registry.update(store.redis, "swarm-hive-001", [f"master-swarms={SLUG}"])
+    lease = json.loads(_lease_json("swarm-hive-001/swarm-hive-001", renewed=9_000.0))
+    lease["metadata"] = {"annotations": {"agentihooks.io/release-failed": CHECKING_MARK}}
+    _kubectl(monkeypatch, json.dumps(lease))
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
     assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
 
@@ -202,6 +211,10 @@ def test_lease_lines_read_no_lease_and_call_no_live_command_with_the_env_unset(m
         (
             _state_json("hive-3/hive-3", 9_000.0, {"agentihooks.io/release-failed": "1"}),
             "rollout default/agentihooks-hive-rollout\trelease-failed\tholder=hive-3/hive-3",
+        ),
+        (
+            _state_json("hive-3/hive-3", 9_000.0, {"agentihooks.io/release-failed": CHECKING_MARK}),
+            "rollout default/agentihooks-hive-rollout\trolling\tholder=hive-3/hive-3",
         ),
         ("not json", "rollout default/agentihooks-hive-rollout\tunreadable"),
     ],

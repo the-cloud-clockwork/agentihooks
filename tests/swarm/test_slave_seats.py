@@ -182,6 +182,23 @@ def test_retire_orphans_drops_a_slave_whose_master_seat_is_gone(swarm) -> None:
     assert "sw-slave-1" not in {a.name for a in swarm.agents(SLUG)}
 
 
+@pytest.mark.feature("slave-survives-master-down")
+def test_a_pass_retires_the_slave_of_a_removed_master_seat_at_once(swarm: RedisStore) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-2", "slave", "slave", seat=SLAVE_SECOND, state="working"))
+    swarm.seats.occupy(SLAVE_SECOND, "sw-slave-2", at=1)
+
+    class _Runtime:
+        def live_names(self) -> set[str]:
+            return {"sw-slave-2"}
+
+        def retire(self, agent: AgentRecord, homes: Any) -> bool:
+            return True
+
+    actions = slave_seats.run(SLUG, swarm.config(SLUG), swarm, _Runtime(), {}, 1_000_000)
+    assert slave_seats.RETIRED.format(name="sw-slave-2", seat=SLAVE_SECOND) in actions
+    assert "sw-slave-2" not in {a.name for a in swarm.agents(SLUG)}
+
+
 @pytest.mark.feature("slave-seat-tick-lifecycle")
 def test_paired_includes_an_occupant_with_harness_model_and_effort(swarm) -> None:
     swarm.put_agent(
@@ -461,6 +478,31 @@ def test_place_drops_the_record_and_reports_the_error_when_spawn_fails(swarm: Re
     assert message.startswith("slave spawn failed in seat")
     assert failed
     assert not any(a.lane == "slave" for a in swarm.agents(SLUG))
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_place_redacts_a_token_like_launch_error_in_message_and_record(swarm: RedisStore) -> None:
+    master_agent = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", state="working"
+    )
+    swarm.put_agent(SLUG, master_agent)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    config = swarm.config(SLUG)
+    token = "gh" + "p_" + "abcdefghijklmnopqrstuvwxyz0123456789AB"
+
+    def failing_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
+        raise RuntimeError(f"launch refused: token {token} expired")
+
+    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
+
+    message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
+
+    assert failed
+    assert token not in message
+    assert "[REDACTED:github_token]" in message
+    stored = slave_seats.respawn_records(swarm, SLUG)[SLAVE_FRONT]
+    assert token not in stored["error"]
+    assert "[REDACTED:github_token]" in stored["error"]
 
 
 @pytest.mark.feature("slave-inbox-reroute")

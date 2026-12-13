@@ -8,14 +8,12 @@ agentihooks swarm <id> close [--note TEXT] [--now] | reopen | remove
 agentihooks swarm <id> snapshot | shutdown | restore [--from FILE]
 agentihooks swarm <id> take-master [--replace] | master up | master move --to HIVE
 agentihooks swarm <id> set KEY=VALUE | autoscale | verdict | freeze | focus | unfreeze
-agentihooks swarm <id> learned [--all]  caller notes and shared guidance; --all lists every seat
-agentihooks swarm <id> learned TEXT [--maturity data|note|insight|canon]
+agentihooks swarm <id> learned [--all] | TEXT [--maturity data|note|insight|canon]  --all lists every seat's notes
 agentihooks swarm <id> promote SEAT NUMBER insight|canon --reason TEXT | retire SEAT NUMBER --reason TEXT
 agentihooks swarm <id> culture add TEXT | culture set FILE | culture show | reindex
 Agent identity comes from --as or AGENTIHOOKS_AGENT_NAME.
 Agent work: issue URL | pr URL | branch | publish | review | done | block NOTE | progress | wait
-Continuity: handoff DOC | park DOC | ready DOC | restack | confirm-handoff | restore-decision
-Use each command's --help for its arguments.
+Continuity: handoff DOC | park DOC | ready DOC | restack | confirm-handoff | restore-decision. Use --help for arguments.
 """
 
 import argparse
@@ -186,7 +184,7 @@ from scripts.swarm_ledger import (
     task_branches,
     workflow_task,
 )
-from scripts.swarm_v2 import front_door, master_scale, masters
+from scripts.swarm_v2 import front_door, master_scale, masters, slave_seats
 from scripts.swarm_v2.runtime.routed import routed
 from scripts.tick import engine, hook_reads, pool
 from scripts.tick import registry as step_registry
@@ -1223,7 +1221,9 @@ def on_ledger_host(slug: str, environ: MutableMapping[str, str] = os.environ) ->
         environ.pop(hosted_probe.HOSTED_ENV)
 
 
-def cmd_master(store, args):
+def cmd_master(store: RedisStore, args: argparse.Namespace) -> None:
+    if args.action == "revive":
+        return slave_seats.command(store, args, _master_or_operator)
     if args.action == "move":
         print(json.dumps(master_move.order(store, args.slug, args.to, now_ms())))
         return
