@@ -149,12 +149,12 @@ def _requeue_failed(repo: str, item: dict[str, Any], run: Callable[..., Any]) ->
     return False
 
 
-def _timed_out_without_failure(url: str, repo: str, item: dict[str, Any], run: Callable[..., Any]) -> bool:
+def _timed_out_without_failure(url: str, repo: str, item: dict[str, Any], newest: str, run: Callable[..., Any]) -> bool:
     if item["conclusion"] != "cancelled":
         return False
     try:
         nodes = merge_queue.graphql(REMOVAL, {"url": url}, run)["resource"]["timelineItems"]["nodes"]
-        removed = any(node["reason"] == TIMED_OUT and node["createdAt"] > item["created_at"] for node in nodes)
+        removed = any(node["reason"] == TIMED_OUT and node["createdAt"] > newest for node in nodes)
     except (SwarmError, KeyError, TypeError):
         return False
     if not removed:
@@ -163,7 +163,9 @@ def _timed_out_without_failure(url: str, repo: str, item: dict[str, Any], run: C
     if not jobs:
         return False
     return not any(
-        job["conclusion"] not in (*CLEAN, *FAILED_JOB) or (job["conclusion"] in FAILED_JOB and job["name"] != SUMMARY)
+        job["conclusion"] not in (*CLEAN, *FAILED_JOB)
+        or (job["conclusion"] in FAILED_JOB and job["name"] != SUMMARY)
+        or (job["conclusion"] == "cancelled" and "started_at" not in job)
         for job in jobs
     )
 
@@ -190,12 +192,14 @@ def require_fresh(url: str, head: str, run: Callable[..., Any] = subprocess.run)
     own = [item for item in listed if _own(item, number)]
     if not own:
         return
-    group = max(own, key=lambda item: item["created_at"])["head_sha"]
+    newest = max(own, key=lambda item: item["created_at"])
+    group = newest["head_sha"]
     last = [item for item in own if item["head_sha"] == group and item["conclusion"] is not None]
     if failed := [
         f"{item['name']} {item['html_url']}"
         for item in last
-        if not _timed_out_without_failure(url, repo, item, run) and _requeue_failed(repo, item, run)
+        if not _timed_out_without_failure(url, repo, item, newest["created_at"], run)
+        and _requeue_failed(repo, item, run)
     ]:
         raise SwarmError(
             f"head {head} failed its last merge group run ({', '.join(failed)}); push a new commit before queueing again"
