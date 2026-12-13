@@ -353,6 +353,10 @@ def test_active_member_requires_current_transfer_acknowledgment(ack: str, nested
                 "claim_generation",
             ):
                 assert saved.get(field) == original.get(field)
+        applied = deepcopy(document)
+        assert ledger_groups.apply(document, op, context)
+        assert document == applied
+        assert context.refused == []
     else:
         assert not result
         assert document == before
