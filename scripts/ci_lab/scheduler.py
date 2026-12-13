@@ -16,6 +16,7 @@ commit's grades on the scheduler port, metrics on the metrics port, both from on
 """
 
 import argparse
+import copy
 import io
 import json
 import logging
@@ -2922,7 +2923,7 @@ def storage(environ: Mapping[str, str], limits: Mapping[str, Any] | None = None)
         "s3",
         endpoint_url=environ[MINIO_ENDPOINT],
         region_name="us-east-1",
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, **(limits or {})),
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, **copy.deepcopy(limits or {})),
         aws_access_key_id=environ[MINIO_ACCESS_KEY],
         aws_secret_access_key=environ[MINIO_SECRET_KEY],
     )
