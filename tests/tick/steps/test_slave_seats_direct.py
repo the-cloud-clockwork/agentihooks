@@ -720,6 +720,8 @@ def test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_ret
     assert slave_seats.respawn_records(swarm, SLUG)[SLAVE_FRONT]["failures"] == 1
 
 
+@pytest.mark.feature("slave-successor-transfer")
+
 def test_a_seat_failure_that_names_no_spawn_fails_the_slave_transfer(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
