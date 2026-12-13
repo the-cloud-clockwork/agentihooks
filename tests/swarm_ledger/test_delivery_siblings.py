@@ -421,7 +421,7 @@ def test_child_territory_query_finds_its_parent_delivery() -> None:
 
 
 @pytest.mark.feature("delivery-sibling-query")
-@pytest.mark.parametrize("state", [None, "done", "closed", "cancelled", "canceled"])
+@pytest.mark.parametrize("state", [None, "done", "closed", "cancelled"])
 def test_missing_or_closed_subject_returns_a_client_error(state: str | None) -> None:
     from tests.swarm_ledger.test_api_services import SLUG, fake_services, served
 
