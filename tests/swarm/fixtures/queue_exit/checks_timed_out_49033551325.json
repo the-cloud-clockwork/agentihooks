@@ -1,0 +1,590 @@
+{
+ "run": {
+  "id": 49033551325,
+  "name": "Tests",
+  "conclusion": "cancelled",
+  "created_at": "2026-12-12T22:19:02Z",
+  "head_branch": "gh-readonly-queue/dev/pr-15819-f7f5013018307d0924c9132b1980d481a5b7c3ba",
+  "head_sha": "9669911c8760d97c18a566bfcab1557cb99bff1a"
+ },
+ "removal": {
+  "createdAt": "2026-12-12T23:04:17Z",
+  "reason": "checks_timed_out"
+ },
+ "jobs": [
+  {
+   "id": 150822965418,
+   "name": "queue-order",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:19:10Z",
+   "completed_at": "2026-12-12T22:30:11Z"
+  },
+  {
+   "id": 150822965612,
+   "name": "lab-verdict",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:19:10Z",
+   "completed_at": "2026-12-12T22:19:29Z"
+  },
+  {
+   "id": 150822965717,
+   "name": "lab-authority",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:19:11Z",
+   "completed_at": "2026-12-12T22:19:22Z"
+  },
+  {
+   "id": 150822966464,
+   "name": "feature-suite",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822966691,
+   "name": "install-smoke",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822966833,
+   "name": "swarm-image",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822966856,
+   "name": "type-gate-tree",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822966897,
+   "name": "tick-scale",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822966922,
+   "name": "worker-image",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822966935,
+   "name": "brain-smoke",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822967080,
+   "name": "ledger-load",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822967186,
+   "name": "kind-due",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822967383,
+   "name": "lint-actions",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822967541,
+   "name": "mutation-plan",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822967582,
+   "name": "admission",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822967670,
+   "name": "helm-kind",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822968079,
+   "name": "mutation-stats",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150822968130,
+   "name": "mutation-refine",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:04Z"
+  },
+  {
+   "id": 150822968271,
+   "name": "mutation-replan",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:04Z"
+  },
+  {
+   "id": 150822968516,
+   "name": "mutation-probe",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:04Z"
+  },
+  {
+   "id": 150822969227,
+   "name": "mutation-shard",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:04Z",
+   "completed_at": "2026-12-12T22:19:04Z"
+  },
+  {
+   "id": 150822998298,
+   "name": "tick-pattern-tree",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:10Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150823004232,
+   "name": "mutation-stats-seed",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:11Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150823013962,
+   "name": "reuse",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:13Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150823015181,
+   "name": "hierarchy-cpu",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:13Z",
+   "completed_at": "2026-12-12T22:19:03Z"
+  },
+  {
+   "id": 150823099944,
+   "name": "mutation",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:29Z",
+   "completed_at": "2026-12-12T22:19:29Z"
+  },
+  {
+   "id": 150823099995,
+   "name": "writer-lock",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:29Z",
+   "completed_at": "2026-12-12T22:19:29Z"
+  },
+  {
+   "id": 150823100063,
+   "name": "type-gate",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:29Z",
+   "completed_at": "2026-12-12T22:19:29Z"
+  },
+  {
+   "id": 150823100153,
+   "name": "lint",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:29Z",
+   "completed_at": "2026-12-12T22:19:29Z"
+  },
+  {
+   "id": 150823100159,
+   "name": "semgrep",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:29Z",
+   "completed_at": "2026-12-12T22:19:29Z"
+  },
+  {
+   "id": 150823100313,
+   "name": "docs",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:19:30Z",
+   "completed_at": "2026-12-12T22:19:29Z"
+  },
+  {
+   "id": 150826507581,
+   "name": "test-count (3.12)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:38:26Z",
+   "completed_at": "2026-12-12T22:39:23Z"
+  },
+  {
+   "id": 150826507598,
+   "name": "select",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:30:18Z",
+   "completed_at": "2026-12-12T22:31:21Z"
+  },
+  {
+   "id": 150826507601,
+   "name": "collect (3.12)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:35:01Z",
+   "completed_at": "2026-12-12T22:37:05Z"
+  },
+  {
+   "id": 150826912703,
+   "name": "split (3.12)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:38:40Z",
+   "completed_at": "2026-12-12T22:39:29Z"
+  },
+  {
+   "id": 150826913881,
+   "name": "unit-selected",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:31:22Z",
+   "completed_at": "2026-12-12T22:31:21Z"
+  },
+  {
+   "id": 150828740575,
+   "name": "sonar-prepare",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T22:37:06Z",
+   "completed_at": "2026-12-12T22:37:05Z"
+  },
+  {
+   "id": 150829496522,
+   "name": "unit (3.12, 2)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:39:31Z",
+   "completed_at": "2026-12-12T22:47:43Z"
+  },
+  {
+   "id": 150829496532,
+   "name": "unit (3.12, 10)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:39:40Z",
+   "completed_at": "2026-12-12T22:48:28Z"
+  },
+  {
+   "id": 150829496574,
+   "name": "unit (3.12, 5)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:50:20Z",
+   "completed_at": "2026-12-12T22:59:00Z"
+  },
+  {
+   "id": 150829496576,
+   "name": "unit (3.12, 8)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:39:30Z",
+   "completed_at": "2026-12-12T22:47:56Z"
+  },
+  {
+   "id": 150829496577,
+   "name": "unit (3.12, 3)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:48:07Z",
+   "completed_at": "2026-12-12T22:56:02Z"
+  },
+  {
+   "id": 150829496589,
+   "name": "unit (3.12, 1)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:54:43Z",
+   "completed_at": "2026-12-12T23:00:58Z"
+  },
+  {
+   "id": 150829496591,
+   "name": "unit (3.12, 9)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:40:51Z",
+   "completed_at": "2026-12-12T22:48:56Z"
+  },
+  {
+   "id": 150829496593,
+   "name": "unit (3.12, 13)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:40:15Z",
+   "completed_at": "2026-12-12T22:48:55Z"
+  },
+  {
+   "id": 150829496596,
+   "name": "unit (3.12, 11)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:44:46Z",
+   "completed_at": "2026-12-12T22:52:15Z"
+  },
+  {
+   "id": 150829496620,
+   "name": "unit (3.12, 6)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:52:05Z",
+   "completed_at": "2026-12-12T22:58:42Z"
+  },
+  {
+   "id": 150829496623,
+   "name": "unit (3.12, 7)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:54:17Z",
+   "completed_at": "2026-12-12T23:00:44Z"
+  },
+  {
+   "id": 150829496632,
+   "name": "unit (3.12, 12)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:54:03Z",
+   "completed_at": "2026-12-12T23:03:26Z"
+  },
+  {
+   "id": 150829496640,
+   "name": "unit (3.12, 14)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:52:55Z",
+   "completed_at": "2026-12-12T23:01:21Z"
+  },
+  {
+   "id": 150829496685,
+   "name": "unit (3.12, 24)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:50:14Z",
+   "completed_at": "2026-12-12T23:00:17Z"
+  },
+  {
+   "id": 150829496695,
+   "name": "unit (3.12, 28)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:54:25Z",
+   "completed_at": "2026-12-12T23:03:51Z"
+  },
+  {
+   "id": 150829496697,
+   "name": "unit (3.12, 17)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:53:12Z",
+   "completed_at": "2026-12-12T23:00:47Z"
+  },
+  {
+   "id": 150829496707,
+   "name": "unit (3.12, 21)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:41:43Z",
+   "completed_at": "2026-12-12T22:50:02Z"
+  },
+  {
+   "id": 150829496710,
+   "name": "unit (3.12, 16)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:40:47Z",
+   "completed_at": "2026-12-12T22:50:10Z"
+  },
+  {
+   "id": 150829496713,
+   "name": "unit (3.12, 25)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:40:25Z",
+   "completed_at": "2026-12-12T22:48:35Z"
+  },
+  {
+   "id": 150829496727,
+   "name": "unit (3.12, 15)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:48:41Z",
+   "completed_at": "2026-12-12T22:57:31Z"
+  },
+  {
+   "id": 150829496753,
+   "name": "unit (3.12, 19)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:46:16Z",
+   "completed_at": "2026-12-12T22:54:00Z"
+  },
+  {
+   "id": 150829496755,
+   "name": "unit (3.12, 27)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:48:46Z",
+   "completed_at": "2026-12-12T22:57:01Z"
+  },
+  {
+   "id": 150829496763,
+   "name": "unit (3.12, 18)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:47:27Z",
+   "completed_at": "2026-12-12T22:54:31Z"
+  },
+  {
+   "id": 150829496772,
+   "name": "unit (3.12, 26)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:47:54Z",
+   "completed_at": "2026-12-12T22:56:27Z"
+  },
+  {
+   "id": 150829496773,
+   "name": "unit (3.12, 22)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:46:41Z",
+   "completed_at": "2026-12-12T22:54:07Z"
+  },
+  {
+   "id": 150829496811,
+   "name": "unit (3.12, 4)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:46:16Z",
+   "completed_at": "2026-12-12T22:54:06Z"
+  },
+  {
+   "id": 150829496816,
+   "name": "unit (3.12, 20)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:46:46Z",
+   "completed_at": "2026-12-12T22:55:05Z"
+  },
+  {
+   "id": 150829496921,
+   "name": "unit (3.12, 23)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T22:49:05Z",
+   "completed_at": "2026-12-12T22:58:34Z"
+  },
+  {
+   "id": 150837099994,
+   "name": "test-summary",
+   "conclusion": "success",
+   "started_at": "2026-12-12T23:03:59Z",
+   "completed_at": "2026-12-12T23:04:20Z"
+  },
+  {
+   "id": 150837100899,
+   "name": "shard-check (3.12)",
+   "conclusion": "success",
+   "started_at": "2026-12-12T23:03:59Z",
+   "completed_at": "2026-12-12T23:04:47Z"
+  },
+  {
+   "id": 150837101225,
+   "name": "unit-lost",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:03:52Z",
+   "completed_at": "2026-12-12T23:03:51Z"
+  },
+  {
+   "id": 150837101593,
+   "name": "dep-manifest",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:03:52Z",
+   "completed_at": "2026-12-12T23:03:51Z"
+  },
+  {
+   "id": 150837101598,
+   "name": "github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar'",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:03:52Z",
+   "completed_at": "2026-12-12T23:03:51Z"
+  },
+  {
+   "id": 150837101747,
+   "name": "github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar' || 'sonar-after-unit'",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:03:52Z",
+   "completed_at": "2026-12-12T23:03:51Z"
+  },
+  {
+   "id": 150837102211,
+   "name": "coverage-ratchet",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:03:52Z",
+   "completed_at": "2026-12-12T23:03:51Z"
+  },
+  {
+   "id": 150837102317,
+   "name": "coverage-baseline",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:03:52Z",
+   "completed_at": "2026-12-12T23:03:51Z"
+  },
+  {
+   "id": 150837102378,
+   "name": "unit rerun (${{ matrix.python-version }}, ${{ matrix.shard }})",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:03:52Z",
+   "completed_at": "2026-12-12T23:03:51Z"
+  },
+  {
+   "id": 150837102442,
+   "name": "flake-budget",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:03:52Z",
+   "completed_at": "2026-12-12T23:03:51Z"
+  },
+  {
+   "id": 150837390719,
+   "name": "Gate — Required",
+   "conclusion": "cancelled",
+   "started_at": "2026-12-12T23:04:58Z",
+   "completed_at": "2026-12-12T23:05:15Z"
+  },
+  {
+   "id": 150837392109,
+   "name": "stage-budget",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:04:48Z",
+   "completed_at": "2026-12-12T23:04:47Z"
+  },
+  {
+   "id": 150837392212,
+   "name": "Launch hotfix grade",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:04:48Z",
+   "completed_at": "2026-12-12T23:04:47Z"
+  },
+  {
+   "id": 150837392901,
+   "name": "refresh-durations",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:04:48Z",
+   "completed_at": "2026-12-12T23:04:47Z"
+  },
+  {
+   "id": 150837534641,
+   "name": "Queue gate summary",
+   "conclusion": "failure",
+   "started_at": "2026-12-12T23:05:29Z",
+   "completed_at": "2026-12-12T23:05:35Z"
+  },
+  {
+   "id": 150837644793,
+   "name": "Promotion ready",
+   "conclusion": "cancelled",
+   "started_at": "2026-12-12T23:05:35Z",
+   "completed_at": "2026-12-12T23:05:35Z"
+  },
+  {
+   "id": 150837644909,
+   "name": "promote",
+   "conclusion": "skipped",
+   "started_at": "2026-12-12T23:05:35Z",
+   "completed_at": "2026-12-12T23:05:35Z"
+  }
+ ]
+}
