@@ -244,7 +244,7 @@ def test_the_pull_request_chart_job_renders_the_window_refusal_and_flags() -> No
     rendered = (ROOT / "tests" / "chart_hive_rollout.py").read_text()
     pull_request_charts = (ROOT / ".github" / "workflows" / "semgrep.yml").read_text()
 
-    assert "{{- $budget := add $drain $progress 300 }}" in template
+    assert "{{- $budget := add $drain $progress $startProbe 300 }}" in template
     assert '{{- $progress := int (include "swarm.workerProgressDeadlineSeconds" .) }}' in template
     worker = (CHART / "templates" / "worker-hive.yaml").read_text()
     assert 'progressDeadlineSeconds: {{ include "swarm.workerProgressDeadlineSeconds" $root }}' in worker

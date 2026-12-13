@@ -17,6 +17,9 @@ ACQUIRE_SECONDS = LEASE_SECONDS + 1800
 
 
 DEFAULT_COOL_OFF_SECONDS = 1800
+DEFAULT_START_PROBE_SECONDS = 120
+PROBE_INTERVAL_SECONDS = 5
+PROBE_FAILED = "replacement hive failed its start probe; rollout ownership retained"
 HEALTHY_ANNOTATION = "agentihooks.io/healthy-at"
 RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
 RELEASE_ANNOTATION = "agentihooks.io/release"
@@ -268,15 +271,25 @@ def abandon(api: Kubernetes, namespace: str, name: str, owner: str) -> None:
     api.request("PUT", path, lease)
 
 
-def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespace: str, deployment: str) -> None:
-    """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving; any
-    failure before that, including a failed status read, marks the lease release-failed and keeps ownership
-    instead of freeing it, so a SyncFail abandon can never free a hive this never confirmed healthy."""
+def release(
+    api: Kubernetes,
+    namespace: str,
+    name: str,
+    owner: str,
+    hive_namespace: str,
+    deployment: str,
+    start_probe_seconds: float = 0,
+) -> None:
+    """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving and has held
+    its start probe for start_probe_seconds; any failure before that, including a failed status read, marks the
+    lease release-failed and keeps ownership instead of freeing it, so a SyncFail abandon can never free a hive this
+    never confirmed healthy."""
     path = lease_path(namespace, name)
     lease = api.request("GET", path)
     if lease is None or lease["spec"].get("holderIdentity") != owner:
         raise RuntimeError("only the rollout owner can release the lease")
     try:
+        workloads: list[Json] = []
         for worker in deployment.split(","):
             workload = api.request(
                 "GET",
@@ -284,6 +297,9 @@ def release(api: Kubernetes, namespace: str, name: str, owner: str, hive_namespa
             )
             if workload is None or not serving(workload):
                 raise RuntimeError("replacement hive is not serving; rollout ownership retained")
+            workloads.append(workload)
+        if start_probe_seconds > 0:
+            start_probe(api, hive_namespace, workloads, start_probe_seconds)
     except Exception as failure:
         try:
             lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = "1"
@@ -389,6 +405,52 @@ def runs_release(api: Kubernetes, namespace: str, deployment: Json, replica_set:
         and len(pods) == deployment["spec"]["replicas"]
         and all(live_pod(pod, uid) and image_id(pod, "worker-hive") == image for pod in pods)
     )
+
+
+def started(pod: Json, owner: str) -> bool:
+    """Tell whether pod is a live pod of the ReplicaSet whose uid is owner, Running with every container ready."""
+    status: Json = pod.get("status") or {}
+    containers: list[Json] = status.get("containerStatuses") or []
+    return (
+        live_pod(pod, owner)
+        and status.get("phase") == "Running"
+        and bool(containers)
+        and all(item.get("ready") is True for item in containers)
+    )
+
+
+def restarts(pod: Json) -> int:
+    """Count every restart of pod's containers."""
+    status: Json = pod.get("status") or {}
+    containers: list[Json] = status.get("containerStatuses") or []
+    return sum(int(item.get("restartCount", 0)) for item in containers)
+
+
+def probe_reading(api: Kubernetes, namespace: str, deployment: Json) -> dict[str, int]:
+    """Read the restart count of every pod of deployment's current ReplicaSet by pod name; raises unless that
+    ReplicaSet has pods and every one of them is started."""
+    replica_set = current_replica_set(api, namespace, deployment)
+    if replica_set is None:
+        raise RuntimeError(PROBE_FAILED)
+    uid = replica_set["metadata"]["uid"]
+    listed: Json = api.request("GET", core_path(namespace, "pods") + selected(deployment)) or {}
+    items: list[Json] = listed.get("items") or []
+    pods = [pod for pod in items if owned(pod, uid)]
+    if not pods or not all(started(pod, uid) for pod in pods):
+        raise RuntimeError(PROBE_FAILED)
+    return {pod["metadata"]["name"]: restarts(pod) for pod in pods}
+
+
+def start_probe(api: Kubernetes, namespace: str, deployments: list[Json], seconds: float) -> None:
+    """Hold the start probe for seconds, reading the pods of every deployment's current ReplicaSet every
+    PROBE_INTERVAL_SECONDS and once more at the end; raises once any pod is no longer started, is replaced or has
+    restarted."""
+    first = [probe_reading(api, namespace, item) for item in deployments]
+    deadline = time.monotonic() + seconds
+    while (left := deadline - time.monotonic()) > 0:
+        time.sleep(min(PROBE_INTERVAL_SECONDS, left))
+        if [probe_reading(api, namespace, item) for item in deployments] != first:
+            raise RuntimeError(PROBE_FAILED)
 
 
 def stale_stamp(deployment: Json, release: str) -> bool:
@@ -571,6 +633,7 @@ def main() -> None:
     parser.add_argument("--hive-namespace", default="")
     parser.add_argument("--deployment", default="")
     parser.add_argument("--cool-off-seconds", type=int, default=DEFAULT_COOL_OFF_SECONDS)
+    parser.add_argument("--start-probe-seconds", type=int, default=DEFAULT_START_PROBE_SECONDS)
     parser.add_argument("--release")
     parser.add_argument("--sync-window-schedule")
     parser.add_argument("--sync-window-seconds", type=int, default=0)
@@ -622,7 +685,15 @@ def main() -> None:
     elif args.action == "clear":
         clear(api, args.namespace, args.name, args.owner)
     else:
-        release(api, args.namespace, args.name, args.owner, args.hive_namespace, args.deployment)
+        release(
+            api,
+            args.namespace,
+            args.name,
+            args.owner,
+            args.hive_namespace,
+            args.deployment,
+            start_probe_seconds=args.start_probe_seconds,
+        )
 
 
 if __name__ == "__main__":
