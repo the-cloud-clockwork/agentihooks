@@ -8726,7 +8726,7 @@
       "id": "merge-priority-operator-lift",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-priority-doctrine",
-      "behaviour": "A lift passed with --lift by the operator or a master, which the operator decides and a master runs on his words, removes merge queue entries already under test and restores them behind the priority target in their original order; ordinary priority preserves those entries.",
+      "behaviour": "A lift passed with --lift by the operator or a master, which the operator decides and a master runs on the operator's words, removes merge queue entries already under test and restores them behind the priority target in their original order; ordinary priority preserves those entries.",
       "seam": "scripts.swarm.cli.cmd_merge through queue_priority.request and merge_queue.prioritize",
       "tests": [
         "tests/swarm/test_queue_priority.py::test_operator_lift_is_journaled"
@@ -12528,7 +12528,10 @@
         "tests/swarm/test_master_clearance.py::test_an_agent_or_another_swarms_master_is_refused",
         "tests/swarm/test_master_clearance.py::test_a_finished_master_holds_no_clearance",
         "tests/swarm/test_master_clearance.py::test_only_a_master_queues_without_a_task_claim",
-        "tests/swarm/test_queue_priority.py::test_master_may_lift_the_running_group"
+        "tests/swarm/test_queue_priority.py::test_master_may_lift_the_running_group",
+        "tests/swarm/test_merge_queue.py::test_cli_lets_the_master_queue_without_a_coding_window",
+        "tests/swarm/test_merge_queue.py::test_cli_refuses_the_master_a_queue_change",
+        "tests/swarm/test_merge_queue.py::test_cli_lets_the_master_read_queue_state"
       ]
     },
     {

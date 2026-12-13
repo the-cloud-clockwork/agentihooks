@@ -159,7 +159,7 @@ def test_a_lane_field_records_unset_and_keeps_an_equals_sign_in_its_value(swarm,
     assert ledger.notes == ["master a1b2c3 0001 changed eng role from unset to fix=now."]
 
 
-def refused(name):
+def refused(name: str) -> str:
     return f"swarm: only the operator or a live master of any swarm uses the controls of swarm demo, and {name} is neither\n"
 
 
