@@ -395,6 +395,7 @@ def test_release_preserves_the_first_probe_failure_when_its_marker_conflicts(
     assert annotations.get(module.RELEASE_FAILED_ANNOTATION) == (
         module.START_PROBE_FAILED_MARK if conflicts == 1 else module.CHECKING_MARK
     )
+    assert waiters(cluster) == waiting
 
 
 @pytest.mark.feature("hive-rollout-wait-order")
@@ -424,4 +425,3 @@ def test_release_keeps_the_checking_mark_when_the_success_write_exhausts_its_ret
     assert cluster.lease["spec"]["holderIdentity"] == "holder"
     assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == module.CHECKING_MARK
     assert module.HEALTHY_ANNOTATION not in cluster.lease["metadata"]["annotations"]
-    assert waiters(cluster) == waiting
