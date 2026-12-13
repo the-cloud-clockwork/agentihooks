@@ -69,7 +69,9 @@ def test_a_window_that_closes_during_the_cool_off_takes_no_lease_once_its_room_i
     clock[0] = OPENED + 30
     with pytest.raises(module.WindowClosed) as closed:
         module.acquire(cluster, "default", "shared", "hive-one", hive=module.Hive(window=window()))
-    assert writes(cluster) == []
+    assert writes(cluster)
+    assert all(body["spec"]["holderIdentity"] == "" for method, _, body in cluster.calls if method == "PUT")
+    assert module.WAITERS_ANNOTATION not in cluster.lease["metadata"]["annotations"]
     assert cluster.lease["spec"]["holderIdentity"] == ""
     assert OPENED + 300 < clock[0] <= OPENED + 305
     assert str(closed.value) == (
@@ -244,7 +246,7 @@ def test_the_pull_request_chart_job_renders_the_window_refusal_and_flags() -> No
     rendered = (ROOT / "tests" / "chart_hive_rollout.py").read_text()
     pull_request_charts = (ROOT / ".github" / "workflows" / "semgrep.yml").read_text()
 
-    assert "{{- $budget := add $drain $progress 300 }}" in template
+    assert "{{- $budget := add $drain $progress $startProbe 300 }}" in template
     assert '{{- $progress := int (include "swarm.workerProgressDeadlineSeconds" .) }}' in template
     worker = (CHART / "templates" / "worker-hive.yaml").read_text()
     assert 'progressDeadlineSeconds: {{ include "swarm.workerProgressDeadlineSeconds" $root }}' in worker

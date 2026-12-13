@@ -4,6 +4,7 @@ import pytest
 
 from scripts.inbox.seats import SeatRegistry
 from scripts.inbox.store import InboxStore
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import masters
 from scripts.swarm_v2.masters_channel import MastersChannel, Post
 
@@ -59,6 +60,39 @@ def test_two_masters_exchange_an_inbox_item_that_keeps_the_text_in_the_channel(c
     assert len(inbox.inbox(SECOND)) == 1
     assert [p.text for p in channel.unread(SLUG, "sw-master-2")] == ["who holds the deploy phase", "I hold it"]
     assert [p.text for p in channel.unread(SLUG, "sw-master-1")] == ["who holds the deploy phase", "I hold it"]
+
+
+def _slave_of_second(channel: MastersChannel, state: str) -> str:
+    slave = f"slave-2@{SLUG}"
+    store = RedisStore(channel.redis)
+    store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
+    store.put_agent(SLUG, AgentRecord("sw-slave-2", "slave", "slave", seat=slave, state=state))
+    store.seats.occupy(slave, "sw-slave-2", at=1)
+    return slave
+
+
+@pytest.mark.feature("masters-channel-notice-skips-slave")
+def test_a_post_reaches_the_master_and_never_its_live_slave(channel: MastersChannel) -> None:
+    slave = _slave_of_second(channel, "working")
+    inbox = _inbox(channel)
+
+    posted = channel.post(SLUG, "sw-master-1", "who holds the deploy phase", 10)
+
+    assert inbox.inbox(slave) == []
+    [item] = inbox.inbox(SECOND)
+    assert (item.sender, item.address, item.text, item.fyi) == ("sw-master-1", SECOND, _notice(posted), True)
+
+
+@pytest.mark.feature("masters-channel-notice-skips-slave")
+def test_a_post_with_a_finished_slave_still_reaches_the_master(channel: MastersChannel) -> None:
+    slave = _slave_of_second(channel, "finished")
+    inbox = _inbox(channel)
+
+    posted = channel.post(SLUG, "sw-master-1", "who holds the deploy phase", 10)
+
+    assert inbox.inbox(slave) == []
+    [item] = inbox.inbox(SECOND)
+    assert (item.sender, item.address, item.text, item.fyi) == ("sw-master-1", SECOND, _notice(posted), True)
 
 
 @pytest.mark.feature("masters-channel")

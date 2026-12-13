@@ -2,6 +2,26 @@
   "fragments": true,
   "features": [
     {
+      "id": "merge-queue-checks-timed-out-requeue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-requeue-timed-out-head",
+      "behaviour": "An unchanged pull request head may queue again when its last merge group run was cancelled and GitHub removed the pull request from the merge queue for checks timed out after the newest run of that group began, every job page lists and no job other than the Queue gate summary concluded failure, timed out or startup failure; no failure log is read for that group. A cancelled job without a start time, another removal reason, a removal no newer than the run, an unreadable removal, incomplete job pages, an unknown job conclusion, a failed job or a group run that did not end cancelled keep the refusal.",
+      "seam": "scripts.swarm.queue_exit.require_fresh over a fake GitHub runner replaying the recorded cancelled merge group and answering the pull request's latest merge queue removal",
+      "tests": [
+        "tests/swarm/test_queue_exit.py::test_the_recorded_checks_timed_out_group_lets_the_unchanged_head_queue",
+        "tests/swarm/test_queue_exit.py::test_a_failed_job_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_another_removal_reason_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_removal_no_newer_than_the_group_run_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_removal_before_the_newest_run_of_the_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_an_unreadable_removal_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_incomplete_job_pages_in_the_timed_out_group_still_refuse",
+        "tests/swarm/test_queue_exit.py::test_an_empty_job_listing_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_an_unknown_job_conclusion_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_cancelled_job_without_a_start_in_the_timed_out_group_still_refuses",
+        "tests/swarm/test_queue_exit.py::test_a_timed_out_removal_after_a_failed_group_run_still_refuses_without_reading_it"
+      ]
+    },
+    {
       "id": "swarm-canon-promotion-authority",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-no-canon",
@@ -858,6 +878,16 @@
       "seam": "expand_tests units through Scheduler, the object store, Leases, lease API, worker Client and test executor",
       "tests": [
         "tests/ci_lab/test_worker_manifest.py::test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume"
+      ]
+    },
+    {
+      "id": "lab-lease-manifest-store-bounded",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-hang",
+      "behaviour": "A lease reads a unit's stored manifest through an object store client with five second connect and read timeouts and one attempt, so a MinIO that accepts and never answers fails the lease call well inside the worker's sixty second lease timeout instead of holding the lease handler thread.",
+      "seam": "Scheduler service manifests port, storage limits, stored_manifest and Leases",
+      "tests": [
+        "tests/ci_lab/test_lease_store_timeout.py::test_a_lease_fails_within_its_store_timeout_when_minio_stalls"
       ]
     },
     {
@@ -8177,14 +8207,23 @@
       ]
     },
     {
+      "id": "lab-manifest-read-unlisted-folder",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-hang",
+      "behaviour": "A stored manifest read at grade start checks each wanted commit's manifest key on its own and lists only the notes folder of the commit it returns, so the scheduler never lists or parses the whole manifest folder of a repository, which held 56293 keys on 12 December and starved the lease handler.",
+      "seam": "scripts.ci_lab.scheduler.StoredManifests over the local object store, Objects.exists",
+      "tests": [
+        "tests/ci_lab/test_scheduler.py::test_a_manifest_read_looks_up_its_commits_and_never_lists_the_manifest_folder"
+      ]
+    },
+    {
       "id": "lab-outside-notes-per-commit",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-outside-notes-per-commit",
-      "behaviour": "A lab grade keeps the dev commit of the dependency manifest its test units were keyed on, and a graded job's outside note is stored under that commit in its repository's manifest folder. A stored manifest read merges only the notes of the returned manifest's commit, so a note written while grades keyed on an older manifest leaves the outside lists and test unit keys of a newer commit unchanged. Every read removes the notes of commits with no stored manifest, including notes written before notes carried a commit, and keeps the notes of stored commits and of other repositories.",
+      "behaviour": "A lab grade keeps the dev commit of the dependency manifest its test units were keyed on, and a graded job's outside note is stored under that commit in its repository's manifest folder. A stored manifest read merges only the notes of the returned manifest's commit, so a note written while grades keyed on an older manifest leaves the outside lists and test unit keys of a newer commit unchanged.",
       "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand, scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store, scripts.ci_lab.scheduler.StoredManifests and scripts.ci_lab.expand_tests.units",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_note_of_an_older_manifest_commit_leaves_a_newer_commit_key_unchanged",
-        "tests/ci_lab/test_scheduler.py::test_a_manifest_read_removes_the_notes_of_commits_with_no_stored_manifest",
         "tests/ci_lab/test_scheduler.py::test_a_grade_that_keyed_no_manifest_writes_no_outside_note",
         "tests/ci_lab/test_store.py::test_objects_remove_one_path_and_take_a_missing_one_as_gone"
       ]
@@ -18840,6 +18879,17 @@
         "tests/test_hive_launch_profile_override.py::test_shell_kept_preserves_only_exported_profile_and_proof_redis"
       ],
       "semgrep_rule": "feature-hive-launch-profile-override"
+    },
+    {
+      "id": "lab-lease-scan-deadline",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-hang-1486",
+      "behaviour": "Positive worker lease waits bound candidate selection cooperatively and return accumulated grants when their deadline expires, including unsuitable jobs and contended claims. Zero wait scans preserve immediate selection beyond unsuitable pages.",
+      "seam": "scripts.ci_lab.leases.Leases.lease with a controlled clock over the pending queue",
+      "tests": [
+        "tests/ci_lab/test_leases.py::test_a_positive_wait_bounds_selection_and_returns_claimed_grants",
+        "tests/ci_lab/test_leases.py::test_expiry_between_candidate_operations_preserves_an_earlier_grant"
+      ]
     }
   ],
   "unmapped_rules": [

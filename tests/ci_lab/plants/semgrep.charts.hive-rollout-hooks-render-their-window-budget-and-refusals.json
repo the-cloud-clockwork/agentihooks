@@ -4,8 +4,8 @@
   "edits": [
     {
       "path": "deploy/helm/agentihooks-swarm/templates/hive-rollout.yaml",
-      "before": "{{- $budget := add $drain $progress 300 }}\n",
-      "after": "{{- $budget := add $drain $progress 0 }}\n"
+      "before": "{{- $budget := add $drain $progress $startProbe 300 }}\n",
+      "after": "{{- $budget := add $drain $progress $startProbe 0 }}\n"
     }
   ]
 }

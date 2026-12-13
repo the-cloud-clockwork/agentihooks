@@ -100,7 +100,11 @@ class Leases:
         memory_bytes: int,
     ) -> list[Grant]:
         deadline = self.clock() + wait_ms
-        while not (grants := self._take(worker, free_slots, capabilities, free_memory_bytes, memory_bytes)):
+        while not (
+            grants := self._take(
+                worker, free_slots, capabilities, free_memory_bytes, memory_bytes, deadline if wait_ms > 0 else None
+            )
+        ):
             left = deadline - self.clock()
             if left <= 0:
                 return []
@@ -114,12 +118,15 @@ class Leases:
         capabilities: frozenset[str],
         free_memory_bytes: int = requirements.UNBOUNDED,
         memory_bytes: int = requirements.UNBOUNDED,
+        deadline: int | None = None,
     ) -> list[Grant]:
         grants: list[Grant] = []
         if free_slots <= 0:
             return grants
         held: bool | None = None
         for job_id in self.queue.ordered():
+            if deadline is not None and self.clock() >= deadline:
+                break
             job = self.queue.job(job_id)
             if job is None or job.requirement.slots > free_slots or job.requirement.memory_bytes > free_memory_bytes:
                 continue
@@ -132,7 +139,11 @@ class Leases:
                 held = self._holds_solo(worker) if held is None else held
                 if held:
                     continue
+            if deadline is not None and self.clock() >= deadline:
+                break
             unit = replace(job.unit, manifest=self.manifests(job.unit))
+            if deadline is not None and self.clock() >= deadline:
+                break
             if not self.queue.claim(job, worker, token, expires_ms, now, memory_bytes):
                 continue
             grants.append(

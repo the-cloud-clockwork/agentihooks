@@ -1,0 +1,15 @@
+{
+  "id": "concurrent-joins-never-conflict",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-pass-membership-flake",
+  "behaviour": "A ledger join never conflicts on the members resource: a join with a stale or missing members guard is applied, fifteen joins raced by other member writes all land, a master lane orchestrator keeps its role on rejoin, and a replayed join operation applies once.",
+  "seam": "scripts.swarm_ledger.api.schemas.UNGUARDED, scripts.swarm_ledger.api.mutations.GuardedOperations.check and scripts.swarm_ledger.api.client.ResourceClient.mutate",
+  "tests": [
+    "tests/swarm_ledger/test_join_unguarded.py::test_join_stays_unguarded",
+    "tests/swarm_ledger/test_join_unguarded.py::test_a_join_with_a_stale_members_guard_is_applied",
+    "tests/swarm_ledger/test_join_unguarded.py::test_a_join_needs_no_members_guard",
+    "tests/swarm_ledger/test_join_unguarded.py::test_fifteen_joins_land_when_members_change_between_guard_and_post",
+    "tests/swarm_ledger/test_join_unguarded.py::test_a_master_keeps_its_orchestrator_role_on_a_stale_guard_rejoin",
+    "tests/swarm_ledger/test_join_unguarded.py::test_a_replayed_join_operation_applies_once"
+  ]
+}
