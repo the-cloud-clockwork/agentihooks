@@ -628,7 +628,9 @@ def test_client_uses_one_projected_relation_query(monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.mark.feature("related-delivery-batching")
-def test_readiness_snapshot_shares_one_batching_view_and_refreshes_next_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_readiness_snapshot_shares_one_batching_view_and_refreshes_next_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scripts.swarm import delivery_batching, readiness
 
     rows = {row["id"]: row for row in [related("first"), related("second"), task("alone", territory=())]}
