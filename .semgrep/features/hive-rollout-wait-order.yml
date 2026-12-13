@@ -17,9 +17,6 @@ rules:
           def clear(...):
               ...
       - pattern-not-inside: |
-          def _release_success(...):
-              ...
-      - pattern-not-inside: |
           if wait_turn(...):
               ...
       - pattern-not-inside: |

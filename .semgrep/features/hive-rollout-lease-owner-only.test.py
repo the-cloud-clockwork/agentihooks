@@ -22,10 +22,3 @@ def clear(api, namespace, name, owner):
     # ok: feature-hive-rollout-lease-owner-only
     lease["spec"]["holderIdentity"] = ""
     return lease
-
-
-def _release_success(api, path, owner):
-    lease = owned_lease(api, path, owner)
-    # ok: feature-hive-rollout-lease-owner-only
-    lease["spec"]["holderIdentity"] = ""
-    return lease

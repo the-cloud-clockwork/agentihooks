@@ -363,17 +363,6 @@ def _mark_lease(api: Kubernetes, path: str, owner: str, marker: str) -> None:
     api.request("PUT", path, marked)
 
 
-@retry_conflicts
-def _release_success(api: Kubernetes, path: str, owner: str) -> None:
-    """Free the lease and record it confirmed-healthy; retries this write alone on a Conflict."""
-    lease = owned_lease(api, path, owner)
-    lease["spec"]["holderIdentity"] = ""
-    annotations = lease["metadata"].setdefault("annotations", {})
-    annotations[HEALTHY_ANNOTATION] = str(time.time())
-    annotations.pop(RELEASE_FAILED_ANNOTATION, None)
-    api.request("PUT", path, lease)
-
-
 def release(
     api: Kubernetes,
     namespace: str,
@@ -417,7 +406,17 @@ def release(
         except Exception:
             pass
         raise failure
-    _release_success(api, path, owner)
+
+    @retry_conflicts
+    def release_success() -> None:
+        freed = owned_lease(api, path, owner)
+        freed["spec"]["holderIdentity"] = ""
+        annotations = freed["metadata"].setdefault("annotations", {})
+        annotations[HEALTHY_ANNOTATION] = str(time.time())
+        annotations.pop(RELEASE_FAILED_ANNOTATION, None)
+        api.request("PUT", path, freed)
+
+    release_success()
 
 
 @retry_conflicts
