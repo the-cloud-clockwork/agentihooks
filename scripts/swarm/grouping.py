@@ -7,6 +7,7 @@ from typing import Any
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from scripts.inbox.store import InboxStore
+from scripts.swarm import naming
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import RedisStore, SwarmConfig
@@ -189,9 +190,17 @@ def _propose(slug: str, ledger: Any, mail: Any, group: list[dict[str, Any]]) -> 
         raise LedgerRefused
     text = ASK.format(lead=lead, members=", ".join(members), slug=slug, members_args=" ".join(members))
     mail.send(f"group-proposed:{key(group)}", mail.master, text)
-    for owner in sorted({str(row["claimed_by"]) for row in group if row.get("claimed_by")}):
+    for owner in sorted({_owner(row) for row in group} - {""}):
         mail.send(f"group-transfer:{key(group)}:{owner}", owner, text)
     return [f"proposed grouping tasks {', '.join(members)} under {lead}"]
+
+
+def _owner(row: dict[str, Any]) -> str:
+    """The agent owning in flight ``row``: its claimant, else the agent its recorded branch is named after."""
+    if row.get("claimed_by"):
+        return str(row["claimed_by"])
+    found = naming.NAME_RE.match(str(row.get("branch") or "").replace("-", "@", 1))
+    return found.group(0) if found else ""
 
 
 def _ancestors(area: str) -> list[str]:

@@ -635,6 +635,19 @@ def test_an_in_flight_fold_is_proposed_to_the_master_and_every_current_owner(sto
         assert all(name in item.text for name in ("owner", "other", "waiting"))
 
 
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_released_pull_request_owner_is_mailed_by_its_branch(store: Any) -> None:
+    from scripts.inbox.store import InboxStore
+
+    owner = related("owner", state="pr", claimed_by="", branch="engineer-323133-25893-2")
+    waiting = related("waiting")
+    ledger = GroupLedger([owner, waiting])
+    actions = grouping.group_pass("sw", store.config("sw"), store, ledger, doc(owner, waiting))
+    assert len(actions) == 1 and actions[0].startswith("proposed grouping tasks")
+    [item] = InboxStore(store.redis).inbox("engineer@323133-25893")
+    assert all(name in item.text for name in ("owner", "waiting"))
+
+
 def _refused_fold(*rows: dict[str, Any], members: tuple[str, ...] = ("member",)) -> list[str]:
     document = doc(*rows)
     before = deepcopy(document)
