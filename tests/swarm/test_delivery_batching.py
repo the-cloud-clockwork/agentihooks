@@ -154,7 +154,7 @@ def test_fenced_fold_applies_without_losing_scope_and_replays_idempotently() -> 
         for field in ("description", "proof", "claimed_by", "branch"):
             assert saved.get(field) == original.get(field)
     applied = deepcopy(document)
-    ledger_groups.apply(document, op, context)
+    assert ledger_groups.apply(document, op, context)
     assert document == applied
     assert context.refused == []
 
