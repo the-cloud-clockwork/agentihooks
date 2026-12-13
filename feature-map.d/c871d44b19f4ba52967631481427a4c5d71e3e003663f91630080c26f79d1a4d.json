@@ -1,0 +1,12 @@
+{
+  "id": "adopted-stack-update-recreates-a-running-hive-endpoint",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stack-update-hive-endpoint",
+  "behaviour": "An update of the adopted workstation stack asks compose, within ten seconds, whether the joined hive endpoint service hive is running, naming it so its join profile cannot hide it; when compose lists it running the pull also names hive and hive is brought up in a call of its own after api and controller, so a running joined hive moves to the pulled release while a hive failure is reported on its own line and never holds back api and controller or fails the ledger start; when the listing is empty, fails, cannot run or times out, hive stays out and the ledger start goes on unchanged.",
+  "seam": "server_compose.start, the docker compose commands it runs for an adopted stack",
+  "tests": [
+    "tests/swarm_ledger/test_server_compose.py::test_an_adopted_stack_update_recreates_the_hive_endpoint_when_compose_lists_it_running",
+    "tests/swarm_ledger/test_server_compose.py::test_a_failed_hive_endpoint_up_never_holds_back_api_and_controller",
+    "tests/swarm_ledger/test_server_compose.py::test_an_adopted_stack_update_leaves_the_hive_endpoint_out_unless_compose_lists_it_running"
+  ]
+}
