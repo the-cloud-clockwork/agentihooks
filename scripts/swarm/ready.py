@@ -76,6 +76,7 @@ PROOF = (
     "handoff its engineer left."
 )
 HELD = "{slug}: merge pass holds task {task} {url}: {reason}"
+BEHIND = "the merge pass holds task {task} for room and queues it first; this pull request waits its turn"
 ROOMLESS = (
     "The swarm holds {url} out of the merge queue while the queue holds {building} entries building or waiting, the "
     "most this swarm allows. It queues the pull request once an entry leaves the queue, so the task keeps its claim."
@@ -240,6 +241,47 @@ def queue_hold(
     previous = record(store, slug, agent.task)
     found = held_record(url, head, _checkout(url, head, previous), agent.name, clock())
     release(store, slug, agent.task, found, ledger(), agent.name, ledger_events.view)
+
+
+def ahead(store: Any, slug: str, ledger: Any, task_id: str, now_ms: int) -> str | None:
+    """The released task the merge pass holds for room in the merge queue whose turn comes before task ``task_id``'s,
+    read with the merge pass's own turn order; None when no held task comes first or the ledger lists no such task."""
+    if not store.redis.hlen(store.key(slug, RECORDS)):
+        return None
+    run = Pass(store, slug, ledger, _unread, _unread, now_ms)
+    rows = list(ledger.tasks(slug))
+    place = next((index for index, row in enumerate(rows) if row["id"] == task_id), None)
+    if place is None:
+        return None
+    mine = (*_turn(run, rows[place]), place)
+    for index, row in enumerate(rows):
+        found = record(store, slug, row["id"]) if index != place and awaiting(row) else None
+        if found and found.get("room") and (*_turn(run, row), index) < mine:
+            return row["id"]
+    return None
+
+
+def behind(
+    store: Any, args: Any, agent: AgentRecord | None, ledger: Callable[[], Any], clock: Callable[[], int]
+) -> dict[str, Any] | None:
+    """The waiting result of a task worker's queue call while a released task the merge pass holds for room comes
+    first in the merge pass turn order, so the merge pass queues both in turn; None when the call goes ahead."""
+    from scripts.swarm import ledger_events
+
+    if agent is None or not store.config(args.slug).merge_groups:
+        return None
+    first = ahead(store, args.slug, ledger(), agent.task, clock())
+    if first is None:
+        return None
+    pull = ledger_events.view(args.url)
+    if pull is None or pull.state != "OPEN" or pull.queued:
+        return None
+    return {"url": args.url, "head": pull.head, "queued": False, "waiting": BEHIND.format(task=first), "ahead": first}
+
+
+def _unread(url: str) -> None:
+    """The pull request reader of a turn order read, which reads no pull request."""
+    return None
 
 
 def withdraw(store, slug, task_id, ledger, by):
