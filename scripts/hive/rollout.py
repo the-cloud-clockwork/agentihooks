@@ -28,6 +28,7 @@ RELEASE_FAILED_ANNOTATION = "agentihooks.io/release-failed"
 WAITERS_ANNOTATION = "agentihooks.io/rollout-waiters"
 WAITER_RENEW_SECONDS = 60
 START_PROBE_FAILED_MARK = "start-probe"
+CHECKING_MARK = "checking"
 RELEASE_ANNOTATION = "agentihooks.io/release"
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
 RESTAMP_PAUSED_ANNOTATION = "agentihooks.io/restamp-paused"
@@ -355,6 +356,24 @@ def owned_lease(api: Kubernetes, path: str, owner: str) -> Json:
 
 
 @retry_conflicts
+def _mark_lease(api: Kubernetes, path: str, owner: str, marker: str) -> None:
+    """Write marker as the lease's release-failed annotation; retries this write alone on a Conflict."""
+    marked = owned_lease(api, path, owner)
+    marked["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = marker
+    api.request("PUT", path, marked)
+
+
+@retry_conflicts
+def _release_success(api: Kubernetes, path: str, owner: str) -> None:
+    """Free the lease and record it confirmed-healthy; retries this write alone on a Conflict."""
+    lease = owned_lease(api, path, owner)
+    lease["spec"]["holderIdentity"] = ""
+    annotations = lease["metadata"].setdefault("annotations", {})
+    annotations[HEALTHY_ANNOTATION] = str(time.time())
+    annotations.pop(RELEASE_FAILED_ANNOTATION, None)
+    api.request("PUT", path, lease)
+
+
 def release(
     api: Kubernetes,
     namespace: str,
@@ -365,17 +384,21 @@ def release(
     start_probe_seconds: float = 0,
 ) -> None:
     """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving and has held
-    its start probe for start_probe_seconds; any failure before that, including a failed status read, marks the
-    lease release-failed and keeps ownership instead of freeing it, so a SyncFail abandon can never free a hive this
-    never confirmed healthy. A start probe that finds a pod failed marks it START_PROBE_FAILED_MARK, and every later
-    release on that lease, such as the hook Job's retry, raises without writing, so only the master's clear frees it;
-    a refused API read marks it 1, which a later release that passes may still free."""
+    its start probe for start_probe_seconds. Before any deployment read, writes a sticky CHECKING_MARK so a reader
+    sees an in-progress release rather than an unmarked lease; any failure before the lease frees, including a
+    failed status read, rewrites that mark instead of clearing it, so a SyncFail abandon can never free a hive this
+    never confirmed healthy. A start probe that finds a pod failed rewrites it START_PROBE_FAILED_MARK, and every
+    later release on that lease, such as the hook Job's retry, raises on that or on CHECKING_MARK without reading or
+    writing, so only the master's clear frees it; a refused API read rewrites it 1, which a later release that
+    passes may still free. Each write retries itself alone on a Conflict; when the outcome write exhausts its
+    retries the original failure is raised and the lease keeps CHECKING_MARK, not the rewritten outcome."""
     path = lease_path(namespace, name)
     lease = owned_lease(api, path, owner)
     metadata: Json = lease.get("metadata") or {}
     annotations: Json = metadata.get("annotations") or {}
-    if annotations.get(RELEASE_FAILED_ANNOTATION) == START_PROBE_FAILED_MARK:
+    if annotations.get(RELEASE_FAILED_ANNOTATION) in (START_PROBE_FAILED_MARK, CHECKING_MARK):
         raise ProbeFailed(PROBE_FAILED)
+    _mark_lease(api, path, owner, CHECKING_MARK)
     try:
         workloads: list[Json] = []
         for worker in deployment.split(","):
@@ -388,25 +411,13 @@ def release(
             workloads.append(workload)
         if start_probe_seconds > 0:
             start_probe(api, hive_namespace, workloads, start_probe_seconds)
-            lease = owned_lease(api, path, owner)
     except Exception as failure:
-
-        @retry_conflicts
-        def mark_failed(marker: str) -> None:
-            failed_lease = owned_lease(api, path, owner)
-            failed_lease["metadata"].setdefault("annotations", {})[RELEASE_FAILED_ANNOTATION] = marker
-            api.request("PUT", path, failed_lease)
-
         try:
-            mark_failed(START_PROBE_FAILED_MARK if isinstance(failure, ProbeFailed) else "1")
+            _mark_lease(api, path, owner, START_PROBE_FAILED_MARK if isinstance(failure, ProbeFailed) else "1")
         except Exception:
             pass
         raise failure
-    lease["spec"]["holderIdentity"] = ""
-    annotations = lease["metadata"].setdefault("annotations", {})
-    annotations[HEALTHY_ANNOTATION] = str(time.time())
-    annotations.pop(RELEASE_FAILED_ANNOTATION, None)
-    api.request("PUT", path, lease)
+    _release_success(api, path, owner)
 
 
 @retry_conflicts

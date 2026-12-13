@@ -13,6 +13,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm import effort_range, reaper, seat_spawn
@@ -102,7 +103,7 @@ def _keep(store: RedisStore, slug: str, seat: str, record: dict[str, Any]) -> No
 def _record_failure(store: RedisStore, slug: str, seat: str, error: BaseException, now_ms: int) -> None:
     record = respawn_records(store, slug).get(seat) or {"failures": 0, "since_ms": now_ms}
     failures = record["failures"] + 1
-    record.update(failures=failures, next_ms=now_ms + backoff_ms(failures), error=str(error))
+    record.update(failures=failures, next_ms=now_ms + backoff_ms(failures), error=redact(str(error), mode="strict"))
     record[FRESH] = True
     _keep(store, slug, seat, record)
 
@@ -401,7 +402,8 @@ def _place(
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         if not waits:
             _record_failure(store, slug, failed.record.seat, failed.error, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        return (WAITS if waits else FAILED).format(seat=failed.record.seat, error=failed.error), not waits  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        error = redact(str(failed.error), mode="strict")
+        return (WAITS if waits else FAILED).format(seat=failed.record.seat, error=error), not waits  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
     store.put_agent(slug, record)  # pyright: ignore[reportUnknownMemberType]
     store.clear_handoff(slug, slave_bare)  # pyright: ignore[reportUnknownMemberType]

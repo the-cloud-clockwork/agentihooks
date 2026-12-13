@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from scripts.hive import registry
-from scripts.hive.rollout import DEFAULT_COOL_OFF_SECONDS, RELEASE_FAILED_ANNOTATION, expired, healthy_at
+from scripts.hive.rollout import CHECKING_MARK, DEFAULT_COOL_OFF_SECONDS, RELEASE_FAILED_ANNOTATION, expired, healthy_at
 
 if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore
@@ -41,8 +41,9 @@ def _lease(namespace: str, name: str) -> dict[str, Any] | None:
 
 def halted(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> list[dict[str, str]]:
     """List each rollout lease named in AGENTIHOOKS_HIVE_ROLLOUT_LEASES held past its duration with no confirmed
-    healthy release, whose holder hive serves ``slug``; an unset AGENTIHOOKS_HIVE_ROLLOUT_LEASES reads no lease
-    and calls no live command."""
+    healthy release, or marked release-failed by something other than an in-progress check before that duration is
+    up, whose holder hive serves ``slug``; an unset AGENTIHOOKS_HIVE_ROLLOUT_LEASES reads no lease and calls no live
+    command."""
     configured = environ.get(ENV)
     if not configured:
         return []
@@ -57,7 +58,9 @@ def halted(store: "RedisStore", slug: str, environ: Mapping[str, str]) -> list[d
             continue
         spec = lease.get("spec", {})
         holder = spec.get("holderIdentity") or ""
-        if not holder or not expired(spec, time.time()):
+        marker = (lease.get("metadata") or {}).get("annotations", {}).get(RELEASE_FAILED_ANNOTATION)
+        genuine_failure = bool(marker) and marker != CHECKING_MARK
+        if not holder or not (expired(spec, time.time()) or genuine_failure):
             continue
         hive_id = holder.split("/", 1)[0]
         record = registry.show(client, hive_id) or {}
@@ -76,7 +79,8 @@ def lease_state(lease: dict[str, Any], now: float, cool_off_seconds: float) -> s
     holder = spec.get("holderIdentity") or ""
     healthy = healthy_at(lease)
     age = None if healthy is None else now - healthy
-    if holder and annotations.get(RELEASE_FAILED_ANNOTATION):
+    marker = annotations.get(RELEASE_FAILED_ANNOTATION)
+    if holder and marker and marker != CHECKING_MARK:
         state = "release-failed"
     elif holder:
         state = "halted" if expired(spec, now) else "rolling"
