@@ -187,13 +187,6 @@ def _propose(slug: str, ledger: Any, mail: Any, group: list[dict[str, Any]]) -> 
     return [f"proposed grouping tasks {', '.join(members)} under {lead}"]
 
 
-def _eligible(task: dict[str, Any], known: dict[str, dict[str, Any]]) -> bool:
-    """Whether ``task`` can be in a group: in scope, groupable alone, and within the ceiling beside the smallest task,
-    so a task that every group would refuse never enters the pool."""
-    room = ledger_groups.CEILING - ledger_groups.MINUTES["S"]
-    return not task.get("out_of_scope") and not ledger_groups.refusal([task], known, room)
-
-
 def _ancestors(area: str) -> list[str]:
     """Return ``area`` and every folder path above it, the outer areas ``_nested`` finds it in."""
     parts = area.split("/")

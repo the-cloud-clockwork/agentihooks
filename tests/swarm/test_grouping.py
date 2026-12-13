@@ -8,7 +8,7 @@ import pytest
 from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import difficulty, grouping
+from scripts.swarm import grouping
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig
 from scripts.swarm.tick import _claimable, _overlaps, tick
@@ -48,9 +48,11 @@ def ids(groups):
 
 
 class GroupLedger(FakeLedger):
-    def __init__(self, tasks):
+    def __init__(self, tasks: list[dict[str, Any]]) -> None:
         super().__init__(tasks)
-        self.groups, self.priorities, self.guards = [], [], []
+        self.groups: list[tuple[str, list[str]]] = []
+        self.priorities: list[tuple[str, str]] = []
+        self.guards: list[dict[str, Any]] = []
 
     def group_tasks(self, slug: Any, lead: Any, members: Any, **guards: Any) -> None:
         assert slug == "sw"
@@ -122,25 +124,30 @@ def test_separate_page_files_do_not_establish_a_sibling_relation() -> None:
         task("b", lane="ci", kind="ci"),
         task("b", profile="frontend"),
         task("b", depends_on=["a"]),
-        task("b", state="claimed", claimed_by="engineer@abcdef-0001"),
-        task("b", claimed_by="engineer@abcdef-0001"),
         task("b", merged_into="z"),
         task("b", group_members=["z"]),
         task("b", out_of_scope=True),
         task("b", kind="ops"),
         task("b", difficulty=None),
-        task("b", difficulty="L"),
-        task("b", difficulty="M"),
         task("b", territory=[]),
     ],
 )
 def test_filter_never_pairs_tasks_that_differ_depend_or_are_taken(other: dict[str, Any]) -> None:
-    found = list(grouping.candidates(doc(task("a"), other)))
-    if other.get("claimed_by") or other.get("difficulty") in ("M", "L"):
-        assert len(found) == 1
-        assert {row["id"] for row in found[0]} == {"a", "b"}
-    else:
-        assert found == []
+    assert list(grouping.candidates(doc(task("a"), other))) == []
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        task("b", state="claimed", claimed_by="engineer@abcdef-0001"),
+        task("b", claimed_by="engineer@abcdef-0001"),
+        task("b", difficulty="L"),
+        task("b", difficulty="M"),
+    ],
+)
+def test_filter_pairs_in_flight_and_larger_related_work(other: dict[str, Any]) -> None:
+    [found] = list(grouping.candidates(doc(task("a"), other)))
+    assert {row["id"] for row in found} == {"a", "b"}
 
 
 def test_filter_never_pairs_a_task_that_reaches_the_lead_through_a_done_task() -> None:
@@ -271,14 +278,6 @@ def reference_candidates(ledger: dict[str, Any]) -> list[list[dict[str, Any]]]:
 def reference_near(lead: dict[str, Any], other: dict[str, Any]) -> bool:
     mine, theirs = lead.get("territory") or [], other.get("territory") or []
     return bool(lead.get("phase")) and lead.get("phase") == other.get("phase") and _overlaps(mine, theirs)
-
-
-def reference_on_page(territory: list[str]) -> bool:
-    return bool(territory) and all(difficulty.on_page(str(area)) for area in territory)
-
-
-def reference_eligible(candidate: dict[str, Any], known: dict[str, dict[str, Any]]) -> bool:
-    return not candidate.get("out_of_scope") and not ledger_groups.refusal([candidate], known)
 
 
 @pytest.mark.feature("dispatcher-group-bounded")
@@ -518,7 +517,7 @@ def test_at_most_three_components_are_proposed_per_tick(asked: Any, store: Any) 
     assert calls == []
 
 
-def test_a_refused_group_write_goes_on_to_the_next_set(asked, store):
+def test_a_refused_group_write_goes_on_to_the_next_set(asked: Any, store: Any) -> None:
     asked(0.9, 0.9)
 
     class Refusing(GroupLedger):
