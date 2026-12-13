@@ -8,7 +8,7 @@ from scripts.swarm.store import DISPATCH, FULL, MASTER, OPERATOR, SwarmError
 COMMANDS = frozenset({"start", "pause", "stop", "close", "reopen", "set", "lift"})
 
 
-def holder(store, slug, who, environ=None):
+def holder(store: Any, slug: str, who: Any, environ: Any = None) -> str:
     name = store.names.resolve(who.name)
     if _live_master(store, who):
         return name

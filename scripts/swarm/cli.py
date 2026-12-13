@@ -2179,7 +2179,7 @@ def _queue_intent(store, args, agent, head):
         raise SwarmError(decision.reason)
 
 
-def _hotfix_master(store, args) -> bool:
+def _hotfix_master(store: Any, args: argparse.Namespace) -> bool:
     return _me(store, args).lane == MASTER
 
 
