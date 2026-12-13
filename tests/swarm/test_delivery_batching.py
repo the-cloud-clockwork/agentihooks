@@ -673,7 +673,11 @@ def test_readiness_snapshot_preserves_dynamic_generation_reads() -> None:
     rows = OfferedRows({"alone": task("alone", territory=())}, lambda: cast(Any, SimpleNamespace(get=generations.get)))
     view = readiness.Snapshot("", rows, {"tasks": list(rows.values())}, {}, "", lambda _: False, lambda _: True)
     generations["alone"] = SimpleNamespace(value=2)
-    assert readiness.generation(view.rows.get("alone")) == 2
+    recorded = view.rows.get("alone")
+    assert recorded is not None
+    assert readiness.generation(recorded) == 2
     assert [readiness.generation(row) for row in view.rows.values()] == [2]
     generations["alone"] = SimpleNamespace(value=3)
-    assert readiness.generation(view.rows.get("alone")) == 3
+    recorded = view.rows.get("alone")
+    assert recorded is not None
+    assert readiness.generation(recorded) == 3
