@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1503 · 2026-12-14
+
+### 2026-12-14 · e383ba1c33fb · #15906 · @agenticore-app
+
+**Preserve pending scope notifications and hold relayed scope**
+
+This change fixes a gap where settling a held scope could silently drop its pending notification: the release is now persisted as a receipt tied to the scope update, sent through the inbox using that receipt's identity, and only cleared once delivery succeeds, so interrupted sends can retry instead of losing state. It also makes verified operator relays hold their authorization metadata until checks settle rather than appending immediately, closing a correctness gap confirmed by the linked failing-then-passing test runs and full mutation coverage with zero surviving defects.
+
 ## v2.17.1499 · 2026-12-13
 
 ### 2026-12-13 · 02945d5f5a86 · #15882 · @agenticore-app
