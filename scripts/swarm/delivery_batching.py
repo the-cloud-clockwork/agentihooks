@@ -2,9 +2,10 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import Any
 
+from hooks import config
 from scripts.swarm import delivery_relations
 
-MAX_FILES = 100
+MAX_FILES = config.CODEREVIEW_FILELIMIT
 FENCE = (
     "state",
     "claimed_by",
