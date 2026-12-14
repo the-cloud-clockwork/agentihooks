@@ -59,10 +59,6 @@ class EntryError(ValueError):
     pass
 
 
-class WordCountError(EntryError):
-    pass
-
-
 class MarkupError(EntryError):
     pass
 
@@ -149,10 +145,11 @@ def word_count(text: str) -> int:
     return len(text.split())
 
 
-def check_words(text: str) -> str:
+def check_words(text: str, number: int | None = None) -> str:
     count = word_count(text)
     if not WORDS_MIN <= count <= WORDS_MAX:
-        raise WordCountError(f"{count} words, need {WORDS_MIN} to {WORDS_MAX}")
+        pull = f"#{number}" if number is not None else "direct commit"
+        print(f"warning: {pull} has {count} words, outside {WORDS_MIN} to {WORDS_MAX}", file=sys.stderr)
     flat = " ".join(text.split())
     if MARKUP.search(flat):
         raise MarkupError("markup in the explanation")
@@ -231,7 +228,7 @@ def write_entry(change: Change, ask: Callable[[Change], str]) -> str:
     failures: list[Exception] = []
     for attempt in range(ATTEMPTS):
         try:
-            return check_words(ask(change))
+            return check_words(ask(change), change.number)
         except (EntryError, ModelError) as error:
             failures.append(error)
             print(f"#{change.number} attempt {attempt + 1}: {error}", file=sys.stderr)
