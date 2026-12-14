@@ -14,9 +14,9 @@ from scripts.ci_mutation.killers import KillMemory, is_direct
 from scripts.ci_mutation.mutant_shards import function_name
 from scripts.ci_mutation.plan import (
     BATCH_RUNNERS,
+    MAX_RUNNER_WAVES,
+    MAX_SHARD_CEILING,
     MUTANT_SECONDS,
-    RUNNER_WAVES,
-    SHARD_CEILING,
     SHARD_SETUP_SECONDS,
     shard_capacity,
     shard_count,
@@ -214,7 +214,7 @@ def plan_shards(
     seconds = sum(costs[name] for name in sorted(costs))
     widest = max(map(len, units.values()), default=1)
     count = max(min(limit, widest), shard_count(seconds, len(items), target, limit, budget))
-    ceiling = max(count, min(SHARD_CEILING, len(items)))
+    ceiling = max(count, min(MAX_SHARD_CEILING, len(items)))
     capacity = shard_capacity(shard_workers(), budget)
     if wall is None:
         fits = (count for count in range(count, ceiling) if max(assign_units(items, units, count)[1]) <= capacity)
@@ -335,7 +335,7 @@ def untested_note(plan: dict[str, Any]) -> str:
 
 
 def budget_overrun(plan: dict[str, Any], budget: float) -> str:
-    """Describe a plan whose slowest shard cannot finish within the shard budget, or return an empty string."""
+    """Describe a plan whose slowest shard cannot finish at the maximum wave count, or return an empty string."""
     slowest: float = max(plan["shard_worker_seconds"])
     workers: int = plan["workers"]
     shard = shard_capacity(workers, budget)
@@ -353,12 +353,12 @@ def budget_overrun(plan: dict[str, Any], budget: float) -> str:
             " can grade it; shorten the tests that cover it."
         ) + untested_note(plan)
     total: float = plan["estimated_worker_seconds"]
-    capacity = SHARD_CEILING * shard
+    capacity = MAX_SHARD_CEILING * shard
     return (
         f"The slowest mutation shard needs {slowest:.0f} worker seconds, {slowest / workers:.0f} seconds on"
-        f" {workers} workers, {budgeted}. The change needs {total:.0f} worker seconds and {SHARD_CEILING} shards in"
-        f" {RUNNER_WAVES} waves of {BATCH_RUNNERS} runners hold at most {capacity:.0f}. Never split the delivery:"
-        " the master brings it to the operator."
+        f" {workers} workers, {budgeted}. The change needs {total:.0f} worker seconds and {MAX_SHARD_CEILING} shards"
+        f" in {MAX_RUNNER_WAVES} waves of {BATCH_RUNNERS} runners hold at most {capacity:.0f}. Never split the"
+        " delivery: the master brings it to the operator."
     ) + untested_note(plan)
 
 
