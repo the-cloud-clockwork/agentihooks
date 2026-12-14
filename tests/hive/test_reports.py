@@ -585,11 +585,12 @@ def test_tick_drops_a_finished_worker_once_its_hive_misses_the_live_window(
     assert kept == ([] if action == "retired" else [remote.agent.name])
 
 
-def test_lost_hive_worker_leaves_a_task_awaiting_merge_in_pull_request(remote):
-    from scripts.swarm import ready
+def test_lost_hive_worker_leaves_a_task_awaiting_merge_in_pull_request(remote, monkeypatch):
+    from scripts.swarm import ledger_events, ready
     from scripts.swarm.tick import SUSPECT
     from scripts.tick.steps import agents as agent_steps
 
+    monkeypatch.setattr(ledger_events, "view", lambda url: SimpleNamespace(state="OPEN", queued=True))
     remote.agent = replace(remote.agent, state=SUSPECT)
     remote.store.put_agent("fixture", remote.agent)
     _beat_hive(remote, LOST + 1)
@@ -607,6 +608,40 @@ def test_lost_hive_worker_leaves_a_task_awaiting_merge_in_pull_request(remote):
     remote.runtime.retire.assert_not_called()
     ledger.update_task.assert_not_called()
     assert rows["task"] == row
+    assert remote.store.agents("fixture") == []
+
+
+@pytest.mark.feature("swarm-tick-drop-lost-unqueued")
+def test_lost_hive_worker_reopens_its_task_awaiting_merge_while_the_pull_request_is_unqueued(remote, monkeypatch):
+    from scripts.swarm import ledger_events, ready, tick
+    from scripts.swarm.tick import SUSPECT
+    from scripts.tick.steps import agents as agent_steps
+
+    monkeypatch.setattr(ledger_events, "view", lambda url: SimpleNamespace(state="OPEN", queued=False))
+    remote.agent = replace(remote.agent, state=SUSPECT)
+    remote.store.put_agent("fixture", remote.agent)
+    _beat_hive(remote, LOST + 1)
+    remote.store.claim("fixture", "task", remote.agent.name, 60000)
+    pr_url = "https://github.com/o/r/pull/1"
+    ready.save(remote.store, "fixture", "task", {"url": pr_url, "agent": remote.agent.name})
+    row = {"state": "pr", "claimed_by": remote.agent.name, "pr_url": pr_url, "awaiting": ready.AWAITING}
+    rows = {"task": dict(row)}
+    ledger = Mock()
+    ledger.update_task.return_value = {"state": "open", "claimed_by": "", "awaiting": ""}
+    remote.runtime.retire = Mock(return_value=False)
+
+    actions = agent_steps._reap("fixture", remote.store, ledger, remote.runtime, rows, NOW)
+
+    assert actions == [f"retired {remote.agent.name}: its hive stopped reporting, task task reopened"]
+    ledger.update_task.assert_called_once_with(
+        "fixture",
+        "task",
+        {"state": "open", "claimed_by": "", "awaiting": ""},
+        if_state=tick.ACTIVE,
+        if_match={"claimed_by": remote.agent.name, "claim_generation": 0},
+    )
+    assert ready.record(remote.store, "fixture", "task") is None
+    assert (rows["task"]["state"], rows["task"]["pr_url"]) == ("open", pr_url)
     assert remote.store.agents("fixture") == []
 
 
