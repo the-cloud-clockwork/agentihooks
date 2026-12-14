@@ -22,7 +22,7 @@ def test_deliver_pending_scope() -> None:
         "wrapper events",
         "slow",
         "deliver-pending-scope-on-settle",
-        frozenset(),
+        frozenset({"ledger", "inbox"}),
     )
 
 
