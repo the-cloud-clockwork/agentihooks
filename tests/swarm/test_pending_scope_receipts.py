@@ -36,9 +36,9 @@ def test_release_receipts_are_valid_task_fields_and_compare_guards(release: dict
     ],
 )
 def test_malformed_release_receipts_are_refused_in_fields_and_guards(release: Any) -> None:
-    with pytest.raises(ValueError, match="pending_release"):
+    with pytest.raises(ValueError, match="^pending_release must hold id, address and text$"):
         delivery_scope.check_pending_comments({"pending_release": release})
-    with pytest.raises(ValueError, match="pending_release"):
+    with pytest.raises(ValueError, match="^if_match pending_release must hold id, address and text$"):
         delivery_scope.check_pending_guards({"pending_release": release})
 
 

@@ -146,7 +146,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return False
     marks = marks_of(op, {"quote": words})
     text = op["text"].strip()
-    held = {"op": "add", "thread": f"{op['item']}/{thread}", "id": op["id"], "by": "operator", "text": text, **marks}
+    held = {"op": "add", "thread": f"{op['item']}/{thread}", "id": op["id"], "text": text, **marks}
     if ledger_tasks.held_comment_op(doc, held, ctx):
         return True
     item[thread].append({"id": op["id"], "by": "operator", "at": ctx.at, "text": text, **marks})

@@ -215,6 +215,40 @@ def test_completion_does_not_clear_a_newer_release_receipt() -> None:
 
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
+@pytest.mark.parametrize("field", ["pending_scope", "pending_comments"])
+def test_an_unclaimed_conflicted_batch_is_not_reported_as_released(field: str) -> None:
+    delivery = Delivery([held(claimed_by="", pending_scope=[], pending_comments={}, pending_release={})])
+    delivery.doc["tasks"][0][field] = (
+        ["first"] if field == "pending_scope" else {"first": {"by": "operator", "text": "first"}}
+    )
+    update = delivery.update_task
+
+    def interleave(task_id: str, fields: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        task = delivery.doc["tasks"][0]
+        if field == "pending_scope":
+            task[field].append("later")
+        else:
+            task[field]["later"] = {"by": "operator", "text": "later"}
+        return update(task_id, fields, **kwargs)
+
+    delivery.update_task = interleave
+    assert delivery.run() == []
+    assert delivery.messages == {}
+    assert len(delivery.doc["tasks"][0][field]) == 2
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_a_retried_release_does_not_hide_the_next_task() -> None:
+    release = {"id": "retry", "address": "engineer@one", "text": "retry scope"}
+    delivery = Delivery(
+        [held("retry-task", pending_scope=[], pending_comments={}, pending_release=release), held("next-task")]
+    )
+    assert delivery.run() == ["released pending scope on tasks/retry-task", "released pending scope on tasks/next-task"]
+    assert len(delivery.messages) == 2
+    assert delivery.messages["retry"] == ("engineer@one", "retry scope")
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_pending_scope_step_declares_ledger_and_inbox_ports() -> None:
     step = next(s for s in registry.steps() if s.name == "deliver pending scope")
     assert step.effects == frozenset({"ledger", "inbox"})
