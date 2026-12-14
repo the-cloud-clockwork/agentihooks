@@ -544,3 +544,27 @@ def test_the_transport_poll_uses_the_remaining_deadline_and_cancels_its_timer(
     conn.recv_bytes.assert_called_once_with(worker.reply_limit)
     timer.start.assert_called_once_with()
     timer.cancel.assert_called_once_with()
+
+
+@pytest.mark.feature("bounded-cpu-worker")
+def test_a_poll_that_times_out_before_its_timer_fires_raises_its_own_timeout_and_replaces_the_child(
+    worker: cpu_worker.Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn = Mock(spec=Connection, closed=False)
+    conn.poll.return_value = False
+    replaced = Mock()
+    timer = Mock()
+    timer_factory = Mock(return_value=timer)
+    monkeypatch.setattr(worker, "_started", lambda: conn)
+    monkeypatch.setattr(worker, "_replace", replaced)
+    monkeypatch.setattr(cpu_worker.threading, "Timer", timer_factory)
+    with pytest.raises(cpu_worker.WorkerTimeout) as raised:
+        worker._run(ECHO, "payload", Deadline.after(7, clock=lambda: 0.0))
+    assert str(raised.value) == f"job {ECHO} gave no reply before its deadline"
+    assert raised.value.__cause__ is None
+    assert not timer_factory.call_args.args[2][1].is_set()
+    conn.poll.assert_called_once_with(7)
+    conn.recv_bytes.assert_not_called()
+    replaced.assert_called_once_with()
+    timer.start.assert_called_once_with()
+    timer.cancel.assert_called_once_with()

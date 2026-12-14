@@ -17,6 +17,7 @@ from _pytest.config import default_plugins
 
 from scripts import ci_gate_queue
 from tests import refresh_durations
+from tests.helpers.workflow_yaml import load_yaml
 from tests.refresh_durations import ci_run_ids, ci_samples, median_durations
 
 pytestmark = pytest.mark.unit
@@ -26,7 +27,7 @@ _EQUIVALENCE = _ROOT / "tests/swarm_ledger/equivalence.sh"
 
 
 def _pytest_command() -> str:
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = load_yaml(_ROOT / ".github/workflows/test.yml")
     step = next(step for step in workflow["jobs"]["unit"]["steps"] if step.get("name") == "Run tests")
     return next(line for line in step["run"].splitlines() if "pytest.main" in line)
 
@@ -49,18 +50,18 @@ def _rearms_hung_test_dump(fixture: ast.FunctionDef) -> bool:
 def _slowest_committed_test(skip_rearmed: bool = True, skip_own_timeout: bool = False) -> float:
     rearmed = {
         path.relative_to(_ROOT).as_posix()
-        for path in (_ROOT / "tests").rglob("test_*.py")
+        for path, source in ((path, path.read_text()) for path in (_ROOT / "tests").rglob("test_*.py"))
         if skip_rearmed
-        and any(
-            isinstance(node, ast.FunctionDef) and _rearms_hung_test_dump(node)
-            for node in ast.parse(path.read_text()).body
-        )
+        and "dump_traceback_later" in source
+        and any(isinstance(node, ast.FunctionDef) and _rearms_hung_test_dump(node) for node in ast.parse(source).body)
         or skip_own_timeout
+        and "pytestmark" in source
+        and "timeout" in source
         and any(
             isinstance(node, ast.Assign)
             and any(isinstance(target, ast.Name) and target.id == "pytestmark" for target in node.targets)
             and any(isinstance(call, ast.Attribute) and call.attr == "timeout" for call in ast.walk(node.value))
-            for node in ast.parse(path.read_text()).body
+            for node in ast.parse(source).body
         )
     }
     return max(
@@ -139,7 +140,7 @@ def test_unit_shards_block_only_real_plugins():
 
 
 def _setup_python_steps(job: str) -> list[dict]:
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = load_yaml(_ROOT / ".github/workflows/test.yml")
     return [s for s in workflow["jobs"][job]["steps"] if s.get("uses", "").startswith("actions/setup-python")]
 
 
@@ -151,15 +152,13 @@ def test_lint_setup_python_caches_pip_keyed_on_pyproject():
 
 
 def _tests_workflow_steps() -> list[dict]:
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = load_yaml(_ROOT / ".github/workflows/test.yml")
     steps = [step for job in workflow["jobs"].values() for step in job.get("steps", [])]
     actions = {
         step["uses"].split(".github/actions/")[1] for step in steps if ".github/actions/" in step.get("uses", "")
     }
     for action in actions:
-        steps += yaml.safe_load((_ROOT / ".github/actions" / action / "action.yml").read_text())["runs"].get(
-            "steps", []
-        )
+        steps += load_yaml(_ROOT / ".github/actions" / action / "action.yml")["runs"].get("steps", [])
     return steps
 
 
@@ -175,12 +174,12 @@ def test_tests_workflow_cache_restores_bound_download_timeout():
 
 
 def test_every_delivery_upload_uses_the_bounded_retry_action():
-    action = yaml.safe_load((_ROOT / ".github/actions/retry-upload/action.yml").read_text())
+    action = load_yaml(_ROOT / ".github/actions/retry-upload/action.yml")
     default = int(action["inputs"]["attempt-seconds"]["default"])
     assert 0 < default <= 120
     pending = []
     for path in (_ROOT / ".github/workflows").glob("*.y*ml"):
-        workflow = yaml.safe_load(path.read_text())
+        workflow = load_yaml(path)
         triggers = workflow.get("on", workflow.get(True, {}))
         push = triggers.get("push") or {}
         dev_push = (
@@ -198,7 +197,7 @@ def test_every_delivery_upload_uses_the_bounded_retry_action():
         if path in seen:
             continue
         seen.add(path)
-        workflow = yaml.safe_load(path.read_text())
+        workflow = load_yaml(path)
         for name, job in workflow["jobs"].items():
             uses = job.get("uses", "")
             if uses.startswith("./.github/workflows/"):
@@ -216,7 +215,7 @@ def test_every_delivery_upload_uses_the_bounded_retry_action():
 
 
 def test_nats_server_download_retries_fit_inside_every_step_timeout():
-    action = yaml.safe_load((_ROOT / ".github/actions/nats-server/action.yml").read_text())
+    action = load_yaml(_ROOT / ".github/actions/nats-server/action.yml")
     lines = [line for step in action["runs"]["steps"] for line in step.get("run", "").splitlines()]
     curl = next(line.split() for line in lines if line.strip().startswith("curl "))
     flags = {flag: curl[i + 1] for i, flag in enumerate(curl[:-1]) if flag.startswith("--")}
@@ -229,7 +228,7 @@ def test_nats_server_download_retries_fit_inside_every_step_timeout():
         step
         for pattern in ("*.yml", "*.yaml")
         for workflow in (_ROOT / ".github/workflows").glob(pattern)
-        for job in (yaml.safe_load(workflow.read_text()).get("jobs") or {}).values()
+        for job in (load_yaml(workflow).get("jobs") or {}).values()
         for step in job.get("steps", [])
         if step.get("uses", "").endswith("/actions/nats-server")
     ]
@@ -240,7 +239,7 @@ def test_nats_server_download_retries_fit_inside_every_step_timeout():
 
 
 def _nats_server_steps() -> dict[str, dict]:
-    action = yaml.safe_load((_ROOT / ".github/actions/nats-server/action.yml").read_text())
+    action = load_yaml(_ROOT / ".github/actions/nats-server/action.yml")
     return {step["name"]: step for step in action["runs"]["steps"]}
 
 
@@ -368,7 +367,7 @@ def test_unit_setup_python_restores_no_pip_cache():
 
 
 def _unit_step_index(predicate) -> tuple[int, dict]:
-    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]["steps"]
+    steps = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["unit"]["steps"]
     (index,) = [i for i, s in enumerate(steps) if predicate(s)]
     return index, steps[index]
 
@@ -378,7 +377,7 @@ _TEST_ENV_KEY = "./.github/actions/test-env-key"
 
 def _test_env_key_step() -> dict:
     """Return the one step of the shared action that names the test environment key."""
-    action = yaml.safe_load((_ROOT / ".github/actions/test-env-key/action.yml").read_text())
+    action = load_yaml(_ROOT / ".github/actions/test-env-key/action.yml")
     (step,) = action["runs"]["steps"]
     return step
 
@@ -422,7 +421,7 @@ def test_unit_restores_one_venv_per_interpreter_and_dependency_files() -> None:
 
 
 def test_records_name_the_test_environment_when_a_self_hosted_runner_skips_its_restore() -> None:
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = load_yaml(_ROOT / ".github/workflows/test.yml")
     jobs = workflow["jobs"]
     for name in ("collect", "test-count", "unit", "unit-selected"):
         restore = next(step for step in jobs[name]["steps"] if step.get("id") == "venv")
@@ -457,7 +456,7 @@ def test_unit_tests_run_from_the_venv():
 
 
 def test_only_the_first_shard_installs_the_pinned_codex_cli_and_requires_its_live_test():
-    job = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]
+    job = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["unit"]
     release = job["env"]["CODEX_RELEASE"]
     assert re.fullmatch(r"rust-v\d+\.\d+\.\d+", release)
     only = "matrix.python-version == '3.12' && matrix.shard == 1"
@@ -483,8 +482,8 @@ def test_only_the_first_shard_installs_the_pinned_codex_cli_and_requires_its_liv
 
 def test_main_seeds_the_codex_cache_that_unit_shards_restore():
     workflows = _ROOT / ".github/workflows"
-    jobs = yaml.safe_load((workflows / "test.yml").read_text())["jobs"]
-    seed_workflow = yaml.safe_load((workflows / "codex-cache.yml").read_text())
+    jobs = load_yaml(workflows / "test.yml")["jobs"]
+    seed_workflow = load_yaml(workflows / "codex-cache.yml")
     triggers = seed_workflow[True]
     assert "schedule" in triggers
     assert triggers["push"]["branches"] == ["main"]
@@ -505,7 +504,7 @@ def test_main_seeds_the_codex_cache_that_unit_shards_restore():
 
 
 def test_main_seeds_the_nats_server_cache_that_unit_shards_restore():
-    steps = yaml.safe_load((_ROOT / ".github/workflows/codex-cache.yml").read_text())["jobs"]["seed"]["steps"]
+    steps = load_yaml(_ROOT / ".github/workflows/codex-cache.yml")["jobs"]["seed"]["steps"]
     names = [step.get("name") for step in steps]
     take = steps[names.index("Take the nats server action")]
     seed = steps[names.index("Seed the pinned nats server")]
@@ -540,7 +539,7 @@ def test_queue_environment_matches_the_baked_browser_and_invalidates_old_venvs()
 def test_every_job_sharing_the_test_environment_installs_the_baked_browser_version() -> None:
     sharing, unpinned = [], []
     for path in sorted((_ROOT / ".github/workflows").glob("*.yml")):
-        for name, job in (yaml.safe_load(path.read_text())["jobs"] or {}).items():
+        for name, job in (load_yaml(path)["jobs"] or {}).items():
             if any(step.get("uses") == _TEST_ENV_KEY for step in job.get("steps", [])):
                 sharing.append(f"{path.name}:{name}")
                 if (job.get("env") or {}).get(
@@ -593,13 +592,13 @@ def test_queue_browser_setup_cannot_enter_the_downloading_action():
 
 
 def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> None:
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    jobs = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]
     callers = {
         name: job["steps"] for name, job in jobs.items() if any(s.get("id") == "venv" for s in job.get("steps", []))
     }
     recorder_path = _ROOT / ".github/workflows/count-record.yml"
     if recorder_path.exists():
-        recorder = yaml.safe_load(recorder_path.read_text())["jobs"]["count-record"]
+        recorder = load_yaml(recorder_path)["jobs"]["count-record"]
         assert "count-record" not in jobs
         jobs["count-record"] = recorder
         callers["count-record"] = recorder["steps"]
@@ -652,7 +651,7 @@ def test_unit_matrix_runs_one_shard_per_split() -> None:
     _, step = _unit_step_index(lambda s: s.get("name") == "Run tests")
     split = r"^\$\{\{ matrix\.shard \}\}/\$\{\{ matrix\.python-version == '3\.12' && (\d+) \|\| (\d+) \}\}$"
     coverage_shards, plain_shards = (int(count) for count in re.search(split, step["env"]["SHARD"]).groups())
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = load_yaml(_ROOT / ".github/workflows/test.yml")
     matrix = workflow["jobs"]["unit"]["strategy"]["matrix"]
     excluded = {(entry["python-version"], entry["shard"]) for entry in matrix.get("exclude", []) if "shard" in entry}
     assert matrix["python-version"] == ["3.12"]
@@ -744,7 +743,7 @@ def test_the_timeout_bound_skips_only_a_file_that_sets_its_own_timeout(tmp_path,
 
 
 def test_tests_keep_dev_pull_request_and_integration_triggers():
-    triggers = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())[True]
+    triggers = load_yaml(_ROOT / ".github/workflows/test.yml")[True]
     assert set(triggers["pull_request"]["branches"]) in ({"dev", "main"}, {"dev"})
     assert triggers["push"]["branches"] == ["dev"]
     assert triggers["merge_group"] == {"types": ["checks_requested"]}
@@ -767,7 +766,7 @@ def _browser_install(steps):
 def _browser_setup_steps(steps):
     install = _browser_install(steps)
     if "uses" in install:
-        action = yaml.safe_load((_ROOT / ".github/actions/browser-cache/action.yml").read_text())
+        action = load_yaml(_ROOT / ".github/actions/browser-cache/action.yml")
         return action["runs"]["steps"]
     return steps
 
@@ -792,7 +791,7 @@ def test_queued_merges_select_artifact_checks_against_the_queue_base():
 def _mutation_workflow():
     separate = _ROOT / ".github/workflows/mutation.yml"
     path = separate if separate.is_file() else _ROOT / ".github/workflows/test.yml"
-    return yaml.safe_load(path.read_text())
+    return load_yaml(path)
 
 
 def test_mutation_job_installs_chromium_before_mutating():
@@ -843,19 +842,15 @@ def test_mutation_browser_dependencies_use_the_responsive_mirror():
 
 
 def test_lint_and_equivalence_browser_installs_have_the_same_timeout():
-    lint = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["lint-actions"]["steps"]
-    equivalence = yaml.safe_load((_ROOT / ".github/workflows/equivalence.yml").read_text())["jobs"][
-        "ledger-equivalence"
-    ]["steps"]
+    lint = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["lint-actions"]["steps"]
+    equivalence = load_yaml(_ROOT / ".github/workflows/equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
     for steps in (lint, equivalence):
         assert _browser_install(steps)["timeout-minutes"] == 6
 
 
 def test_lint_and_equivalence_browser_setup_uses_the_working_mirror():
-    lint = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["lint-actions"]["steps"]
-    equivalence = yaml.safe_load((_ROOT / ".github/workflows/equivalence.yml").read_text())["jobs"][
-        "ledger-equivalence"
-    ]["steps"]
+    lint = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["lint-actions"]["steps"]
+    equivalence = load_yaml(_ROOT / ".github/workflows/equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
     for steps in (lint, equivalence):
         setup = _browser_setup_steps(steps)
         mirror = next(step for step in setup if step.get("name") == "Use the Ubuntu archive for browser dependencies")
@@ -958,9 +953,7 @@ def test_equivalence_compares_against_the_dev_parent_of_the_tested_merge(tmp_pat
 
 
 def _equivalence_steps() -> list[dict]:
-    return yaml.safe_load((_ROOT / ".github/workflows/equivalence.yml").read_text())["jobs"]["ledger-equivalence"][
-        "steps"
-    ]
+    return load_yaml(_ROOT / ".github/workflows/equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
 
 
 def _equivalence_group(name: str) -> str:
@@ -968,7 +961,7 @@ def _equivalence_group(name: str) -> str:
 
 
 def test_equivalence_runs_only_on_ledger_pull_requests_without_a_body_marker():
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/equivalence.yml").read_text())
+    workflow = load_yaml(_ROOT / ".github/workflows/equivalence.yml")
     job = workflow["jobs"]["ledger-equivalence"]
     assert "if" not in job
     assert all("pull_request.body" not in str(step.get("if", "")) for step in job["steps"])
@@ -1007,7 +1000,7 @@ def test_workflow_badges_point_at_existing_workflows(doc):
 
 
 def _workflow() -> dict:
-    return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    return load_yaml(_ROOT / ".github/workflows/test.yml")
 
 
 def test_shards_wait_only_on_the_durations_lookup() -> None:
@@ -1068,6 +1061,7 @@ def test_split_rejects_a_failed_collection_before_reading_any_artifact(tmp_path,
     (binary / "sleep").write_text("#!/usr/bin/env bash\n")
     for stub in binary.iterdir():
         stub.chmod(0o755)
+    (binary / "python").symlink_to(sys.executable)
     outcome = subprocess.run(
         ["bash", "-e", "-c", guard["run"]],
         env=dict(
@@ -1110,6 +1104,7 @@ def test_split_starts_once_the_early_collection_upload_succeeds_while_the_collec
     (binary / "sleep").write_text("#!/usr/bin/env bash\n")
     for stub in binary.iterdir():
         stub.chmod(0o755)
+    (binary / "python").symlink_to(sys.executable)
     outcome = subprocess.run(
         ["bash", "-e", "-c", guard["run"]],
         env=dict(
@@ -1142,7 +1137,7 @@ def test_split_waits_on_the_collect_step_that_uploads_the_collection_it_download
 
 
 def _await_steps():
-    return yaml.safe_load((_ROOT / ".github/actions/await-download/action.yml").read_text())["runs"]["steps"]
+    return load_yaml(_ROOT / ".github/actions/await-download/action.yml")["runs"]["steps"]
 
 
 def test_a_fork_split_waits_for_the_collection_instead_of_polling_without_a_token():
@@ -1602,7 +1597,7 @@ def test_samples_refresh_refuses_a_run_that_kept_no_durations(tmp_path, monkeypa
 
 
 def test_refresh_durations_names_missing_shards_from_the_push_unit_matrix():
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = load_yaml(_ROOT / ".github/workflows/test.yml")
     matrix = workflow["jobs"]["unit"]["strategy"]["matrix"]
     assert matrix["python-version"] == list(refresh_durations.VERSIONS)
     assert matrix["shard"] == list(range(1, refresh_durations.SHARDS + 1))
@@ -2254,7 +2249,7 @@ def test_the_pull_request_tests_run_is_the_only_mutation_source() -> None:
     named = [path.name for path in workflows if re.search("mutation.preflight", path.read_text(), re.IGNORECASE)]
     assert named == []
     for path in workflows:
-        events = yaml.safe_load(path.read_text()).get(True) or {}
+        events = load_yaml(path).get(True) or {}
         if isinstance(events, (str, list)):
             events = dict.fromkeys([events] if isinstance(events, str) else events)
         push = events.get("push") if "push" in events else {"branches": []}
@@ -2712,7 +2707,7 @@ def _planner_third_party() -> set[str]:
 
 
 def test_mutation_plan_installs_only_what_the_planner_imports_at_the_project_pins() -> None:
-    plan = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["mutation-plan"]
+    plan = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["mutation-plan"]
     (install,) = [step for step in plan["steps"] if step.get("name") == "Install dependencies"]
     lock = (_ROOT / ".github/test-requirements.lock").read_text().splitlines()
     pinned = dict(line.split(" ", 1)[0].split("==", 1) for line in lock if "==" in line and not line.startswith("#"))
@@ -2797,7 +2792,7 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
 
 
 def test_jobs_on_the_pull_request_head_run_local_actions_from_the_workflow_revision() -> None:
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    jobs = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]
     head = "${{ github.event.pull_request.head.sha }}"
     local = {
         name: [step for step in job["steps"] if step.get("uses", "").startswith("./.")]
@@ -2884,7 +2879,7 @@ def test_a_head_that_predates_the_local_actions_gets_them_from_the_workflow_revi
     git("checkout", "-q", "--detach", head)
     assert not (tmp_path / ".github/actions").exists()
 
-    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["mutation-stats"]["steps"]
+    steps = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["mutation-stats"]["steps"]
     take = next(s for s in steps if s.get("name") == "Take the local actions from the workflow revision")
     run_env = {**env, "GITHUB_SHA": workflow_sha}
     subprocess.run(["bash", "-euo", "pipefail", "-c", take["run"]], cwd=tmp_path, env=run_env, check=True)
@@ -2978,7 +2973,7 @@ def test_lint_keeps_the_pinned_archive_on_the_same_antoncore_app():
 
 @pytest.mark.feature("queue-shards-balance-cpu-seconds")
 def test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations() -> None:
-    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]["steps"]
+    steps = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["unit"]["steps"]
     run = next(step for step in steps if step.get("name") == "Run tests")["run"]
     upload = next(step for step in steps if step.get("name") == "Upload durations")
     assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json " in run
