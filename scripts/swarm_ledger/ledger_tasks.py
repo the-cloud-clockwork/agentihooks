@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import Any, TypeGuard, cast
+from typing import Any, TypeGuard
 
 import ledger_comments
 import ledger_kinds
@@ -238,10 +238,10 @@ def _check_outage(by: str, fields: dict[str, Any]) -> None:
     value = fields["batching_outage"]
     if not isinstance(value, dict):
         raise ValueError("outage admission evidence must be an object")
-    proof = cast(dict[str, Any], value)
+    proof: dict[str, Any] = {**value}
     if not by.startswith("master@") or proof.get("approved_by") != by:
         raise ValueError("only the current master may record outage admission evidence")
-    if not delivery_batching.outage(fields, str(proof.get("head", ""))):
+    if not delivery_batching.outage(fields, str(proof.get("head"))):
         raise ValueError("outage admission needs an incident, proof, exact head and master approval")
 
 

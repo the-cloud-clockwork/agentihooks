@@ -233,6 +233,55 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
     assert ledger_tasks.UPDATABLE[-4:] == ("recovery", "review_rounds", "review_readers", "batching_outage")
 
 
+OUTAGE = {
+    "incident": "https://status.example/incidents/one",
+    "evidence": "https://status.example/proofs/one",
+    "head": "abc",
+    "approved_by": "master@sw",
+}
+
+
+def outage_update(by: str, value: object) -> dict[str, object]:
+    return {"op": "task_update", "id": "u1", "by": by, "item": "tasks/t1", "fields": {"batching_outage": value}}
+
+
+@pytest.mark.feature("delivery-queue-admission")
+def test_the_current_master_records_checked_outage_evidence() -> None:
+    ledger_tasks.check(outage_update("master@sw", OUTAGE))
+
+
+@pytest.mark.parametrize(
+    ("by", "value", "refusal"),
+    [
+        ("master@sw", "outage", "outage admission evidence must be an object"),
+        (
+            "engineer@sw",
+            {**OUTAGE, "approved_by": "engineer@sw"},
+            "only the current master may record outage admission evidence",
+        ),
+        (
+            "master@sw",
+            {**OUTAGE, "approved_by": "master@other"},
+            "only the current master may record outage admission evidence",
+        ),
+        (
+            "master@sw",
+            {**OUTAGE, "incident": "http://status.example/incidents/one"},
+            "outage admission needs an incident, proof, exact head and master approval",
+        ),
+        (
+            "master@sw",
+            {key: OUTAGE[key] for key in ("incident", "evidence", "approved_by")},
+            "outage admission needs an incident, proof, exact head and master approval",
+        ),
+    ],
+)
+@pytest.mark.feature("delivery-queue-admission")
+def test_unchecked_outage_evidence_is_refused(by: str, value: object, refusal: str) -> None:
+    with pytest.raises(ValueError, match=f"^{refusal}$"):
+        ledger_tasks.check(outage_update(by, value))
+
+
 @pytest.mark.parametrize(
     ("task", "refusal"),
     [

@@ -24,7 +24,12 @@
     "tests/swarm/test_delivery_batching.py::test_a_pull_request_no_task_owns_is_refused",
     "tests/swarm/test_delivery_batching.py::test_an_unreadable_ledger_refuses_the_queue",
     "tests/swarm/test_delivery_batching.py::test_queue_admission_uses_explicit_journal_swarm",
-    "tests/swarm/test_delivery_batching.py::test_client_uses_one_projected_relation_query"
+    "tests/swarm/test_delivery_batching.py::test_client_uses_one_projected_relation_query",
+    "tests/swarm/test_delivery_batching.py::test_squash_admission_uses_explicit_journal_swarm",
+    "tests/swarm/test_delivery_batching.py::test_an_outage_on_a_later_owned_task_is_found_past_an_unowned_sibling",
+    "tests/swarm/test_delivery_batching.py::test_a_lone_delivery_with_a_broken_merge_link_has_no_checked_owner",
+    "tests/swarm_ledger/test_task_state_guard.py::test_the_current_master_records_checked_outage_evidence",
+    "tests/swarm_ledger/test_task_state_guard.py::test_unchecked_outage_evidence_is_refused"
   ],
   "rules": [
     "delivery-cli-journal-scope-bypass",

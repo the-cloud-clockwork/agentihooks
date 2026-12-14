@@ -224,7 +224,7 @@ def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> di
             selected: dict[str, dict[str, Any]] = {}
             for task in subjects:
                 selected.update((row["id"], row) for row in ledger.delivery_siblings(slug, task["id"]))
-            rows = list(selected.values())
+            rows.extend(selected.values())
         except (OSError, ValueError, KeyError) as exc:
             raise SwarmError(f"sibling evidence is unreadable: {exc}") from exc
     return delivery_batching.admission(raw, rows, {task["id"] for task in subjects})
