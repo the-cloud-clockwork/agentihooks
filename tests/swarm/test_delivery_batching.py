@@ -1241,11 +1241,21 @@ def test_delivery_context_and_installed_planner_agree() -> None:
 
 @pytest.mark.feature("delivery-queue-admission")
 def test_a_small_sibling_delivery_cannot_squash(monkeypatch: pytest.MonkeyPatch) -> None:
-    _batched(monkeypatch, [related("first", pr_url=URL), related("second", state="pr")])
+    targets: list[tuple[str, str]] = []
+
+    class Targeted(BatchLedger):
+        def tasks_targeting(self, slug: str, url: str) -> list[dict[str, Any]]:
+            targets.append((slug, url))
+            return super().tasks_targeting(slug, url)
+
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    rows = [related("first", pr_url=URL), related("second", state="pr")]
+    monkeypatch.setattr(ledger_client, "LedgerClient", client_class(Targeted(rows)))
     github = SizedGitHub(9)
     github.queue = None
     with pytest.raises(SwarmError, match="sibling"):
         merge_queue.operate("queue", URL, github)
+    assert targets == [("sw", URL)]
     assert not github.enqueued
     assert not github.merged
 
@@ -1330,7 +1340,9 @@ def test_missing_size_is_never_an_isolated_exception(size: Any, monkeypatch: pyt
 
     _batched(monkeypatch, [related("first", pr_url=URL)])
     github = Unmeasured(9)
-    with pytest.raises(SwarmError, match="size"):
+    with pytest.raises(
+        SwarmError, match="^delivery size is unverified; read unique changed files on the observed pull request head$"
+    ):
         merge_queue.operate("queue", URL, github)
     assert not github.enqueued
     assert not github.merged
@@ -1340,7 +1352,9 @@ def test_missing_size_is_never_an_isolated_exception(size: Any, monkeypatch: pyt
 def test_incomplete_sibling_evidence_holds_small_delivery(monkeypatch: pytest.MonkeyPatch) -> None:
     _batched(monkeypatch, [related("first", pr_url=URL), {"id": "unknown", "batching_unknown": 1}])
     github = SizedGitHub(9)
-    with pytest.raises(SwarmError, match="evidence"):
+    with pytest.raises(
+        SwarmError, match="^sibling evidence is incomplete; missing identity cannot establish isolation$"
+    ):
         merge_queue.operate("queue", URL, github)
     assert not github.enqueued
     assert not github.merged

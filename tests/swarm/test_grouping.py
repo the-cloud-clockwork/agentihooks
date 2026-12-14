@@ -1,11 +1,11 @@
 import random
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
-from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult, runner
+from hooks.classifier import ClassifierUnavailable, runner
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
 from scripts.swarm import grouping
@@ -78,11 +78,9 @@ def asked(monkeypatch):
     calls = []
 
     def answer(*probabilities):
-        def run(name: str, state: Any, params: dict[str, Any] | None = None, **kw: Any) -> DecisionResult:
-            calls.append((name, state, params, kw))
-            return DecisionResult(
-                {f"group_{i}": Answer("noul", noul=p) for i, p in enumerate(probabilities)}, "unit-test"
-            )
+        def run(*args: Any, **kw: Any) -> NoReturn:
+            calls.append((args, kw, probabilities))
+            raise ClassifierUnavailable("grouping asked the classifier")
 
         monkeypatch.setattr(runner, "run", run)
         return calls

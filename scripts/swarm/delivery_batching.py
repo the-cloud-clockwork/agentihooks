@@ -1,6 +1,6 @@
 from collections.abc import Collection, Mapping, Sequence
 from copy import deepcopy
-from typing import Any, cast
+from typing import Any
 from urllib.parse import urlsplit
 
 from scripts.swarm import delivery_relations
@@ -125,7 +125,7 @@ def outage(row: Mapping[str, Any], head: str) -> dict[str, Any]:
     value = row.get("batching_outage")
     if not isinstance(value, dict):
         return {}
-    proof = cast(dict[str, Any], value)
+    proof: dict[str, Any] = {**value}
     if set(proof) != {"incident", "evidence", "head", "approved_by"}:
         return {}
     if (

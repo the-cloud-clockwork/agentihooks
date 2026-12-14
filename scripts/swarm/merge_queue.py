@@ -212,7 +212,7 @@ def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> di
 
     from scripts.swarm.ledger_client import LedgerClient
 
-    slug = (getattr(journal, "context", None) or {}).get("swarm") or os.environ.get("AGENTIHOOKS_SWARM", "")
+    slug = (getattr(journal, "context", None) or {}).get("swarm") or os.environ.get("AGENTIHOOKS_SWARM")
     rows: list[dict[str, Any]] = []
     subjects: list[dict[str, Any]] = []
     if slug:
