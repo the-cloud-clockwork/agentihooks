@@ -210,6 +210,50 @@ def test_the_highest_ranked_task_leads():
     assert ids(found) == [["c", "b", "a"]]
 
 
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_component_with_an_ownerless_member_is_not_grouped() -> None:
+    assert list(grouping.candidates(doc(task("a"), task("b"), task("m", merged_into="a")))) == []
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+@pytest.mark.parametrize("flight", [{"claimed_by": "engineer@abcdef-0001"}, {"branch": "engineer-abcdef-0001"}])
+def test_in_flight_work_leads_over_a_higher_ranked_open_task(flight: dict[str, Any]) -> None:
+    assert ids(grouping.candidates(doc(task("a", rank="urgent"), task("b", **flight)))) == [["b", "a"]]
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_component_across_repositories_is_skipped_and_the_next_one_groups() -> None:
+    repo = {"repository_ids": ["github.com/acme/app"]}
+    found = grouping.candidates(
+        doc(
+            task("a", group_members=["m"]),
+            task("m", merged_into="a", **repo),
+            task("b", **repo),
+            task("p", territory=["hooks/classifier"]),
+            task("q", territory=["hooks/classifier"]),
+        )
+    )
+    assert ids(found) == [["p", "q"]]
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_component_at_exactly_twenty_intended_files_groups() -> None:
+    first = [f"scripts/first_{n}.py" for n in range(10)]
+    second = [f"scripts/second_{n}.py" for n in range(10)]
+    found = grouping.candidates(doc(task("a", intended_files=first), task("b", intended_files=second)))
+    assert ids(found) == [["a", "b"]]
+    past = doc(task("a", intended_files=first), task("b", intended_files=[*second, "scripts/second_extra.py"]))
+    assert list(grouping.candidates(past)) == []
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_component_trimmed_to_one_delivery_is_skipped_and_the_next_one_groups() -> None:
+    members = [task(f"m{n}", merged_into="lead") for n in range(4)]
+    lead = task("lead", group_members=[row["id"] for row in members])
+    others = [task("p", territory=["hooks/classifier"]), task("q", territory=["hooks/classifier"])]
+    assert ids(grouping.candidates(doc(lead, *members, task("x"), *others))) == [["p", "q"]]
+
+
 AREAS = (
     "scripts",
     "scripts/swarm",
@@ -445,6 +489,15 @@ def test_full_autonomy_applies_too(asked, store):
     ledger = GroupLedger([])
     grouping.group_pass("sw", store.update("sw", autonomy="full"), store, ledger, doc(task("a"), task("b")))
     assert ledger.groups == [("a", ["b"])]
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_claimed_member_turns_a_delegate_fold_into_a_proposal(store: Any) -> None:
+    ledger = GroupLedger([])
+    tasks = doc(task("a"), task("b", claimed_by="engineer@abcdef-0001"))
+    actions = grouping.group_pass("sw", store.update("sw", autonomy="delegate"), store, ledger, tasks)
+    assert ledger.groups == []
+    assert actions == ["proposed grouping tasks a under b"]
 
 
 @pytest.mark.parametrize("autonomy", ["manual", "assist"])

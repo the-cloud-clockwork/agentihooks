@@ -117,14 +117,12 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
             continue
         if files is None:
             totals = accumulate(owners.count(row["id"]) for row in group)
-            group = [row for row, total in zip(group, totals, strict=True) if total <= ledger_groups.MAX_TASKS]
+            group = group[: sum(total <= ledger_groups.MAX_TASKS for total in totals)]
         else:
             group = group[: ledger_groups.MAX_TASKS]
         if len(group) < 2:
             continue
-        compatible = [
-            {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""} for row in group
-        ]
+        compatible = [{**row, "state": "open", "claimed_by": "", "group_members": []} for row in group]
         if not ledger_groups.refusal(compatible, lookup.rows, ledger_groups.FOLD_CEILING):
             yield group
 
