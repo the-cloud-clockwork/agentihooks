@@ -19,14 +19,14 @@ jobs:
       matrix:
         revision: [base, head]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: proof
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.revision == 'base' && inputs.base || github.sha }}
           path: replay
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Set up uv
@@ -52,7 +52,7 @@ jobs:
           python -m pytest tests/swarm_ledger/row_memory_replay.py -n 0 -s --tb=short
       - name: Retain every RSS sample
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: row-memory-${{ matrix.revision }}
           path: row-memory-${{ matrix.revision }}.json
