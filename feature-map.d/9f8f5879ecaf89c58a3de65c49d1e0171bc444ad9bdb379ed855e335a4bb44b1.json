@@ -30,7 +30,10 @@
     "tests/swarm/test_delivery_batching.py::test_intended_files_are_unknown_when_any_row_has_no_estimate",
     "tests/swarm_ledger/test_task_group.py::test_the_server_schema_takes_a_fenced_group_with_its_transfers",
     "tests/swarm_ledger/test_task_group.py::test_a_malformed_fence_or_transfer_is_refused",
-    "tests/swarm_ledger/test_task_group.py::test_a_complete_fence_with_transfers_passes_the_shape_check"
+    "tests/swarm_ledger/test_task_group.py::test_a_complete_fence_with_transfers_passes_the_shape_check",
+    "tests/swarm/test_delivery_batching.py::test_a_transfer_entry_that_is_not_an_object_is_refused_with_no_write",
+    "tests/swarm/test_delivery_batching.py::test_an_identical_retry_over_a_changed_member_is_refused_with_no_write",
+    "tests/swarm/test_delivery_batching.py::test_an_identical_retry_without_a_fence_over_grouped_work_is_refused"
   ],
   "rules": [
     "delivery-transfer-fence-bypass"

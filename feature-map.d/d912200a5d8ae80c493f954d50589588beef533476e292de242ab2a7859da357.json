@@ -1,0 +1,34 @@
+{
+  "id": "delivery-queue-admission",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-fold-queue-admission",
+  "behaviour": "The merge queue refuses a delivery whose changed file count is unread or above twenty, and a sibling delivery under ten files, before it enqueues or squashes. It admits a checked isolated delivery or a master approved outage on the exact head, rechecks siblings inside the final enqueue step so a late sibling refuses the retry, and reads siblings in one projected ledger query scoped to the journal's swarm. The delivery summary and the packaged planner guidance name the same rule.",
+  "seam": "merge_queue.operate queue path through batching_admission, delivery_batching.admission and outage, LedgerClient.delivery_siblings and delivery_requirements.render",
+  "tests": [
+    "tests/swarm/test_delivery_batching.py::test_nine_file_sibling_delivery_never_mutates_queue",
+    "tests/swarm/test_delivery_batching.py::test_compliant_file_counts_keep_existing_enqueue",
+    "tests/swarm/test_delivery_batching.py::test_twenty_one_file_delivery_is_refused_before_mutation",
+    "tests/swarm/test_delivery_batching.py::test_a_small_delivery_without_a_swarm_is_refused",
+    "tests/swarm/test_delivery_batching.py::test_checked_isolated_small_delivery_is_admitted",
+    "tests/swarm/test_delivery_batching.py::test_a_hotfix_title_does_not_waive_siblings",
+    "tests/swarm/test_delivery_batching.py::test_delivery_context_and_installed_planner_agree",
+    "tests/swarm/test_delivery_batching.py::test_a_small_sibling_delivery_cannot_squash",
+    "tests/swarm/test_delivery_batching.py::test_checked_outage_admission_records_its_evidence",
+    "tests/swarm/test_delivery_batching.py::test_an_outage_that_fails_any_check_waives_nothing",
+    "tests/swarm/test_delivery_batching.py::test_an_outage_on_a_sibling_task_waives_nothing",
+    "tests/swarm/test_delivery_batching.py::test_an_outage_with_an_extra_field_waives_nothing",
+    "tests/swarm/test_delivery_batching.py::test_late_sibling_invalidates_a_solo_admission",
+    "tests/swarm/test_delivery_batching.py::test_missing_size_is_never_an_isolated_exception",
+    "tests/swarm/test_delivery_batching.py::test_incomplete_sibling_evidence_holds_small_delivery",
+    "tests/swarm/test_delivery_batching.py::test_a_pull_request_no_task_owns_is_refused",
+    "tests/swarm/test_delivery_batching.py::test_an_unreadable_ledger_refuses_the_queue",
+    "tests/swarm/test_delivery_batching.py::test_queue_admission_uses_explicit_journal_swarm",
+    "tests/swarm/test_delivery_batching.py::test_client_uses_one_projected_relation_query"
+  ],
+  "rules": [
+    "delivery-cli-journal-scope-bypass",
+    "delivery-squash-batching-bypass",
+    "delivery-enqueue-batching-bypass",
+    "delivery-summary-batching-bypass"
+  ]
+}

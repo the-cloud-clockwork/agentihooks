@@ -1,9 +1,12 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from copy import deepcopy
-from typing import Any
+from typing import Any, cast
+from urllib.parse import urlsplit
 
 from scripts.swarm import delivery_relations
+from scripts.swarm.store import SwarmError
 
+MIN_FILES = 10
 MAX_FILES = 20
 FENCE = (
     "state",
@@ -109,3 +112,55 @@ def fence(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def fenced(rows: Sequence[Mapping[str, Any]], expected: Mapping[str, Any]) -> bool:
     return set(expected) == {row["id"] for row in rows} and all(expected.get(row["id"]) == fence(row) for row in rows)
+
+
+def secure_url(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    url = urlsplit(value)
+    return url.scheme == "https" and bool(url.hostname) and not url.username and not url.password
+
+
+def outage(row: Mapping[str, Any], head: str) -> dict[str, Any]:
+    value = row.get("batching_outage")
+    if not isinstance(value, dict):
+        return {}
+    proof = cast(dict[str, Any], value)
+    if set(proof) != {"incident", "evidence", "head", "approved_by"}:
+        return {}
+    if (
+        proof["head"] != head
+        or not str(proof["approved_by"]).startswith("master@")
+        or not secure_url(proof["incident"])
+        or not secure_url(proof["evidence"])
+    ):
+        return {}
+    return dict(proof)
+
+
+def admission(
+    raw: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], subjects: Collection[str] | None = None
+) -> dict[str, Any]:
+    size = raw.get("changedFiles")
+    if type(size) is not int or size < 1:
+        raise SwarmError("delivery size is unverified; read unique changed files on the observed pull request head")
+    if size > MAX_FILES:
+        raise SwarmError("delivery exceeds 20 changed files; record a coherent partition before queueing")
+    evidence: dict[str, Any] = {"head": raw["headRefOid"], "files": size}
+    if not rows:
+        if size < MIN_FILES:
+            raise SwarmError("small delivery needs checked sibling evidence or an evidenced outage")
+        return evidence
+    if any(row.get("batching_unknown") or not delivery_relations.complete(row) for row in rows):
+        raise SwarmError("sibling evidence is incomplete; missing identity cannot establish isolation")
+    known = {row["id"]: row for row in rows if delivery_relations.active(row)}
+    roots = {owner(task_id, known) for task_id in known}
+    evidence["members"] = sorted(known)
+    if len(roots) == 1 and "" not in roots:
+        return evidence
+    for row in known.values():
+        if subjects is not None and row["id"] not in subjects:
+            continue
+        if proof := outage(row, str(raw["headRefOid"])):
+            return {**evidence, "outage": proof}
+    raise SwarmError("related sibling deliveries must fold under one checked owner before queueing")
