@@ -1,0 +1,9 @@
+{
+  "id": "release-changelog-word-window-warning",
+  "origin": "inventory",
+  "behaviour": "A model explanation outside the 20 to 100 word window never fails the release changelog: it prints a stderr warning naming the pull request and its word count and is published as the model returned it, on the first attempt.",
+  "seam": "scripts.release_changelog.write_entry through scripts.release_changelog.check_words",
+  "tests": [
+    "tests/test_release_changelog.py::test_write_entry_publishes_an_answer_outside_the_word_window_with_a_warning"
+  ]
+}

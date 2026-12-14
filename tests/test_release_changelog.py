@@ -71,14 +71,20 @@ def _promote(repo, graded, tag):
 
 
 @pytest.mark.parametrize("count", [20, 21, 99, 100])
-def test_check_words_accepts_twenty_to_one_hundred_and_collapses_whitespace(count):
+def test_check_words_accepts_twenty_to_one_hundred_and_collapses_whitespace(count, capsys):
     assert rc.check_words("  " + _words(count).replace(" ", " \n ", 1) + "\n") == _words(count)
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.parametrize("count", [0, 19, 101])
-def test_check_words_refuses_outside_the_bounds(count):
-    with pytest.raises(rc.WordCountError, match=f"^{count} words, need 20 to 100$"):
-        rc.check_words(_words(count))
+def test_check_words_warns_outside_the_bounds_and_keeps_the_text(count, capsys):
+    assert rc.check_words(_words(count), 7) == _words(count)
+    assert capsys.readouterr().err == f"warning: #7 has {count} words, outside 20 to 100\n"
+
+
+def test_check_words_names_a_direct_commit_in_the_warning(capsys):
+    assert rc.check_words(_words(116)) == _words(116)
+    assert capsys.readouterr().err == "warning: direct commit has 116 words, outside 20 to 100\n"
 
 
 def test_word_count_splits_on_any_whitespace():
@@ -91,7 +97,7 @@ def test_write_entry_returns_the_first_valid_answer_without_retry():
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("first", [rc.WordCountError, rc.MarkupError, rc.ModelError])
+@pytest.mark.parametrize("first", [rc.MarkupError, rc.ModelError])
 def test_write_entry_retries_once_after_a_failure(first, capsys):
     answers = iter([first, _words(25)])
 
@@ -105,18 +111,25 @@ def test_write_entry_retries_once_after_a_failure(first, capsys):
     assert capsys.readouterr().err == "#7 attempt 1: bad\n"
 
 
-def test_write_entry_fails_after_two_short_answers(capsys):
+@pytest.mark.feature("release-changelog-word-window-warning")
+def test_write_entry_publishes_an_answer_outside_the_word_window_with_a_warning(capsys):
     calls = []
-    with pytest.raises(rc.WordCountError, match="^5 words"):
-        rc.write_entry(_change(), lambda c: calls.append(c) or _words(5))
-    assert len(calls) == 2
-    assert capsys.readouterr().err == "#7 attempt 1: 5 words, need 20 to 100\n#7 attempt 2: 5 words, need 20 to 100\n"
+    assert rc.write_entry(_change(15901), lambda c: calls.append(c) or _words(116)) == _words(116)
+    assert len(calls) == 1
+    assert capsys.readouterr().err == "warning: #15901 has 116 words, outside 20 to 100\n"
 
 
 def test_write_entry_raises_the_last_failure():
-    answers = iter([_words(5), "# heading " + _words(25)])
+    answers = iter([rc.ModelError("down"), "# heading " + _words(25)])
+
+    def ask(change):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
     with pytest.raises(rc.MarkupError):
-        rc.write_entry(_change(), lambda c: next(answers))
+        rc.write_entry(_change(), ask)
 
 
 def test_previous_tag_orders_by_version_and_ignores_prereleases():
