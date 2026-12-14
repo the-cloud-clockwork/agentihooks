@@ -1,0 +1,9 @@
+{
+  "id": "workflow-yaml-parsed-once",
+  "origin": "inventory",
+  "behaviour": "Tests that read a workflow or action YAML file get it through one session cache keyed on the file's text: each distinct text is parsed once, with the C YAML loader when it is built, and every caller receives its own deep copy, so a test that mutates its copy never changes another test's view and a rewritten file is parsed again.",
+  "seam": "tests.helpers.workflow_yaml.load_yaml and tests.helpers.workflow_yaml.parsed",
+  "tests": [
+    "tests/helpers/test_workflow_yaml.py::test_a_workflow_is_parsed_once_per_session_and_each_caller_gets_its_own_copy"
+  ]
+}
