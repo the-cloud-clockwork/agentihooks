@@ -54,11 +54,13 @@ def _collected(slug: str, store: Any, ledger: Any, rows: dict[str, Any], agent: 
 
 
 def _drop(slug: str, store: Any, ledger: Any, rows: dict[str, Any], agent: Any, refund: bool = False) -> str:
-    held = rows.get(agent.task, {}).get("state") in tick.ACTIVE and rows[agent.task].get("claimed_by") == agent.name
-    held = held and not tick.awaiting_merge(rows[agent.task])
-    merging = _merge_wait(store, slug, rows[agent.task], agent.name) if held else None
+    row = rows.get(agent.task, {})
+    held = row.get("state") in tick.ACTIVE and row.get("claimed_by") == agent.name
+    stranded = held and _stranded(row, agent)
+    held = held and (stranded or not tick.awaiting_merge(row))
+    merging = _merge_wait(store, slug, row, agent.name) if held and not stranded else None
     held = held and merging is None
-    expected = {"claimed_by": agent.name, "claim_generation": rows.get(agent.task, {}).get("claim_generation", 0)}
+    expected = {"claimed_by": agent.name, "claim_generation": row.get("claim_generation", 0)}
     refund = refund and held and store.claims(slug, agent.task) > 0
     generation = store.claim_generation(slug, agent.task)
     if refund and tick._still_held(ledger.task(slug, agent.task), expected):
@@ -67,21 +69,48 @@ def _drop(slug: str, store: Any, ledger: Any, rows: dict[str, Any], agent: Any, 
     if store.drop_agent(slug, agent.name) is False:
         return DROP_REFUSED
     handed = _merge_hand_over(slug, store, ledger, rows, agent, merging, expected) if merging else ""
-    reopen = held and tick._reopen(slug, ledger, rows, agent.task, expected)
-    if reopen and agent.seat:
-        store.keep_seat(slug, agent.task, agent.seat)
+    reopen = held and _reopen_held(slug, store, ledger, rows, agent, expected, stranded)
     _settle_exit(store, agent.name, agent.seat if reopen or expert_lineage.goes_on(store, slug, agent) else "")
     return handed or (f", task {agent.task} reopened" if reopen else "")
 
 
 def _merge_wait(store: Any, slug: str, row: dict[str, Any], name: str) -> dict[str, Any] | None:
-    """The declared wait of holder ``name`` when it waits on the merge of its pr task's own pull request, else None."""
+    """The declared wait of holder ``name`` when it waits on the merge of its pr task's own pull request and that pull
+    request is not read open and outside the merge queue, else None."""
     if row.get("state") != "pr":
         return None
     # nosemgrep: semgrep-incidents.idle-count-trusts-unended-checked-wait
     held: dict[str, Any] = tick.idle_state.wait(store.redis, slug, name) or {}
     on: dict[str, Any] = held.get("on") or {}
-    return held if on.get("kind") == "merge" and on.get("target") == row.get("pr_url") else None
+    if on.get("kind") != "merge" or on.get("target") != row.get("pr_url"):
+        return None
+    return None if _unqueued(row) else held
+
+
+def _stranded(row: dict[str, Any], agent: Any) -> bool:
+    """True for a row awaiting merge whose holder was lost before its swarm ready release finished it, while the
+    row's pull request reads open and outside the merge queue."""
+    return bool(tick.awaiting_merge(row)) and agent.state != "finished" and _unqueued(row)
+
+
+def _unqueued(row: dict[str, Any]) -> bool:
+    """True when the pull request of pr task ``row`` reads open and outside the merge queue; an unread one is not."""
+    url = row.get("pr_url") or ""
+    pull = tick.ledger_events.view(url) if url else None
+    return pull is not None and pull.state == "OPEN" and not pull.queued
+
+
+def _reopen_held(
+    slug: str, store: Any, ledger: Any, rows: dict[str, Any], agent: Any, expected: dict[str, Any], stranded: bool
+) -> bool:
+    """Reopen the task of dropped holder ``agent`` and keep its seat; a ``stranded`` task also leaves the merge pass,
+    its awaiting cleared and its ready record forgotten."""
+    reopen = tick._reopen(slug, ledger, rows, agent.task, expected, {"awaiting": ""} if stranded else None)
+    if reopen and stranded:
+        import_module("scripts.swarm.ready").forget(store, slug, agent.task)
+    if reopen and agent.seat:
+        store.keep_seat(slug, agent.task, agent.seat)
+    return reopen
 
 
 def _merge_hand_over(
@@ -183,9 +212,17 @@ def _on_hive(agent: Any) -> bool:
     )
 
 
-def _reopen(slug: str, ledger: Any, rows: dict[str, Any], task_id: str, expected: dict[str, Any] | None = None) -> bool:
+def _reopen(
+    slug: str,
+    ledger: Any,
+    rows: dict[str, Any],
+    task_id: str,
+    expected: dict[str, Any] | None = None,
+    cleared: dict[str, Any] | None = None,
+) -> bool:
     guard = {"if_match": expected} if expected is not None else {}
-    live = ledger.update_task(slug, task_id, {"state": "open", "claimed_by": ""}, if_state=tick.ACTIVE, **guard)
+    fields = {"state": "open", "claimed_by": "", **(cleared or {})}
+    live = ledger.update_task(slug, task_id, fields, if_state=tick.ACTIVE, **guard)
     rows[task_id].update(live)
     return live["state"] == "open"
 
