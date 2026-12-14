@@ -228,8 +228,15 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
         "pull_scopes",
         "watchdog",
         "review_rounds",
+        "pending_comments",
     )
-    assert ledger_tasks.UPDATABLE[-3:] == ("recovery", "review_rounds", "review_readers")
+    assert ledger_tasks.UPDATABLE[-5:] == (
+        "recovery",
+        "review_rounds",
+        "review_readers",
+        "pending_scope",
+        "pending_comments",
+    )
 
 
 @pytest.mark.parametrize(
