@@ -212,7 +212,7 @@ def _prioritized(priority: Callable[[], Any]) -> dict[str, Any]:
 def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> dict[str, Any]:
     """The batching evidence that admits the observed head, recorded on the journal: an exemption the journal context
     carries or a head the journal already admitted skips the sibling checks."""
-    exempt = (getattr(journal, "context", None) or {}).get("exempt", "")
+    exempt = (getattr(journal, "context", None) or {}).get("exempt")
     if not exempt and journal is not None and journal.admitted(raw["headRefOid"]):
         exempt = "admitted"
     if exempt:
