@@ -452,12 +452,42 @@ def apply_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         import ledger_artifacts
 
         return ledger_artifacts.apply(doc, op, ctx)
-    if ledger_tasks.held_comment_op(doc, op, ctx):
-        return True
     return _apply_thread_op(doc, op, ctx)
 
 
+def _apply_entry_op(
+    op: dict[str, Any], ctx: OpContext, thread: list[dict[str, Any]], target: str, noun: str, text: str
+) -> bool | None:
+    """Apply an operator add, edit or delete to one entry of a thread; None means it mutated the thread and the
+    caller's trailing notes and stamp steps still run, a bool is the result to return without them."""
+    entry = next((e for e in thread if e["id"] == op["id"]), None)
+    if op["op"] == "add":
+        if entry is not None or not (text.strip() or op.get("attachments")):
+            return entry is not None
+        by = op.get("by", "operator")
+        thread.append(new_entry(op, by, ctx.at, text))
+        if op.get("attachments"):
+            thread[-1]["attachments"] = op["attachments"]
+        if by != "operator" and by in ctx.meta["members"]:
+            ctx.meta["members"][by]["last_seen"] = ctx.at
+        ctx.record(by, f"{noun} added", target, id=op["id"], text=text)
+        return None
+    if entry is None or entry.get("deleted"):
+        return False
+    if op["op"] == "edit":
+        if text == entry["text"] or not text.strip():
+            return text == entry["text"]
+        ctx.record("operator", f"{noun} edited", target, id=op["id"], diff=text_diff(entry["text"], text))
+        entry.update(text=text, edited_at=ctx.at)
+        return None
+    ctx.record("operator", f"{noun} deleted", target, id=op["id"], text=entry["text"])
+    entry.update(text="", deleted=True, edited_at=ctx.at)
+    return None
+
+
 def _apply_thread_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
+    if ledger_tasks.held_comment_op(doc, op, ctx):
+        return True
     thread = get_thread(doc, op["thread"])
     if thread is None:
         return False
@@ -470,27 +500,9 @@ def _apply_thread_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) ->
         if done:
             ctx.stamp(op["thread"], op["by"])
         return done
-    entry = next((e for e in thread if e["id"] == op["id"]), None)
-    if op["op"] == "add":
-        if entry is not None or not (text.strip() or op.get("attachments")):
-            return entry is not None
-        by = op.get("by", "operator")
-        thread.append(new_entry(op, by, ctx.at, text))
-        if op.get("attachments"):
-            thread[-1]["attachments"] = op["attachments"]
-        if by != "operator" and by in ctx.meta["members"]:
-            ctx.meta["members"][by]["last_seen"] = ctx.at
-        ctx.record(by, f"{noun} added", target, id=op["id"], text=text)
-    elif entry is None or entry.get("deleted"):
-        return False
-    elif op["op"] == "edit":
-        if text == entry["text"] or not text.strip():
-            return text == entry["text"]
-        ctx.record("operator", f"{noun} edited", target, id=op["id"], diff=text_diff(entry["text"], text))
-        entry.update(text=text, edited_at=ctx.at)
-    else:
-        ctx.record("operator", f"{noun} deleted", target, id=op["id"], text=entry["text"])
-        entry.update(text="", deleted=True, edited_at=ctx.at)
+    result = _apply_entry_op(op, ctx, thread, target, noun, text)
+    if result is not None:
+        return result
     if target.startswith("notes/"):
         note = next(n for n in doc["notes"] if n["id"] == target.split("/")[1])
         ctx.events[-1]["note_text"] = note["text"]
