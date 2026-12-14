@@ -611,6 +611,7 @@ def test_a_regroup_fences_every_task_already_in_the_delivery(store: Any) -> None
     grouping.group_pass("sw", config, store, ledger, document)
     first = {row["id"]: delivery_batching.fence(row) for row in rows}
     grouping.group_pass("sw", config, store, ledger, document)
+    assert [lead for lead, _ in ledger.groups] == ["t0", "t0"]
     assert ledger.guards[0] == {}
     assert ledger.guards[1] == {"if_match": first}
     assert first["t0"]["group_members"] == ["t1", "t2", "t3", "t4"]
@@ -646,6 +647,25 @@ def test_a_released_pull_request_owner_is_mailed_by_its_branch(store: Any) -> No
     assert len(actions) == 1 and actions[0].startswith("proposed grouping tasks")
     [item] = InboxStore(store.redis).inbox("engineer@323133-25893")
     assert all(name in item.text for name in ("owner", "waiting"))
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+@pytest.mark.parametrize("branch", [None, "", "feature-fix"])
+def test_an_unclaimed_row_without_an_agent_branch_has_no_owner(branch: str | None) -> None:
+    assert grouping._owner({"claimed_by": "", "branch": branch}) == ""
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_member_waiting_on_an_unfinished_dependency_is_no_competing_owner() -> None:
+    head = related("head", state="pr", claimed_by="engineer@one", branch="head")
+    base = related("base", state="done")
+    stacked = related("stacked", state="claimed", claimed_by="engineer@two", depends_on=["head"])
+    waiting = related("waiting", depends_on=["base", "stacked"])
+    rows = {row["id"]: row for row in (head, base, stacked, waiting)}
+    assert delivery_batching.claim_view(list(rows.values())) == {"head"}
+    assert delivery_batching.held(waiting, rows)
+    rows["ready"] = related("ready", depends_on=["base"])
+    assert delivery_batching.claim_view(list(rows.values())) == set()
 
 
 def _refused_fold(*rows: dict[str, Any], members: tuple[str, ...] = ("member",)) -> list[str]:

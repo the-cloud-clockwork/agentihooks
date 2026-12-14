@@ -2,7 +2,7 @@
   "id": "delivery-claim-time-folding",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-fold-claim-time",
-  "behaviour": "Related open and in flight code or ci work folds under one owning delivery before claim: a task whose related component has more than one owner is held from readiness, the dispatcher claim set, the stage claim and the ledger claim write, and grouping yields one group per related component without a classifier vote.",
+  "behaviour": "Related open and in flight code or ci work folds under one owning delivery before claim: a task whose related component has more than one owner among members whose dependencies are all done is held from readiness, the dispatcher claim set, the stage claim and the ledger claim write, and grouping yields one group per related component without a classifier vote.",
   "seam": "delivery_batching.held and claim_view, readiness.ready and Snapshot, dispatcher._claimable, stages.Claim, grouping.candidates and group_pass, and the ledger_tasks claim gate",
   "tests": [
     "tests/swarm/test_delivery_batching.py::test_candidates_include_related_in_flight_work",
@@ -23,6 +23,8 @@
     "tests/swarm/test_delivery_batching.py::test_a_regroup_fences_every_task_already_in_the_delivery",
     "tests/swarm/test_delivery_batching.py::test_an_in_flight_fold_is_proposed_to_the_master_and_every_current_owner",
     "tests/swarm/test_delivery_batching.py::test_a_released_pull_request_owner_is_mailed_by_its_branch",
+    "tests/swarm/test_delivery_batching.py::test_an_unclaimed_row_without_an_agent_branch_has_no_owner",
+    "tests/swarm/test_delivery_batching.py::test_a_member_waiting_on_an_unfinished_dependency_is_no_competing_owner",
     "tests/swarm/test_delivery_batching.py::test_a_lone_task_past_twenty_intended_files_stays_claimable",
     "tests/swarm/test_delivery_batching.py::test_the_stage_claim_reads_one_claim_view_for_every_task",
     "tests/swarm/test_delivery_batching.py::test_a_task_with_no_stored_kind_is_held_as_code",
