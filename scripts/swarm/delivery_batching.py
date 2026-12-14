@@ -53,6 +53,7 @@ def intended(rows: Sequence[Mapping[str, Any]]) -> set[str] | None:
 
 def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
     lookup = delivery_relations.index(rows)
+    states = {row["id"]: row.get("state") for row in rows}
     admitted: set[str] = set()
     visited: set[str] = set()
     for task_id in lookup.rows:
@@ -60,9 +61,14 @@ def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
             continue
         component = lookup.component(task_id)
         visited.update(component)
-        owners = {owner(member, lookup.rows) for member in component}
-        files = intended([lookup.rows[member] for member in component])
-        if len(owners) == 1 and "" not in owners and (len(component) == 1 or files is None or len(files) <= MAX_FILES):
+        members = [
+            member
+            for member in component
+            if all(states.get(dep) == "done" for dep in lookup.rows[member].get("depends_on") or ())
+        ] or list(component)
+        owners = {owner(member, lookup.rows) for member in members}
+        files = intended([lookup.rows[member] for member in members])
+        if len(owners) == 1 and "" not in owners and (len(members) == 1 or files is None or len(files) <= MAX_FILES):
             admitted.update(owners)
     return admitted
 
