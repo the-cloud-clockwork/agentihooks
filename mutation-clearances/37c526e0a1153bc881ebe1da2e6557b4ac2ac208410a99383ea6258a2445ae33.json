@@ -1,0 +1,6 @@
+{
+  "scripts/swarm_ledger/ledger_splits.py:scripts.swarm_ledger.ledger_splits.x_fold_refusal:1f288622bff5814adc7fa1f36a2f2d095d05d54b4934a3b7b4081b721dc10c21": {
+    "reader": "standards-reader",
+    "reason": "fold_target returns only a target whose explicit state is claimed or pr; the changed default state is unreachable."
+  }
+}

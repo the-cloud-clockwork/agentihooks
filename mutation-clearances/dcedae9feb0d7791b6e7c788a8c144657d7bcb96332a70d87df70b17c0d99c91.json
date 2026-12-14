@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/pending_scope.py:scripts.tick.steps.pending_scope.x__settled_scope:2e7aab998009de27348fe0569aa7026fbe7085e8737075d90cafaba75894bd16": {
+    "reader": "standards-reader",
+    "reason": "SENDER and LedgerClient.update_task default author are both swarm; omitting the explicit author changes no output. The declared ledger port preserves that author."
+  }
+}

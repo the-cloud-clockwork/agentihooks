@@ -22,10 +22,11 @@ def relay_op() -> dict[str, Any]:
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
-def test_verified_relay_is_held_and_flushes_its_authorization_metadata() -> None:
+@pytest.mark.parametrize("text", ["In scope: retry failed sends", "Retry failed sends"])
+def test_verified_relay_is_held_and_flushes_its_authorization_metadata(text: str) -> None:
     task: dict[str, Any] = {"id": "t1", "state": "pr", "description": "original", "comments": []}
     ctx = Mock(at=42)
-    op = relay_op()
+    op = {**relay_op(), "text": text, "quote": text}
     with patch.object(ledger_relay, "orchestrator_words", return_value=op["quote"]):
         assert ledger_relay.apply({"tasks": [task]}, op, ctx) is True
     assert task["comments"] == []

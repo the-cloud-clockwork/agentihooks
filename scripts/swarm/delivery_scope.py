@@ -62,8 +62,10 @@ def held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "description": task.get("description", ""), "pending_scope": pending}
 
 
-def _authorizes_scope(by: str, text: str, authorizes: Callable[[dict[str, str]], object]) -> bool:
-    return bool(authorizes({"by": by, "text": text}))
+def _authorizes_scope(
+    by: str, text: str, authorizes: Callable[[dict[str, str]], object], marks: dict[str, str]
+) -> bool:
+    return bool(authorizes({"by": by, "text": text, **marks}))
 
 
 def held_comment_op(
@@ -75,15 +77,12 @@ def held_comment_op(
         return False
     task = next((t for t in doc.get("tasks", []) if t["id"] == op["thread"].split("/")[1]), None)
     by, text = op.get("by", "operator"), op.get("text", "")
-    if task is None or task.get("state") != "pr" or not _authorizes_scope(by, text, authorizes):
+    marks = {key: op[key] for key in ("relayed_by", "relayed_from", "quote") if key in op}
+    if task is None or task.get("state") != "pr" or not _authorizes_scope(by, text, authorizes, marks):
         return False
     pending = task.setdefault("pending_comments", {})
     if op["id"] not in pending:
-        pending[op["id"]] = {
-            "by": by,
-            "text": text,
-            **{key: op[key] for key in ("relayed_by", "relayed_from", "quote") if key in op},
-        }
+        pending[op["id"]] = {"by": by, "text": text, **marks}
         ctx.dirty = True
     return True
 

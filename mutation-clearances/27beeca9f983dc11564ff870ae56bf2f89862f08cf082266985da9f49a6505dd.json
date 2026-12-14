@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/delivery_batching.py:scripts.swarm.delivery_batching.x_exempt:e8506d70d19a60297896f5fdc66365c847b5928926c96e390d3aed36d0b38762": {
+    "reader": "standards-reader",
+    "reason": "Both code and CODE are outside EXEMPT_LANES; this fallback substitution cannot change membership."
+  }
+}
