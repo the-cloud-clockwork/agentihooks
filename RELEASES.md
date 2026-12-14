@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1507 · 2026-12-14
+
+### 2026-12-14 · 400c526f64fc · direct commit · @Nestor Colt
+
+**Reuse a queue run of up to forty unit shards on the dev push**
+
+We've updated the dev push pipeline to reuse an existing queue run instead of always starting fresh, pulling in up to forty unit test shards. This speeds up feedback on pushes by avoiding redundant test execution when a matching run already covers the same changes, while still supporting the full shard count for thorough coverage. The change touches four files, mainly configuration and pipeline logic, with no significant removals, keeping risk low while improving CI efficiency.
+
 ## v2.17.1506 · 2026-12-14
 
 ### 2026-12-14 · 3275fb6a3c02 · direct commit · @Nestor Colt
