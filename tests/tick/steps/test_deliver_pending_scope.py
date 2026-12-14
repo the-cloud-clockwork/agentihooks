@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from importlib import import_module
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,7 +22,7 @@ def test_deliver_pending_scope() -> None:
         "wrapper events",
         "slow",
         "deliver-pending-scope-on-settle",
-        frozenset(),
+        frozenset({"ledger", "inbox"}),
     )
 
 
@@ -76,8 +77,14 @@ class FakeInbox:
 
 
 def _get(doc: dict[str, Any], view: Callable[[str], Any], ledger: Any, inbox: FakeInbox) -> Callable[[str], Any]:
-    values = {"doc": doc, "view": view, "ledger": ledger, "inbox": inbox, "slug": "sw", "box": {}}
-    return values.__getitem__
+    def update(task_id: str, fields: dict[str, Any], *, if_match: dict[str, Any], deadline: Any) -> dict[str, Any]:
+        return ledger.update_task("sw", task_id, fields, by="swarm", if_match=if_match)
+
+    def send(address: str, text: str, *, item_id: str, deadline: Any) -> None:
+        inbox.send("swarm", address, text)
+
+    tools = SimpleNamespace(ledger=SimpleNamespace(update_task=update), inbox=SimpleNamespace(send=send))
+    return {"doc": doc, "view": view, "tools": tools, "deadline": None, "box": {}}.__getitem__
 
 
 def _settled(state: str, **fields: Any) -> PullRequest:
@@ -102,10 +109,14 @@ def test_a_resolved_pull_request_delivers_its_pending_scope_in_one_message_and_c
     assert isinstance(found, CallStep)
     lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: _settled("OPEN"), ledger, inbox))
     assert lines == ["released pending scope on tasks/t1"]
-    [(slug, task_id, fields, by, if_match)] = ledger.calls
+    [(slug, task_id, fields, by, if_match)] = ledger.calls[:1]
     assert (slug, task_id, by) == ("sw", "t1", "swarm")
-    assert fields == {"description": "second", "pending_scope": [], "pending_comments": {}}
-    assert if_match == {"pending_scope": ["first", "second"], "pending_comments": {}}
+    assert {key: value for key, value in fields.items() if key != "pending_release"} == {
+        "description": "second",
+        "pending_scope": [],
+        "pending_comments": {},
+    }
+    assert if_match == {"pending_scope": ["first", "second"], "pending_comments": {}, "pending_release": {}}
     [(sender, address, text)] = inbox.calls
     assert (sender, address) == ("swarm", "engineer@x-0001")
     assert "first" in text and "second" in text
@@ -163,10 +174,14 @@ def test_a_task_that_left_pr_state_delivers_without_checking_the_pull_request() 
     assert isinstance(found, CallStep)
     lines = found.call(import_module("scripts.swarm.tick"), _get(doc, _unexpected, ledger, inbox))
     assert lines == ["released pending scope on tasks/t1"]
-    [(slug, task_id, fields, by, if_match)] = ledger.calls
+    [(slug, task_id, fields, by, if_match)] = ledger.calls[:1]
     assert (slug, task_id, by) == ("sw", "t1", "swarm")
-    assert fields == {"description": "first", "pending_scope": [], "pending_comments": {}}
-    assert if_match == {"pending_scope": ["first"], "pending_comments": {}}
+    assert {key: value for key, value in fields.items() if key != "pending_release"} == {
+        "description": "first",
+        "pending_scope": [],
+        "pending_comments": {},
+    }
+    assert if_match == {"pending_scope": ["first"], "pending_comments": {}, "pending_release": {}}
 
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
@@ -179,8 +194,8 @@ def test_a_held_comment_is_released_with_the_pending_description_in_one_message(
     assert isinstance(found, CallStep)
     lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: _settled("OPEN"), ledger, inbox))
     assert lines == ["released pending scope on tasks/t1"]
-    [(_, _, _, _, if_match)] = ledger.calls
-    assert if_match == {"pending_scope": ["first"], "pending_comments": held_comment}
+    [(_, _, _, _, if_match)] = ledger.calls[:1]
+    assert if_match == {"pending_scope": ["first"], "pending_comments": held_comment, "pending_release": {}}
     [(_, _, text)] = inbox.calls
     assert "handle retries" in text
 
@@ -196,5 +211,5 @@ def test_an_interleaved_addition_after_the_read_holds_and_sends_no_message() -> 
     lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: _settled("OPEN"), ledger, inbox))
     assert lines == []
     assert inbox.calls == []
-    [(_, _, _, _, if_match)] = ledger.calls
-    assert if_match == {"pending_scope": ["first"], "pending_comments": {}}
+    [(_, _, _, _, if_match)] = ledger.calls[:1]
+    assert if_match == {"pending_scope": ["first"], "pending_comments": {}, "pending_release": {}}
