@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1505 · 2026-12-14
+
+### 2026-12-14 · a0607f78e86c · direct commit · @Nestor Colt
+
+**Hold Gate Required pending until the Tests gate job concludes**
+
+This change updates the Gate Required check so it stays in a pending state until the Tests gate job actually finishes running, rather than resolving prematurely while tests are still in progress. Previously it could report success or failure before the underlying test job concluded, which risked giving a false green light or blocking merges unnecessarily. Now the gate accurately reflects the true status of the Tests job, ensuring branch protection decisions are based on completed results and preventing merges from sneaking through while checks are still running.
+
+### 2026-12-14 · 17ef20e47806 · direct commit · @Nestor Colt
+
+**Announce the protected grader that reports Gate Required through the resolver**
+
+This update introduces a protected grader component that reports a "Gate Required" status directly through the resolver, making it visible to anything consuming resolver output. Previously this signal wasn't surfaced in a structured way, so downstream systems couldn't easily detect when a gating condition applied. Now the resolver explicitly announces this grader, ensuring consistent, discoverable reporting of gate requirements and reducing the risk of silent gaps where required checks were skipped or overlooked.
+
 ## v2.17.1504 · 2026-12-14
 
 ### 2026-12-14 · 085d0f4cd6b4 · direct commit · @Nestor Colt
