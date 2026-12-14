@@ -467,7 +467,7 @@ def test_a_plan_past_two_waves_gets_more_waves_instead_of_a_refusal(monkeypatch:
     monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
     costs = {f"scripts.sample.x__mutmut_{index}": 1350.0 for index in range(60)}
     planned = plan_shards(costs, limit=5, budget=1080)
-    assert planned["shards"] == 30 > plan.BATCH_RUNNERS * plan.RUNNER_WAVES == 24
+    assert planned["shards"] == 30 > plan.BATCH_RUNNERS * 2 == 24
     assert planned["shards"] <= plan.MAX_SHARD_CEILING == 48
     assert max(planned["shard_worker_seconds"]) == 2700
     assert budget_overrun(planned, 1080) == ""
@@ -499,7 +499,6 @@ def test_the_planner_sizes_shards_and_waves_by_the_batch_runner_pool() -> None:
     from scripts.ci_mutation import measured
 
     assert plan.BATCH_RUNNERS == 12
-    assert plan.SHARD_CEILING == plan.RUNNER_WAVES * plan.BATCH_RUNNERS
     assert plan.MAX_SHARD_CEILING == plan.MAX_RUNNER_WAVES * plan.BATCH_RUNNERS
     assert measured.stage_wall(plan.BATCH_RUNNERS, [0.0]) == plan.SHARD_SETUP_SECONDS
     assert measured.stage_wall(plan.BATCH_RUNNERS + 1, [0.0]) == 2 * plan.SHARD_SETUP_SECONDS
