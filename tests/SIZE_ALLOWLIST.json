@@ -235,10 +235,6 @@
   "C901": 19,
   "PLR0912": 18
  },
- "scripts/swarm_ledger/ledger_core.py::apply_op": {
-  "C901": 18,
-  "PLR0912": 18
- },
  "scripts/swarm_ledger/ledger_core.py::check_op": {
   "C901": 16,
   "PLR0912": 15

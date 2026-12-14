@@ -18,3 +18,78 @@ rules:
                   ...
                   return False
               ...
+  - id: delivery-cli-journal-scope-bypass
+    paths:
+      include:
+        - /scripts/swarm/cli.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Task queue journals must carry the declared swarm into sibling admission.
+    patterns:
+      - pattern-inside: |
+          def cmd_merge(...):
+              ...
+      - pattern: queue_record.Journal($URL, context=$CONTEXT)
+      - pattern-not-inside: |
+          def cmd_merge(...):
+              ...
+              $CONTEXT = {"swarm": $SLUG, **$SCOPE} if $GUARD else None
+              ...
+  - id: delivery-squash-batching-bypass
+    paths:
+      include:
+        - /scripts/swarm/merge_queue.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Squash admission must check the observed delivery before mutation.
+    patterns:
+      - pattern-inside: |
+          def operate(...):
+              ...
+      - pattern: squash($RAW, $RUN)
+      - pattern-not-inside: |
+          $EVIDENCE = batching_admission($URL, $RAW, ...)
+          ...
+          squash($RAW, $RUN)
+  - id: delivery-enqueue-batching-bypass
+    paths:
+      include:
+        - /scripts/swarm/merge_queue.py
+        - delivery-batching-admission.py
+    languages: [python]
+    severity: ERROR
+    message: Enqueue must check sibling and size evidence inside its final mutation callback.
+    patterns:
+      - pattern-inside: |
+          def enqueue(...):
+              ...
+      - pattern: graphql(QUEUE, $VARIABLES, $RUN)
+      - pattern-not-inside: |
+          def enqueue(...):
+              ...
+              $EVIDENCE.update(batching_admission($URL, $RAW, ...))
+              return journaled(..., lambda: graphql(QUEUE, $VARIABLES, $RUN))
+  - id: delivery-summary-batching-bypass
+    languages: [python]
+    severity: ERROR
+    message: The installed delivery summary must retain the shared batching contract.
+    paths:
+      include:
+        - /hooks/context/delivery_requirements.py
+        - delivery-batching-admission.py
+    patterns:
+      - pattern: |
+          def render(...):
+              ...
+      - pattern-not: |
+          def render(...):
+              ...
+              return (
+                  "Delivery requirements: one complete pull request for related work, "
+                  f"from AGENTIHOOKS_DELIVERY_MIN_FILES ({$FLOOR}) to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({$CAP}) changed files "
+                  "without padding, never split. Fold siblings before claim with fenced ownership. "
+                  "Small deliveries need checked isolation or outage evidence. "
+                  "Above the cap, send the count to the master. Deliver the source root fix."
+              )

@@ -60,6 +60,7 @@ TODAY = {
         "progress heads",
         "master loop",
         "hive rollout halt",
+        "deliver pending scope",
     ],
     "wrapper metrics": ["metrics record", "bottleneck status", "inbox wake", "snapshot job", "knowledge warm"],
     "closing": ["last tick", "heartbeat", "status publish", "step starvation"],

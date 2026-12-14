@@ -2205,7 +2205,8 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
         hotfix = master and stalled is None
         tasked = caller is not None and not hotfix and stalled is None and caller.lane != expert_launch.LANE
         agent = _worker(store, args) if tasked else None
-        context = {"swarm": args.slug, **(stalled or {"task": agent.task})} if agent or stalled else None
+        scope = stalled or ({"task": agent.task} if agent else {"exempt": "hotfix"})
+        context = {"swarm": args.slug, **scope} if agent or stalled or hotfix else None
         if agent is not None:
             done_gate.require_local(store, args.slug, agent.task)
             _require_target(store, args, agent)

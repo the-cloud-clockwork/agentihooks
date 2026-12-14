@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import ready, tick
+from scripts.swarm import ledger_events, ready, tick
 from scripts.tick.steps import common
 
 pytestmark = pytest.mark.unit
@@ -316,10 +316,11 @@ def test_drop_releases_the_claim_refunds_a_held_life_and_reopens_the_task(
     monkeypatch.setattr(tick, "InboxStore", lambda redis: ("inbox", redis))
     monkeypatch.setattr(tick.exits, "settle", lambda *args: settled.append(args))
     monkeypatch.setattr(tick, "awaiting_merge", lambda task: task.get("awaiting") == "merge")
+    monkeypatch.setattr(ledger_events, "view", lambda url: QUEUED)
     store = _DropStore(claims)
     expected = {"claimed_by": "a", "claim_generation": row.get("claim_generation", 0)}
     ledger = _DropLedger({"state": "open", "claimed_by": ""}, live_row or {**row, **expected})
-    agent = SimpleNamespace(name="a", lane="eng", task="t1", seat="eng-1@slug")
+    agent = SimpleNamespace(name="a", lane="eng", task="t1", seat="eng-1@slug", state="working")
     rows: dict[str, dict[str, object]] = {"t1": dict(row)}
     options = {"refund": True} if refund else {}
     assert common._drop("slug", store, ledger, rows, agent, **options) == (", task t1 reopened" if reopened else "")
@@ -377,22 +378,30 @@ def test_drop_keeps_the_mail_of_an_expert_on_its_seat_while_its_lineage_goes_on(
 
 
 MERGING = "https://github.com/o/r/pull/7"
+QUEUED = SimpleNamespace(state="OPEN", queued=True)
+UNQUEUED = SimpleNamespace(state="OPEN", queued=False)
 
 
 def _merge_wait_drop(
-    monkeypatch: pytest.MonkeyPatch, on: dict[str, object] | None, live: dict[str, object], state: str = "pr"
+    monkeypatch: pytest.MonkeyPatch,
+    on: dict[str, object] | None,
+    live: dict[str, object],
+    state: str = "pr",
+    pull: SimpleNamespace | None = QUEUED,
 ) -> tuple[str, _DropStore, _DropLedger, dict[str, dict[str, object]], dict[str, list[tuple[object, ...]]]]:
-    """Drops holder a of task t1 in ``state`` whose declared wait is ``on`` against a ledger answering ``live``."""
-    seen: dict[str, list[tuple[object, ...]]] = {"read": [], "saved": [], "settled": []}
+    """Drops holder a of task t1 in ``state`` whose declared wait is ``on`` against a ledger answering ``live`` while
+    its pull request reads as ``pull``, an open and queued one by default and None for an unread one."""
+    seen: dict[str, list[tuple[object, ...]]] = {"read": [], "saved": [], "settled": [], "viewed": []}
     wait = {"until": 9_000, "at": 1_000, "reason": "declared", **({"on": on} if on else {})}
     monkeypatch.setattr(tick, "InboxStore", lambda redis: ("inbox", redis))
     monkeypatch.setattr(tick.exits, "settle", lambda *args: seen["settled"].append(args))
     monkeypatch.setattr(tick.idle_state, "wait", lambda *args: seen["read"].append(args) or wait)
     monkeypatch.setattr(ready, "save", lambda *args: seen["saved"].append(args))
+    monkeypatch.setattr(ledger_events, "view", lambda url: seen["viewed"].append((url,)) or pull)
     row: dict[str, object] = {"id": "t1", "state": state, "claimed_by": "a", "claim_generation": 2, "pr_url": MERGING}
     store, ledger = _DropStore(1), _DropLedger(live, row)
     rows = {"t1": dict(row)}
-    agent = SimpleNamespace(name="a", lane="eng", task="t1", seat="eng-1@slug")
+    agent = SimpleNamespace(name="a", lane="eng", task="t1", seat="eng-1@slug", state="working")
     return common._drop("slug", store, ledger, rows, agent, refund=True), store, ledger, rows, seen
 
 
@@ -470,6 +479,96 @@ def test_drop_still_reopens_a_task_whose_holder_waits_on_anything_but_its_merge(
     ]
     assert seen["saved"] == []
     assert seen["settled"] == [(("inbox", "redis"), "a", "eng-1@slug", "stopped")]
+
+
+@pytest.mark.feature("swarm-tick-drop-merge-wait")
+@pytest.mark.parametrize("pull", [QUEUED, SimpleNamespace(state="MERGED", queued=False), None])
+def test_drop_hands_a_merge_wait_over_while_its_pull_request_is_queued_merged_or_unread(
+    monkeypatch: pytest.MonkeyPatch, pull: SimpleNamespace | None
+) -> None:
+    on: dict[str, object] = {"kind": "merge", "target": MERGING}
+    live = {"id": "t1", "state": "pr", "claimed_by": "a", "claim_generation": 2, "pr_url": MERGING, "awaiting": "merge"}
+    dropped, _, ledger, rows, _ = _merge_wait_drop(monkeypatch, on, live, pull=pull)
+    assert dropped == f", task t1 left to the merge of {MERGING}"
+    assert [call[2] for call in ledger.calls] == [{"awaiting": "merge"}]
+    assert rows["t1"]["claimed_by"] == "a"
+
+
+def _awaiting_drop(
+    monkeypatch: pytest.MonkeyPatch, holder: str, live: dict[str, object]
+) -> tuple[str, _DropStore, _DropLedger, dict[str, dict[str, object]], list[tuple[object, ...]]]:
+    """Drops holder a in agent state ``holder`` of task t1, a pr row awaiting merge whose pull request reads open and
+    outside the merge queue, against a ledger answering ``live``."""
+    forgotten: list[tuple[object, ...]] = []
+    monkeypatch.setattr(tick, "InboxStore", lambda redis: ("inbox", redis))
+    monkeypatch.setattr(tick.exits, "settle", lambda *args: None)
+    monkeypatch.setattr(ledger_events, "view", lambda url: UNQUEUED)
+    monkeypatch.setattr(ready, "forget", lambda *args: forgotten.append(args))
+    row: dict[str, object] = {
+        "id": "t1",
+        "state": "pr",
+        "claimed_by": "a",
+        "claim_generation": 2,
+        "pr_url": MERGING,
+        "branch": "b1",
+        "awaiting": "merge",
+    }
+    store, ledger = _DropStore(1), _DropLedger(live, row)
+    rows = {"t1": dict(row)}
+    agent = SimpleNamespace(name="a", lane="eng", task="t1", seat="eng-1@slug", state=holder)
+    return common._drop("slug", store, ledger, rows, agent), store, ledger, rows, forgotten
+
+
+@pytest.mark.feature("swarm-tick-drop-merge-wait")
+def test_drop_leaves_a_row_released_by_its_finished_holder_to_the_merge_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    dropped, _, ledger, rows, forgotten = _awaiting_drop(monkeypatch, "finished", {"state": "open", "claimed_by": ""})
+    assert dropped == ""
+    assert ledger.calls == []
+    assert forgotten == []
+    assert rows["t1"]["claimed_by"] == "a" and rows["t1"]["awaiting"] == "merge"
+
+
+@pytest.mark.feature("swarm-tick-drop-lost-unqueued")
+def test_drop_reopens_a_task_whose_holder_waits_on_the_merge_of_an_unqueued_pull_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    on: dict[str, object] = {"kind": "merge", "target": MERGING}
+    live: dict[str, object] = {"state": "open", "claimed_by": ""}
+    dropped, store, ledger, rows, seen = _merge_wait_drop(monkeypatch, on, live, pull=UNQUEUED)
+    assert dropped == ", task t1 reopened"
+    assert seen["viewed"] == [(MERGING,)]
+    assert seen["saved"] == []
+    assert store.calls[-1] == ("keep_seat", "slug", "t1", "eng-1@slug")
+    expected = {"claimed_by": "a", "claim_generation": 2}
+    assert ledger.calls[-1] == (
+        "slug",
+        "t1",
+        {"state": "open", "claimed_by": ""},
+        {"if_state": tick.ACTIVE, "if_match": expected},
+    )
+    assert rows["t1"]["pr_url"] == MERGING
+    assert seen["settled"] == [(("inbox", "redis"), "a", "eng-1@slug", "stopped")]
+
+
+@pytest.mark.feature("swarm-tick-drop-lost-unqueued")
+def test_drop_reopens_a_row_awaiting_merge_whose_lost_holder_left_its_pull_request_unqueued(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live: dict[str, object] = {"state": "open", "claimed_by": "", "awaiting": ""}
+    dropped, store, ledger, rows, forgotten = _awaiting_drop(monkeypatch, "working", live)
+    assert dropped == ", task t1 reopened"
+    expected = {"claimed_by": "a", "claim_generation": 2}
+    assert ledger.calls == [
+        (
+            "slug",
+            "t1",
+            {"state": "open", "claimed_by": "", "awaiting": ""},
+            {"if_state": tick.ACTIVE, "if_match": expected},
+        )
+    ]
+    assert forgotten == [(store, "slug", "t1")]
+    assert store.calls[-1] == ("keep_seat", "slug", "t1", "eng-1@slug")
+    assert (rows["t1"]["state"], rows["t1"]["pr_url"], rows["t1"]["branch"]) == ("open", MERGING, "b1")
 
 
 class _CollectRedis:

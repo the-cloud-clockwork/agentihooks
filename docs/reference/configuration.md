@@ -149,11 +149,12 @@ configured baseline, and the override clears when the session ends.
 
 ## Delivery Requirements
 
-Every agent session starts with a delivery requirements summary of at most 50 words, injected at `SessionStart` on the Claude, Codex and Copilot targets for standalone sessions and swarm seats alike. `agentihooks init` prints the same summary as its last line. The summary asks for each change as one complete pull request, split in two only when it changes more than the file limit, never smaller for size alone, and for the source root fix rather than a workaround the user did not ask for.
+Every agent session starts with a delivery requirements summary of at most 50 words, injected at `SessionStart` on the Claude, Codex and Copilot targets for standalone sessions and swarm seats alike. `agentihooks init` prints the same summary as its last line. The summary names both file settings below, asks for related work as one complete pull request between them, never split, sends a delivery above the cap whole to the master, and asks for the source root fix rather than a workaround the user did not ask for.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENTIHOOKS_CODEREVIEW_FILELIMIT` | `20` | Code review file limit: a change may be split into two pull requests only when it changes more than this many files. |
+| `AGENTIHOOKS_CODEREVIEW_FILELIMIT` | `100` | Changed file cap of one pull request and of the merge queue. Never split a change into several pull requests: a delivery above the cap stays whole, the agent sends its measured count to the master, and a master decision recorded for the observed head and count admits it. |
+| `AGENTIHOOKS_DELIVERY_MIN_FILES` | `10` | Small delivery floor: the merge queue admits a pull request with fewer changed files only with checked sibling evidence, an outage approved by the current master, a master hotfix, or an admission the queue journal already holds for the same head. |
 
 ---
 

@@ -5138,7 +5138,21 @@
         "tests/tick/steps/test_common.py::test_drop_leaves_a_task_whose_holder_waits_on_its_merge_to_the_merge_pass",
         "tests/tick/steps/test_common.py::test_drop_saves_no_merge_record_when_the_ledger_refuses_the_hand_over",
         "tests/tick/steps/test_common.py::test_drop_reads_no_wait_and_reopens_a_claimed_task",
-        "tests/tick/steps/test_common.py::test_drop_still_reopens_a_task_whose_holder_waits_on_anything_but_its_merge"
+        "tests/tick/steps/test_common.py::test_drop_still_reopens_a_task_whose_holder_waits_on_anything_but_its_merge",
+        "tests/tick/steps/test_common.py::test_drop_hands_a_merge_wait_over_while_its_pull_request_is_queued_merged_or_unread",
+        "tests/tick/steps/test_common.py::test_drop_leaves_a_row_released_by_its_finished_holder_to_the_merge_pass"
+      ]
+    },
+    {
+      "id": "swarm-tick-drop-lost-unqueued",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-roll-claim-leak",
+      "behaviour": "When the tick retires a holder lost before it finished, as a hive roll leaves one, and the task's pull request reads open and outside the merge queue, the drop reopens the task with the claimant cleared and the branch, pull request and seat kept, so a successor claims it: a holder waiting on its own merge gets no merge hand over, and a row already awaiting merge also clears awaiting and forgets its ready record. A finished holder released through swarm ready keeps its row with the merge pass.",
+      "seam": "The tick drop helper in scripts.tick.steps.common, reached from the reap step's hive gone path, the ready record and the task awaiting field",
+      "tests": [
+        "tests/tick/steps/test_common.py::test_drop_reopens_a_task_whose_holder_waits_on_the_merge_of_an_unqueued_pull_request",
+        "tests/tick/steps/test_common.py::test_drop_reopens_a_row_awaiting_merge_whose_lost_holder_left_its_pull_request_unqueued",
+        "tests/hive/test_reports.py::test_lost_hive_worker_reopens_its_task_awaiting_merge_while_the_pull_request_is_unqueued"
       ]
     },
     {
@@ -13228,6 +13242,17 @@
       ]
     },
     {
+      "id": "mutation-planner-runner-waves",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3019",
+      "behaviour": "The measured mutation planner grows the shard ceiling in whole runner waves of scripts.ci_mutation.plan.BATCH_RUNNERS shards each, up to MAX_RUNNER_WAVES, instead of refusing a plan whose shards do not fit within the default RUNNER_WAVES; scripts.ci_mutation.measured.budget_overrun refuses only a plan whose slowest shard still overruns at MAX_SHARD_CEILING, or a single mutant or split unit that alone outgrows one shard, and its refusal text never tells anyone to split the delivery.",
+      "seam": "scripts.ci_mutation.plan.shard_count and scripts.ci_mutation.measured.plan_shards size shards up to MAX_SHARD_CEILING; scripts.ci_mutation.measured.budget_overrun names MAX_SHARD_CEILING and MAX_RUNNER_WAVES in its refusal",
+      "tests": [
+        "tests/test_ci_mutation_plan.py::test_a_plan_past_two_waves_gets_more_waves_instead_of_a_refusal",
+        "tests/test_ci_mutation_plan.py::test_a_plan_past_the_maximum_wave_count_still_refuses_without_telling_anyone_to_split"
+      ]
+    },
+    {
       "id": "admission-outcome-totals",
       "origin": "inventory",
       "behaviour": "Placement waits count each hive admission refusal category once per task until it changes or clears, count each successful admission once, and metrics_service.admission_rows sums both the pending admission gate's totals and these hive outcome totals into one admission_samples row per outcome.",
@@ -18958,6 +18983,46 @@
         "delivery-sibling-query-bypass",
         "delivery-phase-scope-bypass",
         "delivery-relation-normalization-bypass"
+      ]
+    },
+    {
+      "id": "fold-scope-in-flight",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3019",
+      "behaviour": "scripts.swarm_ledger.ledger_tasks.apply and scripts.swarm_ledger.ledger_splits.apply refuse a task_add or task_split whose scope, by the same doc item, phase seam or overlapping territory relation scripts.swarm.delivery_batching.held already uses, reaches a task already claimed or in pull request, and name that task to fold the scope into instead; a review lane or kind task, a plan lane or kind task, a task carrying covers_job, or a critical task is exempt from the check.",
+      "seam": "scripts.swarm.delivery_scope.fold_refusal through the ledger swarm port and scripts.swarm_ledger.ledger_splits.fold_refusal through scripts.swarm.delivery_batching.fold_target and exempt",
+      "tests": [
+        "tests/swarm_ledger/test_task_fold_scope.py::test_a_related_task_add_is_refused_and_names_the_fold_target",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_a_related_split_is_refused_and_names_the_fold_target",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_an_unrelated_task_add_still_passes",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_an_unrelated_split_still_passes",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_review_plan_covers_job_and_critical_tasks_are_exempt_from_the_fold_check",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_a_split_of_a_critical_task_is_exempt_from_the_fold_check",
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_names_the_related_inflight_target",
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_preserves_delivery_exceptions",
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_leaves_unrelated_work_unheld"
+      ]
+    },
+    {
+      "id": "reload-backs-off-after-failed-successor",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-reload-stale",
+      "behaviour": "After a code reload successor fails to start, the ledger server reports the failure count and the wait, and its watch passes skip the handoff until a doubling wait capped at fifteen minutes passes, while a requested reload still tries at once.",
+      "seam": "ledger_server.reload_if_changed and ledger_server.hand_over against ReloadRetry",
+      "tests": [
+        "tests/swarm_ledger/test_reload.py::test_each_failed_successor_doubles_the_wait_before_the_next_unrequested_reload_up_to_a_cap",
+        "tests/swarm_ledger/test_reload.py::test_a_failed_successor_start_is_reported_with_its_count_and_wait",
+        "tests/swarm_ledger/test_reload.py::test_the_watch_pass_skips_the_handoff_while_a_failed_successor_wait_runs_but_a_requested_reload_does_not"
+      ]
+    },
+    {
+      "id": "adopted-stack-resolves-like-the-workstation",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-reload-stale",
+      "behaviour": "The adopted host network swarm and api services mount the workstation resolver file read only, so they resolve the swarm Postgres host the way the workstation does instead of through the resolver Docker copied at container creation.",
+      "seam": "the bundled adopt compose override, swarm and api volumes",
+      "tests": [
+        "tests/swarm/test_stack_init.py::test_the_adopted_host_network_services_resolve_names_through_the_workstation_resolver"
       ]
     }
   ],
