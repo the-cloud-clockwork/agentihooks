@@ -91,3 +91,4 @@ rules:
                   "Fold open and in flight siblings before claim with fenced ownership. "
                   "Small deliveries require checked isolation or outage evidence. "
                   "Split above the cap or across repositories at recorded boundaries. Deliver the source root fix."
+              )

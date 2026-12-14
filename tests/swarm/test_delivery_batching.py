@@ -1104,6 +1104,18 @@ def test_an_identical_retry_without_a_fence_over_grouped_work_is_refused() -> No
     assert document == applied
 
 
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_replayed_repair_of_a_listed_member_answers_applied() -> None:
+    lead, member = related("lead", group_members=["member"]), related("member")
+    guards = _fences(lead, member)
+    document = doc(lead, member)
+    assert _fold(document, ["member"], **guards) == (True, [])
+    assert lead["group_members"] == ["member"]
+    applied = deepcopy(document)
+    assert _fold(document, ["member"], **guards) == (True, [])
+    assert document == applied
+
+
 class BatchLedger:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
