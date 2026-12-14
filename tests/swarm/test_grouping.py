@@ -8,7 +8,7 @@ import pytest
 from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import grouping
+from scripts.swarm import delivery_batching, grouping
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig
 from scripts.swarm.tick import _claimable, _overlaps, tick
@@ -452,7 +452,7 @@ def test_a_dense_cluster_of_medium_tasks_pairs_nothing(monkeypatch: pytest.Monke
     )
     medium = [
         task(f"m{n}", territory=["scripts/swarm"], difficulty="M", intended_files=[f"scripts/m{n}.py"])
-        for n in range(100)
+        for n in range(delivery_batching.MAX_FILES + 1)
     ]
     assert ids(grouping.candidates(doc(*medium, task("s0", territory=["other"]), task("s1", territory=["other"])))) == [
         ["s0", "s1"]
