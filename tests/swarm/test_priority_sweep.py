@@ -286,7 +286,10 @@ def test_an_operator_comment_clears_a_merge_approval(env):
     assert len(cleared("tasks/t1")) == 1
 
 
-def test_a_master_relay_with_a_verified_operator_quote_clears_a_merge_approval(env):
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+def test_a_master_relay_with_a_verified_operator_quote_clears_a_merge_approval(
+    env: tuple[RedisStore, FileLedger],
+) -> None:
     from hooks.context import operator_words
 
     master = "master@sw-0001"
@@ -296,6 +299,12 @@ def test_a_master_relay_with_a_verified_operator_quote_clears_a_merge_approval(e
     relay = {"op": "relay", "id": "rl-1", "by": master, "item": "tasks/t1", "text": "Approved, merge it."}
     core.sync(SLUG, ops=[relay | {"quote": "approve the demo merge"}])
     judge = Judge(yes=0.95)
+    run(env, judge)
+    assert judge.asked == []
+    assert "tasks/t1" in priorities()
+    pending = state(SLUG)["tasks"][0]["pending_comments"]
+    assert pending["rl-1"]["text"] == "Approved, merge it."
+    env[1].update_task(SLUG, "t1", {"pending_comments": {}}, if_match={"pending_comments": pending})
     run(env, judge)
     assert judge.asked[0][0]["write"]["by"] == "the operator"
     assert "tasks/t1" not in priorities()

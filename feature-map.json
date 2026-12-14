@@ -19000,7 +19000,15 @@
         "tests/swarm_ledger/test_task_fold_scope.py::test_a_split_of_a_critical_task_is_exempt_from_the_fold_check",
         "tests/swarm/test_delivery_scope.py::test_fold_refusal_names_the_related_inflight_target",
         "tests/swarm/test_delivery_scope.py::test_fold_refusal_preserves_delivery_exceptions",
-        "tests/swarm/test_delivery_scope.py::test_fold_refusal_leaves_unrelated_work_unheld"
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_leaves_unrelated_work_unheld",
+        "tests/swarm/test_pending_scope_survivors.py::test_exemption_uses_kind_even_in_the_engineering_lane",
+        "tests/swarm/test_pending_scope_survivors.py::test_closed_subject_has_no_fold_target",
+        "tests/swarm/test_pending_scope_survivors.py::test_split_refusal_uses_the_related_target_and_exact_message",
+        "tests/swarm/test_pending_scope_survivors.py::test_split_application_refuses_without_changing_the_task",
+        "tests/swarm/test_pending_scope_survivors.py::test_missing_tasks_leaves_a_comment_unheld",
+        "tests/swarm/test_pending_scope_survivors.py::test_missing_comment_text_passes_empty_text_to_authorization",
+        "tests/swarm/test_pending_scope_survivors.py::test_duplicate_held_comment_does_not_skip_the_next_comment",
+        "tests/swarm/test_pending_scope_survivors.py::test_deleted_entries_cannot_be_edited_or_deleted_again"
       ]
     },
     {

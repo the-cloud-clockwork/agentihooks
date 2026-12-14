@@ -19,20 +19,29 @@ def _listed(value: object) -> TypeGuard[list[object]]:
 
 
 def _held_comments(value: object) -> bool:
+    fields = {"by", "text"}
+    relayed = fields | {"relayed_by", "relayed_from", "quote"}
     return _mapping(value) and all(
         _mapping(entry)
-        and set(entry) == {"by", "text"}
-        and isinstance(entry["by"], str)
-        and entry["by"]
-        and isinstance(entry["text"], str)
-        and entry["text"]
+        and set(entry) in (fields, relayed)
+        and all(isinstance(part, str) and part for part in entry.values())
         for entry in value.values()
+    )
+
+
+def _pending_release(value: object) -> bool:
+    return _mapping(value) and (
+        not value
+        or set(value) == {"id", "address", "text"}
+        and all(isinstance(part, str) and part.strip() for part in value.values())
     )
 
 
 def check_pending_comments(fields: dict[str, Any]) -> None:
     if not _held_comments(fields.get("pending_comments", {})):
         raise ValueError("pending_comments must map comment ids to an object with by and text")
+    if not _pending_release(fields.get("pending_release", {})):
+        raise ValueError("pending_release must hold id, address and text")
 
 
 def check_pending_guards(expected: dict[str, Any]) -> None:
@@ -41,6 +50,8 @@ def check_pending_guards(expected: dict[str, Any]) -> None:
         raise ValueError("if_match pending_scope must list held scope pieces")
     if not _held_comments(expected.get("pending_comments", {})):
         raise ValueError("if_match pending_comments must map comment ids to an object with by and text")
+    if not _pending_release(expected.get("pending_release", {})):
+        raise ValueError("if_match pending_release must hold id, address and text")
 
 
 def held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
@@ -51,8 +62,10 @@ def held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "description": task.get("description", ""), "pending_scope": pending}
 
 
-def _authorizes_scope(by: str, text: str, authorizes: Callable[[dict[str, str]], object]) -> bool:
-    return bool(authorizes({"by": by, "text": text}))
+def _authorizes_scope(
+    by: str, text: str, authorizes: Callable[[dict[str, str]], object], marks: dict[str, str]
+) -> bool:
+    return bool(authorizes({"by": by, "text": text, **marks}))
 
 
 def held_comment_op(
@@ -64,11 +77,12 @@ def held_comment_op(
         return False
     task = next((t for t in doc.get("tasks", []) if t["id"] == op["thread"].split("/")[1]), None)
     by, text = op.get("by", "operator"), op.get("text", "")
-    if task is None or task.get("state") != "pr" or not _authorizes_scope(by, text, authorizes):
+    marks = {key: op[key] for key in ("relayed_by", "relayed_from", "quote") if key in op}
+    if task is None or task.get("state") != "pr" or not _authorizes_scope(by, text, authorizes, marks):
         return False
     pending = task.setdefault("pending_comments", {})
     if op["id"] not in pending:
-        pending[op["id"]] = {"by": by, "text": text}
+        pending[op["id"]] = {"by": by, "text": text, **marks}
         ctx.dirty = True
     return True
 
@@ -80,8 +94,9 @@ def flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: Sc
     for entry_id, entry in task["pending_comments"].items():
         if any(e["id"] == entry_id for e in thread):
             continue
-        thread.append({"id": entry_id, "by": entry["by"], "at": ctx.at, "text": entry["text"]})
-        ctx.record(entry["by"], "comment added", target, id=entry_id, text=entry["text"])
+        thread.append({"id": entry_id, **entry, "at": ctx.at})
+        details = {key: value for key, value in entry.items() if key != "by"}
+        ctx.record(entry["by"], "comment added", target, id=entry_id, **details)
 
 
 def fold_refusal(task: dict[str, Any], tasks: list[dict[str, Any]]) -> str:

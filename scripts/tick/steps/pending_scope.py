@@ -2,9 +2,11 @@
 
 from collections.abc import Callable
 from typing import Any
+from uuid import uuid4
 
-from scripts.swarm.ledger_events import SENDER
 from scripts.tick import registry
+from scripts.tick.deadline import Deadline
+from scripts.tick.ports.tools import Tools
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, hook_domains, pass_domains
 from scripts.tick.steps.host import held, viewed
@@ -28,36 +30,49 @@ def _settled_text(task_id: str, pending: list[str], comments: dict[str, dict[str
     return f"Scope held on tasks/{task_id} while its pull request checks ran is released:\n{lines}"
 
 
+def _send_release(tools: Tools, deadline: Deadline, task_id: str, release: dict[str, str]) -> str:
+    tools.inbox.send(release["address"], release["text"], item_id=release["id"], deadline=deadline)
+    updated = tools.ledger.update_task(
+        task_id, {"pending_release": {}}, if_match={"pending_release": release}, deadline=deadline
+    )
+    if updated.get("pending_release"):
+        return ""
+    return f"released pending scope on tasks/{task_id}"
+
+
 def _settled_scope(
-    ledger: Any,
-    inbox: Any,
-    slug: str,
+    tools: Tools,
+    deadline: Deadline,
     task: dict[str, Any],
     pending: list[str],
     comments: dict[str, dict[str, str]],
 ) -> str:
-    """Consume the observed pending scope batch atomically, keeping any later addition, and tell the claimant in
-    one message only once the consume lands; an addition made after the batch was read holds for the next pass."""
-    updated = ledger.update_task(
-        slug,
-        task["id"],
-        _settled_fields(pending),
-        by=SENDER,
-        if_match={"pending_scope": pending, "pending_comments": comments},
+    release = (
+        {"id": uuid4().hex, "address": task["claimed_by"], "text": _settled_text(task["id"], pending, comments)}
+        if task.get("claimed_by")
+        else {}
     )
-    if updated.get("pending_scope") or updated.get("pending_comments"):
+    updated = tools.ledger.update_task(
+        task["id"],
+        {**_settled_fields(pending), "pending_release": release},
+        if_match={"pending_scope": pending, "pending_comments": comments, "pending_release": {}},
+        deadline=deadline,
+    )
+    if updated.get("pending_scope") or updated.get("pending_comments") or updated.get("pending_release") != release:
         return ""
-    claimant = task.get("claimed_by")
-    if claimant:
-        inbox.send(SENDER, claimant, _settled_text(task["id"], pending, comments))
+    if release:
+        return _send_release(tools, deadline, task["id"], release)
     return f"released pending scope on tasks/{task['id']}"
 
 
 def _deliver_pending_scope(tick: Any, get: Callable[[str], Any]) -> list[str]:
-    """Return the actions of the deliver pending scope step, given the tick module and a reader of the pass state."""
-    doc, view, ledger, inbox, slug = get("doc"), get("view"), get("ledger"), get("inbox"), get("slug")
+    doc, view, tools, deadline = get("doc"), get("view"), get("tools"), get("deadline")
     lines: list[str] = []
     for task in doc.get("tasks", []):
+        if release := task.get("pending_release"):
+            if line := _send_release(tools, deadline, task["id"], release):
+                lines.append(line)
+            continue
         pending: list[str] = task.get("pending_scope") or []
         comments: dict[str, dict[str, str]] = task.get("pending_comments") or {}
         if not pending and not comments:
@@ -66,7 +81,7 @@ def _deliver_pending_scope(tick: Any, get: Callable[[str], Any]) -> list[str]:
             found = view(task["pr_url"])
             if found is None or found.running or found.checks_pending:
                 continue
-        if line := _settled_scope(ledger, inbox, slug, task, pending, comments):
+        if line := _settled_scope(tools, deadline, task, pending, comments):
             lines.append(line)
     return lines
 
@@ -80,7 +95,7 @@ registry.register(
         reads=READS,
         writes=frozenset(),
         lane=Lane("slow"),
-        effects=frozenset(),
+        effects=frozenset({"ledger", "inbox"}),
         feature="deliver-pending-scope-on-settle",
     )
 )
