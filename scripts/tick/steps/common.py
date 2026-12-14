@@ -95,7 +95,7 @@ def _stranded(row: dict[str, Any], agent: Any) -> bool:
 
 def _unqueued(row: dict[str, Any]) -> bool:
     """True when the pull request of pr task ``row`` reads open and outside the merge queue; an unread one is not."""
-    url = row.get("pr_url") or ""
+    url = row.get("pr_url")
     pull = tick.ledger_events.view(url) if url else None
     return pull is not None and pull.state == "OPEN" and not pull.queued
 
