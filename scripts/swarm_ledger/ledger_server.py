@@ -89,6 +89,8 @@ COMPOSE_WAIT = 180.0
 POLL_S = 0.05
 DRAIN_S = 5.0
 RELOAD_WAIT_S = 100.0
+RELOAD_RETRY_FIRST_S = 30.0
+RELOAD_RETRY_CAP_S = 900.0
 WARM_PASSES = 5
 CARRY = ".server.carry.json"
 WATCHED = "LEDGER_WATCHED"
@@ -849,6 +851,37 @@ def metrics_journal(action, *args):
         sys.stderr.write(f"request metrics journal: {exc}\n")
 
 
+@dataclass
+class ReloadRetry:
+    """When an unrequested code reload may try again after successors that failed to start."""
+
+    clock: Callable[[], float] = time.monotonic
+    failures: int = 0
+    wait: float = 0.0
+    until: float = 0.0
+
+    def holds(self) -> bool:
+        return self.clock() < self.until
+
+    def failed(self) -> float:
+        self.failures += 1
+        self.wait = min(self.wait * 2, RELOAD_RETRY_CAP_S) if self.wait else RELOAD_RETRY_FIRST_S
+        self.until = self.clock() + self.wait
+        return self.wait
+
+
+RELOAD_RETRY = ReloadRetry()
+
+
+def reload_failed(reason: str) -> None:
+    wait = RELOAD_RETRY.failed()
+    plural = "" if RELOAD_RETRY.failures == 1 else "s"
+    sys.stderr.write(f"reload: {reason}; this server keeps serving\n")
+    sys.stderr.write(
+        f"reload: {RELOAD_RETRY.failures} failed successor{plural}; the next unrequested reload waits {wait:.0f}s\n"
+    )
+
+
 def container_main(proc=Path("/proc")) -> bool:
     try:
         return (proc / str(os.getppid()) / "comm").read_text().startswith("containerd-shim")
@@ -884,10 +917,10 @@ def reload_if_changed(
     try:
         held = hand_off(server.socket, argv, extra={WATCHED: ",".join(HUB.watched()), MODULES: loaded_modules()})
     except OSError as exc:
-        sys.stderr.write(f"reload: the successor did not start: {exc}; this server keeps serving\n")
+        reload_failed(f"the successor did not start: {exc}")
         return stamp
     if held is None:
-        sys.stderr.write("reload: the successor never reported ready; this server keeps serving\n")
+        reload_failed("the successor never reported ready")
         return stamp
     try:
         HANDOFF["since"] = json.loads(held)
@@ -939,6 +972,8 @@ def hand_over(started: int, server: ThreadingHTTPServer, force: bool = False) ->
     with HANDING:
         if HANDED.is_set():
             return None
+        if not force and RELOAD_RETRY.holds():
+            return started
         next_started = reload_if_changed(started, server, force=force, loaded=LOADED_DIGEST)
         if next_started is None:
             HANDED.set()
