@@ -3,11 +3,10 @@ from copy import deepcopy
 from typing import Any
 from urllib.parse import urlsplit
 
+from hooks import config
 from scripts.swarm import delivery_relations
 from scripts.swarm.store import SwarmError
 
-MIN_FILES = 10
-MAX_FILES = 20
 FENCE = (
     "state",
     "claimed_by",
@@ -71,7 +70,7 @@ def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
         ] or list(component)
         owners = {owner(member, lookup.rows) for member in members}
         files = intended([lookup.rows[member] for member in members])
-        if len(owners) == 1 and "" not in owners and (len(members) == 1 or files is None or len(files) <= MAX_FILES):
+        if len(owners) == 1 and "" not in owners and (len(members) == 1 or files is None or len(files) <= max_files()):
             admitted.update(owners)
     return admitted
 
@@ -121,6 +120,10 @@ def secure_url(value: Any) -> bool:
     return url.scheme == "https" and bool(url.hostname) and not url.username and not url.password
 
 
+def max_files() -> int:
+    return config.CODEREVIEW_FILELIMIT
+
+
 def outage(row: Mapping[str, Any], head: str, masters: Collection[str]) -> dict[str, Any]:
     value = row.get("batching_outage")
     if not isinstance(value, dict):
@@ -147,11 +150,14 @@ def admission(
     size = raw.get("changedFiles")
     if type(size) is not int or size < 1:
         raise SwarmError("delivery size is unverified; read unique changed files on the observed pull request head")
-    if size > MAX_FILES:
-        raise SwarmError("delivery exceeds 20 changed files; record a coherent partition before queueing")
+    if size > max_files():
+        raise SwarmError(
+            f"delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of {max_files()} changed files;"
+            " send it to the master before queueing"
+        )
     evidence: dict[str, Any] = {"head": raw["headRefOid"], "files": size}
     if not rows:
-        if size < MIN_FILES:
+        if size < config.DELIVERY_MIN_FILES:
             raise SwarmError("small delivery needs checked sibling evidence or an evidenced outage")
         return evidence
     if any(row.get("batching_unknown") or not delivery_relations.complete(row) for row in rows):

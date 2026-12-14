@@ -6,12 +6,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from hooks import config
 from hooks.context import delivery_requirements
 from scripts.swarm import delivery_batching, delivery_relations, grouping, ledger_client, merge_queue, readiness
 from scripts.swarm.store import SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_groups, ledger_tasks
 from tests.swarm.client_class import client_class
 from tests.swarm.test_grouping import GroupLedger, doc, ids, task
+from tests.swarm.test_grouping import delivery_limits as delivery_limits
 from tests.swarm.test_grouping import store as store
 from tests.swarm.test_merge_queue_direct import URL, GitHub
 from tests.swarm.test_merge_queue_direct import no_sleep as no_sleep
@@ -710,7 +712,7 @@ def test_a_member_waiting_on_an_unfinished_dependency_is_no_competing_owner() ->
 @pytest.mark.feature("delivery-claim-time-folding")
 def test_a_waiting_member_adds_no_intended_files_to_the_claim_view() -> None:
     waiting = related("waiting", depends_on=["first"])
-    waiting["intended_files"] = [f"scripts/waiting{n}.py" for n in range(delivery_batching.MAX_FILES)]
+    waiting["intended_files"] = [f"scripts/waiting{n}.py" for n in range(config.CODEREVIEW_FILELIMIT)]
     grouped = [
         related("first", group_members=["second"], depends_on=None),
         related("second", merged_into="first"),
@@ -718,7 +720,7 @@ def test_a_waiting_member_adds_no_intended_files_to_the_claim_view() -> None:
     ]
     assert delivery_batching.claim_view(grouped) == {"first"}
     head = related("head", state="pr", claimed_by="engineer@one", branch="head")
-    head["intended_files"] = [f"scripts/head{n}.py" for n in range(delivery_batching.MAX_FILES + 1)]
+    head["intended_files"] = [f"scripts/head{n}.py" for n in range(config.CODEREVIEW_FILELIMIT + 1)]
     assert delivery_batching.claim_view([head, related("stacked", depends_on=["head"])]) == {"head"}
 
 
@@ -766,7 +768,9 @@ def test_a_fold_over_twenty_intended_files_is_refused() -> None:
     lead["intended_files"] = [f"scripts/lead{n}.py" for n in range(11)]
     member["intended_files"] = [f"scripts/member{n}.py" for n in range(10)]
     [reason] = _refused_fold(lead, member)
-    assert reason.endswith("task group exceeds twenty intended files; record a coherent partition")
+    assert reason.endswith(
+        "task group exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 20 intended files; send it to the master"
+    )
     member["intended_files"].pop()
     document = doc(lead, member)
     op = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/lead", "members": ["member"]}
@@ -803,7 +807,7 @@ def test_an_unestimated_repeat_fold_counts_every_task_already_in_the_delivery() 
 @pytest.mark.feature("delivery-claim-time-folding")
 def test_a_lone_task_past_twenty_intended_files_stays_claimable() -> None:
     alone = related("alone")
-    alone["intended_files"] = [f"scripts/alone{n}.py" for n in range(delivery_batching.MAX_FILES + 1)]
+    alone["intended_files"] = [f"scripts/alone{n}.py" for n in range(config.CODEREVIEW_FILELIMIT + 1)]
     assert delivery_batching.claim_view([alone]) == {"alone"}
     assert not delivery_batching.held(alone, {"alone": alone})
 
@@ -846,9 +850,9 @@ def _grouped(lead_files: int, member_files: int | None) -> list[dict[str, Any]]:
 
 @pytest.mark.feature("delivery-claim-time-folding")
 def test_a_grouped_delivery_is_admitted_at_twenty_intended_files_and_held_past_them() -> None:
-    at_cap = _grouped(10, delivery_batching.MAX_FILES - 10)
+    at_cap = _grouped(10, config.CODEREVIEW_FILELIMIT - 10)
     assert delivery_batching.claim_view(at_cap) == {"lead"}
-    past_cap = _grouped(10, delivery_batching.MAX_FILES - 9)
+    past_cap = _grouped(10, config.CODEREVIEW_FILELIMIT - 9)
     assert delivery_batching.claim_view(past_cap) == set()
     assert delivery_batching.held(past_cap[0], {row["id"]: row for row in past_cap})
 
@@ -1228,11 +1232,39 @@ def test_compliant_file_counts_keep_existing_enqueue(count: int, monkeypatch: py
 def test_twenty_one_file_delivery_is_refused_before_mutation() -> None:
     github = SizedGitHub(21)
     with pytest.raises(
-        SwarmError, match="^delivery exceeds 20 changed files; record a coherent partition before queueing$"
+        SwarmError,
+        match="^delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 20 changed files;"
+        " send it to the master before queueing$",
     ):
         merge_queue.operate("queue", URL, github)
     assert github.enqueued == []
     assert github.merged == []
+
+
+@pytest.mark.feature("delivery-queue-admission")
+def test_the_file_cap_and_floor_come_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", 7)
+    monkeypatch.setattr(config, "DELIVERY_MIN_FILES", 3)
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    over = SizedGitHub(8)
+    with pytest.raises(
+        SwarmError,
+        match="^delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 7 changed files;"
+        " send it to the master before queueing$",
+    ):
+        merge_queue.operate("queue", URL, over)
+    assert over.enqueued == []
+    with pytest.raises(SwarmError, match="^small delivery needs checked sibling evidence or an evidenced outage$"):
+        merge_queue.operate("queue", URL, SizedGitHub(2))
+    for count in (3, 7):
+        assert merge_queue.operate("queue", URL, SizedGitHub(count))["queued"]
+    lead, member = related("lead"), related("member")
+    lead["intended_files"] = [f"scripts/lead{n}.py" for n in range(4)]
+    member["intended_files"] = [f"scripts/member{n}.py" for n in range(4)]
+    [reason] = _refused_fold(lead, member)
+    assert reason.endswith(
+        "task group exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of 7 intended files; send it to the master"
+    )
 
 
 @pytest.mark.parametrize("count", [1, 9])

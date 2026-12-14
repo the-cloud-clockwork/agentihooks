@@ -113,7 +113,7 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
             continue
         flattened = [lookup.rows[member] for member in component]
         files = delivery_batching.intended(flattened)
-        if files is not None and len(files) > delivery_batching.MAX_FILES:
+        if files is not None and len(files) > delivery_batching.max_files():
             continue
         if files is None:
             totals = accumulate(owners.count(row["id"]) for row in group)

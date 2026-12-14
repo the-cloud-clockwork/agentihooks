@@ -5,6 +5,7 @@ from typing import Any, NoReturn
 
 import pytest
 
+from hooks import config
 from hooks.classifier import ClassifierUnavailable, runner
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
@@ -62,6 +63,12 @@ class GroupLedger(FakeLedger):
     def priority(self, slug, item, text):
         assert slug == "sw"
         self.priorities.append((item, text))
+
+
+@pytest.fixture(autouse=True)
+def delivery_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", 20)
+    monkeypatch.setattr(config, "DELIVERY_MIN_FILES", 10)
 
 
 @pytest.fixture

@@ -154,6 +154,7 @@ Every agent session starts with a delivery requirements summary of at most 50 wo
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AGENTIHOOKS_CODEREVIEW_FILELIMIT` | `20` | Code review file limit: a change may be split into two pull requests only when it changes more than this many files. |
+| `AGENTIHOOKS_DELIVERY_MIN_FILES` | `10` | Small delivery floor: the merge queue admits a pull request with fewer changed files only with checked sibling evidence or an outage approved by the current master. The code review file limit is the queue's cap; a delivery above it goes to the master. |
 
 ---
 
