@@ -350,16 +350,15 @@ def budget_overrun(plan: dict[str, Any], budget: float) -> str:
     if largest > shard:
         return (
             f"Mutant {name} alone needs {largest:.0f} worker seconds on one shard, {budgeted}, so no shard count"
-            " or pull request split can grade it; shorten or split the tests that cover it."
+            " can grade it; shorten the tests that cover it."
         ) + untested_note(plan)
     total: float = plan["estimated_worker_seconds"]
     capacity = SHARD_CEILING * shard
-    parts = max(2, math.ceil(total / capacity))
     return (
         f"The slowest mutation shard needs {slowest:.0f} worker seconds, {slowest / workers:.0f} seconds on"
         f" {workers} workers, {budgeted}. The change needs {total:.0f} worker seconds and {SHARD_CEILING} shards in"
-        f" {RUNNER_WAVES} waves of {BATCH_RUNNERS} runners hold at most {capacity:.0f}, so split it into at least"
-        f" {parts} pull requests."
+        f" {RUNNER_WAVES} waves of {BATCH_RUNNERS} runners hold at most {capacity:.0f}. Never split the delivery:"
+        " the master brings it to the operator."
     ) + untested_note(plan)
 
 

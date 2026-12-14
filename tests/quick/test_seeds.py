@@ -56,7 +56,7 @@ def test_every_seat_packs_deliveries_into_few_merge_requests(tmp_path):
     master_block, engineer_block = seeds.block(master_found), seeds.block(engineer_found)
     for text in (master_opening, engineer_opening, master_block, engineer_block):
         assert "Pack each delivery into as few merge or pull requests as possible, one per repository" in text
-        assert "at most 20" in text and "split only above 20" in text
+        assert "at most 100" in text and "never split" in text and "split only" not in text
         assert "Follow-ups go into the change already open in that repository" in text or (
             "follow-ups go into the change already open in that repository" in text
         )
