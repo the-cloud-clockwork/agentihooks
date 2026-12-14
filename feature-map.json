@@ -8400,10 +8400,14 @@
     {
       "id": "ci-direct-dev-push-fully-graded",
       "origin": "inventory",
-      "behaviour": "A push to dev that did not come from the merge queue runs lint, lint-actions, type-gate, semgrep, test-count and the mutation chain beside the unit shards, mutating the lines changed since the push's before commit and grading them with the grader at that commit; a merge queue push, whose tree its pull request and merge group already graded, skips them.",
-      "seam": "Tests workflow job conditions and mutation base and grader expressions; scripts.ci_mutation.scope.own_bases",
+      "behaviour": "A push to dev runs lint, lint-actions, type-gate, semgrep, test-count and the mutation chain beside the unit shards, grading every line since the newest dev revision a promotion graded green, with the grader at that revision. Only a merge queue push whose before commit is that graded revision skips them. Promotion refuses a push whose graded base is unknown or whose gates or mutation were skipped, failed or cancelled without that skip.",
+      "seam": "scripts.ci_graded_base; Tests workflow graded-base job, gate job conditions, base and grader expressions and the promotion-ready refusal step; scripts.ci_mutation.scope.own_bases",
       "tests": [
-        "tests/test_ci_workflow.py::test_a_direct_dev_push_runs_the_gates_and_mutation_a_queue_push_already_had_from_the_pull_request",
+        "tests/test_ci_workflow.py::test_a_dev_push_grades_the_gates_and_mutation_from_the_graded_revision_unless_it_starts_there",
+        "tests/test_ci_workflow.py::test_promotion_refuses_a_direct_push_whose_gate_or_mutation_did_not_pass",
+        "tests/test_ci_workflow.py::test_promotion_accepts_a_queue_push_starting_at_the_graded_revision_with_its_gates_skipped",
+        "tests/test_ci_graded_base.py::test_a_dev_push_grades_from_the_promoted_revision_and_only_a_queue_push_starting_there_skips",
+        "tests/test_ci_graded_base.py::test_a_promotion_naming_no_graded_revision_in_the_history_fails_closed",
         "tests/test_ci_mutation_scope.py::test_a_dev_push_grades_its_own_lines_from_the_commit_before_the_push"
       ]
     },

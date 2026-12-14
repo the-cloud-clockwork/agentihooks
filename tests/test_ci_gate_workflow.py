@@ -156,7 +156,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
         ["select", "reuse", "admission"],
         ["test-count", "select", "reuse", "admission"],
     )
-    assert jobs["lint"]["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
+    assert jobs["lint"]["needs"] == ["reuse", "admission", "lab-verdict", "graded-base"]
     if "swarm-image" in gate["needs"]:
         assert jobs["swarm-image"]["uses"] == "./.github/workflows/swarm-smoke.yml"
 
@@ -311,12 +311,12 @@ def test_post_shard_graders_do_not_wait_on_each_other_and_the_gate_needs_each() 
 
 def test_semgrep_grades_registry_pack_findings_new_against_the_base_in_parallel():
     job = _workflow()["jobs"]["semgrep"]
-    assert job["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
+    assert job["needs"] == ["reuse", "admission", "lab-verdict", "graded-base"]
     assert job["uses"] == "./.github/workflows/semgrep.yml"
     assert job["with"]["base"] == (
         "${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'origin/dev'"
         " || github.event.pull_request.base.sha || github.event.merge_group.base_sha"
-        " || github.event.before || inputs.base }}"
+        " || needs.graded-base.outputs.base || github.event.before || inputs.base }}"
     )
     assert "continue-on-error" not in job
     assert job["if"].replace(
@@ -324,7 +324,7 @@ def test_semgrep_grades_registry_pack_findings_new_against_the_base_in_parallel(
     ) in (
         "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
         "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
-        "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]') }}",
+        "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && (github.event_name != 'push' || needs.graded-base.outputs.graded_start != 'true') }}",
     )
 
 
@@ -348,7 +348,7 @@ def test_unit_matrix_does_not_fail_fast():
 
 def test_test_count_floor_runs_per_suite_beside_unit_against_the_base():
     job = _workflow()["jobs"]["test-count"]
-    assert job["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
+    assert job["needs"] == ["reuse", "admission", "lab-verdict", "graded-base"]
     assert (
         job["strategy"]["matrix"]["python-version"]
         == _workflow()["jobs"]["unit"]["strategy"]["matrix"]["python-version"]
@@ -358,7 +358,7 @@ def test_test_count_floor_runs_per_suite_beside_unit_against_the_base():
     assert base["env"]["BASE"] == (
         "${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'origin/dev'"
         " || github.event.pull_request.base.sha || github.event.merge_group.base_sha"
-        " || github.event.before || inputs.base }}"
+        " || needs.graded-base.outputs.base || github.event.before || inputs.base }}"
     )
     assert base["run"].replace('echo "BASE: $BASE"\n', "") == (
         'BASE="$(git merge-base "$BASE" HEAD)"\ngit worktree add --detach "$RUNNER_TEMP/base" "$BASE"\n'
@@ -1149,7 +1149,7 @@ def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate() -> None:
             "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
             "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
             "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full') }}",
-            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]') }}",
+            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && (github.event_name != 'push' || needs.graded-base.outputs.graded_start != 'true') }}",
         )
 
         assert all("steps.lookup" not in step.get("if", "") for step in job["steps"])
@@ -1175,13 +1175,14 @@ def test_mutation_runs_in_tests_beside_unit_and_lint():
         "mutation-shard",
         "admission",
         "lab-verdict",
+        "graded-base",
     ]
-    assert workflow["jobs"]["mutation-stats"]["needs"] in ("mutation-plan", ["mutation-plan", "admission"])
-    assert workflow["jobs"]["mutation-plan"].get("needs", []) in ([], ["admission"])
+    assert workflow["jobs"]["mutation-stats"]["needs"] == ["mutation-plan", "admission", "graded-base"]
+    assert workflow["jobs"]["mutation-plan"]["needs"] == ["admission", "graded-base"]
     lab = " && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['mutation'] != true"
     assert job["if"].replace(lab, "") in (
         "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
-        "${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.actor != 'github-merge-queue[bot]')) }}",
+        "${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.graded-base.outputs.graded_start != 'true')) }}",
     )
     assert job["if"].endswith(" && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['mutation'] != true }}")
     dispatch = workflow[True]["workflow_dispatch"]["inputs"]["base"]

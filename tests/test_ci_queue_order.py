@@ -33,7 +33,7 @@ def test_later_queue_demand_requires_head_admission() -> None:
     for name in ("collect", "test-count", "split", "unit"):
         assert "queue-order" in jobs[name]["needs"], name
         assert "github.event_name != 'merge_group' || needs.queue-order.result == 'success'" in jobs[name]["if"], name
-    assert jobs["collect"]["needs"] == jobs["select"]["needs"]
+    assert jobs["collect"]["needs"] == [*jobs["select"]["needs"][:-1], "graded-base", "queue-order"]
     assert "needs.select" not in jobs["collect"]["if"]
 
 

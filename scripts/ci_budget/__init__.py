@@ -20,6 +20,7 @@ BUDGETS = {
     "promote": 10 * 60,
     "admission": 30,
     "reuse": 30,
+    "graded-base": 30,
     "split": 90,
     "select": 120,
     "lab-authority": 60,

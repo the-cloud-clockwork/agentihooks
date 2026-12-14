@@ -49,23 +49,14 @@ SELECTED = PULL_REQUEST - {"split", "unit", "shard-check"} | {"unit-selected"}
 PROMOTION = (
     PULL_REQUEST
     - {
-        "mutation-plan",
-        "mutation-stats",
-        "mutation-refine",
-        "mutation-probe",
-        "mutation-replan",
-        "mutation-shard",
-        "mutation",
-        "lint",
-        "lint-actions",
-        "semgrep",
-        "test-count",
         "collect",
         "lab-verdict",
         "sonar-prepare",
         "lab-authority",
     }
 ) | {
+    "graded-base",
+    "type-gate",
     "queue-fail-fast",
     "reuse",
     "coverage-ratchet",
@@ -170,6 +161,7 @@ def jobs_for(
                     probe="true",
                     probe_shards="[0, 1]",
                     collected=collected,
+                    graded_start="false",
                     authoritative=authoritative if runs else "",
                 ),
             )
@@ -218,7 +210,8 @@ def test_planned_jobs_keep_their_event_tiers(event: str, tmp_path: Path, monkeyp
     path.write_text(yaml.safe_dump(workflow))
     monkeypatch.setitem(globals(), "ROOT", tmp_path)
     additions = {"pull_request": {"type-gate"}, "merge_group": set(), "push": {"feature-suite"}}
-    assert jobs_for(event) == baseline | additions[event]
+    replaced = {"push": {"type-gate"}}.get(event, set())
+    assert jobs_for(event) == (baseline - replaced) | additions[event]
 
 
 def test_planned_jobs_are_wired_to_their_required_consumers() -> None:

@@ -668,12 +668,12 @@ def test_unit_matrix_runs_one_shard_per_split() -> None:
     assert "--splits" not in command
 
 
-DIRECT_PUSH = "github.event_name == 'push' && github.actor != 'github-merge-queue[bot]'"
-NOT_QUEUE_PUSH = "(github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')"
+DIRECT_PUSH = "github.event_name == 'push' && needs.graded-base.outputs.graded_start != 'true'"
+NOT_QUEUE_PUSH = "(github.event_name != 'push' || needs.graded-base.outputs.graded_start != 'true')"
 
 
 @pytest.mark.feature("ci-direct-dev-push-fully-graded")
-def test_a_direct_dev_push_runs_the_gates_and_mutation_a_queue_push_already_had_from_the_pull_request() -> None:
+def test_a_dev_push_grades_the_gates_and_mutation_from_the_graded_revision_unless_it_starts_there() -> None:
     from scripts.ci_lab import expressions
 
     jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
@@ -681,16 +681,23 @@ def test_a_direct_dev_push_runs_the_gates_and_mutation_a_queue_push_already_had_
         assert NOT_QUEUE_PUSH in jobs[name]["if"]
     for name in ("mutation-plan", "mutation-stats", "mutation-refine", "mutation-shard", "mutation"):
         assert f"({DIRECT_PUSH})" in jobs[name]["if"]
-    for actor, runs in (("nestorcolt", True), ("github-merge-queue[bot]", False)):
-        context = {"github.event_name": "push", "github.actor": actor}
+    for name, job in jobs.items():
+        if "needs.graded-base" in json.dumps(job):
+            assert "graded-base" in job["needs"], name
+    for graded_start, runs in (("true", False), ("false", True), ("", True)):
+        context = {"github.event_name": "push", "needs.graded-base.outputs.graded_start": graded_start}
         assert expressions.evaluate(NOT_QUEUE_PUSH, context) is runs
         assert expressions.evaluate(DIRECT_PUSH, context) is runs
-    before = "b" * 40
-    for event, base in (("push", before), ("pull_request", "origin/dev")):
+    graded, before = "g" * 40, "b" * 40
+    for event, base in (("push", graded), ("pull_request", "origin/dev")):
         context = {
             "github.event_name": event,
+            "github.base_ref": "dev" if event == "pull_request" else "",
             "github.event.before": before,
             "github.event.pull_request.base.sha": "",
+            "github.event.merge_group.base_sha": "",
+            "needs.graded-base.outputs.base": graded if event == "push" else "",
+            "needs.reuse.outputs.grader": before,
             "inputs.base": "",
             "needs.mutation-plan.outputs.forwarded": "false",
         }
@@ -700,16 +707,76 @@ def test_a_direct_dev_push_runs_the_gates_and_mutation_a_queue_push_already_had_
             "Hold the planned mutation bases to the protected grader",
         ):
             assert expressions.interpolate(plan[name]["env"]["BASE"], context) == base
+        for name in ("lint", "type-gate", "test-count"):
+            steps = {step.get("name"): step for step in jobs[name]["steps"]}
+            assert expressions.interpolate(steps["Check out the base revision"]["env"]["BASE"], context) == base
+        assert expressions.interpolate(jobs["semgrep"]["with"]["base"], context) == base
         if event == "push":
             assert expressions.holds(plan["Check out the protected mutation grader"]["if"], context)
             for job in ("mutation-plan", "mutation-stats", "mutation-shard"):
                 steps = {step.get("name"): step for step in jobs[job]["steps"]}
                 assert (
                     expressions.interpolate(steps["Check out the protected mutation grader"]["env"]["GRADER"], context)
-                    == before
+                    == graded
                 )
+            types = {step.get("name"): step for step in jobs["type-gate"]["steps"]}
+            assert expressions.interpolate(types["Check out the protected grader"]["env"]["GRADER"], context) == graded
             shard = {step.get("name"): step for step in jobs["mutation-shard"]["steps"]}
             assert expressions.holds(shard["Mutate dispatched Python files"]["if"], context)
+
+
+PUSH_GATES = (
+    "lint",
+    "lint-actions",
+    "type-gate",
+    "semgrep",
+    "test-count",
+    "mutation-plan",
+    "mutation-stats",
+    "mutation",
+)
+
+
+def _promotion_refusal() -> dict:
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    ready = jobs["promotion-ready"]
+    assert {"graded-base", *PUSH_GATES} <= set(ready["needs"])
+    [refusal] = [step for step in ready["steps"] if "GRADED" in step.get("env", {})]
+    return refusal
+
+
+def _promotion_grade(refusal: dict, graded_start: str, results: dict[str, str], graded: str = "success") -> bool:
+    from scripts.ci_lab import expressions
+
+    context = {
+        "needs.graded-base.result": graded,
+        "needs.graded-base.outputs.graded_start": graded_start,
+        "needs.mutation-plan.outputs.forwarded": "false",
+        "needs.mutation-plan.outputs.collected": "false",
+        "needs.mutation-plan.outputs.shards": "[0, 1]",
+        "needs.mutation-plan.outputs.stats_parts": "[0, 1]",
+        **{f"needs.{name}.result": results.get(name, "success") for name in PUSH_GATES},
+    }
+    return expressions.interpolate(refusal["env"]["GRADED"], context) == "true"
+
+
+@pytest.mark.feature("ci-direct-dev-push-fully-graded")
+def test_promotion_refuses_a_direct_push_whose_gate_or_mutation_did_not_pass() -> None:
+    refusal = _promotion_refusal()
+    for granted in (True, False):
+        run = subprocess.run(["bash", "-c", refusal["run"]], env={"GRADED": str(granted).lower()}, capture_output=True)
+        assert (run.returncode == 0) is granted
+    assert _promotion_grade(refusal, "false", {}) is True
+    for gate in PUSH_GATES:
+        for result in ("skipped", "failure", "cancelled"):
+            assert _promotion_grade(refusal, "false", {gate: result}) is False, (gate, result)
+    assert _promotion_grade(refusal, "", {}, graded="failure") is False
+    assert _promotion_grade(refusal, "", {}, graded="skipped") is False
+
+
+@pytest.mark.feature("ci-direct-dev-push-fully-graded")
+def test_promotion_accepts_a_queue_push_starting_at_the_graded_revision_with_its_gates_skipped() -> None:
+    assert _promotion_grade(_promotion_refusal(), "true", dict.fromkeys(PUSH_GATES, "skipped")) is True
 
 
 def test_a_hung_unit_shard_fails_near_twice_the_slowest_shard():
@@ -829,7 +896,7 @@ def test_queued_merges_select_artifact_checks_against_the_queue_base():
     assert select["env"]["BASE"] == (
         "${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'origin/dev'"
         " || github.event.pull_request.base.sha || github.event.merge_group.base_sha"
-        " || github.event.before || inputs.base }}"
+        " || needs.graded-base.outputs.base || github.event.before || inputs.base }}"
     )
 
 
@@ -1063,13 +1130,13 @@ def test_shards_wait_only_on_the_durations_lookup() -> None:
         ["test-count", "select", "reuse", "admission", "queue-order"],
     )
     assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority", "queue-order"]
-    assert jobs["lint"]["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
+    assert jobs["lint"]["needs"] == ["reuse", "admission", "lab-verdict", "graded-base"]
 
 
 def test_full_suite_collection_starts_beside_selection_and_feeds_split():
     jobs = _workflow()["jobs"]
     collect = jobs["collect"]
-    assert collect["needs"] == jobs["select"]["needs"]
+    assert collect["needs"] == [*jobs["select"]["needs"][:-1], "graded-base", "queue-order"]
     assert "needs.select" not in collect["if"]
     assert collect["strategy"]["matrix"] == {"python-version": ["3.12"]}
     assert jobs["split"]["strategy"]["matrix"] == collect["strategy"]["matrix"]
@@ -2197,7 +2264,7 @@ def test_credential_parameters_have_readable_timing_identifiers():
 def test_tests_mutation_refines_shards_and_merges_split_units() -> None:
     jobs = _mutation_workflow()["jobs"]
     refine, shard, merged = jobs["mutation-refine"], jobs["mutation-shard"], jobs["mutation"]
-    assert refine["needs"] == ["mutation-plan", "mutation-stats", "admission"]
+    assert refine["needs"] == ["mutation-plan", "mutation-stats", "admission", "graded-base"]
     assert "needs.mutation-plan.outputs.stats_parts != '[0]'" in refine["if"]
     assert "needs.mutation-plan.outputs.forwarded != 'true'" in refine["if"]
     assert refine["outputs"]["shards"] == "${{ steps.refine.outputs.shards }}"
@@ -2227,6 +2294,7 @@ def test_tests_mutation_refines_shards_and_merges_split_units() -> None:
         "mutation-shard",
         "admission",
         "lab-verdict",
+        "graded-base",
     ]
     assert "strategy" not in merged
     steps = {step.get("name"): step for step in merged["steps"]}
@@ -2321,6 +2389,7 @@ def test_mutation_job_runs_independently_and_keeps_its_evidence():
         "mutation-probe",
         "mutation-replan",
         "admission",
+        "graded-base",
     ]
     assert job["timeout-minutes"] == 26
     steps = job["steps"]
@@ -2356,11 +2425,11 @@ def test_the_protected_grader_holds_the_planned_mutation_bases() -> None:
     held = steps[names.index("Hold the planned mutation bases to the protected grader")]
     assert dispatch["if"] == "github.event_name == 'workflow_dispatch' || github.event_name == 'push'"
     assert dispatch["env"] == {
-        "GRADER": "${{ github.event_name == 'push' && github.event.before || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}"
+        "GRADER": "${{ github.event_name == 'push' && needs.graded-base.outputs.base || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}"
     }
     assert "if" not in held
     assert held["env"] == {
-        "BASE": "${{ github.event_name == 'push' && github.event.before || inputs.base || 'origin/dev' }}",
+        "BASE": "${{ github.event_name == 'push' && needs.graded-base.outputs.base || inputs.base || 'origin/dev' }}",
         "BASES": "${{ steps.plan.outputs.bases }}",
         "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
     }
@@ -2404,7 +2473,7 @@ def test_mutation_shards_grade_their_rows_with_the_protected_grader(
     checkout = steps[names.index("Check out the protected mutation grader")]
     grade = steps[names.index("Grade the shard report from the protected grader")]
     assert checkout["env"] == {
-        "GRADER": "${{ github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}"
+        "GRADER": "${{ github.event.pull_request.base.sha || github.event_name == 'push' && needs.graded-base.outputs.base || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}"
     }
     assert checkout["run"] == (
         'git fetch --no-tags origin "$GRADER"\ngit worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD\n'
@@ -2423,15 +2492,15 @@ def test_mutation_shards_grade_their_rows_with_the_protected_grader(
 def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
     jobs = _mutation_workflow()["jobs"]
     plan, mutation = jobs["mutation-plan"], jobs["mutation-shard"]
-    assert plan.get("needs", []) in ([], ["admission"])
+    assert plan["needs"] == ["admission", "graded-base"]
     assert (plan["if"], mutation["if"]) in (
         (
             "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
             "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
         ),
         (
-            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.actor != 'github-merge-queue[bot]')) }}",
-            "${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.actor != 'github-merge-queue[bot]')) && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}",
+            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.graded-base.outputs.graded_start != 'true')) }}",
+            "${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.graded-base.outputs.graded_start != 'true')) && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}",
         ),
     )
     step = next(step for step in plan["steps"] if step.get("id") == "plan")
@@ -2441,7 +2510,7 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
         "python -m scripts.ci_mutation." + 'plan --base "$BASE" --repository "$GITHUB_REPOSITORY"'
     )
     assert step["env"] == {
-        "BASE": "${{ github.event_name == 'push' && github.event.before || inputs.base || 'origin/dev' }}",
+        "BASE": "${{ github.event_name == 'push' && needs.graded-base.outputs.base || inputs.base || 'origin/dev' }}",
         "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
         "MUTATION_SHARD_CPU_QUOTA": "3",
         "PYTHONUNBUFFERED": "1",
@@ -2490,15 +2559,15 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
     jobs = _mutation_workflow()["jobs"]
     plan, stats, mutation = jobs["mutation-plan"], jobs["mutation-stats"], jobs["mutation-shard"]
     assert plan["outputs"]["stats_parts"] == "${{ steps.plan.outputs.stats_parts }}"
-    assert stats["needs"] in ("mutation-plan", ["mutation-plan", "admission"])
+    assert stats["needs"] == ["mutation-plan", "admission", "graded-base"]
     assert (stats["if"], mutation["if"]) in (
         (
             "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
             "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
         ),
         (
-            "${{ !cancelled() && needs.mutation-plan.result == 'success' && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.collected != 'true' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.actor != 'github-merge-queue[bot]')) }}",
-            "${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.actor != 'github-merge-queue[bot]')) && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}",
+            "${{ !cancelled() && needs.mutation-plan.result == 'success' && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.collected != 'true' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.graded-base.outputs.graded_start != 'true')) }}",
+            "${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.graded-base.outputs.graded_start != 'true')) && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}",
         ),
     )
     assert stats["strategy"] == {
