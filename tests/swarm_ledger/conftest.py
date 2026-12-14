@@ -55,6 +55,14 @@ def request_metrics_journal(monkeypatch: pytest.MonkeyPatch, _ledger_exit_guard:
     monkeypatch.setattr(request_metrics, "STALE", False)
 
 
+@pytest.fixture(autouse=True)
+def reload_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("ledger_server", "scripts.swarm_ledger.ledger_server"):
+        module = sys.modules.get(name)
+        if module is not None:
+            monkeypatch.setattr(module, "RELOAD_RETRY", module.ReloadRetry())
+
+
 @pytest.fixture
 def _ledger_exit_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     owner = os.getpid()

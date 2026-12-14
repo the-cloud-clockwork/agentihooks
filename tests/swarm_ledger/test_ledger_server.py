@@ -598,7 +598,10 @@ def test_a_reload_whose_successor_never_got_ready_says_so_and_keeps_serving(monk
     monkeypatch.setattr(server, "HUB", SimpleNamespace(watched=lambda: []))
     started = server.code_stamp(())
     assert server.reload_if_changed(1, Handed(), (), lambda *args, **kwargs: None, force=True) == started
-    assert capsys.readouterr().err == "reload: the successor never reported ready; this server keeps serving\n"
+    assert capsys.readouterr().err == (
+        "reload: the successor never reported ready; this server keeps serving\n"
+        "reload: 1 failed successor; the next unrequested reload waits 30s\n"
+    )
 
 
 def test_a_reload_whose_successor_cannot_start_says_so_and_keeps_serving(monkeypatch, capsys):
@@ -611,6 +614,7 @@ def test_a_reload_whose_successor_cannot_start_says_so_and_keeps_serving(monkeyp
     assert server.reload_if_changed(1, Handed(), (), refused, force=True) == started
     assert capsys.readouterr().err == (
         "reload: the successor did not start: no such interpreter; this server keeps serving\n"
+        "reload: 1 failed successor; the next unrequested reload waits 30s\n"
     )
 
 
