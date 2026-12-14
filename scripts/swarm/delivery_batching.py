@@ -4,7 +4,7 @@ from typing import Any
 
 from scripts.swarm import delivery_relations
 
-MAX_FILES = 20
+MAX_FILES = 100
 FENCE = (
     "state",
     "claimed_by",

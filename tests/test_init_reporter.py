@@ -139,8 +139,10 @@ def test_init_ends_with_the_delivery_requirements_summary(
     monkeypatch.setattr(sys, "argv", ["agentihooks", "init", "--profile", "default"])
     install.main()
     last = capsys.readouterr().out.splitlines()[-1]
-    assert last.startswith("Delivery requirements: deliver each change as one complete pull request.")
-    assert "Split it in two only when it changes more than 20 files" in last
+    assert last.startswith(
+        "Delivery requirements: deliver each change as one complete pull request of up to 100 changed"
+    )
+    assert "Never split a change into several pull requests." in last
     assert last.endswith("never a workaround the user did not ask for.")
 
 

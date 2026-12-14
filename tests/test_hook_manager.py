@@ -326,8 +326,10 @@ def test_every_session_start_carries_the_delivery_requirements_summary(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     context = _start_context(target, _session_start_stdout(target, start_seat, monkeypatch, capsys))
-    assert "Delivery requirements: deliver each change as one complete pull request." in context
-    assert "Split it in two only when it changes more than 20 files" in context
+    assert (
+        "Delivery requirements: deliver each change as one complete pull request of up to 100 changed files." in context
+    )
+    assert "Never split a change into several pull requests." in context
     assert "Always deliver or offer the source root fix, never a workaround the user did not ask for." in context
 
 
