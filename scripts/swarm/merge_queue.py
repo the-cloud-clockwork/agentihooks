@@ -209,9 +209,10 @@ def _prioritized(priority: Callable[[], Any]) -> dict[str, Any]:
         return {"priority_error": str(exc)}
 
 
-def batching_admission(url: str, raw: dict[str, Any], journal: Any = None, exempt: str = "") -> dict[str, Any]:
-    """The batching evidence that admits the observed head, recorded on the journal: an exemption the caller holds or a
-    head the journal already admitted skips the sibling checks."""
+def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> dict[str, Any]:
+    """The batching evidence that admits the observed head, recorded on the journal: an exemption the journal context
+    carries or a head the journal already admitted skips the sibling checks."""
+    exempt = (getattr(journal, "context", None) or {}).get("exempt", "")
     if not exempt and journal is not None and journal.admitted(raw["headRefOid"]):
         exempt = "admitted"
     if exempt:
@@ -254,7 +255,6 @@ def operate(
     journal: Any = None,
     attempts: int = 1,
     priority: Callable[[], Any] | None = None,
-    exempt: str = "",
 ) -> dict:
     raw = graphql(STATE, {"url": url}, run)["resource"]
     if not raw:
@@ -271,14 +271,14 @@ def operate(
             if raw["isDraft"] or raw["reviewDecision"] not in (None, "APPROVED"):
                 raise SwarmError("squash merge requires a ready pull request with green checks and no pending review")
             settle(url, raw["headRefOid"], run, attempts)
-            evidence = batching_admission(url, raw, journal, exempt)
+            evidence = batching_admission(url, raw, journal)
             merged = {"merge_commit": squash(raw, run)}
         else:
             require_green(url, raw["headRefOid"], run)
             variables = {"id": raw["id"], "head": raw["headRefOid"]}
 
             def enqueue() -> dict[str, Any]:
-                evidence.update(batching_admission(url, raw, journal, exempt))
+                evidence.update(batching_admission(url, raw, journal))
                 return journaled(journal, "queue", url, raw["headRefOid"], lambda: graphql(QUEUE, variables, run))
 
             queued = queue_admission.enqueue(lambda: building(url, run), enqueue)

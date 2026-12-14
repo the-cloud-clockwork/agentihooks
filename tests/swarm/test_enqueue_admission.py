@@ -140,26 +140,36 @@ def test_cli_queue_obeys_configured_room(
     assert queue.mutations == ([] if count == 2 else [("queue", 9)])
 
 
-@pytest.mark.parametrize(("route", "exempt"), [(None, "hotfix"), ({"task": "t1"}, "")])
+@pytest.mark.parametrize(
+    ("hotfix", "route", "context"),
+    [
+        (True, None, {"swarm": "sw", "exempt": "hotfix"}),
+        (True, {"task": "t1"}, {"swarm": "sw", "task": "t1"}),
+        (False, None, None),
+    ],
+)
 @pytest.mark.feature("delivery-queue-admission")
 def test_only_the_master_hotfix_queue_carries_the_hotfix_exemption(
-    route: dict[str, str] | None, exempt: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    hotfix: bool,
+    route: dict[str, str] | None,
+    context: dict[str, str] | None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    calls: list[dict[str, Any]] = []
+    contexts: list[dict[str, str] | None] = []
 
-    def operate(action: str, url: str, **kwargs: Any) -> dict[str, Any]:
-        calls.append(kwargs)
-        return {"url": url, "queued": True}
+    def journal(url: str, context: dict[str, str] | None = None) -> None:
+        contexts.append(context)
 
     store = SimpleNamespace(config=lambda slug: SimpleNamespace(merge_groups=2))
-    monkeypatch.setattr(merge_queue, "operate", operate)
-    monkeypatch.setattr(cli, "_hotfix_master", lambda *args: True)
-    monkeypatch.setattr(cli, "_me", lambda *args: None)
+    monkeypatch.setattr(merge_queue, "operate", lambda action, url, **kwargs: {"url": url, "queued": True})
+    monkeypatch.setattr(cli, "_hotfix_master", lambda *args: hotfix)
+    monkeypatch.setattr(cli, "_me", lambda *args: SimpleNamespace(lane=cli.expert_launch.LANE))
     monkeypatch.setattr(cli.master_queue, "route", lambda *args: route)
     monkeypatch.setattr(cli.ready, "queue_hold", lambda *args: None)
-    monkeypatch.setattr(queue_record, "Journal", lambda *args, **kwargs: None)
+    monkeypatch.setattr(queue_record, "Journal", journal)
     cli.cmd_merge(store, argparse.Namespace(action="queue", slug="sw", url=URL))
-    assert [call["exempt"] for call in calls] == [exempt]
+    assert contexts == [context]
     assert json.loads(capsys.readouterr().out)["queued"]
 
 

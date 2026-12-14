@@ -1601,8 +1601,8 @@ class Recorded(queue_record.Journal):
         return []
 
 
-def recorded(home: Path, url: str = URL) -> Recorded:
-    return Recorded(url, environ={"AGENTIHOOKS_HOME": str(home)})
+def recorded(home: Path, url: str = URL, context: dict[str, Any] | None = None) -> Recorded:
+    return Recorded(url, environ={"AGENTIHOOKS_HOME": str(home)}, context=context)
 
 
 def journal_lines(home: Path) -> list[dict[str, Any]]:
@@ -1641,13 +1641,13 @@ def test_a_master_hotfix_queues_three_files_with_no_owning_task(
             raise AssertionError("a hotfix never reads earlier admissions")
 
     github = SizedGitHub(3)
-    result = merge_queue.operate(
-        "queue", URL, github, journal=Unread(URL, environ={"AGENTIHOOKS_HOME": str(tmp_path)}), exempt="hotfix"
-    )
+    hotfix = {"swarm": "sw", "exempt": "hotfix"}
+    journal = Unread(URL, environ={"AGENTIHOOKS_HOME": str(tmp_path)}, context=hotfix)
+    result = merge_queue.operate("queue", URL, github, journal=journal)
     assert result["queued"]
     assert len(github.enqueued) == 1
     [record] = journal_lines(tmp_path)
-    assert (record["action"], record["errors"]) == ("queue", [])
+    assert (record["action"], record["errors"], record["exempt"]) == ("queue", [], "hotfix")
     assert record["batching"] == {"head": "abc", "files": 3, "exempt": "hotfix"}
 
 
@@ -1659,7 +1659,7 @@ def test_without_the_hotfix_exemption_the_same_delivery_is_refused(
     monkeypatch.setattr(ledger_client, "LedgerClient", client_class(Unowned([])))
     github = SizedGitHub(3)
     with pytest.raises(SwarmError, match="^sibling evidence has no task owning this pull request$"):
-        merge_queue.operate("queue", URL, github, journal=recorded(tmp_path))
+        merge_queue.operate("queue", URL, github, journal=recorded(tmp_path, context={"swarm": "sw"}))
     assert not github.enqueued
     assert not (tmp_path / "merge-queue-events.jsonl").exists()
 
@@ -1667,12 +1667,12 @@ def test_without_the_hotfix_exemption_the_same_delivery_is_refused(
 @pytest.mark.feature("delivery-queue-admission")
 def test_a_hotfix_squash_records_its_exemption(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
-    journal = recorded(tmp_path)
+    journal = recorded(tmp_path, context={"exempt": "hotfix"})
     github = SizedGitHub(2)
     github.queue = None
-    result = merge_queue.operate("queue", URL, github, journal=journal, exempt="hotfix")
+    result = merge_queue.operate("queue", URL, github, journal=journal)
     assert result["merge_commit"] == "m1"
-    assert journal.context == {"batching": {"head": "abc", "files": 2, "exempt": "hotfix"}}
+    assert journal.context == {"exempt": "hotfix", "batching": {"head": "abc", "files": 2, "exempt": "hotfix"}}
 
 
 @pytest.mark.parametrize(("head", "outcome"), [("abc", "queued"), ("older", "refused")])
