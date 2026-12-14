@@ -71,6 +71,7 @@ UPDATABLE = (
     "review_readers",
     "pending_scope",
     "pending_comments",
+    "pending_release",
     "batching_outage",
     "batching_oversize",
 )
@@ -91,6 +92,7 @@ MATCHED: dict[str, Any] = {
     "review_rounds": {},
     "pending_scope": [],
     "pending_comments": {},
+    "pending_release": {},
 }
 LIST_FIELDS = (
     "depends_on",
@@ -122,6 +124,7 @@ OBJECT_FIELDS = (
     "watchdog",
     "review_rounds",
     "pending_comments",
+    "pending_release",
     "batching_outage",
     "batching_oversize",
 )

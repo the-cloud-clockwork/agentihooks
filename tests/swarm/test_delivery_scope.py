@@ -98,10 +98,10 @@ def test_description_bypasses_return_the_original_fields(task: dict[str, Any], f
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_scope_authorization_passes_the_original_author_and_text(swarm_port: SimpleNamespace) -> None:
     swarm_port.trace_plan._authorizes.return_value = "authorized"
-    assert scope._authorizes_scope("operator", "In scope: retry", swarm_port.trace_plan._authorizes) is True
+    assert scope._authorizes_scope("operator", "In scope: retry", swarm_port.trace_plan._authorizes, {}) is True
     swarm_port.trace_plan._authorizes.assert_called_once_with({"by": "operator", "text": "In scope: retry"})
     swarm_port.trace_plan._authorizes.return_value = ""
-    assert scope._authorizes_scope("engineer", "status", swarm_port.trace_plan._authorizes) is False
+    assert scope._authorizes_scope("engineer", "status", swarm_port.trace_plan._authorizes, {}) is False
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")

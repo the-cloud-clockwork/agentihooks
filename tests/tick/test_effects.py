@@ -111,6 +111,7 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
     declared = {step.name: step.effects for step in registry.steps() if step.effects}
     assert declared == {
         "reap": frozenset({"ledger", "runtime", "inbox"}),
+        "deliver pending scope": frozenset({"ledger", "inbox"}),
         "hive sweep": frozenset({"coordination"}),
         "hive drain notice": frozenset({"coordination"}),
         "workflow runner": frozenset({"host"}),

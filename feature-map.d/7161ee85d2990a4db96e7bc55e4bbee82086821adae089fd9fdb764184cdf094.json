@@ -1,7 +1,7 @@
 {
   "id": "deliver-pending-scope-on-settle",
   "origin": "inventory",
-  "behaviour": "The tick step deliver pending scope runs in group wrapper events on the slow lane every 60 seconds. Each pass it reads every task with a nonempty pending_scope list or a nonempty pending_comments map and, once the task has left pr state or the existing PR-checks view reports no check running or pending, consumes the observed batch atomically (an if_match on both fields, so an addition made after the read is kept, not erased), applies the last pending text as the task's description, flushes every held comment under its original author, clears pending_scope and pending_comments, and sends the claimant one inbox message joining every held piece. A task whose pull request still has a check running or pending is left untouched, and a consume an interleaved writer beat is retried on the next pass instead of sending a message.",
+  "behaviour": "The tick step deliver pending scope runs in group wrapper events on the slow lane every 60 seconds. Each pass it reads every task with a nonempty pending_scope list or a nonempty pending_comments map and, once the task has left pr state or the existing PR-checks view reports no check running or pending, consumes the observed batch atomically (an if_match on both fields, so an addition made after the read is kept, not erased), applies the last pending text as the task's description, flushes every held comment under its original author, clears pending_scope and pending_comments, and sends the claimant one inbox message joining every held piece. A task whose pull request still has a check running or pending is left untouched, and a consume an interleaved writer beat is retried on the next pass instead of sending a message. The consuming write also persists a pending_release receipt with a unique occurrence identity; inbox sends retry that identity after failure or interrupted completion, and only successful delivery clears the receipt. Writes use the declared ledger and inbox ports under the tick deadline.",
   "seam": "scripts.tick.steps.pending_scope._deliver_pending_scope registered as tick step deliver pending scope",
   "tests": [
     "tests/tick/steps/test_deliver_pending_scope.py::test_deliver_pending_scope",
@@ -11,6 +11,22 @@
     "tests/tick/steps/test_deliver_pending_scope.py::test_every_check_finished_releases_pending_scope_even_when_red",
     "tests/tick/steps/test_deliver_pending_scope.py::test_a_task_that_left_pr_state_delivers_without_checking_the_pull_request",
     "tests/tick/steps/test_deliver_pending_scope.py::test_a_held_comment_is_released_with_the_pending_description_in_one_message",
-    "tests/tick/steps/test_deliver_pending_scope.py::test_an_interleaved_addition_after_the_read_holds_and_sends_no_message"
+    "tests/tick/steps/test_deliver_pending_scope.py::test_an_interleaved_addition_after_the_read_holds_and_sends_no_message",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_failed_send_keeps_a_release_for_the_next_pass",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_interrupted_completion_retries_the_same_inbox_identity",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_identical_later_scope_has_a_new_release_identity",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_a_pending_notification_precedes_a_new_scope_batch",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_empty_or_running_tasks_do_not_hide_later_releases",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_missing_tasks_is_an_empty_pass",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_comments_only_scope_is_delivered",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_a_comments_only_compare_conflict_does_not_send_or_consume_scope",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_pending_scope_step_declares_ledger_and_inbox_ports",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_pending_scope_step_uses_ports_without_raw_backends",
+    "tests/swarm/test_pending_scope_receipts.py::test_release_receipts_are_valid_task_fields_and_compare_guards",
+    "tests/swarm/test_pending_scope_receipts.py::test_malformed_release_receipts_are_refused_in_fields_and_guards",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_scope_without_a_claimant_settles_without_a_notification",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_completion_does_not_clear_a_newer_release_receipt",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_an_unclaimed_conflicted_batch_is_not_reported_as_released",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_a_retried_release_does_not_hide_the_next_task"
   ]
 }
