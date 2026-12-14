@@ -1200,6 +1200,18 @@ def test_checked_isolated_small_delivery_is_admitted(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.feature("delivery-queue-admission")
+def test_a_small_delivery_whose_siblings_folded_into_it_is_admitted(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [
+        related("first", pr_url=URL, group_members=["second"]),
+        related("second", state="pr", merged_into="first"),
+    ]
+    _batched(monkeypatch, rows)
+    result = merge_queue.operate("queue", URL, SizedGitHub(9))
+    assert result["queued"]
+    assert result["batching"] == {"head": "abc", "files": 9, "members": ["first", "second"]}
+
+
+@pytest.mark.feature("delivery-queue-admission")
 def test_a_hotfix_title_does_not_waive_siblings(monkeypatch: pytest.MonkeyPatch) -> None:
     _batched(monkeypatch, [related("first", pr_url=URL, title="urgent outage hotfix"), related("second")])
     github = SizedGitHub(9)

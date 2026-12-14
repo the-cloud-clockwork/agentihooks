@@ -2,7 +2,7 @@
   "id": "delivery-claim-folding",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-fold-claim-ownership",
-  "behaviour": "A task group transfer keeps member scope, branches, proof, claim and owner, refuses a stale fence with no write and repeats an identical retry.",
+  "behaviour": "A task group transfer keeps member scope, branches, proof, claim and owner, refuses a stale fence with no write, refuses a transfer entry that is not an object, and checks the fence before an identical retry: a fenced replay whose rows hold only the write's own effect answers applied, while a replay over changed rows or without a fence over grouped work is refused with no write.",
   "seam": "ledger_groups task_group with its if_match fences and owner transfers, the server op schema and LedgerClient.group_tasks",
   "tests": [
     "tests/swarm/test_delivery_batching.py::test_task_contract_accepts_structured_batching_evidence",
