@@ -285,6 +285,7 @@ def test_the_adoption_override_serves_the_host_folder_as_the_host_user():
         "${SWARM_ADOPT_LEDGER_DIR}:${SWARM_ADOPT_LEDGER_DIR}",
         "${SWARM_ADOPT_HOME}/.agentihooks:${SWARM_ADOPT_HOME}/.agentihooks",
         "${SWARM_ADOPT_CODE}:${SWARM_ADOPT_CODE}:ro",
+        "/etc/resolv.conf:/etc/resolv.conf:ro",
     ]
 
 
