@@ -9,7 +9,7 @@ the entry carries those words, of any length and in any wording.
 import re
 from typing import Any
 
-from scripts.swarm_ledger import ports
+from scripts.swarm_ledger import ledger_tasks, ports
 from scripts.swarm_ledger.op_context import OpContext
 
 ITEM_RE = re.compile(r"^((phases|questions|followups|tasks|notes)/[^/]+|notes)$")
@@ -146,6 +146,9 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return False
     marks = marks_of(op, {"quote": words})
     text = op["text"].strip()
+    held = {"op": "add", "thread": f"{op['item']}/{thread}", "id": op["id"], "by": "operator", "text": text, **marks}
+    if ledger_tasks.held_comment_op(doc, held, ctx):
+        return True
     item[thread].append({"id": op["id"], "by": "operator", "at": ctx.at, "text": text, **marks})
     noun = "answer" if thread == "answers" else "comment"
     ctx.record("operator", f"{noun} added", op["item"], id=op["id"], text=text, **marks)

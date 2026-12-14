@@ -169,6 +169,21 @@ def test_comments_only_scope_is_delivered() -> None:
 
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_a_comments_only_compare_conflict_does_not_send_or_consume_scope() -> None:
+    delivery = Delivery([held(pending_scope=[])])
+    update = delivery.update_task
+
+    def interleave(task_id: str, fields: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        delivery.doc["tasks"][0]["pending_comments"]["later"] = {"by": "operator", "text": "In scope: later"}
+        return update(task_id, fields, **kwargs)
+
+    delivery.update_task = interleave
+    assert delivery.run() == []
+    assert delivery.messages == {}
+    assert delivery.doc["tasks"][0]["pending_comments"]["later"]["text"] == "In scope: later"
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_pending_scope_step_declares_ledger_and_inbox_ports() -> None:
     step = next(s for s in registry.steps() if s.name == "deliver pending scope")
     assert step.effects == frozenset({"ledger", "inbox"})

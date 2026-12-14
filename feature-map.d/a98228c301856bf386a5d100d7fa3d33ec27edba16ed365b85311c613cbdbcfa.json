@@ -2,7 +2,7 @@
   "id": "hold-scope-pending-pull-request-checks",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3019",
-  "behaviour": "A task_update that changes description on a task in ledger state pr defers the new text onto the task's pending_scope list instead of applying it, so the claimant's session never sees it through the refocus hook while the pull request's checks might still be running; a description change on a task not in pr state still applies at once, and a settle write that names pending_scope in the same op bypasses the hold and applies its description directly. An authorized \"In scope:\" comment from the operator or a master seat on a task in pr state is held the same way, into the task's pending_comments map, so it reaches no relay, refocus or trace_plan authorization until release; a non scope comment is unaffected. The settle write flushes every held comment back onto the task's thread under its original author once it clears pending_comments to empty. A settle that names the batch it read as an if_match on pending_scope and pending_comments is refused as a no-op when a later writer already changed either field, so that later addition is kept, not erased.",
+  "behaviour": "A task_update that changes description on a task in ledger state pr defers the new text onto the task's pending_scope list instead of applying it, so the claimant's session never sees it through the refocus hook while the pull request's checks might still be running; a description change on a task not in pr state still applies at once, and a settle write that names pending_scope in the same op bypasses the hold and applies its description directly. An authorized \"In scope:\" comment from the operator or a master seat on a task in pr state is held the same way, into the task's pending_comments map, so it reaches no relay, refocus or trace_plan authorization until release; a non scope comment is unaffected. The settle write flushes every held comment back onto the task's thread under its original author once it clears pending_comments to empty. A settle that names the batch it read as an if_match on pending_scope and pending_comments is refused as a no-op when a later writer already changed either field, so that later addition is kept, not erased. Verified operator relay scope is held after authorization, with its relay author, source and quote preserved when the comment flushes.",
   "seam": "scripts.swarm.delivery_scope.held_scope, held_comment_op, check_pending_comments, check_pending_guards and flush_pending_comments, reached through the ledger swarm port while retaining existing integration contracts",
   "tests": [
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_description_change_on_a_pr_task_is_held_as_pending_scope",
@@ -23,6 +23,11 @@
     "tests/swarm/test_delivery_scope.py::test_held_comment_keeps_author_and_text_once",
     "tests/swarm/test_delivery_scope.py::test_unheld_comments_leave_the_document_untouched",
     "tests/swarm/test_delivery_scope.py::test_flush_preserves_comment_order_authors_timestamps_and_records_once",
-    "tests/swarm/test_delivery_scope.py::test_flush_requires_a_settle_clearing_an_existing_batch"
+    "tests/swarm/test_delivery_scope.py::test_flush_requires_a_settle_clearing_an_existing_batch",
+    "tests/swarm_ledger/test_pending_scope_relay.py::test_verified_relay_is_held_and_flushes_its_authorization_metadata",
+    "tests/swarm_ledger/test_pending_scope_relay.py::test_unverified_relay_changes_neither_active_nor_pending_scope",
+    "tests/swarm/test_pending_scope_receipts.py::test_held_relay_metadata_is_valid_for_settle_fields_and_guards",
+    "tests/swarm/test_pending_scope_receipts.py::test_partial_relay_metadata_is_refused",
+    "tests/swarm/test_pending_scope_receipts.py::test_holding_the_same_relay_twice_keeps_the_first_authorization"
   ]
 }

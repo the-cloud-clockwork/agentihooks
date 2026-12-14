@@ -71,6 +71,7 @@ UPDATABLE = (
     "review_readers",
     "pending_scope",
     "pending_comments",
+    "pending_release",
 )
 BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
@@ -89,6 +90,7 @@ MATCHED: dict[str, Any] = {
     "review_rounds": {},
     "pending_scope": [],
     "pending_comments": {},
+    "pending_release": {},
 }
 LIST_FIELDS = (
     "depends_on",
@@ -120,6 +122,7 @@ OBJECT_FIELDS = (
     "watchdog",
     "review_rounds",
     "pending_comments",
+    "pending_release",
 )
 PULL_SCOPE_KINDS = ("stage", "prerequisite")
 URL_FIELDS = ("issue_url", "pr_url", "plan_url")

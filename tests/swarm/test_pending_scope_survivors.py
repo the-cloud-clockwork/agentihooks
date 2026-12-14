@@ -18,16 +18,16 @@ def test_exemption_uses_kind_even_in_the_engineering_lane(kind: str) -> None:
 
 @pytest.mark.feature("fold-scope-in-flight")
 def test_closed_subject_has_no_fold_target() -> None:
-    task = {"id": "closed", "state": "done", "territory": ["same"]}
-    rows = {"closed": task, "active": {"id": "active", "state": "claimed", "territory": ["same"]}}
+    task = {"id": "closed", "state": "done", "phase": "p1", "territory": ["same"]}
+    rows = {"closed": task, "active": {"id": "active", "state": "claimed", "phase": "p1", "territory": ["same"]}}
     assert delivery_batching.fold_target(task, rows) == ""
 
 
 @pytest.mark.parametrize("state", ["claimed", "pr"])
 @pytest.mark.feature("fold-scope-in-flight")
 def test_split_refusal_uses_the_related_target_and_exact_message(state: str) -> None:
-    task = {"id": "subject", "kind": "code", "territory": ["same"]}
-    other = {"id": "active", "state": state, "territory": ["same"]}
+    task = {"id": "subject", "kind": "code", "phase": "p1", "territory": ["same"]}
+    other = {"id": "active", "state": state, "phase": "p1", "territory": ["same"]}
     rows = [{"id": "unrelated", "state": "open", "territory": ["elsewhere"]}, task, other]
     with patch.object(ledger_splits.ports, "swarm", return_value=SimpleNamespace(delivery_batching=delivery_batching)):
         assert ledger_splits.fold_refusal("tasks/subject", task, rows) == (
@@ -38,8 +38,8 @@ def test_split_refusal_uses_the_related_target_and_exact_message(state: str) -> 
 
 @pytest.mark.feature("fold-scope-in-flight")
 def test_split_application_refuses_without_changing_the_task() -> None:
-    task = {"id": "subject", "kind": "code", "territory": ["same"]}
-    doc = {"tasks": [task, {"id": "active", "state": "claimed", "territory": ["same"]}]}
+    task = {"id": "subject", "kind": "code", "phase": "p1", "territory": ["same"]}
+    doc = {"tasks": [task, {"id": "active", "state": "claimed", "phase": "p1", "territory": ["same"]}]}
     before = deepcopy(doc)
     ctx = Mock(refused=[])
     port = SimpleNamespace(delivery_batching=delivery_batching, naming=SimpleNamespace(lane_of=lambda by: "master"))
