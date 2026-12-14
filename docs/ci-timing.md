@@ -2702,3 +2702,5 @@ Raw pages, logs, manifests, complete part records and the exact semantic
 comparison command and output remain in the task proof folder. No pool
 expansion, test narrowing, statistics schema change or weakened verdict supplies
 the measured reduction.
+
+The commit status `Gate — Required` stays pending while the pull request Tests run grades the head.
