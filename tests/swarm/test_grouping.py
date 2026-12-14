@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
+from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult, runner
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
 from scripts.swarm import grouping
@@ -78,13 +78,13 @@ def asked(monkeypatch):
     calls = []
 
     def answer(*probabilities):
-        def decide(state, questions, **kw):
-            calls.append((state, questions, kw))
+        def run(name: str, state: Any, params: dict[str, Any] | None = None, **kw: Any) -> DecisionResult:
+            calls.append((name, state, params, kw))
             return DecisionResult(
-                {name: Answer("noul", noul=p) for name, p in zip(questions, probabilities)}, "unit-test"
+                {f"group_{i}": Answer("noul", noul=p) for i, p in enumerate(probabilities)}, "unit-test"
             )
 
-        monkeypatch.setattr(grouping, "decide", decide)
+        monkeypatch.setattr(runner, "run", run)
         return calls
 
     return answer
@@ -557,7 +557,7 @@ def test_classifier_outage_does_not_hold_a_known_delivery(
     def down(*args: Any, **kwargs: Any) -> None:
         raise ClassifierUnavailable("down")
 
-    monkeypatch.setattr(grouping, "decide", down)
+    monkeypatch.setattr(runner, "run", down)
     ledger = GroupLedger([])
     assert grouping.group_pass("sw", store.config("sw"), store, ledger, doc(task("a"), task("b"))) == [
         "grouped tasks b under a"
