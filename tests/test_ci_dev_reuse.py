@@ -206,6 +206,62 @@ def test_a_queue_run_with_fewer_shards_feeds_the_dev_push(tmp_path: Path, shards
     assert ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY) == 123
 
 
+@pytest.mark.feature("dev-push-copies-reused-unit-results-in-one-job")
+def test_a_twenty_eight_shard_queue_run_feeds_every_shard_into_the_twenty_push_legs(tmp_path: Path) -> None:
+    _, _, folder = evidence(tmp_path, shards=28)
+    names = sorted(ci_dev_reuse.artifact_names(28))
+    (folder / "artifacts.jsonl").write_text(
+        "".join(json.dumps({"name": name, "expired": False}) + "\n" for name in names)
+    )
+    assert ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY) == 123
+    queue, out = tmp_path / "queue", tmp_path / "out"
+    for shard in range(1, 29):
+        durations = queue / f"durations-3.12-{shard}"
+        durations.mkdir(parents=True)
+        for name in ("durations.json", "cpu.json"):
+            (durations / name).write_text(json.dumps({f"tests/test_{shard}.py::t": float(shard)}))
+        (durations / "cpu.jsonl").write_text(f"cpu {shard}\n")
+        (queue / f"coverage-3.12-{shard}" / "js-coverage").mkdir(parents=True)
+        (queue / f"coverage-3.12-{shard}" / ".coverage").write_text(f"database {shard}")
+        (queue / f"coverage-3.12-{shard}" / "js-coverage" / "capture-browser-28.json").write_text(f"page {shard}")
+        (queue / f"flakes-3.12-{shard}").mkdir()
+        (queue / f"flakes-3.12-{shard}" / "flakes.jsonl").write_text(f"flake {shard}\n")
+    ci_unit_copy.layout(queue, {str(leg): leg for leg in range(1, 21)}, out)
+    ran = {
+        test
+        for leg in range(1, 21)
+        for test in json.loads((out / f"durations-3.12-{leg}" / "durations.json").read_text())
+    }
+    assert ran == {f"tests/test_{shard}.py::t" for shard in range(1, 29)}
+    databases = {path.read_text() for leg in range(1, 21) for path in (out / f"coverage-3.12-{leg}").rglob(".coverage")}
+    assert databases == {f"database {shard}" for shard in range(1, 29)}
+    second = out / "coverage-3.12-8" / "reused-coverage"
+    assert (second / "js-coverage" / "capture-browser-28.json").read_text() == "page 28"
+    assert (out / "durations-3.12-8" / "cpu.jsonl").read_text() == "cpu 8\ncpu 28\n"
+    assert (out / "flakes-3.12-8" / "flakes.jsonl").read_text() == "flake 8\nflake 28\n"
+    assert not (out / "coverage-3.12-9" / "reused-coverage").exists()
+
+
+@pytest.mark.feature("dev-push-copies-reused-unit-results-in-one-job")
+def test_a_test_id_in_both_a_push_leg_and_its_folded_queue_shard_fails_the_copy(tmp_path: Path) -> None:
+    queue, out = tmp_path / "queue", tmp_path / "out"
+    for shard in range(1, 22):
+        durations = queue / f"durations-3.12-{shard}"
+        durations.mkdir(parents=True)
+        test = "tests/test_1.py::t" if shard == 21 else f"tests/test_{shard}.py::t"
+        for name in ("durations.json", "cpu.json"):
+            (durations / name).write_text(json.dumps({test: float(shard)}))
+        (durations / "cpu.jsonl").write_text(f"cpu {shard}\n")
+        (queue / f"coverage-3.12-{shard}").mkdir()
+        (queue / f"coverage-3.12-{shard}" / ".coverage").write_text(f"database {shard}")
+        (queue / f"flakes-3.12-{shard}").mkdir()
+        (queue / f"flakes-3.12-{shard}" / "flakes.jsonl").write_text(f"flake {shard}\n")
+    with pytest.raises(ValueError, match=r"push leg 1 and folded queue shard 21 .*tests/test_1\.py::t"):
+        ci_unit_copy.layout(queue, {str(leg): leg for leg in range(1, 21)}, out)
+    assert json.loads((out / "durations-3.12-1" / "durations.json").read_text()) == {"tests/test_1.py::t": 1.0}
+    assert json.loads((out / "durations-3.12-1" / "cpu.json").read_text()) == {"tests/test_1.py::t": 1.0}
+
+
 @pytest.mark.parametrize("shards", [12, 16, 20])
 def test_split_maps_every_push_leg_onto_a_queue_shard(shards: int) -> None:
     import yaml

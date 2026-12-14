@@ -9177,6 +9177,8 @@
         "tests/test_ci_dev_reuse.py::test_an_unusable_push_leg_coverage_database_fails_the_copy_job",
         "tests/test_ci_dev_reuse.py::test_a_reusing_dev_push_runs_one_copy_job_and_every_other_run_runs_every_leg",
         "tests/test_ci_dev_reuse.py::test_shard_check_takes_the_one_copy_job_for_every_leg_of_a_reusing_push",
+        "tests/test_ci_dev_reuse.py::test_a_twenty_eight_shard_queue_run_feeds_every_shard_into_the_twenty_push_legs",
+        "tests/test_ci_dev_reuse.py::test_a_test_id_in_both_a_push_leg_and_its_folded_queue_shard_fails_the_copy",
         "tests/test_ci_baseline_lookup.py::test_lookup_accepts_a_dev_push_run_that_copied_its_queue_units_in_one_job",
         "tests/test_ci_test_plan.py::test_a_dev_run_that_copied_its_queue_units_in_one_job_is_a_record_only_when_the_copy_passed",
         "tests/test_ci_workflow.py::test_the_copy_job_restores_every_queue_leg_in_one_download",

@@ -61,6 +61,32 @@ def layout(queue: Path, legs: dict[str, int], out: Path) -> None:
             flakes.mkdir()
         (flakes / "flakes.jsonl").touch()
         (out / artifact("executed-lines", leg)).mkdir()
+    shard = LEGS + 1
+    while (queue / artifact("durations", shard)).is_dir():
+        fold(queue, shard, out)
+        shard += 1
+
+
+def fold(queue: Path, shard: int, out: Path) -> None:
+    """Add a queue leg numbered above the push legs to the push leg it wraps onto, its coverage as that leg's second database."""
+    leg = (shard - 1) % LEGS + 1
+    durations, source = out / artifact("durations", leg), queue / artifact("durations", shard)
+    pairs = {
+        name: (json.loads((durations / name).read_text()), json.loads((source / name).read_text()))
+        for name in ("durations.json", "cpu.json")
+    }
+    for name, (kept, added) in pairs.items():
+        if duplicated := sorted(kept.keys() & added.keys()):
+            raise ValueError(f"push leg {leg} and folded queue shard {shard} both hold {name} ids {duplicated}")
+    for name, (kept, added) in pairs.items():
+        (durations / name).write_text(json.dumps(kept | added) + "\n")
+    with (durations / "cpu.jsonl").open("a") as lines:
+        lines.write((source / "cpu.jsonl").read_text())
+    shutil.copytree(
+        queue / artifact("coverage", shard), out / artifact("coverage", leg) / "reused-coverage", copy_function=os.link
+    )
+    with (out / artifact("flakes", leg) / "flakes.jsonl").open("a") as flakes:
+        flakes.write((queue / artifact("flakes", shard) / "flakes.jsonl").read_text())
 
 
 def archive(folder: Path) -> bytes:
