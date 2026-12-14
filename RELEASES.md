@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1506 · 2026-12-14
+
+### 2026-12-14 · 3275fb6a3c02 · direct commit · @Nestor Colt
+
+**Cover the CPU worker's poll timeout path without the timer race**
+
+This change adds test coverage for the CPU worker's poll timeout handling, specifically targeting the scenario where a poll operation times out without waiting. Previously this path was untested because it risked timing-related flakiness tied to the actual timer firing. The fix restructures the test so the timeout logic is exercised deterministically, ensuring we catch regressions in how the worker responds to timeouts without introducing race conditions or intermittent failures in the test suite.
+
+### 2026-12-14 · e6f61d0f0503 · direct commit · @Nestor Colt
+
+**Parse each workflow once and stop the early collection tests looping forever**
+
+This change fixes a bug where workflow files were being parsed multiple times unnecessarily, and more importantly, resolves an issue causing the early collection tests to loop indefinitely. Previously, some test runs could hang or stall during startup checks, wasting time and resources. Now each workflow is parsed exactly once, improving performance and reliability, and ensuring test suites complete and exit properly instead of getting stuck in an infinite loop.
+
 ## v2.17.1505 · 2026-12-14
 
 ### 2026-12-14 · a0607f78e86c · direct commit · @Nestor Colt
