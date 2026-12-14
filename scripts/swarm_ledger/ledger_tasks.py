@@ -645,7 +645,9 @@ def rank_refusal(by, field="rank"):
 
 
 def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
-    if refused := expert_refusal(op.get("by", ""), "changes no task") or outage_refusal(op, meta):
+    if refused := expert_refusal(op.get("by", ""), "changes no task"):
+        return refused
+    if refused := outage_refusal(op, meta):
         return refused
     if (
         meta is not None
