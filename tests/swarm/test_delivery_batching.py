@@ -723,12 +723,12 @@ def test_a_fold_whose_scope_names_a_missing_task_is_refused() -> None:
 
 
 @pytest.mark.feature("delivery-claim-folding")
-def test_a_fold_over_twenty_intended_files_is_refused() -> None:
+def test_a_fold_over_one_hundred_intended_files_is_refused() -> None:
     lead, member = related("lead"), related("member")
-    lead["intended_files"] = [f"scripts/lead{n}.py" for n in range(11)]
-    member["intended_files"] = [f"scripts/member{n}.py" for n in range(10)]
+    lead["intended_files"] = [f"scripts/lead{n}.py" for n in range(51)]
+    member["intended_files"] = [f"scripts/member{n}.py" for n in range(50)]
     [reason] = _refused_fold(lead, member)
-    assert reason.endswith("task group exceeds twenty intended files; record a coherent partition")
+    assert reason.endswith("task group exceeds 100 intended files")
     member["intended_files"].pop()
     document = doc(lead, member)
     op = {"op": "task_group", "id": "fold", "by": "swarm", "item": "tasks/lead", "members": ["member"]}
