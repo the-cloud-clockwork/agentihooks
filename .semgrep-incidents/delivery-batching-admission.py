@@ -64,13 +64,13 @@ def render(limit: int) -> str:
 
 
 # ok: delivery-summary-batching-bypass
-def render(limit: int) -> str:
-    cap = "twenty" if limit == 20 else str(limit)
+def render(limit: int, floor: int) -> str:
     return (
-        f"Delivery requirements: one complete pull request for related work, ten to {cap} changed files without padding. "
-        "Fold open and in flight siblings before claim with fenced ownership. "
+        "Delivery requirements: one complete pull request for related work, "
+        f"from AGENTIHOOKS_DELIVERY_MIN_FILES={floor} to AGENTIHOOKS_CODEREVIEW_FILELIMIT={limit} changed files "
+        "without padding. Fold open and in flight siblings before claim with fenced ownership. "
         "Small deliveries require checked isolation or outage evidence. "
-        "Split above the cap or across repositories at recorded boundaries. Deliver the source root fix."
+        "Above the cap, send the measured count to the master. Deliver the source root fix."
     )
 
 

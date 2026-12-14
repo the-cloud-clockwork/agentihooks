@@ -70,6 +70,7 @@ UPDATABLE = (
     "review_rounds",
     "review_readers",
     "batching_outage",
+    "batching_oversize",
 )
 BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
@@ -116,7 +117,9 @@ OBJECT_FIELDS = (
     "watchdog",
     "review_rounds",
     "batching_outage",
+    "batching_oversize",
 )
+MASTER_RECORDS = frozenset({"batching_outage", "batching_oversize"})
 PULL_SCOPE_KINDS = ("stage", "prerequisite")
 URL_FIELDS = ("issue_url", "pr_url", "plan_url")
 URL_RE = re.compile(r"^https?://[^\s]+$")
@@ -204,6 +207,7 @@ def check(op: dict[str, Any]) -> None:
     if not ITEM_RE.match(str(op.get("item"))) or not isinstance(fields, dict) or not fields:
         raise ValueError("task_update needs item tasks/<id> and fields")
     _check_outage(by, fields)
+    _check_oversize(by, fields)
     check_difficulty(fields)
     typed = LIST_FIELDS + OBJECT_FIELDS + BOOL_FIELDS + NUMBER_FIELDS + (GENERATION,)
     strings = {k: v for k, v in fields.items() if k not in typed}
@@ -243,6 +247,22 @@ def _check_outage(by: str, fields: dict[str, Any]) -> None:
         raise ValueError("only the current master may record outage admission evidence")
     if not delivery_batching.outage(fields, str(proof.get("head")), {by}):
         raise ValueError("outage admission needs an incident, proof, exact head and master approval")
+
+
+def _check_oversize(by: str, fields: dict[str, Any]) -> None:
+    if "batching_oversize" not in fields:
+        return
+    delivery_batching = ports.swarm().delivery_batching
+
+    value = fields["batching_oversize"]
+    if not isinstance(value, dict):
+        raise ValueError("over cap admission decision must be an object")
+    decision: dict[str, Any] = {**value}
+    if not by.startswith("master@") or decision.get("approved_by") != by:
+        raise ValueError("only the current master may record an over cap admission decision")
+    files = decision.get("files")
+    if type(files) is not int or not delivery_batching.oversize(fields, str(decision.get("head")), files, {by}):
+        raise ValueError("over cap admission needs the exact head, its changed file count and master approval")
 
 
 def check_guards(op: dict) -> None:
@@ -668,11 +688,11 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
 
 
 def outage_refusal(op: dict[str, Any], meta: dict[str, Any] | None) -> str:
-    if "batching_outage" not in op["fields"]:
+    if not MASTER_RECORDS & op["fields"].keys():
         return ""
     if (meta or {}).get("members", {}).get(op["by"], {}).get("role") == "orchestrator":
         return ""
-    return "only the current master may record outage admission evidence"
+    return "only the current master may record batching admission evidence"
 
 
 def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[str, Any]) -> str:

@@ -33,35 +33,37 @@ def _fresh_process(tmp_path: Path, limit: str | None, probe: str = PROBE) -> lis
 def test_the_file_limit_defaults_to_twenty_and_the_summary_names_it(tmp_path: Path) -> None:
     limit, summary = _fresh_process(tmp_path, None)
     assert limit == "20"
-    assert "ten to twenty changed files" in summary
+    assert "AGENTIHOOKS_DELIVERY_MIN_FILES=10 to AGENTIHOOKS_CODEREVIEW_FILELIMIT=20 changed files" in summary
 
 
 @pytest.mark.feature("delivery-requirements-summary")
 def test_an_env_file_limit_changes_the_number_the_summary_names(tmp_path: Path) -> None:
     limit, summary = _fresh_process(tmp_path, "35")
     assert limit == "35"
-    assert "ten to 35 changed files" in summary
+    assert "AGENTIHOOKS_DELIVERY_MIN_FILES=10 to AGENTIHOOKS_CODEREVIEW_FILELIMIT=35 changed files" in summary
     assert "20" not in summary
 
 
 @pytest.mark.feature("delivery-requirements-summary")
-@pytest.mark.parametrize("limit", [1, 20, 9999])
-def test_the_summary_stays_within_fifty_words_and_names_both_rules(limit: int) -> None:
-    text = delivery_requirements.render(limit)
-    cap = "twenty" if limit == 20 else str(limit)
+@pytest.mark.parametrize(("limit", "floor"), [(1, 10), (20, 10), (9999, 3), (7, 10)])
+def test_the_summary_stays_within_fifty_words_and_names_both_rules(limit: int, floor: int) -> None:
+    text = delivery_requirements.render(limit, floor)
     assert len(text.split()) <= 50
+    assert "split" not in text.lower()
     assert text == (
-        f"Delivery requirements: one complete pull request for related work, ten to {cap} changed files without padding. "
-        "Fold open and in flight siblings before claim with fenced ownership. "
+        "Delivery requirements: one complete pull request for related work, "
+        f"from AGENTIHOOKS_DELIVERY_MIN_FILES={floor} to AGENTIHOOKS_CODEREVIEW_FILELIMIT={limit} changed files "
+        "without padding. Fold open and in flight siblings before claim with fenced ownership. "
         "Small deliveries require checked isolation or outage evidence. "
-        "Split above the cap or across repositories at recorded boundaries. Deliver the source root fix."
+        "Above the cap, send the measured count to the master. Deliver the source root fix."
     )
 
 
 @pytest.mark.feature("delivery-requirements-summary")
 def test_the_summary_reads_the_current_file_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("hooks.config.CODEREVIEW_FILELIMIT", 7)
-    assert delivery_requirements.summary() == delivery_requirements.render(7)
+    monkeypatch.setattr("hooks.config.DELIVERY_MIN_FILES", 3)
+    assert delivery_requirements.summary() == delivery_requirements.render(7, 3)
 
 
 @pytest.mark.feature("delivery-requirements-summary")

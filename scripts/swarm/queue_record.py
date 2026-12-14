@@ -5,6 +5,7 @@ import sys
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from scripts.swarm import merge_queue
 from scripts.swarm.store import SwarmError
@@ -86,6 +87,28 @@ class Journal:
             self.gaps.append(f"queue unreadable: {exc}")
             return None
 
+    def path(self) -> Path:
+        return Path(self.environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks") / "merge-queue-events.jsonl"
+
+    def admitted(self, head: str) -> dict[str, Any]:
+        """The batching evidence of the newest error free queue or priority record for this pull request on head, or
+        an empty dict when the journal holds none."""
+        try:
+            lines = self.path().read_text().splitlines()
+        except OSError:
+            return {}
+        for line in reversed(lines):
+            record = json.loads(line)
+            if (
+                record.get("action") in ("queue", "priority")
+                and record.get("pull") == self.url
+                and record.get("expected_head") == head
+                and not record.get("errors")
+                and record.get("batching")
+            ):
+                return dict(record["batching"])
+        return {}
+
     def write(
         self,
         action: str,
@@ -113,7 +136,7 @@ class Journal:
             **self.context,
             **extra,
         }
-        path = Path(self.environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks") / "merge-queue-events.jsonl"
+        path = self.path()
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a") as handle:

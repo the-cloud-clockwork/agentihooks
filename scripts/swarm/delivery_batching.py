@@ -1,4 +1,4 @@
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from copy import deepcopy
 from typing import Any
 from urllib.parse import urlsplit
@@ -141,6 +141,31 @@ def outage(row: Mapping[str, Any], head: str, masters: Collection[str]) -> dict[
     return dict(proof)
 
 
+def oversize(row: Mapping[str, Any], head: str, size: int, masters: Collection[str]) -> dict[str, Any]:
+    value = row.get("batching_oversize")
+    if not isinstance(value, dict):
+        return {}
+    decision: dict[str, Any] = {**value}
+    if set(decision) != {"head", "files", "approved_by"}:
+        return {}
+    if decision["head"] != head or decision["files"] != size or str(decision["approved_by"]) not in masters:
+        return {}
+    return decision
+
+
+def decided(
+    rows: Sequence[Mapping[str, Any]],
+    subjects: Collection[str] | None,
+    check: Callable[[Mapping[str, Any]], dict[str, Any]],
+) -> dict[str, Any]:
+    for row in rows:
+        if subjects is not None and row["id"] not in subjects:
+            continue
+        if proof := check(row):
+            return proof
+    return {}
+
+
 def admission(
     raw: Mapping[str, Any],
     rows: Sequence[Mapping[str, Any]],
@@ -150,12 +175,15 @@ def admission(
     size = raw.get("changedFiles")
     if type(size) is not int or size < 1:
         raise SwarmError("delivery size is unverified; read unique changed files on the observed pull request head")
-    if size > max_files():
-        raise SwarmError(
-            f"delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of {max_files()} changed files;"
-            " send it to the master before queueing"
-        )
+    head = str(raw["headRefOid"])
     evidence: dict[str, Any] = {"head": raw["headRefOid"], "files": size}
+    if size > max_files():
+        if not (decision := decided(rows, subjects, lambda row: oversize(row, head, size, masters))):
+            raise SwarmError(
+                f"delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of {max_files()} changed files;"
+                " send it to the master, whose checked decision for this head admits it"
+            )
+        evidence["oversize"] = decision
     if not rows:
         if size < config.DELIVERY_MIN_FILES:
             raise SwarmError("small delivery needs checked sibling evidence or an evidenced outage")
@@ -167,9 +195,6 @@ def admission(
     evidence["members"] = sorted(known)
     if len(roots) == 1 and "" not in roots:
         return evidence
-    for row in known.values():
-        if subjects is not None and row["id"] not in subjects:
-            continue
-        if proof := outage(row, str(raw["headRefOid"]), masters):
-            return {**evidence, "outage": proof}
+    if proof := decided(list(known.values()), subjects, lambda row: outage(row, head, masters)):
+        return {**evidence, "outage": proof}
     raise SwarmError("related sibling deliveries must fold under one checked owner before queueing")

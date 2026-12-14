@@ -183,6 +183,7 @@ def test_the_priority_journal_records_the_queue_move_and_the_lab_acknowledgement
     assert args[:3] == ("priority", URL, "head9")
     assert ["queue", URL] in kwargs["steps"]
     assert kwargs["lab"] == ack
+    assert kwargs["batching"] == {"head": "head9", "files": None, "exempt": "priority"}
 
 
 @pytest.mark.feature("merge-priority-reaches-lab")

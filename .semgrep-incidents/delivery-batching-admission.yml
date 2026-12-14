@@ -87,8 +87,9 @@ rules:
           def render(...):
               ...
               return (
-                  f"Delivery requirements: one complete pull request for related work, ten to {$CAP} changed files without padding. "
-                  "Fold open and in flight siblings before claim with fenced ownership. "
+                  "Delivery requirements: one complete pull request for related work, "
+                  f"from AGENTIHOOKS_DELIVERY_MIN_FILES={$FLOOR} to AGENTIHOOKS_CODEREVIEW_FILELIMIT={$CAP} changed files "
+                  "without padding. Fold open and in flight siblings before claim with fenced ownership. "
                   "Small deliveries require checked isolation or outage evidence. "
-                  "Split above the cap or across repositories at recorded boundaries. Deliver the source root fix."
+                  "Above the cap, send the measured count to the master. Deliver the source root fix."
               )

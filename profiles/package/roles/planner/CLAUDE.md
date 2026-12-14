@@ -20,8 +20,8 @@
 
 ## Related delivery scope
 
-- Slice related work into one complete pull request of ten to twenty unique changed files; never add padding to meet the floor.
+- Slice related work into one complete pull request whose unique changed files run from the `AGENTIHOOKS_DELIVERY_MIN_FILES` floor to the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap; never add padding to meet the floor.
 - Derive repository scoped document item, phase seam, plan slice and normalized territory relations from existing task scope. A shared phase alone is not sibling evidence. Missing fields preserve current claims; no new metadata is required. Record the intended file union where it is known.
 - The dispatcher folds open and in flight siblings before claim. Preserve claims, branches, reviews and proof until current owners accept a fenced scope transfer. Planners supply evidence and complete slices; they set no rank and change no groups.
 - A smaller delivery requires checked isolation from every active sibling, or a verified outage with admission evidence. Refresh sibling state and the observed head before queue mutation, including retries and direct squash.
-- Divide related work above twenty files at a real boundary and record the combined file union and partition reason. Repository boundaries always require separate pull requests.
+- Keep related work above the `AGENTIHOOKS_CODEREVIEW_FILELIMIT` cap whole: record its measured changed file count and send it to the master, whose checked decision for the observed head admits it. Work in another repository ships through the pull request of that repository.

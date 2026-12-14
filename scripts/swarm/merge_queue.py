@@ -209,7 +209,21 @@ def _prioritized(priority: Callable[[], Any]) -> dict[str, Any]:
         return {"priority_error": str(exc)}
 
 
-def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> dict[str, Any]:
+def batching_admission(url: str, raw: dict[str, Any], journal: Any = None, exempt: str = "") -> dict[str, Any]:
+    """The batching evidence that admits the observed head, recorded on the journal: an exemption the caller holds or a
+    head the journal already admitted skips the sibling checks."""
+    if not exempt and journal is not None and journal.admitted(raw["headRefOid"]):
+        exempt = "admitted"
+    if exempt:
+        evidence = {"head": raw["headRefOid"], "files": raw.get("changedFiles"), "exempt": exempt}
+    else:
+        evidence = sibling_admission(url, raw, journal)
+    if journal is not None:
+        journal.context["batching"] = evidence
+    return evidence
+
+
+def sibling_admission(url: str, raw: dict[str, Any], journal: Any) -> dict[str, Any]:
     slug = (getattr(journal, "context", None) or {}).get("swarm") or os.environ.get("AGENTIHOOKS_SWARM")
     rows: list[dict[str, Any]] = []
     subjects: list[dict[str, Any]] = []
@@ -224,7 +238,7 @@ def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> di
             for task in subjects:
                 selected.update((row["id"], row) for row in ledger.delivery_siblings(slug, task["id"]))
             rows.extend(selected.values())
-            if any(row.get("batching_outage") for row in rows):
+            if any(row.get("batching_outage") or row.get("batching_oversize") for row in rows):
                 members.extend(ledger.members(slug))
         except (ledger_client.LedgerUnreachable, ledger_client.LedgerRefused, ledger_client.LedgerGone) as exc:
             raise SwarmError(f"sibling evidence is unreadable: {exc}") from exc
@@ -240,6 +254,7 @@ def operate(
     journal: Any = None,
     attempts: int = 1,
     priority: Callable[[], Any] | None = None,
+    exempt: str = "",
 ) -> dict:
     raw = graphql(STATE, {"url": url}, run)["resource"]
     if not raw:
@@ -256,14 +271,14 @@ def operate(
             if raw["isDraft"] or raw["reviewDecision"] not in (None, "APPROVED"):
                 raise SwarmError("squash merge requires a ready pull request with green checks and no pending review")
             settle(url, raw["headRefOid"], run, attempts)
-            evidence = batching_admission(url, raw, journal)
+            evidence = batching_admission(url, raw, journal, exempt)
             merged = {"merge_commit": squash(raw, run)}
         else:
             require_green(url, raw["headRefOid"], run)
             variables = {"id": raw["id"], "head": raw["headRefOid"]}
 
             def enqueue() -> dict[str, Any]:
-                evidence.update(batching_admission(url, raw, journal))
+                evidence.update(batching_admission(url, raw, journal, exempt))
                 return journaled(journal, "queue", url, raw["headRefOid"], lambda: graphql(QUEUE, variables, run))
 
             queued = queue_admission.enqueue(lambda: building(url, run), enqueue)
@@ -427,5 +442,13 @@ def prioritize(
     finally:
         if journal is not None:
             journal.write(
-                "priority", url, raw["headRefOid"], before, journal.groups(), errors, steps=steps, lab=acknowledged
+                "priority",
+                url,
+                raw["headRefOid"],
+                before,
+                journal.groups(),
+                errors,
+                steps=steps,
+                lab=acknowledged,
+                batching={"head": raw["headRefOid"], "files": raw.get("changedFiles"), "exempt": "priority"},
             )

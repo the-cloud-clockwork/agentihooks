@@ -183,6 +183,10 @@ class Book:
     def __init__(self):
         self.reads = 0
         self.records = []
+        self.context = {}
+
+    def admitted(self, head):
+        return {}
 
     def groups(self):
         self.reads += 1
