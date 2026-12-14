@@ -213,7 +213,7 @@ def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> di
     slug = (getattr(journal, "context", None) or {}).get("swarm") or os.environ.get("AGENTIHOOKS_SWARM")
     rows: list[dict[str, Any]] = []
     subjects: list[dict[str, Any]] = []
-    masters: set[str] = set()
+    members: list[dict[str, Any]] = []
     if slug:
         ledger = ledger_client.LedgerClient()
         try:
@@ -225,9 +225,10 @@ def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> di
                 selected.update((row["id"], row) for row in ledger.delivery_siblings(slug, task["id"]))
             rows.extend(selected.values())
             if any(row.get("batching_outage") for row in rows):
-                masters = {member["id"] for member in ledger.members(slug) if member.get("role") == "orchestrator"}
+                members.extend(ledger.members(slug))
         except (ledger_client.LedgerUnreachable, ledger_client.LedgerRefused, ledger_client.LedgerGone) as exc:
             raise SwarmError(f"sibling evidence is unreadable: {exc}") from exc
+    masters = {member["id"] for member in members if member.get("role") == "orchestrator"}
     return delivery_batching.admission(raw, rows, {task["id"] for task in subjects}, masters)
 
 
