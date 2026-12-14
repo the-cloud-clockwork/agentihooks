@@ -199,7 +199,7 @@ def _owner(row: dict[str, Any]) -> str:
     """The agent owning in flight ``row``: its claimant, else the agent its recorded branch is named after."""
     if row.get("claimed_by"):
         return str(row["claimed_by"])
-    found = naming.NAME_RE.match(str(row.get("branch") or "").replace("-", "@", 1))
+    found = naming.NAME_RE.match(str(row.get("branch")).replace("-", "@", 1))
     return found.group(0) if found else ""
 
 

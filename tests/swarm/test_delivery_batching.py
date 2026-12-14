@@ -666,6 +666,7 @@ def test_a_member_waiting_on_an_unfinished_dependency_is_no_competing_owner() ->
     assert delivery_batching.held(waiting, rows)
     rows["ready"] = related("ready", depends_on=["base"])
     assert delivery_batching.claim_view(list(rows.values())) == set()
+    assert delivery_batching.claim_view([related("lone", depends_on=["elsewhere"])]) == {"lone"}
 
 
 def _refused_fold(*rows: dict[str, Any], members: tuple[str, ...] = ("member",)) -> list[str]:
