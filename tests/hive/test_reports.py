@@ -585,7 +585,9 @@ def test_tick_drops_a_finished_worker_once_its_hive_misses_the_live_window(
     assert kept == ([] if action == "retired" else [remote.agent.name])
 
 
-def test_lost_hive_worker_leaves_a_task_awaiting_merge_in_pull_request(remote, monkeypatch):
+def test_lost_hive_worker_leaves_a_task_awaiting_merge_in_pull_request(
+    remote: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm import ledger_events, ready
     from scripts.swarm.tick import SUSPECT
     from scripts.tick.steps import agents as agent_steps
@@ -612,7 +614,9 @@ def test_lost_hive_worker_leaves_a_task_awaiting_merge_in_pull_request(remote, m
 
 
 @pytest.mark.feature("swarm-tick-drop-lost-unqueued")
-def test_lost_hive_worker_reopens_its_task_awaiting_merge_while_the_pull_request_is_unqueued(remote, monkeypatch):
+def test_lost_hive_worker_reopens_its_task_awaiting_merge_while_the_pull_request_is_unqueued(
+    remote: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm import ledger_events, ready, tick
     from scripts.swarm.tick import SUSPECT
     from scripts.tick.steps import agents as agent_steps
