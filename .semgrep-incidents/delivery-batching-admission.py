@@ -67,10 +67,10 @@ def render(limit: int) -> str:
 def render(limit: int, floor: int) -> str:
     return (
         "Delivery requirements: one complete pull request for related work, "
-        f"from AGENTIHOOKS_DELIVERY_MIN_FILES={floor} to AGENTIHOOKS_CODEREVIEW_FILELIMIT={limit} changed files "
-        "without padding. Fold open and in flight siblings before claim with fenced ownership. "
-        "Small deliveries require checked isolation or outage evidence. "
-        "Above the cap, send the measured count to the master. Deliver the source root fix."
+        f"from AGENTIHOOKS_DELIVERY_MIN_FILES ({floor}) to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files "
+        "without padding, never split. Fold siblings before claim with fenced ownership. "
+        "Small deliveries need checked isolation or outage evidence. "
+        "Above the cap, send the count to the master. Deliver the source root fix."
     )
 
 

@@ -13242,6 +13242,17 @@
       ]
     },
     {
+      "id": "mutation-planner-runner-waves",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3019",
+      "behaviour": "The measured mutation planner grows the shard ceiling in whole runner waves of scripts.ci_mutation.plan.BATCH_RUNNERS shards each, up to MAX_RUNNER_WAVES, instead of refusing a plan whose shards do not fit within the default RUNNER_WAVES; scripts.ci_mutation.measured.budget_overrun refuses only a plan whose slowest shard still overruns at MAX_SHARD_CEILING, or a single mutant or split unit that alone outgrows one shard, and its refusal text never tells anyone to split the delivery.",
+      "seam": "scripts.ci_mutation.plan.shard_count and scripts.ci_mutation.measured.plan_shards size shards up to MAX_SHARD_CEILING; scripts.ci_mutation.measured.budget_overrun names MAX_SHARD_CEILING and MAX_RUNNER_WAVES in its refusal",
+      "tests": [
+        "tests/test_ci_mutation_plan.py::test_a_plan_past_two_waves_gets_more_waves_instead_of_a_refusal",
+        "tests/test_ci_mutation_plan.py::test_a_plan_past_the_maximum_wave_count_still_refuses_without_telling_anyone_to_split"
+      ]
+    },
+    {
       "id": "admission-outcome-totals",
       "origin": "inventory",
       "behaviour": "Placement waits count each hive admission refusal category once per task until it changes or clears, count each successful admission once, and metrics_service.admission_rows sums both the pending admission gate's totals and these hive outcome totals into one admission_samples row per outcome.",
@@ -18972,6 +18983,24 @@
         "delivery-sibling-query-bypass",
         "delivery-phase-scope-bypass",
         "delivery-relation-normalization-bypass"
+      ]
+    },
+    {
+      "id": "fold-scope-in-flight",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3019",
+      "behaviour": "scripts.swarm_ledger.ledger_tasks.apply and scripts.swarm_ledger.ledger_splits.apply refuse a task_add or task_split whose scope, by the same doc item, phase seam or overlapping territory relation scripts.swarm.delivery_batching.held already uses, reaches a task already claimed or in pull request, and name that task to fold the scope into instead; a review lane or kind task, a plan lane or kind task, a task carrying covers_job, or a critical task is exempt from the check.",
+      "seam": "scripts.swarm.delivery_scope.fold_refusal through the ledger swarm port and scripts.swarm_ledger.ledger_splits.fold_refusal through scripts.swarm.delivery_batching.fold_target and exempt",
+      "tests": [
+        "tests/swarm_ledger/test_task_fold_scope.py::test_a_related_task_add_is_refused_and_names_the_fold_target",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_a_related_split_is_refused_and_names_the_fold_target",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_an_unrelated_task_add_still_passes",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_an_unrelated_split_still_passes",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_review_plan_covers_job_and_critical_tasks_are_exempt_from_the_fold_check",
+        "tests/swarm_ledger/test_task_fold_scope.py::test_a_split_of_a_critical_task_is_exempt_from_the_fold_check",
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_names_the_related_inflight_target",
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_preserves_delivery_exceptions",
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_leaves_unrelated_work_unheld"
       ]
     },
     {

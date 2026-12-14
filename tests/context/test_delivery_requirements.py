@@ -30,18 +30,18 @@ def _fresh_process(tmp_path: Path, limit: str | None, probe: str = PROBE) -> lis
 
 
 @pytest.mark.feature("delivery-requirements-summary")
-def test_the_file_limit_defaults_to_twenty_and_the_summary_names_it(tmp_path: Path) -> None:
+def test_the_file_limit_defaults_to_one_hundred_and_the_summary_names_it(tmp_path: Path) -> None:
     limit, summary = _fresh_process(tmp_path, None)
-    assert limit == "20"
-    assert "AGENTIHOOKS_DELIVERY_MIN_FILES=10 to AGENTIHOOKS_CODEREVIEW_FILELIMIT=20 changed files" in summary
+    assert limit == "100"
+    assert "AGENTIHOOKS_DELIVERY_MIN_FILES (10) to AGENTIHOOKS_CODEREVIEW_FILELIMIT (100) changed files" in summary
 
 
 @pytest.mark.feature("delivery-requirements-summary")
 def test_an_env_file_limit_changes_the_number_the_summary_names(tmp_path: Path) -> None:
     limit, summary = _fresh_process(tmp_path, "35")
     assert limit == "35"
-    assert "AGENTIHOOKS_DELIVERY_MIN_FILES=10 to AGENTIHOOKS_CODEREVIEW_FILELIMIT=35 changed files" in summary
-    assert "20" not in summary
+    assert "AGENTIHOOKS_DELIVERY_MIN_FILES (10) to AGENTIHOOKS_CODEREVIEW_FILELIMIT (35) changed files" in summary
+    assert "100" not in summary
 
 
 @pytest.mark.feature("delivery-requirements-summary")
@@ -49,13 +49,14 @@ def test_an_env_file_limit_changes_the_number_the_summary_names(tmp_path: Path) 
 def test_the_summary_stays_within_fifty_words_and_names_both_rules(limit: int, floor: int) -> None:
     text = delivery_requirements.render(limit, floor)
     assert len(text.split()) <= 50
-    assert "split" not in text.lower()
+    assert "=" not in text
+    assert text.lower().count("split") == text.lower().count("never split") == 1
     assert text == (
         "Delivery requirements: one complete pull request for related work, "
-        f"from AGENTIHOOKS_DELIVERY_MIN_FILES={floor} to AGENTIHOOKS_CODEREVIEW_FILELIMIT={limit} changed files "
-        "without padding. Fold open and in flight siblings before claim with fenced ownership. "
-        "Small deliveries require checked isolation or outage evidence. "
-        "Above the cap, send the measured count to the master. Deliver the source root fix."
+        f"from AGENTIHOOKS_DELIVERY_MIN_FILES ({floor}) to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files "
+        "without padding, never split. Fold siblings before claim with fenced ownership. "
+        "Small deliveries need checked isolation or outage evidence. "
+        "Above the cap, send the count to the master. Deliver the source root fix."
     )
 
 

@@ -140,10 +140,10 @@ def test_init_ends_with_the_delivery_requirements_summary(
     install.main()
     last = capsys.readouterr().out.splitlines()[-1]
     assert last.startswith("Delivery requirements: one complete pull request for related work,")
-    assert "ten to twenty changed files without padding." in last
-    assert "Fold open and in flight siblings before claim with fenced ownership." in last
-    assert "Small deliveries require checked isolation or outage evidence." in last
-    assert last.endswith("Deliver the source root fix.")
+    assert "AGENTIHOOKS_CODEREVIEW_FILELIMIT (100) changed files without padding, never split." in last
+    assert "Fold siblings before claim with fenced ownership." in last
+    assert "Small deliveries need checked isolation or outage evidence." in last
+    assert last.endswith("Above the cap, send the count to the master. Deliver the source root fix.")
 
 
 @pytest.mark.parametrize("stored_profile", ["engineer", "package:engineer", "engineer,brain", "anton,brain"])

@@ -1,18 +1,18 @@
 """Delivery requirements summary, shown at every agent start and at the end of agentihooks init.
 
-The summary names the small delivery floor (AGENTIHOOKS_DELIVERY_MIN_FILES) and the code review file limit
-(AGENTIHOOKS_CODEREVIEW_FILELIMIT), sends a delivery above the limit to the master whole, and keeps the rule that agents
-deliver or offer the source root fix, never an unasked workaround.
+The summary names the small delivery floor (AGENTIHOOKS_DELIVERY_MIN_FILES) and the changed file cap
+(AGENTIHOOKS_CODEREVIEW_FILELIMIT) of one pull request, that a change is never split and a delivery above the cap goes
+whole to the master, and the rule that agents deliver or offer the source root fix, never an unasked workaround.
 """
 
 
 def render(limit: int, floor: int) -> str:
     return (
         "Delivery requirements: one complete pull request for related work, "
-        f"from AGENTIHOOKS_DELIVERY_MIN_FILES={floor} to AGENTIHOOKS_CODEREVIEW_FILELIMIT={limit} changed files "
-        "without padding. Fold open and in flight siblings before claim with fenced ownership. "
-        "Small deliveries require checked isolation or outage evidence. "
-        "Above the cap, send the measured count to the master. Deliver the source root fix."
+        f"from AGENTIHOOKS_DELIVERY_MIN_FILES ({floor}) to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files "
+        "without padding, never split. Fold siblings before claim with fenced ownership. "
+        "Small deliveries need checked isolation or outage evidence. "
+        "Above the cap, send the count to the master. Deliver the source root fix."
     )
 
 

@@ -327,10 +327,10 @@ def test_every_session_start_carries_the_delivery_requirements_summary(
 ) -> None:
     context = _start_context(target, _session_start_stdout(target, start_seat, monkeypatch, capsys))
     assert "Delivery requirements: one complete pull request for related work," in context
-    assert "ten to twenty changed files without padding." in context
-    assert "Fold open and in flight siblings before claim with fenced ownership." in context
-    assert "Small deliveries require checked isolation or outage evidence." in context
-    assert "Deliver the source root fix." in context
+    assert "AGENTIHOOKS_CODEREVIEW_FILELIMIT (100) changed files without padding, never split." in context
+    assert "Fold siblings before claim with fenced ownership." in context
+    assert "Small deliveries need checked isolation or outage evidence." in context
+    assert "Above the cap, send the count to the master. Deliver the source root fix." in context
 
 
 @pytest.mark.feature("herdr-native-resume")

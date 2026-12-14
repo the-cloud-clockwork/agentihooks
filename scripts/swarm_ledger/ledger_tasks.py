@@ -69,6 +69,8 @@ UPDATABLE = (
     "recovery",
     "review_rounds",
     "review_readers",
+    "pending_scope",
+    "pending_comments",
     "batching_outage",
     "batching_oversize",
 )
@@ -87,6 +89,8 @@ MATCHED: dict[str, Any] = {
     "group_members": [],
     "review_readers": [],
     "review_rounds": {},
+    "pending_scope": [],
+    "pending_comments": {},
 }
 LIST_FIELDS = (
     "depends_on",
@@ -102,6 +106,7 @@ LIST_FIELDS = (
     "seams",
     "intended_files",
     "review_readers",
+    "pending_scope",
 )
 OVERLAY_CAP = 3
 BRANCH_RE = re.compile(r"^(?!-)\S*$")
@@ -116,6 +121,7 @@ OBJECT_FIELDS = (
     "pull_scopes",
     "watchdog",
     "review_rounds",
+    "pending_comments",
     "batching_outage",
     "batching_oversize",
 )
@@ -283,6 +289,7 @@ def check_guards(op: dict) -> None:
     if not isinstance(members, list) or not all(isinstance(m, str) and ID_RE.match(m) for m in members):
         raise ValueError("if_match group_members must list task ids")
     check_review_guards(expected)
+    check_pending_guards(expected)
 
 
 def check_generation(op: dict[str, Any]) -> None:
@@ -418,6 +425,7 @@ def check_lists(fields: dict[str, Any]) -> None:
 
     check_repository_branches(fields)
     check_pull_scopes(fields)
+    check_pending_comments(fields)
     for key in LIST_FIELDS:
         value = fields.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
@@ -455,12 +463,20 @@ def check_review_rounds(fields: dict[str, Any]) -> None:
         raise ValueError("review_rounds must map round counter names to lists of round stamps")
 
 
+def check_pending_comments(fields: dict[str, Any]) -> None:
+    ports.swarm().delivery_scope.check_pending_comments(fields)
+
+
 def check_review_guards(expected: dict[str, Any]) -> None:
     """Refuse an if_match on review readers or review rounds in any shape other than the one the field holds."""
     if not _names(expected.get("review_readers", [])):
         raise ValueError("if_match review_readers must list reader names")
     if not _rounds(expected.get("review_rounds", {})):
         raise ValueError("if_match review_rounds must map round counter names to lists of round stamps")
+
+
+def check_pending_guards(expected: dict[str, Any]) -> None:
+    ports.swarm().delivery_scope.check_pending_guards(expected)
 
 
 def check_bools(fields: dict[str, Any]) -> None:
@@ -591,7 +607,10 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     from scripts.swarm_ledger import ledger_freezes
 
     if refusal := (
-        ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or ledger_rank.urgent_refusal(task, doc)
+        ledger_plans.task_refusal(doc, task)
+        or shared_refusal(doc, task)
+        or ledger_rank.urgent_refusal(task, doc)
+        or fold_refusal(task, tasks)
     ) or (task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, sent, ctx)):
         ctx.refused.append(refusal)
         return False
@@ -774,8 +793,17 @@ def _reopened(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "pr_url": "", "past_pulls": [*task.get("past_pulls", []), task["pr_url"]]}
 
 
+def _held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+    return ports.swarm().delivery_scope.held_scope(task, fields)
+
+
+def held_comment_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
+    return ports.swarm().delivery_scope.held_comment_op(doc, op, ctx, ports.swarm().trace_plan._authorizes)
+
+
 def _update_fields(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     fields = _reopened(task, fields)
+    fields = _held_scope(task, fields)
     if "contract" in fields:
         fields = {**fields, "contract": {**(task.get("contract") or {}), **fields["contract"]}}
     if (
@@ -896,6 +924,10 @@ def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, A
     _apply_update(task, {**task, **staged}, staged, op, ctx)
 
 
+def _flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: OpContext) -> None:
+    ports.swarm().delivery_scope.flush_pending_comments(task, fields, ctx)
+
+
 def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     task_id = op["item"].split("/")[1]
     task = next((t for t in doc.get("tasks", []) if t["id"] == task_id), None)
@@ -906,6 +938,7 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return False
     op = _normalized(op)
     fields = _update_fields(task, op["fields"])
+    _flush_pending_comments(task, fields, ctx)
     after = {**task, **fields}
     check_lane(after)
     if refusal := _done_refusal(doc, op, after):
@@ -1073,6 +1106,10 @@ def shared_refusal(doc: dict, task: dict) -> str:
         f"plan slice {task['plan_slice']} already belongs to open task {', '.join(others)}: give each task its own "
         "slice anchor, a <!-- slice: name --> line above its own row or section, or group the tasks into one grouped task"
     )
+
+
+def fold_refusal(task: dict[str, Any], tasks: list[dict[str, Any]]) -> str:
+    return ports.swarm().delivery_scope.fold_refusal(task, tasks)
 
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:

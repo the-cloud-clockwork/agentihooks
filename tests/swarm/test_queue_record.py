@@ -225,7 +225,7 @@ def test_state_reads_record_nothing():
     assert book.records == []
 
 
-PRIORITY = {"head": "head9", "files": None, "exempt": "priority"}
+PRIORITY = {"head": "head9", "files": 10, "exempt": "priority"}
 
 
 def test_priority_journals_one_record_with_every_mutation_step():

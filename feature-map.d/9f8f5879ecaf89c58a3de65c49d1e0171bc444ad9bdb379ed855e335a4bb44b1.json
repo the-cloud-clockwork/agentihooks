@@ -16,7 +16,7 @@
     "tests/swarm/test_delivery_batching.py::test_closed_work_cannot_fold_into_a_delivery",
     "tests/swarm/test_delivery_batching.py::test_a_sibling_owned_by_another_delivery_is_refused_until_refreshed",
     "tests/swarm/test_delivery_batching.py::test_a_fold_whose_scope_names_a_missing_task_is_refused",
-    "tests/swarm/test_delivery_batching.py::test_a_fold_over_twenty_intended_files_is_refused",
+    "tests/swarm/test_delivery_batching.py::test_a_fold_over_one_hundred_intended_files_is_refused",
     "tests/swarm/test_delivery_batching.py::test_a_retry_with_new_transfers_over_a_grouped_set_is_refused_without_a_write",
     "tests/swarm/test_delivery_batching.py::test_owner_follows_only_checked_merged_into_links",
     "tests/swarm/test_delivery_batching.py::test_fence_reads_missing_owner_fields_as_an_open_unclaimed_task",

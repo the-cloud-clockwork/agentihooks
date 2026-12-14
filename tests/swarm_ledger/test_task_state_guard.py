@@ -228,10 +228,11 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
         "pull_scopes",
         "watchdog",
         "review_rounds",
+        "pending_comments",
         "batching_outage",
         "batching_oversize",
     )
-    assert ledger_tasks.UPDATABLE[-4:] == ("review_rounds", "review_readers", "batching_outage", "batching_oversize")
+    assert ledger_tasks.UPDATABLE[-4:] == ("pending_scope", "pending_comments", "batching_outage", "batching_oversize")
 
 
 OUTAGE = {
