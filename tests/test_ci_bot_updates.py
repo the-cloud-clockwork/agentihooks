@@ -35,7 +35,7 @@ def test_ci_creates_no_commits_or_bot_pull_requests():
 
 def test_dev_push_publishes_merged_durations_with_read_permissions():
     job = _workflow("test.yml")["jobs"]["refresh-durations"]
-    assert job["needs"] == ["unit", "lint", "shard-check"]
+    assert job["needs"] == ["unit"]
     assert job["if"] == "${{ !cancelled() && github.event_name == 'push' }}"
     assert job["permissions"] == {"contents": "read"}
     upload = next(s for s in job["steps"] if s.get("uses") == "./.github/actions/retry-upload")
