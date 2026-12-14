@@ -1,11 +1,12 @@
 import random
 from collections.abc import Iterator
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
-from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
+from hooks import config
+from hooks.classifier import ClassifierUnavailable, runner
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
 from scripts.swarm import delivery_batching, grouping
@@ -64,6 +65,12 @@ class GroupLedger(FakeLedger):
         self.priorities.append((item, text))
 
 
+@pytest.fixture(autouse=True)
+def delivery_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", 20)
+    monkeypatch.setattr(config, "DELIVERY_MIN_FILES", 10)
+
+
 @pytest.fixture
 def store():
     import fakeredis
@@ -78,13 +85,11 @@ def asked(monkeypatch):
     calls = []
 
     def answer(*probabilities):
-        def decide(state, questions, **kw):
-            calls.append((state, questions, kw))
-            return DecisionResult(
-                {name: Answer("noul", noul=p) for name, p in zip(questions, probabilities)}, "unit-test"
-            )
+        def run(*args: Any, **kw: Any) -> NoReturn:
+            calls.append((args, kw, probabilities))
+            raise ClassifierUnavailable("grouping asked the classifier")
 
-        monkeypatch.setattr(grouping, "decide", decide)
+        monkeypatch.setattr(runner, "run", run)
         return calls
 
     return answer
@@ -237,7 +242,8 @@ def test_a_component_across_repositories_is_skipped_and_the_next_one_groups() ->
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
-def test_a_component_at_exactly_one_hundred_intended_files_groups() -> None:
+def test_a_component_at_exactly_one_hundred_intended_files_groups(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", 100)
     first = [f"scripts/first_{n}.py" for n in range(50)]
     second = [f"scripts/second_{n}.py" for n in range(50)]
     found = grouping.candidates(doc(task("a", intended_files=first), task("b", intended_files=second)))
@@ -359,11 +365,6 @@ def test_candidates_normalise_each_territory_entry_once(monkeypatch: pytest.Monk
 
 
 @pytest.mark.feature("dispatcher-group-bounded")
-def test_ancestors_list_each_folder_above_an_area_once() -> None:
-    assert grouping._ancestors("scripts/swarm/grouping.py") == ["scripts", "scripts/swarm", "scripts/swarm/grouping.py"]
-
-
-@pytest.mark.feature("dispatcher-group-bounded")
 def test_the_first_group_pairs_only_its_lead_with_its_neighbours(monkeypatch: pytest.MonkeyPatch) -> None:
     sizes: list[int] = []
     refusal = ledger_groups.refusal
@@ -452,7 +453,7 @@ def test_a_dense_cluster_of_medium_tasks_pairs_nothing(monkeypatch: pytest.Monke
     )
     medium = [
         task(f"m{n}", territory=["scripts/swarm"], difficulty="M", intended_files=[f"scripts/m{n}.py"])
-        for n in range(delivery_batching.MAX_FILES + 1)
+        for n in range(delivery_batching.max_files() + 1)
     ]
     assert ids(grouping.candidates(doc(*medium, task("s0", territory=["other"]), task("s1", territory=["other"])))) == [
         ["s0", "s1"]
@@ -562,7 +563,7 @@ def test_classifier_outage_does_not_hold_a_known_delivery(
     def down(*args: Any, **kwargs: Any) -> None:
         raise ClassifierUnavailable("down")
 
-    monkeypatch.setattr(grouping, "decide", down)
+    monkeypatch.setattr(runner, "run", down)
     ledger = GroupLedger([])
     assert grouping.group_pass("sw", store.config("sw"), store, ledger, doc(task("a"), task("b"))) == [
         "grouped tasks b under a"

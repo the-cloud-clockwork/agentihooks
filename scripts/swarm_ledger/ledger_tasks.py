@@ -71,6 +71,8 @@ UPDATABLE = (
     "review_readers",
     "pending_scope",
     "pending_comments",
+    "batching_outage",
+    "batching_oversize",
 )
 BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
@@ -120,7 +122,10 @@ OBJECT_FIELDS = (
     "watchdog",
     "review_rounds",
     "pending_comments",
+    "batching_outage",
+    "batching_oversize",
 )
+MASTER_RECORDS = frozenset({"batching_outage", "batching_oversize"})
 PULL_SCOPE_KINDS = ("stage", "prerequisite")
 URL_FIELDS = ("issue_url", "pr_url", "plan_url")
 URL_RE = re.compile(r"^https?://[^\s]+$")
@@ -207,6 +212,8 @@ def check(op: dict[str, Any]) -> None:
     fields = op.get("fields")
     if not ITEM_RE.match(str(op.get("item"))) or not isinstance(fields, dict) or not fields:
         raise ValueError("task_update needs item tasks/<id> and fields")
+    _check_outage(by, fields)
+    _check_oversize(by, fields)
     check_difficulty(fields)
     typed = LIST_FIELDS + OBJECT_FIELDS + BOOL_FIELDS + NUMBER_FIELDS + (GENERATION,)
     strings = {k: v for k, v in fields.items() if k not in typed}
@@ -231,6 +238,37 @@ def check(op: dict[str, Any]) -> None:
     check_urls(fields)
     check_rank(fields)
     ledger_kinds.check(fields)
+
+
+def _check_outage(by: str, fields: dict[str, Any]) -> None:
+    if "batching_outage" not in fields:
+        return
+    delivery_batching = ports.swarm().delivery_batching
+
+    value = fields["batching_outage"]
+    if not isinstance(value, dict):
+        raise ValueError("outage admission evidence must be an object")
+    proof: dict[str, Any] = {**value}
+    if not by.startswith("master@") or proof.get("approved_by") != by:
+        raise ValueError("only the current master may record outage admission evidence")
+    if not delivery_batching.outage(fields, str(proof.get("head")), {by}):
+        raise ValueError("outage admission needs an incident, proof, exact head and master approval")
+
+
+def _check_oversize(by: str, fields: dict[str, Any]) -> None:
+    if "batching_oversize" not in fields:
+        return
+    delivery_batching = ports.swarm().delivery_batching
+
+    value = fields["batching_oversize"]
+    if not isinstance(value, dict):
+        raise ValueError("over cap admission decision must be an object")
+    decision: dict[str, Any] = {**value}
+    if not by.startswith("master@") or decision.get("approved_by") != by:
+        raise ValueError("only the current master may record an over cap admission decision")
+    files = decision.get("files")
+    if type(files) is not int or not delivery_batching.oversize(fields, str(decision.get("head")), files, {by}):
+        raise ValueError("over cap admission needs the exact head, its changed file count and master approval")
 
 
 def check_guards(op: dict) -> None:
@@ -648,6 +686,8 @@ def rank_refusal(by, field="rank"):
 def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
     if refused := expert_refusal(op.get("by", ""), "changes no task"):
         return refused
+    if refused := outage_refusal(op, meta):
+        return refused
     if (
         meta is not None
         and op["item"].split("/")[1] in meta.get("outcomes", {})
@@ -664,6 +704,14 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
         return f"phase {phase} is not on this ledger: name one of its phase ids"
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), {})
     return park_refusal(op, task) or urgent_update_refusal(op, task, doc)
+
+
+def outage_refusal(op: dict[str, Any], meta: dict[str, Any] | None) -> str:
+    if not MASTER_RECORDS & op["fields"].keys():
+        return ""
+    if (meta or {}).get("members", {}).get(op["by"], {}).get("role") == "orchestrator":
+        return ""
+    return "only the current master may record batching admission evidence"
 
 
 def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[str, Any]) -> str:

@@ -1,11 +1,12 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from copy import deepcopy
 from typing import Any
+from urllib.parse import urlsplit
 
 from hooks import config
 from scripts.swarm import delivery_relations
+from scripts.swarm.store import SwarmError
 
-MAX_FILES = config.CODEREVIEW_FILELIMIT
 FENCE = (
     "state",
     "claimed_by",
@@ -69,7 +70,7 @@ def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
         ] or list(component)
         owners = {owner(member, lookup.rows) for member in members}
         files = intended([lookup.rows[member] for member in members])
-        if len(owners) == 1 and "" not in owners and (len(members) == 1 or files is None or len(files) <= MAX_FILES):
+        if len(owners) == 1 and "" not in owners and (len(members) == 1 or files is None or len(files) <= max_files()):
             admitted.update(owners)
     return admitted
 
@@ -143,3 +144,90 @@ def fence(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def fenced(rows: Sequence[Mapping[str, Any]], expected: Mapping[str, Any]) -> bool:
     return set(expected) == {row["id"] for row in rows} and all(expected.get(row["id"]) == fence(row) for row in rows)
+
+
+def secure_url(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    url = urlsplit(value)
+    return url.scheme == "https" and bool(url.hostname) and not url.username and not url.password
+
+
+def max_files() -> int:
+    return config.CODEREVIEW_FILELIMIT
+
+
+def outage(row: Mapping[str, Any], head: str, masters: Collection[str]) -> dict[str, Any]:
+    value = row.get("batching_outage")
+    if not isinstance(value, dict):
+        return {}
+    proof: dict[str, Any] = {**value}
+    if set(proof) != {"incident", "evidence", "head", "approved_by"}:
+        return {}
+    if (
+        proof["head"] != head
+        or str(proof["approved_by"]) not in masters
+        or not secure_url(proof["incident"])
+        or not secure_url(proof["evidence"])
+    ):
+        return {}
+    return dict(proof)
+
+
+def oversize(row: Mapping[str, Any], head: str, size: int, masters: Collection[str]) -> dict[str, Any]:
+    value = row.get("batching_oversize")
+    if not isinstance(value, dict):
+        return {}
+    decision: dict[str, Any] = {**value}
+    if set(decision) != {"head", "files", "approved_by"}:
+        return {}
+    if decision["head"] != head or decision["files"] != size or str(decision["approved_by"]) not in masters:
+        return {}
+    return decision
+
+
+def decided(
+    rows: Sequence[Mapping[str, Any]],
+    subjects: Collection[str] | None,
+    check: Callable[[Mapping[str, Any]], dict[str, Any]],
+) -> dict[str, Any]:
+    for row in rows:
+        if subjects is not None and row["id"] not in subjects:
+            continue
+        if proof := check(row):
+            return proof
+    return {}
+
+
+def admission(
+    raw: Mapping[str, Any],
+    rows: Sequence[Mapping[str, Any]],
+    subjects: Collection[str] | None = None,
+    masters: Collection[str] = (),
+) -> dict[str, Any]:
+    size = raw.get("changedFiles")
+    if type(size) is not int or size < 1:
+        raise SwarmError("delivery size is unverified; read unique changed files on the observed pull request head")
+    head = str(raw["headRefOid"])
+    evidence: dict[str, Any] = {"head": raw["headRefOid"], "files": size}
+    if size > max_files():
+        if not (decision := decided(rows, subjects, lambda row: oversize(row, head, size, masters))):
+            raise SwarmError(
+                f"delivery exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of {max_files()} changed files;"
+                " send it to the master, whose checked decision for this head admits it"
+            )
+        evidence["oversize"] = decision
+    if not rows:
+        if size < config.DELIVERY_MIN_FILES:
+            raise SwarmError("small delivery needs checked sibling evidence or an evidenced outage")
+        return evidence
+    if any(row.get("batching_unknown") or not delivery_relations.complete(row) for row in rows):
+        raise SwarmError("sibling evidence is incomplete; missing identity cannot establish isolation")
+    known = {row["id"]: row for row in rows if delivery_relations.active(row)}
+    roots = {owner(task_id, known) for task_id in known}
+    evidence["members"] = sorted(known)
+    if len(roots) == 1 and "" not in roots:
+        return evidence
+    if proof := decided(list(known.values()), subjects, lambda row: outage(row, head, masters)):
+        return {**evidence, "outage": proof}
+    raise SwarmError("related sibling deliveries must fold under one checked owner before queueing")

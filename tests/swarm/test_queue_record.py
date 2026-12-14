@@ -183,6 +183,10 @@ class Book:
     def __init__(self):
         self.reads = 0
         self.records = []
+        self.context = {}
+
+    def admitted(self, head):
+        return {}
 
     def groups(self):
         self.reads += 1
@@ -221,6 +225,9 @@ def test_state_reads_record_nothing():
     assert book.records == []
 
 
+PRIORITY = {"head": "head9", "files": 10, "exempt": "priority"}
+
+
 def test_priority_journals_one_record_with_every_mutation_step():
     queue = FakeQueue()
     book = Book()
@@ -243,6 +250,7 @@ def test_priority_journals_one_record_with_every_mutation_step():
                     ["restore", other + "3"],
                 ],
                 "lab": None,
+                "batching": PRIORITY,
             },
         )
     ]
@@ -260,7 +268,15 @@ def test_priority_journals_its_steps_when_an_unexpected_error_escapes():
     with pytest.raises(RuntimeError):
         merge_queue.prioritize(URL, run=run, journal=book)
     assert book.records == [
-        ("priority", URL, "head9", "1", "2", [], {"steps": [["dequeue", URL[:-1] + "3"]], "lab": None})
+        (
+            "priority",
+            URL,
+            "head9",
+            "1",
+            "2",
+            [],
+            {"steps": [["dequeue", URL[:-1] + "3"]], "lab": None, "batching": PRIORITY},
+        )
     ]
 
 

@@ -4,6 +4,7 @@ The lead lists `group_members`; each member carries `merged_into` and leaves the
 """
 
 import re
+from copy import deepcopy
 from typing import Any, cast
 
 from scripts.swarm_ledger import ledger_kinds, ports
@@ -69,7 +70,9 @@ def _check_transfer(op: dict[str, Any], lead: str, members: list[str]) -> None:
         for match in expected.values():
             if not isinstance(match, dict) or set(cast(dict[str, Any], match)) != set(FENCE):
                 raise ValueError("task_group if_match fences state, owner, claim generation and branch")
-    if "transfers" in op and not isinstance(op["transfers"], dict):
+    transfers = op.get("transfers", {})
+    entries: list[Any] = [*transfers.values()] if isinstance(transfers, dict) else []
+    if not isinstance(transfers, dict) or not all(isinstance(t, dict) for t in entries):
         raise ValueError("task_group transfers must record owner acknowledgments and proof")
 
 
@@ -102,7 +105,8 @@ def _transfer_error(group: list[dict[str, Any]], op: dict[str, Any], known: dict
             continue
         transfer = op.get("transfers", {}).get(member["id"], {})
         if (
-            transfer.get("owner") != member.get("claimed_by")
+            not isinstance(transfer, dict)
+            or transfer.get("owner") != member.get("claimed_by")
             or transfer.get("branch") != member.get("branch")
             or not transfer.get("proof")
         ):
@@ -121,8 +125,11 @@ def _scope_error(group: list[dict[str, Any]], included: list[dict[str, Any]], kn
     files = delivery_batching.intended(included)
     if files is None and len(included) > MAX_TASKS:
         return f"a group without intended files holds at most {MAX_TASKS} tasks"
-    if files is not None and len(files) > delivery_batching.MAX_FILES:
-        return f"task group exceeds {delivery_batching.MAX_FILES} intended files"
+    if files is not None and len(files) > (cap := delivery_batching.max_files()):
+        return (
+            f"task group exceeds the AGENTIHOOKS_CODEREVIEW_FILELIMIT cap of {cap} intended files;"
+            " send it to the master"
+        )
     return ""
 
 
@@ -179,24 +186,26 @@ def _group(known: dict[str, dict[str, Any]], op: dict[str, Any], ctx: OpContext)
         return False
     previous = known[lead_id].get("group_members", [])
     recorded = known[lead_id].get("group_transfers", {})
-    if (
+    replay = (
         set(op["members"]).issubset(previous)
         and all(known[m].get("merged_into") == lead_id for m in op["members"])
         and all(recorded.get(member) == transfer for member, transfer in op.get("transfers", {}).items())
-    ):
-        return True
+    )
     group = [known[lead_id], *(known[m] for m in op["members"])]
     included = delivery_batching.scope(group, known)
     if included is None:
         ctx.refused.append("group scope contains a missing member")
         return False
+    checked = _replayed(op, lead_id) if replay else op
     if (
-        reason := _fence_error(included, op)
-        or _transfer_error(included, op, known)
+        reason := _fence_error(included, checked)
+        or _transfer_error(included, checked, known)
         or _scope_error(group, included, known)
     ):
         ctx.refused.append(f"{op['item']} cannot lead this group: {reason}")
         return False
+    if replay:
+        return True
     known[lead_id]["group_members"] = list(dict.fromkeys([*previous, *op["members"]]))
     ctx.stamp(f"{op['item']}/group_members", op["by"])
     for member in op["members"]:
@@ -206,6 +215,18 @@ def _group(known: dict[str, dict[str, Any]], op: dict[str, Any], ctx: OpContext)
         known[lead_id]["group_transfers"] = {**known[lead_id].get("group_transfers", {}), **op["transfers"]}
     ctx.record(op["by"], "grouped", op["item"], text=", ".join(op["members"]))
     return True
+
+
+def _replayed(op: dict[str, Any], lead_id: str) -> dict[str, Any]:
+    """The op with its captured fence moved forward by the write's own effect, for judging a replay."""
+    if not isinstance(op.get("if_match"), dict):
+        return op
+    expected = deepcopy(op["if_match"])
+    lead = expected[lead_id]
+    lead["group_members"] = list(dict.fromkeys([*(lead.get("group_members") or []), *op["members"]]))
+    for member in op["members"]:
+        expected[member]["merged_into"] = lead_id
+    return {**op, "if_match": expected}
 
 
 def _ungroup(known: dict[str, dict[str, Any]], op: dict[str, Any], ctx: OpContext) -> bool:

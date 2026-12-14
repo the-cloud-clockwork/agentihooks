@@ -41,7 +41,8 @@
     "tests/swarm/test_grouping.py::test_a_component_across_repositories_is_skipped_and_the_next_one_groups",
     "tests/swarm/test_grouping.py::test_a_component_at_exactly_one_hundred_intended_files_groups",
     "tests/swarm/test_grouping.py::test_a_component_trimmed_to_one_delivery_is_skipped_and_the_next_one_groups",
-    "tests/swarm/test_grouping.py::test_a_claimed_member_turns_a_delegate_fold_into_a_proposal"
+    "tests/swarm/test_grouping.py::test_a_claimed_member_turns_a_delegate_fold_into_a_proposal",
+    "tests/swarm/test_delivery_batching.py::test_grouping_skips_a_related_component_over_the_file_cap"
   ],
   "rules": [
     "delivery-claim-batching-bypass",

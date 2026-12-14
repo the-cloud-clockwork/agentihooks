@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from itertools import accumulate, islice
 from typing import Any
 
-from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
+from hooks.classifier import code_rules, definitions
 from scripts.inbox.store import InboxStore
 from scripts.swarm import naming
 from scripts.swarm.ledger_client import LedgerRefused
@@ -113,7 +113,7 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
             continue
         flattened = [lookup.rows[member] for member in component]
         files = delivery_batching.intended(flattened)
-        if files is not None and len(files) > delivery_batching.MAX_FILES:
+        if files is not None and len(files) > delivery_batching.max_files():
             continue
         if files is None:
             totals = accumulate(owners.count(row["id"]) for row in group)
@@ -127,35 +127,8 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
             yield group
 
 
-def confirm(groups, doc):
-    try:
-        output = runner.run(PURPOSE, state(groups, doc), {"groups": [_named(g) for g in groups]}, decider=decide)
-    except ClassifierError:
-        return None
-    return _confirmed(output.raw.answers, len(groups), output.thresholds["confidence"])
-
-
 def _confirmed(answers, count, floor) -> list[bool]:
     return [_yes(answers[f"group_{i}"].noul, floor) for i in range(count)]
-
-
-def state(groups, doc):
-    return {
-        "overview": doc["overview"],
-        "groups": [
-            [
-                {
-                    "id": t["id"],
-                    "title": t["title"],
-                    "description": t["description"],
-                    "difficulty": t["difficulty"],
-                    "territory": list(t["territory"]),
-                }
-                for t in group
-            ]
-            for group in groups
-        ],
-    }
 
 
 def key(group):
@@ -168,13 +141,10 @@ def _apply(
     from scripts.swarm import delivery_batching
 
     lead, members = group[0]["id"], [t["id"] for t in group[1:]]
-    if any(row.get("group_members") for row in group):
-        included = delivery_batching.scope(group, known)
-        if included is None:
-            raise LedgerRefused
-        ledger.group_tasks(slug, lead, members, if_match={row["id"]: delivery_batching.fence(row) for row in included})
-    else:
-        ledger.group_tasks(slug, lead, members)
+    included = delivery_batching.scope(group, known)
+    if included is None:
+        raise LedgerRefused
+    ledger.group_tasks(slug, lead, members, if_match={row["id"]: delivery_batching.fence(row) for row in included})
     known[lead]["group_members"] = list(dict.fromkeys([*known[lead].get("group_members", []), *members]))
     for member in members:
         known[member]["merged_into"] = lead
@@ -199,16 +169,6 @@ def _owner(row: dict[str, Any]) -> str:
         return str(row["claimed_by"])
     found = naming.NAME_RE.match(str(row.get("branch") or "").replace("-", "@", 1))
     return found.group(0) if found else ""
-
-
-def _ancestors(area: str) -> list[str]:
-    """Return ``area`` and every folder path above it, the outer areas ``_nested`` finds it in."""
-    parts = area.split("/")
-    return ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
-
-
-def _named(group):
-    return ", ".join(f"{t['id']} titled {t['title']}" for t in group)
 
 
 def _yes(noul, floor):
