@@ -11,10 +11,12 @@ pytestmark = pytest.mark.feature("fold-scope-in-flight")
 
 
 @pytest.mark.parametrize("kind", ["review", "plan"])
+@pytest.mark.feature("fold-scope-in-flight")
 def test_exemption_uses_kind_even_in_the_engineering_lane(kind: str) -> None:
     assert delivery_batching.exempt({"lane": "eng", "kind": kind}) is True
 
 
+@pytest.mark.feature("fold-scope-in-flight")
 def test_closed_subject_has_no_fold_target() -> None:
     task = {"id": "closed", "state": "done", "territory": ["same"]}
     rows = {"closed": task, "active": {"id": "active", "state": "claimed", "territory": ["same"]}}
@@ -22,6 +24,7 @@ def test_closed_subject_has_no_fold_target() -> None:
 
 
 @pytest.mark.parametrize("state", ["claimed", "pr"])
+@pytest.mark.feature("fold-scope-in-flight")
 def test_split_refusal_uses_the_related_target_and_exact_message(state: str) -> None:
     task = {"id": "subject", "kind": "code", "territory": ["same"]}
     other = {"id": "active", "state": state, "territory": ["same"]}
@@ -33,6 +36,7 @@ def test_split_refusal_uses_the_related_target_and_exact_message(state: str) -> 
         )
 
 
+@pytest.mark.feature("fold-scope-in-flight")
 def test_split_application_refuses_without_changing_the_task() -> None:
     task = {"id": "subject", "kind": "code", "territory": ["same"]}
     doc = {"tasks": [task, {"id": "active", "state": "claimed", "territory": ["same"]}]}
@@ -51,6 +55,7 @@ def test_split_application_refuses_without_changing_the_task() -> None:
     ctx.record.assert_not_called()
 
 
+@pytest.mark.feature("fold-scope-in-flight")
 def test_missing_tasks_leaves_a_comment_unheld() -> None:
     ctx = Mock()
     authorizes = Mock(return_value=True)
@@ -59,6 +64,7 @@ def test_missing_tasks_leaves_a_comment_unheld() -> None:
     authorizes.assert_not_called()
 
 
+@pytest.mark.feature("fold-scope-in-flight")
 def test_missing_comment_text_passes_empty_text_to_authorization() -> None:
     doc = {"tasks": [{"id": "t1", "state": "pr"}]}
     authorizes = Mock(return_value=False)
@@ -67,6 +73,7 @@ def test_missing_comment_text_passes_empty_text_to_authorization() -> None:
     authorizes.assert_called_once_with({"by": "operator", "text": ""})
 
 
+@pytest.mark.feature("fold-scope-in-flight")
 def test_duplicate_held_comment_does_not_skip_the_next_comment() -> None:
     existing = {"id": "first", "by": "operator", "at": 1, "text": "one"}
     task = {
@@ -81,6 +88,7 @@ def test_duplicate_held_comment_does_not_skip_the_next_comment() -> None:
 
 
 @pytest.mark.parametrize("operation", ["edit", "delete"])
+@pytest.mark.feature("fold-scope-in-flight")
 def test_deleted_entries_cannot_be_edited_or_deleted_again(operation: str) -> None:
     thread = [{"id": "c1", "by": "operator", "text": "", "deleted": True}]
     before = deepcopy(thread)

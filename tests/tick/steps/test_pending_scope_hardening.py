@@ -80,6 +80,7 @@ def held(task_id: str = "t1", **fields: Any) -> dict[str, Any]:
     }
 
 
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_failed_send_keeps_a_release_for_the_next_pass() -> None:
     delivery = Delivery([held()])
     delivery.fail_send = True
@@ -104,6 +105,7 @@ def test_failed_send_keeps_a_release_for_the_next_pass() -> None:
     assert delivery.run() == []
 
 
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_interrupted_completion_retries_the_same_inbox_identity() -> None:
     delivery = Delivery([held()])
     delivery.fail_clear = True
@@ -117,6 +119,7 @@ def test_interrupted_completion_retries_the_same_inbox_identity() -> None:
     assert delivery.attempts[0] == delivery.attempts[1]
 
 
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_identical_later_scope_has_a_new_release_identity() -> None:
     delivery = Delivery([held()])
     delivery.run()
@@ -126,6 +129,7 @@ def test_identical_later_scope_has_a_new_release_identity() -> None:
     assert delivery.attempts[0] != delivery.attempts[1]
 
 
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_a_pending_notification_precedes_a_new_scope_batch() -> None:
     delivery = Delivery([held()])
     delivery.fail_send = True
@@ -140,6 +144,7 @@ def test_a_pending_notification_precedes_a_new_scope_batch() -> None:
 
 
 @pytest.mark.parametrize("first", [{"id": "empty"}, held("running")])
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_empty_or_running_tasks_do_not_hide_later_releases(first: dict[str, Any]) -> None:
     delivery = Delivery([first, held("t2")])
     delivery.view.side_effect = lambda url: SimpleNamespace(running=url.endswith("/1"), checks_pending=False)
@@ -148,12 +153,14 @@ def test_empty_or_running_tasks_do_not_hide_later_releases(first: dict[str, Any]
     assert delivery.view.call_args.args == ("https://github.com/o/r/pull/2",)
 
 
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_missing_tasks_is_an_empty_pass() -> None:
     delivery = Delivery([])
     delivery.doc = {}
     assert delivery.run() == []
 
 
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_comments_only_scope_is_delivered() -> None:
     delivery = Delivery([held(pending_scope=[])])
     assert delivery.run() == ["released pending scope on tasks/t1"]
@@ -161,11 +168,13 @@ def test_comments_only_scope_is_delivered() -> None:
     assert delivery.doc["tasks"][0]["description"] == "original"
 
 
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_pending_scope_step_declares_ledger_and_inbox_ports() -> None:
     step = next(s for s in registry.steps() if s.name == "deliver pending scope")
     assert step.effects == frozenset({"ledger", "inbox"})
 
 
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_pending_scope_step_uses_ports_without_raw_backends() -> None:
     delivery = Delivery([held()])
     values = {

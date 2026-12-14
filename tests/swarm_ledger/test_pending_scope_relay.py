@@ -21,6 +21,7 @@ def relay_op() -> dict[str, Any]:
     }
 
 
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_verified_relay_is_held_and_flushes_its_authorization_metadata() -> None:
     task: dict[str, Any] = {"id": "t1", "state": "pr", "description": "original", "comments": []}
     ctx = Mock(at=42)
@@ -37,6 +38,7 @@ def test_verified_relay_is_held_and_flushes_its_authorization_metadata() -> None
     ctx.record.assert_called_once_with("operator", "comment added", "tasks/t1", id=op["id"], text=op["text"], **marks)
 
 
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_unverified_relay_changes_neither_active_nor_pending_scope() -> None:
     task = {"id": "t1", "state": "pr", "description": "original", "comments": []}
     before = deepcopy(task)
