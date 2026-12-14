@@ -282,6 +282,26 @@ def test_unchecked_outage_evidence_is_refused(by: str, value: object, refusal: s
         ledger_tasks.check(outage_update(by, value))
 
 
+NOT_CURRENT_MASTER = "only the current master may record outage admission evidence"
+OUTAGE_LEDGER: dict[str, object] = {"phases": [], "tasks": [{"id": "t1"}]}
+
+
+@pytest.mark.parametrize("by", ["master@old", "master@gone"])
+@pytest.mark.feature("delivery-queue-admission")
+def test_a_master_writer_that_is_not_the_current_master_cannot_record_an_outage(by: str) -> None:
+    meta = {"members": {"master@sw": {"role": "orchestrator"}, "master@old": {"role": "member"}}}
+    op = outage_update(by, {**OUTAGE, "approved_by": by})
+    assert ledger_tasks.update_refusal(OUTAGE_LEDGER, op, meta) == NOT_CURRENT_MASTER
+    assert ledger_tasks.outage_refusal(op, None) == NOT_CURRENT_MASTER
+
+
+@pytest.mark.feature("delivery-queue-admission")
+def test_the_current_master_passes_the_outage_writer_check() -> None:
+    meta = {"members": {"master@sw": {"role": "orchestrator"}}}
+    assert ledger_tasks.update_refusal(OUTAGE_LEDGER, outage_update("master@sw", OUTAGE), meta) == ""
+    assert ledger_tasks.outage_refusal({"by": "engineer@sw", "fields": {"state": "pr"}}, meta) == ""
+
+
 @pytest.mark.parametrize(
     ("task", "refusal"),
     [

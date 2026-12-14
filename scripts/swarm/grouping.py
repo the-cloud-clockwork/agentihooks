@@ -141,13 +141,10 @@ def _apply(
     from scripts.swarm import delivery_batching
 
     lead, members = group[0]["id"], [t["id"] for t in group[1:]]
-    if any(row.get("group_members") for row in group):
-        included = delivery_batching.scope(group, known)
-        if included is None:
-            raise LedgerRefused
-        ledger.group_tasks(slug, lead, members, if_match={row["id"]: delivery_batching.fence(row) for row in included})
-    else:
-        ledger.group_tasks(slug, lead, members)
+    included = delivery_batching.scope(group, known)
+    if included is None:
+        raise LedgerRefused
+    ledger.group_tasks(slug, lead, members, if_match={row["id"]: delivery_batching.fence(row) for row in included})
     known[lead]["group_members"] = list(dict.fromkeys([*known[lead].get("group_members", []), *members]))
     for member in members:
         known[member]["merged_into"] = lead

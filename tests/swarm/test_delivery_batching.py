@@ -625,13 +625,34 @@ def test_a_regroup_fences_every_task_already_in_the_delivery(store: Any) -> None
     document = doc(*rows)
     ledger = GroupLedger(rows)
     config = store.config("sw")
+    before = {row["id"]: delivery_batching.fence(row) for row in rows[:5]}
     grouping.group_pass("sw", config, store, ledger, document)
     first = {row["id"]: delivery_batching.fence(row) for row in rows}
     grouping.group_pass("sw", config, store, ledger, document)
     assert [lead for lead, _ in ledger.groups] == ["t0", "t0"]
-    assert ledger.guards[0] == {}
+    assert ledger.guards[0] == {"if_match": before}
     assert ledger.guards[1] == {"if_match": first}
     assert first["t0"]["group_members"] == ["t1", "t2", "t3", "t4"]
+
+
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_first_group_from_the_grouping_pass_replays_as_applied(store: Any) -> None:
+    rows = [related("lead"), related("member")]
+    stored = deepcopy(doc(*rows))
+    answers: list[tuple[bool, list[str]]] = []
+
+    class Folding(GroupLedger):
+        def group_tasks(self, slug: Any, lead: Any, members: Any, **guards: Any) -> None:
+            super().group_tasks(slug, lead, members, **guards)
+            answers.append(_fold(stored, list(members), **guards))
+            answers.append(_fold(stored, list(members), **guards))
+
+    ledger = Folding(rows)
+    grouping.group_pass("sw", store.config("sw"), store, ledger, doc(*rows))
+    assert ledger.groups == [("lead", ["member"])]
+    assert answers == [(True, []), (True, [])]
+    assert stored["tasks"][0]["group_members"] == ["member"]
+    assert stored["tasks"][1]["merged_into"] == "lead"
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
@@ -1149,6 +1170,10 @@ class BatchLedger:
     def delivery_siblings(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
         return self.rows
 
+    def members(self, slug: str) -> list[dict[str, Any]]:
+        assert slug == "sw"
+        return [{"id": "master@sw", "role": "orchestrator"}, {"id": "master@old", "role": "member"}]
+
 
 class SizedGitHub(GitHub):
     def __init__(self, count: int) -> None:
@@ -1324,9 +1349,24 @@ def test_an_outage_on_a_sibling_task_waives_nothing(monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.feature("delivery-queue-admission")
 def test_an_outage_with_an_extra_field_waives_nothing() -> None:
-    assert delivery_batching.outage({"batching_outage": {**OUTAGE, "note": "x"}}, "abc") == {}
-    assert delivery_batching.outage({"batching_outage": "outage"}, "abc") == {}
-    assert delivery_batching.outage({"batching_outage": OUTAGE}, "abc") == OUTAGE
+    masters = {"master@sw"}
+    assert delivery_batching.outage({"batching_outage": {**OUTAGE, "note": "x"}}, "abc", masters) == {}
+    assert delivery_batching.outage({"batching_outage": "outage"}, "abc", masters) == {}
+    assert delivery_batching.outage({"batching_outage": OUTAGE}, "abc", masters) == OUTAGE
+    assert delivery_batching.outage({"batching_outage": OUTAGE}, "abc", {"master@new"}) == {}
+
+
+@pytest.mark.parametrize("approver", ["master@old", "master@gone"])
+@pytest.mark.feature("delivery-queue-admission")
+def test_an_outage_approved_by_a_master_that_is_not_current_waives_nothing(
+    approver: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outage = {**OUTAGE, "approved_by": approver}
+    _batched(monkeypatch, [related("first", pr_url=URL, batching_outage=outage), related("second")])
+    github = SizedGitHub(9)
+    with pytest.raises(SwarmError, match=f"^{UNFOLDED}$"):
+        merge_queue.operate("queue", URL, github)
+    assert not github.enqueued
 
 
 @pytest.mark.feature("delivery-queue-admission")
@@ -1391,16 +1431,19 @@ def test_a_pull_request_no_task_owns_is_refused(monkeypatch: pytest.MonkeyPatch)
         merge_queue.operate("queue", URL, SizedGitHub(12))
 
 
+@pytest.mark.parametrize(
+    "error", [ledger_client.LedgerUnreachable, ledger_client.LedgerRefused, ledger_client.LedgerGone]
+)
 @pytest.mark.feature("delivery-queue-admission")
-def test_an_unreadable_ledger_refuses_the_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unreadable_ledger_refuses_the_queue(error: type[SwarmError], monkeypatch: pytest.MonkeyPatch) -> None:
     class Unreadable(BatchLedger):
         def delivery_siblings(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
-            raise OSError("ledger down")
+            raise error("ledger down")
 
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
     monkeypatch.setattr(ledger_client, "LedgerClient", client_class(Unreadable([related("first", pr_url=URL)])))
     github = SizedGitHub(12)
-    with pytest.raises(SwarmError, match="sibling evidence is unreadable: ledger down"):
+    with pytest.raises(SwarmError, match="^sibling evidence is unreadable: ledger down$"):
         merge_queue.operate("queue", URL, github)
     assert not github.enqueued
 

@@ -241,7 +241,7 @@ def _check_outage(by: str, fields: dict[str, Any]) -> None:
     proof: dict[str, Any] = {**value}
     if not by.startswith("master@") or proof.get("approved_by") != by:
         raise ValueError("only the current master may record outage admission evidence")
-    if not delivery_batching.outage(fields, str(proof.get("head"))):
+    if not delivery_batching.outage(fields, str(proof.get("head")), {by}):
         raise ValueError("outage admission needs an incident, proof, exact head and master approval")
 
 
@@ -645,7 +645,7 @@ def rank_refusal(by, field="rank"):
 
 
 def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
-    if refused := expert_refusal(op.get("by", ""), "changes no task"):
+    if refused := expert_refusal(op.get("by", ""), "changes no task") or outage_refusal(op, meta):
         return refused
     if (
         meta is not None
@@ -663,6 +663,14 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
         return f"phase {phase} is not on this ledger: name one of its phase ids"
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), {})
     return park_refusal(op, task) or urgent_update_refusal(op, task, doc)
+
+
+def outage_refusal(op: dict[str, Any], meta: dict[str, Any] | None) -> str:
+    if "batching_outage" not in op["fields"]:
+        return ""
+    if (meta or {}).get("members", {}).get(op["by"], {}).get("role") == "orchestrator":
+        return ""
+    return "only the current master may record outage admission evidence"
 
 
 def urgent_update_refusal(op: dict[str, Any], task: dict[str, Any], doc: dict[str, Any]) -> str:

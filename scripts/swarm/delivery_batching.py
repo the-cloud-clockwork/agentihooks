@@ -121,7 +121,7 @@ def secure_url(value: Any) -> bool:
     return url.scheme == "https" and bool(url.hostname) and not url.username and not url.password
 
 
-def outage(row: Mapping[str, Any], head: str) -> dict[str, Any]:
+def outage(row: Mapping[str, Any], head: str, masters: Collection[str]) -> dict[str, Any]:
     value = row.get("batching_outage")
     if not isinstance(value, dict):
         return {}
@@ -130,7 +130,7 @@ def outage(row: Mapping[str, Any], head: str) -> dict[str, Any]:
         return {}
     if (
         proof["head"] != head
-        or not str(proof["approved_by"]).startswith("master@")
+        or str(proof["approved_by"]) not in masters
         or not secure_url(proof["incident"])
         or not secure_url(proof["evidence"])
     ):
@@ -139,7 +139,10 @@ def outage(row: Mapping[str, Any], head: str) -> dict[str, Any]:
 
 
 def admission(
-    raw: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], subjects: Collection[str] | None = None
+    raw: Mapping[str, Any],
+    rows: Sequence[Mapping[str, Any]],
+    subjects: Collection[str] | None = None,
+    masters: Collection[str] = (),
 ) -> dict[str, Any]:
     size = raw.get("changedFiles")
     if type(size) is not int or size < 1:
@@ -161,6 +164,6 @@ def admission(
     for row in known.values():
         if subjects is not None and row["id"] not in subjects:
             continue
-        if proof := outage(row, str(raw["headRefOid"])):
+        if proof := outage(row, str(raw["headRefOid"]), masters):
             return {**evidence, "outage": proof}
     raise SwarmError("related sibling deliveries must fold under one checked owner before queueing")

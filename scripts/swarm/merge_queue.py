@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import time
 from collections.abc import Callable, Collection
@@ -9,6 +10,7 @@ from typing import Any
 from scripts.swarm import (
     delivery_batching,
     github_reads,
+    ledger_client,
     ledger_events,
     queue_admission,
     run_wait,
@@ -208,15 +210,12 @@ def _prioritized(priority: Callable[[], Any]) -> dict[str, Any]:
 
 
 def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> dict[str, Any]:
-    import os
-
-    from scripts.swarm.ledger_client import LedgerClient
-
     slug = (getattr(journal, "context", None) or {}).get("swarm") or os.environ.get("AGENTIHOOKS_SWARM")
     rows: list[dict[str, Any]] = []
     subjects: list[dict[str, Any]] = []
+    masters: set[str] = set()
     if slug:
-        ledger = LedgerClient()
+        ledger = ledger_client.LedgerClient()
         try:
             subjects = ledger.tasks_targeting(slug, url)
             if not subjects:
@@ -225,9 +224,11 @@ def batching_admission(url: str, raw: dict[str, Any], journal: Any = None) -> di
             for task in subjects:
                 selected.update((row["id"], row) for row in ledger.delivery_siblings(slug, task["id"]))
             rows.extend(selected.values())
-        except (OSError, ValueError, KeyError) as exc:
+            if any(row.get("batching_outage") for row in rows):
+                masters = {member["id"] for member in ledger.members(slug) if member.get("role") == "orchestrator"}
+        except (ledger_client.LedgerUnreachable, ledger_client.LedgerRefused, ledger_client.LedgerGone) as exc:
             raise SwarmError(f"sibling evidence is unreadable: {exc}") from exc
-    return delivery_batching.admission(raw, rows, {task["id"] for task in subjects})
+    return delivery_batching.admission(raw, rows, {task["id"] for task in subjects}, masters)
 
 
 def operate(
