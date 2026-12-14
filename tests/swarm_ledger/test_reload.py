@@ -203,7 +203,6 @@ class ImportedCode(unittest.TestCase):
             )
 
 
-
 @pytest.mark.feature("reload-backs-off-after-failed-successor")
 def test_each_failed_successor_doubles_the_wait_before_the_next_unrequested_reload_up_to_a_cap() -> None:
     now = [100.0]
@@ -221,7 +220,9 @@ def test_a_failed_successor_start_is_reported_with_its_count_and_wait(
     monkeypatch.setattr(server, "HANDOFF", {})
     started = server.code_stamp((tmp_path,))
     for _ in range(2):
-        assert server.reload_if_changed(1, FakeServer(), (tmp_path,), lambda *args, **kwargs: None, force=True) == started
+        assert (
+            server.reload_if_changed(1, FakeServer(), (tmp_path,), lambda *args, **kwargs: None, force=True) == started
+        )
     assert capsys.readouterr().err == (
         "reload: the successor never reported ready; this server keeps serving\n"
         "reload: 1 failed successor; the next unrequested reload waits 30s\n"
