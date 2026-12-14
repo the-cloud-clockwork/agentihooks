@@ -30,18 +30,18 @@ def _fresh_process(tmp_path: Path, limit: str | None, probe: str = PROBE) -> lis
 
 
 @pytest.mark.feature("delivery-requirements-summary")
-def test_the_file_limit_defaults_to_twenty_and_the_summary_names_it(tmp_path: Path) -> None:
+def test_the_file_limit_defaults_to_one_hundred_and_the_summary_names_it(tmp_path: Path) -> None:
     limit, summary = _fresh_process(tmp_path, None)
-    assert limit == "20"
-    assert "Split it in two only when it changes more than 20 files" in summary
+    assert limit == "100"
+    assert "one complete pull request of up to 100 changed files" in summary
 
 
 @pytest.mark.feature("delivery-requirements-summary")
 def test_an_env_file_limit_changes_the_number_the_summary_names(tmp_path: Path) -> None:
     limit, summary = _fresh_process(tmp_path, "35")
     assert limit == "35"
-    assert "Split it in two only when it changes more than 35 files" in summary
-    assert "20" not in summary
+    assert "one complete pull request of up to 35 changed files" in summary
+    assert "100" not in summary
 
 
 @pytest.mark.feature("delivery-requirements-summary")
@@ -49,9 +49,11 @@ def test_an_env_file_limit_changes_the_number_the_summary_names(tmp_path: Path) 
 def test_the_summary_stays_within_fifty_words_and_names_both_rules(limit: int) -> None:
     text = delivery_requirements.render(limit)
     assert len(text.split()) <= 50
-    assert text.startswith("Delivery requirements: deliver each change as one complete pull request.")
-    assert f"Split it in two only when it changes more than {limit} files" in text
-    assert "never split smaller for size alone." in text
+    assert text.startswith(
+        f"Delivery requirements: deliver each change as one complete pull request of up to {limit} changed files."
+    )
+    assert "Never split a change into several pull requests." in text
+    assert "Split it in two" not in text
     assert text.endswith(" Always deliver or offer the source root fix, never a workaround the user did not ask for.")
 
 

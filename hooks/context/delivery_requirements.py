@@ -1,15 +1,15 @@
 """Delivery requirements summary, shown at every agent start and at the end of agentihooks init.
 
-The summary names the code review file limit (AGENTIHOOKS_CODEREVIEW_FILELIMIT) above which one change may be split in
-two pull requests, and the rule that agents deliver or offer the source root fix, never an unasked workaround.
+The summary names the code review file limit (AGENTIHOOKS_CODEREVIEW_FILELIMIT) one pull request may reach, that a change
+is never split into several pull requests, and the rule that agents deliver or offer the source root fix, never an unasked workaround.
 """
 
 
 def render(limit: int) -> str:
     """The summary, at most fifty words, for a code review file limit of limit files."""
     return (
-        "Delivery requirements: deliver each change as one complete pull request. "
-        f"Split it in two only when it changes more than {limit} files; never split smaller for size alone. "
+        f"Delivery requirements: deliver each change as one complete pull request of up to {limit} changed files. "
+        "Never split a change into several pull requests. "
         "Always deliver or offer the source root fix, never a workaround the user did not ask for."
     )
 

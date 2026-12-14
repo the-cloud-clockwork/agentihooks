@@ -50,13 +50,13 @@ def test_the_master_seed_and_block_load_the_quick_swarm_master_skill_first(tmp_p
 
 
 @pytest.mark.feature("quick-swarm")
-def test_every_seat_packs_deliveries_into_few_merge_requests(tmp_path):
+def test_every_seat_packs_deliveries_into_few_merge_requests(tmp_path: Path) -> None:
     master_found, engineer_found = _member(tmp_path, "master"), _member(tmp_path, "eng-1")
     master_opening, engineer_opening = seeds.opening(master_found), seeds.opening(engineer_found)
     master_block, engineer_block = seeds.block(master_found), seeds.block(engineer_found)
     for text in (master_opening, engineer_opening, master_block, engineer_block):
         assert "Pack each delivery into as few merge or pull requests as possible, one per repository" in text
-        assert "at most 20" in text and "split only above 20" in text
+        assert "at most 100" in text and "never split" in text and "split only" not in text
         assert "Follow-ups go into the change already open in that repository" in text or (
             "follow-ups go into the change already open in that repository" in text
         )

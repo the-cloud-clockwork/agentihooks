@@ -8,7 +8,7 @@ import pytest
 from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import grouping
+from scripts.swarm import delivery_batching, grouping
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig
 from scripts.swarm.tick import _claimable, _overlaps, tick
@@ -237,9 +237,9 @@ def test_a_component_across_repositories_is_skipped_and_the_next_one_groups() ->
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
-def test_a_component_at_exactly_twenty_intended_files_groups() -> None:
-    first = [f"scripts/first_{n}.py" for n in range(10)]
-    second = [f"scripts/second_{n}.py" for n in range(10)]
+def test_a_component_at_exactly_one_hundred_intended_files_groups() -> None:
+    first = [f"scripts/first_{n}.py" for n in range(50)]
+    second = [f"scripts/second_{n}.py" for n in range(50)]
     found = grouping.candidates(doc(task("a", intended_files=first), task("b", intended_files=second)))
     assert ids(found) == [["a", "b"]]
     past = doc(task("a", intended_files=first), task("b", intended_files=[*second, "scripts/second_extra.py"]))
@@ -452,7 +452,7 @@ def test_a_dense_cluster_of_medium_tasks_pairs_nothing(monkeypatch: pytest.Monke
     )
     medium = [
         task(f"m{n}", territory=["scripts/swarm"], difficulty="M", intended_files=[f"scripts/m{n}.py"])
-        for n in range(100)
+        for n in range(delivery_batching.MAX_FILES + 1)
     ]
     assert ids(grouping.candidates(doc(*medium, task("s0", territory=["other"]), task("s1", territory=["other"])))) == [
         ["s0", "s1"]

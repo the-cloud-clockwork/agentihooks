@@ -414,7 +414,7 @@ def test_expensive_mutants_are_balanced_before_cheap_names_and_totals_are_preser
 def test_a_plan_whose_estimate_exceeds_the_shard_budget_at_the_limit_gets_more_shards(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from scripts.ci_mutation.measured import SHARD_CEILING, SHARD_SETUP_SECONDS, plan_shards, shard_capacity
+    from scripts.ci_mutation.measured import MAX_SHARD_CEILING, SHARD_SETUP_SECONDS, plan_shards, shard_capacity
 
     monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
     assert SHARD_SETUP_SECONDS == 180.0
@@ -424,12 +424,16 @@ def test_a_plan_whose_estimate_exceeds_the_shard_budget_at_the_limit_gets_more_s
     assert planned["shards"] == 6
     assert max(planned["shard_worker_seconds"]) == 2400 <= 3 * (1080 - 180)
     assert plan_shards({str(index): 5000 for index in range(5)}, budget=1080)["shards"] == 5
-    assert plan_shards({str(index): 5000 for index in range(90)}, limit=5, budget=1080)["shards"] == SHARD_CEILING == 24
+    assert (
+        plan_shards({str(index): 5000 for index in range(90)}, limit=5, budget=1080)["shards"]
+        == MAX_SHARD_CEILING
+        == 48
+    )
     assert plan_shards({"a": 5000, "b": 5000}, budget=1080)["shards"] == 2
     assert plan.shard_count(3 * 900 * 5, 500, 120, 5) == 5
     assert plan.shard_count(3 * 900 * 5 + 1, 500, 120, 5) == 6
     assert plan.shard_count(3 * 900 * 8, 6, 120, 5) == 6
-    assert plan.shard_count(3 * 1080 * 100, 500, 120, 5) == SHARD_CEILING
+    assert plan.shard_count(3 * 1080 * 100, 500, 120, 5) == MAX_SHARD_CEILING
     assert plan.shard_count(3 * 900 * 10, 500, 120, 5) == 10
     assert plan.shard_count(3 * 120 * 4, 500, 120, 5) == 4
     assert plan_shards({"a": 3241, "b": 1}, target=10**6, limit=1)["shards"] == 2
@@ -456,15 +460,49 @@ def test_a_plan_over_the_runner_pool_grades_every_mutant_in_a_second_wave(monkey
     assert budget_overrun(planned, 1080) == ""
 
 
+@pytest.mark.feature("mutation-planner-runner-waves")
+def test_a_plan_past_two_waves_gets_more_waves_instead_of_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_mutation.measured import budget_overrun, plan_shards
+
+    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
+    costs = {f"scripts.sample.x__mutmut_{index}": 1350.0 for index in range(60)}
+    planned = plan_shards(costs, limit=5, budget=1080)
+    assert planned["shards"] == 30 > plan.BATCH_RUNNERS * 2 == 24
+    assert planned["shards"] <= plan.MAX_SHARD_CEILING == 48
+    assert max(planned["shard_worker_seconds"]) == 2700
+    assert budget_overrun(planned, 1080) == ""
+
+
+@pytest.mark.feature("mutation-planner-runner-waves")
+def test_a_plan_past_the_maximum_wave_count_still_refuses_without_telling_anyone_to_split(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.ci_mutation.measured import budget_overrun, plan_shards
+
+    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
+    costs = {f"scripts.sample.x__mutmut_{index}": 1350.0 for index in range(100)}
+    planned = plan_shards(costs, limit=5, budget=1080)
+    assert planned["shards"] == plan.MAX_SHARD_CEILING == 48
+    assert max(planned["shard_worker_seconds"]) == 4050
+    overrun = budget_overrun(planned, 1080)
+    assert overrun == (
+        "The slowest mutation shard needs 4050 worker seconds, 1350 seconds on 3 workers, against the 1080"
+        " second shard budget less 180 seconds of setup. The change needs 135000 worker seconds and 48 shards"
+        " in 4 waves of 12 runners hold at most 129600. Never split the delivery: the master brings it to the"
+        " operator."
+    )
+    assert "split" not in overrun.replace("Never split the delivery: the master brings it to the operator.", "")
+
+
 @pytest.mark.feature("mutation-planner-batch-runner-pool")
 def test_the_planner_sizes_shards_and_waves_by_the_batch_runner_pool() -> None:
     from scripts.ci_mutation import measured
 
     assert plan.BATCH_RUNNERS == 12
-    assert plan.SHARD_CEILING == plan.RUNNER_WAVES * plan.BATCH_RUNNERS
+    assert plan.MAX_SHARD_CEILING == plan.MAX_RUNNER_WAVES * plan.BATCH_RUNNERS
     assert measured.stage_wall(plan.BATCH_RUNNERS, [0.0]) == plan.SHARD_SETUP_SECONDS
     assert measured.stage_wall(plan.BATCH_RUNNERS + 1, [0.0]) == 2 * plan.SHARD_SETUP_SECONDS
-    assert plan.shard_count(10**9, 10**6, 240, plan.BATCH_RUNNERS) == plan.SHARD_CEILING
+    assert plan.shard_count(10**9, 10**6, 240, plan.BATCH_RUNNERS) == plan.MAX_SHARD_CEILING
 
 
 def test_a_mutant_whose_tests_outlast_one_slice_runs_the_fast_head_with_each_slice_on_its_own_shard():
@@ -792,8 +830,8 @@ def test_measured_cli_fails_at_plan_time_when_the_shard_ceiling_cannot_fit_the_b
     assert (
         "::error title=Mutation plan over budget::The slowest mutation shard needs 31000 worker seconds,"
         " 10333 seconds on 3 workers, against the 1080 second shard budget less 180 seconds of setup. The change"
-        " needs 310000 worker seconds and 24 shards in 2 waves of 12 runners hold at most 64800, so split it into"
-        " at least 5 pull requests." in text
+        " needs 310000 worker seconds and 48 shards in 4 waves of 12 runners hold at most 129600. Never split the"
+        " delivery: the master brings it to the operator." in text
     )
 
 
@@ -808,7 +846,7 @@ def test_measured_cli_names_a_mutant_that_no_shard_can_hold_instead_of_asking_fo
     assert (
         "::error title=Mutation plan over budget::Mutant scripts.sample.x__mutmut_1 alone needs 2701 worker"
         " seconds on one shard, against the 1080 second shard budget less 180 seconds of setup, so no shard"
-        " count or pull request split can grade it; shorten or split the tests that cover it." in text
+        " count can grade it; shorten the tests that cover it." in text
     )
     assert "pull requests." not in text
 
@@ -851,7 +889,7 @@ def test_a_split_mutant_overruns_alone_only_when_one_of_its_units_outgrows_a_sha
     }
     split = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2000.0, 1000.0]}}, 1080)
     assert split.startswith("The slowest mutation shard needs 2800 worker seconds")
-    assert split.endswith("hold at most 64800, so split it into at least 2 pull requests.")
+    assert split.endswith("hold at most 129600. Never split the delivery: the master brings it to the operator.")
     fits = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2700.0, 300.0]}}, 1080)
     assert fits.startswith("The slowest mutation shard needs 2800 worker seconds")
     whole = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2701.0, 299.0]}}, 1080)
@@ -882,11 +920,11 @@ def test_a_refusal_names_the_functions_no_test_calls_in_process_with_their_mutan
     )
     alone = budget_overrun(planned, 1080)
     assert alone.startswith("Mutant scripts.sample.x__mutmut_1 alone needs 3000 worker seconds on one shard")
-    assert alone.endswith("shorten or split the tests that cover it." + named)
+    assert alone.endswith("shorten the tests that cover it." + named)
     split = budget_overrun({**planned, "unit_costs": {"scripts.sample.x__mutmut_1": [2000.0, 1000.0]}}, 1080)
     assert split.startswith("The slowest mutation shard needs 2800 worker seconds")
-    assert split.endswith("so split it into at least 2 pull requests." + named)
-    assert budget_overrun({**planned, "untested": []}, 1080).endswith("shorten or split the tests that cover it.")
+    assert split.endswith("Never split the delivery: the master brings it to the operator." + named)
+    assert budget_overrun({**planned, "untested": []}, 1080).endswith("shorten the tests that cover it.")
     assert budget_overrun({**planned, "shard_worker_seconds": [2700.0, 480.4]}, 1080) == ""
 
 
@@ -904,8 +942,7 @@ def test_a_plan_the_probe_killed_whole_passes_even_when_the_probe_left_less_budg
     survivor = {**killed, "costs": {"scripts.sample.x__mutmut_1": 1.0}, "shard_worker_seconds": [1.0]}
     assert budget_overrun(survivor, 138) == (
         "Mutant scripts.sample.x__mutmut_1 alone needs 1 worker seconds on one shard, against the 138 second shard"
-        " budget less 180 seconds of setup, so no shard count or pull request split can grade it; shorten or split"
-        " the tests that cover it."
+        " budget less 180 seconds of setup, so no shard count can grade it; shorten the tests that cover it."
     )
 
 
@@ -924,7 +961,7 @@ def test_measured_cli_gates_a_shard_against_its_budget_less_setup(
     text = capsys.readouterr().out
     assert result == status
     assert output.exists() is (status == 0)
-    assert ("split it into at least 2 pull requests" in text) is bool(status)
+    assert ("Never split the delivery: the master brings it to the operator" in text) is bool(status)
 
 
 @pytest.mark.parametrize("identity_only", [False, True])
@@ -1193,7 +1230,7 @@ def test_a_shard_grades_its_whole_mutants_and_hands_split_units_to_the_merge(tmp
         (4800, 3, 3),
         (36000, 10**4, 10),
         (36001, 10**4, 11),
-        (10**6, 10**4, 24),
+        (10**6, 10**4, 48),
     ],
 )
 def test_shard_count_fills_each_shard_to_its_target_within_the_limit_unless_the_budget_needs_more(
@@ -1651,7 +1688,7 @@ def test_planning_follows_selected_test_package_imports(tmp_path: Path, monkeypa
         (962, dict.fromkeys("abcde", 15.24), "[0, 1, 2]", "[0]"),
         (480, {"a": 1}, "[0]", "[0]"),
         (481, {"a": 1}, "[0, 1]", "[0]"),
-        (10**6, {f"t{n}": 30 for n in range(40)}, json.dumps(list(range(24))), json.dumps(list(range(10)))),
+        (10**6, {f"t{n}": 30 for n in range(40)}, json.dumps(list(range(40))), json.dumps(list(range(10)))),
     ],
 )
 def test_main_defaults_to_origin_dev_a_two_minute_target_a_one_minute_stats_bucket_and_the_shard_budget(
