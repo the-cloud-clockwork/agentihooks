@@ -89,6 +89,39 @@ def held(task: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]) -> bool
     return task["id"] not in admitted
 
 
+IN_FLIGHT_STATES = ("claimed", "pr")
+EXEMPT_LANES = ("review", "plan")
+
+
+def exempt(task: Mapping[str, Any]) -> bool:
+    return (
+        task.get("lane") in EXEMPT_LANES
+        or (task.get("kind") or "code") in EXEMPT_LANES
+        or bool(task.get("covers_job"))
+        or bool(task.get("critical"))
+    )
+
+
+def fold_target(task: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]) -> str:
+    if exempt(task):
+        return ""
+    combined = {**rows, task["id"]: task}
+    lookup = delivery_relations.index(list(combined.values()))
+    if task["id"] not in lookup.rows:
+        return ""
+    for member in sorted(lookup.component(task["id"]) - {task["id"]}):
+        if lookup.rows[member].get("state") in IN_FLIGHT_STATES:
+            return member
+    return ""
+
+
+def fold_message(subject: str, fold: str, state: str, verb: str) -> str:
+    return (
+        f"{subject} is related to tasks/{fold}, which is {state}: add this scope to tasks/{fold} "
+        f"with an in scope comment instead of {verb}"
+    )
+
+
 def scope(group: Sequence[dict[str, Any]], known: Mapping[str, dict[str, Any]]) -> list[dict[str, Any]] | None:
     included = {row["id"]: row for row in group}
     pending = list(included.values())

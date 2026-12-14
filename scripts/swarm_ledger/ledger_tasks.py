@@ -545,7 +545,10 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     from scripts.swarm_ledger import ledger_freezes
 
     if refusal := (
-        ledger_plans.task_refusal(doc, task) or shared_refusal(doc, task) or ledger_rank.urgent_refusal(task, doc)
+        ledger_plans.task_refusal(doc, task)
+        or shared_refusal(doc, task)
+        or ledger_rank.urgent_refusal(task, doc)
+        or fold_refusal(task, tasks)
     ) or (task.get("follow_up") and ledger_freezes.filing_refusal(doc, task, sent, ctx)):
         ctx.refused.append(refusal)
         return False
@@ -1017,6 +1020,16 @@ def shared_refusal(doc: dict, task: dict) -> str:
         f"plan slice {task['plan_slice']} already belongs to open task {', '.join(others)}: give each task its own "
         "slice anchor, a <!-- slice: name --> line above its own row or section, or group the tasks into one grouped task"
     )
+
+
+def fold_refusal(task: dict[str, Any], tasks: list[dict[str, Any]]) -> str:
+    """Refuse a task whose scope relates to a task already claimed or in pull request, naming it to fold into."""
+    delivery_batching = ports.swarm().delivery_batching
+    fold = delivery_batching.fold_target(task, {t["id"]: t for t in tasks})
+    if not fold:
+        return ""
+    other = next(t for t in tasks if t["id"] == fold)
+    return delivery_batching.fold_message(f"task {task['id']}", fold, other.get("state", "open"), "a new task")
 
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
