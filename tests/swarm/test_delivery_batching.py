@@ -669,6 +669,21 @@ def test_a_member_waiting_on_an_unfinished_dependency_is_no_competing_owner() ->
     assert delivery_batching.claim_view([related("lone", depends_on=["elsewhere"])]) == {"lone"}
 
 
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_waiting_member_adds_no_intended_files_to_the_claim_view() -> None:
+    waiting = related("waiting", depends_on=["first"])
+    waiting["intended_files"] = [f"scripts/waiting{n}.py" for n in range(delivery_batching.MAX_FILES)]
+    grouped = [
+        related("first", group_members=["second"], depends_on=None),
+        related("second", merged_into="first"),
+        waiting,
+    ]
+    assert delivery_batching.claim_view(grouped) == {"first"}
+    head = related("head", state="pr", claimed_by="engineer@one", branch="head")
+    head["intended_files"] = [f"scripts/head{n}.py" for n in range(delivery_batching.MAX_FILES + 1)]
+    assert delivery_batching.claim_view([head, related("stacked", depends_on=["head"])]) == {"head"}
+
+
 def _refused_fold(*rows: dict[str, Any], members: tuple[str, ...] = ("member",)) -> list[str]:
     document = doc(*rows)
     before = deepcopy(document)

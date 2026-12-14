@@ -25,6 +25,7 @@
     "tests/swarm/test_delivery_batching.py::test_a_released_pull_request_owner_is_mailed_by_its_branch",
     "tests/swarm/test_delivery_batching.py::test_an_unclaimed_row_without_an_agent_branch_has_no_owner",
     "tests/swarm/test_delivery_batching.py::test_a_member_waiting_on_an_unfinished_dependency_is_no_competing_owner",
+    "tests/swarm/test_delivery_batching.py::test_a_waiting_member_adds_no_intended_files_to_the_claim_view",
     "tests/swarm/test_delivery_batching.py::test_a_lone_task_past_twenty_intended_files_stays_claimable",
     "tests/swarm/test_delivery_batching.py::test_the_stage_claim_reads_one_claim_view_for_every_task",
     "tests/swarm/test_delivery_batching.py::test_a_task_with_no_stored_kind_is_held_as_code",
