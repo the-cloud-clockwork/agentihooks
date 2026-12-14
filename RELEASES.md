@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1504 · 2026-12-14
+
+### 2026-12-14 · 085d0f4cd6b4 · direct commit · @Nestor Colt
+
+**Warn instead of failing on an explanation outside the word window**
+
+This change updates the explanation validation logic so that when a generated explanation falls outside the expected word window, the system now logs a warning instead of throwing a hard failure. This matters because previously, borderline or slightly out-of-range explanations could halt processing entirely, even when the output was still usable or close enough for review. By downgrading this to a warning, the pipeline becomes more resilient to minor deviations while still surfacing the issue for visibility, reducing unnecessary interruptions without hiding potential quality concerns.
+
 ## v2.17.1503 · 2026-12-14
 
 ### 2026-12-14 · e383ba1c33fb · #15906 · @agenticore-app
