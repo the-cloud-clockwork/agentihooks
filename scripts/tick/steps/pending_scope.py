@@ -30,7 +30,7 @@ def _deliver_pending_scope(tick: Any, get: Callable[[str], Any]) -> list[str]:
     doc, view, ledger, inbox, slug = get("doc"), get("view"), get("ledger"), get("inbox"), get("slug")
     lines: list[str] = []
     for task in doc.get("tasks", []):
-        pending = task.get("pending_scope") or []
+        pending: list[str] = task.get("pending_scope") or []
         if not pending:
             continue
         if task.get("state") == "pr" and task.get("pr_url"):

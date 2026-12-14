@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.swarm_ledger import ledger_core as core
@@ -8,7 +10,7 @@ pytestmark = pytest.mark.unit
 
 SLUG = "taskfold-2026-01-01"
 MASTER = "master@abcdef-0001"
-RELATED = {"territory": ["scripts/swarm"], "repository_ids": ["github.com/o/r"]}
+RELATED: dict[str, Any] = {"territory": ["scripts/swarm"], "repository_ids": ["github.com/o/r"]}
 FOLD = (
     "{subject} is related to tasks/owner, which is claimed: add this scope to tasks/owner "
     "with an in scope comment instead of {verb}"

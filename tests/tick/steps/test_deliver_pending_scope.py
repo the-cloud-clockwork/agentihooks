@@ -5,6 +5,7 @@ from importlib import import_module
 import pytest
 
 from scripts.tick import registry
+from scripts.tick.steps import CallStep
 
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
@@ -12,6 +13,7 @@ def test_deliver_pending_scope() -> None:
     """The deliver pending scope step registers in group wrapper events on the slow lane with its feature and ports."""
     import_module("scripts.tick.steps.pending_scope")
     found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
     assert (found.group, found.lane, found.feature, found.effects) == (
         "wrapper events",
         "slow",
@@ -67,6 +69,7 @@ def test_a_resolved_pull_request_delivers_its_pending_scope_in_one_message_and_c
     doc = {"tasks": [{**TASK, "pending_scope": ["first", "second"]}]}
     ledger, inbox = FakeLedger(), FakeInbox()
     found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
     lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: FakePullRequest(True), ledger, inbox))
     assert lines == ["released pending scope on tasks/t1"]
     assert ledger.calls == [("sw", "t1", {"description": "second", "pending_scope": []}, "swarm")]
@@ -81,6 +84,7 @@ def test_an_unresolved_pull_request_leaves_pending_scope_untouched() -> None:
     doc = {"tasks": [{**TASK, "pending_scope": ["first"]}]}
     ledger, inbox = FakeLedger(), FakeInbox()
     found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
     lines = found.call(
         import_module("scripts.swarm.tick"), _get(doc, lambda url: FakePullRequest(False), ledger, inbox)
     )
@@ -98,6 +102,7 @@ def test_a_task_that_left_pr_state_delivers_without_checking_the_pull_request() 
         raise AssertionError("checked a pull request that no longer gates delivery")
 
     found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
     lines = found.call(import_module("scripts.swarm.tick"), _get(doc, _unexpected, ledger, inbox))
     assert lines == ["released pending scope on tasks/t1"]
     assert ledger.calls == [("sw", "t1", {"description": "first", "pending_scope": []}, "swarm")]
