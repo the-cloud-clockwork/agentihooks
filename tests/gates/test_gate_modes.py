@@ -161,7 +161,7 @@ class TestSwarmSet:
         monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@1-1")
         assert run("sw", "set", f"{name}-gate=off") == 1
         assert capsys.readouterr().err == (
-            "swarm: only the operator or the master of swarm sw uses its swarm controls, and engineer@1-1 is neither\n"
+            "swarm: only the operator or a live master of any swarm uses the controls of swarm sw, and engineer@1-1 is neither\n"
         )
         assert store.config("sw").gates == {}
 

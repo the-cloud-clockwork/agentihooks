@@ -142,11 +142,16 @@ def index(rows: Sequence[Mapping[str, Any]]) -> Index:
     existing = {row["id"]: row for row in rows}
     known = {task_id: dict(row) for task_id, row in existing.items() if active(row)}
     result = Index(known, defaultdict(set), defaultdict(set), defaultdict(set), [], {})
+    canonical_scope = any(strings(row, "repository_ids") for row in known.values())
     for task_id, row in known.items():
         members = [*strings(row, "group_members"), *([row["merged_into"]] if row.get("merged_into") else [])]
         values = result.keys[task_id] = keys(row)
-        if not complete(row, values.areas if values.phase else None) or any(
-            member not in existing for member in members
+        if (
+            not complete(row, values.areas if values.phase else None)
+            or any(member not in existing for member in members)
+            or canonical_scope
+            and strings(row, "repositories")
+            and not strings(row, "repository_ids")
         ):
             result.unknown.append(task_id)
         for member in members:

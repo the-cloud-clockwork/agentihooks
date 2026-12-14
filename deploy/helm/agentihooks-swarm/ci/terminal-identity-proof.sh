@@ -78,7 +78,7 @@ check() {
     printf 'the agent identity %s was not refused the worker terminal: %s\n' "$agent" "$out"
     return 1
   fi
-  if [[ $out != *"only the operator or the master of swarm $slug uses its swarm controls"* ]]; then
+  if [[ $out != *"only the operator or a live master of any swarm uses the controls of swarm $slug"* ]]; then
     printf 'the agent identity %s was refused for another reason: %s\n' "$agent" "$out"
     return 1
   fi

@@ -114,17 +114,11 @@ def test_refresh_leaves_a_stored_deferred_record_alone(priority: SimpleNamespace
     assert p.store.redis.hgetall(key) == {URL: raw}
 
 
-def test_master_cannot_lift_the_running_group(priority, monkeypatch, capsys):
-    def is_operator(store, who):
-        assert store is priority.store
-        assert who == cli.Who.from_env()
-        return False
-
-    monkeypatch.setattr(cli.clearance, "is_operator", is_operator)
-    assert cli.main(["sw", "merge", "priority", URL, "--lift"]) == 1
-    assert capsys.readouterr().err == "swarm: only the operator lifts a running merge group priority hold\n"
-    assert priority.queue.mutations == []
-    assert priority.reads == []
+@pytest.mark.feature("master-clearance-and-queue")
+def test_master_may_lift_the_running_group(priority, monkeypatch, capsys):
+    monkeypatch.setattr(cli.clearance, "is_operator", lambda store, who: False)
+    cli.main(["sw", "merge", "priority", URL, "--lift"])
+    assert "only the operator lifts" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("groups", [[], [{"head": None}]])

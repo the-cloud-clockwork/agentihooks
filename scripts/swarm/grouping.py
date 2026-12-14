@@ -2,11 +2,12 @@
 
 import math
 from collections.abc import Iterator
-from itertools import islice
+from itertools import accumulate, islice
 from typing import Any
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from scripts.inbox.store import InboxStore
+from scripts.swarm import naming
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import RedisStore, SwarmConfig
@@ -100,7 +101,8 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
         visited.update(component)
         if component.intersection(lookup.unknown):
             continue
-        roots = {delivery_batching.owner(member, lookup.rows) for member in component}
+        owners = [delivery_batching.owner(member, lookup.rows) for member in component]
+        roots = set(owners)
         if "" in roots or len(roots) < 2:
             continue
         group = sorted(
@@ -113,10 +115,14 @@ def candidates(doc: dict[str, Any]) -> Iterator[list[dict[str, Any]]]:
         files = delivery_batching.intended(flattened)
         if files is not None and len(files) > delivery_batching.MAX_FILES:
             continue
-        group = group[: ledger_groups.MAX_TASKS]
-        compatible = [
-            {**row, "state": "open", "claimed_by": "", "group_members": [], "merged_into": ""} for row in group
-        ]
+        if files is None:
+            totals = accumulate(owners.count(row["id"]) for row in group)
+            group = group[: sum(total <= ledger_groups.MAX_TASKS for total in totals)]
+        else:
+            group = group[: ledger_groups.MAX_TASKS]
+        if len(group) < 2:
+            continue
+        compatible = [{**row, "state": "open", "claimed_by": "", "group_members": []} for row in group]
         if not ledger_groups.refusal(compatible, lookup.rows, ledger_groups.FOLD_CEILING):
             yield group
 
@@ -182,16 +188,17 @@ def _propose(slug: str, ledger: Any, mail: Any, group: list[dict[str, Any]]) -> 
         raise LedgerRefused
     text = ASK.format(lead=lead, members=", ".join(members), slug=slug, members_args=" ".join(members))
     mail.send(f"group-proposed:{key(group)}", mail.master, text)
-    for owner in sorted({str(row["claimed_by"]) for row in group if row.get("claimed_by")}):
+    for owner in sorted({_owner(row) for row in group} - {""}):
         mail.send(f"group-transfer:{key(group)}:{owner}", owner, text)
     return [f"proposed grouping tasks {', '.join(members)} under {lead}"]
 
 
-def _eligible(task: dict[str, Any], known: dict[str, dict[str, Any]]) -> bool:
-    """Whether ``task`` can be in a group: in scope, groupable alone, and within the ceiling beside the smallest task,
-    so a task that every group would refuse never enters the pool."""
-    room = ledger_groups.CEILING - ledger_groups.MINUTES["S"]
-    return not task.get("out_of_scope") and not ledger_groups.refusal([task], known, room)
+def _owner(row: dict[str, Any]) -> str:
+    """The agent owning in flight ``row``: its claimant, else the agent its recorded branch is named after."""
+    if row.get("claimed_by"):
+        return str(row["claimed_by"])
+    found = naming.NAME_RE.match(str(row.get("branch") or "").replace("-", "@", 1))
+    return found.group(0) if found else ""
 
 
 def _ancestors(area: str) -> list[str]:

@@ -395,7 +395,7 @@ def test_an_engineer_cannot_scale_the_doctor_even_with_the_operator_words(env, m
     pin(monkeypatch, "engineer@323133-1244", "eng")
     typed(ORDER, 60)
     assert doctor.main([WATCHED, "start", "--max-eng-agents", "2", "--quote", ORDER]) == 1
-    assert "uses its swarm controls" in capsys.readouterr().err
+    assert "a live master of any swarm uses the controls of swarm" in capsys.readouterr().err
     assert DOCTOR not in store.slugs()
 
 
@@ -407,7 +407,7 @@ def test_an_engineer_cannot_stop_the_doctor_even_with_the_operator_words(env, mo
     pin(monkeypatch, "engineer@323133-1244", "eng")
     typed(ORDER, 60)
     assert doctor.main([WATCHED, "stop", "--quote", ORDER]) == 1
-    assert "uses its swarm controls" in capsys.readouterr().err
+    assert "a live master of any swarm uses the controls of swarm" in capsys.readouterr().err
     assert not state(DOCTOR).get("closed_at") and store.config(DOCTOR).state != "stopped"
 
 

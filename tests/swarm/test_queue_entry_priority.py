@@ -187,6 +187,8 @@ def test_cli_queue_entry_supplies_automatic_priority(
     priority: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(cli, "_hotfix_master", lambda *args: True)
+    monkeypatch.setattr(cli, "_me", lambda *args: SimpleNamespace(name="master@a1b2c3-0002", lane="master"))
+    monkeypatch.setattr(cli.master_queue, "route", lambda *args: None)
     monkeypatch.setattr(cli, "LedgerClient", lambda: ledger_for("urgent", []))
 
     def operate(action: str, url: str, **kwargs: Any) -> dict:

@@ -5138,7 +5138,21 @@
         "tests/tick/steps/test_common.py::test_drop_leaves_a_task_whose_holder_waits_on_its_merge_to_the_merge_pass",
         "tests/tick/steps/test_common.py::test_drop_saves_no_merge_record_when_the_ledger_refuses_the_hand_over",
         "tests/tick/steps/test_common.py::test_drop_reads_no_wait_and_reopens_a_claimed_task",
-        "tests/tick/steps/test_common.py::test_drop_still_reopens_a_task_whose_holder_waits_on_anything_but_its_merge"
+        "tests/tick/steps/test_common.py::test_drop_still_reopens_a_task_whose_holder_waits_on_anything_but_its_merge",
+        "tests/tick/steps/test_common.py::test_drop_hands_a_merge_wait_over_while_its_pull_request_is_queued_merged_or_unread",
+        "tests/tick/steps/test_common.py::test_drop_leaves_a_row_released_by_its_finished_holder_to_the_merge_pass"
+      ]
+    },
+    {
+      "id": "swarm-tick-drop-lost-unqueued",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-roll-claim-leak",
+      "behaviour": "When the tick retires a holder lost before it finished, as a hive roll leaves one, and the task's pull request reads open and outside the merge queue, the drop reopens the task with the claimant cleared and the branch, pull request and seat kept, so a successor claims it: a holder waiting on its own merge gets no merge hand over, and a row already awaiting merge also clears awaiting and forgets its ready record. A finished holder released through swarm ready keeps its row with the merge pass.",
+      "seam": "The tick drop helper in scripts.tick.steps.common, reached from the reap step's hive gone path, the ready record and the task awaiting field",
+      "tests": [
+        "tests/tick/steps/test_common.py::test_drop_reopens_a_task_whose_holder_waits_on_the_merge_of_an_unqueued_pull_request",
+        "tests/tick/steps/test_common.py::test_drop_reopens_a_row_awaiting_merge_whose_lost_holder_left_its_pull_request_unqueued",
+        "tests/hive/test_reports.py::test_lost_hive_worker_reopens_its_task_awaiting_merge_while_the_pull_request_is_unqueued"
       ]
     },
     {
@@ -8726,7 +8740,7 @@
       "id": "merge-priority-operator-lift",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-priority-doctrine",
-      "behaviour": "An operator lift removes merge queue entries already under test and restores them behind the priority target in their original order; ordinary priority preserves those entries.",
+      "behaviour": "A lift passed with --lift by the operator or a master, which the operator decides and a master runs on the operator's words, removes merge queue entries already under test and restores them behind the priority target in their original order; ordinary priority preserves those entries.",
       "seam": "scripts.swarm.cli.cmd_merge through queue_priority.request and merge_queue.prioritize",
       "tests": [
         "tests/swarm/test_queue_priority.py::test_operator_lift_is_journaled"
@@ -12478,7 +12492,7 @@
       "tests": [
         "tests/swarm/test_merge_queue.py::test_a_planted_spawn_stall_lets_the_master_queue_a_focused_urgent_pull_request",
         "tests/swarm/test_merge_queue.py::test_with_no_focus_open_every_urgent_task_counts_as_focused_for_the_stall_route",
-        "tests/swarm/test_merge_queue.py::test_the_master_still_cannot_queue_without_a_stall_or_a_focused_urgent_task",
+        "tests/swarm/test_merge_queue.py::test_the_master_queues_without_a_route_when_no_stall_or_focused_urgent_task_applies",
         "tests/swarm/test_merge_queue.py::test_the_stall_route_never_opens_a_dequeue_for_the_master",
         "tests/swarm/test_merge_queue.py::test_a_phase_focus_admits_only_the_urgent_tasks_of_its_phase_to_the_stall_route"
       ]
@@ -12492,7 +12506,7 @@
       "tests": [
         "tests/swarm/test_merge_queue.py::test_the_master_queues_a_focused_urgent_pull_request_on_any_branch_with_no_spawn_stall",
         "tests/swarm/test_merge_queue.py::test_with_no_focus_open_the_master_queues_any_urgent_pull_request_with_no_spawn_stall",
-        "tests/swarm/test_merge_queue.py::test_with_no_spawn_stall_the_master_is_refused_without_a_focused_urgent_task",
+        "tests/swarm/test_merge_queue.py::test_with_no_spawn_stall_the_master_queues_without_a_route_when_no_focused_urgent_task_applies",
         "tests/swarm/test_merge_queue.py::test_the_focused_urgent_route_never_opens_a_dequeue_for_the_master",
         "tests/swarm/test_focused_urgent.py::test_an_open_urgent_task_inside_the_focus_is_the_task_of_its_pull_request",
         "tests/swarm/test_focused_urgent.py::test_the_first_urgent_task_inside_the_focus_wins_over_an_earlier_one_outside_it",
@@ -12511,10 +12525,27 @@
       "tests": [
         "tests/swarm/test_merge_queue.py::test_the_master_seat_queues_a_sub_agent_pull_request_for_a_task_a_master_froze",
         "tests/swarm/test_merge_queue.py::test_the_freeze_route_takes_the_frozen_task_among_the_tasks_naming_the_pull_request",
-        "tests/swarm/test_merge_queue.py::test_the_master_is_still_refused_without_a_master_freeze_on_a_sub_agent_pull_request",
+        "tests/swarm/test_merge_queue.py::test_the_master_queues_without_a_route_when_no_master_freeze_names_the_sub_agent_pull_request",
         "tests/swarm/test_merge_queue.py::test_the_freeze_route_never_opens_a_dequeue_for_the_master",
         "tests/swarm/test_merge_queue.py::test_the_freeze_route_names_a_pull_request_github_does_not_confirm_open",
         "tests/swarm/test_ledger_client_task.py::test_a_freeze_read_asks_the_ledger_for_its_whole_freeze_collection"
+      ]
+    },
+    {
+      "id": "master-clearance-and-queue",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-permissions-followons",
+      "behaviour": "Any live master of any swarm, pinned to another swarm or to none, uses every Swarm panel control of a swarm, start, pause, stop, close, reopen, set and lift, and the operator keeps them all; a finished master, an engineer, a planner and an unregistered worker are refused with a message naming the operator or a live master of any swarm. A master queues its own pull request with swarm merge queue and no task claim, while engineers and planners queue only through their claimed task, and a master, like the operator, may pass --lift on merge priority.",
+      "seam": "scripts.swarm.clearance.holder through the swarm command line controls, cli._hotfix_master in cli.cmd_merge and queue_priority.request",
+      "tests": [
+        "tests/swarm/test_master_clearance.py::test_a_live_master_of_another_swarm_uses_every_control",
+        "tests/swarm/test_master_clearance.py::test_an_agent_or_another_swarms_master_is_refused",
+        "tests/swarm/test_master_clearance.py::test_a_finished_master_holds_no_clearance",
+        "tests/swarm/test_master_clearance.py::test_only_a_master_queues_without_a_task_claim",
+        "tests/swarm/test_queue_priority.py::test_master_may_lift_the_running_group",
+        "tests/swarm/test_merge_queue.py::test_cli_lets_the_master_queue_without_a_coding_window",
+        "tests/swarm/test_merge_queue.py::test_cli_refuses_the_master_a_queue_change",
+        "tests/swarm/test_merge_queue.py::test_cli_lets_the_master_read_queue_state"
       ]
     },
     {
@@ -18987,6 +19018,57 @@
       "tests": [
         "tests/ci_lab/test_leases.py::test_a_positive_wait_bounds_selection_and_returns_claimed_grants",
         "tests/ci_lab/test_leases.py::test_expiry_between_candidate_operations_preserves_an_earlier_grant"
+      ]
+    },
+    {
+      "id": "delivery-sibling-query",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-fold-sibling-query",
+      "behaviour": "A bounded projected relation query retains active repository scoped siblings, transitive group ownership and explicit unknown evidence without exporting the active ledger.",
+      "seam": "task_list.selecting and delivery_relations.select through the ledger swarm port",
+      "tests": [
+        "tests/swarm_ledger/test_delivery_siblings.py::test_query_selects_repository_scoped_siblings",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_query_keeps_each_active_state_and_excludes_completed_work",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_territory_nesting_matches_without_false_prefixes",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_query_resolves_transitive_and_hidden_group_members",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_query_does_not_infer_siblings_from_phase",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_repository_evidence_is_bounded_and_explicit",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_query_subject_is_refused",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_query_schema_accepts_only_a_bounded_subject",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_task_update_preserves_structured_relation_and_file_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_invalid_batching_evidence_is_rejected",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_selected_members_keep_their_evidence_marker",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_sibling_query_cannot_hide_work_with_other_filters",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_explicit_out_of_scope_and_closed_rows_are_excluded",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_repository_spelling_does_not_split_the_same_identity",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_api_task_creation_persists_relation_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_shared_relation_read_preserves_input_scope_and_proof",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_live_territory_scope_needs_no_new_metadata",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_live_plan_slices_match_only_their_own_plan",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_live_scope_is_not_required_metadata",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_territory_relations_stay_inside_declared_phase",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_document_and_complete_plan_identity_cross_phase",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_seam_relations_require_the_same_declared_phase",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_relation_index_normalizes_each_territory_once",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_legacy_and_structured_identity_share_one_delivery",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_local_repository_paths_preserve_delivery_scope",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_legal_path_suffixes_do_not_join_unrelated_territory",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_malformed_scope_lists_are_explicit_unknown_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_unphased_scope_cannot_join_seams_or_territory",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_merged_member_link_preserves_the_owner_without_reciprocal_metadata",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_unknown_rows_keep_the_first_bounded_marker_in_source_order",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_repository_scope_retains_matching_unknown_delivery",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_invalid_evidence_names_the_contract_to_repair",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_omitted_optional_batching_fields_require_no_file_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_child_territory_query_finds_its_parent_delivery",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_missing_or_closed_subject_returns_a_client_error",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_mixed_repository_identities_return_bounded_unknown_evidence",
+        "tests/swarm_ledger/test_delivery_siblings.py::test_resolved_repository_identities_preserve_known_evidence"
+      ],
+      "rules": [
+        "delivery-sibling-query-bypass",
+        "delivery-phase-scope-bypass",
+        "delivery-relation-normalization-bypass"
       ]
     }
   ],

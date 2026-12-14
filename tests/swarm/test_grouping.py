@@ -8,7 +8,7 @@ import pytest
 from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import difficulty, grouping
+from scripts.swarm import grouping
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig
 from scripts.swarm.tick import _claimable, _overlaps, tick
@@ -48,13 +48,16 @@ def ids(groups):
 
 
 class GroupLedger(FakeLedger):
-    def __init__(self, tasks):
+    def __init__(self, tasks: list[dict[str, Any]]) -> None:
         super().__init__(tasks)
-        self.groups, self.priorities = [], []
+        self.groups: list[tuple[str, list[str]]] = []
+        self.priorities: list[tuple[str, str]] = []
+        self.guards: list[dict[str, Any]] = []
 
     def group_tasks(self, slug: Any, lead: Any, members: Any, **guards: Any) -> None:
         assert slug == "sw"
         self.groups.append((lead, list(members)))
+        self.guards.append(guards)
 
     def priority(self, slug, item, text):
         assert slug == "sw"
@@ -121,25 +124,30 @@ def test_separate_page_files_do_not_establish_a_sibling_relation() -> None:
         task("b", lane="ci", kind="ci"),
         task("b", profile="frontend"),
         task("b", depends_on=["a"]),
-        task("b", state="claimed", claimed_by="engineer@abcdef-0001"),
-        task("b", claimed_by="engineer@abcdef-0001"),
         task("b", merged_into="z"),
         task("b", group_members=["z"]),
         task("b", out_of_scope=True),
         task("b", kind="ops"),
         task("b", difficulty=None),
-        task("b", difficulty="L"),
-        task("b", difficulty="M"),
         task("b", territory=[]),
     ],
 )
 def test_filter_never_pairs_tasks_that_differ_depend_or_are_taken(other: dict[str, Any]) -> None:
-    found = list(grouping.candidates(doc(task("a"), other)))
-    if other.get("claimed_by") or other.get("difficulty") in ("M", "L"):
-        assert len(found) == 1
-        assert {row["id"] for row in found[0]} == {"a", "b"}
-    else:
-        assert found == []
+    assert list(grouping.candidates(doc(task("a"), other))) == []
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        task("b", state="claimed", claimed_by="engineer@abcdef-0001"),
+        task("b", claimed_by="engineer@abcdef-0001"),
+        task("b", difficulty="L"),
+        task("b", difficulty="M"),
+    ],
+)
+def test_filter_pairs_in_flight_and_larger_related_work(other: dict[str, Any]) -> None:
+    [found] = list(grouping.candidates(doc(task("a"), other)))
+    assert {row["id"] for row in found} == {"a", "b"}
 
 
 def test_filter_never_pairs_a_task_that_reaches_the_lead_through_a_done_task() -> None:
@@ -179,6 +187,19 @@ def test_filter_caps_each_component_transaction_at_five_tasks() -> None:
     assert ids(found) == [["t0", "t1", "t2", "t3", "t4"]]
 
 
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_an_unestimated_repeat_fold_is_proposed_only_within_five_tasks() -> None:
+    members = [task(f"m{n}", merged_into="lead") for n in range(3)]
+    lead = task("lead", group_members=[row["id"] for row in members])
+    assert ids(grouping.candidates(doc(lead, *members, task("x"), task("y")))) == [["lead", "x"]]
+    lead["group_members"].append("m3")
+    full = doc(lead, *members, task("m3", merged_into="lead"), task("x"))
+    assert list(grouping.candidates(full)) == []
+    for row in full["tasks"]:
+        row["intended_files"] = [f"scripts/{row['id']}.py"]
+    assert ids(grouping.candidates(full)) == [["lead", "x"]]
+
+
 def test_related_medium_and_small_work_share_one_delivery() -> None:
     found = grouping.candidates(doc(task("a", difficulty="M"), task("b"), task("c")))
     assert ids(found) == [["a", "b", "c"]]
@@ -187,6 +208,50 @@ def test_related_medium_and_small_work_share_one_delivery() -> None:
 def test_the_highest_ranked_task_leads():
     found = grouping.candidates(doc(task("a", rank="low"), task("b"), task("c", rank="urgent")))
     assert ids(found) == [["c", "b", "a"]]
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_component_with_an_ownerless_member_is_not_grouped() -> None:
+    assert list(grouping.candidates(doc(task("a"), task("b"), task("m", merged_into="a")))) == []
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+@pytest.mark.parametrize("flight", [{"claimed_by": "engineer@abcdef-0001"}, {"branch": "engineer-abcdef-0001"}])
+def test_in_flight_work_leads_over_a_higher_ranked_open_task(flight: dict[str, Any]) -> None:
+    assert ids(grouping.candidates(doc(task("a", rank="urgent"), task("b", **flight)))) == [["b", "a"]]
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_component_across_repositories_is_skipped_and_the_next_one_groups() -> None:
+    repo = {"repository_ids": ["github.com/acme/app"]}
+    found = grouping.candidates(
+        doc(
+            task("a", group_members=["m"]),
+            task("m", merged_into="a", **repo),
+            task("b", **repo),
+            task("p", territory=["hooks/classifier"]),
+            task("q", territory=["hooks/classifier"]),
+        )
+    )
+    assert ids(found) == [["p", "q"]]
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_component_at_exactly_twenty_intended_files_groups() -> None:
+    first = [f"scripts/first_{n}.py" for n in range(10)]
+    second = [f"scripts/second_{n}.py" for n in range(10)]
+    found = grouping.candidates(doc(task("a", intended_files=first), task("b", intended_files=second)))
+    assert ids(found) == [["a", "b"]]
+    past = doc(task("a", intended_files=first), task("b", intended_files=[*second, "scripts/second_extra.py"]))
+    assert list(grouping.candidates(past)) == []
+
+
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_component_trimmed_to_one_delivery_is_skipped_and_the_next_one_groups() -> None:
+    members = [task(f"m{n}", merged_into="lead") for n in range(4)]
+    lead = task("lead", group_members=[row["id"] for row in members])
+    others = [task("p", territory=["hooks/classifier"]), task("q", territory=["hooks/classifier"])]
+    assert ids(grouping.candidates(doc(lead, *members, task("x"), *others))) == [["p", "q"]]
 
 
 AREAS = (
@@ -270,14 +335,6 @@ def reference_candidates(ledger: dict[str, Any]) -> list[list[dict[str, Any]]]:
 def reference_near(lead: dict[str, Any], other: dict[str, Any]) -> bool:
     mine, theirs = lead.get("territory") or [], other.get("territory") or []
     return bool(lead.get("phase")) and lead.get("phase") == other.get("phase") and _overlaps(mine, theirs)
-
-
-def reference_on_page(territory: list[str]) -> bool:
-    return bool(territory) and all(difficulty.on_page(str(area)) for area in territory)
-
-
-def reference_eligible(candidate: dict[str, Any], known: dict[str, dict[str, Any]]) -> bool:
-    return not candidate.get("out_of_scope") and not ledger_groups.refusal([candidate], known)
 
 
 @pytest.mark.feature("dispatcher-group-bounded")
@@ -434,6 +491,15 @@ def test_full_autonomy_applies_too(asked, store):
     assert ledger.groups == [("a", ["b"])]
 
 
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_a_claimed_member_turns_a_delegate_fold_into_a_proposal(store: Any) -> None:
+    ledger = GroupLedger([])
+    tasks = doc(task("a"), task("b", claimed_by="engineer@abcdef-0001"))
+    actions = grouping.group_pass("sw", store.update("sw", autonomy="delegate"), store, ledger, tasks)
+    assert ledger.groups == []
+    assert actions == ["proposed grouping tasks a under b"]
+
+
 @pytest.mark.parametrize("autonomy", ["manual", "assist"])
 def test_lower_autonomy_raises_a_priority_and_asks_the_master(asked, store, autonomy):
     asked(0.9)
@@ -517,7 +583,7 @@ def test_at_most_three_components_are_proposed_per_tick(asked: Any, store: Any) 
     assert calls == []
 
 
-def test_a_refused_group_write_goes_on_to_the_next_set(asked, store):
+def test_a_refused_group_write_goes_on_to_the_next_set(asked: Any, store: Any) -> None:
     asked(0.9, 0.9)
 
     class Refusing(GroupLedger):

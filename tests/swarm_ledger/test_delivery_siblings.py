@@ -418,3 +418,53 @@ def test_omitted_optional_batching_fields_require_no_file_evidence() -> None:
 def test_child_territory_query_finds_its_parent_delivery() -> None:
     rows = [row("child", territory=["src/child"]), row("parent", territory=["src"])]
     assert {item["id"] for item in delivery_relations.select(rows, "child")} == {"child", "parent"}
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize("state", [None, "done", "closed", "cancelled"])
+def test_missing_or_closed_subject_returns_a_client_error(state: str | None) -> None:
+    from tests.swarm_ledger.test_api_services import SLUG, fake_services, served
+
+    services = fake_services([])
+    services.repository.current(SLUG).state["tasks"][:] = [] if state is None else [row("lead", state=state)]
+    status, body = served(services, "GET", f"/api/v1/ledgers/{SLUG}/tasks?siblings=lead")
+
+    assert status == 404
+    assert body["error"]["code"] == "not_found"
+    assert body["error"]["message"] == "sibling query subject is absent or no longer active"
+
+
+@pytest.mark.feature("delivery-sibling-query")
+@pytest.mark.parametrize("subject", ["structured", "legacy0"])
+def test_mixed_repository_identities_return_bounded_unknown_evidence(subject: str) -> None:
+    rows = [row("structured", doc_items=["item"])]
+    rows.extend(
+        row(f"legacy{number}", repository_ids=[], repositories=["/repos/r"], doc_items=["item"])
+        for number in range(500)
+    )
+    result = task_list.selecting(rows, {"siblings": subject, "fields": "state"})["data"]
+
+    if subject == "structured":
+        assert result == [
+            {"id": "structured", "state": "open"},
+            {"id": "legacy0", "batching_unknown": 500},
+        ]
+    else:
+        assert len(result) == 500
+        assert all(item["batching_unknown"] == 1 for item in result)
+        assert all(item["id"].startswith("legacy") for item in result)
+
+
+@pytest.mark.feature("delivery-sibling-query")
+def test_resolved_repository_identities_preserve_known_evidence() -> None:
+    rows = [
+        row("lead", repositories=["/repos/r"], doc_items=["item"]),
+        row("sibling", doc_items=["item"]),
+    ]
+
+    result = task_list.selecting(rows, {"siblings": "lead", "fields": "state"})["data"]
+
+    assert result == [
+        {"id": "lead", "state": "open"},
+        {"id": "sibling", "state": "open"},
+    ]

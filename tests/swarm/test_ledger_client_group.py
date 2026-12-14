@@ -51,3 +51,26 @@ def test_ungroup_tasks_sends_the_expected_members_as_its_guard(monkeypatch: pyte
     ledger_client.LedgerClient().ungroup_tasks("demo", "t1", if_match={"group_members": ["t2"]})
     [op] = sent
     assert op["if_match"] == {"group_members": ["t2"]}
+
+
+@pytest.mark.parametrize(
+    "guards",
+    [
+        {"if_match": {"t1": {"state": "open"}}},
+        {"transfers": {"t2": {"owner": "engineer@one", "branch": "b", "proof": "p"}}},
+        {"if_match": {"t1": {"state": "open"}}, "transfers": {"t2": {"owner": "engineer@one"}}},
+    ],
+)
+def test_group_tasks_sends_only_the_fences_and_transfers_it_is_given(
+    monkeypatch: pytest.MonkeyPatch, guards: dict[str, dict[str, object]]
+) -> None:
+    sent: list[dict[str, object]] = []
+
+    def call(slug: str, batch: list[dict[str, object]]) -> dict[str, list[str]]:
+        sent.extend(batch)
+        return {"rejected": []}
+
+    monkeypatch.setattr(ledger_client, "_ledger", lambda: SimpleNamespace(call=call))
+    ledger_client.LedgerClient().group_tasks("demo", "t1", ["t2"], **guards)
+    [op] = sent
+    assert {k: v for k, v in op.items() if k not in ("id", "op", "by", "item", "members")} == guards

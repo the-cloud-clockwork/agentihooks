@@ -17,7 +17,6 @@ from tests.swarm.expert_fixture import (
     EXPERT,
     MASTER,
     SECOND_EXPERT,
-    STRANGER,
     TITLE,
     acting,
     mission_file,
@@ -81,7 +80,7 @@ def test_start_takes_the_effort_the_operator_names_and_refuses_another(
     assert [row.id for row in expert_lineage.running(store, "sw")] == ["expert-1"]
 
 
-@pytest.mark.parametrize("actor,swarm", [(ENGINEER, "sw"), (STRANGER, "other")])
+@pytest.mark.parametrize("actor,swarm", [(ENGINEER, "sw")])
 def test_nobody_but_the_master_and_the_operator_starts_or_stops_a_lineage(
     store: RedisStore,
     mission_file: Path,
