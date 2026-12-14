@@ -12,6 +12,8 @@ pytestmark = pytest.mark.unit
 SLUG = "taskfold-2026-01-01"
 MASTER = "master@abcdef-0001"
 RELATED: dict[str, Any] = {"territory": ["scripts/swarm"], "repository_ids": ["github.com/o/r"]}
+SPEC = " ".join(["The owner task changes the swarm ledger fold path"] * 6)
+CONTRACT = {"must": "the fold refusal names the owner", "check": "the ledger refusal text", "judge": "the master"}
 FOLD = (
     "{subject} is related to tasks/owner, which is claimed: add this scope to tasks/owner "
     "with an in scope comment instead of {verb}"
@@ -24,7 +26,12 @@ def ledger_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     content = {"title": "Demo", "overview": "o", "sources": [], "phases": [{"title": "one", "description": "d"}]}
     html_path, _ = legacy_page.paths(SLUG, core)
     html_path.write_text(legacy_page.render(new_ledger.build_doc(content), SLUG, 8765), encoding="utf-8")
-    core.sync(SLUG, ops=[_add_op("owner", "Owner task", n=0, lane="eng", phase="p1", **RELATED)])
+    core.sync(
+        SLUG,
+        ops=[
+            _add_op("owner", "Owner task", n=0, lane="eng", phase="p1", description=SPEC, contract=CONTRACT, **RELATED)
+        ],
+    )
 
 
 def _add_op(task_id: str, title: str, n: int = 0, **fields: Any) -> dict[str, Any]:
