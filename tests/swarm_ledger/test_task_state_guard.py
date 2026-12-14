@@ -213,7 +213,7 @@ def test_a_branch_repository_that_is_not_a_string_is_refused():
     assert {"branch_repo", "parked_repos"} <= set(ledger_tasks.UPDATABLE)
 
 
-def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark():
+def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark() -> None:
     doc = ledger("claimed")
     recovery = {"checkpoint_id": "ckpt-1", "recovery": "native", "session_id": "s-1", "watermark": 4096}
     applied, ctx = update(doc, {"recovery": recovery}, [])
@@ -229,13 +229,15 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
         "watchdog",
         "review_rounds",
         "pending_comments",
+        "pending_release",
     )
-    assert ledger_tasks.UPDATABLE[-5:] == (
+    assert ledger_tasks.UPDATABLE[-6:] == (
         "recovery",
         "review_rounds",
         "review_readers",
         "pending_scope",
         "pending_comments",
+        "pending_release",
     )
 
 

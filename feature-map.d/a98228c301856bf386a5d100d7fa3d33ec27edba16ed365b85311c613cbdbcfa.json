@@ -28,6 +28,7 @@
     "tests/swarm_ledger/test_pending_scope_relay.py::test_unverified_relay_changes_neither_active_nor_pending_scope",
     "tests/swarm/test_pending_scope_receipts.py::test_held_relay_metadata_is_valid_for_settle_fields_and_guards",
     "tests/swarm/test_pending_scope_receipts.py::test_partial_relay_metadata_is_refused",
-    "tests/swarm/test_pending_scope_receipts.py::test_holding_the_same_relay_twice_keeps_the_first_authorization"
+    "tests/swarm/test_pending_scope_receipts.py::test_holding_the_same_relay_twice_keeps_the_first_authorization",
+    "tests/swarm/test_priority_sweep.py::test_a_master_relay_with_a_verified_operator_quote_clears_a_merge_approval"
   ]
 }

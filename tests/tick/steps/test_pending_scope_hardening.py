@@ -31,6 +31,7 @@ class Delivery:
         if_match: dict[str, Any] | None = None,
         deadline: Any = None,
     ) -> dict[str, Any]:
+        assert deadline is self.deadline
         task = next(t for t in self.doc["tasks"] if t["id"] == task_id)
         self.updates.append((task_id, deepcopy(fields), deepcopy(if_match)))
         if any(task.get(k, [] if k == "pending_scope" else {}) != v for k, v in (if_match or {}).items()):
@@ -43,9 +44,10 @@ class Delivery:
     def legacy_update(
         self, slug: str, task_id: str, fields: dict[str, Any], by: str, if_match: dict[str, Any]
     ) -> dict[str, Any]:
-        return self.update_task(task_id, fields, if_match=if_match)
+        return self.update_task(task_id, fields, if_match=if_match, deadline=self.deadline)
 
     def send(self, *args: str, item_id: str = "legacy", deadline: Any = None) -> str:
+        assert deadline is self.deadline
         address, body = args[-2:]
         self.attempts.append(item_id)
         if self.fail_send:
