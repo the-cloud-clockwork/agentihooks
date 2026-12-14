@@ -14,8 +14,8 @@ M1, M2, M3 = (f"scripts.a.x_f__mutmut_{index}" for index in (1, 2, 3))
 G, H = "scripts.a.x_g__mutmut_1", "scripts.a.x_h__mutmut_1"
 OVERRUN = (
     f"::error title=Mutation plan over budget::Mutant {M2} alone needs 146 worker seconds on one shard, against the"
-    " 228 second shard budget less 180 seconds of setup, so no shard count or pull request split can grade it;"
-    " shorten or split the tests that cover it."
+    " 228 second shard budget less 180 seconds of setup, so no shard count can grade it;"
+    " shorten the tests that cover it."
 )
 
 

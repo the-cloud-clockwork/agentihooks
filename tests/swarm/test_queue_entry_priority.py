@@ -162,6 +162,7 @@ def test_a_busy_priority_leaves_the_new_entry_queued_and_names_the_refusal(prior
 def test_a_repository_without_a_queue_does_not_apply_automatic_priority(monkeypatch: pytest.MonkeyPatch) -> None:
     raw = {
         "id": "P9",
+        "changedFiles": 10,
         "baseRefName": "dev",
         "state": "MERGED",
         "headRefOid": "head9",

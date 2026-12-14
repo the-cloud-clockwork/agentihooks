@@ -1,16 +1,18 @@
 """Delivery requirements summary, shown at every agent start and at the end of agentihooks init.
 
-The summary names the code review file limit (AGENTIHOOKS_CODEREVIEW_FILELIMIT) above which one change may be split in
-two pull requests, and the rule that agents deliver or offer the source root fix, never an unasked workaround.
+The summary names the small delivery floor (AGENTIHOOKS_DELIVERY_MIN_FILES) and the changed file cap
+(AGENTIHOOKS_CODEREVIEW_FILELIMIT) of one pull request, that a change is never split and a delivery above the cap goes
+whole to the master, and the rule that agents deliver or offer the source root fix, never an unasked workaround.
 """
 
 
-def render(limit: int) -> str:
-    """The summary, at most fifty words, for a code review file limit of limit files."""
+def render(limit: int, floor: int) -> str:
     return (
-        "Delivery requirements: deliver each change as one complete pull request. "
-        f"Split it in two only when it changes more than {limit} files; never split smaller for size alone. "
-        "Always deliver or offer the source root fix, never a workaround the user did not ask for."
+        "Delivery requirements: one complete pull request for related work, "
+        f"from AGENTIHOOKS_DELIVERY_MIN_FILES ({floor}) to AGENTIHOOKS_CODEREVIEW_FILELIMIT ({limit}) changed files "
+        "without padding, never split. Fold siblings before claim with fenced ownership. "
+        "Small deliveries need checked isolation or outage evidence. "
+        "Above the cap, send the count to the master. Deliver the source root fix."
     )
 
 
@@ -18,7 +20,7 @@ def summary() -> str:
     """The summary for the code review file limit configured now."""
     from hooks import config
 
-    return render(config.CODEREVIEW_FILELIMIT)
+    return render(config.CODEREVIEW_FILELIMIT, config.DELIVERY_MIN_FILES)
 
 
 def inject_on_session_start() -> None:
