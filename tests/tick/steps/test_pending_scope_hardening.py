@@ -182,6 +182,7 @@ def test_a_comments_only_compare_conflict_does_not_send_or_consume_scope() -> No
     assert delivery.messages == {}
     assert delivery.doc["tasks"][0]["pending_comments"]["later"]["text"] == "In scope: later"
 
+
 @pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_scope_without_a_claimant_settles_without_a_notification() -> None:
     delivery = Delivery([held(claimed_by="")])
