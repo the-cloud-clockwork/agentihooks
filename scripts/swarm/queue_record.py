@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -116,8 +117,8 @@ class Journal:
         head: str,
         before: list[dict] | None,
         after: list[dict] | None,
-        errors=(),
-        **extra,
+        errors: Iterable[str] = (),
+        **extra: Any,
     ) -> dict:
         record = {
             "id": uuid.uuid4().hex,
