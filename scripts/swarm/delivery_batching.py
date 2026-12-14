@@ -64,7 +64,7 @@ def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
         members = [
             member
             for member in component
-            if all(states.get(dep) == "done" for dep in lookup.rows[member].get("depends_on") or [])
+            if all(states.get(dep) == "done" for dep in lookup.rows[member].get("depends_on") or ())
         ] or list(component)
         owners = {owner(member, lookup.rows) for member in members}
         files = intended([lookup.rows[member] for member in members])
