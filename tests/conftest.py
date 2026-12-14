@@ -788,17 +788,6 @@ def _task_sizing_offline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _task_grouping_offline(monkeypatch):
-    from hooks.classifier import ClassifierUnavailable
-    from scripts.swarm import grouping
-
-    def unavailable(*args, **kwargs):
-        raise ClassifierUnavailable("classifier disabled in unit tests")
-
-    monkeypatch.setattr(grouping, "decide", unavailable)
-
-
-@pytest.fixture(autouse=True)
 def _profile_pick_offline(monkeypatch):
     from hooks.classifier import Answer, DecisionResult
     from scripts.swarm import profile_choice

@@ -8,7 +8,7 @@ from hooks import config
 from hooks.classifier import decision_log, definitions
 from hooks.context import profile_chain
 from hooks.filters import runner as filter_runner
-from scripts.swarm import difficulty, grouping, model_pick, priority_sweep, profile_choice, slice_screen, trace_plan
+from scripts.swarm import difficulty, model_pick, priority_sweep, profile_choice, slice_screen, trace_plan
 from scripts.swarm_ledger import ledger_duplicates
 
 from .test_ledger_definitions import _duplicates
@@ -44,11 +44,6 @@ def _trace_plan(environ):
     return trace_plan.trace([trace_plan.Piece("piece", ("src",), "why")], {}, None)["verdict"]
 
 
-def _task_grouping(environ):
-    task = {"title": "One", "description": "Work.", "difficulty": "S", "territory": ["page"]}
-    return grouping.confirm([[{**task, "id": "t1"}, {**task, "id": "t2"}]], {"overview": "Ship."})
-
-
 def _task_difficulty(environ):
     return difficulty.classify({"id": "t1", "title": "One"}, {"phases": []})
 
@@ -75,7 +70,6 @@ CALLERS = [
     ("filter", "confirm", _filter, "refused"),
     ("phase-slice", "off_intent", _phase_slice, "the classifier did not answer"),
     ("trace-plan", "off_intent", _trace_plan, trace_plan.UNCHECKED),
-    ("task-grouping", "confidence", _task_grouping, None),
     ("task-difficulty", "confidence", _task_difficulty, difficulty.sized(difficulty.FALLBACK, "default", 0.0)),
     ("profile-pick", "confidence", _profile_pick, "refused"),
     ("model-pick", "confidence", _model_pick, model_pick.ModelPick("opus", "medium", "band")),
@@ -86,7 +80,7 @@ CALLERS = [
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / "home")
-    for module in (slice_screen, trace_plan, grouping, difficulty, profile_choice, model_pick):
+    for module in (slice_screen, trace_plan, difficulty, profile_choice, model_pick):
         monkeypatch.setattr(module, "decide", _never)
     monkeypatch.setattr("hooks.classifier.decide", _never)
     monkeypatch.setattr(profile_choice, "state", lambda slug, task: {"task": task["id"]})

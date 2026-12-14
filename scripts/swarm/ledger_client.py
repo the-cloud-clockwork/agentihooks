@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
 from scripts.swarm import notice_text
+from scripts.swarm.delivery_relations import FIELDS
 from scripts.swarm.store import SwarmError
 
 if TYPE_CHECKING:
@@ -248,6 +249,15 @@ class LedgerClient:
         """The task rows matching every given filter, read by a narrow query instead of the whole ledger."""
         query = where_query(ids, states, pinned, branches, fields)
         rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{urlencode(query)}")
+        return rows
+
+    def delivery_siblings(self, slug: str, task_id: str) -> list[dict[str, Any]]:
+        query = urlencode({"siblings": task_id, "fields": ",".join(FIELDS)})
+        rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{query}")
+        return rows
+
+    def members(self, slug: str) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = self._resource(slug, "members", collection=True)
         return rows
 
     def freezes(self, slug: str) -> list[dict[str, Any]]:

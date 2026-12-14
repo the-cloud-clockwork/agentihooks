@@ -35,6 +35,7 @@ FIELDS = (
     "slice",
     "doc_item",
     "batching_outage",
+    "batching_oversize",
 )
 
 

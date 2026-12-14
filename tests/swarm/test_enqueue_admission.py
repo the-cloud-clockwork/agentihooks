@@ -140,6 +140,39 @@ def test_cli_queue_obeys_configured_room(
     assert queue.mutations == ([] if count == 2 else [("queue", 9)])
 
 
+@pytest.mark.parametrize(
+    ("hotfix", "route", "context"),
+    [
+        (True, None, {"swarm": "sw", "exempt": "hotfix"}),
+        (True, {"task": "t1"}, {"swarm": "sw", "task": "t1"}),
+        (False, None, None),
+    ],
+)
+@pytest.mark.feature("delivery-queue-admission")
+def test_only_the_master_hotfix_queue_carries_the_hotfix_exemption(
+    hotfix: bool,
+    route: dict[str, str] | None,
+    context: dict[str, str] | None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    contexts: list[dict[str, str] | None] = []
+
+    def journal(url: str, context: dict[str, str] | None = None) -> None:
+        contexts.append(context)
+
+    store = SimpleNamespace(config=lambda slug: SimpleNamespace(merge_groups=2))
+    monkeypatch.setattr(merge_queue, "operate", lambda action, url, **kwargs: {"url": url, "queued": True})
+    monkeypatch.setattr(cli, "_hotfix_master", lambda *args: hotfix)
+    monkeypatch.setattr(cli, "_me", lambda *args: SimpleNamespace(lane=cli.expert_launch.LANE))
+    monkeypatch.setattr(cli.master_queue, "route", lambda *args: route)
+    monkeypatch.setattr(cli.ready, "queue_hold", lambda *args: None)
+    monkeypatch.setattr(queue_record, "Journal", journal)
+    cli.cmd_merge(store, argparse.Namespace(action="queue", slug="sw", url=URL))
+    assert contexts == [context]
+    assert json.loads(capsys.readouterr().out)["queued"]
+
+
 @pytest.mark.parametrize("count", [1, 2])
 @pytest.mark.parametrize("base", ["dev", "integration"])
 @pytest.mark.feature("enqueue-paths-respect-merge-groups")
