@@ -1,9 +1,12 @@
 """The deliver pending scope tick step registers with its group, lane, feature and ports."""
 
+from collections.abc import Callable
 from importlib import import_module
+from typing import Any
 
 import pytest
 
+from scripts.swarm.ledger_events import PullRequest
 from scripts.tick import registry
 from scripts.tick.steps import CallStep
 
@@ -23,13 +26,43 @@ def test_deliver_pending_scope() -> None:
 
 
 class FakeLedger:
-    """Records every update_task call a step makes, as the live ledger client would apply it."""
+    """Records every update_task call a step makes and answers as a single, uncontested writer would: the fields
+    it was asked to set, applied in full."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, str, dict, str]] = []
+        self.calls: list[tuple[str, str, dict[str, Any], str, dict[str, Any] | None]] = []
 
-    def update_task(self, slug: str, task_id: str, fields: dict, by: str = "swarm") -> None:
-        self.calls.append((slug, task_id, fields, by))
+    def update_task(
+        self,
+        slug: str,
+        task_id: str,
+        fields: dict[str, Any],
+        by: str = "swarm",
+        if_match: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self.calls.append((slug, task_id, fields, by, if_match))
+        return {"id": task_id, **fields}
+
+
+class FakeConflictedLedger:
+    """Records every update_task call and answers as a guard that found a later writer would: the current pending
+    scope and pending comments, carrying an addition made after the step read its batch, unapplied."""
+
+    def __init__(self, pending_scope: list[str], pending_comments: dict[str, dict[str, str]]) -> None:
+        self.pending_scope = pending_scope
+        self.pending_comments = pending_comments
+        self.calls: list[tuple[str, str, dict[str, Any], str, dict[str, Any] | None]] = []
+
+    def update_task(
+        self,
+        slug: str,
+        task_id: str,
+        fields: dict[str, Any],
+        by: str = "swarm",
+        if_match: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        self.calls.append((slug, task_id, fields, by, if_match))
+        return {"id": task_id, "pending_scope": self.pending_scope, "pending_comments": self.pending_comments}
 
 
 class FakeInbox:
@@ -42,16 +75,13 @@ class FakeInbox:
         self.calls.append((sender, address, text))
 
 
-class FakePullRequest:
-    """A PR-checks view answer carrying only the resolved flag the step reads."""
-
-    def __init__(self, resolved: bool) -> None:
-        self.resolved = resolved
-
-
-def _get(doc: dict, view, ledger: FakeLedger, inbox: FakeInbox):
+def _get(doc: dict[str, Any], view: Callable[[str], Any], ledger: Any, inbox: FakeInbox) -> Callable[[str], Any]:
     values = {"doc": doc, "view": view, "ledger": ledger, "inbox": inbox, "slug": "sw", "box": {}}
     return values.__getitem__
+
+
+def _settled(state: str, **fields: Any) -> PullRequest:
+    return PullRequest(state, None, None, False, **fields)
 
 
 TASK = {
@@ -70,26 +100,54 @@ def test_a_resolved_pull_request_delivers_its_pending_scope_in_one_message_and_c
     ledger, inbox = FakeLedger(), FakeInbox()
     found = {step.name: step for step in registry.steps()}["deliver pending scope"]
     assert isinstance(found, CallStep)
-    lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: FakePullRequest(True), ledger, inbox))
+    lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: _settled("OPEN"), ledger, inbox))
     assert lines == ["released pending scope on tasks/t1"]
-    assert ledger.calls == [("sw", "t1", {"description": "second", "pending_scope": []}, "swarm")]
+    [(slug, task_id, fields, by, if_match)] = ledger.calls
+    assert (slug, task_id, by) == ("sw", "t1", "swarm")
+    assert fields == {"description": "second", "pending_scope": [], "pending_comments": {}}
+    assert if_match == {"pending_scope": ["first", "second"], "pending_comments": {}}
     [(sender, address, text)] = inbox.calls
     assert (sender, address) == ("swarm", "engineer@x-0001")
     assert "first" in text and "second" in text
 
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
-def test_an_unresolved_pull_request_leaves_pending_scope_untouched() -> None:
+def test_a_running_pull_request_leaves_pending_scope_untouched() -> None:
     import_module("scripts.tick.steps.pending_scope")
     doc = {"tasks": [{**TASK, "pending_scope": ["first"]}]}
     ledger, inbox = FakeLedger(), FakeInbox()
     found = {step.name: step for step in registry.steps()}["deliver pending scope"]
     assert isinstance(found, CallStep)
     lines = found.call(
-        import_module("scripts.swarm.tick"), _get(doc, lambda url: FakePullRequest(False), ledger, inbox)
+        import_module("scripts.swarm.tick"), _get(doc, lambda url: _settled("OPEN", running=True), ledger, inbox)
     )
     assert lines == []
     assert ledger.calls == [] and inbox.calls == []
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_an_early_failure_with_another_job_still_running_holds_pending_scope() -> None:
+    import_module("scripts.tick.steps.pending_scope")
+    doc = {"tasks": [{**TASK, "pending_scope": ["first"]}]}
+    ledger, inbox = FakeLedger(), FakeInbox()
+    found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
+    pull_request = _settled("OPEN", red=True, resolved=True, running=True)
+    lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: pull_request, ledger, inbox))
+    assert lines == []
+    assert ledger.calls == [] and inbox.calls == []
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_every_check_finished_releases_pending_scope_even_when_red() -> None:
+    import_module("scripts.tick.steps.pending_scope")
+    doc = {"tasks": [{**TASK, "pending_scope": ["first"]}]}
+    ledger, inbox = FakeLedger(), FakeInbox()
+    found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
+    pull_request = _settled("OPEN", red=True, resolved=True, running=False, checks_pending=False)
+    lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: pull_request, ledger, inbox))
+    assert lines == ["released pending scope on tasks/t1"]
 
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
@@ -98,11 +156,45 @@ def test_a_task_that_left_pr_state_delivers_without_checking_the_pull_request() 
     doc = {"tasks": [{**TASK, "state": "done", "pending_scope": ["first"]}]}
     ledger, inbox = FakeLedger(), FakeInbox()
 
-    def _unexpected(url: str) -> None:
+    def _unexpected(url: str) -> PullRequest:
         raise AssertionError("checked a pull request that no longer gates delivery")
 
     found = {step.name: step for step in registry.steps()}["deliver pending scope"]
     assert isinstance(found, CallStep)
     lines = found.call(import_module("scripts.swarm.tick"), _get(doc, _unexpected, ledger, inbox))
     assert lines == ["released pending scope on tasks/t1"]
-    assert ledger.calls == [("sw", "t1", {"description": "first", "pending_scope": []}, "swarm")]
+    [(slug, task_id, fields, by, if_match)] = ledger.calls
+    assert (slug, task_id, by) == ("sw", "t1", "swarm")
+    assert fields == {"description": "first", "pending_scope": [], "pending_comments": {}}
+    assert if_match == {"pending_scope": ["first"], "pending_comments": {}}
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_a_held_comment_is_released_with_the_pending_description_in_one_message() -> None:
+    import_module("scripts.tick.steps.pending_scope")
+    held_comment = {"c1": {"by": "operator", "text": "In scope: handle retries"}}
+    doc = {"tasks": [{**TASK, "pending_scope": ["first"], "pending_comments": held_comment}]}
+    ledger, inbox = FakeLedger(), FakeInbox()
+    found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
+    lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: _settled("OPEN"), ledger, inbox))
+    assert lines == ["released pending scope on tasks/t1"]
+    [(_, _, _, _, if_match)] = ledger.calls
+    assert if_match == {"pending_scope": ["first"], "pending_comments": held_comment}
+    [(_, _, text)] = inbox.calls
+    assert "handle retries" in text
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_an_interleaved_addition_after_the_read_holds_and_sends_no_message() -> None:
+    import_module("scripts.tick.steps.pending_scope")
+    doc = {"tasks": [{**TASK, "pending_scope": ["first"]}]}
+    ledger = FakeConflictedLedger(["first", "second"], {})
+    inbox = FakeInbox()
+    found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
+    lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: _settled("OPEN"), ledger, inbox))
+    assert lines == []
+    assert inbox.calls == []
+    [(_, _, _, _, if_match)] = ledger.calls
+    assert if_match == {"pending_scope": ["first"], "pending_comments": {}}

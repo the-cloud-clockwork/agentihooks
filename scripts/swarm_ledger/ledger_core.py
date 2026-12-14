@@ -452,6 +452,8 @@ def apply_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         import ledger_artifacts
 
         return ledger_artifacts.apply(doc, op, ctx)
+    if ledger_tasks.held_comment_op(doc, op, ctx):
+        return True
     thread = get_thread(doc, op["thread"])
     if thread is None:
         return False

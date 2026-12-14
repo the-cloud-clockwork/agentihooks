@@ -2,12 +2,17 @@
   "id": "hold-scope-pending-pull-request-checks",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3019",
-  "behaviour": "A task_update that changes description on a task in ledger state pr defers the new text onto the task's pending_scope list instead of applying it, so the claimant's session never sees it through the refocus hook while the pull request's checks might still be running; a description change on a task not in pr state still applies at once, and a settle write that names pending_scope in the same op bypasses the hold and applies its description directly.",
-  "seam": "scripts.swarm_ledger.ledger_tasks._held_scope, called from _update_fields on every task_update",
+  "behaviour": "A task_update that changes description on a task in ledger state pr defers the new text onto the task's pending_scope list instead of applying it, so the claimant's session never sees it through the refocus hook while the pull request's checks might still be running; a description change on a task not in pr state still applies at once, and a settle write that names pending_scope in the same op bypasses the hold and applies its description directly. An authorized \"In scope:\" comment from the operator or a master seat on a task in pr state is held the same way, into the task's pending_comments map, so it reaches no relay, refocus or trace_plan authorization until release; a non scope comment is unaffected. The settle write flushes every held comment back onto the task's thread under its original author once it clears pending_comments to empty. A settle that names the batch it read as an if_match on pending_scope and pending_comments is refused as a no-op when a later writer already changed either field, so that later addition is kept, not erased.",
+  "seam": "scripts.swarm_ledger.ledger_tasks._held_scope and held_comment_op, called from _update_fields and apply_op on every task_update and comment add; _flush_pending_comments, called from _update on every settle",
   "tests": [
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_description_change_on_a_pr_task_is_held_as_pending_scope",
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_second_description_change_while_held_appends_to_the_pending_list",
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_description_change_off_pr_state_applies_at_once",
-    "tests/swarm_ledger/test_task_pending_scope.py::test_the_settle_write_applies_its_description_and_clears_pending_scope"
+    "tests/swarm_ledger/test_task_pending_scope.py::test_the_settle_write_applies_its_description_and_clears_pending_scope",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_an_in_scope_comment_on_a_pr_task_is_held_and_not_added_to_the_thread",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_master_in_scope_comment_on_a_pr_task_is_held_too",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_non_scope_comment_on_a_pr_task_still_lands_at_once",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_the_settle_write_flushes_its_held_comment_under_the_original_author",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_stale_consume_is_refused_and_a_later_addition_is_kept"
   ]
 }

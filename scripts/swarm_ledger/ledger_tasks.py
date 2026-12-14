@@ -70,6 +70,7 @@ UPDATABLE = (
     "review_rounds",
     "review_readers",
     "pending_scope",
+    "pending_comments",
 )
 BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
@@ -86,6 +87,8 @@ MATCHED: dict[str, Any] = {
     "group_members": [],
     "review_readers": [],
     "review_rounds": {},
+    "pending_scope": [],
+    "pending_comments": {},
 }
 LIST_FIELDS = (
     "depends_on",
@@ -108,7 +111,16 @@ BRANCH_RE = re.compile(r"^(?!-)\S*$")
 COMMIT_RE = re.compile(r"^([0-9a-f]{7,64})?$")
 RELEASE_RE = re.compile(r"^(v?\d+\.\d+\.\d+)?$")
 APPLIED_RE = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)?")
-OBJECT_FIELDS = ("contract", "proof", "recovery", "repository_branches", "pull_scopes", "watchdog", "review_rounds")
+OBJECT_FIELDS = (
+    "contract",
+    "proof",
+    "recovery",
+    "repository_branches",
+    "pull_scopes",
+    "watchdog",
+    "review_rounds",
+    "pending_comments",
+)
 PULL_SCOPE_KINDS = ("stage", "prerequisite")
 URL_FIELDS = ("issue_url", "pr_url", "plan_url")
 URL_RE = re.compile(r"^https?://[^\s]+$")
@@ -239,6 +251,7 @@ def check_guards(op: dict) -> None:
     if not isinstance(members, list) or not all(isinstance(m, str) and ID_RE.match(m) for m in members):
         raise ValueError("if_match group_members must list task ids")
     check_review_guards(expected)
+    check_pending_guards(expected)
 
 
 def check_generation(op: dict[str, Any]) -> None:
@@ -374,6 +387,7 @@ def check_lists(fields: dict[str, Any]) -> None:
 
     check_repository_branches(fields)
     check_pull_scopes(fields)
+    check_pending_comments(fields)
     for key in LIST_FIELDS:
         value = fields.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
@@ -411,12 +425,39 @@ def check_review_rounds(fields: dict[str, Any]) -> None:
         raise ValueError("review_rounds must map round counter names to lists of round stamps")
 
 
+def _held_comments(value: object) -> bool:
+    """Whether a decoded JSON value maps held comment ids to an object naming their author and text."""
+    return _mapping(value) and all(
+        isinstance(entry, dict)
+        and set(entry) == {"by", "text"}
+        and isinstance(entry["by"], str)
+        and entry["by"]
+        and isinstance(entry["text"], str)
+        and entry["text"]
+        for entry in value.values()
+    )
+
+
+def check_pending_comments(fields: dict[str, Any]) -> None:
+    """Refuse pending comments that are not held comment ids mapped to an object naming their author and text."""
+    if not _held_comments(fields.get("pending_comments", {})):
+        raise ValueError("pending_comments must map comment ids to an object with by and text")
+
+
 def check_review_guards(expected: dict[str, Any]) -> None:
     """Refuse an if_match on review readers or review rounds in any shape other than the one the field holds."""
     if not _names(expected.get("review_readers", [])):
         raise ValueError("if_match review_readers must list reader names")
     if not _rounds(expected.get("review_rounds", {})):
         raise ValueError("if_match review_rounds must map round counter names to lists of round stamps")
+
+
+def check_pending_guards(expected: dict[str, Any]) -> None:
+    """Refuse an if_match on pending scope or pending comments in any shape other than the one the field holds."""
+    if not _names(expected.get("pending_scope", [])):
+        raise ValueError("if_match pending_scope must list held scope pieces")
+    if not _held_comments(expected.get("pending_comments", {})):
+        raise ValueError("if_match pending_comments must map comment ids to an object with by and text")
 
 
 def check_bools(fields: dict[str, Any]) -> None:
@@ -733,6 +774,32 @@ def _held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "description": task.get("description", ""), "pending_scope": pending}
 
 
+def _authorizes_scope(by: str, text: str) -> bool:
+    """Whether a comment authorizes scope the way trace_plan reads it: an "In scope:" line from the operator or a
+    master seat."""
+    from scripts.swarm.trace_plan import _authorizes  # pyright: ignore[reportPrivateUsage]
+
+    return _authorizes({"by": by, "text": text})
+
+
+def held_comment_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
+    """Defer an authorized "In scope:" comment on a task awaiting pull request checks into its pending comments, so
+    it reaches no relay, refocus or trace_plan authorization before release; any other comment is unaffected."""
+    if op["op"] != "add" or not op["thread"].startswith("tasks/") or not op["thread"].endswith("/comments"):
+        return False
+    if {"to", "notice", "outcome"} & op.keys():
+        return False
+    task = next((t for t in doc.get("tasks", []) if t["id"] == op["thread"].split("/")[1]), None)
+    by, text = op.get("by", "operator"), op.get("text", "")
+    if task is None or task.get("state") != "pr" or not _authorizes_scope(by, text):
+        return False
+    pending = task.setdefault("pending_comments", {})
+    if op["id"] not in pending:
+        pending[op["id"]] = {"by": by, "text": text}
+        ctx.dirty = True
+    return True
+
+
 def _update_fields(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     fields = _reopened(task, fields)
     fields = _held_scope(task, fields)
@@ -856,6 +923,19 @@ def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, A
     _apply_update(task, {**task, **staged}, staged, op, ctx)
 
 
+def _flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: OpContext) -> None:
+    """Add every comment a release settle carries back to the task's thread, under its original author, once the
+    settle clears pending_comments to empty; a write that leaves pending_comments untouched flushes nothing."""
+    if fields.get("pending_comments") != {} or not task.get("pending_comments"):
+        return
+    target, thread = f"tasks/{task['id']}", task.setdefault("comments", [])
+    for entry_id, entry in task["pending_comments"].items():
+        if any(e["id"] == entry_id for e in thread):
+            continue
+        thread.append({"id": entry_id, "by": entry["by"], "at": ctx.at, "text": entry["text"]})
+        ctx.record(entry["by"], "comment added", target, id=entry_id, text=entry["text"])
+
+
 def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     task_id = op["item"].split("/")[1]
     task = next((t for t in doc.get("tasks", []) if t["id"] == task_id), None)
@@ -866,6 +946,7 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return False
     op = _normalized(op)
     fields = _update_fields(task, op["fields"])
+    _flush_pending_comments(task, fields, ctx)
     after = {**task, **fields}
     check_lane(after)
     if refusal := _done_refusal(doc, op, after):

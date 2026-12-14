@@ -13,15 +13,43 @@ NEEDS = frozenset({"tick view"})
 READS = pass_domains("view") | hook_domains("doc")
 
 
-def _settled_scope(ledger: Any, inbox: Any, slug: str, task: dict[str, Any], pending: list[str]) -> str:
-    """Apply the last pending scope text as the task's description, clear its pending scope, tell its claimant."""
-    ledger.update_task(slug, task["id"], {"description": pending[-1], "pending_scope": []}, by=SENDER)
-    claimant = task.get("claimed_by")
-    text = f"Scope held on tasks/{task['id']} while its pull request checks ran is released:\n" + "\n".join(
-        f"- {piece}" for piece in pending
+def _settled_fields(pending: list[str]) -> dict[str, Any]:
+    """The task_update fields that consume an observed pending scope batch, carrying its latest description."""
+    fields: dict[str, Any] = {"pending_scope": [], "pending_comments": {}}
+    if pending:
+        fields["description"] = pending[-1]
+    return fields
+
+
+def _settled_text(task_id: str, pending: list[str], comments: dict[str, dict[str, str]]) -> str:
+    """The one message that discloses every piece a release carries, descriptions then comments, in order held."""
+    pieces = [*pending, *(entry["text"] for entry in comments.values())]
+    lines = "\n".join(f"- {piece}" for piece in pieces)
+    return f"Scope held on tasks/{task_id} while its pull request checks ran is released:\n{lines}"
+
+
+def _settled_scope(
+    ledger: Any,
+    inbox: Any,
+    slug: str,
+    task: dict[str, Any],
+    pending: list[str],
+    comments: dict[str, dict[str, str]],
+) -> str:
+    """Consume the observed pending scope batch atomically, keeping any later addition, and tell the claimant in
+    one message only once the consume lands; an addition made after the batch was read holds for the next pass."""
+    updated = ledger.update_task(
+        slug,
+        task["id"],
+        _settled_fields(pending),
+        by=SENDER,
+        if_match={"pending_scope": pending, "pending_comments": comments},
     )
+    if updated.get("pending_scope") or updated.get("pending_comments"):
+        return ""
+    claimant = task.get("claimed_by")
     if claimant:
-        inbox.send(SENDER, claimant, text)
+        inbox.send(SENDER, claimant, _settled_text(task["id"], pending, comments))
     return f"released pending scope on tasks/{task['id']}"
 
 
@@ -31,13 +59,15 @@ def _deliver_pending_scope(tick: Any, get: Callable[[str], Any]) -> list[str]:
     lines: list[str] = []
     for task in doc.get("tasks", []):
         pending: list[str] = task.get("pending_scope") or []
-        if not pending:
+        comments: dict[str, dict[str, str]] = task.get("pending_comments") or {}
+        if not pending and not comments:
             continue
         if task.get("state") == "pr" and task.get("pr_url"):
             found = view(task["pr_url"])
-            if found is None or not found.resolved:
+            if found is None or found.running or found.checks_pending:
                 continue
-        lines.append(_settled_scope(ledger, inbox, slug, task, pending))
+        if line := _settled_scope(ledger, inbox, slug, task, pending, comments):
+            lines.append(line)
     return lines
 
 
