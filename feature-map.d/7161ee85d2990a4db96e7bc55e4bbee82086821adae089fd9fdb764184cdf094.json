@@ -23,6 +23,8 @@
     "tests/tick/steps/test_pending_scope_hardening.py::test_pending_scope_step_declares_ledger_and_inbox_ports",
     "tests/tick/steps/test_pending_scope_hardening.py::test_pending_scope_step_uses_ports_without_raw_backends",
     "tests/swarm/test_pending_scope_receipts.py::test_release_receipts_are_valid_task_fields_and_compare_guards",
-    "tests/swarm/test_pending_scope_receipts.py::test_malformed_release_receipts_are_refused_in_fields_and_guards"
+    "tests/swarm/test_pending_scope_receipts.py::test_malformed_release_receipts_are_refused_in_fields_and_guards",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_scope_without_a_claimant_settles_without_a_notification",
+    "tests/tick/steps/test_pending_scope_hardening.py::test_completion_does_not_clear_a_newer_release_receipt"
   ]
 }

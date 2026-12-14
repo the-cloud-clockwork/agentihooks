@@ -182,6 +182,34 @@ def test_a_comments_only_compare_conflict_does_not_send_or_consume_scope() -> No
     assert delivery.messages == {}
     assert delivery.doc["tasks"][0]["pending_comments"]["later"]["text"] == "In scope: later"
 
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_scope_without_a_claimant_settles_without_a_notification() -> None:
+    delivery = Delivery([held(claimed_by="")])
+    assert delivery.run() == ["released pending scope on tasks/t1"]
+    assert delivery.messages == {}
+    assert delivery.doc["tasks"][0]["pending_release"] == {}
+    assert delivery.doc["tasks"][0]["pending_scope"] == []
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_completion_does_not_clear_a_newer_release_receipt() -> None:
+    release = {"id": "first", "address": "engineer@one", "text": "first scope"}
+    later = {"id": "later", "address": "engineer@two", "text": "later scope"}
+    delivery = Delivery([held(pending_scope=[], pending_comments={}, pending_release=release)])
+    update = delivery.update_task
+
+    def interleave(task_id: str, fields: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        delivery.doc["tasks"][0]["pending_release"] = later
+        return update(task_id, fields, **kwargs)
+
+    delivery.update_task = interleave
+    assert delivery.run() == []
+    assert delivery.doc["tasks"][0]["pending_release"] == later
+    assert delivery.messages == {"first": ("engineer@one", "first scope")}
+    delivery.update_task = update
+    assert delivery.run() == ["released pending scope on tasks/t1"]
+    assert delivery.messages["later"] == ("engineer@two", "later scope")
+
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_pending_scope_step_declares_ledger_and_inbox_ports() -> None:
