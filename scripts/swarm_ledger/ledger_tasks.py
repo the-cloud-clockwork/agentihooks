@@ -425,23 +425,8 @@ def check_review_rounds(fields: dict[str, Any]) -> None:
         raise ValueError("review_rounds must map round counter names to lists of round stamps")
 
 
-def _held_comments(value: object) -> bool:
-    """Whether a decoded JSON value maps held comment ids to an object naming their author and text."""
-    return _mapping(value) and all(
-        isinstance(entry, dict)
-        and set(entry) == {"by", "text"}
-        and isinstance(entry["by"], str)
-        and entry["by"]
-        and isinstance(entry["text"], str)
-        and entry["text"]
-        for entry in value.values()
-    )
-
-
 def check_pending_comments(fields: dict[str, Any]) -> None:
-    """Refuse pending comments that are not held comment ids mapped to an object naming their author and text."""
-    if not _held_comments(fields.get("pending_comments", {})):
-        raise ValueError("pending_comments must map comment ids to an object with by and text")
+    ports.swarm().delivery_scope.check_pending_comments(fields)
 
 
 def check_review_guards(expected: dict[str, Any]) -> None:
@@ -453,11 +438,7 @@ def check_review_guards(expected: dict[str, Any]) -> None:
 
 
 def check_pending_guards(expected: dict[str, Any]) -> None:
-    """Refuse an if_match on pending scope or pending comments in any shape other than the one the field holds."""
-    if not _names(expected.get("pending_scope", [])):
-        raise ValueError("if_match pending_scope must list held scope pieces")
-    if not _held_comments(expected.get("pending_comments", {})):
-        raise ValueError("if_match pending_comments must map comment ids to an object with by and text")
+    ports.swarm().delivery_scope.check_pending_guards(expected)
 
 
 def check_bools(fields: dict[str, Any]) -> None:
@@ -765,37 +746,11 @@ def _reopened(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
 
 
 def _held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
-    """Defer a description change on a task awaiting pull request checks into its pending scope instead of
-    applying it, unless the update itself is the settle that clears the pending scope."""
-    text = fields.get("description")
-    if text is None or task.get("state") != "pr" or "pending_scope" in fields or text == task.get("description", ""):
-        return fields
-    pending = [*task.get("pending_scope", []), text]
-    return {**fields, "description": task.get("description", ""), "pending_scope": pending}
-
-
-def _authorizes_scope(by: str, text: str) -> bool:
-    """Whether a comment authorizes scope the way trace_plan reads it: an "In scope:" line from the operator or a
-    master seat."""
-    return bool(ports.swarm().trace_plan._authorizes({"by": by, "text": text}))
+    return ports.swarm().delivery_scope.held_scope(task, fields)
 
 
 def held_comment_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
-    """Defer an authorized "In scope:" comment on a task awaiting pull request checks into its pending comments, so
-    it reaches no relay, refocus or trace_plan authorization before release; any other comment is unaffected."""
-    if op["op"] != "add" or not op["thread"].startswith("tasks/") or not op["thread"].endswith("/comments"):
-        return False
-    if {"to", "notice", "outcome"} & op.keys():
-        return False
-    task = next((t for t in doc.get("tasks", []) if t["id"] == op["thread"].split("/")[1]), None)
-    by, text = op.get("by", "operator"), op.get("text", "")
-    if task is None or task.get("state") != "pr" or not _authorizes_scope(by, text):
-        return False
-    pending = task.setdefault("pending_comments", {})
-    if op["id"] not in pending:
-        pending[op["id"]] = {"by": by, "text": text}
-        ctx.dirty = True
-    return True
+    return ports.swarm().delivery_scope.held_comment_op(doc, op, ctx, ports.swarm().trace_plan._authorizes)
 
 
 def _update_fields(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
@@ -922,16 +877,7 @@ def _stage_grading(task: dict[str, Any], fields: dict[str, Any], op: dict[str, A
 
 
 def _flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: OpContext) -> None:
-    """Add every comment a release settle carries back to the task's thread, under its original author, once the
-    settle clears pending_comments to empty; a write that leaves pending_comments untouched flushes nothing."""
-    if fields.get("pending_comments") != {} or not task.get("pending_comments"):
-        return
-    target, thread = f"tasks/{task['id']}", task.setdefault("comments", [])
-    for entry_id, entry in task["pending_comments"].items():
-        if any(e["id"] == entry_id for e in thread):
-            continue
-        thread.append({"id": entry_id, "by": entry["by"], "at": ctx.at, "text": entry["text"]})
-        ctx.record(entry["by"], "comment added", target, id=entry_id, text=entry["text"])
+    ports.swarm().delivery_scope.flush_pending_comments(task, fields, ctx)
 
 
 def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
@@ -1115,13 +1061,7 @@ def shared_refusal(doc: dict, task: dict) -> str:
 
 
 def fold_refusal(task: dict[str, Any], tasks: list[dict[str, Any]]) -> str:
-    """Refuse a task whose scope relates to a task already claimed or in pull request, naming it to fold into."""
-    delivery_batching = ports.swarm().delivery_batching
-    fold = delivery_batching.fold_target(task, {t["id"]: t for t in tasks})
-    if not fold:
-        return ""
-    other = next(t for t in tasks if t["id"] == fold)
-    return delivery_batching.fold_message(f"task {task['id']}", fold, other.get("state", "open"), "a new task")
+    return ports.swarm().delivery_scope.fold_refusal(task, tasks)
 
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:

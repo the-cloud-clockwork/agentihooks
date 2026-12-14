@@ -207,3 +207,9 @@ class Swarm(ports.Swarm):
         from scripts.swarm import trace_plan
 
         return trace_plan
+
+    @property
+    def delivery_scope(self) -> ModuleType:
+        from scripts.swarm import delivery_scope
+
+        return delivery_scope

@@ -18990,14 +18990,17 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3019",
       "behaviour": "scripts.swarm_ledger.ledger_tasks.apply and scripts.swarm_ledger.ledger_splits.apply refuse a task_add or task_split whose scope, by the same doc item, phase seam or overlapping territory relation scripts.swarm.delivery_batching.held already uses, reaches a task already claimed or in pull request, and name that task to fold the scope into instead; a review lane or kind task, a plan lane or kind task, a task carrying covers_job, or a critical task is exempt from the check.",
-      "seam": "scripts.swarm_ledger.ledger_tasks.fold_refusal and scripts.swarm_ledger.ledger_splits.fold_refusal through scripts.swarm.delivery_batching.fold_target and exempt",
+      "seam": "scripts.swarm.delivery_scope.fold_refusal through the ledger swarm port and scripts.swarm_ledger.ledger_splits.fold_refusal through scripts.swarm.delivery_batching.fold_target and exempt",
       "tests": [
         "tests/swarm_ledger/test_task_fold_scope.py::test_a_related_task_add_is_refused_and_names_the_fold_target",
         "tests/swarm_ledger/test_task_fold_scope.py::test_a_related_split_is_refused_and_names_the_fold_target",
         "tests/swarm_ledger/test_task_fold_scope.py::test_an_unrelated_task_add_still_passes",
         "tests/swarm_ledger/test_task_fold_scope.py::test_an_unrelated_split_still_passes",
         "tests/swarm_ledger/test_task_fold_scope.py::test_review_plan_covers_job_and_critical_tasks_are_exempt_from_the_fold_check",
-        "tests/swarm_ledger/test_task_fold_scope.py::test_a_split_of_a_critical_task_is_exempt_from_the_fold_check"
+        "tests/swarm_ledger/test_task_fold_scope.py::test_a_split_of_a_critical_task_is_exempt_from_the_fold_check",
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_names_the_related_inflight_target",
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_preserves_delivery_exceptions",
+        "tests/swarm/test_delivery_scope.py::test_fold_refusal_leaves_unrelated_work_unheld"
       ]
     },
     {
