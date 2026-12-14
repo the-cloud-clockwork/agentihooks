@@ -59,7 +59,7 @@ def test_equal_territories_in_separate_repositories_are_not_siblings() -> None:
 def test_deterministic_grouping_does_not_need_a_classifier(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     rows = [related("first"), related("second")]
     ledger = GroupLedger(rows)
-    monkeypatch.setattr(grouping, "confirm", lambda *_: None)
+    monkeypatch.setattr("hooks.classifier.runner.run", lambda *_, **__: pytest.fail("grouping asked the classifier"))
     grouping.group_pass(
         "sw",
         SwarmConfig("sw", "/repo", max_eng=0, max_ci=0, autonomy="delegate"),
@@ -68,6 +68,16 @@ def test_deterministic_grouping_does_not_need_a_classifier(store: Any, monkeypat
         doc(*rows),
     )
     assert ledger.groups == [("first", ["second"])]
+
+
+@pytest.mark.parametrize(("second_files", "groups"), [(9, [["first", "second"]]), (10, [])])
+@pytest.mark.feature("delivery-claim-time-folding")
+def test_grouping_skips_a_related_component_over_the_file_cap(second_files: int, groups: list[list[str]]) -> None:
+    first = related("first")
+    second = related("second")
+    first["intended_files"] = [f"scripts/first{n}.py" for n in range(11)]
+    second["intended_files"] = [f"scripts/second{n}.py" for n in range(second_files)]
+    assert ids(grouping.candidates(doc(first, second))) == groups
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
