@@ -5138,7 +5138,21 @@
         "tests/tick/steps/test_common.py::test_drop_leaves_a_task_whose_holder_waits_on_its_merge_to_the_merge_pass",
         "tests/tick/steps/test_common.py::test_drop_saves_no_merge_record_when_the_ledger_refuses_the_hand_over",
         "tests/tick/steps/test_common.py::test_drop_reads_no_wait_and_reopens_a_claimed_task",
-        "tests/tick/steps/test_common.py::test_drop_still_reopens_a_task_whose_holder_waits_on_anything_but_its_merge"
+        "tests/tick/steps/test_common.py::test_drop_still_reopens_a_task_whose_holder_waits_on_anything_but_its_merge",
+        "tests/tick/steps/test_common.py::test_drop_hands_a_merge_wait_over_while_its_pull_request_is_queued_merged_or_unread",
+        "tests/tick/steps/test_common.py::test_drop_leaves_a_row_released_by_its_finished_holder_to_the_merge_pass"
+      ]
+    },
+    {
+      "id": "swarm-tick-drop-lost-unqueued",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-roll-claim-leak",
+      "behaviour": "When the tick retires a holder lost before it finished, as a hive roll leaves one, and the task's pull request reads open and outside the merge queue, the drop reopens the task with the claimant cleared and the branch, pull request and seat kept, so a successor claims it: a holder waiting on its own merge gets no merge hand over, and a row already awaiting merge also clears awaiting and forgets its ready record. A finished holder released through swarm ready keeps its row with the merge pass.",
+      "seam": "The tick drop helper in scripts.tick.steps.common, reached from the reap step's hive gone path, the ready record and the task awaiting field",
+      "tests": [
+        "tests/tick/steps/test_common.py::test_drop_reopens_a_task_whose_holder_waits_on_the_merge_of_an_unqueued_pull_request",
+        "tests/tick/steps/test_common.py::test_drop_reopens_a_row_awaiting_merge_whose_lost_holder_left_its_pull_request_unqueued",
+        "tests/hive/test_reports.py::test_lost_hive_worker_reopens_its_task_awaiting_merge_while_the_pull_request_is_unqueued"
       ]
     },
     {
