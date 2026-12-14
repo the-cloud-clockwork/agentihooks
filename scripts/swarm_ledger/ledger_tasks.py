@@ -777,9 +777,7 @@ def _held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
 def _authorizes_scope(by: str, text: str) -> bool:
     """Whether a comment authorizes scope the way trace_plan reads it: an "In scope:" line from the operator or a
     master seat."""
-    from scripts.swarm.trace_plan import _authorizes  # pyright: ignore[reportPrivateUsage]
-
-    return _authorizes({"by": by, "text": text})
+    return bool(ports.swarm().trace_plan._authorizes({"by": by, "text": text}))
 
 
 def held_comment_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
