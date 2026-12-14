@@ -1562,3 +1562,17 @@ def test_client_uses_one_projected_relation_query(monkeypatch: pytest.MonkeyPatc
     target = urlsplit(calls[0][1])
     assert target.path == "tasks"
     assert parse_qs(target.query) == {"siblings": ["lead"], "fields": [",".join(delivery_relations.FIELDS)]}
+
+
+@pytest.mark.feature("delivery-queue-admission")
+def test_client_reads_the_ledger_members_as_one_collection(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str, bool]] = []
+    members = [{"id": "master@sw", "role": "orchestrator"}]
+
+    def resource(self: Any, slug: str, path: str, collection: bool = False) -> list[dict[str, Any]]:
+        calls.append((slug, path, collection))
+        return members
+
+    monkeypatch.setattr(ledger_client.LedgerClient, "_resource", resource)
+    assert ledger_client.LedgerClient().members("sw") == members
+    assert calls == [("sw", "members", True)]

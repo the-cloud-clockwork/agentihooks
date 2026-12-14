@@ -33,7 +33,8 @@
     "tests/swarm/test_delivery_batching.py::test_an_outage_approved_by_a_master_that_is_not_current_waives_nothing",
     "tests/swarm_ledger/test_task_state_guard.py::test_a_master_writer_that_is_not_the_current_master_cannot_record_an_outage",
     "tests/swarm_ledger/test_task_state_guard.py::test_the_current_master_passes_the_outage_writer_check",
-    "tests/swarm/test_delivery_batching.py::test_the_file_cap_and_floor_come_from_settings"
+    "tests/swarm/test_delivery_batching.py::test_the_file_cap_and_floor_come_from_settings",
+    "tests/swarm/test_delivery_batching.py::test_client_reads_the_ledger_members_as_one_collection"
   ],
   "rules": [
     "delivery-cli-journal-scope-bypass",
