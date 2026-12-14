@@ -71,9 +71,8 @@ def _check_transfer(op: dict[str, Any], lead: str, members: list[str]) -> None:
             if not isinstance(match, dict) or set(cast(dict[str, Any], match)) != set(FENCE):
                 raise ValueError("task_group if_match fences state, owner, claim generation and branch")
     transfers = op.get("transfers", {})
-    if not isinstance(transfers, dict) or not all(
-        isinstance(t, dict) for t in cast(dict[str, Any], transfers).values()
-    ):
+    entries: list[Any] = [*transfers.values()] if isinstance(transfers, dict) else []
+    if not isinstance(transfers, dict) or not all(isinstance(t, dict) for t in entries):
         raise ValueError("task_group transfers must record owner acknowledgments and proof")
 
 

@@ -1126,6 +1126,19 @@ def test_a_replayed_repair_of_a_listed_member_answers_applied() -> None:
     assert document == applied
 
 
+@pytest.mark.feature("delivery-claim-folding")
+def test_a_replay_onto_a_lead_with_earlier_members_answers_applied() -> None:
+    lead = related("lead", group_members=["old"])
+    old, member = related("old", merged_into="lead"), related("member")
+    guards = _fences(lead, old, member)
+    document = doc(lead, old, member)
+    assert _fold(document, ["member"], **guards) == (True, [])
+    assert lead["group_members"] == ["old", "member"]
+    applied = deepcopy(document)
+    assert _fold(document, ["member"], **guards) == (True, [])
+    assert document == applied
+
+
 class BatchLedger:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
