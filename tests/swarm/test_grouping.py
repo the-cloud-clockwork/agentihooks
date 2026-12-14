@@ -242,7 +242,8 @@ def test_a_component_across_repositories_is_skipped_and_the_next_one_groups() ->
 
 
 @pytest.mark.feature("delivery-claim-time-folding")
-def test_a_component_at_exactly_one_hundred_intended_files_groups() -> None:
+def test_a_component_at_exactly_one_hundred_intended_files_groups(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "CODEREVIEW_FILELIMIT", 100)
     first = [f"scripts/first_{n}.py" for n in range(50)]
     second = [f"scripts/second_{n}.py" for n in range(50)]
     found = grouping.candidates(doc(task("a", intended_files=first), task("b", intended_files=second)))
