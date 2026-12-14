@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
 import ledger_server as server  # noqa: E402
@@ -199,6 +201,55 @@ class ImportedCode(unittest.TestCase):
             self.assertTrue(
                 any(folder.is_relative_to(d) for d in server.CODE_DIRS), f"{folder} is not watched for reload"
             )
+
+
+
+@pytest.mark.feature("reload-backs-off-after-failed-successor")
+def test_each_failed_successor_doubles_the_wait_before_the_next_unrequested_reload_up_to_a_cap() -> None:
+    now = [100.0]
+    retry = server.ReloadRetry(clock=lambda: now[0])
+    assert [retry.failed() for _ in range(7)] == [30.0, 60.0, 120.0, 240.0, 480.0, 900.0, 900.0]
+    assert (retry.failures, retry.until) == (7, 1000.0)
+
+
+@pytest.mark.feature("reload-backs-off-after-failed-successor")
+def test_a_failed_successor_start_is_reported_with_its_count_and_wait(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = [100.0]
+    monkeypatch.setattr(server, "RELOAD_RETRY", server.ReloadRetry(clock=lambda: now[0]))
+    monkeypatch.setattr(server, "HANDOFF", {})
+    started = server.code_stamp((tmp_path,))
+    for _ in range(2):
+        assert server.reload_if_changed(1, FakeServer(), (tmp_path,), lambda *args, **kwargs: None, force=True) == started
+    assert capsys.readouterr().err == (
+        "reload: the successor never reported ready; this server keeps serving\n"
+        "reload: 1 failed successor; the next unrequested reload waits 30s\n"
+        "reload: the successor never reported ready; this server keeps serving\n"
+        "reload: 2 failed successors; the next unrequested reload waits 60s\n"
+    )
+    assert server.RELOAD_RETRY.until == 160.0
+
+
+@pytest.mark.feature("reload-backs-off-after-failed-successor")
+def test_the_watch_pass_skips_the_handoff_while_a_failed_successor_wait_runs_but_a_requested_reload_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [100.0]
+    seen = []
+    monkeypatch.setattr(server, "RELOAD_RETRY", server.ReloadRetry(clock=lambda: now[0], until=130.0))
+    monkeypatch.setattr(server, "HANDED", server.threading.Event())
+
+    def reload_if_changed(started: int, httpd: object, force: bool, loaded: str) -> int:
+        seen.append((now[0], force))
+        return started
+
+    monkeypatch.setattr(server, "reload_if_changed", reload_if_changed)
+    assert server.hand_over(5, FakeServer()) == 5
+    assert server.hand_over(5, FakeServer(), force=True) == 5
+    now[0] = 130.0
+    assert server.hand_over(5, FakeServer()) == 5
+    assert seen == [(100.0, True), (130.0, False)]
 
 
 if __name__ == "__main__":

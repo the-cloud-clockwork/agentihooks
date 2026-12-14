@@ -288,6 +288,14 @@ def test_the_adoption_override_serves_the_host_folder_as_the_host_user():
     ]
 
 
+@pytest.mark.feature("adopted-stack-resolves-like-the-workstation")
+@pytest.mark.parametrize("service", ["swarm", "api"])
+def test_the_adopted_host_network_services_resolve_names_through_the_workstation_resolver(service: str) -> None:
+    adopted = compose_file(stack_init.BUNDLED / "deploy" / "compose" / "adopt.yaml")["services"][service]
+    assert adopted["network_mode"] == "host"
+    assert "/etc/resolv.conf:/etc/resolv.conf:ro" in adopted["volumes"]
+
+
 @pytest.mark.feature("adopted-ledger-front-and-read-port")
 @pytest.mark.parametrize("tls", [False, True])
 def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_path: Path, tls: bool) -> None:

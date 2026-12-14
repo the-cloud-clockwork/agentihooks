@@ -18973,6 +18973,28 @@
         "delivery-phase-scope-bypass",
         "delivery-relation-normalization-bypass"
       ]
+    },
+    {
+      "id": "reload-backs-off-after-failed-successor",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-reload-stale",
+      "behaviour": "After a code reload successor fails to start, the ledger server reports the failure count and the wait, and its watch passes skip the handoff until a doubling wait capped at fifteen minutes passes, while a requested reload still tries at once.",
+      "seam": "ledger_server.reload_if_changed and ledger_server.hand_over against ReloadRetry",
+      "tests": [
+        "tests/swarm_ledger/test_reload.py::test_each_failed_successor_doubles_the_wait_before_the_next_unrequested_reload_up_to_a_cap",
+        "tests/swarm_ledger/test_reload.py::test_a_failed_successor_start_is_reported_with_its_count_and_wait",
+        "tests/swarm_ledger/test_reload.py::test_the_watch_pass_skips_the_handoff_while_a_failed_successor_wait_runs_but_a_requested_reload_does_not"
+      ]
+    },
+    {
+      "id": "adopted-stack-resolves-like-the-workstation",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-reload-stale",
+      "behaviour": "The adopted host network swarm and api services mount the workstation resolver file read only, so they resolve the swarm Postgres host the way the workstation does instead of through the resolver Docker copied at container creation.",
+      "seam": "the bundled adopt compose override, swarm and api volumes",
+      "tests": [
+        "tests/swarm/test_stack_init.py::test_the_adopted_host_network_services_resolve_names_through_the_workstation_resolver"
+      ]
     }
   ],
   "unmapped_rules": [
