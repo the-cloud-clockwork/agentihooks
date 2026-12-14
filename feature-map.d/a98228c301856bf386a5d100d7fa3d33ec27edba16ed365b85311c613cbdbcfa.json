@@ -1,0 +1,12 @@
+{
+  "id": "hold-scope-pending-pull-request-checks",
+  "origin": "regression",
+  "behaviour": "A task_update that changes description on a task in ledger state pr defers the new text onto the task's pending_scope list instead of applying it, so the claimant's session never sees it through the refocus hook while the pull request's checks might still be running; a description change on a task not in pr state still applies at once, and a settle write that names pending_scope in the same op bypasses the hold and applies its description directly.",
+  "seam": "scripts.swarm_ledger.ledger_tasks._held_scope, called from _update_fields on every task_update",
+  "tests": [
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_description_change_on_a_pr_task_is_held_as_pending_scope",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_second_description_change_while_held_appends_to_the_pending_list",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_description_change_off_pr_state_applies_at_once",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_the_settle_write_applies_its_description_and_clears_pending_scope"
+  ]
+}

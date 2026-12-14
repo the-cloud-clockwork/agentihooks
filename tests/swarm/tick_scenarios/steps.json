@@ -6,6 +6,9 @@
   "codex hook order": [
    "running"
   ],
+  "deliver pending scope": [
+   "running"
+  ],
   "doc items map": [
    "running"
   ],

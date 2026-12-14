@@ -69,6 +69,7 @@ UPDATABLE = (
     "recovery",
     "review_rounds",
     "review_readers",
+    "pending_scope",
 )
 BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
 HARNESSES = ("", "claude", "codex")
@@ -100,6 +101,7 @@ LIST_FIELDS = (
     "seams",
     "intended_files",
     "review_readers",
+    "pending_scope",
 )
 OVERLAY_CAP = 3
 BRANCH_RE = re.compile(r"^(?!-)\S*$")
@@ -721,8 +723,19 @@ def _reopened(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "pr_url": "", "past_pulls": [*task.get("past_pulls", []), task["pr_url"]]}
 
 
+def _held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+    """Defer a description change on a task awaiting pull request checks into its pending scope instead of
+    applying it, unless the update itself is the settle that clears the pending scope."""
+    text = fields.get("description")
+    if text is None or task.get("state") != "pr" or "pending_scope" in fields or text == task.get("description", ""):
+        return fields
+    pending = [*task.get("pending_scope", []), text]
+    return {**fields, "description": task.get("description", ""), "pending_scope": pending}
+
+
 def _update_fields(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     fields = _reopened(task, fields)
+    fields = _held_scope(task, fields)
     if "contract" in fields:
         fields = {**fields, "contract": {**(task.get("contract") or {}), **fields["contract"]}}
     if (
