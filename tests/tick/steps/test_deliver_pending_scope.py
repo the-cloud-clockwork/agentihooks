@@ -81,7 +81,7 @@ def _get(doc: dict[str, Any], view: Callable[[str], Any], ledger: Any, inbox: Fa
 
 
 def _settled(state: str, **fields: Any) -> PullRequest:
-    return PullRequest(state, None, None, False, **fields)
+    return PullRequest(state, None, None, **{"red": False, **fields})
 
 
 TASK = {
