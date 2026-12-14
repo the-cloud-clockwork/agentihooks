@@ -303,6 +303,19 @@ def test_only_a_pushed_commit_inside_the_head_and_graded_green_counts_as_an_earl
     assert discover_changes(tmp_path, bases, "HEAD") == own
 
 
+@pytest.mark.feature("ci-direct-dev-push-fully-graded")
+def test_a_dev_push_grades_its_own_lines_from_the_commit_before_the_push(tmp_path: Path) -> None:
+    from scripts.ci_mutation.scope import discover_changes, own_bases
+
+    git, commit = _repo(tmp_path)
+    before = commit("dev.py", "a = 1\n")
+    commit("own.py", "def f():\n    return 1\n")
+    git("update-ref", "refs/remotes/origin/dev", "HEAD")
+    bases = own_bases(tmp_path, before, "HEAD")
+    assert bases == [before]
+    assert discover_changes(tmp_path, bases, "HEAD") == {"hooks/own.py": {1, 2}}
+
+
 def test_a_line_left_as_the_given_base_had_it_is_never_graded(tmp_path):
     from scripts.ci_mutation.scope import discover_changes
 

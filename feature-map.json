@@ -8398,6 +8398,16 @@
       ]
     },
     {
+      "id": "ci-direct-dev-push-fully-graded",
+      "origin": "inventory",
+      "behaviour": "A push to dev that did not come from the merge queue runs lint, lint-actions, type-gate, semgrep, test-count and the mutation chain beside the unit shards, mutating the lines changed since the push's before commit and grading them with the grader at that commit; a merge queue push, whose tree its pull request and merge group already graded, skips them.",
+      "seam": "Tests workflow job conditions and mutation base and grader expressions; scripts.ci_mutation.scope.own_bases",
+      "tests": [
+        "tests/test_ci_workflow.py::test_a_direct_dev_push_runs_the_gates_and_mutation_a_queue_push_already_had_from_the_pull_request",
+        "tests/test_ci_mutation_scope.py::test_a_dev_push_grades_its_own_lines_from_the_commit_before_the_push"
+      ]
+    },
+    {
       "id": "gate-protected-waits-out-a-held-tests-run",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-protected-waits-jobs",
