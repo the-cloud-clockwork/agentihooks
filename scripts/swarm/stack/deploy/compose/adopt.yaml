@@ -25,6 +25,7 @@ services:
       - ${SWARM_ADOPT_LEDGER_DIR}:${SWARM_ADOPT_LEDGER_DIR}
       - ${SWARM_ADOPT_HOME}/.agentihooks:${SWARM_ADOPT_HOME}/.agentihooks
       - ${SWARM_ADOPT_CODE}:${SWARM_ADOPT_CODE}:ro
+      - /etc/resolv.conf:/etc/resolv.conf:ro
     mem_limit: 1536m
     memswap_limit: 1536m
     cpus: 2
@@ -61,6 +62,7 @@ services:
       - ${SWARM_ADOPT_LEDGER_DIR}:${SWARM_ADOPT_LEDGER_DIR}
       - ${SWARM_ADOPT_HOME}/.agentihooks:${SWARM_ADOPT_HOME}/.agentihooks
       - ${SWARM_ADOPT_CODE}:${SWARM_ADOPT_CODE}:ro
+      - /etc/resolv.conf:/etc/resolv.conf:ro
     mem_limit: 1536m
     memswap_limit: 1536m
     cpus: 2

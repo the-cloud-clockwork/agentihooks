@@ -285,7 +285,16 @@ def test_the_adoption_override_serves_the_host_folder_as_the_host_user():
         "${SWARM_ADOPT_LEDGER_DIR}:${SWARM_ADOPT_LEDGER_DIR}",
         "${SWARM_ADOPT_HOME}/.agentihooks:${SWARM_ADOPT_HOME}/.agentihooks",
         "${SWARM_ADOPT_CODE}:${SWARM_ADOPT_CODE}:ro",
+        "/etc/resolv.conf:/etc/resolv.conf:ro",
     ]
+
+
+@pytest.mark.feature("adopted-stack-resolves-like-the-workstation")
+@pytest.mark.parametrize("service", ["swarm", "api"])
+def test_the_adopted_host_network_services_resolve_names_through_the_workstation_resolver(service: str) -> None:
+    adopted = compose_file(stack_init.BUNDLED / "deploy" / "compose" / "adopt.yaml")["services"][service]
+    assert adopted["network_mode"] == "host"
+    assert "/etc/resolv.conf:/etc/resolv.conf:ro" in adopted["volumes"]
 
 
 @pytest.mark.feature("adopted-ledger-front-and-read-port")
