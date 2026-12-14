@@ -201,6 +201,20 @@ def test_the_announced_protected_workflow_reports_through_the_resolver() -> None
     assert candidate["permissions"]["checks"] == "read"
 
 
+@pytest.mark.feature("gate-required-waits-for-aggregator")
+def test_the_live_protected_workflow_holds_gate_required_until_the_aggregator_concludes() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/gate-protected.yml").read_text())
+    steps = workflow["jobs"]["grade"]["steps"]
+    direct = [step for step in steps if "statuses/$HEAD_SHA" in step.get("run", "")]
+    assert [step["name"] for step in direct] == ["Mark Gate Required pending on the head"]
+    assert all("state=pending" in step["run"] for step in direct)
+    report = steps[-1]
+    assert report["if"] == "${{ always() }}"
+    assert "python -m scripts.gate_required_status" in report["run"]
+    assert '--protected "$protected"' in report["run"]
+    assert workflow["permissions"]["checks"] == "read"
+
+
 @pytest.mark.parametrize(
     "argv",
     [
