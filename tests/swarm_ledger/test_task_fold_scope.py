@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,40 +19,46 @@ FOLD = (
 
 
 @pytest.fixture(autouse=True)
-def ledger_dir(tmp_path, monkeypatch):
+def ledger_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
     content = {"title": "Demo", "overview": "o", "sources": [], "phases": [{"title": "one", "description": "d"}]}
     html_path, _ = legacy_page.paths(SLUG, core)
     html_path.write_text(legacy_page.render(new_ledger.build_doc(content), SLUG, 8765), encoding="utf-8")
     core.sync(SLUG, ops=[_add_op("owner", "Owner task", n=0, lane="eng", phase="p1", **RELATED)])
-    update("owner", {"state": "claimed", "claimed_by": "engineer@abcdef-0001"})
 
 
-def _add_op(task_id, title, n=0, **fields):
+def _add_op(task_id: str, title: str, n: int = 0, **fields: Any) -> dict[str, Any]:
     return {"op": "task_add", "id": f"add-{task_id}-{n}", "by": "swarm", "task": task_id, "title": title, **fields}
 
 
-def add(task_id, n=0, **fields):
+def add(task_id: str, n: int = 0, **fields: Any) -> tuple[dict[str, Any], list[str]]:
     fields.setdefault("phase", "p1")
     return core.sync(SLUG, ops=[_add_op(task_id, "x", n=n, **fields)])
 
 
-def update(task_id, fields, by="swarm", n=0):
+def update(task_id: str, fields: dict[str, Any], by: str = "swarm", n: int = 0) -> tuple[dict[str, Any], list[str]]:
     op = {"op": "task_update", "id": f"u-{task_id}-{n}", "by": by, "item": f"tasks/{task_id}", "fields": fields}
     return core.sync(SLUG, ops=[op])
 
 
-def split(task_id, halves, by=MASTER, n=1):
+def split(task_id: str, halves: list[str], by: str = MASTER, n: int = 1) -> tuple[dict[str, Any], list[str]]:
     op = {"op": "task_split", "id": f"split-{n}", "by": by, "item": f"tasks/{task_id}", "halves": halves}
     return core.sync(SLUG, ops=[op])
 
 
-def row(state, task_id):
+def row(state: dict[str, Any], task_id: str) -> dict[str, Any]:
     return next(t for t in state["tasks"] if t["id"] == task_id)
 
 
+def claim_owner() -> tuple[dict[str, Any], list[str]]:
+    return update("owner", {"state": "claimed", "claimed_by": "engineer@abcdef-0001"})
+
+
 @pytest.mark.feature("fold-scope-in-flight")
-def test_a_related_task_add_is_refused_and_names_the_fold_target():
+def test_a_related_task_add_is_refused_and_names_the_fold_target() -> None:
+    state, rejected = claim_owner()
+    assert rejected == []
+    assert row(state, "owner")["state"] == "claimed"
     state, rejected = add("rival", lane="eng", **RELATED)
     assert rejected == ["add-rival-0"]
     assert state["_meta"]["warnings"] == [FOLD.format(subject="task rival", verb="a new task")]
@@ -59,8 +66,15 @@ def test_a_related_task_add_is_refused_and_names_the_fold_target():
 
 
 @pytest.mark.feature("fold-scope-in-flight")
-def test_a_related_split_is_refused_and_names_the_fold_target():
-    add("mine", lane="eng", **RELATED)
+def test_a_related_split_is_refused_and_names_the_fold_target() -> None:
+    state, rejected = add("mine", lane="eng", territory=["scripts/other"], repository_ids=["github.com/o/other"])
+    assert rejected == []
+    assert "mine" in [t["id"] for t in state["tasks"]]
+    state, rejected = claim_owner()
+    assert rejected == []
+    assert row(state, "owner")["state"] == "claimed"
+    state, rejected = update("mine", RELATED)
+    assert rejected == []
     state, rejected = split("mine", ["compatibility", "repair"])
     assert rejected == ["split-1"]
     assert "split" not in row(state, "mine")
@@ -68,14 +82,14 @@ def test_a_related_split_is_refused_and_names_the_fold_target():
 
 
 @pytest.mark.feature("fold-scope-in-flight")
-def test_an_unrelated_task_add_still_passes():
+def test_an_unrelated_task_add_still_passes() -> None:
     state, rejected = add("lone", lane="eng", territory=["scripts/other"], repository_ids=["github.com/o/other"])
     assert rejected == []
     assert "lone" in [t["id"] for t in state["tasks"]]
 
 
 @pytest.mark.feature("fold-scope-in-flight")
-def test_an_unrelated_split_still_passes():
+def test_an_unrelated_split_still_passes() -> None:
     add("alone", lane="eng", territory=["scripts/other"], repository_ids=["github.com/o/other"])
     state, rejected = split("alone", ["compatibility", "repair"])
     assert rejected == []
@@ -93,15 +107,20 @@ def test_an_unrelated_split_still_passes():
     ids=["review-lane", "plan-lane", "covers-job", "critical"],
 )
 @pytest.mark.feature("fold-scope-in-flight")
-def test_review_plan_covers_job_and_critical_tasks_are_exempt_from_the_fold_check(fields):
+def test_review_plan_covers_job_and_critical_tasks_are_exempt_from_the_fold_check(fields: dict[str, Any]) -> None:
+    state, rejected = claim_owner()
+    assert rejected == []
     state, rejected = add("exempt", **{**RELATED, **fields})
     assert rejected == []
     assert "exempt" in [t["id"] for t in state["tasks"]]
 
 
 @pytest.mark.feature("fold-scope-in-flight")
-def test_a_split_of_a_critical_task_is_exempt_from_the_fold_check():
-    add("urgent", lane="eng", kind="code", critical=True, follow_up=True, **RELATED)
+def test_a_split_of_a_critical_task_is_exempt_from_the_fold_check() -> None:
+    state, rejected = claim_owner()
+    assert rejected == []
+    state, rejected = add("urgent", lane="eng", kind="code", critical=True, follow_up=True, **RELATED)
+    assert rejected == []
     state, rejected = split("urgent", ["compatibility", "repair"])
     assert rejected == []
     assert row(state, "urgent")["split"] == ["compatibility", "repair"]
