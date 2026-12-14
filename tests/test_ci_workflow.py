@@ -1012,13 +1012,13 @@ def test_shards_wait_only_on_the_durations_lookup() -> None:
         ["test-count", "select", "reuse", "admission", "queue-order"],
     )
     assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority", "queue-order"]
-    assert jobs["lint"]["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
+    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-verdict"])
 
 
 def test_full_suite_collection_starts_beside_selection_and_feeds_split():
     jobs = _workflow()["jobs"]
     collect = jobs["collect"]
-    assert collect["needs"] == jobs["select"]["needs"]
+    assert collect["needs"] == ["admission", "queue-order"]
     assert "needs.select" not in collect["if"]
     assert collect["strategy"]["matrix"] == {"python-version": ["3.12"]}
     assert jobs["split"]["strategy"]["matrix"] == collect["strategy"]["matrix"]
@@ -1509,7 +1509,7 @@ def test_only_an_unsharded_session_hands_over_its_own_tests(monkeypatch):
 
 def test_dev_push_refreshes_stored_durations_unless_the_run_was_cancelled():
     job = _workflow()["jobs"]["refresh-durations"]
-    assert job["needs"] == ["unit", "lint", "shard-check"]
+    assert job["needs"] == ["unit"]
     assert job["if"] == "${{ !cancelled() && github.event_name == 'push' }}"
     assert job["permissions"] == {"contents": "read"}
     steps = job["steps"]

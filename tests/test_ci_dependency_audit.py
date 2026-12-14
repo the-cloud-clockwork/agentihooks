@@ -246,7 +246,7 @@ def test_dependency_audit_is_a_lint_step_graded_by_the_base() -> None:
     job = jobs["lint-actions"]
     assert "dependency-audit" not in jobs
     assert "lint-actions" in jobs["gate-required"]["needs"]
-    assert job["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
+    assert job["needs"] in (["admission"], ["admission", "lab-verdict"])
     assert job["if"] in (
         "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
         "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",

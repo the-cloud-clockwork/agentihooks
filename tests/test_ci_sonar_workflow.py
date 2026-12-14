@@ -46,7 +46,7 @@ def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
     gate = next(step for step in sonar["steps"] if step.get("name") == "SonarQube Quality Gate")
     assert "if" not in gate
     assert not gate.get("continue-on-error")
-    assert jobs["lint"]["needs"] in (["reuse"], ["reuse", "admission"], ["reuse", "admission", "lab-verdict"])
+    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-verdict"])
     assert jobs["unit"]["needs"] == ["split", "select", "reuse", "admission", "lab-authority", "queue-order"]
 
 
