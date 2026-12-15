@@ -5956,7 +5956,7 @@ def main() -> None:
     if _argv[:1] == ["enforcement"] and "--matcher" in _argv[2:]:
         _at = _argv.index("--matcher", 2)
         _argv[1:1] = [_argv.pop(_at) for _ in range(min(2, len(_argv) - _at))]
-    for _option in ("--type", "--path"):
+    for _option in ("--type", "--path", "--ttl"):
         if _argv[:1] == ["enforcement"] and _option in _argv[2:]:
             _at = _argv.index(_option, 2)
             _argv[1:1] = [_argv.pop(_at) for _ in range(min(2, len(_argv) - _at))]

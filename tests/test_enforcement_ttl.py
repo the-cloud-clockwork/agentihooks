@@ -152,3 +152,15 @@ def test_the_operator_check_fails_closed_when_the_identity_cannot_be_read(monkey
 
     monkeypatch.setattr(base.Who, "from_env", unread)
     assert ttl.is_operator({}) is False
+
+
+@pytest.mark.feature("instruction-ttl-enforcements")
+@pytest.mark.parametrize("words", [["--ttl", "30d", "long rule"], ["long rule", "--ttl", "30d"]])
+def test_enforcement_set_takes_the_ttl_flag_before_or_after_the_text(
+    store: Path, monkeypatch: pytest.MonkeyPatch, words: list[str]
+) -> None:
+    monkeypatch.setattr(ttl, "is_operator", lambda environ=None: True)
+    _run(monkeypatch, "enforcement", "set", *words)
+    entry = json.loads(store.read_text())["enforcements"][0]
+    assert entry["message"] == "long rule"
+    assert ttl.to_ms(entry["ends_at"]) == NOW + 30 * ttl.DAY_MS
