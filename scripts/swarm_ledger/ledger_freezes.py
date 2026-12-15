@@ -25,7 +25,7 @@ AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
 DISPATCH = "dispatch"
 FULL = "full"
 FIELDS = {
-    "freeze_set": ("verb", "target", "reason", "quote", "position", "only", "lock"),
+    "freeze_set": ("verb", "target", "reason", "quote", "position", "only", "lock", "ttl_ms"),
     "freeze_clear": ("target", "reason", "quote"),
     "freeze_expire": (),
 }
@@ -91,6 +91,8 @@ def check(op: dict[str, Any]) -> None:
         raise ValueError("reason and quote must be text")
     if "lock" in op and op["lock"] not in LOCKS:
         raise ValueError("lock is on or off")
+    if "ttl_ms" in op and (type(op["ttl_ms"]) is not int or op["ttl_ms"] < 1):
+        raise ValueError("ttl_ms is a positive count of milliseconds")
 
 
 def autonomy(slug: str) -> str:
@@ -216,6 +218,11 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words
     if not selector(target) and target not in graph:
         ctx.refused.append(f"{op['op']} refused: target {target} does not exist")
         return False
+    try:
+        _ends(op, ctx, by)
+    except ttl.TtlError as error:
+        ctx.refused.append(f"{op['op']} refused: {error}")
+        return False
     verb: str = op["verb"]
     if verb == "focus" and (refusal := _focus_refusal(doc, op, graph, by, words)):
         ctx.refused.append(refusal)
@@ -268,10 +275,15 @@ def _row(op: dict[str, Any], ctx: OpContext, by: str, words: str) -> dict[str, A
     """A new freeze row; an operator ordered write locks it with his words unless it claims lock off."""
     row: dict[str, Any] = {"id": op["id"], "verb": op["verb"], "target": op["target"], "by": by, "at": ctx.at}
     row["reason"] = op.get("reason", "")
-    row["ends_at"] = ctx.at + LIFETIME_MS
+    row["ends_at"] = _ends(op, ctx, by)
     if ordered(by, words) and op.get("lock") != "off":
         row = {**row, **({"quote": words} if words else {}), "locked": True}
     return row
+
+
+def _ends(op: dict[str, Any], ctx: OpContext, by: str) -> int:
+    """When the row the op writes ends: seven days out, or its ttl_ms out, above seven days for the operator only."""
+    return ttl.ends_at(ctx.at, op.get("ttl_ms"), operator=by == "operator")
 
 
 def _held(row: dict[str, Any], op: dict[str, Any], index: _WriteIndex) -> bool:

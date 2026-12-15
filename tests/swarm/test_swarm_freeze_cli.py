@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from scripts import ttl
 from scripts.gates import Who
 from scripts.swarm import clearance, cli, naming
 from scripts.swarm.ledger_client import FreezeWords, LedgerClient
@@ -74,6 +75,21 @@ def test_the_master_without_the_operators_words_is_refused(swarm, monkeypatch, c
     assert capsys.readouterr().err == (
         "swarm: below full autonomy the master writes freezes only with the operator's words: pass them with --quote\n"
     )
+
+
+@pytest.mark.feature("swarm-freeze-expiry")
+@pytest.mark.parametrize("verb", ["freeze", "focus"])
+def test_only_the_operator_writes_a_freeze_living_past_seven_days(swarm, monkeypatch, capsys, verb):
+    _, ledger = swarm
+    written: list[int] = []
+    ledger.freeze = lambda slug, verb, target, by, words: written.append(words.ttl_ms)
+    acting(monkeypatch, MASTER, "demo")
+    assert cli.main(["demo", verb, "plans/a", "--quote", "hold it", "--ttl", "30d"]) == 1
+    assert written == []
+    assert ttl.REFUSAL in capsys.readouterr().err
+    acting(monkeypatch)
+    assert cli.main(["demo", verb, "plans/a", "--ttl", "30d"]) == 0
+    assert written == [30 * ttl.DAY_MS]
 
 
 @pytest.mark.parametrize("verb", ["freeze", "focus", "unfreeze"])
