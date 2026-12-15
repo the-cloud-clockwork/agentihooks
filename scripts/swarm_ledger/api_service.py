@@ -503,7 +503,7 @@ def doctor_phrase(slug: str, state: dict[str, Any]) -> None:
 
 def write_gate(slug: str) -> Any:
     """Every op write: masters fenced to the items they own, page chat to the front door, asks of the operator behind
-    the blocker protocol, inside the talk budget."""
+    the blocker protocol, each worker talk write counted."""
     swarm: Any = ports.swarm()
     protocol = ledger_blockers.Gate(slug, talk.Budget(slug))
     return swarm.master_fence.Fence(slug, swarm.front_door.Door(slug, protocol))

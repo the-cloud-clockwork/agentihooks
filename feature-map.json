@@ -567,8 +567,8 @@
       "id": "reviewer-worker-gates",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-rv-lane-gates",
-      "behaviour": "The review lane receives the existing build, push stop, one push, claim stop, quiet, watch and talk worker checks. Stall watch reports stale reviewer pull request claims and ready unclaimed review work in a full lane, while existing workers keep their checks.",
-      "seam": "The seven worker gate decisions, quiet_pass and stall_watch.stall_pass with worker lane records",
+      "behaviour": "The review lane receives the existing build, push stop, one push, claim stop, quiet and watch worker checks, and its talk writes are counted like eng and ci. Stall watch reports stale reviewer pull request claims and ready unclaimed review work in a full lane, while existing workers keep their checks.",
+      "seam": "The six worker gate decisions, the talk count, quiet_pass and stall_watch.stall_pass with worker lane records",
       "tests": [
         "tests/gates/test_build.py::test_worker_lanes_cannot_edit_outside_their_plan",
         "tests/gates/test_claim_stop.py::test_worker_lanes_cannot_stop_with_an_unfinished_claim",
@@ -576,7 +576,7 @@
         "tests/gates/test_push_stop.py::test_worker_lanes_cannot_stop_with_uncommitted_work",
         "tests/gates/test_quiet.py::test_worker_lanes_raise_the_quiet_claim_flag",
         "tests/gates/test_watch.py::test_worker_lanes_cannot_exceed_the_watch_budget",
-        "tests/gates/test_talk_review.py::test_worker_lanes_cannot_talk_past_the_budget",
+        "tests/gates/test_talk_review.py::test_worker_lanes_talk_past_the_budget_and_are_counted",
         "tests/gates/test_stall_watch_review.py::test_full_worker_lanes_report_unclaimed_work",
         "tests/gates/test_stall_watch_review.py::test_a_stale_review_claim_with_a_pull_request_is_reported"
       ]
@@ -2379,8 +2379,6 @@
       "seam": "The tick drop helper, the stall watchdog and the hub lifecycle exit settle reopen, then Admission.admit for the task's next life",
       "tests": [
         "tests/hub/test_seat_continuity.py::test_a_reclaimed_tasks_successor_takes_the_leavers_seat_and_its_mail",
-        "tests/swarm/test_stall_watch.py::test_a_watchdog_reopen_keeps_the_leavers_seat_for_the_next_life",
-        "tests/swarm/test_stall_watch.py::test_a_watchdog_reopen_saves_no_seat_when_the_leaver_was_not_dropped",
         "tests/hub/test_seat_continuity.py::test_a_hub_exit_keeps_the_leavers_seat_only_when_it_reopens_the_task"
       ]
     },
@@ -2538,8 +2536,7 @@
         "tests/swarm/test_readiness.py::test_threads_asking_for_one_new_revision_fetch_the_export_once",
         "tests/swarm/test_readiness.py::test_one_swarms_fetch_never_waits_for_another_swarms_fetch",
         "tests/hub/test_runner.py::test_one_hub_process_hands_one_ledger_copy_to_admission_readiness_and_preemption",
-        "tests/hub/test_preemption.py::test_a_handed_ledger_copy_preempts_with_the_store_the_pass_connects",
-        "tests/hub/test_admission_claim_cap.py::test_the_claim_cap_reads_only_the_launch_rows_of_its_task"
+        "tests/hub/test_preemption.py::test_a_handed_ledger_copy_preempts_with_the_store_the_pass_connects"
       ]
     },
     {
@@ -2551,8 +2548,7 @@
       "tests": [
         "tests/swarm/test_readiness.py::test_a_reader_handed_an_older_revision_keeps_the_newer_copy_and_fetches_nothing",
         "tests/swarm/test_readiness.py::test_a_reader_waiting_behind_a_fetch_reads_the_revision_current_at_its_turn",
-        "tests/swarm/test_readiness.py::test_a_readers_change_to_its_task_rows_never_reaches_the_shared_copy",
-        "tests/hub/test_admission_claim_cap.py::test_a_claim_cap_block_leaves_the_shared_ledger_copy_as_the_ledger_exported_it"
+        "tests/swarm/test_readiness.py::test_a_readers_change_to_its_task_rows_never_reaches_the_shared_copy"
       ]
     },
     {
@@ -2745,7 +2741,6 @@
         "tests/hub/test_offer_quota.py::test_a_claude_offer_is_held_before_claim_until_its_account_has_a_seat",
         "tests/hub/test_offer_quota.py::test_a_mixed_offer_waits_for_either_harness_without_spending_a_claim_life",
         "tests/hub/test_offer_quota.py::test_an_offer_no_harness_may_take_is_refused_before_any_account_read_or_claim",
-        "tests/hub/test_offer_quota.py::test_a_claim_cap_refusal_stops_before_reading_account_seats",
         "tests/hive/test_offer_quota.py::test_full_account_offers_keep_their_owner_generation_and_delivery_until_a_seat_returns",
         "tests/swarm/test_offer_quota.py::test_a_fresh_admitted_runtime_reads_accounts_before_launching_required_claude",
         "tests/swarm/test_offer_quota.py::test_a_mixed_admitted_offer_uses_codex_when_only_codex_has_an_account_seat",
@@ -4118,7 +4113,6 @@
         "tests/hub/test_readiness.py::test_each_readiness_pass_prints_one_line_per_swarm_with_its_offer_count",
         "tests/hub/test_admission.py::test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wait",
         "tests/hub/test_admission.py::test_an_admission_held_by_another_hive_prints_one_refusal_line",
-        "tests/hub/test_admission.py::test_an_admission_while_claims_are_stopped_prints_one_refusal_line",
         "tests/hub/test_admission.py::test_an_admission_for_a_withdrawn_offer_prints_its_withdrawal_reason",
         "tests/hub/test_admission.py::test_an_admission_whose_claim_another_holder_took_prints_one_refusal_line",
         "tests/hub/test_admission.py::test_an_admitted_offer_prints_no_refusal_line"
@@ -6118,11 +6112,10 @@
     {
       "id": "swarm-claim-lives",
       "origin": "inventory",
-      "behaviour": "Every claim the tick makes spends one agent life; a fourth claim is refused and the task blocked for the master.",
-      "seam": "The claims gate in scripts.gates.claims on the tick claim path",
+      "behaviour": "Every claim spends one agent life and hub admission admits every life; no gate refuses a claim for its count, whatever claims mode a swarm config still stores.",
+      "seam": "scripts.hub.admission.Admission.admit and the claim lives count in RedisStore.claims",
       "tests": [
-        "tests/hub/test_admission.py::test_events_admission_blocks_spent_claim_lives_before_creating_an_execution",
-        "tests/hub/test_admission.py::test_events_admission_preserves_the_third_life_and_nonblocking_gate_modes"
+        "tests/hub/test_admission.py::test_events_admission_admits_every_life_whatever_claims_mode_is_stored"
       ]
     },
     {
@@ -8076,6 +8069,8 @@
       "behaviour": "A live idle master whose pane shows a Claude login that reached its time limit on a whole line is recycled in its seat on the next tick, whatever the reset gate mode and with no operator item waiting; its relaunch releases a stored master login slot that fails its native check and takes the next stored slot before any browser authorization.",
       "seam": "pane.login_limit; master_prompt_stall.run; master_claude_login.prepare_launch and prepare with skipped slots; semgrep incident rule master-login-check-skips-slots",
       "tests": [
+        "tests/swarm/test_master_prompt_stall.py::test_master_not_live_stays",
+        "tests/swarm/test_master_prompt_stall.py::test_stopping_swarm_is_left_to_its_stop",
         "tests/swarm/test_pane.py::test_login_limit_reports_the_claude_login_texts",
         "tests/swarm/test_pane.py::test_login_limit_ignores_other_text_and_harnesses",
         "tests/swarm/test_pane.py::test_login_limit_ignores_an_old_error_far_above_the_latest_lines",
@@ -12409,11 +12404,9 @@
       "id": "tick-spawn-metrics-processes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fu-spawn-pass-ports",
-      "behaviour": "The spawn pass writes its claim cap and dispatcher gate log rows and its dispatch metrics rows only through the Tools metrics port, and reads a launched Codex agent's process only through a processes port rescan: the gate log write is a metrics write a step must declare, the spawn step declares it and hands the pass its metrics and processes ports under the recording deadline, a failed metrics emit reports like the outbox, and helpers run outside a step use this host's gate log and process table.",
+      "behaviour": "The spawn pass writes its dispatcher gate log rows and its dispatch metrics rows only through the Tools metrics port, and reads a launched Codex agent's process only through a processes port rescan: the gate log write is a metrics write a step must declare, the spawn step declares it and hands the pass its metrics and processes ports under the recording deadline, a failed metrics emit reports like the outbox, and helpers run outside a step use this host's gate log and process table.",
       "seam": "scripts.tick.ports.contracts.Metrics.log and Processes.rescan, bound for the spawn helpers by scripts.tick.adapters.calls.MetricsCalls",
       "tests": [
-        "tests/tick/test_spawn_metrics_ports.py::test_a_failing_claim_cap_writes_its_fail_open_row_through_the_metrics_port",
-        "tests/tick/test_spawn_metrics_ports.py::test_an_observed_claim_cap_writes_its_row_through_the_metrics_port",
         "tests/tick/test_spawn_metrics_ports.py::test_the_dispatcher_log_writes_gate_and_dispatch_rows_through_the_port",
         "tests/tick/test_spawn_metrics_ports.py::test_the_dispatcher_log_outside_a_pass_writes_the_host_gate_log_and_outbox",
         "tests/tick/test_spawn_metrics_ports.py::test_a_failed_metrics_emit_reports_like_the_outbox",
@@ -12573,34 +12566,6 @@
         "tests/swarm/test_merge_queue.py::test_cli_lets_the_master_queue_without_a_coding_window",
         "tests/swarm/test_merge_queue.py::test_cli_refuses_the_master_a_queue_change",
         "tests/swarm/test_merge_queue.py::test_cli_lets_the_master_read_queue_state"
-      ]
-    },
-    {
-      "id": "review-queue-gate",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-rv-queue-gate",
-      "behaviour": "Every first queue entry checks an independent review of the exact observed head that the task claimant has read. The gate logs by default and refuses only with the swarm review enforce mode. Master and automatic callers keep the claimant as author.",
-      "seam": "scripts.review.gate through swarm cmd_merge, ready first admission and recovery, and status gate modes",
-      "rules": [
-        "merge-queue-admit-skips-review"
-      ],
-      "tests": [
-        "tests/review/test_queue_gate.py::test_review_defaults_to_log_only_and_enforces_only_from_swarm_configuration",
-        "tests/review/test_queue_gate.py::test_refusal_requires_independence_and_the_actual_authors_read",
-        "tests/review/test_queue_gate.py::test_refusal_names_missing_authors_reviews_and_each_unread_finding",
-        "tests/review/test_queue_gate.py::test_admission_reads_only_the_observed_head_and_respects_the_swarm_mode",
-        "tests/review/test_queue_gate.py::test_a_review_of_an_older_head_cannot_admit_a_new_head",
-        "tests/review/test_queue_protection.py::test_intent_refusal_stops_freshness_and_queue_mutation",
-        "tests/review/test_queue_protection.py::test_nonqueue_operations_do_not_run_admission",
-        "tests/review/test_gate_boundaries.py::test_queue_admission_preserves_intent_review_and_freshness_order",
-        "tests/review/test_gate_boundaries.py::test_a_master_without_one_target_never_substitutes_itself_for_the_author",
-        "tests/review/test_queue_callers.py::test_ready_first_entries_apply_the_review_gate_to_the_actual_head_and_claimant",
-        "tests/review/test_queue_callers.py::test_each_command_caller_checks_the_task_authors_independent_read",
-        "tests/review/test_queue_gate.py::test_refusals_quote_twelve_head_characters_and_the_exact_next_step",
-        "tests/review/test_queue_gate.py::test_admission_reads_the_callers_swarm_mode_and_logs_the_refusal_it_enforces",
-        "tests/review/test_gate_boundaries.py::test_the_author_is_the_claimant_of_the_routed_task_or_the_only_targeting_task",
-        "tests/review/test_queue_callers.py::test_the_merge_watcher_admits_as_itself_for_the_task_claimant",
-        "tests/gates/test_mode_names.py::test_status_uses_new_names_in_modes_and_decisions"
       ]
     },
     {
@@ -13507,7 +13472,6 @@
       "seam": "scripts.swarm.stall_watch.stall_pass alerting on a task that stalls again or is reopened, scripts.swarm.overrun.overrun_pass reporting a successor that overruns the same task and scripts.swarm.preempt.step asking the same holder again for one waiting task, each delivered by scripts.inbox.seen.claim",
       "tests": [
         "tests/swarm/test_stall_watch.py::test_each_stall_of_a_task_passes_the_seen_claim",
-        "tests/swarm/test_stall_watch.py::test_a_reopen_after_an_alert_on_the_same_stall_passes_the_seen_claim",
         "tests/swarm/test_stall_watch.py::test_the_same_stall_answered_once_is_not_shown_again",
         "tests/swarm/test_overrun.py::test_each_agent_overrun_on_one_task_passes_the_seen_claim",
         "tests/swarm/test_preempt.py::test_each_ask_for_one_waiting_task_passes_the_seen_claim"
@@ -15846,25 +15810,6 @@
       ]
     },
     {
-      "id": "swarm-events-claim-cap",
-      "origin": "inventory",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-leo-spawn-claims",
-      "behaviour": "Hub admission applies the claims gate: a third life is admitted, a fourth is refused with one deny row and the task blocked with its count reset so a reopen is admitted again, the refusal names the last handoff and dates only failures within the counted claims, observe and off modes admit and the swarm config alone sets the mode, a crashed cap fails open, and a failed launch spends no life.",
-      "seam": "scripts.hub.admission.Admission.admit and failed through the claims gate in scripts.gates.claims",
-      "tests": [
-        "tests/hub/test_admission_claim_cap.py::test_a_third_life_is_admitted_counted_and_logs_no_gate_row",
-        "tests/hub/test_admission_claim_cap.py::test_a_fourth_claim_logs_one_deny_row_for_the_swarm",
-        "tests/hub/test_admission_claim_cap.py::test_blocking_restarts_the_count_so_a_reopen_is_admitted_again",
-        "tests/hub/test_admission_claim_cap.py::test_without_a_pending_handoff_the_refusal_says_none",
-        "tests/hub/test_admission_claim_cap.py::test_observe_admits_the_fourth_claim_and_logs_the_would_be_deny",
-        "tests/hub/test_admission_claim_cap.py::test_off_skips_the_cap_and_logs_nothing",
-        "tests/hub/test_admission_claim_cap.py::test_admission_ignores_a_mode_in_its_own_environment",
-        "tests/hub/test_admission_claim_cap.py::test_a_crashed_cap_admits_the_claim_and_logs_a_fail_open_row",
-        "tests/hub/test_admission_claim_cap.py::test_a_failed_launch_spends_no_life_and_the_start_after_it_counts_once",
-        "tests/hub/test_admission_claim_cap.py::test_the_refusal_dates_only_failures_within_the_counted_claims"
-      ]
-    },
-    {
       "id": "launch-troubleshooting-crew",
       "origin": "operator",
       "operator_words": "i want to create an agentihooks built-in skill launch-troubleshooting-crew and exacly will be that, when we face for lets say 2 hours max a problem that cannot solve we stop all work and launch that skill so the master gets a bruteforce crew that we can modify adhoc on skill calls with more agents if we want but de default was the same layour the same order of what I asked last night",
@@ -16670,8 +16615,7 @@
       "tests": [
         "tests/swarm/test_store.py::test_earlier_lives_leave_out_an_agent_retired_while_starting_with_no_pane",
         "tests/hub/test_admission.py::test_the_branch_heads_query_asks_only_for_earlier_lives_that_launched",
-        "tests/hub/test_admission.py::test_a_life_the_hub_freed_before_any_hive_started_it_reads_no_branch_heads_on_the_next_admission",
-        "tests/hub/test_admission_claim_cap.py::test_lives_the_hub_freed_before_any_hive_started_them_never_reach_the_claim_cap"
+        "tests/hub/test_admission.py::test_a_life_the_hub_freed_before_any_hive_started_it_reads_no_branch_heads_on_the_next_admission"
       ]
     },
     {
@@ -19234,6 +19178,16 @@
       "id": "master-warrant",
       "reason": "The operator removed the master warrant gate on master talk and learned notes; only canon notes keep a warrant. Covered by master-writes-without-warrant and the canon warrant features.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-note-warrant-gate"
+    },
+    {
+      "id": "review-queue-gate",
+      "reason": "The operator removed the log only review gate on merge queue admission; queue admission keeps the intent check and the fresh group run. Covered by merge-queue-admits-without-review.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-rv-queue-gate"
+    },
+    {
+      "id": "swarm-events-claim-cap",
+      "reason": "The operator removed the log only claims gate: hub admission counts every claim life and refuses none for its count. Covered by log-only-gates-removed.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-leo-spawn-claims"
     }
   ]
 }

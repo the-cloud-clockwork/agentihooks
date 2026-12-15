@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.swarm import cli
@@ -7,30 +9,37 @@ from tests.helpers.seat import seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
 
 
+@pytest.mark.feature("log-only-gates-removed")
 @pytest.mark.parametrize("mode", ["enforce", "observe", "off"])
-def test_the_operator_sets_the_talk_gate_mode(env, monkeypatch, mode):  # noqa: F811
+def test_the_operator_sets_a_gate_mode(env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch, mode: str) -> None:  # noqa: F811
     store, _, _ = env
     monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME", raising=False)
     run("sw", "create", "--repo", "/repo")
-    assert run("sw", "set", f"talk-gate={mode}") == 0
-    assert store.config("sw").gates == {"talk": mode}
+    assert run("sw", "set", f"watch-gate={mode}") == 0
+    assert store.config("sw").gates == {"watch": mode}
 
 
-def test_the_page_sets_it_as_the_operator(env, monkeypatch):  # noqa: F811
+@pytest.mark.feature("log-only-gates-removed")
+def test_the_page_sets_it_as_the_operator(env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     store, _, _ = env
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "operator")
     run("sw", "create", "--repo", "/repo")
     store.update("sw", gates={"identity": "enforce"})
-    assert run("sw", "set", "talk-gate=enforce", "max-eng-agents=3") == 0
-    assert (store.config("sw").gates, store.config("sw").max_eng) == ({"identity": "enforce", "talk": "enforce"}, 3)
+    assert run("sw", "set", "watch-gate=enforce", "max-eng-agents=3") == 0
+    assert (store.config("sw").gates, store.config("sw").max_eng) == ({"identity": "enforce", "watch": "enforce"}, 3)
 
 
-def test_an_agent_cannot_set_a_gate_mode(env, monkeypatch, capsys):  # noqa: F811
+@pytest.mark.feature("log-only-gates-removed")
+def test_an_agent_cannot_set_a_gate_mode(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     store, _, _ = env
     monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME", raising=False)
     run("sw", "create", "--repo", "/repo")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "master@a1b2c3-0001")
-    assert run("sw", "set", "talk-gate=off") == 1
+    assert run("sw", "set", "watch-gate=off") == 1
     assert capsys.readouterr().err == (
         "swarm: only the operator or a live master of any swarm uses the controls of swarm sw, "
         "and master@a1b2c3-0001 is neither\n"
@@ -38,10 +47,12 @@ def test_an_agent_cannot_set_a_gate_mode(env, monkeypatch, capsys):  # noqa: F81
     assert store.config("sw").gates == {}
 
 
-def test_an_unknown_gate_mode_is_refused():
-    with pytest.raises(SwarmError, match=r"talk-gate takes deny, log only, skip"):
-        cli.gate_mode("talk-gate", "loud")
-    assert cli.gate_mode("talk-gate", "off") == {"talk": "off"}
+@pytest.mark.feature("log-only-gates-removed")
+def test_an_unknown_gate_mode_is_refused() -> None:
+    with pytest.raises(SwarmError, match=r"watch-gate takes deny, log only, skip"):
+        cli.gate_mode("watch-gate", "loud")
+    assert cli.gate_mode("watch-gate", "off") == {"watch": "off"}
+    assert "talk-gate" not in cli.GATE_KEYS
 
 
 def test_a_config_saved_before_gates_existed_reads_no_gates(env):  # noqa: F811

@@ -1,10 +1,9 @@
 def values() -> dict:
-    from scripts.gates import claims, quiet, reruns
+    from scripts.gates import quiet, reruns
     from scripts.swarm_ledger import ledger_artifacts, ledger_bin, ledger_phases, ports
 
     return {
         "send_backs": ledger_phases.ROUND_CAP,
-        "claims": claims.CAP,
         "reruns": reruns.RERUN_CAP,
         "quiet_minutes": quiet.QUIET_MINUTES,
         "overlays": ports.hooks().profile_chain.OVERLAY_CAP,

@@ -1,6 +1,8 @@
 import copy
 import json
+from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -9,11 +11,10 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import idle, ledger_events, outage, ready, release_wait, stall_watch, waits
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.ledger_events import PullRequest
-from scripts.swarm.stall_watch import ALERTED, REOPENED
+from scripts.swarm.stall_watch import ALERTED
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import masters
 from scripts.swarm_v2.masters import MasterSeats
-from tests.helpers import store_seed
 from tests.swarm.test_tick import FakeLedger
 
 SLUG = "sw"
@@ -99,9 +100,9 @@ class Swarm:
         return InboxStore(self.store.redis).inbox("master@sw")
 
 
-def _reopened(swarm):
-    row = swarm.ledger.rows["t1"]
-    return row["state"] == "open" and row["claimed_by"] == "" and row["branch"] == "b1"
+def _alerted(swarm: "Swarm", tid: str = "t1") -> bool:
+    raw = swarm.store.redis.hget(swarm.store.key(SLUG, "stall-alerts"), tid)
+    return raw is not None and json.loads(raw)["action"] == ALERTED
 
 
 def test_limits_default_to_the_operator_order_and_read_settings():
@@ -114,25 +115,24 @@ def test_limits_default_to_the_operator_order_and_read_settings():
     )
 
 
-def test_a_green_pull_request_left_unqueued_past_its_limit_reopens_within_two_ticks():
+def test_a_green_pull_request_left_unqueued_past_its_limit_alerts_within_two_ticks() -> None:
     swarm = Swarm(GREEN)
     assert swarm.tick(START) == []
     assert swarm.tick(START + 9 * MINUTE) == []
     actions = swarm.tick(START + 10 * MINUTE)
-    assert _reopened(swarm) and swarm.retired == [OWNER]
-    assert [a.name for a in swarm.store.agents(SLUG) if a.state != "finished"] == []
-    assert swarm.store.claimant(SLUG, "t1") is None
+    assert _alerted(swarm) and swarm.retired == []
+    assert [a.name for a in swarm.store.agents(SLUG) if a.state != "finished"] == [OWNER]
+    assert swarm.store.claimant(SLUG, "t1") == OWNER
     assert any("green and not queued for 10 minutes" in a for a in actions)
     [item] = swarm.inbox()
-    assert URL in item.text and OWNER in item.text and "10 minutes" in item.text and "reopened" in item.text
-    assert "green and not queued" in swarm.ledger.comments[0][1]
+    assert URL in item.text and OWNER in item.text and "10 minutes" in item.text
 
 
-def test_a_queued_or_draft_or_running_pull_request_is_not_a_green_stall():
+def test_a_queued_or_draft_or_running_pull_request_is_not_a_green_stall() -> None:
     for pull in (QUEUED, DRAFT, RUNNING):
         swarm = Swarm(pull)
         swarm.tick(START)
-        assert swarm.tick(START + 30 * MINUTE) == [] and not _reopened(swarm)
+        assert swarm.tick(START + 30 * MINUTE) == [] and not _alerted(swarm)
 
 
 def test_a_pull_request_the_watch_cannot_read_is_left_alone() -> None:
@@ -140,48 +140,24 @@ def test_a_pull_request_the_watch_cannot_read_is_left_alone() -> None:
     swarm.pulls = {}
     swarm.tick(START)
     assert swarm.tick(START + 30 * MINUTE) == []
-    assert not _reopened(swarm) and swarm.retired == []
+    assert not _alerted(swarm) and swarm.retired == []
 
 
-def test_a_red_pull_request_with_no_push_past_its_limit_reopens():
+def test_a_red_pull_request_with_no_push_past_its_limit_alerts() -> None:
     swarm = Swarm(RED)
     assert swarm.tick(START + 14 * MINUTE) == []
     swarm.tick(START + 15 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
     assert "red with no push for 15 minutes" in swarm.inbox()[0].text
-
-
-@pytest.mark.feature("swarm-reclaim-keeps-seat")
-def test_a_watchdog_reopen_keeps_the_leavers_seat_for_the_next_life() -> None:
-    swarm = Swarm(RED)
-    swarm.tick(START + 15 * MINUTE)
-    assert _reopened(swarm)
-    assert swarm.store.handoff_seat(SLUG, "t1") == "eng-1@sw"
-
-
-@pytest.mark.feature("swarm-reclaim-keeps-seat")
-def test_a_watchdog_reopen_saves_no_seat_when_the_leaver_was_not_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
-    swarm = Swarm(RED)
-    monkeypatch.setattr(swarm.store, "drop_agent", lambda *args, **kwargs: False)
-    swarm.tick(START + 15 * MINUTE)
-    assert _reopened(swarm)
-    assert swarm.store.handoff_seat(SLUG, "t1") == ""
-
-
-def test_a_watchdog_reopen_marks_the_next_start_as_after_the_watchdog():
-    swarm = Swarm(RED)
-    swarm.tick(START + 14 * MINUTE)
-    assert store_seed.take_restart(swarm.store, SLUG, "t1") == ""
-    swarm.tick(START + 15 * MINUTE)
-    assert _reopened(swarm)
-    assert store_seed.take_restart(swarm.store, SLUG, "t1") == "watchdog"
 
 
 @pytest.mark.parametrize("newest", ["CANCELLED", "FAILURE"])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("same_time", [False, True])
 @pytest.mark.parametrize("missing_older_id", [False, True])
-def test_the_newest_run_cancellation_holds_a_red_watchdog(newest, reverse, same_time, missing_older_id):
+def test_the_newest_run_cancellation_holds_a_red_watchdog(
+    newest: str, reverse: bool, same_time: bool, missing_older_id: bool
+) -> None:
     suites = [
         {
             "status": "COMPLETED",
@@ -213,20 +189,20 @@ def test_the_newest_run_cancellation_holds_a_red_watchdog(newest, reverse, same_
     swarm = Swarm(pull)
     swarm.tick(START + 15 * MINUTE)
     swarm.tick(START + 30 * MINUTE)
-    assert _reopened(swarm) == (newest == "FAILURE")
-    assert swarm.retired == ([OWNER] if newest == "FAILURE" else [])
+    assert _alerted(swarm) == (newest == "FAILURE")
+    assert swarm.retired == []
 
 
-def test_a_draft_red_pull_request_keeps_its_owner():
+def test_a_draft_red_pull_request_keeps_its_owner() -> None:
     swarm = Swarm(replace(RED, draft=True))
     assert swarm.tick(START + 15 * MINUTE) == []
     assert swarm.tick(START + 30 * MINUTE) == []
-    assert not _reopened(swarm)
+    assert not _alerted(swarm)
     assert swarm.retired == []
 
 
 @pytest.mark.parametrize("pull", [RED, GREEN, CONFLICTING])
-def test_a_new_owner_gets_the_full_limit_after_hours_without_a_push(pull):
+def test_a_new_owner_gets_the_full_limit_after_hours_without_a_push(pull: PullRequest) -> None:
     swarm = Swarm(pull, live=False)
     swarm.tick(START)
     claim = START + 180 * MINUTE
@@ -238,7 +214,7 @@ def test_a_new_owner_gets_the_full_limit_after_hours_without_a_push(pull):
     limit = 15 if pull.red else 10 if pull == GREEN else 5
     assert swarm.tick(claim + (limit - 1) * MINUTE) == []
     swarm.tick(claim + limit * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
 def _limit(pull: PullRequest) -> int:
@@ -259,7 +235,7 @@ def test_a_resumed_owner_gets_the_full_limit_from_its_launch(pull: PullRequest) 
     assert swarm.inbox() == []
     assert swarm.tick(resumed_at + (_limit(pull) - 1) * MINUTE) == []
     swarm.tick(resumed_at + _limit(pull) * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
 @pytest.mark.feature("swarm-stall-watch-resumed-owner-grace")
@@ -275,10 +251,10 @@ def test_a_never_resumed_owner_is_measured_from_its_start(pull: PullRequest, lau
     assert swarm.ledger.rows["t1"]["state"] == "pr"
     assert swarm.tick(started + (_limit(pull) - 1) * MINUTE) == []
     swarm.tick(started + _limit(pull) * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
-def test_red_checks_in_the_merge_queue_never_reopen_the_task():
+def test_red_checks_in_the_merge_queue_never_alert() -> None:
     swarm = Swarm(replace(RED, queued=True))
     assert swarm.tick(START + 180 * MINUTE) == []
     assert swarm.ledger.rows["t1"]["state"] == "pr"
@@ -297,18 +273,18 @@ def test_unmergeable_drafts_and_live_working_owners_stay_held(pull, state):
     assert swarm.inbox() == []
 
 
-def test_a_push_after_red_restarts_the_red_limit():
+def test_a_push_after_red_restarts_the_red_limit() -> None:
     swarm = Swarm(PullRequest("OPEN", None, START + 10 * MINUTE, True, True, head="h", red_at=START))
-    assert swarm.tick(START + 20 * MINUTE) == [] and not _reopened(swarm)
+    assert swarm.tick(START + 20 * MINUTE) == [] and not _alerted(swarm)
 
 
-def test_an_owner_not_live_past_its_limit_reopens_and_nothing_is_retired():
+def test_an_owner_not_live_past_its_limit_alerts_and_nothing_is_retired() -> None:
     swarm = Swarm(RUNNING, live=False)
     swarm.store.drop_agent(SLUG, OWNER)
     swarm.tick(START)
-    assert not _reopened(swarm)
+    assert not _alerted(swarm)
     swarm.tick(START + 10 * MINUTE)
-    assert _reopened(swarm) and swarm.retired == []
+    assert _alerted(swarm) and swarm.retired == []
     assert "owner not live for 10 minutes" in swarm.inbox()[0].text
 
 
@@ -332,29 +308,29 @@ def _hive_owner(status="running"):
 WINDOW = 2 * join_report.HEARTBEAT_MS
 
 
-def test_a_hive_owner_with_a_fresh_join_heartbeat_is_live():
+def test_a_hive_owner_with_a_fresh_join_heartbeat_is_live() -> None:
     swarm, beat = _hive_owner()
     beat(START - 60 * MINUTE)
     swarm.tick(START)
     beat(START + 10 * MINUTE - WINDOW)
-    assert swarm.tick(START + 10 * MINUTE) == [] and not _reopened(swarm)
+    assert swarm.tick(START + 10 * MINUTE) == [] and not _alerted(swarm)
 
 
 @pytest.mark.parametrize(("status", "age"), [("running", WINDOW + 1), ("ended", 0)])
-def test_a_hive_owner_with_a_stale_or_ended_join_report_is_not_live(status, age):
+def test_a_hive_owner_with_a_stale_or_ended_join_report_is_not_live(status: str, age: int) -> None:
     swarm, beat = _hive_owner(status)
     beat(START - 60 * MINUTE)
     swarm.tick(START)
     beat(START + 10 * MINUTE - age)
     swarm.tick(START + 10 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
     assert "owner not live for 10 minutes" in swarm.inbox()[0].text
 
 
-def test_a_task_awaiting_the_merge_pass_has_no_owner_to_lose():
+def test_a_task_awaiting_the_merge_pass_has_no_owner_to_lose() -> None:
     swarm = Swarm(RUNNING, task={"awaiting": ready.AWAITING}, live=False)
     swarm.tick(START)
-    assert swarm.tick(START + 30 * MINUTE) == [] and not _reopened(swarm)
+    assert swarm.tick(START + 30 * MINUTE) == [] and not _alerted(swarm)
 
 
 @pytest.mark.parametrize("pull", [GREEN, RUNNING, QUEUED])
@@ -371,7 +347,7 @@ def test_a_released_pull_request_stays_held_past_the_stall_limits(pull):
     assert swarm.inbox() == []
 
 
-def test_a_released_dependency_wait_does_not_hide_another_stalled_pull_request():
+def test_a_released_dependency_wait_does_not_hide_another_stalled_pull_request() -> None:
     swarm = Swarm(RED, task={"awaiting": ready.AWAITING}, live=False)
     other = URL + "0"
     swarm.ledger.rows["t2"] = {"id": "t2", "state": "pr", "pr_url": other, "claimed_by": ""}
@@ -382,11 +358,11 @@ def test_a_released_dependency_wait_does_not_hide_another_stalled_pull_request()
     ready.save(swarm.store, SLUG, "t1", found)
     swarm.tick(START + 30 * MINUTE)
     assert swarm.ledger.rows["t1"]["state"] == "pr"
-    assert swarm.ledger.rows["t2"]["state"] == "open"
+    assert _alerted(swarm, "t2")
 
 
 @pytest.mark.parametrize("kind, held", [("recover", True), ("merge", False)])
-def test_a_transient_unmergeable_requeue_backoff_holds_the_dropped_queue_reopen(kind, held):
+def test_a_transient_unmergeable_requeue_backoff_holds_the_dropped_queue_alert(kind: str, held: bool) -> None:
     swarm = Swarm(QUEUED, task={"awaiting": ready.AWAITING}, live=False)
     found = ready.held_record(URL, "h", "", OWNER, START)
     found["on"] = {"kind": kind, "target": URL, "head": "h"}
@@ -395,7 +371,7 @@ def test_a_transient_unmergeable_requeue_backoff_holds_the_dropped_queue_reopen(
     swarm.pulls[URL] = GREEN
     swarm.tick(START + MINUTE)
     swarm.tick(START + 30 * MINUTE)
-    assert (swarm.ledger.rows["t1"]["state"] == "pr") is held
+    assert _alerted(swarm) == (not held)
 
 
 @pytest.mark.parametrize("pull", [GREEN, RUNNING])
@@ -410,43 +386,23 @@ def test_a_ready_release_since_the_snapshot_prevents_generic_stall_recovery(pull
     assert swarm.retired == []
 
 
-def test_an_unmergeable_pull_request_reopens_after_five_minutes():
+def test_an_unmergeable_pull_request_alerts_after_five_minutes() -> None:
     swarm = Swarm(CONFLICTING, live=False)
     swarm.tick(START)
-    assert not _reopened(swarm)
+    assert not _alerted(swarm)
     swarm.tick(START + 5 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
     assert "unmergeable or dropped from the queue for 5 minutes" in swarm.inbox()[0].text
 
 
-def test_a_pull_request_dropped_from_the_queue_reopens_after_five_minutes():
+def test_a_pull_request_dropped_from_the_queue_alerts_after_five_minutes() -> None:
     swarm = Swarm(QUEUED, live=False)
     swarm.tick(START)
     swarm.pulls[URL] = RUNNING
     swarm.tick(START + MINUTE)
-    assert not _reopened(swarm)
+    assert not _alerted(swarm)
     swarm.tick(START + 6 * MINUTE)
-    assert _reopened(swarm)
-
-
-def test_a_refused_retire_holds_the_task_for_the_next_tick():
-    swarm = Swarm(GREEN)
-    swarm.tick(START)
-    watch = stall_watch.Watch(
-        swarm.store,
-        SLUG,
-        swarm.ledger,
-        swarm.pulls.get,
-        frozenset({OWNER}),
-        lambda agent: False,
-        lambda lane: [],
-        START + 10 * MINUTE,
-        swarm.environ,
-        lambda *a: "",
-    )
-    actions = stall_watch.stall_pass(watch, swarm.ledger.state(SLUG))
-    assert not _reopened(swarm) and swarm.inbox() == []
-    assert actions == [f"could not retire {OWNER} for stalled task t1, retrying next tick"]
+    assert _alerted(swarm)
 
 
 def _full_lane(swarm, free=1):
@@ -493,7 +449,7 @@ def test_an_alert_unanswered_two_more_limits_reaches_priorities_and_ntfy_once():
     assert len(swarm.ledger.priorities) == 1 and len(swarm.posted) == 1
 
 
-def test_an_answered_alert_never_escalates_and_its_finding_clears():
+def test_an_answered_alert_never_escalates_and_its_finding_clears() -> None:
     swarm = Swarm(GREEN)
     swarm.tick(START)
     swarm.tick(START + 10 * MINUTE)
@@ -502,7 +458,7 @@ def test_an_answered_alert_never_escalates_and_its_finding_clears():
             "stall",
             "t1",
             "green and not queued for 10 minutes",
-            (f"pull request {URL}", f"owner {OWNER}", f"action: {REOPENED}"),
+            (f"pull request {URL}", f"owner {OWNER}", f"action: {ALERTED}"),
             "10 minutes green and not queued",
             10,
         )
@@ -578,38 +534,38 @@ def test_a_task_the_merge_pass_already_reopened_is_left_alone():
     assert swarm.retired == [] and swarm.ledger.comments == [] and swarm.inbox() == []
 
 
-def test_a_registered_owner_that_is_not_live_is_reopened_without_a_retire():
+def test_a_registered_owner_that_is_not_live_is_alerted_without_a_retire() -> None:
     swarm = Swarm(RUNNING, live=False)
     swarm.tick(START)
     swarm.tick(START + 10 * MINUTE)
-    assert _reopened(swarm) and swarm.retired == []
-    assert [a.name for a in swarm.store.agents(SLUG) if a.state != "finished"] == []
+    assert _alerted(swarm) and swarm.retired == []
+    assert [a.name for a in swarm.store.agents(SLUG) if a.state != "finished"] == [OWNER]
 
 
-def test_an_outage_holds_the_reopen(monkeypatch):
+def test_an_outage_holds_the_alert(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(stall_watch.outage, "held", lambda store, slug, name: "ledger health probe failed")
     swarm = Swarm(GREEN)
     swarm.tick(START)
-    assert swarm.tick(START + 30 * MINUTE) == [] and not _reopened(swarm) and swarm.retired == []
+    assert swarm.tick(START + 30 * MINUTE) == [] and not _alerted(swarm) and swarm.retired == []
 
 
-def test_outage_time_does_not_count_toward_a_limit_or_the_escalation(monkeypatch):
+def test_outage_time_does_not_count_toward_a_limit_or_the_escalation(monkeypatch: pytest.MonkeyPatch) -> None:
     swarm = Swarm(GREEN)
     swarm.tick(START)
     monkeypatch.setattr(stall_watch.outage, "paused_ms", lambda slug, since, now: 5 * MINUTE)
-    assert swarm.tick(START + 14 * MINUTE) == [] and not _reopened(swarm)
+    assert swarm.tick(START + 14 * MINUTE) == [] and not _alerted(swarm)
     swarm.tick(START + 15 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
     swarm.tick(START + 39 * MINUTE)
     assert swarm.ledger.priorities == []
     swarm.tick(START + 40 * MINUTE)
     assert len(swarm.ledger.priorities) == 1
 
 
-def test_a_red_pull_request_with_no_marks_is_not_a_red_stall():
+def test_a_red_pull_request_with_no_marks_is_not_a_red_stall() -> None:
     swarm = Swarm(PullRequest("OPEN", None, None, True, True, head="h"))
     swarm.tick(START)
-    assert swarm.tick(START + 30 * MINUTE) == [] and not _reopened(swarm)
+    assert swarm.tick(START + 30 * MINUTE) == [] and not _alerted(swarm)
 
 
 def test_a_closed_unclaimed_alert_is_not_sent_again_while_the_task_still_waits():
@@ -632,8 +588,8 @@ def test_the_tick_runs_the_stall_pass_after_the_merge_pass():
     assert source.index('"merge pass"') < source.index('"stall watch"')
 
 
-def _alert(**fields):
-    row = {"slug": SLUG, "task": "t1", "title": "no title", "pr": URL, "owner": OWNER, "action": REOPENED, **fields}
+def _alert(**fields: Any) -> str:
+    row = {"slug": SLUG, "task": "t1", "title": "no title", "pr": URL, "owner": OWNER, "action": ALERTED, **fields}
     return stall_watch.ALERT.format(**{**row, "case": stall_watch.CASES[row["case"]]})
 
 
@@ -645,26 +601,11 @@ def _alert_rows(swarm):
     return swarm.store.redis.hgetall(swarm.store.key(SLUG, "stall-alerts"))
 
 
-def test_a_reopen_writes_the_exact_ledger_update_comment_alert_and_seat_exit():
-    swarm = Swarm(GREEN, task={"title": "Fix it"})
-    swarm.tick(START)
-    actions = swarm.tick(START + 10 * MINUTE)
-    assert actions == [f"stall: task t1 green and not queued for 10 minutes, {REOPENED}; told {LEAD}"]
-    assert swarm.ledger.updates == [("t1", {"state": "open", "claimed_by": "", "awaiting": ""}, stall_watch.HELD)]
-    comment = stall_watch.COMMENT.format(action=REOPENED, pr=URL, case="green and not queued", minutes=10)
-    assert swarm.ledger.comments == [("t1", comment, "swarm")]
-    [item] = swarm.inbox()
-    assert item.text == _alert(case="green", minutes=10, wait=20, title="Fix it")
-    assert (item.sender, item.ref) == ("swarm", f"sw:stall:t1:green:{START}:reopen")
-    exit_record = InboxStore(swarm.store.redis).seats.exit_of(OWNER)
-    assert (exit_record["seat"], exit_record["reason"]) == ("eng-1@sw", "stopped")
-
-
-def test_the_watch_settings_set_the_limits():
+def test_the_watch_settings_set_the_limits() -> None:
     swarm = Swarm(GREEN, environ={"AGENTIHOOKS_STALL_GREEN_MINUTES": "3"})
     swarm.tick(START)
     swarm.tick(START + 3 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
 def test_an_alert_goes_to_the_master_owning_the_task_phase():
@@ -759,16 +700,7 @@ def test_a_task_that_leaves_review_drops_its_queue_mark():
     assert _queued(swarm) == set()
 
 
-def test_a_reopen_after_a_queue_drop_clears_its_queue_mark():
-    swarm = Swarm(QUEUED, live=False)
-    swarm.tick(START)
-    swarm.pulls[URL] = RUNNING
-    swarm.tick(START + MINUTE)
-    swarm.tick(START + 6 * MINUTE)
-    assert _reopened(swarm) and _queued(swarm) == set()
-
-
-def test_two_stalled_pull_requests_act_in_the_same_tick():
+def test_two_stalled_pull_requests_act_in_the_same_tick() -> None:
     other, url = "engineer@abc-0002", "https://github.com/o/r/pull/8"
     swarm = Swarm(GREEN)
     swarm.ledger.rows["t2"] = {**swarm.ledger.rows["t1"], "id": "t2", "pr_url": url, "claimed_by": other}
@@ -777,10 +709,10 @@ def test_two_stalled_pull_requests_act_in_the_same_tick():
     swarm.store.put_agent(SLUG, AgentRecord(other, "eng", "t2", seat="eng-2@sw"))
     swarm.tick(START)
     assert len(swarm.tick(START + 10 * MINUTE)) == 2
-    assert sorted(swarm.retired) == [OWNER, other]
+    assert _alerted(swarm) and _alerted(swarm, "t2") and swarm.retired == []
 
 
-def test_a_stall_mark_is_forgotten_once_the_pull_request_stops_stalling():
+def test_a_stall_mark_is_forgotten_once_the_pull_request_stops_stalling() -> None:
     swarm = Swarm(GREEN)
     swarm.tick(START)
     swarm.pulls[URL] = RUNNING
@@ -788,12 +720,12 @@ def test_a_stall_mark_is_forgotten_once_the_pull_request_stops_stalling():
     assert swarm.store.redis.hgetall(swarm.store.key(SLUG, "stall-seen")) == {}
     swarm.pulls[URL] = GREEN
     swarm.tick(START + 6 * MINUTE)
-    assert swarm.tick(START + 15 * MINUTE) == [] and not _reopened(swarm)
+    assert swarm.tick(START + 15 * MINUTE) == [] and not _alerted(swarm)
     swarm.tick(START + 16 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
-def test_outage_time_is_measured_over_the_stall_itself(monkeypatch):
+def test_outage_time_is_measured_over_the_stall_itself(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
 
     def paused(slug, since, now):
@@ -804,24 +736,24 @@ def test_outage_time_is_measured_over_the_stall_itself(monkeypatch):
     swarm = Swarm(GREEN)
     swarm.tick(START)
     swarm.tick(START + 19 * MINUTE)
-    assert not _reopened(swarm)
+    assert not _alerted(swarm)
     swarm.tick(START + 20 * MINUTE)
-    assert _reopened(swarm) and (SLUG, START, START + 20 * MINUTE) in calls
+    assert _alerted(swarm) and (SLUG, START, START + 20 * MINUTE) in calls
 
 
 @pytest.mark.parametrize("nobody", ["", None])
-def test_a_red_pull_request_with_no_owner_reopens_and_names_nobody(nobody):
+def test_a_red_pull_request_with_no_owner_alerts_and_names_nobody(nobody: str | None) -> None:
     swarm = Swarm(RED, task={"claimed_by": nobody})
     swarm.tick(START + 15 * MINUTE)
-    assert _reopened(swarm) and swarm.retired == []
+    assert _alerted(swarm) and swarm.retired == []
     assert swarm.inbox()[0].text == _alert(case="red", minutes=15, wait=30, owner="nobody")
 
 
-def test_a_provider_error_on_the_owner_pane_holds_its_reopen():
+def test_a_provider_error_on_the_owner_pane_holds_its_alert() -> None:
     swarm = Swarm(GREEN)
     swarm.store.redis.set(swarm.store.key(SLUG, outage.PANE, OWNER), "provider error")
     swarm.tick(START)
-    assert swarm.tick(START + 10 * MINUTE) == [] and not _reopened(swarm) and swarm.retired == []
+    assert swarm.tick(START + 10 * MINUTE) == [] and not _alerted(swarm) and swarm.retired == []
 
 
 def test_a_task_finished_since_the_snapshot_is_left_alone():
@@ -833,7 +765,7 @@ def test_a_task_finished_since_the_snapshot_is_left_alone():
     assert swarm.retired == [] and swarm.ledger.updates == []
 
 
-def test_a_finished_owner_record_is_not_retired_and_no_other_agent_is():
+def test_a_finished_owner_record_is_not_retired_and_no_other_agent_is() -> None:
     other = "engineer@abc-0000"
     swarm = Swarm(GREEN)
     swarm.store.put_agent(SLUG, AgentRecord(OWNER, "eng", "t1", seat="eng-1@sw", state="finished"))
@@ -841,41 +773,8 @@ def test_a_finished_owner_record_is_not_retired_and_no_other_agent_is():
     swarm.live.add(other)
     swarm.tick(START)
     swarm.tick(START + 10 * MINUTE)
-    assert _reopened(swarm) and swarm.retired == []
+    assert _alerted(swarm) and swarm.retired == []
     assert other in [a.name for a in swarm.store.agents(SLUG) if a.state != "finished"]
-
-
-def test_a_task_claimed_during_the_reopen_gets_no_comment_or_alert():
-    swarm = Swarm(GREEN)
-    swarm.ledger.update_task = lambda slug, tid, fields, by="swarm", if_state=(): {
-        "state": "open",
-        "claimed_by": "engineer@next",
-    }
-    swarm.tick(START)
-    assert swarm.tick(START + 10 * MINUTE) == []
-    assert swarm.ledger.comments == [] and swarm.inbox() == []
-
-
-def test_a_second_reopen_supersedes_the_open_alert():
-    swarm = Swarm(GREEN)
-    swarm.tick(START)
-    swarm.tick(START + 10 * MINUTE)
-    [first] = swarm.inbox()
-    swarm.ledger.rows["t1"].update(state="pr", claimed_by=OWNER)
-    [action] = swarm.tick(START + 11 * MINUTE)
-    assert "for 11 minutes" in action
-    closed = InboxStore(swarm.store.redis).get(first.id)
-    assert (closed.state, closed.reason) == ("done", "done: superseded by a new stall alert on task t1")
-    assert len(swarm.inbox()) == 2
-
-
-def test_an_answered_alert_does_not_block_the_next_reopen():
-    swarm = Swarm(GREEN)
-    swarm.tick(START)
-    swarm.tick(START + 10 * MINUTE)
-    InboxStore(swarm.store.redis).close(swarm.inbox()[0].id, "master@sw", "done", "handled")
-    swarm.ledger.rows["t1"].update(state="pr", claimed_by=OWNER)
-    assert len(swarm.tick(START + 11 * MINUTE)) == 1 and len(swarm.inbox()) == 2
 
 
 @pytest.mark.feature("repeated-subject-notices-pass-the-seen-claim")
@@ -894,23 +793,6 @@ def test_each_stall_of_a_task_passes_the_seen_claim() -> None:
     swarm.tick(START + 30 * MINUTE)
     assert [item.ref for item in seen.claim(inbox, LEAD)] == [f"sw:stall:t1:green:{START + 20 * MINUTE}:alert"]
     assert first.ref == f"sw:stall:t1:green:{START}:alert"
-
-
-@pytest.mark.feature("repeated-subject-notices-pass-the-seen-claim")
-def test_a_reopen_after_an_alert_on_the_same_stall_passes_the_seen_claim() -> None:
-    """A stall the watchdog alerted on and then reopens tells the master of the reopen through the seen claim."""
-    from scripts.inbox import seen
-
-    swarm = Swarm(GREEN)
-    swarm.store.update(SLUG, gates={})
-    inbox = InboxStore(swarm.store.redis)
-    swarm.tick(START)
-    swarm.tick(START + 10 * MINUTE)
-    seen.claim(inbox, LEAD)
-    swarm.store.update(SLUG, gates={"stall": "enforce"})
-    swarm.tick(START + 11 * MINUTE)
-    assert _reopened(swarm)
-    assert [item.ref for item in seen.claim(inbox, LEAD)] == [f"sw:stall:t1:green:{START}:reopen"]
 
 
 @pytest.mark.feature("repeated-subject-notices-pass-the-seen-claim")
@@ -1047,36 +929,36 @@ def test_an_existing_lane_alert_never_escalates_after_manual_caps_apply():
 
 @pytest.mark.parametrize("pull,limit", [(GREEN, 10), (CONFLICTING, 5)])
 @pytest.mark.parametrize("clock", ["pushed_at", "red_at"])
-def test_a_new_pull_request_event_restarts_the_stall_limit(pull, limit, clock):
+def test_a_new_pull_request_event_restarts_the_stall_limit(pull: PullRequest, limit: int, clock: str) -> None:
     swarm = Swarm(pull, live=False)
     swarm.tick(START)
     event = START + 3 * MINUTE
     swarm.pulls[URL] = replace(pull, **{clock: event})
     assert swarm.tick(event + (limit - 1) * MINUTE) == []
     swarm.tick(event + limit * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
-def test_another_task_record_cannot_extend_the_current_claim_limit():
+def test_another_task_record_cannot_extend_the_current_claim_limit() -> None:
     swarm = Swarm(CONFLICTING, live=False)
     swarm.store.put_agent(SLUG, AgentRecord(OWNER, "eng", "another", started_at=START + 180 * MINUTE))
     swarm.tick(START)
     swarm.tick(START + 5 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
-def test_a_new_push_does_not_extend_the_missing_owner_limit():
+def test_a_new_push_does_not_extend_the_missing_owner_limit() -> None:
     swarm = Swarm(RUNNING, live=False)
     swarm.tick(START)
     swarm.pulls[URL] = replace(RUNNING, pushed_at=START + 9 * MINUTE)
     swarm.tick(START + 10 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
-def test_an_epoch_event_reopens_at_the_exact_red_limit_without_an_owner():
+def test_an_epoch_event_alerts_at_the_exact_red_limit_without_an_owner() -> None:
     swarm = Swarm(PullRequest("OPEN", None, 0, True, True, head="h"), task={"claimed_by": ""})
     swarm.tick(15 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
     assert "red with no push for 15 minutes" in swarm.inbox()[0].text
 
 
@@ -1189,7 +1071,7 @@ def test_an_unclaimed_alert_closes_once_the_task_is_taken(state, claimed_by):
     assert _alert_rows(swarm) == {}
 
 
-def test_a_reopen_alert_still_escalates_after_the_next_claim():
+def test_an_alert_still_escalates_after_the_next_claim() -> None:
     swarm = Swarm(GREEN)
     swarm.tick(START)
     swarm.tick(START + 10 * MINUTE)
@@ -1199,14 +1081,14 @@ def test_a_reopen_alert_still_escalates_after_the_next_claim():
     assert swarm.tick(START + 30 * MINUTE) == ["stall on task t1 unanswered, raised to the operator"]
 
 
-def test_an_escalation_names_the_stall_in_priorities_and_ntfy():
+def test_an_escalation_names_the_stall_in_priorities_and_ntfy() -> None:
     swarm = Swarm(GREEN)
     swarm.refusal = "ntfy failed: HTTP Error 401: Unauthorized"
     swarm.tick(START)
     swarm.tick(START + 10 * MINUTE)
     actions = swarm.tick(START + 30 * MINUTE)
     text = (
-        f"Stall unanswered: task t1 green and not queued for 10 minutes, pull request {URL}, owner {OWNER}, {REOPENED}."
+        f"Stall unanswered: task t1 green and not queued for 10 minutes, pull request {URL}, owner {OWNER}, {ALERTED}."
     )
     assert swarm.ledger.priorities == [("tasks/t1", text)]
     assert swarm.posted == [("https://ntfy.example/alerts", "Swarm sw stall", text)]
@@ -1214,8 +1096,8 @@ def test_an_escalation_names_the_stall_in_priorities_and_ntfy():
     assert actions == [f"stall on task t1 unanswered, raised to the operator; {swarm.refusal}"]
 
 
-def _row(tid, item, **extra):
-    row = {"task": tid, "case": "green", "pr": URL, "owner": OWNER, "minutes": 10, "action": REOPENED}
+def _row(tid: str, item: str, **extra: Any) -> str:
+    row = {"task": tid, "case": "green", "pr": URL, "owner": OWNER, "minutes": 10, "action": ALERTED}
     return json.dumps({**row, "limit": 10, "at": START, "item": item, **extra})
 
 
@@ -1236,108 +1118,6 @@ def test_each_alert_row_is_judged_on_its_own():
     assert [item for item, _ in swarm.ledger.priorities] == ["tasks/t9"]
 
 
-@pytest.mark.parametrize("mode", [None, "observe", "off", "enforce"])
-def test_the_watchdog_mode_controls_mutations_and_keeps_alerts(mode):
-    from scripts.gates import log
-
-    swarm = Swarm(GREEN, environ={"AGENTIHOOKS_GATE_STALL": "enforce"})
-    swarm.store.update(SLUG, gates={} if mode is None else {"stall": mode})
-    swarm.tick(START)
-    swarm.tick(START + 10 * MINUTE)
-    [item] = swarm.inbox()
-    assert item.text == _alert(case="green", minutes=10, wait=20, action=REOPENED if mode == "enforce" else ALERTED)
-    rows = log.recent(SLUG)
-    if mode == "enforce":
-        assert swarm.retired == [OWNER] and _reopened(swarm)
-        assert [(row["kind"], row["tool"]) for row in rows] == [("deny", "reopen"), ("deny", "stop")]
-    else:
-        assert swarm.retired == [] and not _reopened(swarm)
-        assert swarm.ledger.updates == [] and swarm.ledger.comments == []
-        assert swarm.ledger.task(SLUG, "t1")["claimed_by"] == OWNER
-        assert swarm.store.claimant(SLUG, "t1") == OWNER
-        assert [agent.name for agent in swarm.store.agents(SLUG)] == [OWNER]
-        expected = [] if mode == "off" else [("observe", "reopen"), ("observe", "stop")]
-        assert [(row["kind"], row["tool"]) for row in rows] == expected
-        if rows:
-            assert all(row["gate"] == "stall" and row["agent"] == OWNER and row["task"] == "t1" for row in rows)
-            assert all(row["reason"] == "green and not queued for 10 minutes" for row in rows)
-            assert all(row["at"] == START + 10 * MINUTE for row in rows)
-        swarm.tick(START + 30 * MINUTE)
-        assert len(swarm.ledger.priorities) == 1 and len(swarm.posted) == 1
-
-
-def test_five_live_watchdog_candidates_remain_claimed_for_an_hour_by_default():
-    from scripts.gates import log
-
-    swarm = Swarm(GREEN)
-    swarm.store.update(SLUG, gates={})
-    for index in range(2, 6):
-        tid, owner = f"t{index}", f"worker-{index}"
-        swarm.ledger.rows[tid] = {"id": tid, "state": "pr", "pr_url": URL, "claimed_by": owner}
-        swarm.store.put_agent(SLUG, AgentRecord(owner, "eng", tid, seat=f"eng-{index}@sw"))
-        swarm.store.redis.set(swarm.store.key(SLUG, "claim", tid), owner)
-        swarm.live.add(owner)
-    swarm.tick(START)
-    for minutes in range(10, 61, 10):
-        swarm.tick(START + minutes * MINUTE)
-    assert swarm.retired == []
-    assert swarm.ledger.updates == []
-    assert all(task["state"] == "pr" for task in swarm.ledger.rows.values())
-    assert len(swarm.store.agents(SLUG)) == 5
-    assert all(swarm.store.claimant(SLUG, tid) == task["claimed_by"] for tid, task in swarm.ledger.rows.items())
-    rows = log.recent(SLUG, limit=None)
-    assert len(rows) == 60
-    assert sum(row["tool"] == "stop" for row in rows) == 30
-    assert sum(row["tool"] == "reopen" for row in rows) == 30
-    assert all(row["kind"] == "observe" for row in rows)
-    assert len(swarm.inbox()) == 5
-
-
-@pytest.mark.parametrize("owner", ["", None])
-def test_an_ownerless_stall_logs_only_a_reopen_without_retiring_another_agent(owner):
-    from scripts.gates import log
-
-    swarm = Swarm(RED, task={"claimed_by": owner})
-    swarm.store.update(SLUG, gates={})
-    swarm.tick(START)
-    swarm.tick(START + 15 * MINUTE)
-    assert swarm.retired == [] and swarm.ledger.updates == []
-    [row] = log.recent(SLUG)
-    assert (row["gate"], row["kind"], row["agent"], row["task"], row["tool"]) == (
-        "stall",
-        "observe",
-        "",
-        "t1",
-        "reopen",
-    )
-    assert [agent.name for agent in swarm.store.agents(SLUG)] == [OWNER]
-
-
-@pytest.mark.parametrize("first, second", [("enforce", "observe"), ("observe", "enforce")])
-def test_a_mode_change_between_logged_actions_never_retires_or_reopens(first, second, monkeypatch):
-    from scripts.gates import log
-
-    swarm = Swarm(GREEN)
-    swarm.store.update(SLUG, gates={"stall": first})
-    append = log.append
-
-    def change_mode(slug, row, home=None):
-        assert slug == SLUG
-        append(slug, row, home)
-        if row.tool == "reopen":
-            swarm.store.update(SLUG, gates={"stall": second})
-
-    monkeypatch.setattr(log, "append", change_mode)
-    swarm.tick(START)
-    swarm.tick(START + 10 * MINUTE)
-    assert swarm.retired == [] and swarm.ledger.updates == []
-    assert swarm.store.claimant(SLUG, "t1") == OWNER
-    assert [(row["kind"], row["tool"]) for row in log.recent(SLUG)] == [
-        ("deny" if first == "enforce" else "observe", "reopen"),
-        ("deny" if second == "enforce" else "observe", "stop"),
-    ]
-
-
 RULES = [(GREEN, True, 10), (RED, True, 15), (RUNNING, False, 10), (CONFLICTING, False, 5)]
 
 
@@ -1345,14 +1125,14 @@ def _wait(swarm, on, name=OWNER):
     idle.declare_wait(swarm.store.redis, SLUG, name, START + 600 * MINUTE, "held behind its fix", START, on=on)
 
 
-def _held_then_released(swarm, limit, release):
+def _held_then_released(swarm: "Swarm", limit: int, release: Callable[[], object]) -> None:
     assert swarm.tick(START) == []
     assert swarm.tick(START + 6 * limit * MINUTE) == []
-    assert not _reopened(swarm) and swarm.retired == [] and swarm.inbox() == [] and swarm.ledger.updates == []
+    assert not _alerted(swarm) and swarm.retired == [] and swarm.inbox() == [] and swarm.ledger.updates == []
     release()
     swarm.tick(START + 7 * limit * MINUTE)
     swarm.tick(START + 8 * limit * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
 @pytest.mark.parametrize(("pull", "live", "limit"), RULES)
@@ -1363,10 +1143,10 @@ def test_an_open_dependency_holds_every_stall_rule_until_it_is_done(pull, live, 
 
 
 @pytest.mark.parametrize("depends_on", [["t1"], []])
-def test_an_own_or_no_dependency_does_not_hold_a_stall(depends_on):
+def test_an_own_or_no_dependency_does_not_hold_a_stall(depends_on: list[str]) -> None:
     swarm = Swarm(RED, task={"depends_on": depends_on})
     swarm.tick(START + 15 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
 @pytest.mark.parametrize("state", ["blocked", "claimed", None])
@@ -1378,14 +1158,14 @@ def test_a_blocked_or_unknown_dependency_holds_a_stall_as_claiming_does(state):
     assert swarm.ledger.rows["t1"]["state"] == "pr" and swarm.retired == []
 
 
-def test_a_release_record_without_awaiting_does_not_hold_a_stall():
+def test_a_release_record_without_awaiting_does_not_hold_a_stall() -> None:
     swarm = Swarm(RED)
     swarm.ledger.rows["repair"] = {"id": "repair", "state": "pr"}
     found = ready.held_record(URL, "h", "", OWNER, START)
     found["dependency"] = {"kind": "task", "target": "repair"}
     ready.save(swarm.store, SLUG, "t1", found)
     swarm.tick(START + 15 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
 @pytest.mark.parametrize(("pull", "live", "limit"), RULES)
@@ -1414,16 +1194,18 @@ def test_an_owner_wait_on_another_open_pull_request_holds_every_stall_rule_until
         ("engineer@abc-0002", {"kind": "task", "target": "fix"}),
     ],
 )
-def test_a_wait_on_its_own_pull_request_or_by_another_agent_does_not_hold_a_stall(name, on):
+def test_a_wait_on_its_own_pull_request_or_by_another_agent_does_not_hold_a_stall(
+    name: str, on: dict[str, str] | None
+) -> None:
     swarm = Swarm(RED)
     swarm.ledger.rows["fix"] = {"id": "fix", "state": "claimed"}
     _wait(swarm, on, name)
     swarm.tick(START + 15 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
 @pytest.mark.parametrize(("pull", "limit"), [(GREEN, 10), (RED, 15)])
-def test_a_wait_the_tick_ended_gives_its_owner_the_full_limit_from_the_wake(pull, limit):
+def test_a_wait_the_tick_ended_gives_its_owner_the_full_limit_from_the_wake(pull: PullRequest, limit: int) -> None:
     swarm = Swarm(pull)
     inbox = InboxStore(swarm.store.redis)
     asked = inbox.send("master@sw", OWNER, "review this").id
@@ -1438,22 +1220,24 @@ def test_a_wait_the_tick_ended_gives_its_owner_the_full_limit_from_the_wake(pull
         swarm.store.redis, SLUG, OWNER, woke + 600 * MINUTE, "queued", woke, on={"kind": "merge", "target": URL}
     )
     assert swarm.tick(woke) == [] and swarm.tick(woke + (limit - 1) * MINUTE) == []
-    assert not _reopened(swarm) and swarm.retired == []
+    assert not _alerted(swarm) and swarm.retired == []
     swarm.tick(woke + limit * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
-def test_a_wait_the_owner_ends_itself_moves_no_stall_clock():
+def test_a_wait_the_owner_ends_itself_moves_no_stall_clock() -> None:
     swarm = Swarm(GREEN)
     assert swarm.tick(START) == []
     idle.end_wait(swarm.store.redis, SLUG, OWNER, START + 9 * MINUTE)
     assert idle.woke(swarm.store.redis, SLUG, OWNER) == 0
     swarm.tick(START + 10 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
 @pytest.mark.parametrize(("pull", "live", "limit"), RULES)
-def test_a_release_hold_keeps_every_stall_rule_until_a_newer_release_exists(pull, live, limit):
+def test_a_release_hold_keeps_every_stall_rule_until_a_newer_release_exists(
+    pull: PullRequest, live: bool, limit: int
+) -> None:
     swarm = Swarm(pull, task={release_wait.FIELD: "v2.17.3"}, live=live)
     tags = ["v2.17.3"]
 
@@ -1461,11 +1245,11 @@ def test_a_release_hold_keeps_every_stall_rule_until_a_newer_release_exists(pull
         return swarm.tick(at, released=lambda task: release_wait.newer(tags, task[release_wait.FIELD]))
 
     assert tick(START) == [] and tick(START + 6 * limit * MINUTE) == []
-    assert not _reopened(swarm) and swarm.retired == [] and swarm.inbox() == []
+    assert not _alerted(swarm) and swarm.retired == [] and swarm.inbox() == []
     tags.append("v2.17.4")
     tick(START + 7 * limit * MINUTE)
     tick(START + 8 * limit * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
 REFRESHING = replace(RUNNING, pushed_at=START + MINUTE, checks_pending=True, required_pending=True)
@@ -1476,62 +1260,62 @@ def _idle_owner(swarm):
     swarm.store.put_agent(SLUG, AgentRecord(OWNER, "eng", "t1", state="idle", seat="eng-1@sw"))
 
 
-def test_a_dropped_pull_request_with_refreshed_checks_in_progress_waits_for_them():
+def test_a_dropped_pull_request_with_refreshed_checks_in_progress_waits_for_them() -> None:
     swarm = Swarm(QUEUED)
     _idle_owner(swarm)
     swarm.tick(START)
     swarm.pulls[URL] = REFRESHING
     for minute in (1, 6, 30):
         assert swarm.tick(START + minute * MINUTE) == []
-    assert not _reopened(swarm) and swarm.retired == [] and swarm.inbox() == []
+    assert not _alerted(swarm) and swarm.retired == [] and swarm.inbox() == []
 
 
-def test_a_pull_request_removed_from_the_queue_and_not_requeued_is_still_reported():
+def test_a_pull_request_removed_from_the_queue_and_not_requeued_is_still_reported() -> None:
     swarm = Swarm(QUEUED)
     _idle_owner(swarm)
     swarm.tick(START)
     swarm.pulls[URL] = GREEN
     swarm.tick(START + MINUTE)
-    assert not _reopened(swarm)
+    assert not _alerted(swarm)
     swarm.tick(START + 6 * MINUTE)
-    assert _reopened(swarm) and swarm.retired == [OWNER]
+    assert _alerted(swarm) and swarm.retired == []
     assert "unmergeable or dropped from the queue for 5 minutes" in swarm.inbox()[0].text
 
 
-def test_refreshed_checks_never_hold_a_dropped_pull_request_whose_owner_is_gone():
+def test_refreshed_checks_never_hold_a_dropped_pull_request_whose_owner_is_gone() -> None:
     swarm = Swarm(QUEUED, live=False)
     swarm.tick(START)
     swarm.pulls[URL] = REFRESHING
     swarm.tick(START + MINUTE)
     swarm.tick(START + 6 * MINUTE)
-    assert not _reopened(swarm)
+    assert not _alerted(swarm)
     swarm.tick(START + 10 * MINUTE)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
     assert "owner not live for 10 minutes" in swarm.inbox()[0].text
 
 
 @pytest.mark.parametrize("fresh", [QUEUED, None, replace(GREEN, state="MERGED"), REFRESHING])
-def test_a_stall_the_decision_time_read_no_longer_shows_keeps_its_owner(fresh):
+def test_a_stall_the_decision_time_read_no_longer_shows_keeps_its_owner(fresh: PullRequest | None) -> None:
     swarm = Swarm(QUEUED)
     _idle_owner(swarm)
     swarm.tick(START)
     swarm.pulls[URL] = GREEN
     swarm.tick(START + MINUTE, reread={URL: fresh}.get)
     assert swarm.tick(START + 6 * MINUTE, reread={URL: fresh}.get) == []
-    assert not _reopened(swarm) and swarm.retired == [] and swarm.inbox() == []
+    assert not _alerted(swarm) and swarm.retired == [] and swarm.inbox() == []
 
 
-def test_a_stall_the_decision_time_read_confirms_reopens_the_task():
+def test_a_stall_the_decision_time_read_confirms_alerts_the_task() -> None:
     swarm = Swarm(QUEUED)
     _idle_owner(swarm)
     swarm.tick(START)
     swarm.pulls[URL] = REFRESHING
     swarm.tick(START + MINUTE, reread={URL: GREEN}.get)
-    assert not _reopened(swarm)
+    assert not _alerted(swarm)
     swarm.pulls[URL] = GREEN
     swarm.tick(START + 2 * MINUTE, reread={URL: GREEN}.get)
     swarm.tick(START + 7 * MINUTE, reread={URL: GREEN}.get)
-    assert _reopened(swarm) and swarm.retired == [OWNER]
+    assert _alerted(swarm) and swarm.retired == []
 
 
 def _restarted_red(started, restarted=RESTARTED_AT):
@@ -1558,14 +1342,16 @@ def _restarted_red(started, restarted=RESTARTED_AT):
         ("1970-01-01T02:45:00Z", None, True),
     ],
 )
-def test_only_red_runs_started_after_the_latest_reopen_or_queue_entry_stop_an_owner(started, restarted, reopens):
+def test_only_red_runs_started_after_the_latest_reopen_or_queue_entry_stop_an_owner(
+    started: str, restarted: str | None, reopens: bool
+) -> None:
     pull = _restarted_red(started, restarted)
     assert pull.red and pull.stale_red == (not reopens)
     swarm = Swarm(pull)
     swarm.tick(START + 20 * MINUTE)
     swarm.tick(START + 40 * MINUTE)
-    assert _reopened(swarm) == reopens
-    assert swarm.retired == ([OWNER] if reopens else [])
+    assert _alerted(swarm) == reopens
+    assert swarm.retired == []
 
 
 def test_a_red_check_without_a_start_time_is_never_stale():
@@ -1595,33 +1381,33 @@ def test_a_stale_red_run_beside_fresh_passing_runs_is_stale_and_pending_required
     assert ledger_events.pull_request({**raw, "statusCheckRollup": [fresh, expected]}).required_pending is False
 
 
-def test_only_pending_optional_checks_never_hold_a_dropped_pull_request():
+def test_only_pending_optional_checks_never_hold_a_dropped_pull_request() -> None:
     swarm = Swarm(QUEUED)
     _idle_owner(swarm)
     swarm.tick(START)
     swarm.pulls[URL] = replace(GREEN, checks_pending=True)
     swarm.tick(START + MINUTE)
     swarm.tick(START + 6 * MINUTE)
-    assert _reopened(swarm) and swarm.retired == [OWNER]
+    assert _alerted(swarm) and swarm.retired == []
 
 
-def test_a_push_seen_only_by_the_decision_time_read_restarts_the_red_limit():
+def test_a_push_seen_only_by_the_decision_time_read_restarts_the_red_limit() -> None:
     swarm = Swarm(RED)
     pushed = replace(RED, pushed_at=START + 19 * MINUTE)
     assert swarm.tick(START + 20 * MINUTE, reread={URL: pushed}.get) == []
-    assert not _reopened(swarm) and swarm.retired == []
+    assert not _alerted(swarm) and swarm.retired == []
     swarm.tick(START + 34 * MINUTE, reread={URL: pushed}.get)
-    assert _reopened(swarm)
+    assert _alerted(swarm)
 
 
-def test_the_decision_time_read_keeps_a_working_owner_on_a_conflict():
+def test_the_decision_time_read_keeps_a_working_owner_on_a_conflict() -> None:
     swarm = Swarm(GREEN)
     _idle_owner(swarm)
     swarm.tick(START)
     assert swarm.tick(START + 10 * MINUTE, reread={URL: CONFLICTING}.get) == []
     swarm.store.put_agent(SLUG, AgentRecord(OWNER, "eng", "t1", state="working", seat="eng-1@sw"))
     assert swarm.tick(START + 16 * MINUTE, reread={URL: CONFLICTING}.get) == []
-    assert not _reopened(swarm) and swarm.retired == []
+    assert not _alerted(swarm) and swarm.retired == []
 
 
 def test_the_pull_request_view_reads_check_starts_and_the_latest_reopen_or_queue_entry():
@@ -1711,3 +1497,19 @@ def test_the_tick_reads_stall_readiness_through_the_watched_focus() -> None:
     from scripts.tick.steps import report
 
     assert 'stall_watch.ready_lanes(slug, store, ledger, get("doc"), cli.now_ms())' in inspect.getsource(report)
+
+
+@pytest.mark.feature("log-only-gates-removed")
+def test_a_stalled_pull_request_only_alerts_and_never_reopens_in_any_stored_mode() -> None:
+    from scripts.gates import log
+
+    for gates in ({"stall": "enforce"}, {"stall": "observe"}, {}):
+        swarm = Swarm(GREEN)
+        swarm.store.update(SLUG, gates=gates)
+        swarm.tick(START)
+        swarm.tick(START + 10 * MINUTE)
+        [item] = swarm.inbox()
+        assert item.text == _alert(case="green", minutes=10, wait=20)
+        assert swarm.ledger.rows["t1"]["state"] == "pr" and swarm.ledger.rows["t1"]["claimed_by"] == OWNER
+        assert swarm.retired == []
+        assert log.recent(SLUG) == []

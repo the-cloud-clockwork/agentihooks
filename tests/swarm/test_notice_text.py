@@ -2,11 +2,11 @@ import json
 
 import pytest
 
-from scripts.gates import claims, intent, push_stop
+from scripts.gates import intent, push_stop
 from scripts.inbox import wake
 from scripts.inbox.store import Item
-from scripts.swarm import capacity, done_gate, grouping, notice_text, phase_planning, priority_sweep, tick, trace_plan
-from scripts.swarm.ledger_client import LedgerClient, LedgerRefused, SwarmError, _ledger
+from scripts.swarm import capacity, done_gate, grouping, notice_text, phase_planning, priority_sweep, trace_plan
+from scripts.swarm.ledger_client import LedgerClient, LedgerRefused, _ledger
 from scripts.swarm.store import SwarmConfig
 from scripts.swarm_ledger import ledger_comments
 
@@ -37,10 +37,9 @@ def _unread():
     return Item("i1", "engineer@323133-0768", "master@rig-grade-swarm", LONG, "pending", 0, 0)
 
 
-def templates():
+def templates() -> list[tuple[str, str, str]]:
     return [
         ("capacity status", "comment", _worst_capacity()),
-        ("claim cap", "comment", claims.refusal(9, NOISE, NOISE, "rig-grade-swarm", "stall1")),
         ("group proposal", "priority", grouping.PROPOSE.format(n=12)),
         ("plan followup", "item", trace_plan.followup_text("stall1", NOISE)),
         ("intent failed", "comment", intent.FAIL_COMMENT),
@@ -60,8 +59,9 @@ def templates():
     ]
 
 
+@pytest.mark.feature("log-only-gates-removed")
 @pytest.mark.parametrize(("name", "kind", "text"), templates(), ids=[t[0] for t in templates()])
-def test_every_swarm_notice_passes_the_servers_plain_words_check(name, kind, text):
+def test_every_swarm_notice_passes_the_servers_plain_words_check(name: str, kind: str, text: str) -> None:
     shown = notice_text.plain(text, kind)
     assert ledger_comments.problems(shown, kind) == []
     assert (shown == notice_text.FALLBACK) == (name == "empty")
@@ -253,44 +253,3 @@ def test_capacity_saves_its_decision_and_drops_a_refused_notice(monkeypatch):
     config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0)
     actions = capacity.apply("sw", config, store, _RefusingLedger(), _Runtime(), 1000)
     assert actions == [capacity.status_line(json.loads(store.redis["sw:quota-capacity"]))]
-
-
-class _CapStore:
-    def __init__(self):
-        self.lives = claims.CAP
-
-    def claims(self, slug, task_id):
-        return self.lives
-
-    def config(self, slug):
-        return SwarmConfig("sw", "/repo", max_eng=1, max_ci=1)
-
-    def handoff_envelope(self, slug, task_id):
-        return None
-
-    def launches(self, slug: str, task: str | None = None) -> list[dict[str, str]]:
-        return []
-
-    def reset_claims(self, slug, task_id):
-        self.lives = 0
-
-
-class _CapLedger:
-    def __init__(self, store):
-        self.store, self.seen = store, []
-
-    def update_task(self, slug, task_id, fields, if_state=()):
-        return {"id": task_id, "state": "blocked"}
-
-    def comment(self, slug, task_id, text, by):
-        self.seen.append(self.store.lives)
-        raise SwarmError("ledger sw: connection reset")
-
-
-def test_claim_cap_resets_claims_before_its_notice(monkeypatch):
-    monkeypatch.setattr(tick.gate_log, "append", lambda *a, **k: None)
-    store = _CapStore()
-    ledger = _CapLedger(store)
-    with pytest.raises(SwarmError):
-        tick._claim_cap("sw", store, ledger, {"t1": {"id": "t1"}}, {"id": "t1"})
-    assert (ledger.seen, store.lives) == ([0], 0)

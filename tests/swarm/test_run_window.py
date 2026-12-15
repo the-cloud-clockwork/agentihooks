@@ -6,7 +6,7 @@ import pytest
 
 from scripts.gates import log as gate_log
 from scripts.swarm import cli, run_window, tick
-from scripts.swarm.store import AgentRecord, SwarmConfig, SwarmError
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 from tests.swarm.test_cli import env, run  # noqa: F401
 
 pytestmark = pytest.mark.unit
@@ -127,11 +127,7 @@ def test_a_window_needs_both_its_start_and_its_length():
     assert run_window.report({"minutes": 5}, START) == {}
 
 
-def test_the_window_gate_logs_only_by_default():
-    from scripts.gates import catalog
-
-    assert (run_window.GATE.name, run_window.GATE.default_mode) == ("window", "observe")
-    assert catalog.defaults()["window"] == "observe"
+def test_the_alert_comes_thirty_minutes_before_the_cutoff() -> None:
     assert run_window.ALERT_MINUTES == 30
 
 
@@ -149,114 +145,64 @@ def test_a_window_not_yet_started_is_left_alone(swarm):
     assert store.redis.hgetall(store.key(SLUG, "run-window")) == {}
 
 
-def test_the_master_hears_once_before_the_cutoff(swarm):
+def alert(minutes: str) -> str:
+    return (
+        f"The run window on swarm sw ends at 25 October 12:00 UTC, in {minutes}. At the cutoff the swarm publishes "
+        "the final state to the ledger and the watchdog; claims continue. Only swarm set changes the window. Close "
+        "this item once you have looked."
+    )
+
+
+def test_the_master_hears_once_before_the_cutoff(swarm: tuple[RedisStore, Ledger]) -> None:
     store, ledger = swarm
     assert _step(store, ledger, ALERT_AT) == ["run window: told master@sw it ends at 25 October 12:00 UTC"]
     assert _step(store, ledger, ALERT_AT + MINUTE) == []
-    assert _items(store, "master@sw") == [
-        "The run window on swarm sw ends at 25 October 12:00 UTC, in 30 minutes. At the cutoff the window gate, set "
-        "to log only, logs the claims it would stop and the hand offs it would ask, and the swarm publishes the final "
-        "state to the ledger and the watchdog. Only swarm set changes the window. Close this item once you have looked."
-    ]
+    assert _items(store, "master@sw") == [alert("30 minutes")]
 
 
-FINAL_OBSERVE = (
-    "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC, window gate log only.\n\n"
+FINAL = (
+    "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC.\n\n"
     "## Done\nTasks by state: 1 claimed, 1 done, 1 open.\n\n"
     "## Stopped at\nIn flight at the cutoff: engineer@abc-0001 on t1 Fix the claim.\n\n"
     "## Decisions and promises\nOnly swarm set changes the window.\n\n"
-    "## Next\nthe gate only logged, so claims continue; set window-gate=deny to enforce the next cutoff.\n\n"
+    "## Next\nClaims continue; only swarm set changes the window.\n\n"
     "## Read first\n- ledger:sw/tasks/t1\n\n"
     "<!-- handoff complete -->"
 )
 ON_LEDGER = (
-    "Run window ended 25 October 12:00 UTC, gate log only. Full handoff: master-watchdog. "
-    "Tasks: 1 claimed, 1 done, 1 open. In flight: "
-    "engineer@abc-0001 on t1. Claims continue; window-gate=deny enforces the next cutoff."
+    "Run window ended 25 October 12:00 UTC. Full handoff: master-watchdog. Tasks: 1 claimed, 1 done, 1 open. "
+    "In flight: engineer@abc-0001 on t1. Claims continue; only swarm set changes the window."
 )
 
 
-def test_the_cutoff_logs_only_and_publishes_the_final_handoff(swarm):
+@pytest.mark.feature("log-only-gates-removed")
+def test_the_cutoff_publishes_the_final_handoff_and_claims_continue(swarm: tuple[RedisStore, Ledger]) -> None:
+    from scripts.gates import catalog
+
     store, ledger = swarm
     _step(store, ledger, ALERT_AT)
-    assert _step(store, ledger, END) == [
-        "run window: observe at the cutoff: "
-        "The run window 25 October 00:00 UTC to 25 October 12:00 UTC ended: new claims stop and 1 "
-        "agent in flight hand off: engineer@abc-0001.",
-        "run window: published the final state to the ledger and the watchdog",
+    assert _step(store, ledger, END, gates={"window": "enforce"}) == [
+        "run window: published the final state to the ledger and the watchdog"
     ]
-    [row] = gate_log.recent(SLUG)
-    assert {key: row[key] for key in ("at", "gate", "kind", "agent", "reason")} == {
-        "at": END,
-        "gate": "window",
-        "kind": "observe",
-        "agent": "swarm",
-        "reason": "The run window 25 October 00:00 UTC to 25 October 12:00 UTC ended: "
-        "new claims stop and 1 agent in flight hand off: "
-        "engineer@abc-0001.",
-    }
+    assert gate_log.recent(SLUG) == []
     assert _items(store, OWNER) == []
-    assert run_window.claims_stopped(store, SLUG, store.config(SLUG), END) == ""
     assert ledger.notices == [ON_LEDGER]
-    assert _items(store, "master-watchdog") == [FINAL_OBSERVE]
+    assert _items(store, "master-watchdog") == [FINAL]
     assert _step(store, ledger, END + MINUTE) == []
-    assert len(gate_log.recent(SLUG)) == 1 and len(ledger.notices) == 1
+    assert len(ledger.notices) == 1
     assert store.config(SLUG).window == WINDOW
+    assert "window" not in catalog.defaults() and not hasattr(run_window, "claims_stopped")
 
 
-def test_an_enforced_cutoff_stops_claims_and_asks_agents_to_hand_off(swarm):
+def test_only_swarm_set_extends_the_window_and_a_new_window_starts_fresh(swarm: tuple[RedisStore, Ledger]) -> None:
     store, ledger = swarm
-    actions = _step(store, ledger, END, gates={"window": "enforce"})
-    assert actions[0].startswith("run window: deny at the cutoff: ")
-    assert actions[1:] == [
-        "run window: asked 1 agent in flight to hand off",
-        "run window: published the final state to the ledger and the watchdog",
-    ]
-    assert [row["kind"] for row in gate_log.recent(SLUG)] == ["deny"]
-    assert _items(store, OWNER) == [
-        "The run window on swarm sw ended at 25 October 12:00 UTC. Finish the step you are on, push any commits with "
-        "agentihooks swarm sw publish, write a Handoff v2 for task t1, run agentihooks swarm sw handoff <doc> and "
-        "stop. No new task starts until swarm set changes the window."
-    ]
-    assert ledger.notices == [
-        "Run window ended 25 October 12:00 UTC, gate deny. Full handoff: master-watchdog. "
-        "Tasks: 1 claimed, 1 done, 1 open. In flight: "
-        "engineer@abc-0001 on t1. Agents in flight hand off and claims stay stopped."
-    ]
-    config = store.config(SLUG)
-    assert run_window.claims_stopped(store, SLUG, config, END - 1) == ""
-    assert run_window.claims_stopped(store, SLUG, config, END) == (
-        "the run window ended at 25 October 12:00 UTC, no new claims until swarm set changes the window"
-    )
-    assert run_window.claims_stopped(store, SLUG, config, END + 600 * MINUTE) != ""
-    assert _step(store, ledger, END + 600 * MINUTE) == []
-    assert store.config(SLUG).window == WINDOW
-
-
-def test_an_off_gate_skips_the_gate_and_still_publishes_the_final_handoff(swarm):
-    store, ledger = swarm
-    assert _step(store, ledger, END, gates={"window": "off"}) == [
-        "run window: published the final state to the ledger and the watchdog",
-    ]
-    assert gate_log.recent(SLUG) == [] and _items(store, OWNER) == []
-    assert ledger.notices == [
-        "Run window ended 25 October 12:00 UTC, gate skip. Full handoff: master-watchdog. "
-        "Tasks: 1 claimed, 1 done, 1 open. In flight: "
-        "engineer@abc-0001 on t1. Claims continue."
-    ]
-    assert _items(store, "master@sw") == []
-    assert run_window.claims_stopped(store, SLUG, store.update(SLUG, gates={"window": "off"}), END) == ""
-
-
-def test_only_swarm_set_extends_the_window_and_a_new_window_starts_fresh(swarm):
-    store, ledger = swarm
-    _step(store, ledger, END, gates={"window": "enforce"})
-    config = store.update(SLUG, window={"start_ms": START, "minutes": 780})
-    assert run_window.claims_stopped(store, SLUG, config, END) == ""
+    _step(store, ledger, END)
+    store.update(SLUG, window={"start_ms": START, "minutes": 780})
     assert _step(store, ledger, END + MINUTE) == []
-    assert store.redis.hget(store.key(SLUG, "run-window"), "cutoff") is None
-    assert len(_step(store, ledger, END + 60 * MINUTE)) == 3
-    assert len(_items(store, OWNER)) == 2
+    assert store.redis.hget(store.key(SLUG, "run-window"), "published") is None
+    assert _step(store, ledger, END + 60 * MINUTE) == [
+        "run window: published the final state to the ledger and the watchdog"
+    ]
     assert len(_items(store, "master-watchdog")) == 2
 
 
@@ -292,70 +238,31 @@ class RefusingLedger(Ledger):
         super().notify(slug, text)
 
 
-def test_a_failed_publish_retries_without_repeating_the_gate_or_the_watchdog(swarm):
+def test_a_failed_publish_retries_without_repeating_the_watchdog(swarm: tuple[RedisStore, Ledger]) -> None:
     store, _ = swarm
     ledger = RefusingLedger()
     _step(store, ledger, ALERT_AT)
     with pytest.raises(RuntimeError):
         _step(store, ledger, END)
-    marks = store.redis.hgetall(store.key(SLUG, "run-window"))
-    assert ("cutoff" in marks, "published" in marks) == (True, False)
+    assert "published" not in store.redis.hgetall(store.key(SLUG, "run-window"))
     assert _step(store, ledger, END + MINUTE) == [
         "run window: published the final state to the ledger and the watchdog"
     ]
-    assert len(gate_log.recent(SLUG)) == 1
-    assert _items(store, "master-watchdog") == [FINAL_OBSERVE]
+    assert _items(store, "master-watchdog") == [FINAL]
     assert ledger.notices == [ON_LEDGER]
     assert _step(store, ledger, END + 2 * MINUTE) == []
 
 
-def test_a_window_with_no_agent_in_flight_reads_none():
-    text = run_window.final(SLUG, "observe", (START, END), {}, [])
-    assert text == (
-        "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC, window gate log only.\n\n"
+def test_a_window_with_no_agent_in_flight_reads_none() -> None:
+    assert run_window.final(SLUG, (START, END), {}, []) == (
+        "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC.\n\n"
         "## Done\nTasks by state: none.\n\n"
         "## Stopped at\nIn flight at the cutoff: none.\n\n"
         "## Decisions and promises\nOnly swarm set changes the window.\n\n"
-        "## Next\nthe gate only logged, so claims continue; set window-gate=deny to enforce the next cutoff.\n\n"
+        "## Next\nClaims continue; only swarm set changes the window.\n\n"
         "## Read first\nNone\n\n"
         "<!-- handoff complete -->"
     )
-
-
-def test_hub_admission_refuses_a_claim_after_an_enforced_cutoff(swarm):
-    from scripts.hub.admission import Admission
-
-    store, _ = swarm
-    store.update(SLUG, gates={"window": "enforce"})
-
-    class Source:
-        def snapshot(self, slug):
-            raise AssertionError("no snapshot after the cutoff")
-
-    admission = Admission(store=store, ledger=object(), source=Source(), clock=lambda: END)
-    assert admission.admit(SLUG, {"task": "t3", "lane": "eng", "generation": 0, "hive": "h1"}) is None
-    assert store.claimant(SLUG, "t3") is None
-
-
-def test_a_failed_gate_row_retries_without_asking_an_agent_twice(swarm, monkeypatch):
-    store, ledger = swarm
-    store.update(SLUG, gates={"window": "enforce"})
-    real, calls = gate_log.append, []
-
-    def append(slug, row, home=None):
-        calls.append(row.kind)
-        if len(calls) == 1:
-            raise OSError("disk full")
-        real(slug, row, home)
-
-    monkeypatch.setattr(run_window.gate_log, "append", append)
-    with pytest.raises(OSError):
-        _step(store, ledger, END)
-    assert store.redis.hget(store.key(SLUG, "run-window"), "cutoff") is None
-    assert _step(store, ledger, END + MINUTE)[0].startswith("run window: deny at the cutoff: ")
-    assert calls == ["deny", "deny"]
-    assert [row["kind"] for row in gate_log.recent(SLUG)] == ["deny"]
-    assert len(_items(store, OWNER)) == 1
 
 
 @pytest.fixture
@@ -369,68 +276,59 @@ def away_zone(monkeypatch):
     time.tzset()
 
 
-def test_window_times_stay_in_utc_on_a_host_in_another_zone(away_zone):
+def test_window_times_stay_in_utc_on_a_host_in_another_zone(away_zone: None) -> None:
     assert run_window.setting({}, "window-start", "2026-10-25T00:00:00Z", 0) == {"start_ms": START}
-    assert run_window.final(SLUG, "off", (START, END), {}, []).startswith(
-        "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC, window gate skip.\n\n"
+    assert run_window.final(SLUG, (START, END), {}, []).startswith(
+        "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC.\n\n"
     )
 
 
-def test_the_final_handoff_names_every_agent_in_flight():
+def test_the_final_handoff_names_every_agent_in_flight() -> None:
     rows = {
         "t1": {"title": "Fix the claim", "state": "claimed"},
         "t4": {"title": "Ship it", "state": "pr"},
     }
     flying = [AgentRecord(OWNER, "eng", "t1"), AgentRecord("engineer@abc-0002", "eng", "t4")]
-    assert run_window.final(SLUG, "observe", (START, END), rows, flying) == (
-        "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC, window gate log only.\n\n"
+    assert run_window.final(SLUG, (START, END), rows, flying) == (
+        "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC.\n\n"
         "## Done\nTasks by state: 1 claimed, 1 pr.\n\n"
         "## Stopped at\nIn flight at the cutoff: engineer@abc-0001 on t1 Fix the claim; "
         "engineer@abc-0002 on t4 Ship it.\n\n"
         "## Decisions and promises\nOnly swarm set changes the window.\n\n"
-        "## Next\nthe gate only logged, so claims continue; set window-gate=deny to enforce the next cutoff.\n\n"
+        "## Next\nClaims continue; only swarm set changes the window.\n\n"
         "## Read first\n- ledger:sw/tasks/t1\n- ledger:sw/tasks/t4\n\n"
         "<!-- handoff complete -->"
     )
 
 
-def test_the_hand_off_ask_carries_its_task(swarm):
-    from scripts.inbox.store import InboxStore
-
-    store, ledger = swarm
-    _step(store, ledger, END, gates={"window": "enforce"})
-    assert [item.task for item in InboxStore(store.redis).inbox(OWNER)] == ["t1"]
-
-
-def test_the_ledger_notice_fits_the_notifications_window():
+def test_the_ledger_notice_fits_the_notifications_window() -> None:
     from scripts.swarm_ledger.ledger_notifications import TEXT_KEPT
 
     rows = {"t1": {"state": "claimed"}}
-    blank = run_window.notice("observe", (START, END), rows, [AgentRecord("", "eng", "t1")])
+    blank = run_window.notice((START, END), rows, [AgentRecord("", "eng", "t1")])
     fits = [AgentRecord("e" * (TEXT_KEPT - len(blank)), "eng", "t1")]
-    assert len(run_window.notice("observe", (START, END), rows, fits)) == TEXT_KEPT
+    assert len(run_window.notice((START, END), rows, fits)) == TEXT_KEPT
     over = [AgentRecord("e" * (TEXT_KEPT - len(blank) + 1), "eng", "t1")]
-    assert run_window.notice("observe", (START, END), rows, over) == (
-        "Run window ended 25 October 12:00 UTC, gate log only. Full handoff: master-watchdog. "
-        "Tasks: 1 claimed. In flight: 1 agent. Claims "
-        "continue; window-gate=deny enforces the next cutoff."
+    assert run_window.notice((START, END), rows, over) == (
+        "Run window ended 25 October 12:00 UTC. Full handoff: master-watchdog. Tasks: 1 claimed. "
+        "In flight: 1 agent. Claims continue; only swarm set changes the window."
     )
 
 
-def test_the_ledger_notice_names_every_agent_in_flight():
+def test_the_ledger_notice_names_every_agent_in_flight() -> None:
     rows = {"t1": {"state": "claimed"}, "t4": {"state": "pr"}}
     flying = [AgentRecord(OWNER, "eng", "t1"), AgentRecord("engineer@abc-0002", "eng", "t4")]
-    assert run_window.notice("off", (START, END), rows, flying) == (
-        "Run window ended 25 October 12:00 UTC, gate skip. Full handoff: master-watchdog. "
-        "Tasks: 1 claimed, 1 pr. In flight: engineer@abc-0001 on "
-        "t1, engineer@abc-0002 on t4. Claims continue."
+    assert run_window.notice((START, END), rows, flying) == (
+        "Run window ended 25 October 12:00 UTC. Full handoff: master-watchdog. Tasks: 1 claimed, 1 pr. "
+        "In flight: engineer@abc-0001 on t1, engineer@abc-0002 on t4. Claims continue; only swarm set changes the "
+        "window."
     )
 
 
-def test_the_ledger_notice_reads_none_with_no_agent_in_flight():
-    assert run_window.notice("off", (START, END), {}, []) == (
-        "Run window ended 25 October 12:00 UTC, gate skip. Full handoff: master-watchdog. Tasks: none. "
-        "In flight: none. Claims continue."
+def test_the_ledger_notice_reads_none_with_no_agent_in_flight() -> None:
+    assert run_window.notice((START, END), {}, []) == (
+        "Run window ended 25 October 12:00 UTC. Full handoff: master-watchdog. Tasks: none. In flight: none. "
+        "Claims continue; only swarm set changes the window."
     )
 
 
@@ -457,107 +355,25 @@ def test_a_failed_alert_send_retries_and_a_resend_is_not_doubled(swarm, monkeypa
     assert len(_items(store, "master@sw")) == 1
 
 
-def test_an_alert_one_minute_out_reads_singular(swarm):
+def test_an_alert_one_minute_out_reads_singular(swarm: tuple[RedisStore, Ledger]) -> None:
     store, ledger = swarm
     _step(store, ledger, END - MINUTE)
-    assert _items(store, "master@sw") == [
-        "The run window on swarm sw ends at 25 October 12:00 UTC, in 1 minute. At the cutoff the window gate, set "
-        "to log only, logs the claims it would stop and the hand offs it would ask, and the swarm publishes the final "
-        "state to the ledger and the watchdog. Only swarm set changes the window. Close this item once you have looked."
-    ]
+    assert _items(store, "master@sw") == [alert("1 minute")]
 
 
-def test_the_cutoff_keeps_the_gate_mode_it_decided(swarm):
-    store, ledger = swarm
-    _step(store, ledger, END, gates={"window": "enforce"})
-    config = store.update(SLUG, gates={"window": "observe"})
-    assert run_window.claims_stopped(store, SLUG, config, END + MINUTE) == (
-        "the run window ended at 25 October 12:00 UTC, no new claims until swarm set changes the window"
-    )
-    store.update(SLUG, window={"start_ms": START, "minutes": 1})
-    _step(store, ledger, START + MINUTE)
-    config = store.update(SLUG, gates={"window": "enforce"})
-    assert run_window.claims_stopped(store, SLUG, config, START + 2 * MINUTE) == ""
-
-
-def test_a_failed_cutoff_save_retries_without_a_second_gate_row(swarm, monkeypatch):
-    store, ledger = swarm
-    real, failed = run_window._save, []
-
-    def save(store, key, marks, **stamp):
-        if "cutoff" in stamp and not failed:
-            failed.append(stamp)
-            raise ConnectionError("redis gone")
-        real(store, key, marks, **stamp)
-
-    monkeypatch.setattr(run_window, "_save", save)
-    with pytest.raises(ConnectionError):
-        _step(store, ledger, END)
-    _step(store, ledger, END + MINUTE)
-    assert [row["kind"] for row in gate_log.recent(SLUG)] == ["observe"]
-
-
-def test_a_retried_cutoff_keeps_one_gate_row_after_an_agent_leaves(swarm, monkeypatch):
-    store, ledger = swarm
-    real, failed = run_window._save, []
-
-    def save(store, key, marks, **stamp):
-        if "cutoff" in stamp and not failed:
-            failed.append(stamp)
-            raise ConnectionError("redis gone")
-        real(store, key, marks, **stamp)
-
-    monkeypatch.setattr(run_window, "_save", save)
-    with pytest.raises(ConnectionError):
-        _step(store, ledger, END)
-    run_window.step(SLUG, store.config(SLUG), store, ledger, {"tasks": []}, END + MINUTE)
-    assert [row["reason"] for row in gate_log.recent(SLUG)] == [
-        "The run window 25 October 00:00 UTC to 25 October 12:00 UTC ended: "
-        "new claims stop and 1 agent in flight hand off: "
-        "engineer@abc-0001."
-    ]
-
-
-def test_a_window_reset_to_the_same_end_logs_its_own_cutoff(swarm):
-    store, ledger = swarm
-    _step(store, ledger, END)
-    store.update(SLUG, window={"start_ms": START + 60 * MINUTE, "minutes": 660})
-    _step(store, ledger, END + MINUTE)
-    assert [row["reason"] for row in gate_log.recent(SLUG)] == [
-        "The run window 25 October 00:00 UTC to 25 October 12:00 UTC ended: new claims stop and 1 agent in flight "
-        "hand off: engineer@abc-0001.",
-        "The run window 25 October 01:00 UTC to 25 October 12:00 UTC ended: new claims stop and 1 agent in flight "
-        "hand off: engineer@abc-0001.",
-    ]
-
-
-def test_the_count_fallback_notice_fits_with_every_task_state():
+def test_the_count_fallback_notice_fits_with_every_task_state() -> None:
     from scripts.swarm_ledger.ledger_notifications import TEXT_KEPT
 
     states = ("open", "claimed", "blocked", "pr", "done")
     rows = {f"t{n}": {"state": states[n % 5]} for n in range(5000)}
     flying = [AgentRecord(f"engineer@abc-{n:04d}", "eng", f"t{n}") for n in range(1000)]
-    text = run_window.notice("enforce", (START, END), rows, flying)
+    text = run_window.notice((START, END), rows, flying)
     assert len(text) <= TEXT_KEPT
     assert text == (
-        "Run window ended 25 October 12:00 UTC, gate deny. Full handoff: master-watchdog. "
-        "Tasks: 1000 blocked, 1000 claimed, 1000 done, 1000 open, "
-        "1000 pr. In flight: 1000 agents. Agents in flight hand off and claims stay stopped."
+        "Run window ended 25 October 12:00 UTC. Full handoff: master-watchdog. "
+        "Tasks: 1000 blocked, 1000 claimed, 1000 done, 1000 open, 1000 pr. In flight: 1000 agents. "
+        "Claims continue; only swarm set changes the window."
     )
-
-
-def test_a_cutoff_with_two_agents_in_flight_counts_them(swarm):
-    store, ledger = swarm
-    store.put_agent(SLUG, AgentRecord("engineer@abc-0002", "eng", "t4", seat="eng-2@sw", started_at=START))
-    doc = _doc()
-    doc["tasks"].append({"id": "t4", "title": "Ship it", "state": "pr", "claimed_by": "engineer@abc-0002"})
-    config = store.update(SLUG, gates={"window": "enforce"})
-    assert run_window.step(SLUG, config, store, ledger, doc, END)[:2] == [
-        "run window: deny at the cutoff: "
-        "The run window 25 October 00:00 UTC to 25 October 12:00 UTC ended: new claims stop and 2 agents "
-        "in flight hand off: engineer@abc-0001, engineer@abc-0002.",
-        "run window: asked 2 agents in flight to hand off",
-    ]
 
 
 def test_the_window_counts_from_its_first_millisecond(swarm):
@@ -591,29 +407,23 @@ def test_the_watchdog_item_carries_the_window_ref(swarm):
     assert (item.ref, item.task, item.id) == (ref, "", hashlib.sha256(ref.encode()).hexdigest()[:12])
 
 
-def test_the_final_handoff_goes_to_the_configured_watchdog(swarm):
+def test_the_final_handoff_goes_to_the_configured_watchdog(swarm: tuple[RedisStore, Ledger]) -> None:
     store, ledger = swarm
     store.update(SLUG, watchdog_address="watchdog-session")
     _step(store, ledger, END)
-    assert _items(store, "watchdog-session") == [FINAL_OBSERVE]
+    assert _items(store, "watchdog-session") == [FINAL]
     assert _items(store, "master-watchdog") == []
     assert ledger.notices == [ON_LEDGER.replace("master-watchdog", "watchdog-session")]
 
 
-def test_an_untitled_task_and_an_empty_cutoff_read_plainly(swarm):
-    store, ledger = swarm
+def test_an_untitled_task_reads_plainly() -> None:
     flying = [AgentRecord(OWNER, "eng", "t1")]
-    assert run_window.final(SLUG, "off", (START, END), {"t1": {"state": "claimed"}}, flying) == (
-        "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC, window gate skip.\n\n"
+    assert run_window.final(SLUG, (START, END), {"t1": {"state": "claimed"}}, flying) == (
+        "## Intent\nRun window on swarm sw, 25 October 00:00 UTC to 25 October 12:00 UTC.\n\n"
         "## Done\nTasks by state: 1 claimed.\n\n"
         "## Stopped at\nIn flight at the cutoff: engineer@abc-0001 on t1.\n\n"
         "## Decisions and promises\nOnly swarm set changes the window.\n\n"
-        "## Next\nthe gate is off, so claims continue.\n\n"
+        "## Next\nClaims continue; only swarm set changes the window.\n\n"
         "## Read first\n- ledger:sw/tasks/t1\n\n"
         "<!-- handoff complete -->"
     )
-    run_window.step(SLUG, store.config(SLUG), store, ledger, {"tasks": []}, END)
-    assert [row["reason"] for row in gate_log.recent(SLUG)] == [
-        "The run window 25 October 00:00 UTC to 25 October 12:00 UTC ended: new claims stop and 0 agents in flight "
-        "hand off: none."
-    ]

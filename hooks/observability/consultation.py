@@ -12,14 +12,12 @@ from uuid import uuid4
 
 from hooks.context import project_cache
 from hooks.memory.api.ingest import Grant
-from scripts.gates.base import Call, Who
 from scripts.swarm_v2.keyspace import Namespace, key
 
 SCHEMA = "CREATE TABLE IF NOT EXISTS consultation_event (scope TEXT, id TEXT, data TEXT, PRIMARY KEY(scope, id))"
 COMMON = {"kind", "session", "task", "context"}
 FIELDS = {
     "delivery": COMMON | {"purpose", "target", "pack_bytes", "delivery", "retrieval", "receipt_age_seconds"},
-    "gate": COMMON | {"purpose", "gate_result", "receipt_age_seconds"},
     "reference": COMMON | {"lesson", "incident"},
 }
 CHOICES = {
@@ -27,7 +25,6 @@ CHOICES = {
     "target": {"claude", "codex", "copilot"},
     "delivery": {"delivered", "disabled", "unsupported_event", "missing", "deduplicated"},
     "retrieval": {"delivered", "empty", "failed", "missing"},
-    "gate_result": {"allow", "deny", "observe", "lifted", "fail-open", "off"},
 }
 OPAQUE = {"session", "task", "context", "lesson", "incident"}
 SEARCH_TOOLS = {"kb_search", "kb_brief", "brain_search_arcs"}
@@ -115,7 +112,7 @@ class Metrics:
         self._authorize(grant)
         if grant.principal not in self.operators:
             raise PermissionError("consultation review requires an operator grant")
-        if not assessment or set(assessment) - {"usefulness", "false_block", "missed_opportunity"}:
+        if not assessment or set(assessment) - {"usefulness"}:
             raise ValueError("invalid consultation review fields")
         target = next((row for row in self.events(grant) if row["id"] == identifier), None)
         if not target or target["kind"] == "review":
@@ -129,10 +126,7 @@ class Metrics:
     def report(self, grant: Grant) -> dict:
         rows = self.events(grant)
         deliveries = [row for row in rows if row["kind"] == "delivery"]
-        gates = [row for row in rows if row["kind"] == "gate"]
         reviews = [row for row in rows if row["kind"] == "review"]
-        reviewed_gates = {row["id"] for row in gates if row["gate_result"] == "deny"}
-        judged_blocks = [row for row in reviews if row["event"] in reviewed_gates and "false_block" in row]
         references = [row for row in rows if row["kind"] == "reference"]
         latest = {row["session"]: row for row in deliveries if row["delivery"] != "deduplicated"}
         correlations = Counter((row["incident"], row["lesson"]) for row in references)
@@ -143,17 +137,11 @@ class Metrics:
             "context_referenced": len({(row["session"], row["task"], row["context"]) for row in references}),
             "operator_reviewed_useful": sum(row.get("usefulness") == "useful" for row in reviews),
             "operator_reviewed_irrelevant": sum(row.get("usefulness") == "irrelevant" for row in reviews),
-            "operator_reviewed_missed_opportunities": sum(row.get("missed_opportunity", False) for row in reviews),
-            "brain_gate_false_block_rate": (
-                sum(row["false_block"] for row in judged_blocks) / len(judged_blocks) if judged_blocks else None
-            ),
-            "operator_overrides": sum(row["gate_result"] == "lifted" for row in gates),
             "context_delivery_failures": sum(
                 row["delivery"] in {"disabled", "unsupported_event", "missing"} for row in deliveries
             ),
             "context_service_failures": sum(row["retrieval"] == "failed" for row in deliveries),
             "delivery_outcomes": dict(Counter(row["delivery"] for row in deliveries)),
-            "gate_results": dict(Counter(row["gate_result"] for row in gates)),
             "degraded": any(not _delivered(row) for row in latest.values()),
             "correlations": [
                 {"incident": incident, "lesson": lesson, "references": count}
@@ -167,12 +155,8 @@ def _delivered(row: dict) -> bool:
 
 
 def _assessment(target: dict, assessment: dict) -> None:
-    if "usefulness" in assessment:
-        if not _delivered(target) or assessment["usefulness"] not in {"useful", "irrelevant", "unknown"}:
-            raise ValueError("usefulness requires delivered context and a valid assessment")
-    for name, results in (("false_block", {"deny"}), ("missed_opportunity", {"allow", "observe", "lifted"})):
-        if name in assessment and (type(assessment[name]) is not bool or target.get("gate_result") not in results):
-            raise ValueError("invalid gate assessment")
+    if not _delivered(target) or assessment["usefulness"] not in {"useful", "irrelevant", "unknown"}:
+        raise ValueError("usefulness requires delivered context and a valid assessment")
 
 
 def runtime_namespace() -> Namespace:
@@ -289,28 +273,3 @@ def _search(payload: dict) -> None:
 
 delivery = _best_effort(_delivery)
 search = _best_effort(_search)
-
-
-@_best_effort
-def gate(call: Call, who: Who, result: str) -> None:
-    from hooks.context import task_context
-
-    if not (who.swarm and who.task):
-        return
-    receipt = task_context.consultation(call.session)
-    context = json.dumps(
-        [who.task, receipt.get("generation"), receipt.get("revision"), receipt.get("digest"), receipt.get("at")]
-    )
-    emit(
-        call.session,
-        f"gate:{uuid4()}",
-        {
-            "kind": "gate",
-            "session": call.session,
-            "task": who.task,
-            "context": context,
-            "purpose": "task_transition",
-            "gate_result": result,
-            "receipt_age_seconds": max(0, time.time() - receipt["at"]) if receipt else None,
-        },
-    )

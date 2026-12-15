@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from typing import Any
+
 import pytest
 
 from scripts.gates.catalog import defaults
@@ -19,20 +22,13 @@ ORDER = [
     "push-stop",
     "quiet",
     "one-push",
-    "brain",
-    "claims",
     "trace-plan",
-    "window",
-    "stall",
     "nightwatch",
-    "reset",
-    "feature",
-    "review",
-    "talk",
 ]
 
 
-def test_gates_sit_five_per_row_with_choices_in_fixed_columns_at_1920(open_page):
+@pytest.mark.feature("log-only-gates-removed")
+def test_gates_sit_five_per_row_with_choices_in_fixed_columns_at_1920(open_page: Callable[..., Any]) -> None:
     page = open_page(status(gate_modes=defaults()), width=1920)
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
     rows = page.tab.eval_on_selector_all(

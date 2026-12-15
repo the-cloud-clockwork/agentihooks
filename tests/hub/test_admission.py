@@ -61,33 +61,10 @@ def task_copy(hive: str) -> str:
 
 
 @pytest.mark.feature("swarm-claim-lives")
-@pytest.mark.parametrize("lives", [3, 4])
-def test_events_admission_blocks_spent_claim_lives_before_creating_an_execution(rig, lives, capsys):
-    from scripts.gates.claims import refusal
-
-    rig.ledger.comments = []
-    rig.ledger.comment = lambda *args, **kwargs: rig.ledger.comments.append((args, kwargs))
-    for _ in range(lives):
-        store_seed.count_claim(rig.store, SLUG, "t1")
-    rig.store.put_handoff(SLUG, "t1", "handoff", envelope={"reason": "recycle"})
-
-    assert rig.admitter.admit(SLUG, ask()) is None
-
-    assert rig.rows["t1"]["state"] == "blocked"
-    assert rig.store.claimant(SLUG, "t1") is None
-    assert rig.store.agents(SLUG) == []
-    assert rig.store.claims(SLUG, "t1") == 0
-    reason = refusal(lives, "recycle", "none", SLUG, "t1")
-    assert rig.ledger.comments == [((SLUG, "t1", reason), {"by": "swarm"})]
-    assert (
-        f"hub: events claim cap swarm={SLUG} task=t1 hive=hive-a: blocked t1: {reason}"
-        in capsys.readouterr().err.splitlines()
-    )
-
-
-@pytest.mark.feature("swarm-claim-lives")
-@pytest.mark.parametrize("lives, mode", [(2, "enforce"), (3, "observe"), (3, "off")])
-def test_events_admission_preserves_the_third_life_and_nonblocking_gate_modes(rig, lives, mode):
+@pytest.mark.parametrize("lives, mode", [(2, "enforce"), (3, "enforce"), (4, "observe"), (3, "off")])
+def test_events_admission_admits_every_life_whatever_claims_mode_is_stored(
+    rig: SimpleNamespace, lives: int, mode: str
+) -> None:
     rig.store.update(SLUG, gates={"claims": mode})
     for _ in range(lives):
         store_seed.count_claim(rig.store, SLUG, "t1")
@@ -1394,7 +1371,7 @@ def test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wai
 
     assert capsys.readouterr().err.splitlines() == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS + 5} ms, "
-        f"past the {admission.ANSWER_MS} ms answer budget, claim kept release={admission.ANSWER_MS + 5} held=0 stopped=0 "
+        f"past the {admission.ANSWER_MS} ms answer budget, claim kept release={admission.ANSWER_MS + 5} held=0 "
         f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
         f"continuation=0 seeds=0 primed=0 transfer=0"
     ]
@@ -1415,7 +1392,7 @@ def test_a_late_admission_counts_the_time_its_request_waited_in_the_hub_serve_qu
 
     assert capsys.readouterr().err.splitlines() == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS} ms, "
-        f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=0 held=0 stopped=0 "
+        f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=0 held=0 "
         f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
         f"continuation=0 seeds=0 primed=0 transfer=0"
     ]
@@ -1451,11 +1428,9 @@ def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
 
     monkeypatch.setattr(rig.admitter, "_outdated", bump(100, rig.admitter._outdated))
     monkeypatch.setattr(rig.admitter, "_key", bump(200, rig.admitter._key))
-    monkeypatch.setattr(admission.run_window, "claims_stopped", bump(300, admission.run_window.claims_stopped))
     monkeypatch.setattr(rig.ledger, "task", bump(400, rig.ledger.task))
     monkeypatch.setattr(admission.readiness, "withdrawal", bump(500, admission.readiness.withdrawal))
     monkeypatch.setattr(rig.admitter, "_unplaceable", bump(600, rig.admitter._unplaceable))
-    monkeypatch.setattr(tick_module, "_lives_spent", bump(700, tick_module._lives_spent))
     monkeypatch.setattr(rig.admitter, "_turn", turn)
     monkeypatch.setattr(rig.admitter, "_full", bump(900, rig.admitter._full))
     monkeypatch.setattr(rig.store, "claim", bump(1000, rig.store.claim))
@@ -1466,9 +1441,9 @@ def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
     rig.admitter.admit(SLUG, ask())
 
     assert capsys.readouterr().err.splitlines() == [
-        f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after 9100 ms, "
-        f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=100 held=200 stopped=300 row=400 rows=0 "
-        f"parts=0 withdrawal=500 placement=600 cap=700 turn=800 full=900 claim=1000 seat=1100 execution=1200 "
+        f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after 8100 ms, "
+        f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=100 held=200 row=400 rows=0 "
+        f"parts=0 withdrawal=500 placement=600 cap=0 turn=800 full=900 claim=1000 seat=1100 execution=1200 "
         f"ledger=1300 continuation=0 seeds=0 primed=0 transfer=0"
     ]
 
@@ -1484,20 +1459,6 @@ def test_an_admission_held_by_another_hive_prints_one_refusal_line(
 
     assert capsys.readouterr().err.splitlines() == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-b refused: already admitted to hive hive-a"
-    ]
-
-
-@pytest.mark.feature("hub-offer-logging")
-def test_an_admission_while_claims_are_stopped_prints_one_refusal_line(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(admission.run_window, "claims_stopped", lambda *_: True)
-
-    assert rig.admitter.admit(SLUG, ask()) is None
-
-    assert rig.store.claimant(SLUG, "t1") is None
-    assert capsys.readouterr().err.splitlines() == [
-        f"hub: events admission swarm={SLUG} task=t1 hive=hive-a refused: claims are stopped"
     ]
 
 

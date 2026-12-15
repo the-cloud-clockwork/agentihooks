@@ -7,7 +7,7 @@ from scripts.swarm.store import SwarmError
 from tests.swarm.test_merge_queue import URL, swarm_of
 
 
-@pytest.mark.feature("review-queue-gate")
+@pytest.mark.feature("log-only-gates-removed")
 def test_intent_refusal_stops_freshness_and_queue_mutation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "connect", lambda: swarm_of("eng"))
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
@@ -30,7 +30,7 @@ def test_intent_refusal_stops_freshness_and_queue_mutation(monkeypatch: pytest.M
     assert queued == []
 
 
-@pytest.mark.feature("review-queue-gate")
+@pytest.mark.feature("log-only-gates-removed")
 @pytest.mark.parametrize("action", ["state", "dequeue"])
 def test_nonqueue_operations_do_not_run_admission(monkeypatch: pytest.MonkeyPatch, action: str) -> None:
     monkeypatch.setattr(cli, "connect", lambda: swarm_of("eng"))

@@ -44,7 +44,6 @@ from scripts import review
 from scripts.doctor import priming
 from scripts.forge.remote import CHANGE_LINK
 from scripts.gates import Who, catalog, intent, lift, modes, quiet
-from scripts.gates import feature as feature_gate
 from scripts.gates import log as gate_log
 from scripts.gates.identity import refusal
 from scripts.handoff import check as handoff_check
@@ -2216,9 +2215,7 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
                 result = merge_queue.operate(
                     args.action,
                     args.url,
-                    admit=lambda head: review_gate.queue_admit(
-                        store, args, agent, _me(store, args), head, _queue_intent, stalled
-                    ),
+                    admit=lambda head: review_gate.queue_admit(store, args, agent, head, _queue_intent),
                     journal=queue_record.Journal(args.url, context=context),
                     attempts=merge_queue.ATTEMPTS,
                     priority=lambda: queue_priority.automatic(store, args.slug, args.url, LedgerClient()),
@@ -2263,7 +2260,6 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     refused = done_gate.refusal(proven, url, _pull_reader(url, pull))
     if refused:
         raise SwarmError(refused)
-    _feature_gate(store, args.slug, agent, proven, pull)
     closing = enhance_review.close(args.slug, row, store.config(args.slug).autonomy)
     fields = {**done_gate.DONE, **({"pr_url": args.pr} if args.pr else {}), **({"proof": proof} if proof else {})}
     closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)
@@ -2307,22 +2303,6 @@ def _workflow_proof(store, slug, agent, ledger, row):
 
 def _pull_reader(url, pull):
     return lambda target: pull if target == url else ledger_events.view(target)
-
-
-def _feature_gate(
-    store: RedisStore, slug: str, agent: AgentRecord, task: dict[str, Any], pull: ledger_events.PullRequest | None
-) -> None:
-    """Refuse swarm done when the feature gate enforces and the task names no mapped, tested feature."""
-    if modes.configured(feature_gate.GATE, store.config(slug).gates) == "off":
-        return
-    head = pull.head if pull is not None else ""
-    wanted = task["proof"].get("feature", "")
-    refused = feature_gate.refusal(
-        task, wanted, lambda: [feature_gate.read_feature(ref, wanted) for ref in feature_gate.refs(head)]
-    )
-    who = Who(name=agent.name, swarm=slug, task=agent.task)
-    if refused and feature_gate.GATE.allows(store, who, "done", refused, now_ms()):
-        raise SwarmError(refused)
 
 
 def _dispatcher_done(store, slug, agent):

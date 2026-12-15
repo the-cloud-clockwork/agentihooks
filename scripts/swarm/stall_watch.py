@@ -1,8 +1,7 @@
 """Stall watchdog: each tick holds every open swarm pull request and every lane against a limit.
 
-In enforce mode, a pull request left green and unqueued, red with no push, without a live owner, or unmergeable reopens its task for
-the next engineer, who continues from the stored handoff and branch. A ready task left unclaimed while its lane is full
-and accounts show free seats only raises the alert. Every alert reaches the master's inbox and the health findings;
+A pull request left green and unqueued, red with no push, without a live owner, or unmergeable, and a ready task left
+unclaimed while its lane is full and accounts show free seats, raise an alert; the watchdog never reopens or stops a task. Every alert reaches the master's inbox and the health findings;
 one still open two more limits later reaches the operator's Priorities and ntfy.
 """
 
@@ -15,10 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, fields
 from typing import Any, cast
 
-from scripts.gates.base import Who
-from scripts.gates.enforcement import STALL_WATCH
 from scripts.hive import join_report
-from scripts.inbox import exits
 from scripts.inbox.store import CLOSED, InboxError, InboxStore, Item
 from scripts.swarm import capacity, freeze, idle, outage, ready, waits
 from scripts.swarm.health.findings import MINUTE_MS, Finding
@@ -50,14 +46,12 @@ CASES = {
     "unmergeable": "unmergeable or dropped from the queue",
     "unclaimed": "ready and unclaimed while its lane is full",
 }
-REOPENED = "reopened the task for the next engineer with its handoff and branch"
 ALERTED = "alert only; lane caps belong to the operator and the master"
-ACTION_REFS = {ALERTED: "alert", REOPENED: "reopen"}
+ACTION_REFS = {ALERTED: "alert"}
 ALERT = (
     "Stall on swarm {slug}: task {task} ({title}) is {case} for {minutes} minutes. Pull request: {pr}. Owner: {owner}. "
     "Action: {action}. Answer by closing this item; still open in {wait} minutes, it goes to the operator."
 )
-COMMENT = "The stall watchdog {action}: its pull request {pr} was {case} for {minutes} minutes, past the limit."
 OPERATOR = "Stall unanswered: task {task} {case} for {minutes} minutes, pull request {pr}, owner {owner}, {action}."
 
 
@@ -247,7 +241,7 @@ def _judged(
 
 
 def _reopen(watch: Watch, mail: Mail, task: dict[str, Any], case: str, since: int, limit: Limits) -> list[str]:
-    task = dict(task)
+    """Alert on a held task still stalled under the same owner; the watchdog never reopens or stops it."""
     tid, owner = task["id"], task.get("claimed_by") or ""
     fresh = watch.ledger.task(watch.slug, tid) or {}
     if fresh.get("state") not in HELD or (fresh.get("claimed_by") or "") != owner:
@@ -256,38 +250,7 @@ def _reopen(watch: Watch, mail: Mail, task: dict[str, Any], case: str, since: in
         return []
     if outage.held(watch.store, watch.slug, owner or None):
         return []
-    agent = next((a for a in watch.store.agents(watch.slug) if a.name == owner and a.state != FINISHED), None)
-    minutes = _minutes(watch, since)
-    if not _may_reopen(watch, task, agent, case, minutes):
-        return _alert(watch, mail, task, case, since, ALERTED, limit)
-    if agent is not None and agent.name in watch.live and not watch.retire(agent):
-        return [f"could not retire {owner} for stalled task {tid}, retrying next tick"]
-    reopened = watch.ledger.update_task(
-        watch.slug, tid, {"state": "open", "claimed_by": "", "awaiting": ""}, if_state=HELD
-    )
-    if reopened.get("state") != "open" or reopened.get("claimed_by"):
-        return []
-    watch.store.mark_restart(watch.slug, tid, "watchdog")
-    if owner:
-        watch.store.release(watch.slug, tid, owner)
-    if agent is not None:
-        if watch.store.drop_agent(watch.slug, owner) is not False and agent.seat:
-            watch.store.keep_seat(watch.slug, tid, agent.seat)
-        exits.settle(InboxStore(watch.store.redis), owner, agent.seat, STOPPED)
-    ready.forget(watch.store, watch.slug, tid)
-    watch.store.redis.srem(_key(watch, QUEUED), tid)
-    text = COMMENT.format(action=REOPENED, pr=task["pr_url"], case=CASES[case], minutes=minutes)
-    watch.ledger.comment(watch.slug, tid, text, by=SENDER)
-    return _alert(watch, mail, task, case, since, REOPENED, limit)
-
-
-def _may_reopen(watch, task, agent, case, minutes):
-    who = Who(name=task.get("claimed_by") or "", swarm=watch.slug, task=task["id"])
-    reason = f"{CASES[case]} for {minutes} minutes"
-    allowed = STALL_WATCH.allows(watch.store, who, "reopen", reason, watch.now_ms)
-    if agent is not None and agent.name in watch.live:
-        allowed = STALL_WATCH.allows(watch.store, who, "stop", reason, watch.now_ms) and allowed
-    return allowed
+    return _alert(watch, mail, dict(task), case, since, ALERTED, limit)
 
 
 def _earlier(inbox, raw):

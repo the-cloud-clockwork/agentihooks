@@ -352,13 +352,11 @@ class TestCommand:
         assert lift.agent_lifted(SLUG, ME, "watch")
         assert rows() == [("watch", "lift", ME, TASK, lift.HEAD_REASON)]
 
-    def test_the_server_gate_talk_can_be_lifted(self, monkeypatch, capsys, read_heads):
+    def test_the_removed_talk_gate_cannot_be_lifted(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME", raising=False)
-        self.lift(saved(), gate="talk")
-        assert lift.agent_lifted(SLUG, ME, "talk")
-        assert not lift.task_lift_path(SLUG, TASK, "talk").exists()
-        assert read_heads == []
-        assert capsys.readouterr().out == json.dumps({"agent": ME, "gate": "talk", "minutes": 60}) + "\n"
+        with pytest.raises(SwarmError, match="no gate named talk"):
+            self.lift(saved(), gate="talk")
+        assert not lift.agent_lifted(SLUG, ME, "talk")
 
     def test_an_agent_cannot_lift_a_gate(self, monkeypatch, capsys):
         monkeypatch.setattr(cli, "connect", saved)

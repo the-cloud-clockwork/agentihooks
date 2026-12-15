@@ -1349,11 +1349,8 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> set master-agent=claude\|codex` | Master affinity, the master lane's `agent`. The ledger page's Capacity dropdown writes the same field through Apply. When the value differs from the live master's harness, one durable inbox order reaches the master seat: hand off with Handoff v2 and stop. The tick ends the old process before it starts the successor in the same seat on the chosen harness, with the original profile and the frontier model of that harness. An unchanged value orders nothing. A failed successor launch shows on `swarm status` and the page, keeps the handoff and the seat inbox, and retries each tick. Templates, snapshots and restore carry the value. |
 | `agentihooks swarm <id> set effort-min=E effort-max=E` | The effort range every lane agent starts inside, default `medium` to `xhigh`. The classifier's pick, a lane or template effort, a resume and the `init-agent` launch of a swarm lane are each clamped into it; Claude levels are `low`, `medium`, `high`, `xhigh` and `max`, and Codex levels map by rank, so Codex runs `max` as `xhigh`. Setting a lane effort outside the range is refused with the range named. The swarm panel caps row edits both ends. |
 | `agentihooks swarm <id> set claude-model=M codex-model=M` | The swarm's model for each harness, default `opus` and `gpt-6.1-sol`. An eng, ci or plan lane agent with no model of its own (`auto` or empty) launches on it, and so does a lane model of the other harness, such as `opus` on a Codex agent ([Lane models on the other harness](../reference/classifier.md#lane-models-on-the-other-harness)). A master launch, from `master up` or from the tick, launches on it at frontier effort through the same master model choice, also when its handoff or saved launch names no model. A model the harness catalog does not list is refused. |
-| `agentihooks swarm <id> set <gate>-gate=deny\|log only\|skip` | Operator or master only, for every gate: `identity`, `watch`, `subagents`, `reruns`, `intent`, `build`, `claim-stop`, `expert-stop`, `push-stop`, `one-push`, `brain`, `claims`, `trace-plan`, `talk`, `stall`, `nightwatch`, `reset`. The `brain` gate (`python -m scripts.gates brain`) is registered in the gate entry point but no role condition runs it yet, so it judges no agent session until one is added. Given an Edit, Write, MultiEdit, NotebookEdit or Serena edit call of a session bound to a swarm task, it checks the consultation receipt the last delivered task context pack left: it must name purpose `task`, this task, the task's current spec revision (title, description, plan slice, plan lines and phase) and claim generation, the session's brain, an unexpired time (`AGENTIHOOKS_BRAIN_RECEIPT_TTL`, default 14400 seconds) and a delivered or empty result; a brain outage is not consultation. It never queries the brain: the next brain refresh redelivers the pack once the receipt no longer passes. The receipt is an unsigned record in the session's hook state, so the gate guides an agent and is no security boundary against one that controls its own files; server side authority still protects shared mutations. It defaults to `log only`; `deny` is the required mode. The mode lives in the swarm config; the ledger page's Gates controls beside Capacity write the same field, and `swarm status` reports every gate's current mode as `gate_modes`. Inside a swarm the ledger server, the tick, `swarm trace-plan` and the gate entry point read only the config, so an agent's `AGENTIHOOKS_GATE_<NAME>` is ignored there; it picks the mode only outside a swarm or when the swarm config cannot be read. `deny` refuses the call and logs the denial, `log only` lets the call through and logs the would-be denial, `skip` does not run the check; for `trace-plan`, `deny` refuses no call: it logs each failed plan and the second distinct one blocks the task, and `skip` still runs the trace and saves its verdict, with no failure row and no block. The old names `enforce`, `observe` and `off` remain aliases. Quote a mode containing spaces, for example `"watch-gate=log only"`. |
-| `agentihooks swarm <id> set stall-gate=deny\|log only\|skip` | Operator or master only. New swarm enforcements that stop, reopen or block agents start in `log only` mode, with their own switch in the swarm config. Check their logged actions against reality before selecting `deny` to enforce. The stall watchdog defaults to `log only`: it records each would-be task reopen and live agent stop in the swarm gate log, preserving the agent, claim and task state. `deny` enables those mutations; `skip` suppresses them without logging attempts. Watchdog alerts and escalation remain active in every mode. `swarm status` reports `stall` with the other gate modes. Cases, limits, the release wait and troubleshooting: [Stall watchdog](#stall-watchdog). |
+| `agentihooks swarm <id> set <gate>-gate=deny\|log only\|skip` | Operator or master only, for every gate: `identity`, `watch`, `subagents`, `reruns`, `intent`, `build`, `claim-stop`, `expert-stop`, `push-stop`, `one-push`, `trace-plan`, `nightwatch`. The mode lives in the swarm config; the ledger page's Gates controls beside Capacity write the same field, and `swarm status` reports every gate's current mode as `gate_modes`. Inside a swarm the ledger server, the tick, `swarm trace-plan` and the gate entry point read only the config, so an agent's `AGENTIHOOKS_GATE_<NAME>` is ignored there; it picks the mode only outside a swarm or when the swarm config cannot be read. `deny` refuses the call and logs the denial, `log only` lets the call through and logs the would-be denial, `skip` does not run the check; for `trace-plan`, `deny` refuses no call: it logs each failed plan and the second distinct one blocks the task, and `skip` still runs the trace and saves its verdict, with no failure row and no block. The old names `enforce`, `observe` and `off` remain aliases. Quote a mode containing spaces, for example `"watch-gate=log only"`. |
 | `agentihooks swarm <id> set nightwatch-gate=deny\|log only\|skip` | Operator or master only. The night watch runs every tick after placement and needs no master: it holds the front door master seat, the spawn path and the dev merge queue against a limit. A running swarm, not asleep, whose front door seat holds no live working master for ten minutes raises an `empty master seat` finding; ready work with no agent launched for thirty minutes raises a `held spawn` finding naming the hold, `sleep`, `host room`, `cap`, `quota`, `tick` for a hold the tick recorded itself, or `no named hold`, with its evidence; no merge into dev for an hour while the queue holds entries, or the last three merge group runs failing in a row, measured whether or not the queue holds entries, raises a `merge stall` or `merge failures` finding. A stopped swarm skips the tick, so the watch rests with it. The seat and merge checks rest while the swarm is not running or sleeps; the spawn check keeps watching a sleeping swarm and names `sleep` as the hold, because a sleeping swarm spawns nothing for ready work. A pass more than five minutes after the last one closes its alerts and starts every episode over, and a merge observation that fails leaves the merge episode and its alert as they were. The findings show in every mode. It defaults to `deny`, so a swarm whose gates name no night watch mode acts: it respawns the front door master at most three times an hour, ten minutes apart, counted the same way in `log only`, past a spent startup retry, and raises one ledger alert per episode, source `seat`, `spawn` or `merge`, closed when the condition clears; an episode logged before the switch to `deny` raises its alert on the next pass, and a second merge finding in the same episode replaces the merge alert; a merge alert also emails the operator at `AGENTIHOOKS_OPERATOR_EMAIL`, else the swarm repository's git user email, through the SMTP settings. `log only` records each would-be action in the swarm gate log instead, and `skip` runs the checks for their findings only, with no gate log row, action or alert. |
-| `agentihooks swarm <id> set reset-gate=deny\|log only\|skip` | Operator or master only. Each tick reads the live front door master pane. A pane on a question panel or a permission prompt, or a Claude pane whose last turn ended on an interrupt or a rejected tool, while an operator item is open on the master or its seat, counts as held from the later of the first held tick and the oldest open operator item. At ten minutes held `deny` asks the master through its inbox for a handoff; at fifteen it recycles the master in its seat through a recovery handoff, the stalled master path, which ends the session and dismisses an open question panel; the respawned master takes the operator items from the seat. Leaving the prompt withdraws the ask. It defaults to `log only`, writing one would-be `wake` and one `recycle` row per held episode to the swarm gate log and acting on nothing; `skip` runs nothing. |
-| `agentihooks swarm <id> set talk-gate=deny\|log only\|skip` | Operator or master only. The ledger API route code counts each eng and ci agent's talk writes (comments, chat lines, follow-ups) since its last outcome: a pushed commit, an opened pull request, resolved checks, a task state, pull request or proof change. Past 10, `deny` refuses the write and `log only` (the default) logs the would-be deny in the gate log. Talk owed to the operator and a typed `lift the talk gate` pass. The ledger hook's nudge and Stop gate also restart on an outcome and skip tool calls made inside sub-agents. |
 | `agentihooks swarm <id> set one-push-gate=deny\|log only\|skip` | Operator or master only. The `one-push` gate keeps an eng or ci agent's pull request to one push: it refuses `gh pr create` and `gh pr ready` until the `standards-reader` and `spec-reader` sub-agents ran for the task (Claude sessions only) and the checkout is committed and on origin, while `gh pr create --draft` stays open for the block path; it refuses a `git push` to the task branch while the task's open pull request has checks running or waits in the merge queue, unless a check is red, or no check has started and none, required or not, is pending, or no check has started on a pull request that conflicts with its base and no required check is pending. `deny` (the default) refuses the call and logs it, `log only` lets it through and logs the would-be refusal, `skip` does not run the check. To let an agent past it the operator or the master runs `agentihooks swarm <id> lift <agent> one-push`, which holds until the recorded pull request's head moves, or one hour when the task has no pull request; the operator can also type `lift the one-push gate` in the agent's pane for a one hour lift. See [One push per pull request](#one-push-per-pull-request). |
 | `agentihooks swarm <id> set intent-gate=deny\|log only\|skip` | Operator or master only. `swarm pr` writes the parent intent (project overview, phase, task) into the pull request body and arms the task's intent check. On the next tick the classifier reads that intent with the pull request title, body, changed files, the task proof and the task's plan slice, resolved the way `agentihooks plan read` resolves it (phase range, plan artifact or Swarm v2 package, without the shared sections), and judges whether the phase can use the change as delivered and whether it weakens anything the phase builds; under 0.3, or a weakening at 0.5 or more, the verdict is fail, with reasons. It also asks phase fit on its own, so a fail names its criterion: a change that fits the phase but is not usable yet fails on delivery, never as a phase mismatch. Each verdict records its stage, criterion, model and definition digest. `python -m scripts.gates.intent_calibration` measures the check on its corpus of retained and control inputs. `deny` returns a failed task to its agent (claimed again, a ledger comment and an inbox item); `log only` (the default) logs the fail in the gate log; `skip` skips the check. The `intent` gate (`python -m scripts.gates intent`) refuses `gh pr merge` and `swarm done` while the verdict is fail, or pending for under two minutes; a check still pending after two minutes passes unchecked and is counted. A pass names the plan lines it judged. A task whose plan passed intent at `swarm trace-plan` opens its pull request on that pass, with no pending hold, and the tick still judges the pull request and replaces the plan verdict. Running `swarm pr` again starts a new check. A split task's halves are judged and merged one by one; see [Intent grading of each half](#intent-grading-of-each-half). |
 | `agentihooks swarm <id> master move --to HIVE` | Orders the live master to hand off so its successor starts on that hive. It refuses the hive the master already runs on, a hive that is not live, and a hive hive placement would not give the master. One durable inbox order reaches the master seat; after the master's Handoff v2 the tick starts the successor through hive launch on the named hive. A master that leaves without handing off gets no pin. Walkthrough: [Master failover and master move](hives.md#master-failover-and-master-move). |
@@ -1405,15 +1402,7 @@ For grouped CI stage counts, worst times, run links and report retention, see
 
 An operator sets an autonomous run window with `agentihooks swarm <id> set window-start=now|<UTC time such as 2026-10-25T00:00:00Z> window-minutes=N`; `window-start=off` clears it. A window needs both values. The `set` output reports its `window` as start, end, elapsed and remaining minutes; it is the command that reads the window back. Only `swarm set` writes the window: the tick never extends or clears it.
 
-Each tick with an active window records elapsed and remaining minutes in the swarm's `run-window` record. When thirty minutes or less remain before the cutoff, the master seat gets one inbox item naming the cutoff and what the `window` gate does there; a first tick after the cutoff sends none. At the cutoff the tick acts once per window. The alert, the hand off asks and the watchdog item carry one stable id per window and are recorded after they are sent, and a gate row already logged for the cutoff is not written again, so a failed tick retries without losing or repeating them. The cutoff records the gate mode it acted on, and claims stay as that mode left them until `swarm set` changes the window; changing `window-gate` afterwards takes effect at the next window's cutoff:
-
-| `window-gate` | Gate log | Claims | Agents in flight |
-|---|---|---|---|
-| `log only` (default) | one `observe` row naming the agents it would ask | continue | not asked |
-| `deny` | one `deny` row | hub admission starts no new claim until `swarm set` changes the window (see [Pulling work from the hub](hives.md#pulling-work-from-the-hub)); the tick spawn loop that also held claims here was removed by pull request [#11141](https://github.com/the-cloud-clockwork/agentihooks/pull/11141) | each gets an inbox item to push, write a Handoff v2, run `swarm <id> handoff` and stop |
-| `skip` | none | continue | not asked |
-
-In every mode the cutoff publishes a final handoff as a Handoff v2 body: window bounds and gate mode under Intent, task counts by state under Done, each agent in flight with its task under Stopped at, the next step, and each in flight task under Read first. It goes to the watchdog inbox address (`AGENTIHOOKS_WATCHDOG_ADDRESS`, default `master-watchdog`) as written. The ledger gets a notice that fits the notifications window's 280 characters: the cutoff, gate mode, where the full handoff went, task counts by state, each agent in flight with its task (their count when the names do not fit) and the next step. A failed publish is retried on the next tick; the watchdog item is sent once, while the ledger notice can repeat when recording the publish fails after it. A new start or length is a new window: its alert and cutoff run again.
+Each tick with an active window records elapsed and remaining minutes in the swarm's `run-window` record. When thirty minutes or less remain before the cutoff, the master seat gets one inbox item naming the cutoff; a first tick after the cutoff sends none. At the cutoff the tick publishes once per window a final handoff as a Handoff v2 body: window bounds under Intent, task counts by state under Done, each agent in flight with its task under Stopped at, the next step, and each in flight task under Read first. It goes to the watchdog inbox address and a short notice goes to the ledger. Claims continue at the cutoff; no agent is asked to hand off. The alert and the watchdog item carry one stable id per window and are recorded after they are sent, so a failed tick retries without losing or repeating them.
 
 ### Templates
 
@@ -5059,20 +5048,10 @@ queue exits](#ready-merge-pass-queue-exits) for those outcomes.
 
 The [stall watchdog](#stall-watchdog) also inspects pull requests on claimed
 or `pr` tasks, including tasks released during checks. It alerts after the
-configured limit and reopens only when its `stall` gate is `deny`. Its default
-`log only` mode preserves task and owner state. That switch controls watchdog
-mutations; it does not disable the ready merge pass's red check recovery.
+configured limit and never reopens or stops a task; task and owner state stay as
+they are. The ready merge pass's red check recovery is separate.
 A task awaiting a ready merge is exempt from the watchdog's green and missing
 owner cases, so its released seat alone does not make it an orphan.
-
-The operator or master can inspect the modes and configure the watchdog:
-
-```bash
-agentihooks swarm example status
-agentihooks swarm example set 'stall-gate=log only'
-# After checking the logged actions against reality:
-agentihooks swarm example set stall-gate=deny
-```
 
 To change the red stall limit, configure the environment of the process that
 runs the swarm tick, for example `AGENTIHOOKS_STALL_RED_MINUTES=20`. This takes
@@ -5096,7 +5075,7 @@ hold the unmergeable case. Outage time is excluded.
 | Released task stays `MERGE` after its checks turn green | Read the task's [merge pass hold lines](#merge-pass-hold-lines) in the tick process log; each names why the pass did not queue it. |
 | Red checks, but no successor yet | Read the task comment, current claimant and swarm capacity. The merge pass waits for an existing owner to end and preserves a changed claim. |
 | Task reopens with `FIX` | Read the handoff and failure reason, prepare the continuation and repair the existing pull request. |
-| Watchdog alerts without reopening | Inspect `stall-gate`; `log only` is the default and `skip` also preserves the task. Alerts remain active. |
+| Watchdog alerts without reopening | Expected: the watchdog only alerts. Act on the task the alert names. |
 | Newly claimed task is stopped immediately for an old red result | Compare the current claim and push with the recorded watchdog reason; verify the running tick includes the claim timing correction in [pull request 3103](https://github.com/the-cloud-clockwork/agentihooks/pull/3103). |
 
 #### Observed recovery time
@@ -7950,39 +7929,9 @@ ls ~/.agentihooks/swarm-activity/<id>/<master name>.open/
 | A proof swarm stopped instead of recycling its master | Its parent task is blocked. Nothing restarts the proof swarm when the parent task is unblocked; run `agentihooks swarm <id> start` to continue the proof. |
 | The successor starts with unknown Done and Stopped at | Expected for a recovery handoff; it rebuilds its state from the ledger and the master inbox. |
 
-### Master held on a prompt
+### Master on a Claude login limit
 
-A master can sit on a question panel, a permission prompt or an interrupted prompt while the operator's chat items
-wait. Every tick of a swarm that is not stopping or stopped reads the live front door master pane and counts the
-master as held when both hold:
-
-| Held only when | Reason |
-|---|---|
-| The pane reads `waiting` (a selection or permission prompt), or reads `idle` on a Claude pane whose last turn ended on `Interrupted`, `User declined to answer` or `User rejected` with no assistant output after it | These prompts wait for a human and never end by themselves. |
-| An operator item is open in the inbox of the master or its seat | A held master with nothing from the operator costs nobody an answer. |
-
-The held time counts from the first tick that saw the master held with an operator item open.
-Leaving the prompt, or the last operator item closing, resets it. The `reset` gate decides what follows:
-
-| Mode | At 10 minutes held | At 15 minutes held |
-|---|---|---|
-| `log only` (default) | One `observe` row, tool `wake`, in the swarm gate log; journal `log only: would ask <name> for a handoff, held on <prompt> with operator items waiting for <n> minutes` | One `observe` row, tool `recycle`; journal `log only: would recycle <name>, ...`. Nothing else happens. |
-| `deny` | The master retire handoff ask goes to the master's inbox, and a `deny` row with tool `wake` is logged; journal `asked <name> for a handoff before retiring it: held on ...` | The tick stores a recovery handoff in the master seat, records a `stalled` transfer, marks the master `finished` and logs a `deny` row with tool `recycle`. The next tick retires the process, which dismisses an open question panel, and the respawn starts a fresh master in the seat. Journal `recycled master <name> in its seat after <n> minutes held on <prompt> with operator items waiting`. |
-| `skip` | Nothing | Nothing |
-
-The recycle comes at 15 minutes held, whatever `AGENTIHOOKS_MASTER_RETIRE_HANDOFF_MINUTES` says, and closes a pending ask as `the swarm recycled the master after fifteen minutes on the prompt`. Leaving
-the prompt before then withdraws the ask as `the master left the prompt`. The operator items stay open on the seat, so
-the fresh master receives them; its recovery handoff tells it to answer them first.
-
-Switch to `deny` once the gate log rows match real held masters:
-
-```bash
-# Would-be wakes and recycles so far
-grep '"gate": "reset"' ~/.agentihooks/swarm/<id>/gates/log.jsonl
-
-# Enforce
-agentihooks swarm <id> set reset-gate=deny
-```
+Every tick of a swarm that is not stopping or stopped reads the live front door master pane. A master whose pane ended its turn on a Claude login limit error, while the operator is not at its pane, is recycled in its seat at once, at most once per fifteen minutes, so its relaunch takes another stored login; a repeat with no spare stored login raises one master login alert. A master held on a question panel, a permission prompt or an interrupted prompt is never woken or recycled by the tick.
 
 ### Early end findings
 
@@ -8242,8 +8191,7 @@ about the machine, not a remedy for the finding.
 ### Stall watchdog
 
 Each tick, after the ready merge pass, the stall watchdog checks every task in `claimed` or `pr` state that has a
-pull request, and every lane. A case past its limit sends an alert; with the `stall` gate on `deny` a pull request
-case also reopens the task for the next engineer with its handoff and branch.
+pull request, and every lane. A case past its limit sends an alert; the watchdog never reopens or stops a task.
 
 | Case | When it counts | Default limit | Setting |
 |---|---|---|---|
@@ -8335,19 +8283,7 @@ provide the protection; a green request left unqueued or an owner with no live s
 other cases. See [ready merge pass queue exits](#ready-merge-pass-queue-exits) for tasks whose owners already
 released their seats with `swarm ready`.
 
-#### Configure watchdog enforcement and limits
-
-The operator or master selects the swarm's enforcement mode. Inspect the current modes and start with observation:
-
-```bash
-agentihooks swarm <slug> status --json
-agentihooks swarm <slug> set "stall-gate=log only"
-```
-
-`log only` is the default: cases still raise alerts and log would-be actions, preserving the claim and owner.
-After checking those observations against GitHub and the owner's live state, the operator or master can select
-`stall-gate=deny` to enable reopening and stopping, or `stall-gate=skip` to suppress those actions and their
-attempt logs. Alerts and escalation remain active in every mode.
+#### Configure watchdog limits
 
 Configure limits in the environment of the process running the tick, for example:
 
@@ -8391,12 +8327,7 @@ goes to the operator's Priorities and to ntfy at `AGENTIHOOKS_STALL_NTFY_URL` (d
 `NTFY_USER` and `NTFY_PASS` for basic authentication. The open alerts show as `stall` health findings in
 `swarm status`.
 
-With the `stall` gate on `log only`, the default, a pull request case past its limit records the would-be reopen,
-and the would-be stop when the owner is live, in the swarm gate log and sends the alert only; that alert's action
-reads `alert only; lane caps belong to the operator and the master`, the same text the unclaimed case uses. On `deny` it stops the
-live owner, reopens the task to `open` with no claimant, and comments on the task. A task whose fresh ledger row has
-moved to another state or claimant, a green or owner case whose task now awaits a ready merge, and an owner held by
-an outage are left alone. See the `set stall-gate` command for the modes.
+A pull request case past its limit sends the alert only; its action reads `alert only; lane caps belong to the operator and the master`, the same text the unclaimed case uses. The watchdog never stops the owner or reopens the task. A task whose fresh ledger row has moved to another state or claimant, a green or owner case whose task now awaits a ready merge, and an owner held by an outage are left alone.
 
 #### Troubleshooting
 
@@ -9233,19 +9164,19 @@ the author seen.
 
 ### Example
 
-A task's thread holds a claim cap block from `swarm`, then a comment from the master that reopens the task:
+A task's thread holds a notice from `swarm`, then a comment from the master:
 
 ```text
-swarm    The swarm blocked this task before a fourth agent life: claimed 3 times, cap 3. ...
+swarm    The swarm stopped this task: ...
 master   Reopened by the master: ...
 ```
 
-When the tick blocks the task again, its new notice posts at the end:
+When the swarm posts again, its new notice posts at the end:
 
 ```text
-swarm    The swarm blocked this task before a fourth agent life: claimed 3 times, cap 3. ...
+swarm    The swarm stopped this task: ...
 master   Reopened by the master: ...
-swarm    The swarm blocked this task before a fourth agent life: claimed 3 times, cap 3. ...
+swarm    The swarm stopped this task: ...
 ```
 
 Before [pull request 4332](https://github.com/the-cloud-clockwork/agentihooks/pull/4332), only a later comment by

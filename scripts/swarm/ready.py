@@ -552,16 +552,6 @@ def _priority(run: Pass, url: str) -> Callable[[], dict[str, Any] | None]:
     return lambda: queue_priority.automatic(cast(RedisStore, run.store), run.slug, url, run.ledger)
 
 
-def _review(run: Pass, row: Mapping[str, Any], url: str, head: str) -> None:
-    from scripts.gates.base import Who
-    from scripts.review import gate as review
-
-    task = row["id"]
-    actor = AgentRecord(name="merge watcher", lane="system", task=task)
-    author = Who(name=row.get("claimed_by") or "", swarm=run.slug, task=task)
-    review.admit(cast(RedisStore, run.store), run.slug, actor, url, head, author)
-
-
 def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
     task_id, url = row["id"], found["url"]
     if _roomless(run, row, found):
@@ -571,7 +561,6 @@ def _queue(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]:
             result = run.queue(
                 "queue",
                 url,
-                admit=lambda head: _review(run, row, url, head),
                 journal=_journal(run, task_id, url),
                 priority=_priority(run, url),
             )
@@ -703,7 +692,6 @@ def _recover(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> list[str]
         run.queue(
             "queue",
             url,
-            admit=lambda head: _review(run, row, url, head),
             journal=_journal(run, task_id, url),
             priority=_priority(run, url),
         )
