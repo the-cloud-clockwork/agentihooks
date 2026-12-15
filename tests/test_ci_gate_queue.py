@@ -11,12 +11,19 @@ pytestmark = pytest.mark.unit
 
 
 def complete():
-    passed = ["select", "split", "test-count", "shard-check (3.12)", "unit (3.12, 2)", "unit (3.12, 7)"]
+    passed = [
+        "select",
+        "split",
+        "test-count",
+        "shard-check (3.12)",
+        "coverage-ratchet",
+        "unit (3.12, 2)",
+        "unit (3.12, 7)",
+    ]
     skipped = [
         "unit-lost",
         "unit rerun (${{ matrix.python-version }}, ${{ matrix.shard }})",
         "unit-selected",
-        "coverage-ratchet",
         "lint",
         "docs",
         "sonar",

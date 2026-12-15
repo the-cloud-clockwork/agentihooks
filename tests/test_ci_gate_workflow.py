@@ -601,12 +601,12 @@ def test_lint_and_test_count_grade_a_pull_request_that_merged_dev_from_the_curre
 def test_coverage_ratchet_grades_the_merged_shards_from_the_base_copy():
     jobs = _workflow()["jobs"]
     job = jobs["coverage-ratchet"]
-    assert job["needs"] in (["durations", "unit", "reuse"], ["select", "unit", "reuse"])
+    assert job["needs"] in (["durations", "unit", "reuse"], ["select", "unit", "reuse", "split", "unit-rerun"])
     download = next(step for step in job["steps"] if step.get("name") == "Download shard coverage")
     assert download["with"]["pattern"] == "coverage-3.12-*"
     grade = next(step for step in job["steps"] if step.get("name") == "Hold every line the base ran")
     assert grade["run"].index('cd "$RUNNER_TEMP/base"') < grade["run"].index("python -m tests.coverage_ratchet")
-    assert f"--shards {jobs['unit']['strategy']['matrix']['shard'][-1]}" in grade["run"]
+    assert f"shards={jobs['unit']['strategy']['matrix']['shard'][-1]}\n" in grade["run"]
     report = job["steps"][-1]
     assert report["if"].startswith("always()")
     assert report["with"]["path"] == "coverage-ratchet/report.txt"

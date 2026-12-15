@@ -140,7 +140,7 @@ REAPED = {"pending": contract.UNITS_REDELIVERED_TOTAL, "lost": contract.UNITS_LO
 REQUIRED = "required"
 EVENTS = ("pull_request", "pull_request", "merge_group", "push", "workflow_dispatch")
 GRADED_EVENTS = frozenset({"merge_group", "pull_request"})
-QUEUE_REQUIRED = ("select", "split", "shard-check", "test-count", "collect")
+QUEUE_REQUIRED = ("select", "split", "shard-check", "test-count", "collect", "coverage-ratchet")
 PULL_REQUIRED = (
     "select",
     "collect",

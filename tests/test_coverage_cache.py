@@ -115,7 +115,7 @@ def test_queue_grading_consumes_the_restored_exact_base():
     assert base["env"]["QUEUE_BASE"] == "${{ github.event.merge_group.base_sha }}"
     assert "git merge-base" not in base["run"]
     restore = steps["Restore the exact coverage baseline"]
-    assert restore["if"] == "github.event_name != 'merge_group' && github.event_name != 'workflow_dispatch'"
+    assert restore["if"] == "github.event_name != 'workflow_dispatch' && needs.select.outputs.source == ''"
     download = steps["Download the queue base coverage baseline"]
     assert download["if"] == "github.event_name == 'workflow_dispatch'"
     assert download["with"]["name"] == "queue-coverage-baseline"

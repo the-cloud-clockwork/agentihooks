@@ -800,7 +800,8 @@ def test_every_reader_of_the_unit_shard_count_matches_the_matrix() -> None:
     assert {f"coverage-3.12-{shard}" for shard in shards} <= ci_dev_reuse.artifact_names()
     assert coverage_stability.SHARDS == refresh_durations.SHARDS == count
     workflow = (ROOT / ".github/workflows/test.yml").read_text()
-    assert workflow.count(f"--shards {count} \\") == 2
+    assert workflow.count(f"--shards {count} \\") == 1
+    assert f"\n          shards={count}\n" in workflow
     assert f"needs.select.outputs.count || {count} }}}}" in workflow
 
 

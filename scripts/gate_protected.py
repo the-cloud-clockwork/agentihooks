@@ -152,9 +152,10 @@ def _accepted_steps_renderings(type_gate: bool, postgres: bool, docs: bool, spli
     """Every rendering of the gate-required job's steps the protected branch still accepts, for one (type_gate, postgres, docs, split) combination."""
     if split:
         return [
-            ci_reuse.split_required(steps)
+            ratchet(ci_reuse.split_required(steps))
             for steps in _accepted_steps_renderings(type_gate, postgres, docs, False)
             if ci_reuse.split_lists(steps)
+            for ratchet in (list, ci_reuse.queue_ratchet_required)
         ]
     requirements = (ci_reuse.postgres_required,) if postgres else (list, ci_reuse.postgres_required)
     return [

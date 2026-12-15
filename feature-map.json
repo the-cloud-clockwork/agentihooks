@@ -1223,6 +1223,17 @@
       ]
     },
     {
+      "id": "gate-required-queue-ratchet-rendering",
+      "origin": "inventory",
+      "behaviour": "The protected grader accepts the split Gate Required aggregation in a second rendering whose merge group list also requires coverage-ratchet, so a merge group whose ratchet ran passes only when the ratchet succeeded, while the rendering without it stays accepted for the workflow that still skips the ratchet in merge groups; any other edit to the aggregation stays refused, and an aggregation without exactly one split merge group list has no ratchet rendering.",
+      "seam": "scripts.ci_reuse.queue_ratchet_required over scripts.ci_reuse.split_required, and scripts.gate_protected.grade on the repository workflows",
+      "tests": [
+        "tests/test_gate_protected_queue_ratchet.py::test_the_grader_accepts_the_repository_gate_with_the_queue_ratchet_and_refuses_other_edits",
+        "tests/test_gate_protected_queue_ratchet.py::test_the_queue_ratchet_rendering_requires_the_ratchet_to_succeed_in_a_merge_group",
+        "tests/test_gate_protected_queue_ratchet.py::test_the_queue_ratchet_refuses_an_aggregation_without_one_split_merge_group_list"
+      ]
+    },
+    {
       "id": "lab-static-jobs-hold-lab-steps",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
@@ -9229,6 +9240,19 @@
       ]
     },
     {
+      "id": "coverage-ratchet-refuses-a-queue-entry-before-it-merges",
+      "origin": "inventory",
+      "behaviour": "The coverage ratchet runs in every merge group on the full unit suite's results and the merge group's Gate — Required waits for it and refuses the entry when it fails, so a change that stops testing a line the base ran is refused before it merges; the dev push that copies that queue run's unit results takes the queue run's passed ratchet verdict for the same tree instead of grading again, and copies them only from a queue run whose ratchet passed, because pull request 15896 merged green and then four promotion runs on 13 and 14 December failed the ratchet on a line it stopped testing, holding every release for 14 hours; a merge group whose failed unit shards all lost their runner and passed on a unit rerun is graded on the rerun legs' executed lines, and one with a shard that was not recovered skips the ratchet and is refused.",
+      "seam": "The coverage-ratchet job's event condition and its step conditions in the Tests workflow, scripts.ci_gate_queue.verify on a merge group's jobs, and scripts.ci_dev_reuse.select_source over recorded queue run evidence",
+      "tests": [
+        "tests/test_ci_queue_ratchet.py::test_a_merge_group_that_stops_testing_a_line_is_refused_before_it_merges",
+        "tests/test_ci_queue_ratchet.py::test_a_dev_push_takes_the_queue_verdict_only_for_the_units_it_copies",
+        "tests/test_ci_queue_ratchet.py::test_the_queue_gate_summary_requires_the_ratchet_to_succeed_in_a_merge_group",
+        "tests/test_ci_queue_ratchet.py::test_a_merge_group_whose_lost_shards_were_rerun_is_graded_on_the_rerun_legs",
+        "tests/test_ci_queue_ratchet.py::test_a_merge_group_with_a_failed_shard_that_was_not_recovered_is_refused"
+      ]
+    },
+    {
       "id": "coverage-ratchet-grades-from-the-nearest-measured-ancestor",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-45173371476-0",
@@ -12939,6 +12963,15 @@
       "seam": "scripts.tick.registry module import against registry.require('scripts.tick.steps')",
       "tests": [
         "tests/tick/test_registry.py::test_a_first_read_keeps_every_step_when_the_step_modules_load_under_a_swapped_registry"
+      ]
+    },
+    {
+      "id": "tick-registry-orders-steps-by-required-module",
+      "origin": "inventory",
+      "behaviour": "The tick registry lists its steps, and so each group's steps, in the order their step modules are required and each module's in registration order, so a process that imports a later step module first keeps the same group order.",
+      "seam": "registry.register from a step module against registry.steps and registry.waves",
+      "tests": [
+        "tests/tick/test_registry.py::test_steps_follow_the_required_module_order_whatever_module_imports_first"
       ]
     },
     {

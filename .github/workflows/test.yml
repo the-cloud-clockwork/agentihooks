@@ -4033,8 +4033,8 @@ jobs:
         run: python -m scripts.type_gate --tree
 
   coverage-ratchet:
-    needs: [select, unit, reuse]
-    if: ${{ !cancelled() && needs.unit.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    needs: [select, unit, reuse, split, unit-rerun]
+    if: ${{ !cancelled() && (needs.unit.result == 'success' || github.event_name == 'merge_group' && needs.unit-rerun.result == 'success') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
@@ -4069,7 +4069,7 @@ jobs:
 
       - name: Restore the exact coverage baseline
         id: cached
-        if: github.event_name != 'merge_group' && github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch' && needs.select.outputs.source == ''
         uses: actions/cache/restore@v4
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
@@ -4107,6 +4107,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           BASE: ${{ steps.base.outputs.commit }}
+          TIP: ${{ github.event_name == 'merge_group' && github.sha || 'dev' }}
         run: |
           measured() {
             jq -s -e --arg event "$1" '
@@ -4128,7 +4129,7 @@ jobs:
                 any(.steps[]?; .name == "Publish this run\u0027s coverage baseline" and .conclusion == "success")
               end)' > /dev/null
           }
-          ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...dev" --jq .status)
+          ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...${TIP:-dev}" --jq .status)
           [[ "$ancestry" == ahead || "$ancestry" == identical ]] || { echo "::error::Base $BASE is outside dev history."; exit 1; }
           runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$BASE&per_page=20" --jq '.workflow_runs[] | select((.event == "push" and .head_branch == "dev") or (.event == "merge_group" and (.head_branch | startswith("gh-readonly-queue/dev/")))) | "\(.id) \(.event)"')
           while read -r run event; do
@@ -4202,6 +4203,7 @@ jobs:
 
       - name: Check out the base grader
         id: grader
+        if: needs.select.outputs.source == ''
         env:
           BASE: ${{ steps.restored.outputs.commit || steps.base-run.outputs.commit || steps.base.outputs.commit }}
         run: |
@@ -4259,15 +4261,28 @@ jobs:
         with: *coverage-ratchet-download-shard-coverage
 
       - name: Hold every line the base ran
+        if: needs.select.outputs.source == ''
         env:
           BASE: ${{ steps.restored.outputs.commit || steps.base-run.outputs.commit || steps.base.outputs.commit }}
           HEAD_INPUT: ${{ steps.grader.outputs.input }}
+          QUEUE_PLAN: ${{ github.event_name == 'merge_group' && needs.split.outputs.queue_312 || '' }}
         run: |
           base="$BASE"
+          shards=20
+          if [[ -n "$QUEUE_PLAN" ]]; then shards=$(jq length <<< "[$QUEUE_PLAN]"); fi
           cd "$RUNNER_TEMP/base"
-          python -m tests.coverage_ratchet --base "$base" --head "$GITHUB_WORKSPACE" --shards 20 \
+          python -m tests.coverage_ratchet --base "$base" --head "$GITHUB_WORKSPACE" --shards "$shards" \
             "$HEAD_INPUT" "$GITHUB_WORKSPACE/head-coverage" --out "$GITHUB_WORKSPACE/coverage-ratchet" \
             --base-baseline "$HOME/coverage-baseline/baseline.json"
+
+      - name: Take the passed queue run's verdict for this tree
+        if: needs.select.outputs.source != ''
+        shell: bash
+        env:
+          SOURCE: ${{ needs.select.outputs.source }}
+        run: |
+          mkdir -p coverage-ratchet
+          echo "Queue run $SOURCE passed coverage-ratchet on this tree; its unit results are the ones this push copied." | tee coverage-ratchet/report.txt
 
       - name: Upload the coverage ratchet report
         if: always()
@@ -4392,7 +4407,7 @@ jobs:
             if ! jq -e --arg event "$EVENT" --arg mutation "$MUTATION" --arg inline "${INLINE:-}" '
               (.select.outputs.scope // "") as $scope
               | (if $event == "merge_group" then
-                ["select", "split", "shard-check", "test-count", "collect"]
+                ["select", "split", "shard-check", "test-count", "collect", "coverage-ratchet"]
               else
                 ["select", "collect", "test-count", "lint", "lint-actions", "type-gate", "docs", "semgrep", "sonar", "writer-lock"]
                 - (if .select.outputs.sonar == "skip" then ["sonar"] else [] end)
