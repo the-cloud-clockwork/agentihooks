@@ -1,0 +1,16 @@
+{
+  "id": "instruction-ttl-enforcements",
+  "origin": "inventory",
+  "behaviour": "Every new enforcement carries ends_at seven days after it is set; a --ttl above seven days is refused unless the writer is the operator. The loader drops every entry whose end has come from every layer (bundle, profile, runtime, project); an entry without ends_at ends seven days after its created_at, or seven days after the ship date when it has none. A global set with a hive configured writes the root bundle's enforcements.json and is refused without one, and enforcement list --local-only exits 1 while a runtime entry exists. expire_runtime deletes ended runtime entries.",
+  "seam": "hooks.context.enforcement add_enforcement, set_ttl, load_all_enforcements, expire_runtime and the agentihooks enforcement command in scripts.enforcement_cli",
+  "tests": [
+    "tests/test_enforcement_ttl.py::test_a_new_enforcement_ends_seven_days_after_it_is_set",
+    "tests/test_enforcement_ttl.py::test_the_loader_drops_ended_entries_from_every_layer",
+    "tests/test_enforcement_ttl.py::test_expire_runtime_deletes_ended_entries",
+    "tests/test_enforcement_ttl.py::test_a_ttl_above_seven_days_is_refused_for_an_agent",
+    "tests/test_enforcement_ttl.py::test_the_operator_sets_a_ttl_above_seven_days",
+    "tests/test_enforcement_ttl.py::test_a_global_set_with_a_hive_goes_to_the_bundle",
+    "tests/test_enforcement_ttl.py::test_a_global_set_with_a_hive_and_no_bundle_is_refused",
+    "tests/test_enforcement_ttl.py::test_list_local_only_exits_one_on_a_runtime_entry"
+  ]
+}

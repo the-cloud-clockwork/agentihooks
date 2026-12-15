@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from scripts import install
+from scripts import enforcement_cli, install
 
 
 def _git(*args: str, cwd) -> None:
@@ -60,8 +60,8 @@ def test_local_command_outside_git_project_fails(tmp_path, monkeypatch, capsys):
 
 
 def test_list_wraps_long_messages(monkeypatch, capsys):
-    monkeypatch.setattr(install.shutil, "get_terminal_size", lambda fallback: os.terminal_size((60, 24)))
-    install._print_enforcements(
+    monkeypatch.setattr(enforcement_cli.shutil, "get_terminal_size", lambda fallback: os.terminal_size((60, 24)))
+    enforcement_cli.print_enforcements(
         [
             {
                 "source": "runtime",

@@ -13,7 +13,6 @@ import re
 import shutil
 import sys
 import sysconfig
-import textwrap
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -25,7 +24,7 @@ from urllib.request import url2pathname
 
 import yaml
 
-from scripts import balance_cli, conditions_cli, platform_compat, runtime_env
+from scripts import balance_cli, conditions_cli, enforcement_cli, platform_compat, runtime_env
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import delegated_cli
@@ -5793,158 +5792,6 @@ def _cmd_broadcast(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
-def _print_enforcements(entries: list[dict]) -> None:
-    width = max(40, min(shutil.get_terminal_size(fallback=(100, 24)).columns, 120))
-    message_width = max(20, width - 4)
-    print(f"Active enforcements: {len(entries)}")
-    for index, entry in enumerate(entries, start=1):
-        source = str(entry.get("source", "runtime")).upper()
-        enforcement_id = entry.get("id", "?")
-        cadence = entry.get("cadence", "?")
-        tag = entry.get("tag", "") or "-"
-        created_at = entry.get("created_at", "")
-        enforcement_type = entry.get("type", "message")
-        message = str(entry.get("message", ""))
-        print(f"\n[{index}/{len(entries)}] {source}")
-        print(f"  ID: {enforcement_id}")
-        print(f"  Cadence: every {cadence} tool calls")
-        print(f"  Type: {enforcement_type}")
-        if entry.get("matcher"):
-            print(f"  Matcher: {entry['matcher']}")
-        print(f"  Tag: {tag}")
-        if created_at:
-            print(f"  Created: {created_at}")
-        if enforcement_type == "rule":
-            print(f"  Path: {entry.get('path', '')}")
-            continue
-        print("  Message:")
-        for line in textwrap.wrap(
-            message,
-            width=message_width,
-            break_long_words=False,
-            break_on_hyphens=False,
-        ) or [""]:
-            print(f"    {line}")
-
-
-def _cmd_enforcement(args: argparse.Namespace) -> None:
-    """Handle the enforcement CLI command."""
-    sys.path.insert(0, str(AGENTIHOOKS_ROOT))
-    from hooks.context.enforcement import (
-        add_enforcement,
-        clear_enforcement,
-        list_enforcements,
-    )
-
-    action = getattr(args, "action", None)
-    local = bool(getattr(args, "local", False))
-    cwd = Path.cwd() if local else None
-    if local:
-        from hooks.context.project_resources import ProjectResourceError, require_project_root
-
-        try:
-            require_project_root(cwd)
-        except ProjectResourceError as e:
-            print(f"Error: {e}", file=sys.stderr)
-            sys.exit(1)
-
-    if action == "list":
-        entries = list_enforcements(local=local, cwd=cwd)
-        if not entries:
-            print("No active local enforcements." if local else "No active enforcements.")
-            return
-        _print_enforcements(entries)
-        return
-
-    if action == "clear":
-        enf_id = getattr(args, "enf_id", "") or ""
-        tag = getattr(args, "tag", "") or ""
-        if enf_id:
-            count = clear_enforcement(enforcement_id=enf_id, local=local, cwd=cwd)
-            print(f"Cleared {count} enforcement(s) matching id={enf_id}.")
-        elif tag:
-            count = clear_enforcement(tag=tag, local=local, cwd=cwd)
-            print(f"Cleared {count} enforcement(s) matching tag={tag}.")
-        else:
-            count = clear_enforcement(local=local, cwd=cwd)
-            print(f"Cleared all {count} enforcement(s).")
-        return
-
-    if action == "set":
-        words = getattr(args, "enf_args", None) or []
-        enforcement_type = getattr(args, "enforcement_type", "message")
-        path_arg = getattr(args, "path", "") or ""
-        cadence = 5
-        rule_path = None
-        if enforcement_type == "rule":
-            if len(words) == 1 and words[0].isdigit() and int(words[0]) >= 1:
-                cadence = int(words[0])
-            elif words:
-                print("Error: type=rule takes --path and an optional cadence, not a message.", file=sys.stderr)
-                sys.exit(1)
-            if not path_arg:
-                print("Error: --path is required for type=rule.", file=sys.stderr)
-                sys.exit(1)
-            from hooks.context.enforcement import resolve_rule_path
-
-            try:
-                rule_path = resolve_rule_path(path_arg, Path.cwd())
-            except ValueError as e:
-                print(f"Error: {e}", file=sys.stderr)
-                sys.exit(1)
-            message = ""
-        else:
-            if path_arg:
-                print("Error: --path requires --type rule.", file=sys.stderr)
-                sys.exit(1)
-            if not words:
-                print(
-                    'Error: enforcement set requires a message. Example: agentihooks enforcement set "patches forbidden"',
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            if len(words) >= 2 and words[-1].isdigit() and int(words[-1]) >= 1:
-                cadence = int(words[-1])
-                message = " ".join(words[:-1]).strip()
-            else:
-                message = " ".join(words).strip()
-            if not message:
-                print("Error: message is required.", file=sys.stderr)
-                sys.exit(1)
-        tag = getattr(args, "tag", "") or None
-        matcher = getattr(args, "matcher", "") or None
-        if matcher:
-            from hooks.context.tool_matcher import parse as parse_matcher
-
-            try:
-                parse_matcher(matcher)
-            except ValueError as e:
-                print(f"Error: {e}", file=sys.stderr)
-                sys.exit(1)
-        enf_id = add_enforcement(
-            message=message,
-            cadence=cadence,
-            tag=tag,
-            local=local,
-            cwd=cwd,
-            matcher=matcher,
-            enforcement_type=enforcement_type,
-            path=rule_path,
-        )
-        if enf_id:
-            scope = "local, " if local else ""
-            calls = f"{matcher} calls" if matcher else "tool calls"
-            rule = f", rule={rule_path}" if rule_path else ""
-            print(f"Enforcement created: {enf_id} ({scope}every {cadence} {calls}{rule})")
-        else:
-            print("Error: failed to create enforcement.", file=sys.stderr)
-            sys.exit(1)
-        return
-
-    print("Error: unknown enforcement action.", file=sys.stderr)
-    sys.exit(1)
-
-
 def _cmd_conditions(args: argparse.Namespace) -> None:
     """Handle the conditions CLI command."""
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
@@ -6496,52 +6343,7 @@ examples:
     brain_p.add_argument("action", choices=["status", "refresh"], help="Brain action")
 
     # --- Enforcement subcommand ---
-    enf_p = sub.add_parser(
-        "enforcement",
-        help="Manage drumbeat enforcement reminders (re-inject every N tool calls)",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""\
-cadence:
-  How often the message re-injects into the agent's context.
-  Cadence = N means "every Nth tool call, the agent sees this reminder again."
-  Lower N = more drumbeat (cadence 3 = harder enforcement).
-  Higher N = quieter nudge (cadence 15 = soft style cue).
-  Default: 5.
-
-examples:
-  agentihooks enforcement set "patches forbidden — code only"      # default cadence (every 5 tool calls)
-  agentihooks enforcement set "use Monitor not CronCreate" 10      # custom cadence
-  agentihooks enforcement set --local "project-only reminder" 10   # current Git project
-  agentihooks enforcement set "reads only against the cluster" 1 --matcher bash.kubectl   # only on kubectl calls
-  agentihooks enforcement set --type rule --path rules/deploy.md     # inject the complete current file
-  agentihooks enforcement list
-  agentihooks enforcement list --local
-  agentihooks enforcement clear                                     # remove ALL
-  agentihooks enforcement clear --id abc12345                       # remove one
-  agentihooks enforcement clear --local                             # remove project-local entries
-""",
-    )
-    enf_p.add_argument("action", choices=["set", "list", "clear"], help="Enforcement action")
-    enf_p.add_argument(
-        "enf_args",
-        nargs="*",
-        default=None,
-        help="set: <message> [cadence], or [cadence] with --type rule --path <file>",
-    )
-    enf_p.add_argument("--tag", default="", help="Optional grouping tag")
-    enf_p.add_argument("--id", dest="enf_id", default="", help="Clear by enforcement id")
-    enf_p.add_argument("--type", dest="enforcement_type", choices=["message", "rule"], default="message")
-    enf_p.add_argument("--path", default="", help="Rule file path for --type rule")
-    enf_p.add_argument(
-        "--matcher",
-        default="",
-        help="Deliver only on matching tool calls: bash, bash.git, edit+write, mcp, mcp__<server>",
-    )
-    enf_p.add_argument(
-        "--local",
-        action="store_true",
-        help="Use <git-root>/.agentihooks/enforcements.json instead of the global runtime store",
-    )
+    enforcement_cli.add_parser(sub)
 
     cond_p = sub.add_parser(
         "conditions",
@@ -6745,7 +6547,7 @@ notes:
     elif args.command == "channel":
         _cmd_channel(args)
     elif args.command == "enforcement":
-        _cmd_enforcement(args)
+        enforcement_cli.run(args)
     elif args.command == "conditions":
         _cmd_conditions(args)
     elif args.command == "brain":

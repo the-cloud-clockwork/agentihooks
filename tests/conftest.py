@@ -419,6 +419,9 @@ def _isolate_real_user_paths(
         ("_store_path", "enforcements.json"),
     ):
         monkeypatch.setattr(f"hooks.context.enforcement.{_name}", lambda f=_file: fake_state_dir / f)
+    from scripts import ttl
+
+    monkeypatch.setattr("hooks.context.enforcement._now_ms", lambda: ttl.SHIPPED_AT_MS + ttl.DAY_MS)
     monkeypatch.setattr("hooks.config.CONDITIONS_ENABLED", False)
     from hooks.targets import emitter
 
