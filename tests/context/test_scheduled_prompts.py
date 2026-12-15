@@ -162,11 +162,12 @@ def test_a_swarm_worker_starts_off_and_a_cron_keeps_it_off(
     worker = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": "engineer@a1-2"}
     bind(monkeypatch, worker)
     assert not operator_mode.present("w1", worker)
-    prompt(capsys, "w1", "You are engineer@a1-2 in swarm demo")
+    first = prompt(capsys, "w1", "You are engineer@a1-2 in swarm demo")
     schedule("w1", NUDGE)
     out = prompt(capsys, "w1", NUDGE)
+    assert operator_mode.WORKER_ROUTE in first
     assert AUTOMATED in out
-    assert operator_mode.WORKER_ROUTE in out
+    assert operator_mode.WORKER_ROUTE not in out
     assert not operator_mode.present("w1", worker)
 
 

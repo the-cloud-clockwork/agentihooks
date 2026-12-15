@@ -18,6 +18,7 @@ def test_worker_lanes_talk_past_the_budget_and_are_counted(
     counted: list[str] = []
     progress = SimpleNamespace(read=lambda by: SimpleNamespace(outcome_at=1, talk=talk.BUDGET), talk=counted.append)
     monkeypatch.setattr(talk.Budget, "_marks", lambda self: progress)
+    monkeypatch.setattr(talk.Budget, "_exempt", lambda self, doc, by, ctx: False)
     ctx = SimpleNamespace(at=1000, refused=[])
     apply = Mock(return_value=True)
     op = {"op": "add", "thread": "chat", "by": name, "text": "update"}
