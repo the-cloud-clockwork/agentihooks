@@ -233,7 +233,8 @@ def test_the_split_renderings_are_the_unsplit_ones_of_the_same_gate_that_hold_th
     monkeypatch.setattr(gate_protected, "_accepted_steps_renderings", unsplit)
     renderings.cache_clear()
     try:
-        assert renderings(True, True, True, True) == [ci_reuse.split_required(listed)]
+        split = ci_reuse.split_required(listed)
+        assert renderings(True, True, True, True) == [split, ci_reuse.queue_ratchet_required(split)]
     finally:
         renderings.cache_clear()
     assert asked == [(True, True, True, False)]

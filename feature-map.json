@@ -1223,6 +1223,17 @@
       ]
     },
     {
+      "id": "gate-required-queue-ratchet-rendering",
+      "origin": "inventory",
+      "behaviour": "The protected grader accepts the split Gate Required aggregation in a second rendering whose merge group list also requires coverage-ratchet, so a merge group whose ratchet ran passes only when the ratchet succeeded, while the rendering without it stays accepted for the workflow that still skips the ratchet in merge groups; any other edit to the aggregation stays refused, and an aggregation without exactly one split merge group list has no ratchet rendering.",
+      "seam": "scripts.ci_reuse.queue_ratchet_required over scripts.ci_reuse.split_required, and scripts.gate_protected.grade on the repository workflows",
+      "tests": [
+        "tests/test_gate_protected_queue_ratchet.py::test_the_grader_accepts_the_repository_gate_with_the_queue_ratchet_and_refuses_other_edits",
+        "tests/test_gate_protected_queue_ratchet.py::test_the_queue_ratchet_rendering_requires_the_ratchet_to_succeed_in_a_merge_group",
+        "tests/test_gate_protected_queue_ratchet.py::test_the_queue_ratchet_refuses_an_aggregation_without_one_split_merge_group_list"
+      ]
+    },
+    {
       "id": "lab-static-jobs-hold-lab-steps",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
