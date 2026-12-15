@@ -170,6 +170,8 @@ class SwarmConfig:
     merge_groups: int = DEFAULT_MERGE_GROUPS
     master_hives: list[str] = field(default_factory=list)
     max_agents: int = MAX_AGENTS
+    slave_effort: str = effort_range.SLAVE[1]
+    slave_harness: str = ""
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -387,6 +389,8 @@ class RedisStore:
             int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
             json.loads(raw.get("master_hives") or "[]"),
             int(raw.get("max_agents") or MAX_AGENTS),
+            raw.get("slave_effort") or effort_range.SLAVE[1],
+            raw.get("slave_harness", ""),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:

@@ -8,6 +8,7 @@ EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("low",
 DEFAULT = ("medium", "high")
 MASTER_FLOOR = "xhigh"
 OTHER_MASTER = "high"
+SLAVE = ("medium", "high")
 VARIABLE = "AGENTIHOOKS_SWARM_EFFORT_RANGE"
 CODEX_EFFORT = "model_reasoning_effort="
 
@@ -39,10 +40,13 @@ def of(config):
 
 
 def bounds(config: Any, lane: str, front: bool = False) -> tuple[str, ...]:
-    """The swarm range; the front door master held at xhigh, every other master at high; an expert's own range."""
+    """The swarm range; the front door master held at xhigh, every other master at high, a slave medium to high; an
+    expert's own range."""
     if lane == expert_launch.LANE:
         return expert_launch.EFFORTS
-    if lane not in ("master", "slave"):
+    if lane == "slave":
+        return SLAVE
+    if lane != "master":
         return of(config)
     return master(front)
 

@@ -16,13 +16,15 @@ from typing import Any
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import effort_range, reaper, seat_spawn
+from scripts.swarm import default_models, effort_range, reaper, seat_spawn
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
 from scripts.swarm_v2 import front_door, masters
 
 ENDED = "stopping"
+SETTINGS = {"slave-effort": "slave_effort", "slave-harness": "slave_harness"}
+SETTING_VALUES = {"slave-effort": effort_range.SLAVE, "slave-harness": ("claude", "codex")}
 SPAWNED = "spawned slave {name} in seat {seat}"
 FAILED = "slave spawn failed in seat {seat}: {error}"
 WAITS = "slave seat {seat} waits: {error}"
@@ -280,16 +282,25 @@ def slave_seat_address(slug: str, master_address: str) -> str:
     return seat_address(slug, bare) if bare else ""
 
 
-def _launch_assignment(master: AgentRecord, front: bool) -> dict[str, Any]:
-    """The slave's launch assignment, cloned from its master: same harness, model and account, the master's own
-    effort range by front door status, and the master profile."""
+def _launch_assignment(master: AgentRecord, config: SwarmConfig) -> dict[str, Any]:
+    """The slave's launch assignment: the master profile at the swarm's slave effort, on the slave harness setting or
+    else its master's harness, with the master's model and account only while it runs the master's harness."""
+    harness = config.slave_harness or master.harness
+    same = harness == master.harness
     return {
-        "harness": master.harness,
+        "harness": harness,
         "profile": DEFAULT_PROFILES[SLAVE],
-        "model": master.model,
-        "effort": effort_range.master(front)[0],
-        "account": master.account,
+        "model": master.model if same else default_models.model(config, harness),
+        "effort": config.slave_effort,
+        "account": master.account if same else "",
     }
+
+
+def setting(key: str, value: str) -> str:
+    """A slave effort or slave harness setting value, or a SwarmError naming what the setting takes."""
+    if value not in SETTING_VALUES[key]:
+        raise SwarmError(f"{key} takes {' or '.join(SETTING_VALUES[key])}")
+    return value
 
 
 def _title(master: str) -> str:
@@ -372,8 +383,6 @@ def _place(
 ) -> tuple[str, bool]:
     from scripts.swarm import tick
 
-    front = launch_front(slug, MASTER, master.seat or seat_address(slug, master_of_slave(slave_bare)))
-
     def prepare(record: AgentRecord) -> dict[str, Any]:
         transfer: dict[str, Any] | None = transfers.attach(store, slug, record, seat=record.seat)
         task: dict[str, Any] = {
@@ -382,7 +391,7 @@ def _place(
             "handoff": transfer["handoff"] if transfer and transfer["handoff"] else store.handoff(slug, slave_bare),  # pyright: ignore[reportUnknownMemberType]
             "transfer": transfer,
             "master": master.name,
-            "launch_assignment": _launch_assignment(master, front),
+            "launch_assignment": _launch_assignment(master, config),
             **_beside(master),
         }
         return tick.primed(store, slug, record.seat, task)  # pyright: ignore[reportUnknownArgumentType]

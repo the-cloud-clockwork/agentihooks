@@ -283,6 +283,7 @@ CONFIG_KEYS = {
     "placement-mode": "placement_mode",
     PLACEMENT_NODES: "placement_nodes",
     "master-hives": "master_hives",
+    **slave_seats.SETTINGS,
 }
 GATE_KEYS = {f"{name}-gate": name for name in catalog.defaults()}
 RETIRES_MASTER = frozenset({"stop now", "close ledger"})
@@ -1352,6 +1353,8 @@ def config_value(key: str, value: str) -> str | bool | int | float:
         return value
     if key == HIVE_PLACEMENT:
         return on_off(value)
+    if key in slave_seats.SETTINGS:
+        return slave_seats.setting(key, value)
     if key == PLACEMENT_NODES:
         if not (value.isascii() and value.isdigit()):
             raise SwarmError("placement-nodes takes a whole number of hives, 0 for no limit")

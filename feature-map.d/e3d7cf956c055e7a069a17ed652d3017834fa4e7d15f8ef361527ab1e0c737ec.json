@@ -1,0 +1,14 @@
+{
+  "id": "slave-launch-settings",
+  "origin": "inventory",
+  "behaviour": "A slave launches at its own effort and harness from two swarm settings: slave-effort, high or medium, default high, and slave-harness, claude or codex, default its master harness. The slave lane effort range is medium to high, never above. A slave on its master harness keeps the master model and account; a slave on another harness takes that harness default model and no account, so a Codex slave takes no claude ai login. The set command refuses any other value with a message naming the setting.",
+  "seam": "scripts.swarm_v2.slave_seats._launch_assignment, scripts.swarm_v2.slave_seats.setting, scripts.swarm.effort_range.bounds, scripts.swarm.store.SwarmConfig, scripts.swarm.cli.config_value",
+  "tests": [
+    "tests/swarm/test_slave_launch_settings.py::test_a_slave_launches_at_high_on_its_masters_harness_by_default",
+    "tests/swarm/test_slave_launch_settings.py::test_the_slave_effort_setting_picks_medium",
+    "tests/swarm/test_slave_launch_settings.py::test_a_codex_slave_takes_the_codex_model_and_no_claude_account",
+    "tests/swarm/test_slave_launch_settings.py::test_the_slave_lane_range_is_medium_to_high",
+    "tests/swarm/test_slave_launch_settings.py::test_the_set_command_stores_the_slave_effort_and_harness",
+    "tests/swarm/test_slave_launch_settings.py::test_the_set_command_refuses_a_slave_effort_above_high_or_an_unknown_harness"
+  ]
+}

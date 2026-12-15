@@ -3,9 +3,9 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      A slave's launch assignment carries its live master's own "account" field, never a freshly picked one: a
-      slave that chose its own account would land on a different claude ai login or subscription than its master,
-      breaking the shared quota the operator ordered.
+      A slave's launch assignment carries its live master's own "account" field, never a freshly picked one, or no
+      account at all when the slave runs another harness: a slave that chose its own account would land on a
+      different claude ai login or subscription than its master, breaking the shared quota the operator ordered.
     patterns:
       - pattern-inside: |
           def $FUNC($MASTER, $FRONT):
@@ -15,6 +15,7 @@ rules:
           metavariable: $VALUE
           patterns:
             - pattern-not: $MASTER.account
+            - pattern-not: '$MASTER.account if $SAME else ""'
     paths:
       include:
         - /scripts/swarm_v2/slave_seats.py
