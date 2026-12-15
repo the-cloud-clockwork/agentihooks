@@ -31,6 +31,7 @@ FROZEN = {
     "by": "swarm",
     "at": 123456,
     "reason": "follow up not critical",
+    "ends_at": 123456 + ledger_freezes.LIFETIME_MS,
 }
 ADD = {"op": "task_add", "id": "add", "by": MASTER, "task": "f1", "title": "Follow up", "lane": "eng", "phase": "p1"}
 

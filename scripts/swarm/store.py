@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import InboxStore
 from scripts.swarm import default_models, effort_range, timing
+from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
@@ -168,6 +169,7 @@ class SwarmConfig:
     focus_push_minutes: int = DEFAULT_FOCUS_PUSH_MINUTES
     merge_groups: int = DEFAULT_MERGE_GROUPS
     master_hives: list[str] = field(default_factory=list)
+    max_agents: int = MAX_AGENTS
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -384,6 +386,7 @@ class RedisStore:
             int(raw.get("focus_push_minutes", DEFAULT_FOCUS_PUSH_MINUTES)),
             int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
             json.loads(raw.get("master_hives") or "[]"),
+            int(raw.get("max_agents") or MAX_AGENTS),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:

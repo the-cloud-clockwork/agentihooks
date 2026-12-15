@@ -344,7 +344,7 @@ def test_set_names_every_key_it_takes_and_every_level(env, capsys):  # noqa: F81
     capsys.readouterr()
     assert run("sw", "set", "colour=red") == 1
     err = capsys.readouterr().err
-    assert "set takes max-eng-agents, max-ci-agents, " in err
+    assert "set takes max-agents, max-eng-agents, max-ci-agents, " in err
     assert (
         "autonomy=manual|assist|delegate|full, effort-min=E, effort-max=E, claude-model=M, codex-model=M, "
         "scaling=auto|manual, "
