@@ -564,8 +564,8 @@ def test_the_slave_opening_names_its_master_and_its_crons_and_no_engineer_code_s
 
     assert "Your master seat is master@sw, held by sw-master-1." in opening
     assert "Master loop" in opening
-    assert "Slave report" in opening
-    assert all(word in opening for word in ("verdicts", "canon", "operator questions"))
+    assert "Slave report" not in opening
+    assert "You hold your master's authority for the swarm's routine work" in opening
     assert [step for step in ENGINEER_STEPS if step in opening] == []
 
 

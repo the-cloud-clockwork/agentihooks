@@ -364,8 +364,8 @@ def build_expert(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
 
 
 def build_slave(slug: str, repo: str, name: str, task: dict[str, Any], autonomy: str = DELEGATE) -> str:
-    """The opening of a slave: its master, the master seat crons that reach it, its own report cron and the authority
-    that stays with its master. It claims no task, so it carries no task steps; the swarm's autonomy changes nothing."""
+    """The opening of a slave: its master, the seat crons that reach it and the master's authority it holds for the
+    swarm's routine work. It claims no task, so it carries no task steps; the swarm's autonomy changes nothing."""
     from scripts.swarm import seat_crons
     from scripts.swarm_v2 import front_door, slave_seats
 
@@ -383,21 +383,21 @@ def build_slave(slug: str, repo: str, name: str, task: dict[str, Any], autonomy:
         f"You are {name}, a slave in swarm {slug}, working in the repo {repo}: {task['title']}.",
         f"Your master seat is {master}{held}.",
         slave_seats.REVIVE_RULE.format(slug=slug),
-        "You are cloned from your master with its profile, model and account, and you take the seat crons and "
-        f"secondary work that reach its seat so it can stay with the operator. Run once: {led} join. {INBOX_LINE}",
+        "You mirror your master with its profile, at your own effort, and you take the seat crons and secondary "
+        f"work that reach its seat so it can stay with the operator. Run once: {led} join --role orchestrator. "
+        f"{INBOX_LINE}",
         *priming_lines(task),
         "",
         f"While you are live, the inbox items for {master} from workers, the tick and the seat crons reach you instead "
         "of your master; items from the operator and from masters still reach your master. Act on each one as its "
         f"text says. {taken}",
-        f"Your own seat cron, the Slave report, fires every 30 minutes: send {master} one report of what you handled "
-        f'since the last report with agentihooks msg send {master} --fyi "<what you handled since the last report>".',
-        "You claim no ledger task and open no pull request of your own. Propose work you find as a follow up: "
-        f'{led} followup add "<text>".',
+        "You claim no ledger task and open no pull request of your own; decide follow ups yourself and file the "
+        "work they need as tasks, the way your master does.",
         "",
-        "Authority stays with your master: health finding verdicts, canon notes, operator questions, page chat and "
-        "the front door. Send what needs any of them to your master: agentihooks msg send "
-        f'{master} "<plain words>".',
+        "You hold your master's authority for the swarm's routine work and act on it yourself: canon notes, focus, "
+        "freezes, swarm controls, queue priority, restores, follow ups and answers to agent questions. Never send a "
+        "decision up to your master. Page chat, the claude ai login, Remote Control and asking the operator stay "
+        "with the front door master.",
         NO_ASKS.format(slug=slug),
         "Messages for you arrive in this session as inbox messages: answer one with agentihooks msg reply <id> "
         '"<text>" or close it with agentihooks msg close <id> done "<where the work went>".',
