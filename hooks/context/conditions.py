@@ -4,6 +4,8 @@ Scripts live in ``<bundle>/.claude/conditions`` and
 ``<profile>/.claude/conditions``, named ``<step>-<matcher>-<name>[.async].<ext>``.
 The filename is the whole configuration: a cached index keyed on directory
 mtimes answers "which scripts fire for this call" without listing a directory.
+A runtime store condition ends seven days after it is written (scripts.ttl);
+package, bundle and profile conditions are code in git and never end.
 Reference: docs/hooks/conditions.md.
 """
 
@@ -33,7 +35,7 @@ _RUNNERS = {".sh": ["bash"], ".bash": ["bash"], ".py": [sys.executable]}
 FILTER_SUFFIX = ".filter.yaml"
 JUDGE, LEDGER_WRITE, INBOX_SEND = "judge", "ledger_write", "inbox_send"
 SYNTHETIC_TOOLS = (JUDGE, LEDGER_WRITE, INBOX_SEND)
-_INDEX_VERSION = 3
+_INDEX_VERSION = 4
 _FRESH_NS = 2_000_000_000
 _CODE_ROOT = Path(__file__).resolve().parents[2]
 _UNSET = object()
@@ -88,6 +90,57 @@ def runtime_dir() -> Path:
     from hooks.config import AGENTIHOOKS_HOME
 
     return AGENTIHOOKS_HOME / "conditions"
+
+
+TTL_FILE = ".ttl.json"
+
+
+def _ttl_records(directory: Path) -> dict[str, int]:
+    try:
+        data: object = json.loads((directory / TTL_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(name): end for name, end in cast(dict[str, object], data).items() if isinstance(end, int)}
+
+
+def runtime_ends(directory: Path) -> dict[str, int]:
+    """Each runtime condition file's end in epoch milliseconds: its recorded ends_at, else seven days after the file
+    was last written."""
+    from scripts import ttl
+
+    records = _ttl_records(directory)
+    ends: dict[str, int] = {}
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return ends
+    for name in names:
+        path = directory / name
+        if is_ignored(name) or not path.is_file():
+            continue
+        ends[name] = records.get(name, ttl.ends({"at": int(path.stat().st_mtime * 1000)}))
+    return ends
+
+
+def _record_ttl(directory: Path, updates: dict[str, int]) -> None:
+    """Write the end records of the files still in *directory*, with *updates* applied."""
+    records = {key: end for key, end in {**_ttl_records(directory), **updates}.items() if (directory / key).is_file()}
+    tmp = directory / f"{TTL_FILE}.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(records, indent=2, sort_keys=True))
+    os.replace(tmp, directory / TTL_FILE)
+
+
+def expire_runtime(now_ms: int) -> list[str]:
+    """Delete the runtime condition files whose end has come and return their names."""
+    directory = runtime_dir()
+    ended = sorted(name for name, end in runtime_ends(directory).items() if end <= now_ms)
+    for name in ended:
+        (directory / name).unlink(missing_ok=True)
+    if ended:
+        _record_ttl(directory, {})
+    return ended
 
 
 def repo_root(cwd: str | Path | None) -> Path | None:
@@ -209,14 +262,16 @@ def scan_layers(layers: list[tuple[str, Path]]) -> tuple[list[dict], list[dict]]
     """(conditions in execution order, files that do not parse)."""
     by_key: dict[str, dict] = {}
     invalid: list[dict] = []
+    now_ms = int(time.time() * 1000)
     for rank, (source, directory) in enumerate(layers):
         try:
             names = sorted(os.listdir(directory))
         except OSError:
             continue
+        ends = runtime_ends(directory) if source == "runtime" else {}
         for filename in names:
             path = directory / filename
-            if is_ignored(filename) or not path.is_file():
+            if is_ignored(filename) or not path.is_file() or ends.get(filename, now_ms + 1) <= now_ms:
                 continue
             try:
                 meta = parse_filename(filename)
@@ -255,6 +310,11 @@ def _fresh(sig: list[int], now_ns: int) -> bool:
     return sig[0] != -1 and now_ns - sig[0] < _FRESH_NS
 
 
+def _unexpired(expires: object) -> bool:
+    """Whether a cached index whose earliest runtime condition ends at `expires` still holds."""
+    return not isinstance(expires, int | float) or expires > time.time() * 1000
+
+
 def load_index(cwd: str | Path | None = None) -> dict:
     """The condition index, rebuilt only when state.json, a condition dir or a bundle.yml changed."""
     cache = _cache_path(repo_root(cwd))
@@ -269,6 +329,7 @@ def load_index(cwd: str | Path | None = None) -> dict:
         and cached.get("state") == state_sig
         and all(Path(p).is_dir() == exists for p, exists in cached.get("probed", []))
         and all(_sig(Path(d)) == sig for d, sig in cached.get("dirs", []))
+        and _unexpired(cast(dict[str, object], cached).get("expires"))
     ):
         return cached["index"]
     return _rebuild(cache, state_sig, cwd)
@@ -298,6 +359,7 @@ def _rebuild(cache: Path, state_sig: list[int], cwd: str | Path | None = None) -
             "probed": [[str(p), p.is_dir()] for p in probed],
             "dirs": dirs,
             "index": index,
+            "expires": min(runtime_ends(runtime_dir()).values(), default=None),
         }
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
@@ -1308,6 +1370,10 @@ def create_condition(
     tmp.write_text(body if body.endswith("\n") else body + "\n")
     tmp.chmod(mode)
     os.replace(tmp, path)
+    if layer == "runtime":
+        from scripts import ttl
+
+        _record_ttl(directory, {filename: ttl.ends_at(int(time.time() * 1000))})
     return {"path": str(path), "layer": layer, "file": filename, "step": meta["step"], "matcher": meta["matcher"]}
 
 
