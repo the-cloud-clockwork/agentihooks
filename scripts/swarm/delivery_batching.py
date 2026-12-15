@@ -53,44 +53,6 @@ def intended(rows: Sequence[Mapping[str, Any]]) -> set[str] | None:
     return files
 
 
-def claim_view(rows: Sequence[Mapping[str, Any]]) -> set[str]:
-    lookup = delivery_relations.index(rows)
-    states = {row["id"]: row.get("state") for row in rows}
-    admitted: set[str] = set()
-    visited: set[str] = set()
-    for task_id in lookup.rows:
-        if task_id in visited:
-            continue
-        component = lookup.component(task_id)
-        visited.update(component)
-        members = [
-            member
-            for member in component
-            if all(states.get(dep) == "done" for dep in lookup.rows[member].get("depends_on") or ())
-        ] or list(component)
-        owners = {owner(member, lookup.rows) for member in members}
-        files = intended([lookup.rows[member] for member in members])
-        if len(owners) == 1 and "" not in owners and (len(members) == 1 or files is None or len(files) <= max_files()):
-            admitted.update(owners)
-    return admitted
-
-
-class ClaimRows(dict[str, dict[str, Any]]):
-    def __init__(self, rows: Mapping[str, dict[str, Any]]) -> None:
-        super().__init__(rows)
-        self.admitted = claim_view(list(rows.values()))
-
-
-def held(task: Mapping[str, Any], rows: Mapping[str, Mapping[str, Any]]) -> bool:
-    if (task.get("kind") or "code") not in ("code", "ci"):
-        return False
-    if isinstance(rows, ClaimRows) and task["id"] in rows:
-        admitted = rows.admitted
-    else:
-        admitted = claim_view(list({**rows, task["id"]: task}.values()))
-    return task["id"] not in admitted
-
-
 IN_FLIGHT_STATES = ("claimed", "pr")
 EXEMPT_LANES = ("review", "plan")
 

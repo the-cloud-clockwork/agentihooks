@@ -77,8 +77,17 @@ def _count(ids, limits):
 
 
 def _task(task: dict[str, Any], phase: dict[str, Any], doc: dict[str, Any], limits: Limits) -> list[str]:
+    from scripts.swarm import thin_task
+
+    problems = [] if thin_task.build_ready(task) else _slice_rules(task, phase, doc, limits)
+    if task.get("lane") == "plan":
+        problems.append(f"Task {task['id']} is in the plan lane.")
+    return problems
+
+
+def _slice_rules(task: dict[str, Any], phase: dict[str, Any], doc: dict[str, Any], limits: Limits) -> list[str]:
     tid, kind, description = task["id"], ledger_kinds.kind(task), task.get("description", "")
-    problems = []
+    problems: list[str] = []
     if short(description):
         problems.append(f"Task {tid} has a description under {MIN_WORDS} words.")
     elif not done_when(description):
@@ -92,8 +101,6 @@ def _task(task: dict[str, Any], phase: dict[str, Any], doc: dict[str, Any], limi
     elif kind in CODE_KINDS and len(areas) > limits.max_areas:
         problems.append(f"Task {tid} names {len(areas)} areas, more than {limits.max_areas}.")
     problems += _dependencies(task, phase, doc)
-    if task.get("lane") == "plan":
-        problems.append(f"Task {tid} is in the plan lane.")
     return problems
 
 

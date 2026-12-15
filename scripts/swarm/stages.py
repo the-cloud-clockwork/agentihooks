@@ -217,9 +217,7 @@ class Claim:
 
     def __init__(self, doc: dict, fix_phase: str, seats: Mapping[str, int] | None = None, slug: str = "") -> None:
         self.doc, self.fix_phase, self.seats, self.slug = doc, fix_phase, seats, slug
-        from scripts.swarm import delivery_batching
-
-        self.rows = delivery_batching.ClaimRows({task["id"]: task for task in doc.get("tasks", [])})
+        self.rows = {task["id"]: task for task in doc.get("tasks", [])}
         self.graph = hierarchy.project(doc)[0]
 
     def __call__(self, task: dict) -> bool:
