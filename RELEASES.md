@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1511 · 2026-12-15
+
+### 2026-12-15 · ffe5947aef8b · direct commit · @Nestor Colt
+
+**Send fully specified tasks straight to build and drop the claim fold hold**
+
+This change allows tasks that already include complete build information to bypass the intermediate claim-and-fold holding step and move straight into the build process, cutting out unnecessary waiting and handoffs. Previously, even fully specified tasks were routed through a fold hold stage meant for incomplete tasks needing additional claiming logic, adding latency and extra code paths. By streamlining the flow for well-formed tasks, we reduce processing delay, simplify the codebase substantially, and lower the chance of errors from redundant state handling, while still preserving the fold hold path for tasks that genuinely need it.
+
 ## v2.17.1510 · 2026-12-15
 
 ### 2026-12-15 · 2ba8a8476f04 · direct commit · @Nestor Colt
