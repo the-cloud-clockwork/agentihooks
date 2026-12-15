@@ -167,6 +167,7 @@ FLOORS: dict[str, Timing] = {
     "hive rollout halt": Timing(LIGHT_S, SLOW_S),
     "deliver pending scope": Timing(LIGHT_S, CRITICAL_S),
     "freeze expiry": Timing(LIGHT_S, SLOW_S),
+    "instruction expiry": Timing(LIGHT_S, SLOW_S),
 }
 
 

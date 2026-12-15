@@ -102,6 +102,13 @@ def unindex_notes(memory: SeatMemory, client: Any, address: str, numbers: Iterab
         store.delete(namespace, str(number))
 
 
+def unindex_culture(culture: SwarmCulture, slug: str, lines: Iterable[str]) -> None:
+    namespace = CultureSource(culture, slug).namespace
+    store = RedisVectorStore(culture.redis)
+    for instruction in culture_entries("\n".join(lines)):
+        store.delete(namespace, instruction.ref)
+
+
 def register_culture(culture: SwarmCulture, slug: str, line: str, failed: list[Outcome] | None = None) -> None:
     instruction = culture_entries(line)[0]
     source = CultureSource(culture, slug, instruction)

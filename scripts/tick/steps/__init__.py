@@ -322,6 +322,7 @@ MODULES = (
     "scripts.tick.steps.hive_rollout_halt",
     "scripts.tick.steps.pending_scope",
     "scripts.tick.steps.freeze_expiry",
+    "scripts.tick.steps.instruction_expiry",
 )
 
 for _module in MODULES:

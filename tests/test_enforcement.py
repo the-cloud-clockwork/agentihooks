@@ -645,6 +645,7 @@ class TestLocalEnforcement:
                 "cadence": 10,
                 "tag": "canary",
                 "created_at": entries[0]["created_at"],
+                "ends_at": entries[0]["ends_at"],
                 "source": "local",
                 "store": str(store),
             }

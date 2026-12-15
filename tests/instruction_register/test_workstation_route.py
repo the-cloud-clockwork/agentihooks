@@ -213,7 +213,13 @@ def test_successful_note_command_keeps_output_and_source(
     }
     assert result.err == ""
     assert store.memory.learned("eng-1@probe") == [
-        {"occupant": "engineer@probe", "text": "guidance because useful", "at": 10, "maturity": "insight"}
+        {
+            "occupant": "engineer@probe",
+            "text": "guidance because useful",
+            "at": 10,
+            "maturity": "insight",
+            "ends_at": 604_800_010,
+        }
     ]
 
 

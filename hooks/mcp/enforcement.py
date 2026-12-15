@@ -35,7 +35,8 @@ def register(mcp):
         Global by default: every session on the machine sees it. A rule that
         belongs to one repository must use local=True, which writes
         <git-root>/.agentihooks/enforcements.json and reaches only sessions
-        inside that repository. Permanent until cleared. No severity, no TTL — just a recurring reminder. Cheap because
+        inside that repository. Ends seven days after it is set (the operator sets a longer time
+        with the CLI's --ttl); with a hive configured a global entry goes to the root bundle. A recurring reminder. Cheap because
         re-injection only adds context tokens, no external API calls.
 
         Args:

@@ -42,6 +42,7 @@ def test_restore_clears_the_record_and_keeps_the_step_that_undid_it(memory: Seat
         "text": OLD,
         "at": 1,
         "maturity": "note",
+        "ends_at": 9 + 7 * 86_400_000,
         "restorations": [step],
     }
     assert memory.learned(SEAT)[0] == entry
@@ -63,6 +64,18 @@ def test_a_second_restoration_keeps_the_first_step(memory: SeatMemory) -> None:
         {"by": "operator", "reason": "second", "at": 11, "retired": second},
     ]
     assert "retired" not in memory.learned(SEAT)[0]
+
+
+@pytest.mark.feature("learned-note-restore")
+def test_a_restored_old_note_stays_live_through_the_expiry_prune(memory: SeatMemory) -> None:
+    record = _superseded(memory)
+    now = 30 * 86_400_000
+
+    memory.restore(SEAT, 1, "operator", "still holds", now, record)
+    memory.prune("rig", now + 600_000, ended=True)
+
+    assert "retired" not in memory.learned(SEAT)[0]
+    assert memory.learned(SEAT)[0]["ends_at"] == now + 7 * 86_400_000
 
 
 @pytest.mark.feature("learned-note-restore")
@@ -95,7 +108,14 @@ def test_rerecord_replaces_the_record_and_keeps_the_note_retired(memory: SeatMem
 
     entry = memory.rerecord(SEAT, 1, record, replaced)
 
-    assert entry == {"occupant": "engineer@rig-1", "text": OLD, "at": 1, "maturity": "note", "retired": replaced}
+    assert entry == {
+        "occupant": "engineer@rig-1",
+        "text": OLD,
+        "at": 1,
+        "maturity": "note",
+        "ends_at": 1 + 7 * 86_400_000,
+        "retired": replaced,
+    }
     assert memory.learned(SEAT)[0] == entry
     assert [note["number"] for note in memory.scoped("rig", SEAT, retired=True)] == [1]
 

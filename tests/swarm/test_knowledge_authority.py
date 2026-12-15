@@ -208,7 +208,7 @@ def test_the_culture_command_hands_no_name_on_when_it_only_shows(
 def test_the_culture_function_hands_an_empty_name_on_by_default() -> None:
     handed: list[str] = []
 
-    def keep(slug: str, text: str, *, by: str) -> tuple[()]:
+    def keep(slug: str, text: str, *, by: str, ttl_ms: int | None = None, operator: bool = False) -> tuple[()]:
         handed.append(by)
         return ()
 
