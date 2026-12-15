@@ -2,6 +2,116 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1513 · 2026-12-15
+
+### 2026-12-15 · 9e5575501c28 · direct commit · @Nestor Colt
+
+**Grade culture remove and expect the seat note end in two tests**
+
+This update fixes two tests related to removing a grade culture and expecting a seat note to end correctly, ensuring the grading and seat note workflows behave as intended when cultures are removed. It matters because it closes gaps in test coverage that could let bugs slip through when handling grade culture deletions or seat note completion, giving us more confidence that these parts of the system work correctly before changes reach production.
+
+### 2026-12-15 · f76a140b1e37 · direct commit · @Nestor Colt
+
+**Close the reader's ttl blocks: set ttl on every line, fail closed defaults**
+
+This change ensures every cache entry written by the reader now has an explicit time-to-live set, rather than relying on some lines defaulting to no expiration. Previously, missing or unset TTL values could cause entries to persist indefinitely, risking stale data or unbounded growth. By making the default behavior fail closed, any code path that forgets to specify a TTL will now expire safely instead of silently living forever, reducing the risk of stale data lingering in the cache.
+
+### 2026-12-15 · 89b1144bc7f4 · direct commit · @Nestor Colt
+
+**Parse a leading --ttl on enforcement set on every Python 3.12**
+
+This update ensures that when enforcement is set under Python 3.12, a leading --ttl flag passed in is now correctly parsed and applied every time, rather than being ignored or inconsistently handled. Previously this could cause enforcement rules to run without the intended time-to-live constraint, leading to stale settings persisting longer than expected. The fix is small but important for keeping behavior consistent across environments and Python versions, reducing the risk of configuration drift or unexpected enforcement duration on newer runtimes.
+
+### 2026-12-15 · 446ef22f040b · direct commit · @Nestor Colt
+
+**Fail the time to live operator check closed**
+
+This change updates the time-to-live check so that when an operation cannot be reliably verified, it now fails closed rather than open, meaning uncertain cases are treated as expired or invalid instead of being allowed to proceed. This matters because previously an error or ambiguous condition could let stale or expired data slip through as valid, creating a security or correctness risk. Failing closed ensures the system defaults to the safer outcome whenever the check can't be completed with confidence.
+
+### 2026-12-15 · f6f291536c21 · direct commit · @Nestor Colt
+
+**Record the swarm parser with culture remove and the ttl flags**
+
+This change adds a recorded test fixture for the swarm parser covering the "culture remove" command along with its TTL-related flags, expanding coverage from a single addition to 38 lines across one file. It ensures the parser correctly recognizes and handles this specific command variant and its associated options, helping catch regressions early and giving confidence that TTL flag parsing behaves as expected when culture remove operations are issued.
+
+### 2026-12-15 · 7581071bbea0 · direct commit · @Nestor Colt
+
+**Take an operator only time to live on freeze and focus writes**
+
+This change adds an operator-configurable time-to-live for freeze and focus write operations, letting you control how long these states persist before automatically expiring instead of relying on fixed or indefinite durations. This matters because it gives finer control over how long a freeze or focus action remains in effect, reducing the risk of writes being stuck in a frozen or focused state longer than intended and making behavior more predictable and tunable for different operational needs.
+
+### 2026-12-15 · 489c695e5b14 · direct commit · @Nestor Colt
+
+**Date only changed culture lines and take an operator only culture ttl**
+
+This update refines how date formatting handles culture settings by only applying culture-specific changes where they actually differ, reducing unnecessary processing, and introduces an operator-specific culture time-to-live (TTL) so cached culture data for operators can expire and refresh independently. Together these changes improve accuracy of localized date output and give finer control over how long operator culture settings remain valid before being re-evaluated, which helps keep regional formatting correct without constant recalculation overhead.
+
+### 2026-12-15 · 29f04daf7ceb · direct commit · @Nestor Colt
+
+**Restamp a seat note's end when it is restored, promoted or demoted**
+
+This change updates the timestamp on a seat note's end whenever that seat is restored, promoted, or demoted, ensuring the record accurately reflects when the status actually changed rather than keeping a stale timestamp. This matters because other parts of the system rely on these end timestamps to determine seat history and current standing, so leaving them unrestamped could cause incorrect ordering or reporting of seat changes over time.
+
+### 2026-12-15 · 18d4e7b8753d · direct commit · @Nestor Colt
+
+**Add the instruction expiry row to the tick step catalogue**
+
+This change adds a new entry to the tick step catalogue that handles instruction expiry, ensuring that time-sensitive instructions are automatically flagged or removed once they pass their valid window. It's a small but important fix because without it, expired instructions could linger in the system and potentially be acted upon incorrectly, leading to stale or invalid operations being processed during subsequent ticks.
+
+### 2026-12-15 · 5298384bace3 · direct commit · @Nestor Colt
+
+**Render the operator rules page from bundle dev 467d95d3bb**
+
+I've updated the operator rules page to render from the bundle version dev-467d95d3bb, simplifying the underlying code with 19 lines added and 39 removed. This cleanup reduces complexity and likely removes outdated or redundant logic, making the page easier to maintain and less prone to bugs, while keeping the same functionality intact for users viewing operator rules.
+
+### 2026-12-15 · 32a19dd6958f · direct commit · @Nestor Colt
+
+**Shrink the install main size entry to its measurement after the enforcement move**
+
+I updated the recorded install size entry for the main bundle to match its actual measured footprint now that the enforcement check has been moved elsewhere in the process. This is just a bookkeeping correction, not a behavioral change, but it matters because stale size numbers can cause false alarms or mask real regressions in our size-tracking tooling, so keeping this figure accurate preserves the reliability of our build size monitoring.
+
+### 2026-12-15 · 6de8081748e0 · direct commit · @Nestor Colt
+
+**Document the seven day time to live for enforcements and culture**
+
+I added documentation clarifying that enforcements and culture records expire after seven days, so anyone reviewing or relying on this data understands the retention window without having to dig through the code. This helps prevent confusion about why older entries disappear and sets clear expectations for downstream consumers or future maintainers working with these records.
+
+### 2026-12-15 · a7ba05e3cad9 · direct commit · @Nestor Colt
+
+**Add the instruction expiry tick step**
+
+This update adds a dedicated step that checks pending instructions on each processing tick and expires any that have exceeded their allowed time window, rather than letting stale instructions linger indefinitely. It touches ten files across the instruction handling pipeline to wire in the new expiry logic, update related state tracking, and adjust tests accordingly. This matters because it keeps the system self-cleaning, preventing outdated or abandoned instructions from blocking workflows or being mistakenly acted upon later, which improves reliability and reduces the need for manual cleanup.
+
+### 2026-12-15 · 180b60dbd39b · direct commit · @Nestor Colt
+
+**End freezes and focus rows seven days after they are written**
+
+This change shortens how long freezes and focus entries stay active, automatically ending them seven days after they were created instead of leaving them open indefinitely or for a longer window. It matters because it keeps the data current and prevents stale freeze or focus rows from lingering and affecting behavior elsewhere in the system, reducing the chance of outdated restrictions or priorities silently persisting and causing confusion or incorrect handling down the line.
+
+### 2026-12-15 · 8af286e59064 · direct commit · @Nestor Colt
+
+**End seat notes seven days after they are written, canon exempt**
+
+This update adds an automatic seven-day expiry for seat notes, so that temporary notes attached to a seat no longer linger indefinitely once their relevance has passed; canon notes are explicitly exempted from this expiry so permanent, official annotations remain intact regardless of age. It matters because it keeps seat-related information current and reduces clutter from stale notes, while preserving the integrity of canon records that need to persist without being auto-removed by the new time-based cleanup logic.
+
+### 2026-12-15 · d1a08ff320a5 · direct commit · @Nestor Colt
+
+**End culture lines seven days after they are written and add culture remove**
+
+This update automatically closes out culture lines seven days after they're created, so old entries no longer linger indefinitely and get properly finalized without manual intervention. It also introduces a new culture remove feature, letting a culture line be deleted outright when needed, such as for corrections or mistaken entries. Together these changes keep the culture tracking data clean and accurate, reduce upkeep for whoever manages the records, and give more control over fixing errors without leaving stale or incorrect lines in the system.
+
+### 2026-12-15 · b751159d5570 · direct commit · @Nestor Colt
+
+**End runtime conditions seven days after they are written**
+
+This change automatically expires runtime conditions seven days after they're recorded, so stale warnings or alerts no longer linger indefinitely in the system. Previously, a condition written once would stay active forever unless something explicitly cleared it, which could leave outdated or irrelevant status information visible long after it stopped being useful. Now conditions age out on their own, keeping the displayed state accurate and reducing the need for manual cleanup or follow-up action to remove conditions that are no longer relevant.
+
+### 2026-12-15 · a3f46317626f · direct commit · @Nestor Colt
+
+**End enforcements seven days after they are set, the same on every hive**
+
+I've changed enforcements so they now automatically end seven days after they're set, consistently across every hive instead of varying timeframes. This matters because it removes manual tracking and guesswork about when an enforcement should lift, reduces the risk of restrictions lingering too long or being dropped too early, and gives everyone a predictable, uniform rule to rely on regardless of which hive they're dealing with.
+
 ## v2.17.1512 · 2026-12-15
 
 ### 2026-12-15 · 1425ec0780e3 · direct commit · @Nestor Colt
