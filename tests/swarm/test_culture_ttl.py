@@ -128,3 +128,22 @@ def test_the_operator_writes_a_culture_line_living_past_seven_days(
     _write_for_a_month(culture, monkeypatch, words, "operator")
     dated = json.loads(culture.redis.hget(culture.dates_key("probe"), "- hold the line"))
     assert dated["ends_at"] == NOW + 30 * ttl.DAY_MS
+
+
+@pytest.mark.feature("instruction-ttl-culture")
+def test_a_set_with_a_ttl_ends_every_line_then_even_unchanged_ones(culture: SwarmCulture) -> None:
+    culture.set("probe", TEXT)
+    culture.set("probe", TEXT, ttl_ms=30 * ttl.DAY_MS, operator=True)
+    dates = culture.redis.hgetall(culture.dates_key("probe"))
+    assert sorted(dates) == ["- keep shipping", "- review twice"]
+    assert {json.loads(raw)["ends_at"] for raw in dates.values()} == {NOW + 30 * ttl.DAY_MS}
+
+
+@pytest.mark.feature("instruction-ttl-culture")
+def test_the_ttl_words_are_refused_past_seven_days_unless_the_operator_is_named() -> None:
+    from scripts.swarm import instruction_cli
+    from scripts.swarm.store import SwarmError
+
+    with pytest.raises(SwarmError, match=ttl.REFUSAL):
+        instruction_cli.ttl_ms("30d")
+    assert instruction_cli.ttl_ms("30d", operator=True) == 30 * ttl.DAY_MS

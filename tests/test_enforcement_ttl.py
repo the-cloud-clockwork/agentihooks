@@ -133,24 +133,49 @@ def test_list_local_only_exits_one_on_a_runtime_entry(
 
 @pytest.mark.feature("instruction-ttl-enforcements")
 def test_the_operator_check_fails_closed_when_the_store_is_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from scripts.gates import base
     from scripts.swarm import store
     from scripts.swarm.store import Unreachable
 
+    reached: list[object] = []
+
     def down(environ: object = None) -> None:
+        reached.append(environ)
         raise Unreachable("redis down")
 
+    monkeypatch.setattr(base.Who, "from_env", lambda environ=None: SimpleNamespace(name="", swarm=""))
     monkeypatch.setattr(store, "connect", down)
     assert ttl.is_operator({}) is False
+    assert reached == [{}]
 
 
 @pytest.mark.feature("instruction-ttl-enforcements")
 def test_the_operator_check_fails_closed_when_the_identity_cannot_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.gates import base
+    from scripts.swarm import store
+
+    read: list[object] = []
+    connected: list[object] = []
 
     def unread(environ: object = None) -> None:
+        read.append(environ)
         raise RuntimeError("no session")
 
     monkeypatch.setattr(base.Who, "from_env", unread)
+    monkeypatch.setattr(store, "connect", lambda environ=None: connected.append(environ))
+    assert ttl.is_operator({}) is False
+    assert read == [{}]
+    assert connected == []
+
+
+@pytest.mark.feature("instruction-ttl-enforcements")
+def test_the_operator_check_fails_closed_when_its_modules_cannot_be_imported(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.gates
+
+    monkeypatch.delattr(scripts.gates, "base", raising=False)
+    monkeypatch.setitem(sys.modules, "scripts.gates.base", None)
     assert ttl.is_operator({}) is False
 
 

@@ -79,7 +79,9 @@ def test_the_master_without_the_operators_words_is_refused(swarm, monkeypatch, c
 
 @pytest.mark.feature("swarm-freeze-expiry")
 @pytest.mark.parametrize("verb", ["freeze", "focus"])
-def test_only_the_operator_writes_a_freeze_living_past_seven_days(swarm, monkeypatch, capsys, verb):
+def test_only_the_operator_writes_a_freeze_living_past_seven_days(
+    swarm: tuple[RedisStore, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], verb: str
+) -> None:
     _, ledger = swarm
     written: list[int] = []
     ledger.freeze = lambda slug, verb, target, by, words: written.append(words.ttl_ms)

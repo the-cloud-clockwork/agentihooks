@@ -526,8 +526,8 @@ class SwarmCulture:
     def set(
         self, slug: str, text: str, *, by: str = "", ttl_ms: int | None = None, operator: bool = False
     ) -> tuple[Outcome, ...]:
-        """Replace the culture text; each added or changed line ends `ttl_ms` after now, seven days by default and
-        above seven days only when `operator` holds."""
+        """Replace the culture text; each added or changed line ends seven days after now, and with `ttl_ms` given
+        every line ends that long after now, above seven days only when `operator` holds."""
         from scripts.instruction_register.swarm import reindex_culture
 
         if self.admit:
@@ -535,7 +535,8 @@ class SwarmCulture:
         _ttl_allowed(ttl_ms, operator)
         previous = self.get(slug).splitlines()
         self.redis.set(self.key(slug), text)
-        self._stamp(slug, text, set(text.splitlines()) - set(previous), ttl_ms, operator)
+        fresh = text.splitlines() if ttl_ms is not None else set(text.splitlines()) - set(previous)
+        self._stamp(slug, text, fresh, ttl_ms, operator)
         return reindex_culture(self, slug)
 
     def dates_key(self, slug: str) -> str:

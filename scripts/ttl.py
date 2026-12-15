@@ -84,12 +84,13 @@ def expired(entry: Mapping[str, Any], now_ms: int) -> bool:
 
 def is_operator(environ: Mapping[str, str] | None = None) -> bool:
     """Whether the calling session is the operator by the swarm clearance check; it fails closed, so an identity
-    that cannot be read, an unreachable store or any other error means the session is not the operator."""
-    from scripts.gates import base
-    from scripts.swarm import clearance, store
-
+    that cannot be read, an unreachable store or any other error, a failed import included, means the session is not
+    the operator."""
     env = os.environ if environ is None else environ
     try:
+        from scripts.gates import base
+        from scripts.swarm import clearance, store
+
         who: Any = cast(Any, base).Who.from_env(env)
         return bool(cast(Any, clearance).is_operator(cast(Any, store).connect(env), who, env))
     except Exception:

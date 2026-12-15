@@ -14,6 +14,7 @@
     "tests/test_enforcement_ttl.py::test_list_local_only_exits_one_on_a_runtime_entry",
     "tests/test_enforcement_ttl.py::test_the_operator_check_fails_closed_when_the_store_is_unreachable",
     "tests/test_enforcement_ttl.py::test_the_operator_check_fails_closed_when_the_identity_cannot_be_read",
-    "tests/test_enforcement_ttl.py::test_enforcement_set_takes_the_ttl_flag_before_or_after_the_text"
+    "tests/test_enforcement_ttl.py::test_enforcement_set_takes_the_ttl_flag_before_or_after_the_text",
+    "tests/test_enforcement_ttl.py::test_the_operator_check_fails_closed_when_its_modules_cannot_be_imported"
   ]
 }
