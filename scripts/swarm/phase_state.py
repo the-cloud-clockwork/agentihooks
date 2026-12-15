@@ -4,6 +4,10 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any
 
+from scripts.swarm import thin_task
+
+PLAN_PASS = ("to_plan", "planning", "in_review")
+PLANNER_FIELDS = ("plan_slice", "slice", "plan_lines", "plan_url")
 LABELS = {
     "out_of_scope": "Out of scope",
     "done": "Done",
@@ -47,14 +51,18 @@ def status(doc: dict[str, Any]) -> dict[str, dict[str, str]]:
 
 def admits(task: dict[str, Any], doc: dict[str, Any]) -> bool:
     """Whether ``task``'s phase lets it be claimed: a plan task while the phase plans, an enhancement task while it
-    plans or builds, and any other task while it builds."""
+    plans or builds, a build ready task no planner wrote once its phase waits on no other phase, and any other task
+    while it builds."""
     phase = next((p for p in doc.get("phases", []) if p["id"] == task.get("phase")), None)
     if phase is None:
         return True
     state = lifecycle(phase, doc)
     if task.get("enhances"):
         return state in ("planning", "building")
-    return state == ("planning" if task.get("kind") == "plan" else "building")
+    if task.get("kind") == "plan":
+        return state == "planning"
+    planned = any(task.get(field) for field in PLANNER_FIELDS)
+    return state == "building" or (state in PLAN_PASS and not planned and thin_task.build_ready(task))
 
 
 def report(doc):

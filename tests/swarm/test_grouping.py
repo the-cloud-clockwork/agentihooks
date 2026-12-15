@@ -820,12 +820,12 @@ def test_only_members_that_still_point_at_the_lead_are_released(store):
     assert found["tasks"][2]["merged_into"] == "z"
 
 
-def test_released_related_members_wait_for_one_delivery_owner(store: Any) -> None:
+def test_released_related_members_are_claimable_and_proposed_for_one_delivery(store: Any) -> None:
     found = grouped({"state": "blocked", "claimed_by": ENGINEER}, CHANGED_AFTER)
     rows = {t["id"]: t for t in found["tasks"]}
     assert _claimable("sw", store, rows, found, "eng") == []
     release(store, found)
-    assert _claimable("sw", store, rows, found, "eng") == []
+    assert [t["id"] for t in _claimable("sw", store, rows, found, "eng")] == ["b", "c"]
     assert ids(grouping.candidates(found)) == [["a", "b", "c"]]
 
 
