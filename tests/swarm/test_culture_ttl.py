@@ -89,3 +89,42 @@ def test_culture_remove_refuses_a_heading_line(culture: SwarmCulture) -> None:
     with pytest.raises(SeatError, match="no instruction line 1"):
         culture.remove("probe", 1)
     assert culture.get("probe") == TEXT
+
+
+@pytest.mark.feature("instruction-ttl-culture")
+def test_a_write_dates_only_the_line_it_adds_or_changes(culture: SwarmCulture) -> None:
+    culture.redis.set(culture.key("probe"), TEXT)
+    culture.add("probe", "label hypotheses")
+    assert sorted(culture.redis.hgetall(culture.dates_key("probe"))) == ["- label hypotheses"]
+    culture.set("probe", TEXT.replace("review twice", "review once") + "- label hypotheses\n")
+    assert sorted(culture.redis.hgetall(culture.dates_key("probe"))) == ["- label hypotheses", "- review once"]
+    assert culture.expire("probe", ttl.SHIPPED_AT_MS + ttl.DEFAULT_TTL_MS) == ["- keep shipping"]
+
+
+def _write_for_a_month(culture: SwarmCulture, monkeypatch: pytest.MonkeyPatch, words: list[str], by: str) -> None:
+    store: Any = SimpleNamespace(culture=culture, config=lambda slug: None)
+    monkeypatch.setattr(cli, "_master_or_operator", lambda *args, **kwargs: by)
+    monkeypatch.setattr(cli, "_read", lambda path, label: "- hold the line\n")
+    cli.cmd_culture(store, build_parser().parse_args(["probe", "culture", *words, "--ttl", "30d"]))
+
+
+@pytest.mark.feature("instruction-ttl-culture")
+@pytest.mark.parametrize("words", [["add", "hold the line"], ["set", "culture.md"]])
+def test_an_agent_cannot_write_a_culture_line_living_past_seven_days(
+    culture: SwarmCulture, monkeypatch: pytest.MonkeyPatch, words: list[str]
+) -> None:
+    from scripts.swarm.store import SwarmError
+
+    with pytest.raises(SwarmError, match=ttl.REFUSAL):
+        _write_for_a_month(culture, monkeypatch, words, "master@probe-1")
+    assert culture.get("probe") == ""
+
+
+@pytest.mark.feature("instruction-ttl-culture")
+@pytest.mark.parametrize("words", [["add", "hold the line"], ["set", "culture.md"]])
+def test_the_operator_writes_a_culture_line_living_past_seven_days(
+    culture: SwarmCulture, monkeypatch: pytest.MonkeyPatch, words: list[str]
+) -> None:
+    _write_for_a_month(culture, monkeypatch, words, "operator")
+    dated = json.loads(culture.redis.hget(culture.dates_key("probe"), "- hold the line"))
+    assert dated["ends_at"] == NOW + 30 * ttl.DAY_MS

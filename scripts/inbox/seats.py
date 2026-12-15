@@ -523,34 +523,41 @@ class SwarmCulture:
     def key(self, slug: str) -> str:
         return f"{CULTURE_PREFIX}:{slug}"
 
-    def set(self, slug: str, text: str, *, by: str = "") -> tuple[Outcome, ...]:
+    def set(
+        self, slug: str, text: str, *, by: str = "", ttl_ms: int | None = None, operator: bool = False
+    ) -> tuple[Outcome, ...]:
+        """Replace the culture text; each added or changed line ends `ttl_ms` after now, seven days by default and
+        above seven days only when `operator` holds."""
         from scripts.instruction_register.swarm import reindex_culture
 
         if self.admit:
             self.admit(slug, by)
+        _ttl_allowed(ttl_ms, operator)
+        previous = self.get(slug).splitlines()
         self.redis.set(self.key(slug), text)
-        self._stamp(slug, text)
+        self._stamp(slug, text, set(text.splitlines()) - set(previous), ttl_ms, operator)
         return reindex_culture(self, slug)
 
     def dates_key(self, slug: str) -> str:
         """The hash of each instruction line's write and end times, keyed by the line."""
         return f"{self.key(slug)}:dates"
 
-    def _stamp(self, slug: str, text: str, line: str = "") -> None:
-        """Date the lines of `text` that carry no date, `line` again when given, and drop dates of lines it lacks."""
+    def _stamp(
+        self, slug: str, text: str, fresh: Collection[str], ttl_ms: int | None = None, operator: bool = False
+    ) -> None:
+        """Date the `fresh` instruction lines of `text`, written or changed now, and drop the dates of lines `text`
+        lacks; an untouched line keeps its date, and one never dated keeps the ship date fallback."""
         from scripts import ttl
         from scripts.instruction_register.swarm_sources import culture_entries
 
         at = _now_ms()
         lines = {entry.text for entry in culture_entries(text)}
         key = self.dates_key(slug)
-        known = set(self.redis.hkeys(key))
-        if stale := known - lines:
+        if stale := set(self.redis.hkeys(key)) - lines:
             self.redis.hdel(key, *stale)
-        fresh = {item for item in lines if item not in known or item == line}
-        if fresh:
-            dated = json.dumps({"at": at, "ends_at": ttl.ends_at(at)})
-            self.redis.hset(key, mapping=dict.fromkeys(fresh, dated))
+        if stamped := lines & set(fresh):
+            dated = json.dumps({"at": at, "ends_at": ttl.ends_at(at, ttl_ms, operator=operator)})
+            self.redis.hset(key, mapping=dict.fromkeys(stamped, dated))
 
     def remove(self, slug: str, number: int, *, by: str = "") -> str:
         """Remove instruction line `number` (1 based, as culture show prints the text) and unindex it."""
@@ -616,13 +623,25 @@ class SwarmCulture:
     def get(self, slug: str) -> str:
         return self.redis.get(self.key(slug)) or ""
 
-    def add(self, slug: str, text: str, failed: list[Outcome] | None = None, *, by: str = "") -> str:
+    def add(
+        self,
+        slug: str,
+        text: str,
+        failed: list[Outcome] | None = None,
+        *,
+        by: str = "",
+        ttl_ms: int | None = None,
+        operator: bool = False,
+    ) -> str:
+        """Append one instruction line ending `ttl_ms` after now, seven days by default; above seven days only when
+        `operator` holds."""
         from redis.exceptions import WatchError
 
         from scripts.instruction_register.swarm import register_culture
 
         if self.admit:
             self.admit(slug, by)
+        _ttl_allowed(ttl_ms, operator)
         if not text.strip() or text.splitlines() != [text] or text.lstrip().startswith("#"):
             raise SeatError("culture add needs one instruction line")
         line = text if text.lstrip().startswith("- ") else f"- {text}"
@@ -643,7 +662,7 @@ class SwarmCulture:
                     continue
         else:
             raise SeatError(f"swarm {slug} culture kept changing; instruction could not be added")
-        self._stamp(slug, current, line)
+        self._stamp(slug, current, {line}, ttl_ms, operator)
         register_culture(self, slug, line, failed)
         return self.get(slug)
 
@@ -651,6 +670,16 @@ class SwarmCulture:
 def _now_ms() -> int:
     """The wall clock in epoch milliseconds."""
     return int(time.time() * 1000)
+
+
+def _ttl_allowed(ttl_ms: int | None, operator: bool) -> None:
+    """Refuse a culture time to live that is not positive, or above seven days from anyone but the operator."""
+    from scripts import ttl
+
+    try:
+        ttl.ends_at(0, ttl_ms, operator=operator)
+    except ttl.TtlError as error:
+        raise SeatError(str(error)) from error
 
 
 def _judged(entry: dict[str, Any], at: int) -> dict[str, Any]:

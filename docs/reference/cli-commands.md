@@ -428,7 +428,7 @@ agentihooks swarm my-swarm culture check                 # operator rules the cu
 agentihooks swarm my-swarm culture check --bundle ~/dev/agentihooks-bundle
 ```
 
-Each instruction line ends seven days after it is written (lines written before 15 December 2026 end on 22 December); the tick step `instruction expiry` removes ended lines and unindexes them. `remove` refuses a heading or blank line.
+Each instruction line ends seven days after it is written (lines written before 15 December 2026 end on 22 December); the tick step `instruction expiry` removes ended lines and unindexes them. `set` and `add` date only the lines they add or change, and both take `--ttl` (for example `--ttl 2d`); above seven days only the operator may set it. `remove` refuses a heading or blank line.
 
 `check` only reads. It loads the [operator rule register](operator-rules.md) from
 the linked bundle, or the folder `--bundle` names, takes the rules the register

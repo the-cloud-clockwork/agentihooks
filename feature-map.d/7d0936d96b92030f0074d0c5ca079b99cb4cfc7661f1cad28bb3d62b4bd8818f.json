@@ -1,13 +1,16 @@
 {
   "id": "instruction-ttl-culture",
   "origin": "inventory",
-  "behaviour": "Every culture line written by culture set or culture add carries its write time and an end seven days later in the culture's dates hash, so culture show and the seat brief read the same text. SwarmCulture.expire removes every instruction line whose end has come (a line without a date ends seven days after the ship date) from the text and the dates hash at once and unindexes it from the instruction register. culture remove N drops instruction line N as culture show prints it, refuses a heading or blank line, and unindexes it.",
+  "behaviour": "Every culture line written by culture set or culture add carries its write time and an end seven days later in the culture's dates hash, so culture show and the seat brief read the same text. SwarmCulture.expire removes every instruction line whose end has come (a line without a date ends seven days after the ship date) from the text and the dates hash at once and unindexes it from the instruction register. culture remove N drops instruction line N as culture show prints it, refuses a heading or blank line, and unindexes it. Culture set and culture add date only the lines they add or change; an untouched line keeps its date. Both take --ttl; above seven days it is refused unless the writer is the operator.",
   "seam": "scripts.inbox.seats.SwarmCulture set, add, remove and expire, and the swarm culture remove command",
   "tests": [
     "tests/swarm/test_culture_ttl.py::test_each_written_line_carries_an_end_seven_days_out",
     "tests/swarm/test_culture_ttl.py::test_expire_drops_ended_lines_keeps_the_text_shape_and_unindexes_them",
     "tests/swarm/test_culture_ttl.py::test_a_line_without_a_date_ends_seven_days_after_the_ship_date",
     "tests/swarm/test_culture_ttl.py::test_culture_remove_drops_the_numbered_line",
-    "tests/swarm/test_culture_ttl.py::test_culture_remove_refuses_a_heading_line"
+    "tests/swarm/test_culture_ttl.py::test_culture_remove_refuses_a_heading_line",
+    "tests/swarm/test_culture_ttl.py::test_a_write_dates_only_the_line_it_adds_or_changes",
+    "tests/swarm/test_culture_ttl.py::test_an_agent_cannot_write_a_culture_line_living_past_seven_days",
+    "tests/swarm/test_culture_ttl.py::test_the_operator_writes_a_culture_line_living_past_seven_days"
   ]
 }
