@@ -219,6 +219,20 @@ See [Broadcast System](../hooks/broadcast.md) for full architecture and CLI docu
 
 ---
 
+## Sub Agent Limits
+
+The `subagents` gate counts the sub agents a swarm agent launches and continues for its task and refuses the call
+past a limit, in `deny` mode. The limits are read from the environment of the gate process, so set them in the
+environment a swarm agent inherits. A value that is not a whole number falls back to its default.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AGENTIHOOKS_SUBAGENT_LAUNCHES` | `8` | `Agent` or `Task` launches per task, mandated recon scouters and owed review readers aside. |
+| `AGENTIHOOKS_SUBAGENT_CONTINUATIONS` | `8` | `SendMessage` continuations per task, mandated reader and recon scouter continuations aside. |
+| `AGENTIHOOKS_REVIEW_READERS` | `2` | Reader or critic launches per task: a launch whose `subagent_type` or `name` contains `reader` or `critic`, a still owed `standards-reader` or `spec-reader` aside. |
+
+---
+
 ## Account Load Balancing
 
 See [Claude Account Load Balancing](../pillars/load-balancing.md).

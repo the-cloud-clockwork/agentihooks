@@ -60,7 +60,7 @@ GATES = GateRegistry(
         "first-read": lambda: import_module("scripts.gates.first_read").FirstRead(),
         "identity": lambda: import_module("scripts.gates.identity").PinnedIdentity(),
         "watch": lambda: import_module("scripts.gates.watch").WatchBudget(),
-        "subagents": lambda: import_module("scripts.gates.subagents").SubagentBudget(),
+        "subagents": lambda: import_module("scripts.gates.subagents").from_environ(os.environ),
         "reruns": lambda: import_module("scripts.gates.reruns").RerunBudget(),
         "intent": lambda: import_module("scripts.gates.intent").IntentGate(),
         "recon": lambda: import_module("scripts.gates.recon").ReconGate(),

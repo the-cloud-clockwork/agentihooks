@@ -8,7 +8,7 @@ from hooks.targets.normalizer import normalize_payload
 from scripts.gates import Call, Gate, Who, entry, modes
 from scripts.gates.budget import Budget
 from scripts.gates.recon import HEADINGS, RECON
-from scripts.gates.subagents import SubagentBudget, refusal
+from scripts.gates.subagents import SubagentBudget, refusal, review_refusal
 from scripts.gates.verdicts import Verdicts
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_workspace
@@ -72,6 +72,56 @@ def test_a_third_continuation_is_refused_and_launches_keep_their_own_count(tmp_p
     decide = lambda tool: gate.decide(Call(tool, {"to": "reader"}), ME, state(tmp_path)).allowed  # noqa: E731
     assert [decide("SendMessage") for _ in range(3)] == [True, True, False]
     assert decide("Agent") is True
+
+
+@pytest.mark.feature("subagent-limits-from-environment")
+def test_the_launch_continuation_and_review_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.util
+
+    from scripts.gates import subagents
+
+    assert vars(subagents.from_environ({})) == {"launches": 8, "continuations": 8, "readers": 2}
+    environ = {
+        "AGENTIHOOKS_SUBAGENT_LAUNCHES": "3",
+        "AGENTIHOOKS_SUBAGENT_CONTINUATIONS": "4",
+        "AGENTIHOOKS_REVIEW_READERS": "1",
+    }
+    assert vars(subagents.from_environ(environ)) == {"launches": 3, "continuations": 4, "readers": 1}
+    assert vars(subagents.from_environ({"AGENTIHOOKS_REVIEW_READERS": "many"}))["readers"] == 2
+    for key, value in environ.items():
+        monkeypatch.setenv(key, value)
+    spec = importlib.util.find_spec("scripts.gates.entry")
+    assert spec is not None and spec.loader is not None
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    assert vars(fresh.GATES["subagents"]) == {"launches": 3, "continuations": 4, "readers": 1}
+
+
+@pytest.mark.feature("subagent-limits-from-environment")
+def test_a_third_reader_or_critic_launch_is_refused_by_default(tmp_path: Path) -> None:
+    gate = SubagentBudget()
+    calls = [launch("standards-reader"), launch("design-critic"), launch("code-critic"), launch("general-purpose")]
+    decisions = [gate.decide(call, ME, state(tmp_path)) for call in calls]
+    assert [d.allowed for d in decisions] == [True, True, False, True]
+    assert decisions[2].reason.startswith("the review limit for task t1 is spent: 2 of 2 reader or critic launches")
+
+
+@pytest.mark.feature("subagent-limits-from-environment")
+def test_a_still_owed_reader_passes_a_spent_review_limit_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    gate = SubagentBudget()
+    calls = [
+        launch("design-critic"),
+        launch("code-critic"),
+        launch("standards-reader"),
+        launch("spec-reader"),
+        launch("standards-reader"),
+        launch("third-critic"),
+    ]
+    decisions = [gate.decide(call, ME, state(tmp_path)) for call in calls]
+    assert [d.allowed for d in decisions] == [True, True, True, True, False, False]
+    assert {d.reason for d in decisions if not d.allowed} == {review_refusal("demo", "t1", 2)}
 
 
 def test_each_allowed_call_writes_a_count_row_and_a_refused_one_does_not(tmp_path):
@@ -387,7 +437,10 @@ def test_a_spent_budget_launches_each_reader_the_task_lacks_once_and_nothing_els
     calls = [launch(), spec, spec, launch("anything-else"), standards, standards, launch("Explore", tool="Task")]
     decisions = [gate.decide(call, ME, state(tmp_path)) for call in calls]
     assert [d.allowed for d in decisions] == [True, True, False, False, True, False, False]
-    assert {d.reason for d in decisions if not d.allowed} == {refusal("demo", "t1", "launches", 1)}
+    assert {d.reason for d in decisions if not d.allowed} == {
+        refusal("demo", "t1", "launches", 1),
+        review_refusal("demo", "t1", 2),
+    }
     assert ledger.rows["t1"]["review_readers"] == ["spec-reader", "standards-reader"]
     budget = Budget("demo", "subagents", tmp_path)
     assert [budget.spent("t1", name) for name in ("launches", "spec-reader", "standards-reader")] == [1, 1, 1]
