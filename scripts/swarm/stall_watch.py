@@ -291,8 +291,6 @@ def _alert(
     sent = cast(Item, inbox.send(SENDER, address, text, ref=ref))
     row["item"] = sent.id
     watch.store.redis.hset(_key(watch, ALERTS), tid, json.dumps(row))
-    for item in earlier:
-        inbox.settle(item, SENDER, DONE, f"superseded by a new stall alert on task {tid}")
     return [f"stall: task {tid} {CASES[case]} for {minutes} minutes, {action}; told {sent.address}"]
 
 
