@@ -101,6 +101,10 @@ SPLIT_REQUIRED = (
     ('"shard-check", "test-count"', '"shard-check", "test-count", "collect"'),
     ('.key == "lint" or ', '.key == "lint" or .key == "lint-actions" or .key == "collect" or '),
 )
+QUEUE_RATCHET_REQUIRED = (
+    '"shard-check", "test-count", "collect"',
+    '"shard-check", "test-count", "collect", "coverage-ratchet"',
+)
 
 FORWARDED_STATS = """NEEDS=$(jq 'if ."mutation-plan".result == "success" and ."mutation-plan".outputs.forwarded == "true" and ."mutation-stats".result == "skipped" then ."mutation-stats".result = "success" else . end' <<< "$NEEDS")
 """
@@ -295,6 +299,14 @@ def split_required(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for old, new in SPLIT_REQUIRED:
         run = run.replace(old, new)
     return [{**aggregation, "run": run}, *rest]
+
+
+def queue_ratchet_required(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the split aggregation that requires the coverage ratchet in the merge group list."""
+    [aggregation, *rest] = steps
+    if aggregation["run"].count(QUEUE_RATCHET_REQUIRED[0]) != 1:
+        raise ValueError("The queue ratchet needs a split aggregation that holds the merge group job list once")
+    return [{**aggregation, "run": aggregation["run"].replace(*QUEUE_RATCHET_REQUIRED)}, *rest]
 
 
 @cache

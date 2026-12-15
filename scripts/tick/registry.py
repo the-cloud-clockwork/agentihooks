@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass
 from importlib import import_module
+from inspect import currentframe
 from itertools import combinations
 from math import isfinite
 from typing import Any
@@ -120,10 +121,12 @@ def _validate_writers(ordered: tuple[tuple[Step, ...], ...]) -> None:
 class Registry:
     def __init__(self) -> None:
         self._steps: list[Step] = []
+        self._origins: list[str] = []
         self._providers: list[str] = []
 
-    def register(self, step: Step) -> None:
+    def register(self, step: Step, module: str = "") -> None:
         self._steps.append(step)
+        self._origins.append(module)
 
     def require(self, module: str) -> None:
         """Keep ``module``, whose steps a registered step needs, to load before the registry is next read."""
@@ -133,24 +136,34 @@ class Registry:
         for module in self._providers:
             import_module(module)
 
+    def _ordered(self) -> list[Step]:
+        """The steps in the order their modules were required, each module's in registration order, whatever the
+        order the modules were imported in; steps of a module never required come first, in registration order."""
+        rank: dict[str, int] = {}
+        for index, module in enumerate(self._providers):
+            rank.setdefault(module, index)
+        keys = [rank.get(origin, -1) for origin in self._origins]
+        return [self._steps[index] for index in sorted(range(len(keys)), key=lambda index: (keys[index], index))]
+
     def validate(self, catalogue: Catalogue | None = None) -> None:
         """Validate the needs, reads and writes of the steps, and with a ``catalogue`` their feature and scenario."""
         self._load_providers()
-        _validate_writers(_dependency_waves(self._steps))
-        errors = [] if catalogue is None else _catalogue_errors(self._steps, catalogue)
+        steps = self._ordered()
+        _validate_writers(_dependency_waves(steps))
+        errors = [] if catalogue is None else _catalogue_errors(steps, catalogue)
         if errors:
             raise ValueError("\n".join(errors))
 
     def waves(self) -> tuple[tuple[Step, ...], ...]:
         self._load_providers()
-        ordered = _dependency_waves(self._steps)
+        ordered = _dependency_waves(self._ordered())
         _validate_writers(ordered)
         return ordered
 
     def steps(self) -> tuple[Step, ...]:
-        """Return the registered steps in registration order once their needs, reads and writes validate."""
+        """Return the registered steps in required module order once their needs, reads and writes validate."""
         self.validate()
-        return tuple(self._steps)
+        return tuple(self._ordered())
 
 
 registry = Registry()
@@ -158,7 +171,10 @@ registry.require("scripts.tick.steps")
 
 
 def register(step: Step) -> None:
-    registry.register(step)
+    """Register ``step`` as a step of the module calling this, placed by that module's place among the required."""
+    frame = currentframe()
+    caller = None if frame is None else frame.f_back
+    registry.register(step, "" if caller is None else caller.f_globals.get("__name__", ""))
 
 
 def require(module: str) -> None:
@@ -176,7 +192,7 @@ def waves() -> tuple[tuple[Step, ...], ...]:
 
 
 def steps() -> tuple[Step, ...]:
-    """Return the registered steps in registration order once they validate."""
+    """Return the registered steps in required module order once they validate."""
     return registry.steps()
 
 

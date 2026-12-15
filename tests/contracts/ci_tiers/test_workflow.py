@@ -22,7 +22,7 @@ UNIT = {DURATION_JOB, "split", "unit", "shard-check", "test-count", "collect", "
     if "test-summary" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     else set()
 )
-QUEUE = UNIT | {"queue-fail-fast", "lab-verdict", "lab-authority", "queue-order"}
+QUEUE = UNIT | {"queue-fail-fast", "lab-verdict", "lab-authority", "queue-order", "coverage-ratchet"}
 PULL_REQUEST = (
     UNIT
     | {
@@ -256,7 +256,8 @@ def test_an_authoritative_gate_skips_on_pull_requests_and_merge_groups(gate: str
     skipped = {gate} | ({"sonar-prepare"} if gate == "sonar" else set())
     assert jobs_for("pull_request", scope=scope, authoritative=held) == jobs_for("pull_request", scope=scope) - skipped
     assert gate in jobs_for("pull_request", scope=scope, authoritative=json.dumps({gate: False}))
-    assert jobs_for("merge_group", authoritative=held) == jobs_for("merge_group") - {gate}
+    ratchet = {"coverage-ratchet"} if gate == "unit" else set()
+    assert jobs_for("merge_group", authoritative=held) == jobs_for("merge_group") - {gate} - ratchet
     assert jobs_for("push", authoritative=held) == jobs_for("push")
 
 
@@ -298,22 +299,24 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
     assert "type-gate" in jobs["gate-required"]["needs"]
     steps[0]["run"] = steps[0]["run"].replace('"docs", "semgrep"', '"semgrep"')
     assert steps in [
-        ci_reuse.split_required(
-            ci_reuse.typing_required(
-                ci_reuse.test_only_sonar(
-                    ci_reuse.selection_diagnostic(
-                        forward(
-                            finish(
-                                rerun(
-                                    ci_reuse.inline_mutation(
-                                        ci_reuse.postgres_required(
-                                            lab(
-                                                ci_reuse.gate_steps(
-                                                    queue_tier=True,
-                                                    promotion=True,
-                                                    **options,
-                                                    summary=summary,
-                                                    watcher_loss=True,
+        ci_reuse.queue_ratchet_required(
+            ci_reuse.split_required(
+                ci_reuse.typing_required(
+                    ci_reuse.test_only_sonar(
+                        ci_reuse.selection_diagnostic(
+                            forward(
+                                finish(
+                                    rerun(
+                                        ci_reuse.inline_mutation(
+                                            ci_reuse.postgres_required(
+                                                lab(
+                                                    ci_reuse.gate_steps(
+                                                        queue_tier=True,
+                                                        promotion=True,
+                                                        **options,
+                                                        summary=summary,
+                                                        watcher_loss=True,
+                                                    )
                                                 )
                                             )
                                         )

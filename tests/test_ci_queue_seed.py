@@ -214,7 +214,6 @@ def test_a_dev_run_without_a_baseline_still_restores_its_durations(lookup):
         "install-smoke",
         "ledger-load",
         "kind-due",
-        "coverage-ratchet",
         "stage-budget",
     ],
 )

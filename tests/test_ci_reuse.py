@@ -302,7 +302,11 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> Non
         for finish in (list, ci_reuse.pipefail_summary)
         for lab in (list, ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
     ]
-    assert steps in [ci_reuse.split_required(rendering) for rendering in unsplit if ci_reuse.split_lists(rendering)]
+    assert steps in [
+        ci_reuse.queue_ratchet_required(ci_reuse.split_required(rendering))
+        for rendering in unsplit
+        if ci_reuse.split_lists(rendering)
+    ]
     [collected, *collected_rest] = ci_reuse.collected_stats(steps)
     assert collected == {**steps[0], "run": ci_reuse.COLLECTED_STATS + steps[0]["run"]}
     assert collected_rest == steps[1:]
@@ -1298,7 +1302,7 @@ def test_the_workflow_gate_distinguishes_watcher_loss_from_reported_failures(wat
     jobs = yaml.safe_load((PROGRAM.parents[1] / ".github/workflows/test.yml").read_text())["jobs"]
     assert SELF in jobs
     assert SELF in jobs["gate-required"]["needs"]
-    required = {"select", "split", "unit", "shard-check", "test-count", "collect"}
+    required = {"select", "split", "unit", "shard-check", "test-count", "collect", "coverage-ratchet"}
     needs = {name: {"result": "success" if name in required else "skipped"} for name in jobs["gate-required"]["needs"]}
     if watcher is None:
         del needs[SELF]

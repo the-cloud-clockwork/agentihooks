@@ -85,7 +85,7 @@ def evidence(
     folder = tmp_path / str(run_id)
     folder.mkdir()
     attest(folder, record)
-    jobs = [{"name": "reuse", "conclusion": "success"}]
+    jobs = [{"name": "reuse", "conclusion": "success"}, {"name": "coverage-ratchet", "conclusion": "success"}]
     jobs += [{"name": f"unit (3.12, {shard})", "conclusion": "success"} for shard in range(1, shards + 1)]
     (folder / "jobs.jsonl").write_text("".join(json.dumps(job) + "\n" for job in jobs))
     artifacts = [{"name": name, "expired": False} for name in sorted(shard_artifacts(shards))]
