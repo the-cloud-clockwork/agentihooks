@@ -1,0 +1,9 @@
+{
+  "id": "test-jobs-start-together",
+  "origin": "inventory",
+  "behaviour": "Every job of the Tests workflow waits only on a job whose data it reads (its outputs, an artifact it uploads, its result through the jobs API or the whole needs context) or on an edge listed with its reason, so a failed run shows every failing job at once instead of one layer of failures.",
+  "seam": "the needs of every job in .github/workflows/test.yml",
+  "tests": [
+    "tests/test_ci_job_start.py::test_no_test_job_waits_on_a_job_whose_data_it_does_not_read"
+  ]
+}
