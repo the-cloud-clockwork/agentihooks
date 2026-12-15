@@ -1,6 +1,15 @@
+import re
+from typing import Any
+
+import fakeredis
 import pytest
 
-from scripts.swarm.autoscale import Decision, Review, calculate
+from scripts.swarm import capacity
+from scripts.swarm.autoscale import Decision, Demand, Review, calculate
+from scripts.swarm.store import RedisStore, SwarmConfig
+from tests.swarm.test_capacity import _readings
+from tests.swarm.test_cli import env as env
+from tests.swarm.test_cli import run
 
 MINUTE = 60_000
 
@@ -44,16 +53,54 @@ def test_lane_ceiling_preserves_live_agents_and_splits_ready_demand_in_order():
 
 @pytest.mark.feature("swarm-autoscale")
 def test_total_ceiling_is_at_most_fifty():
+    assert SwarmConfig("sw", "/repo", 0, 0).max_agents == 50
     decision = calculate(
         {"plan": 1, "ci": 1, "eng": 46},
         {"claude": 30, "codex": 30},
         40,
-        {"eng": 100},
+        Demand({"eng": 100}, {}, (), SwarmConfig("sw", "/repo", 0, 0).max_agents),
         {"ceilings": {"plan": 1, "ci": 1, "eng": 48}, "pending_raise": {"target": None, "ticks": 0}, "reason": ""},
         now_ms=0,
     )
     assert decision["ceilings"] == {"plan": 1, "ci": 1, "eng": 48}
     assert decision["pending_raise"] == {"target": None, "ticks": 0}
+
+
+@pytest.mark.feature("swarm-max-agents")
+@pytest.mark.parametrize("max_agents", [6, 12, 80])
+def test_max_agents_bounds_the_autoscale_total(max_agents: int) -> None:
+    demand = Demand({"eng": 100, "ci": 100}, {}, (), max_agents)
+    decision = calculate({"eng": 2}, {"claude": 100}, None, demand, now_ms=0)
+    assert decision["reason"].split("; ")[2].endswith(f"of {min(max_agents, 102)}")
+    assert sum(decision["ceilings"].values()) <= max_agents
+
+
+@pytest.mark.feature("swarm-max-agents")
+def test_autoscaled_bounds_the_total_by_the_swarm_max_agents() -> None:
+    config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=5, max_agents=1)
+    readings = {**_readings(), "host": {"load1": 0, "cpus": 8, "available_mb": 64000, "agents": 0}}
+    _, decision = capacity.autoscaled(config, capacity.fixture_inputs(readings))
+    assert decision is not None
+    assert re.search(r"; ceiling \d+ of 1\b", decision["reason"])
+
+
+@pytest.mark.feature("swarm-max-agents")
+def test_the_swarm_config_stores_max_agents_and_reads_fifty_when_unset() -> None:
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
+    assert store.config("sw").max_agents == 50
+    assert store.update("sw", max_agents=12).max_agents == 12
+    assert store.config("sw").max_agents == 12
+    store.redis.hdel(store.key("sw", "config"), "max_agents")
+    assert store.config("sw").max_agents == 50
+
+
+@pytest.mark.feature("swarm-max-agents")
+def test_swarm_set_takes_max_agents(env: tuple[Any, ...]) -> None:
+    saved = env[0]
+    run("sw", "create", "--repo", "/repo")
+    assert run("sw", "set", "max-agents=20") == 0
+    assert saved.config("sw").max_agents == 20
 
 
 def test_reason_names_quota_seats_host_room_and_the_held_raise():
