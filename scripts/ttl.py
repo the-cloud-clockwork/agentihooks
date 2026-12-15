@@ -83,18 +83,17 @@ def expired(entry: Mapping[str, Any], now_ms: int) -> bool:
 
 
 def is_operator(environ: Mapping[str, str] | None = None) -> bool:
-    """Whether the calling session is the operator, by the swarm clearance check; without Redis, a session outside
-    every swarm whose agent name is unset or operator."""
+    """Whether the calling session is the operator by the swarm clearance check; it fails closed, so an identity
+    that cannot be read, an unreachable store or any other error means the session is not the operator."""
     from scripts.gates import base
     from scripts.swarm import clearance, store
-    from scripts.swarm.store import Unreachable, store_errors
 
     env = os.environ if environ is None else environ
-    who: Any = cast(Any, base).Who.from_env(env)
     try:
+        who: Any = cast(Any, base).Who.from_env(env)
         return bool(cast(Any, clearance).is_operator(cast(Any, store).connect(env), who, env))
-    except (Unreachable, *store_errors()):
-        return not who.swarm and (env.get("AGENTIHOOKS_AGENT_NAME") or "operator") == "operator"
+    except Exception:
+        return False
 
 
 def expire_local(now_ms: int) -> dict[str, list[str]]:

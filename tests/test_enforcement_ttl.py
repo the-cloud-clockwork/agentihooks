@@ -129,3 +129,26 @@ def test_list_local_only_exits_one_on_a_runtime_entry(
     assert exc.value.code == 1
     assert eid is not None
     assert eid in capsys.readouterr().out
+
+
+@pytest.mark.feature("instruction-ttl-enforcements")
+def test_the_operator_check_fails_closed_when_the_store_is_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import store
+    from scripts.swarm.store import Unreachable
+
+    def down(environ: object = None) -> None:
+        raise Unreachable("redis down")
+
+    monkeypatch.setattr(store, "connect", down)
+    assert ttl.is_operator({}) is False
+
+
+@pytest.mark.feature("instruction-ttl-enforcements")
+def test_the_operator_check_fails_closed_when_the_identity_cannot_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.gates import base
+
+    def unread(environ: object = None) -> None:
+        raise RuntimeError("no session")
+
+    monkeypatch.setattr(base.Who, "from_env", unread)
+    assert ttl.is_operator({}) is False
