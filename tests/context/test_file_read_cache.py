@@ -162,7 +162,6 @@ def partial_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytes
     ):
         monkeypatch.setattr(config, flag, False)
     monkeypatch.setattr(hook_manager, "_operator_question", lambda _: None)
-    monkeypatch.setattr(hook_manager, "_operator_reminder", lambda _: None)
     monkeypatch.setattr(hook_manager, "_swarm_after_tool", lambda _: None)
     monkeypatch.setattr(hook_manager, "_swarm_heartbeat", lambda *args, **kwargs: None)
     monkeypatch.setattr(hook_manager, "_credential_guard", lambda *args: None)

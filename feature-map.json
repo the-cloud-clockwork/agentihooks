@@ -14027,7 +14027,7 @@
         "tests/quick/test_guard_layout.py::test_seats_are_the_master_then_numbered_engineers",
         "tests/quick/test_handoff.py::test_an_accepted_handoff_is_kept_in_the_seat_folder_and_marks_the_seat_pending",
         "tests/quick/test_handoff.py::test_a_malformed_handoff_is_refused_and_the_seat_stays_ready",
-        "tests/quick/test_quick_hooks.py::test_a_quick_member_gets_its_block_on_the_first_prompt_and_then_on_cadence",
+        "tests/quick/test_quick_hooks.py::test_a_quick_member_gets_its_block_on_the_first_prompt_only",
         "tests/quick/test_quick_hooks.py::test_a_quick_member_at_the_compact_limit_is_told_to_hand_off_into_its_seat",
         "tests/quick/test_quick_hooks.py::test_past_the_hard_gate_a_quick_member_may_only_read_write_its_handoff_and_hand_off",
         "tests/quick/test_quick_hooks.py::test_a_pending_quick_seat_closes_with_its_pane_kept_and_relaunches",

@@ -64,8 +64,10 @@ Engineers and CI agents have no quiet window.
 
 ### The away reminder
 
-While off, the agent receives this reminder with every prompt it is given and
-on every second tool call, uncompressed and kept out of the hook log:
+While off, the agent receives this reminder on a prompt once each time it turns
+away (session start, `operator off`, the end of a master's quiet window) and once
+after each compaction, uncompressed and kept out of the hook log. Tool calls carry
+no reminder:
 
 ```text
 Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him and skip the response template. Never write to him: send anything he must decide to the front door master by inbox with agentihooks msg send.

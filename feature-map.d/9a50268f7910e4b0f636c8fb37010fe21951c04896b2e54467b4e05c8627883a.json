@@ -1,0 +1,22 @@
+{
+  "id": "context-once-not-on-cadence",
+  "origin": "inventory",
+  "behaviour": "Injected session context is told once, never on a cadence: the swarm refocus block and the quick swarm block arrive on the session's first prompt or tool call and exactly once after each compaction, with or without a PreCompact before it and never again on a repeated compact start, never again on a tool count or a ledger change and never in a sub agent's tool calls; the operator not present reminder never rides a tool call and comes on a prompt once each time the session turns away and once after compaction; the seat notes reminder comes on the first prompt and once after each compaction, its marker removed at session end and never written for a session without an id; and the CI manifesto is never re-injected on prompts.",
+  "seam": "hooks.context.swarm_refocus.refocus_context, hooks.context.quick_swarm.refocus, hooks.hook_manager._refocus_blocks, hooks.hook_manager.on_pre_tool_use, hooks.context.ci_manifesto, hooks.context.operator_mode.notice, hooks.context.operator_mode.reset, hooks.context.seat_notes.inject, hooks.context.seat_notes.forget, hooks.hook_manager.on_session_end",
+  "tests": [
+    "tests/context/test_swarm_refocus.py::test_the_block_never_repeats_on_a_tool_count_or_a_ledger_change",
+    "tests/context/test_swarm_refocus.py::test_a_sub_agent_tool_call_never_gets_the_block",
+    "tests/quick/test_quick_hooks.py::test_the_block_returns_after_compaction_and_not_when_it_changes",
+    "tests/context/test_operator_mode.py::test_while_off_tool_calls_carry_no_reminder",
+    "tests/context/test_injection_kinds.py::test_the_manifesto_is_never_reinjected_on_prompts",
+    "tests/context/test_operator_mode.py::test_the_away_reminder_comes_once_per_turn_away_and_again_after_compaction",
+    "tests/test_seat_notes.py::test_the_seat_notes_line_comes_once_and_again_after_compaction",
+    "tests/context/test_swarm_refocus.py::test_a_compaction_start_redelivers_the_block_when_pre_compact_never_fired",
+    "tests/context/test_swarm_refocus.py::test_full_tool_calls_after_the_first_prompt_carry_no_block",
+    "tests/quick/test_hooks_mutants.py::test_refocus_state_records_this_sessions_delivery_and_compaction_resends",
+    "tests/context/test_operator_mode.py::test_prompt_reminders_go_uncompressed_and_unlogged",
+    "tests/test_seat_notes.py::test_the_seat_marker_goes_at_session_end_and_an_unnamed_session_writes_none",
+    "tests/context/test_swarm_refocus.py::test_each_compaction_after_a_pre_compact_one_still_gets_the_block_once",
+    "tests/quick/test_quick_hooks.py::test_each_compaction_tells_the_quick_block_once"
+  ]
+}

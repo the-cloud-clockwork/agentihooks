@@ -119,7 +119,6 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
         Mock(return_value=SimpleNamespace(contexts=["COND"], block=None, rewrite=None, decision=None, reason="")),
     )
     monkeypatch.setattr(hook_manager, "_operator_question", Mock(return_value=""))
-    monkeypatch.setattr(hook_manager, "_operator_reminder", Mock())
     monkeypatch.setattr(hook_manager, "_swarm_heartbeat", Mock())
     monkeypatch.setattr(hook_manager, "_refocus_blocks", Mock(return_value=["FOCUS"]))
     monkeypatch.setattr(hook_manager, "_wait_nudge_blocks", Mock(return_value=["NUDGE"]))
@@ -237,7 +236,9 @@ def test_auto_dev_switch_buffers_when_claude_forces_buffering(monkeypatch, capsy
     assert emitter.drain_blocks() == [("other", "[auto-dev-switch] switched")]
 
 
-def test_runtime_manifesto_buffers_when_claude_forces_buffering(monkeypatch, capsys):
+def test_runtime_manifesto_buffers_when_claude_forces_buffering(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from hooks import config
     from hooks.context import ci_manifesto
     from hooks.targets import emitter
@@ -246,14 +247,22 @@ def test_runtime_manifesto_buffers_when_claude_forces_buffering(monkeypatch, cap
     emitter.force_buffer(plain=True)
     monkeypatch.setattr(config, "CI_MANIFESTO_ENABLED", True)
     monkeypatch.setattr(config, "CI_MANIFESTO_RUNTIME_INJECT", True)
-    monkeypatch.setattr(config, "CI_MANIFESTO_REFRESH_EVERY", 1)
     monkeypatch.setattr(ci_manifesto, "_build_injection", Mock(return_value="doctrine"))
 
     ci_manifesto.inject_on_session_start()
-    ci_manifesto.maybe_refresh("s")
 
     assert capsys.readouterr().out == ""
-    assert emitter.drain_blocks() == [("other", "doctrine"), ("other", "doctrine")]
+    assert emitter.drain_blocks() == [("other", "doctrine")]
+
+
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_the_manifesto_is_never_reinjected_on_prompts() -> None:
+    from hooks import config, hook_manager
+    from hooks.context import ci_manifesto
+
+    assert not hasattr(ci_manifesto, "maybe_refresh")
+    assert not hasattr(hook_manager, "_prompt_ci_manifesto")
+    assert not hasattr(config, "CI_MANIFESTO_REFRESH_EVERY")
 
 
 def test_tool_memory_header_and_exact_length_entry(monkeypatch, tmp_path):

@@ -16,7 +16,6 @@ from typing import Any
 from hooks.context.ledger_decision import _bound
 from hooks.context.scheduled_prompts import AUTOMATED
 
-QUIET_EVERY = 2
 REMINDER = (
     "Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him "
     "and skip the response template. {route}"
@@ -95,29 +94,62 @@ def observe(session_id, prompt, typed, now=None):
 
 
 def reset(payload: dict) -> None:
+    """Start a session away; a start after compaction keeps its presence and is told the away reminder again."""
     from hooks.context import operator_expiry
 
     session_id = payload.get("session_id")
-    if not session_id or payload.get("source") == "compact":
+    if not session_id:
+        return
+    if payload.get("source") == "compact":
+        _untold(session_id)
         return
     with operator_expiry.state_lock(session_id):
         state = _load(session_id)
         state.update(on=False, turn_at=None)
         state.pop("pane_at", None)
+        state.pop("told", None)
         operator_expiry.cancel(session_id, state)
 
 
 def notice(payload: dict[str, Any], typed: bool, now: float | None = None) -> str:
-    """A prompt's context: its switch notice, the typed reply window, the automated notice and the away reminder."""
+    """A prompt's context: its switch notice, the typed reply window, the automated notice and the away reminder,
+    told once each time the session turns away and once again after a compaction."""
     session_id = payload.get("session_id")
     word = observe(session_id, payload.get("prompt"), typed, now)
     text = {"on": ON_NOTICE, "off": OFF_NOTICE}.get(word, "")
-    if typed and not word and not _heard(session_id) and not _away(session_id, None, now):
+    away = _away(session_id, None, now)
+    if not away:
+        _untold(session_id)
+    if typed and not word and not _heard(session_id) and not away:
         return "Operator present in this pane during the quiet window. Answer his message."
     automated = AUTOMATED if session_id and not typed and _attached(os.environ, session_id) else ""
-    if _away(session_id, None, now):
-        return "\n".join(filter(None, (text, automated, _reminder_text(None, session_id))))
+    if away:
+        return "\n".join(filter(None, (text, automated, _told_once(session_id))))
     return "\n".join(filter(None, (text, automated)))
+
+
+def _told_once(session_id: str) -> str:
+    """The away reminder when the session has not been told since it was last present, started or compacted."""
+    from hooks.context import operator_expiry
+
+    with operator_expiry.state_lock(session_id):
+        state = _load(session_id)
+        if state.get("told"):
+            return ""
+        _save(session_id, {**state, "told": True})
+    return _reminder_text(None, session_id)
+
+
+def _untold(session_id: str | None) -> None:
+    """Forget that the session was told the away reminder, so the next turn away tells it again."""
+    from hooks.context import operator_expiry
+
+    if not session_id:
+        return
+    with operator_expiry.state_lock(session_id):
+        state = _load(session_id)
+        if state.pop("told", None):
+            _save(session_id, state)
 
 
 def present(session_id, environ=None, now=None):
@@ -177,18 +209,3 @@ def _reminder_text(environ: Mapping[str, str] | None, session_id: str | None) ->
     _, name = _binding(env, session_id)
     route = MASTER_ROUTE if name.startswith("master@") else WORKER_ROUTE
     return REMINDER.format(route=route)
-
-
-def reminder(session_id, environ=None, now=None):
-    """The quiet reminder on every second tool call while the operator is away."""
-    from hooks.context import operator_expiry
-
-    if not session_id:
-        return ""
-    with operator_expiry.state_lock(session_id):
-        if not _away(session_id, environ, now):
-            return ""
-        state = _load(session_id)
-        calls = state.get("calls", 0) + 1
-        _save(session_id, {**state, "calls": calls})
-    return _reminder_text(environ, session_id) if calls % QUIET_EVERY == 0 else ""

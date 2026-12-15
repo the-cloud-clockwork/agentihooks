@@ -40,7 +40,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "_prompt_quota_policy",
         "_prompt_claude_md_cap",
         "_prompt_enforcements",
-        "_prompt_ci_manifesto",
         "_prompt_rules_refresh",
         "_prompt_voice",
         "_prompt_controls",

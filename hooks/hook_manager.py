@@ -311,6 +311,7 @@ def on_session_start(payload: dict) -> None:
     from hooks.context import operator_mode
 
     operator_mode.reset(payload)
+    seat_notes.forget(session_id)
     _run_start_conditions(payload)
     try:
         from hooks.lifecycle.deps_kick import kick as deps_kick
@@ -544,6 +545,7 @@ def on_session_end(payload: dict) -> None:
     from hooks.lifecycle.guard import session_event
 
     forget(payload)
+    seat_notes.forget(session_id)
 
     session_event()
 
@@ -731,7 +733,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     run("signals", _prompt_signals, payload, session_id, typed)
     if typed:
         run("gate_lifts", _arm_gate_lifts, payload)
-    run("seat_notes", seat_notes.inject)
+    run("seat_notes", seat_notes.inject, session_id)
     run("amygdala", _prompt_amygdala, session_id)
     run("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""))
@@ -741,7 +743,6 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id)
     run("enforcements", _prompt_enforcements, payload, session_id)
-    run("ci_manifesto", _prompt_ci_manifesto, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
     run("voice", _prompt_voice, payload, session_id, typed)
     run("controls", _prompt_controls, payload, session_id, typed)
@@ -839,18 +840,6 @@ def _prompt_enforcements(payload: dict, session_id: str) -> None:
             _inject_enforcements(enforcement_context, also_log=False, skip_compression=True, kind="enforcement")
     except Exception as e:
         log("enforcement user prompt failed", {"error": str(e)})
-
-
-def _prompt_ci_manifesto(session_id: str) -> None:
-    try:
-        from hooks.config import CI_MANIFESTO_ENABLED
-
-        if CI_MANIFESTO_ENABLED:
-            from hooks.context.ci_manifesto import maybe_refresh as ci_manifesto_refresh
-
-            ci_manifesto_refresh(session_id)
-    except Exception as e:
-        log("ci_manifesto refresh failed", {"error": str(e)})
 
 
 def _prompt_rules_refresh(session_id: str) -> None:
@@ -1116,7 +1105,7 @@ def _inject_after_tool(payload: dict) -> None:
 
     session_id, cwd = payload.get("session_id", ""), payload.get("cwd", "")
     _inject_inbox(session_id, cwd)
-    _inject_refocus(session_id, "tool")
+    _inject_refocus(session_id, "tool", payload.get("agent_id", ""))
     for context in _wait_nudge_blocks(payload):
         inject_context(context, also_log=False, skip_compression=True, kind="refocus")
     quota = posttool_context(session_id, payload.get("tool_name"), cwd)
@@ -1292,20 +1281,6 @@ def _operator_question(payload: dict) -> str:
         return _QUESTION_CHECK_FAILED if payload.get("tool_name") == "AskUserQuestion" else ""
 
 
-def _operator_reminder(payload: dict) -> None:
-    if sys.platform == "win32":
-        return
-    try:
-        from hooks.common import inject_context
-        from hooks.context import operator_mode
-
-        text = operator_mode.reminder(payload.get("session_id"))
-        if text:
-            inject_context(text, also_log=False, skip_compression=True, kind="alert")
-    except Exception as e:
-        log("operator reminder failed", {"error": str(e)})
-
-
 def _arm_gate_lifts(payload: dict) -> None:
     try:
         from scripts.gates.base import Who
@@ -1320,8 +1295,8 @@ def _arm_gate_lifts(payload: dict) -> None:
         log("gates: operator lift armed", {"session_id": payload.get("session_id"), "gates": armed})
 
 
-def _refocus_blocks(session_id: str, event: str) -> list[str]:
-    if sys.platform == "win32":
+def _refocus_blocks(session_id: str, event: str, agent_id: str = "") -> list[str]:
+    if sys.platform == "win32" or agent_id:
         return []
     try:
         from hooks.context.quick_swarm import refocus
@@ -1334,10 +1309,10 @@ def _refocus_blocks(session_id: str, event: str) -> list[str]:
     return [context] if context else []
 
 
-def _inject_refocus(session_id: str, event: str) -> None:
+def _inject_refocus(session_id: str, event: str, agent_id: str = "") -> None:
     from hooks.common import inject_context
 
-    for context in _refocus_blocks(session_id, event):
+    for context in _refocus_blocks(session_id, event, agent_id):
         inject_context(context, also_log=False, skip_compression=True, kind="refocus")
 
 
@@ -1548,7 +1523,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     _question_block = _operator_question(payload)
     if _question_block:
         raise BlockAction(_question_block)
-    _operator_reminder(payload)
 
     try:
         from scripts.swarm.health.activity import record as _record_swarm_activity
@@ -1909,7 +1883,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     if _can_inject_pretool:
         _pretool_blocks.extend(("inbox", b) for b in _inbox_blocks(session_id, payload.get("cwd", "")))
-        _pretool_blocks.extend(("refocus", b) for b in _refocus_blocks(session_id, "tool"))
+        _pretool_blocks.extend(("refocus", b) for b in _refocus_blocks(session_id, "tool", payload.get("agent_id", "")))
         _pretool_blocks.extend(("refocus", b) for b in _wait_nudge_blocks(payload))
 
     if ENFORCEMENT_INJECTION_ENABLED:
