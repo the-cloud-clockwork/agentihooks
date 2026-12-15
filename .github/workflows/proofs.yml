@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, mutation-deadlines, queue-evidence, mutation-replay, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, row-memory, operations-cpu, operations-receipts, mutation-stats]
+        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats]
       base:
         description: Base revision for mutation or Semgrep scope
         required: true
@@ -218,10 +218,6 @@ jobs:
           print('After seventy seconds of setup, timeout retained one completed record, controller and two worker stacks, and cgroup counters before the step kill.')
           PY
 
-  mutation-deadlines:
-    if: inputs.proof == 'mutation-deadlines'
-    uses: ./.github/workflows/mutation-deadline-proof.yml
-
   operations-receipts:
     if: inputs.proof == 'operations-receipts'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
@@ -389,18 +385,6 @@ jobs:
           path: operations-*.json
           if-no-files-found: error
           retention-days: 7
-
-  mutation-replay:
-    if: inputs.proof == 'mutation-replay'
-    uses: ./.github/workflows/mutation-replay.yml
-    with:
-      case: ${{ inputs.base }}
-
-  row-memory:
-    if: inputs.proof == 'row-memory'
-    uses: ./.github/workflows/ledger-row-memory.yml
-    with:
-      base: ${{ inputs.base }}
 
   github-access:
     if: inputs.proof == 'github-access'

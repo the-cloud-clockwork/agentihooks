@@ -17,6 +17,19 @@ ROOT = Path(__file__).resolve().parents[3]
 
 WORKFLOWS = ROOT / ".github/workflows"
 HIVE_PUBLISH = "Publish the hive worker once per release version"
+TRUSTED = '["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'
+HIVE_RUNNER = (
+    "${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || "
+    "github.event.pull_request.head.repo.full_name == github.repository) && "
+    f"contains(fromJSON('{TRUSTED}'), github.actor) && contains(fromJSON('{TRUSTED}'), github.triggering_actor) || "
+    "(github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && "
+    "github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || "
+    f"contains(fromJSON('{TRUSTED}'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}}}"
+)
+KIND_VERSION = "v0.33.0"
+KIND_NODE_IMAGE = (
+    "mirror.gcr.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5"
+)
 
 
 def _workflow() -> dict[str, Any]:
@@ -39,8 +52,7 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
     assert hive["needs"] == "image"
     assert hive["permissions"] == {"contents": "read", "packages": "write"}
     assert not hive.get("continue-on-error")
-    published = yaml.safe_load((WORKFLOWS / "helm-kind-published.yml").read_text())
-    assert hive["runs-on"] == published["jobs"]["kind"]["runs-on"]
+    assert hive["runs-on"] == HIVE_RUNNER
     steps = _chart_steps()
     assert [step.get("name", step.get("uses")) for step in steps] == [
         "azure/setup-helm@v4",
@@ -64,29 +76,11 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
 @pytest.mark.feature("release-chart-proven-and-pushed-by-the-hive-job")
 def test_the_chart_publishes_only_after_kind_installs_the_packaged_archive() -> None:
     _, package, install, kind, publish = _chart_steps()
-    called = yaml.safe_load((WORKFLOWS / "helm-kind-published.yml").read_text())
-    job = called["jobs"]["kind"]
-    assert install["env"] == {"KIND_VERSION": job["env"]["KIND_VERSION"]}
-    assert install["run"] == next(step["run"] for step in job["steps"] if step.get("name") == "Install kind")
-    assert kind["env"] == {"KIND_NODE_IMAGE": job["env"]["KIND_NODE_IMAGE"], "CHART_DIR": "${{ runner.temp }}/chart"}
+    assert install["env"] == {"KIND_VERSION": KIND_VERSION}
+    assert kind["env"] == {"KIND_NODE_IMAGE": KIND_NODE_IMAGE, "CHART_DIR": "${{ runner.temp }}/chart"}
     assert kind["run"] == 'bash deploy/helm/agentihooks-swarm/ci/kind-published.sh "$RELEASE"'
     assert '--destination "$RUNNER_TEMP/chart"' in package["run"]
     assert 'helm push "$RUNNER_TEMP/chart/agentihooks-swarm-$version.tgz"' in publish["run"]
-    assert called[True]["workflow_call"] == {
-        "inputs": {
-            "version": {"type": "string", "required": True},
-            "chart-artifact": {"type": "string", "default": ""},
-        }
-    }
-    fetched, step = job["steps"][-2:]
-    assert fetched["uses"].startswith("actions/download-artifact@")
-    assert fetched["if"] == "inputs.chart-artifact != ''"
-    assert fetched["with"] == {"name": "${{ inputs.chart-artifact }}", "path": "${{ runner.temp }}/packaged"}
-    assert step["env"] == {
-        "VERSION": "${{ inputs.version }}",
-        "CHART_DIR": "${{ inputs.chart-artifact != '' && format('{0}/packaged', runner.temp) || '' }}",
-    }
-    assert step["run"] == 'bash deploy/helm/agentihooks-swarm/ci/kind-published.sh "$VERSION"'
     chart = ROOT / "deploy/helm/agentihooks-swarm"
     assert (chart / "ci/kind-values.yaml").is_file()
     ignored = (chart / ".helmignore").read_text().split() if (chart / ".helmignore").exists() else []

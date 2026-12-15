@@ -156,21 +156,6 @@ def test_the_parser_constraint_pins_the_announced_pyyaml() -> None:
     ]
 
 
-@pytest.mark.parametrize(
-    "workflow,job,checkout",
-    [("mutation-line-selection-proof.yml", "compare", "head"), ("ledger-row-memory.yml", "replay", "proof")],
-)
-def test_historical_replays_use_the_current_checkouts_lock(workflow, job, checkout):
-    document = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
-    steps = document["jobs"][job]["steps"]
-    current = next(step for step in steps if step.get("with", {}).get("path") == checkout)
-    assert "ref" not in current["with"]
-    install = next(step for step in steps if "pip install" in step.get("run", ""))
-    assert install["working-directory"] != checkout
-    tokens = shlex.split(install["run"])
-    assert tokens[tokens.index("--constraint") + 1] == f"../{checkout}/{LOCK}"
-
-
 @pytest.mark.parametrize("scope", ["workflow", "job", "step"])
 @pytest.mark.parametrize("installer", ["uv pip", "python -m pip"])
 def test_inherited_constraints_must_include_the_generated_lock(tmp_path, scope, installer):

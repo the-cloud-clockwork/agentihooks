@@ -1917,10 +1917,8 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Actions storage | `actions-storage.yml` | every run |
 | brain-smoke | `brain-smoke.yml` | runs under its own name |
 | Changelog | `changelog.yml` | every run |
-| Changelog seed | `changelog-seed.yml` | every run |
 | Chaos | `chaos.yml` | every run |
 | CI lab image | `ci-lab-image.yml` | every run except a push to `dev` |
-| CI runner minutes | `ci-minutes.yml` | every run |
 | CI templates | `ci-templates.yml` | runs under its own name |
 | Events launch smoke | `events-smoke.yml` | runs under its own name |
 | Feature suite | `feature-suite.yml` | runs under its own name |
@@ -1929,9 +1927,6 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Lab check | `lab-check.yml`, job `post` | every run |
 | Ledger server load | `ledger-load.yml` | runs under its own name |
 | Lost runner | `lost-runner.yml` | every run |
-| Mutation line selection proof | `mutation-line-selection-proof.yml` | every run |
-| Mutation refinement proof | `mutation-refinement-proof.yml` | every run |
-| Published Helm chart in kind | `helm-kind-published.yml` | runs under its own name |
 | Queue retry | `queue-retry.yml`, job `retry` | every run, at most five minutes; queued pulls resume after dequeue |
 | Startup stages | `startup-stages.yml` | `workflow_dispatch` runs |
 | Swarm container smoke | `swarm-smoke.yml` | runs under its own name |
@@ -1940,7 +1935,6 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Test leaks | `test-leaks.yml` | `workflow_dispatch` runs |
 | Tests | `test.yml` | `workflow_dispatch` runs |
 | Tick equivalence | `tick-equivalence.yml` | runs under its own name |
-| Tick scale | `tick-scale.yml` | every run |
 | VM release | `vm-release.yml` | every run except a push to `dev` |
 | Worker hive pod | `hive-worker.yml` | every run except a push to `dev` |
 | Worker resources | `worker-resources.yml` | `workflow_dispatch` runs |
