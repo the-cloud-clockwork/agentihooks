@@ -4277,6 +4277,7 @@ jobs:
 
       - name: Take the passed queue run's verdict for this tree
         if: needs.select.outputs.source != ''
+        shell: bash
         env:
           SOURCE: ${{ needs.select.outputs.source }}
         run: |

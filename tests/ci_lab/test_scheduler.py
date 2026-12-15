@@ -116,7 +116,16 @@ def test_a_tier_frame_requires_the_jobs_its_rules_name_and_keeps_only_the_lab_ga
         scheduler.Flags(mutation="true"),
     )
     queued = scheduler.frame(Priority.QUEUE, TREE, BASE, {**gates, "unit": other})
-    required = ("select", "split", "shard-check", "test-count", "collect", "queue-fail-fast", "unit")
+    required = (
+        "select",
+        "split",
+        "shard-check",
+        "test-count",
+        "collect",
+        "coverage-ratchet",
+        "queue-fail-fast",
+        "unit",
+    )
     assert queued.gates == {job: other if job == "unit" else () for job in required}
     assert (queued.tree, queued.grader, queued.skipped, queued.outputs) == (
         TREE,

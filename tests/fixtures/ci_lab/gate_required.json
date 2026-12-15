@@ -18,7 +18,7 @@
     },
     "coverage-ratchet": {
      "outputs": {},
-     "result": "skipped"
+     "result": "success"
     },
     "dep-manifest": {
      "outputs": {},
@@ -2611,10 +2611,10 @@
   },
   {
    "base": "merge_group",
-   "name": "merge_group coverage-ratchet success",
+   "name": "merge_group coverage-ratchet skipped",
    "passes": false,
    "results": {
-    "coverage-ratchet": "success"
+    "coverage-ratchet": "skipped"
    }
   },
   {
@@ -2623,7 +2623,7 @@
     "coverage-ratchet"
    ],
    "name": "merge_group without coverage-ratchet",
-   "passes": true
+   "passes": false
   },
   {
    "base": "merge_group",
