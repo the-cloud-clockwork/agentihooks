@@ -2,6 +2,38 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1509 · 2026-12-15
+
+### 2026-12-15 · 127ece9ffab8 · direct commit · @Nestor Colt
+
+**Require the coverage ratchet in recorded merge groups and the lab fold**
+
+This change makes the test coverage ratchet a mandatory check for both recorded merge groups and the lab fold, meaning builds will now fail if test coverage drops rather than just warning about it. It matters because it closes a gap where coverage regressions could slip through unnoticed during merges and lab runs, ensuring the project maintains or improves its test coverage over time instead of silently eroding it.
+
+### 2026-12-15 · 09e5d368e68a · direct commit · @Nestor Colt
+
+**Order tick steps by required module, not by import order**
+
+This change fixes how tick steps are ordered during execution by sorting them according to the modules they actually depend on, rather than simply relying on the order in which those modules happen to be imported. Previously, import order could silently produce incorrect sequencing if dependencies weren't imported in the right order, leading to subtle bugs. Now ordering is explicit and tied to true module requirements, making execution more predictable and reliable regardless of how imports are arranged elsewhere in the codebase.
+
+### 2026-12-15 · fcb4353ee4f9 · direct commit · @Nestor Colt
+
+**Grade the coverage ratchet in the merge queue before a change merges**
+
+This change adds a coverage ratchet check that runs in the merge queue, automatically grading each proposed change against our current test coverage baseline before it's allowed to merge. Rather than relying on manual review to catch coverage regressions, the system now blocks merges that would lower coverage below the established threshold. This matters because it prevents coverage from silently eroding over time as the codebase grows, enforcing a steady improvement or maintenance of test quality without adding extra burden on reviewers.
+
+### 2026-12-15 · 3777cd8e429f · direct commit · @Nestor Colt
+
+**Accept the Gate Required rendering that requires the coverage ratchet in merge groups**
+
+This change updates the merge queue configuration so that required status checks now correctly account for the coverage ratchet gate when pull requests are batched into merge groups. Previously, the "Gate Required" check could render in a way that bypassed or misreported the coverage ratchet requirement during merge group runs, risking regressions slipping through unnoticed. With this fix, merge groups properly enforce the same coverage threshold as individual PRs, ensuring consistent quality gating and preventing coverage regressions from merging via the queue.
+
+### 2026-12-15 · 19912f3d8a9d · direct commit · @Nestor Colt
+
+**Announce the grader and reuse module that accept the queue ratchet rendering**
+
+This update adds a new grader and reuse module that work together to validate and render the queue ratchet logic consistently across the project. By formally announcing these components, other parts of the codebase can now depend on a single, tested source for this behavior instead of duplicating logic, reducing the risk of inconsistencies and making future maintenance or updates to the queue ratchet rendering simpler and more reliable.
+
 ## v2.17.1508 · 2026-12-15
 
 ### 2026-12-15 · df5641d103f1 · direct commit · @Nestor Colt
