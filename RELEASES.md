@@ -2,6 +2,26 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1512 · 2026-12-15
+
+### 2026-12-15 · 1425ec0780e3 · direct commit · @Nestor Colt
+
+**Count the freeze expiry step among the steps that declare their effects**
+
+This change updates the step-counting logic so that the freeze expiry step is now included among the steps recognized as declaring their effects. Previously it may have been overlooked or miscounted, which could cause downstream processes relying on effect declarations to behave unpredictably or skip necessary handling for freeze expiry. By properly accounting for this step, the system ensures consistent and accurate tracking of all effect-declaring steps, improving reliability in how freeze-related logic is processed and reducing the risk of subtle bugs in workflows that depend on complete and correct step enumeration.
+
+### 2026-12-15 · 560bb28f0f7a · direct commit · @Nestor Colt
+
+**Make agents per swarm the only swarm wide cap**
+
+This change removes the old global agent limits and makes "agents per swarm" the single swarm-wide cap, so you no longer have to juggle multiple overlapping limits that could conflict. All enforcement, validation, and config logic across the affected files now check against this one setting, simplifying how capacity is controlled and reducing the risk of agents being unexpectedly blocked or allowed due to mismatched limits elsewhere in the codebase.
+
+### 2026-12-15 · bc693f228e1e · direct commit · @Nestor Colt
+
+**End freezes and focus rows fourteen days after they are written**
+
+This change adds automatic expiration for freezes and focus rows, so that any entry written now gets cleared out fourteen days after creation rather than staying active indefinitely. It matters because stale freezes and focus settings can silently affect behavior long after they're relevant, leading to confusing or incorrect outcomes; by enforcing a two-week lifespan, the system stays current and reduces the risk of forgotten overrides causing unexpected issues down the line.
+
 ## v2.17.1511 · 2026-12-15
 
 ### 2026-12-15 · ffe5947aef8b · direct commit · @Nestor Colt
