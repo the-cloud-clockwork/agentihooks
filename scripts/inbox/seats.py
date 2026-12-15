@@ -220,6 +220,14 @@ def _learned_cap() -> int:
     return cap
 
 
+def _due(notes: list[dict[str, Any]], at: int, cap: int) -> bool:
+    """Whether the live notes other than canon exceed the cap or hold one whose time to live ran out at `at`."""
+    from scripts import ttl
+
+    active = [note for note in notes if "retired" not in note and note["maturity"] != CANON]
+    return len(active) > cap or any(ttl.expired(note, at) for note in active)
+
+
 class SeatMemory:
     def __init__(self, redis: Any) -> None:
         self.redis = redis
@@ -278,6 +286,19 @@ class SeatMemory:
             finally:
                 redis.transaction(release, claim)
         raise SeatError("learned note pruning is already running for this swarm")
+
+    def expire(self, slug: str, at: int) -> dict[str, int]:
+        """Retire the notes past the cap or past their time to live at `at` on each seat in the swarm's learned
+        index, reading every list in one round trip and writing only the seats holding a note to retire; the tick
+        calls it, so it scans no keyspace."""
+        cap = _learned_cap()
+        addresses = sorted(self.redis.smembers(self.learned_index(slug)))
+        with self.redis.pipeline(transaction=False) as pipe:
+            for address in addresses:
+                pipe.lrange(self.key(address, "learned"), 0, -1)
+            lists: list[list[str]] = pipe.execute()
+        due = [address for address, raws in zip(addresses, lists) if _due([_entry(raw) for raw in raws], at, cap)]
+        return {address: self._write_learned(address, at, cap, ended=True) for address in due}
 
     def _write_learned(
         self, address: str, at: int, cap: int, entry: dict[str, Any] | None = None, ended: bool = False
