@@ -229,13 +229,11 @@ operator. Items are closed by checking them, never deleted. Done when `status` s
 
 ### B4. The gate
 
-For a bound session the hooks do the following; each is tunable in the ledger's `policy`
-(`nudge_after_calls` 25, `stop_after_calls` 10, `stop_blocks` 3):
+For a bound session the hooks do the following; `stop_blocks` (3) is tunable in the ledger's `policy`:
 
 - every tool result and prompt: unhandled operator events you owe are injected, up to 5;
-- after `nudge_after_calls` tool calls without a ledger command: a reminder to record progress;
-- Stop is blocked while events are unhandled or `stop_after_calls` calls passed without a ledger
-  command; after `stop_blocks` blocks it lets the stop through and logs `gate bypassed` in the ledger for the operator;
+- Stop is blocked while events are unhandled; after `stop_blocks` blocks it lets the stop through
+  and logs `gate bypassed` in the ledger for the operator;
 - any error, an unreadable ledger or a stopped server lets everything through; a ledger with every
   phase and follow-up done is not gated.
 
