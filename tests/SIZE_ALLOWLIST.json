@@ -204,8 +204,8 @@
  "scripts/install.py::main": {
   "C901": 67,
   "PLR0912": 70,
-  "PLR0915": 312,
-  "function-lines": 651
+  "PLR0915": 304,
+  "function-lines": 606
  },
  "scripts/install.py::uninstall_global": {
   "C901": 34,
