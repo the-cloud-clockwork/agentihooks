@@ -7,14 +7,13 @@ from typing import Any
 import pytest
 
 from scripts import ttl
-from scripts.inbox import note_age
+from scripts.inbox import seats
 from scripts.inbox.seats import SwarmCulture
 from scripts.instruction_register.redis_store import RedisVectorStore
 from scripts.instruction_register.swarm_sources import culture_entries
 from scripts.swarm import cli
 from scripts.swarm.cli_parser import build_parser
 
-FEATURE = "instruction-ttl-culture"
 NOW = ttl.SHIPPED_AT_MS + ttl.DAY_MS
 TEXT = "# Culture\n\n- keep shipping\n- review twice\n"
 
@@ -23,7 +22,7 @@ TEXT = "# Culture\n\n- keep shipping\n- review twice\n"
 def culture(monkeypatch: pytest.MonkeyPatch) -> SwarmCulture:
     from fakeredis import FakeRedis
 
-    monkeypatch.setattr(note_age, "now_ms", lambda: NOW)
+    monkeypatch.setattr(seats, "_now_ms", lambda: NOW)
     return SwarmCulture(FakeRedis(decode_responses=True))
 
 
@@ -37,7 +36,7 @@ def _indexed(culture: SwarmCulture, line: str) -> bool:
     return bool(culture.redis.hexists(key, culture_entries(line)[0].ref))
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("instruction-ttl-culture")
 def test_each_written_line_carries_an_end_seven_days_out(culture: SwarmCulture) -> None:
     culture.set("probe", TEXT)
     culture.add("probe", "label hypotheses")
@@ -47,7 +46,7 @@ def test_each_written_line_carries_an_end_seven_days_out(culture: SwarmCulture) 
     assert culture.get("probe") == TEXT + "- label hypotheses\n"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("instruction-ttl-culture")
 def test_expire_drops_ended_lines_keeps_the_text_shape_and_unindexes_them(culture: SwarmCulture) -> None:
     culture.set("probe", TEXT)
     culture.redis.hset(culture.dates_key("probe"), "- review twice", json.dumps({"at": 0, "ends_at": NOW - 1}))
@@ -61,14 +60,14 @@ def test_expire_drops_ended_lines_keeps_the_text_shape_and_unindexes_them(cultur
     assert culture.get("probe") == "# Culture\n\n"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("instruction-ttl-culture")
 def test_a_line_without_a_date_ends_seven_days_after_the_ship_date(culture: SwarmCulture) -> None:
     culture.redis.set(culture.key("probe"), TEXT)
     assert culture.expire("probe", ttl.SHIPPED_AT_MS + ttl.DEFAULT_TTL_MS - 1) == []
     assert culture.expire("probe", ttl.SHIPPED_AT_MS + ttl.DEFAULT_TTL_MS) == ["- keep shipping", "- review twice"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("instruction-ttl-culture")
 def test_culture_remove_drops_the_numbered_line(
     culture: SwarmCulture, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -82,7 +81,7 @@ def test_culture_remove_drops_the_numbered_line(
     assert "- keep shipping" not in culture.redis.hgetall(culture.dates_key("probe"))
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("instruction-ttl-culture")
 def test_culture_remove_refuses_a_heading_line(culture: SwarmCulture) -> None:
     from scripts.inbox.seats import SeatError
 

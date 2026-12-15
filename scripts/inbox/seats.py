@@ -8,6 +8,7 @@ Each swarm keeps one culture text that every occupant of every seat reads.
 import json
 import os
 import re
+import time
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -247,12 +248,17 @@ class SeatMemory:
 
         _known(maturity)
         entry: dict[str, Any] = {"occupant": occupant, "text": text, "at": at, "maturity": maturity}
+        if maturity != CANON:
+            from scripts import ttl
+
+            entry["ends_at"] = ttl.ends_at(at)
         if warrant:
             entry["warrant"] = warrant
         number = self._write_learned(address, at, _learned_cap(), entry)
         return number, register_note(self, address, number, failed)
 
-    def prune(self, slug: str, at: int) -> dict[str, int]:
+    def prune(self, slug: str, at: int, *, ended: bool = False) -> dict[str, int]:
+        """Retire each seat's notes past the cap and, when `ended`, the notes whose time to live ran out at `at`."""
         cap = _learned_cap()
         redis = self.redis
         claim = f"{self.learned_index(slug)}:prune"
@@ -268,14 +274,19 @@ class SeatMemory:
                 learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
                 keys = redis.scan_iter(match=f"{PREFIX}:*@{slug}:learned", count=SCAN_PAGE)
                 addresses = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
-                return {address: self._write_learned(address, at, cap) for address in sorted(addresses)}
+                return {address: self._write_learned(address, at, cap, ended=ended) for address in sorted(addresses)}
             finally:
                 redis.transaction(release, claim)
         raise SeatError("learned note pruning is already running for this swarm")
 
-    def _write_learned(self, address: str, at: int, cap: int, entry: dict[str, Any] | None = None) -> int:
+    def _write_learned(
+        self, address: str, at: int, cap: int, entry: dict[str, Any] | None = None, ended: bool = False
+    ) -> int:
+        """Append `entry` when given and retire the oldest live notes past the cap and, when `ended`, every live note
+        whose time to live has run out at `at`; canon never retires here."""
         from redis.exceptions import WatchError
 
+        from scripts import ttl
         from scripts.instruction_register.swarm import unindex_notes
 
         key = self.key(address, "learned")
@@ -291,15 +302,19 @@ class SeatMemory:
                         for number, note in enumerate(notes)
                         if "retired" not in note and note["maturity"] != CANON
                     ]
-                    retiring = active[: max(0, len(active) - cap)]
+                    over = max(0, len(active) - cap)
+                    capped = {"by": "cap", "reason": f"AGENTIHOOKS_SEAT_LEARNED_CAP={cap}", "at": at}
+                    lapsed = {"by": "ttl", "reason": "time to live of seven days ended", "at": at}
+                    retiring = [(number, note, capped) for number, note in active[:over]]
+                    if ended:
+                        retiring += [(n, note, lapsed) for n, note in active[over:] if ttl.expired(note, at)]
                     pipe.multi()
                     if entry is not None:
                         pipe.rpush(key, json.dumps(entry))
                         pipe.sadd(self.learned_index(address.rpartition("@")[2]), address)
-                    for number, note in retiring:
-                        retired = {"by": "cap", "reason": f"AGENTIHOOKS_SEAT_LEARNED_CAP={cap}", "at": at}
+                    for number, note, retired in retiring:
                         pipe.lset(key, number, json.dumps({**note, "retired": retired}))
-                    unindex_notes(self, pipe, address, (index + 1 for index, _ in retiring))
+                    unindex_notes(self, pipe, address, (index + 1 for index, _, _ in retiring))
                     pipe.execute()
                     return len(notes) if entry is not None else len(retiring)
                 except WatchError:
@@ -524,10 +539,9 @@ class SwarmCulture:
     def _stamp(self, slug: str, text: str, line: str = "") -> None:
         """Date the lines of `text` that carry no date, `line` again when given, and drop dates of lines it lacks."""
         from scripts import ttl
-        from scripts.inbox.note_age import now_ms
         from scripts.instruction_register.swarm_sources import culture_entries
 
-        at = now_ms()
+        at = _now_ms()
         lines = {entry.text for entry in culture_entries(text)}
         key = self.dates_key(slug)
         known = set(self.redis.hkeys(key))
@@ -632,6 +646,11 @@ class SwarmCulture:
         self._stamp(slug, current, line)
         register_culture(self, slug, line, failed)
         return self.get(slug)
+
+
+def _now_ms() -> int:
+    """The wall clock in epoch milliseconds."""
+    return int(time.time() * 1000)
 
 
 def _dated(raw: str | None) -> dict[str, Any]:

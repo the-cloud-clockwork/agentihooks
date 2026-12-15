@@ -10,15 +10,13 @@ import pytest
 from hooks.context import conditions
 from scripts import ttl
 
-FEATURE = "instruction-ttl-conditions"
-
 
 def _old(path: Path, days: int) -> None:
     then = time.time() - days * 86400
     os.utime(path, (then, then))
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("instruction-ttl-conditions")
 def test_a_runtime_condition_records_an_end_seven_days_out(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(conditions, "hive_configured", lambda: False)
     conditions.arm_gate("s1")
@@ -29,7 +27,7 @@ def test_a_runtime_condition_records_an_end_seven_days_out(monkeypatch: pytest.M
     assert before + ttl.DEFAULT_TTL_MS <= end <= int(time.time() * 1000) + ttl.DEFAULT_TTL_MS
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("instruction-ttl-conditions")
 def test_the_scan_skips_ended_runtime_conditions_and_keeps_git_ones(tmp_path: Path) -> None:
     runtime = tmp_path / "runtime"
     bundle = tmp_path / "bundle"
@@ -47,7 +45,7 @@ def test_the_scan_skips_ended_runtime_conditions_and_keeps_git_ones(tmp_path: Pa
     assert ("bundle", "pre-Bash-stale.sh") in found
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("instruction-ttl-conditions")
 def test_an_explicit_end_overrides_the_file_age(tmp_path: Path) -> None:
     (tmp_path / "pre-Bash-kept.sh").write_text("exit 0\n")
     _old(tmp_path / "pre-Bash-kept.sh", 30)
@@ -56,7 +54,7 @@ def test_an_explicit_end_overrides_the_file_age(tmp_path: Path) -> None:
     assert conditions.runtime_ends(tmp_path) == {"pre-Bash-kept.sh": now + ttl.DAY_MS}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("instruction-ttl-conditions")
 def test_expire_runtime_deletes_ended_condition_files() -> None:
     directory = conditions.runtime_dir()
     directory.mkdir(parents=True, exist_ok=True)

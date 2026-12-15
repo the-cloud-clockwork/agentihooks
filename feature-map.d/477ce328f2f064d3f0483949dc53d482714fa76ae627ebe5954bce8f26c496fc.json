@@ -16,7 +16,7 @@
     "tests/swarm/test_canon_warrant.py::test_clean_collapses_every_run_of_whitespace_and_trims_the_ends",
     "tests/swarm/test_canon_warrant.py::test_a_canon_note_is_refused_without_a_warrant_and_stands_with_one",
     "tests/swarm/test_canon_warrant.py::test_a_note_below_canon_is_refused_a_warrant_and_stands_without_one",
-    "tests/swarm/test_canon_warrant.py::test_a_canon_note_stores_its_warrant_and_a_plain_note_keeps_its_four_fields",
+    "tests/swarm/test_canon_warrant.py::test_a_canon_note_stores_its_warrant_and_a_plain_note_keeps_its_fields_and_end",
     "tests/swarm/test_canon_warrant.py::test_promote_to_canon_stores_the_warrant_beside_its_step",
     "tests/swarm/test_canon_warrant.py::test_promote_keeps_every_step_and_stores_no_warrant_below_canon",
     "tests/swarm/test_canon_warrant.py::test_held_canon_with_no_warrant_takes_one_and_records_the_step",
