@@ -222,6 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
     culture = sub.add_parser("culture").add_subparsers(dest="action", required=True)
     culture.add_parser("set").add_argument("file")
     culture.add_parser("add").add_argument("text")
+    culture.add_parser("remove").add_argument("number", type=int, help="the line number as culture show prints it")
     culture.add_parser("show")
     culture_check = culture.add_parser("check")
     culture_check.add_argument("--bundle", default="")

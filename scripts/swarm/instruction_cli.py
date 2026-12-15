@@ -40,6 +40,11 @@ def culture(store: RedisStore, args: argparse.Namespace, read: Callable[[str, st
         if failed:
             report = {"swarm": args.slug, "culture": "add", "failed": diagnostics(failed)}
             print(json.dumps(report), file=sys.stderr)
+    elif args.action == "remove":
+        try:
+            text = store.culture.remove(args.slug, args.number, by=by)
+        except SeatError as error:
+            raise SwarmError(str(error)) from error
     else:
         text = store.culture.get(args.slug)
     if not text:

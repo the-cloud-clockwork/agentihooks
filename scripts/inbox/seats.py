@@ -8,7 +8,7 @@ Each swarm keeps one culture text that every occupant of every seat reads.
 import json
 import os
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -497,7 +497,9 @@ class SeatMemory:
 class SwarmCulture:
     """One shared text per swarm, kept apart from the swarm's own keys so it outlives a swarm remove. A culture
     built with a check hands it the swarm and the caller of every write before anything is written; the swarm
-    store builds its culture with one, and a culture built with none has no swarm to ask."""
+    store builds its culture with one, and a culture built with none has no swarm to ask. Each instruction line ends
+    seven days after it is written (scripts.ttl); its write and end times live in the dates hash beside the text, so
+    the text reads the same, and a line without one ends seven days after the ship date."""
 
     def __init__(self, redis: Any, admit: Callable[[str, str], None] | None = None) -> None:
         self.redis = redis
@@ -512,7 +514,90 @@ class SwarmCulture:
         if self.admit:
             self.admit(slug, by)
         self.redis.set(self.key(slug), text)
+        self._stamp(slug, text)
         return reindex_culture(self, slug)
+
+    def dates_key(self, slug: str) -> str:
+        """The hash of each instruction line's write and end times, keyed by the line."""
+        return f"{self.key(slug)}:dates"
+
+    def _stamp(self, slug: str, text: str, line: str = "") -> None:
+        """Date the lines of `text` that carry no date, `line` again when given, and drop dates of lines it lacks."""
+        from scripts import ttl
+        from scripts.inbox.note_age import now_ms
+        from scripts.instruction_register.swarm_sources import culture_entries
+
+        at = now_ms()
+        lines = {entry.text for entry in culture_entries(text)}
+        key = self.dates_key(slug)
+        known = set(self.redis.hkeys(key))
+        if stale := known - lines:
+            self.redis.hdel(key, *stale)
+        fresh = {item for item in lines if item not in known or item == line}
+        if fresh:
+            dated = json.dumps({"at": at, "ends_at": ttl.ends_at(at)})
+            self.redis.hset(key, mapping=dict.fromkeys(fresh, dated))
+
+    def remove(self, slug: str, number: int, *, by: str = "") -> str:
+        """Remove instruction line `number` (1 based, as culture show prints the text) and unindex it."""
+        from scripts.instruction_register.swarm_sources import culture_entries
+
+        if self.admit:
+            self.admit(slug, by)
+
+        def chosen(lines: list[str], _: dict[str, str]) -> set[int]:
+            if not 0 < number <= len(lines) or not culture_entries(lines[number - 1]):
+                raise SeatError(f"swarm {slug} culture has no instruction line {number}")
+            return {number - 1}
+
+        self._drop(slug, chosen)
+        return self.get(slug)
+
+    def expire(self, slug: str, now_ms: int) -> list[str]:
+        """Remove and unindex every instruction line whose end has come; the tick calls it, so it admits no caller."""
+        from scripts import ttl
+        from scripts.instruction_register.swarm_sources import culture_entries
+
+        def ended(lines: list[str], dates: dict[str, str]) -> set[int]:
+            return {
+                index
+                for index, line in enumerate(lines)
+                if culture_entries(line) and ttl.expired(_dated(dates.get(line.splitlines()[0])), now_ms)
+            }
+
+        return self._drop(slug, ended)
+
+    def _drop(self, slug: str, choose: Callable[[list[str], dict[str, str]], Collection[int]]) -> list[str]:
+        """Remove the lines `choose` picks from the text and the dates hash at once, then unindex the removed lines."""
+        from redis.exceptions import WatchError
+
+        from scripts.instruction_register.swarm import unindex_culture
+
+        key, dates_key = self.key(slug), self.dates_key(slug)
+        for _ in range(LEARNED_WRITE_ATTEMPTS):
+            with self.redis.pipeline() as pipe:
+                try:
+                    pipe.watch(key, dates_key)
+                    lines: list[str] = (pipe.get(key) or "").splitlines(keepends=True)
+                    picked = choose(lines, pipe.hgetall(dates_key))
+                    kept = [line for index, line in enumerate(lines) if index not in picked]
+                    remaining = {line.splitlines()[0] for line in kept}
+                    gone = [lines[index].splitlines()[0] for index in sorted(picked)]
+                    gone = [line for line in dict.fromkeys(gone) if line not in remaining]
+                    if not picked:
+                        return []
+                    pipe.multi()
+                    pipe.set(key, "".join(kept))
+                    if gone:
+                        pipe.hdel(dates_key, *gone)
+                    pipe.execute()
+                    break
+                except WatchError:
+                    continue
+        else:
+            raise SeatError(f"swarm {slug} culture kept changing; lines could not be removed")
+        unindex_culture(self, slug, gone)
+        return gone
 
     def get(self, slug: str) -> str:
         return self.redis.get(self.key(slug)) or ""
@@ -544,8 +629,20 @@ class SwarmCulture:
                     continue
         else:
             raise SeatError(f"swarm {slug} culture kept changing; instruction could not be added")
+        self._stamp(slug, current, line)
         register_culture(self, slug, line, failed)
         return self.get(slug)
+
+
+def _dated(raw: str | None) -> dict[str, Any]:
+    """A culture line's stored write and end times, empty for a line written before lines carried them."""
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def _known(maturity):
