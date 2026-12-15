@@ -2,6 +2,80 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1515 · 2026-12-15
+
+### 2026-12-15 · d2cea61834f4 · direct commit · @Nestor Colt
+
+**List workflow run jobs 50 per page in promotion scripts**
+
+This update adjusts the promotion scripts so they fetch workflow run jobs from GitHub using a page size of 50 instead of the previous default, ensuring all jobs are retrieved reliably even when a run has many jobs. Without this, scripts relying on paginated API calls could silently miss jobs beyond the default page limit, leading to incomplete status checks or incorrect promotion decisions. This is a small but important correctness fix for automation that depends on accurate job data.
+
+### 2026-12-15 · fd225713a7d1 · direct commit · @Nestor Colt
+
+**Delete the stall supersede and regression contract reads item 8 left dead**
+
+This change removes a leftover, unused contract-read item (item 8) related to stall supersede and regression checks that was left dead in the code after earlier refactoring. It doesn't alter any active functionality, but cleans up two files by deleting eight lines of obsolete logic, reducing clutter and the risk of confusion or accidental reliance on dead code in future maintenance or debugging work.
+
+### 2026-12-15 · 0ebf672dad7a · direct commit · @Nestor Colt
+
+**Fix the item 8 CI red: pins of the removed gates and the moved seat parser**
+
+This change fixes the CI failures introduced when a set of gates was removed and the seat parser code was relocated. It updates lingering references and pins pointing to the old gate definitions and the previous parser location, ensuring all modules reference the correct, current paths. Without this fix, builds fail because dependent code still expects the removed or moved components, so restoring consistency across the affected files unblocks the pipeline and keeps the project buildable for everyone.
+
+### 2026-12-15 · 667285aa4178 · direct commit · @Nestor Colt
+
+**Fix the item 8 CI red: tests and parity count pinned removed gates**
+
+This change resolves the CI failures tied to item 8 by removing outdated pinned gates that were blocking test execution and causing count mismatches between expected and actual parity results. Seven files were trimmed down, stripping unnecessary pinned constraints that no longer matched current test expectations. This matters because the red CI status was blocking further merges and masking real issues; cleaning up these stale gates restores a reliable, green baseline so the team can trust test results going forward.
+
+### 2026-12-15 · e1d852d4412e · direct commit · @Nestor Colt
+
+**Render the operator rules page from the 15 December register**
+
+I've updated the operator rules page to pull its content from the 15 December register instead of the previous, outdated source. This ensures the page reflects the most current and accurate set of rules available, reducing the risk of operators relying on stale information. The change simplifies the underlying code slightly as well, removing a few unnecessary lines while swapping in the correct data source, making future updates easier to manage.
+
+### 2026-12-15 · edccf755effb · direct commit · @Nestor Colt
+
+**Tell each enforcement once at session start and once after compaction**
+
+This change updates how enforcement rules are communicated to the system: instead of repeating reminders constantly throughout a session, each enforcement rule is now stated once when a session begins and again after any compaction event. This keeps instructions clear and consistent without cluttering interactions with redundant repetition, reducing noise while still ensuring the rules remain fresh in context whenever the conversation history is condensed or restarted, which should make behavior more predictable and easier to reason about over long sessions.
+
+### 2026-12-15 · ce8e67c3bdee · direct commit · @Nestor Colt
+
+**Remove the eight log only gates**
+
+This change removes the eight log-only gates from the codebase, stripping out roughly 3,000 lines of code that existed purely for logging purposes without affecting actual gate logic or decisions. It simplifies the project significantly, reducing maintenance overhead, cutting clutter, and making the gating logic easier to follow since these gates weren't contributing to real functional outcomes, just generating log noise that added complexity without providing meaningful operational value.
+
+### 2026-12-15 · a1c4d86c0c02 · direct commit · @Nestor Colt
+
+**Read the sub agent limits from the environment**
+
+This change makes the sub agent limits configurable through environment variables instead of being hardcoded, so you can tune how many sub agents can run and how deep they can be nested without changing code. It matters because different deployments have different resource constraints and workload needs, and this gives you the flexibility to adjust those limits per environment while keeping sensible defaults for setups that don't need customization.
+
+### 2026-12-15 · 3978e728d8d6 · direct commit · @Nestor Colt
+
+**Stop forcing progress records from the ledger hook**
+
+This change removes the logic that forced progress records to be created automatically from the ledger hook, letting progress tracking happen through its normal, explicit flow instead. Previously, every ledger update was pushing synthetic progress entries regardless of whether that made sense in context, which could create duplicate or misleading records. By stopping this forced behavior, the system avoids unnecessary writes, reduces risk of inconsistent progress state, and keeps the ledger hook focused solely on ledger concerns rather than reaching into unrelated tracking logic.
+
+### 2026-12-15 · e0a6bf54a551 · direct commit · @Nestor Colt
+
+**Tell swarm refocus and prompt reminders once and drop the tool call reminders**
+
+This change reduces how often the swarm nags itself: refocus notices and prompt reminders now fire only once instead of repeating on every cycle, and the extra tool-call reminder messages have been removed entirely. The result is less noisy, repetitive internal chatter cluttering logs and context, while still ensuring the agent gets nudged on priorities a single time rather than being spammed. It should make agent behavior more efficient and easier to follow, since output isn't drowned out by redundant reminders, without losing the intended guidance.
+
+### 2026-12-15 · 746d9dc4a77c · direct commit · @Nestor Colt
+
+**Remove the twenty word reply limit for an away operator**
+
+I removed the twenty word reply limit that applied when an operator was marked away, so automated or quick responses sent while you're unavailable are no longer artificially truncated. This matters because visitors were getting clipped, confusing replies during off-hours or busy periods, and the arbitrary cap served no real purpose other than making the chat experience feel broken; replies now go through in full regardless of operator availability status.
+
+### 2026-12-15 · f5597a1d0194 · direct commit · @Nestor Colt
+
+**Drop the master warrant gate and the plain words refusal on master writes**
+
+This change removes the master warrant gate and the plain-words refusal check that previously blocked or required special justification for master-level write operations. Across 39 files, over 1,000 lines of related guard logic, checks, and supporting scaffolding were stripped out, leaving a much leaner 201-line footprint. The practical effect is that master writes now proceed without that extra authorization layer, so any downstream workflows depending on the old gate's warnings or blocks will no longer see them, which simplifies the code path but shifts responsibility for safe master writes elsewhere.
+
 ## v2.17.1514 · 2026-12-15
 
 ### 2026-12-15 · 6e793d356df5 · direct commit · @Nestor Colt
