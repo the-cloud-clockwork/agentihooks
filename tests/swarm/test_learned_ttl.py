@@ -44,3 +44,15 @@ def test_expiry_retires_ended_notes_by_ttl_and_keeps_canon_and_live_ones(env: tu
     retired = [note["text"] for note in notes if note.get("retired", {}).get("by") == "ttl"]
     assert retired == ["legacy note", "legacy insight", "ended"]
     assert [note["text"] for note in notes if "retired" not in note] == ["old canon", "fresh data"]
+
+
+@pytest.mark.feature("instruction-ttl-notes")
+def test_promotion_and_demotion_restamp_the_end_and_canon_carries_none(env: tuple[Any, Any, Any]) -> None:
+    store, _, _ = env
+    memory = SeatMemory(store.redis)
+    seat = "eng-1@sw"
+    memory.learn(seat, "agent", "a note", 1000, "note")
+    assert memory.promote(seat, 1, "insight", "master", "held twice", 5 * DAY)["ends_at"] == 12 * DAY
+    assert "ends_at" not in memory.promote(seat, 1, "canon", "operator", "his order", 6 * DAY, warrant="he typed it")
+    assert memory.demote(seat, 1, "note", "operator", "one incident", 9 * DAY)["ends_at"] == 16 * DAY
+    assert memory.learned(seat)[0]["ends_at"] == 16 * DAY

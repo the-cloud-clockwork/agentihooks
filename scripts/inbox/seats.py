@@ -394,7 +394,7 @@ class SeatMemory:
         if not reason.strip():
             raise SeatError("a promotion needs a reason")
         step = {"from": held, "to": maturity, "by": by, "reason": reason, "at": at}
-        entry = {**entry, "maturity": maturity, "promotions": [*entry.get("promotions", []), step]}
+        entry = _judged({**entry, "maturity": maturity, "promotions": [*entry.get("promotions", []), step]}, at)
         if warrant:
             entry["warrant"] = warrant
         self.redis.lset(key, number - 1, json.dumps(entry))
@@ -439,7 +439,7 @@ class SeatMemory:
                 raise SeatError("a restoration needs a reason")
             step = {"by": by, "reason": reason, "at": at, "retired": retired}
             kept = {name: value for name, value in entry.items() if name != "retired"}
-            return {**kept, "restorations": [*entry.get("restorations", []), step]}
+            return _judged({**kept, "restorations": [*entry.get("restorations", []), step]}, at)
 
         return self._rewrite(address, number, restored)
 
@@ -476,7 +476,7 @@ class SeatMemory:
             if "warrant" in entry:
                 step["warrant"] = entry["warrant"]
             kept = {name: value for name, value in entry.items() if name != "warrant"}
-            return {**kept, "maturity": maturity, "demotions": [*entry.get("demotions", []), step]}
+            return _judged({**kept, "maturity": maturity, "demotions": [*entry.get("demotions", []), step]}, at)
 
         return self._rewrite(address, number, lowered)
 
@@ -651,6 +651,14 @@ class SwarmCulture:
 def _now_ms() -> int:
     """The wall clock in epoch milliseconds."""
     return int(time.time() * 1000)
+
+
+def _judged(entry: dict[str, Any], at: int) -> dict[str, Any]:
+    """The note judged afresh at `at`: below canon it ends seven days later, canon carries no end."""
+    from scripts import ttl
+
+    kept = {name: value for name, value in entry.items() if name != "ends_at"}
+    return kept if kept["maturity"] == CANON else {**kept, "ends_at": ttl.ends_at(at)}
 
 
 def _dated(raw: str | None) -> dict[str, Any]:
