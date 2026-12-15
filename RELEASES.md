@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1514 · 2026-12-15
+
+### 2026-12-15 · 6e793d356df5 · direct commit · @Nestor Colt
+
+**Expire seat notes from the learned index without a keyspace scan**
+
+This change lets expired seat notes be removed from the learned index directly, instead of relying on a full scan through the keyspace to find and clear them. It matters because keyspace scans grow more expensive as data volume increases, so avoiding that lookup keeps expiration fast and predictable regardless of how large the store gets, reducing load and improving responsiveness during routine cleanup of stale seat notes.
+
 ## v2.17.1513 · 2026-12-15
 
 ### 2026-12-15 · 9e5575501c28 · direct commit · @Nestor Colt
