@@ -55,7 +55,7 @@ __all__ = [
 
 GATE_NAME = "${{ github.event_name == 'merge_group' && 'Gate — Required' || 'queue-fail-fast' }}"
 SUMMARY_NAME = "${{ github.event_name == 'merge_group' && 'Queue gate summary' || 'Gate — Required' }}"
-REQUIRED = {"select", "split", "test-count", "shard-check"}
+REQUIRED = {"select", "split", "test-count", "shard-check", "coverage-ratchet"}
 QUEUE_LAB = ("test-count", "shard-check", "unit")
 # Polls spend the App installation's shared hourly quota: one jobs call while an attempt has at most 100 jobs.
 JOB_PAGE = 100
@@ -63,7 +63,6 @@ JOB_PAGE = 100
 DEADLINE_SECONDS = 40 * 60
 SKIPPED = {
     "unit-selected",
-    "coverage-ratchet",
     "lint",
     "docs",
     "sonar",

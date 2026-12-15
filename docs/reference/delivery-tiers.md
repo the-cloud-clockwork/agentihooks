@@ -1739,16 +1739,16 @@ On 19 October the earlier counter, which read only the red job names, reported f
 
 ## Coverage grading
 
-The coverage ratchet fails a run when a line the base tree ran is no longer run by any test. Since the queue tier landed (pull request #3303), it runs on dev pushes, which form the promotion tier, and on dispatched Tests runs. The merge queue grades no coverage, so a queue entry never looks up or waits on the run of the entry ahead of it.
+The coverage ratchet fails a run when a line the base tree ran is no longer run by any test. It runs in every merge group on the full unit suite's results, so a change that stops testing a line is refused in the queue before it merges, and on dev pushes and dispatched Tests runs. A merge group grades against the baseline of its base commit, or of that commit's nearest measured first parent ancestor when the base's own run has not published one yet, so a queue entry never waits on the run of the entry ahead of it.
 
 | Tests workflow event | `coverage-ratchet` | `coverage-baseline` |
 |---|---|---|
 | `pull_request` | skipped | skipped |
-| `merge_group` | skipped | skipped |
-| `push` to `dev` | runs when every unit shard passed | runs when every unit shard and `coverage-ratchet` passed |
+| `merge_group` | runs when every unit shard passed | skipped |
+| `push` to `dev` | runs when every unit shard passed; takes the queue verdict when the push copied a queue run's units | runs when every unit shard and `coverage-ratchet` passed |
 | `workflow_dispatch` | runs against the dispatched base | skipped |
 
-`Gate — Required` enforces the first two rows: on a pull request or a merge group every job outside that event's required set must be skipped, so a coverage job that ran there fails the gate. On a dev push a red ratchet fails the promotion run, and under the promotion rule the queue keeps merging.
+In a merge group `Gate — Required` waits for `coverage-ratchet` and refuses the entry when it fails. A dev push copies a queue run's unit results only when that run's `coverage-ratchet` passed, and then takes that verdict for the same tree instead of grading again. A dev push that copied nothing grades as before, and a red ratchet there fails the promotion run.
 
 ### Where the baseline comes from
 
@@ -1772,7 +1772,6 @@ The disabled `queue-baseline` job is gone: pull request [3517](https://github.co
 | `Base <sha> is outside dev history.` | The base commit is not on `dev`. | Dispatch the Tests workflow with a `base` on `dev`. |
 | `The base carries no tests/coverage_ratchet.py, so nothing trusted can grade.` | The base predates the ratchet. | Dispatch the Tests workflow with a newer `base` input. |
 | `<n> lines the base ran are no longer run by any head test; see the coverage-ratchet report.` | A merged change removed or rerouted the only test reaching those lines, listed by file and line in `report.txt`, so promotion is red while the queue keeps merging. | Follow [Clearing a lost line](#clearing-a-lost-line); never lower the ratchet or exclude the line. |
-| A coverage job ran in a merge group and `Gate — Required` failed with `Every gate required for this event must succeed and other gates must be skipped.` | A workflow change gave a coverage job a `merge_group` condition. | Restore the event conditions in the table above. |
 
 ### Clearing a lost line
 

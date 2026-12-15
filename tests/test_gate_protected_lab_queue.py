@@ -299,7 +299,7 @@ def _merge_group_needs(lab: dict[str, str]) -> dict[str, dict[str, Any]]:
     """Return every need of the repository's Gate Required on a merge group the lab grades for the queue gates."""
     gate = _forms()[0]["test.yml"]["jobs"]["gate-required"]
     needs: dict[str, dict[str, Any]] = {name: {"result": "skipped"} for name in gate["needs"]}
-    for name in ("select", "split", "collect"):
+    for name in ("select", "split", "collect", "coverage-ratchet"):
         needs[name] = {"result": "success"}
     needs["queue-fail-fast"] = {"result": "success", "outputs": {"failed": ""}}
     authoritative = json.dumps(dict.fromkeys(_QUEUE_GATES, True))

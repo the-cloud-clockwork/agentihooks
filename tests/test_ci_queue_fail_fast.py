@@ -163,7 +163,6 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         "count-record",
         "flake-budget",
         "coverage-baseline",
-        "coverage-ratchet",
         "dep-manifest",
         "sonar-after-unit",
         "stage-budget",

@@ -56,6 +56,7 @@ def summary_passes(graded: tuple[str, ...], lab: dict[str, Any]) -> bool:
     skipped and the lab verdict job replaced."""
     base = load()["bases"]["merge_group"]
     needs: dict[str, Any] = json.loads(json.dumps(base["needs"]))
+    needs["coverage-ratchet"] = {**needs["coverage-ratchet"], "result": "success"}
     for gate in graded:
         needs[gate] = {**needs[gate], "result": "skipped"}
     needs["lab-verdict"] = lab

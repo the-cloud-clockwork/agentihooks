@@ -72,6 +72,12 @@ def _complete(evidence: Path, run: dict[str, Any]) -> bool:
     return bool(shards) and artifact_names(shards) <= kept
 
 
+def ratchet_passed(folder: Path) -> bool:
+    """Whether the queue run graded the coverage ratchet green on the unit results a push would copy."""
+    jobs = [json.loads(line) for line in (folder / "jobs.jsonl").read_text().splitlines() if line.strip()]
+    return any(job["name"] == "coverage-ratchet" and job["conclusion"] == "success" for job in jobs)
+
+
 def select_source(evidence: Path, head: str, repository: str) -> int | None:
     try:
         runs = json.loads((evidence / "runs.json").read_text())["workflow_runs"]
@@ -86,7 +92,7 @@ def select_source(evidence: Path, head: str, repository: str) -> int | None:
             if not _usable(cast(dict[str, Any], run), repository, "merge_group") or run["head_sha"] != head:
                 continue
             record = _record(evidence, cast(dict[str, Any], run))
-            if record["commit"] != head:
+            if record["commit"] != head or not ratchet_passed(evidence / str(cast(dict[str, Any], run)["id"])):
                 continue
             if record["reused"]:
                 folder = evidence / str(cast(dict[str, Any], run)["id"])
