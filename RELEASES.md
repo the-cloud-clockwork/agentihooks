@@ -2,6 +2,20 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1508 · 2026-12-15
+
+### 2026-12-15 · df5641d103f1 · direct commit · @Nestor Colt
+
+**Bring the refresh-durations needs test to the new Tests job graph**
+
+This change updates the "needs" dependency for the refresh-durations test so it now correctly references the renamed or restructured job within the new Tests job graph, rather than pointing to an outdated or missing job name. It's a small but important fix because without it, the CI pipeline would fail to properly sequence this test, potentially causing pipeline errors or the test being skipped entirely after the job graph reorganization.
+
+### 2026-12-15 · 4f160c2724e5 · direct commit · @Nestor Colt
+
+**Start every Tests job that reads no data from another beside the rest**
+
+This change reorganizes the test suite so that every test job which doesn't depend on data produced by another test runs independently rather than waiting in a shared sequence. By isolating these self-contained jobs from the rest of the pipeline, tests that have no data dependencies can execute in parallel, reducing overall test run time and preventing unnecessary bottlenecks caused by unrelated jobs blocking each other. This improves CI throughput and makes failures easier to diagnose, since unrelated test jobs no longer share execution context unnecessarily.
+
 ## v2.17.1507 · 2026-12-14
 
 ### 2026-12-14 · 400c526f64fc · direct commit · @Nestor Colt
