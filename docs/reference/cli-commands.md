@@ -299,9 +299,12 @@ agentihooks enforcement set "run tests before committing" 5
 agentihooks enforcement set --local "read the operator directory" 10
 agentihooks enforcement set "cluster writes go through GitOps" 1 --matcher bash.kubectl
 agentihooks enforcement set --type rule --path rules/deploy.md
-agentihooks enforcement list [--local]
+agentihooks enforcement set "release freeze" --ttl 2d
+agentihooks enforcement list [--local | --local-only]
 agentihooks enforcement clear [--local] [--id <id> | --tag <tag>]
 ```
+
+Every entry ends at its `ends_at`, seven days after it is set; only the operator sets a longer `--ttl` (`30d`, `12h`). The loader drops ended entries from every layer, and a bundle or profile entry without `ends_at` ends seven days after 15 December 2026. With a hive configured, a global `set` writes the root bundle's `enforcements.json` (commit and push it) and is refused without one; `list --local-only` exits 1 while a runtime entry exists, since hives never load the runtime store.
 
 `--local` requires a Git project. Local files use the same JSON schema and cadence behavior as the global store. AgentiHooks creates the resource directory on the first local `set`, never edits Git ignore configuration, and leaves the directory in place after `clear`.
 
@@ -420,9 +423,12 @@ Read and write a swarm's shared culture text.
 agentihooks swarm my-swarm culture show                  # print the culture
 agentihooks swarm my-swarm culture add "One instruction line"
 agentihooks swarm my-swarm culture set culture.md        # replace it from a file
+agentihooks swarm my-swarm culture remove 5              # drop line 5 as culture show prints it
 agentihooks swarm my-swarm culture check                 # operator rules the culture and canon no longer hold
 agentihooks swarm my-swarm culture check --bundle ~/dev/agentihooks-bundle
 ```
+
+Each instruction line ends seven days after it is written (lines written before 15 December 2026 end on 22 December); the tick step `instruction expiry` removes ended lines and unindexes them. `remove` refuses a heading or blank line.
 
 `check` only reads. It loads the [operator rule register](operator-rules.md) from
 the linked bundle, or the folder `--bundle` names, takes the rules the register
