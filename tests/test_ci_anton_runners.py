@@ -31,15 +31,12 @@ MOVED = {
     ("proofs.yml", "queue-evidence"): LIGHT,
     ("proofs.yml", "queue-evidence-verify"): LIGHT,
     ("changelog.yml", "changelog"): LIGHT,
-    ("changelog-seed.yml", "seed"): LIGHT,
     ("chaos.yml", "chaos"): STANDARD,
     ("chaos.yml", "restore"): STANDARD,
     ("ci-lab-image.yml", "image"): STANDARD,
     ("ci-lab-image.yml", "refresh"): LIGHT,
-    ("mutation-line-selection-proof.yml", "compare"): BATCH,
     ("proofs.yml", "mutation-stats"): BATCH,
     ("test.yml", "docs"): QUEUED,
-    ("mutation-refinement-proof.yml", "planning"): LIGHT,
     ("access-audit.yml", "audit"): LIGHT,
     ("branch-lanes.yml", "grade"): LIGHT,
     ("hive-worker.yml", "contracts"): LIGHT,
@@ -50,19 +47,13 @@ MOVED = {
     ("equivalence.yml", "ledger-equivalence"): STANDARD,
     ("tick-equivalence.yml", "tick-equivalence"): STANDARD,
     ("helm-kind.yml", "kind"): QUEUED,
-    ("helm-kind-published.yml", "kind"): STANDARD,
     ("hierarchy-cpu.yml", "grade"): LIGHT,
     ("hierarchy-cpu.yml", "hierarchy"): BATCH,
     ("hierarchy-cpu.yml", "load"): BATCH,
-    ("tick-scale.yml", "tick-scale"): BATCH,
     ("test.yml", "tick-scale"): BATCH,
     ("ledger-load.yml", "compare"): QUEUED,
     ("ledger-load.yml", "compare-grade"): LIGHT,
     ("ledger-load.yml", "load"): QUEUED,
-    ("ledger-row-memory.yml", "replay"): BATCH,
-    ("mutation-replay.yml", "plan"): LIGHT,
-    ("mutation-replay.yml", "grade"): BATCH,
-    ("mutation-replay.yml", "verify"): LIGHT,
     ("proofs.yml", "coverage-carry"): BATCH,
     ("proofs.yml", "operations-cpu"): BATCH,
     ("proofs.yml", "operations-receipts"): BATCH,
@@ -141,8 +132,6 @@ MOVED = {
 }
 if (WORKFLOWS / "actions-storage.yml").exists():
     MOVED[("actions-storage.yml", "prune")] = LIGHT
-if (WORKFLOWS / "ci-minutes.yml").exists():
-    MOVED[("ci-minutes.yml", "measure")] = LIGHT
 if (WORKFLOWS / "lab-check.yml").exists():
     MOVED[("lab-check.yml", "post")] = LIGHT
 
@@ -162,7 +151,6 @@ TARGET = {("gate-protected.yml", "grade")}
 
 # The runner class table holds the release path and the access read back on hosted runners.
 CLASSED = {
-    ("mutation-deadline-proof.yml", "receipts"),
     ("ci-templates.yml", "actionlint"),
     ("pages.yml", "build"),
     ("promote.yml", "promote"),

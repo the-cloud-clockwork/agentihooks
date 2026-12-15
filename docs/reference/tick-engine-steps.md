@@ -343,9 +343,7 @@ loop](../pillars/hives.md#retry-after-a-full-account-reservation) showed `HiveLa
 2.17.806, as the pull request 10731 description records.
 
 The `profile` input of the `.github/actions/tick-scale` action sets the same variable for the
-[tick scale gate](delivery-tiers.md#tick-scale-gate-at-promotion); a push to `diffcheck/tick-scale-profile`
-sets it to `track outages,reap,spawn,tick view`. No step is named `spawn` since pull request 11141 removed it, so
-that push profiles the other three. The tests under the feature map entry
+[tick scale gate](delivery-tiers.md#tick-scale-gate-at-promotion). The tests under the feature map entry
 `tick-step-profiler`, in `tests/swarm/test_timing.py`, hold the behavior.
 
 | Symptom | Check | Fix |

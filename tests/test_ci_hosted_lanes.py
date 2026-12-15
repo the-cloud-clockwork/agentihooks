@@ -24,7 +24,6 @@ LANE = (
 DIRECT = {
     "ci-templates.yml": ("CI templates", "ci-templates"),
     "helm-kind.yml": ("Helm chart in kind", "helm-kind"),
-    "helm-kind-published.yml": ("Published Helm chart in kind", "helm-kind-published"),
     "ledger-load.yml": ("Ledger server load", "ledger-load"),
     "hierarchy-cpu.yml": ("Hierarchy CPU proof", "hierarchy-cpu"),
     "swarm-smoke.yml": ("Swarm container smoke", "swarm-smoke"),
@@ -40,8 +39,6 @@ DIRECT = {
 LANE_USERS = {
     "chaos.yml",
     "queue-retry.yml:retry",
-    "mutation-line-selection-proof.yml",
-    "mutation-refinement-proof.yml",
     "test.yml",
     "test-leaks.yml",
     "swarm-node-image.yml",
@@ -49,8 +46,6 @@ LANE_USERS = {
     "lost-runner.yml",
     "ci-lab-image.yml",
     "changelog.yml",
-    "changelog-seed.yml",
-    "tick-scale.yml",
     "lab-check.yml:post",
     "vm-release.yml",
     *DIRECT,
@@ -94,8 +89,6 @@ REFS = ("refs/heads/dev", "refs/heads/main", "refs/heads/diffcheck/plant", "refs
 
 if (_WORKFLOWS / "actions-storage.yml").is_file():
     LANE_USERS = LANE_USERS | {"actions-storage.yml"}
-if (_WORKFLOWS / "ci-minutes.yml").is_file():
-    LANE_USERS = LANE_USERS | {"ci-minutes.yml"}
 
 
 class _Context(dict):

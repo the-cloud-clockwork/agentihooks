@@ -1,10 +1,8 @@
 import json
 import subprocess
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
-import yaml
 
 from scripts import ci_minutes
 
@@ -158,32 +156,8 @@ def test_the_job_table_keeps_the_top_twenty_five():
     assert f"| queue | {TEST} | j25 | 1.0 | 0.5 |" not in lines
 
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci-minutes.yml"
-
-
 def listed(id, status="completed", created="2026-10-24T10:00:00Z"):
     return {**run(id, "pull_request"), "status": status, "created_at": created}
-
-
-def workflow_steps():
-    return yaml.safe_load(WORKFLOW.read_text())["jobs"]["measure"]["steps"]
-
-
-def test_the_runner_minutes_token_comes_from_an_app_the_swarm_does_not_spend():
-    token = next(step for step in workflow_steps() if step.get("id") == "app-token")
-    assert token["with"]["client-id"] == "${{ secrets.TCC_CI_CLIENT_ID }}"
-    assert token["with"]["private-key"] == "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}"
-    assert "AGENTICORE" not in WORKFLOW.read_text()
-
-
-def test_the_workflow_carries_the_jobs_cache_between_dispatches():
-    steps = workflow_steps()
-    restore = next(step for step in steps if step.get("uses", "").startswith("actions/cache/restore"))
-    save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save"))
-    assert restore["with"]["path"] == save["with"]["path"] == ci_minutes.CACHE.name
-    assert save["if"] == "${{ always() }}"
-    measure = next(step for step in steps if "python -m scripts.ci_minutes" in step.get("run", ""))
-    assert f"--cache {ci_minutes.CACHE.name}" in measure["run"]
 
 
 def test_completed_runs_already_cached_are_never_read_again(monkeypatch):
