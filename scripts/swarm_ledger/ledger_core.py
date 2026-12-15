@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any, Optional
 
@@ -527,7 +528,7 @@ def _check_chat_address(op: dict[str, Any], chat_add: bool) -> None:
         raise ValueError("an agent chat message goes to the operator or answers his line by its id")
 
 
-def check_op(op, task_ids=()):
+def check_op(op: Any, task_ids: Collection[str] = ()) -> Any:
     if not isinstance(op, dict) or op.get("op") not in (
         "add",
         "edit",
@@ -580,7 +581,7 @@ def check_op(op, task_ids=()):
             raise ValueError("by is allowed only on agent chat and comment entries, as an agent name")
         if op["op"] in ("add", "edit"):
             op["text"] = _screened(op, worktree)
-            ledger_comments.check(op["text"], kind_of(op["thread"]), op.get("long") is True, task_ids)
+            ledger_comments.check(op["text"], kind_of(op["thread"]), op.get("long") is True, task_ids, by=op["by"])
 
 
 def check_body(body, task_ids=()):

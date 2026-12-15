@@ -19229,6 +19229,11 @@
       "id": "slave-seat-tick-step",
       "reason": "The slave seats tick step now launches each slave seat through a detached child. Its registration test moved to slave-seat-launch-detached, which covers the step and the launch.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-detached-seat-launches"
+    },
+    {
+      "id": "master-warrant",
+      "reason": "The operator removed the master warrant gate on master talk and learned notes; only canon notes keep a warrant. Covered by master-writes-without-warrant and the canon warrant features.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-note-warrant-gate"
     }
   ]
 }

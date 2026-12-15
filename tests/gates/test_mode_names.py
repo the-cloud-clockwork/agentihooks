@@ -65,6 +65,6 @@ def test_status_uses_new_names_in_modes_and_decisions(
             "claims=deny  "
             "trace-plan=log only  "
             "window=log only  stall=log only  nightwatch=deny  reset=log only  "
-            "feature=log only  review=log only  talk=log only  warrant=deny"
+            "feature=log only  review=log only  talk=log only"
         )
         assert lines[-1] == "gate  log only  watch  agent  work  budget spent"

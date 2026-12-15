@@ -9,7 +9,7 @@ from datetime import date, datetime
 from typing import Any
 
 from scripts.agents_quota import page_quota
-from scripts.gates import catalog, lift, master_warrant, modes, progress
+from scripts.gates import catalog, lift, modes, progress
 from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
 from scripts.gates.talk import WORKER_LANES
@@ -86,16 +86,6 @@ from scripts.swarm_v2.checkpoints import cards as recovery_cards
 
 def now_ms():
     return int(time.time() * 1000)
-
-
-def warrant_refusals(slug: str) -> dict[str, int]:
-    """The master warrant gate's refusals per master over the last day."""
-    return master_warrant.refusals(slug, now_ms())
-
-
-def warrant_text(slug: str) -> str:
-    """One status text line per master naming its warrant refusals over the last day."""
-    return "".join(f"warrant refusals  {master}  {count}\n" for master, count in warrant_refusals(slug).items())
 
 
 def task_counts(tasks):
@@ -454,7 +444,6 @@ def status_report(
         "admission": admission.counts(placement_waits.read(store, slug)),
         "gates": [{**row, "kind": modes.label(row["kind"])} for row in gate_log.decisions(slug)],
         "gate_modes": {name: modes.label(mode) for name, mode in catalog.current(config.gates).items()},
-        "warrant_refusals": warrant_refusals(slug),
         "master_affinity": affinity.report(store, slug, config, store.agents(slug)),
         "promotion": promotion,
         "overlays_available": overlays.available(),

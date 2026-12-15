@@ -217,7 +217,7 @@ Writing for the operator (the server enforces it):
 - Refused in comments, chat, follow-ups and questions: clock times, dates, commit hashes, run or job
   ids, file names and paths, code identifiers, labels in capitals, dashes, arrows, AI phrasing, more
   than one parenthesis or semicolon. Comments are at most 50 words, chat 100, item text 40. The
-  refusal names every problem; rewrite and send again.
+  refusal names every problem; rewrite and send again. Master and slave seats are exempt.
 - Checked means completed: the text is dimmed, never struck. An item ruled out is never checked: `scope <item> out`
   shows a yellow "out of scope" dot and disables the item; the operator clicks the dot to bring it
   back, which adds a "Back in scope." comment and an operator event.

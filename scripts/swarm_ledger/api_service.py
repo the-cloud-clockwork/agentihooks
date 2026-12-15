@@ -30,7 +30,6 @@ from typing import Any, cast
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from scripts.gates import master_warrant
 from scripts.gates import talk as talk_budget
 from scripts.swarm_ledger import ledger_alerts as alerts_module
 from scripts.swarm_ledger import ledger_blockers as blockers_module
@@ -506,7 +505,7 @@ def write_gate(slug: str) -> Any:
     """Every op write: masters fenced to the items they own, page chat to the front door, asks of the operator behind
     the blocker protocol, inside the talk budget."""
     swarm: Any = ports.swarm()
-    protocol = ledger_blockers.Gate(slug, master_warrant.Gate(slug, talk.Budget(slug)))
+    protocol = ledger_blockers.Gate(slug, talk.Budget(slug))
     return swarm.master_fence.Fence(slug, swarm.front_door.Door(slug, protocol))
 
 

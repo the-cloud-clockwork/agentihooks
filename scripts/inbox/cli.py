@@ -56,20 +56,21 @@ def registered_name():
     return session_name(agent_pid())
 
 
-def check_for_operator(address, text, kind="chat"):
-    """A message to the operator is shown on the ledger page, so it must pass its chat or comment word rules now."""
+def check_for_operator(address: str, text: str, kind: str = "chat", by: str = "") -> None:
+    """A message to the operator is shown on the ledger page, so it must pass its chat or comment word rules now,
+    unless a master lane sends it."""
     if address != OPERATOR:
         return
     try:
-        ledger_comments.check(text, kind)
+        ledger_comments.check(text, kind, by=by)
     except ValueError as exc:
         raise InboxError(str(exc)) from exc
 
 
-def check_answer(store, item_id, sender, text):
+def check_answer(store: InboxStore, item_id: str, sender: str, text: str, by: str = "") -> None:
     """An answer to an operator item on a ledger entry lands as a comment there, under the comment word rules."""
     if sender == OPERATOR:
-        check_for_operator(sender, text, "comment" if store.entry_of(item_id) else "chat")
+        check_for_operator(sender, text, "comment" if store.entry_of(item_id) else "chat", by)
 
 
 def informational(words: list[str]) -> tuple[bool, list[str]]:
@@ -82,9 +83,9 @@ def informational(words: list[str]) -> tuple[bool, list[str]]:
     return fyi, text
 
 
-def cmd_send(store, me, args):
+def cmd_send(store: InboxStore, me: str, args: argparse.Namespace) -> None:
     fyi, words = informational(args.text)
-    check_for_operator(args.address, " ".join(words))
+    check_for_operator(args.address, " ".join(words), by=me)
     try:
         text = filters.screen(INBOX_SEND, " ".join(words))
     except ValueError as exc:
@@ -172,7 +173,7 @@ def _apply_reply(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
     check_address(store, me, sender)
     if not store.reached_through_pool(item, me):
         master_fence.check_send(store, me, sender)
-    check_answer(store, args["id"], sender, args["text"])
+    check_answer(store, args["id"], sender, args["text"], me)
     answer = store.reply(args["id"], me, args["text"], fyi=args["fyi"], answer_id=record["item"])
     return {"id": answer.id, "to": answer.address, "closed": args["id"]}
 

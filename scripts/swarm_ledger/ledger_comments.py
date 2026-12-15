@@ -13,6 +13,8 @@ from scripts.swarm_ledger.op_context import OpContext
 
 LIMITS = {"comment": 50, "chat": 100, "item": 40, "priority": 20}
 OUTCOMES = ("done", "blocked")
+MASTER_KINDS = ("master", "slave")
+SEAT_RE = re.compile(rf"(?:{'|'.join(MASTER_KINDS)})-(?:[2-9]|[1-9]\d+)@[0-9a-f]{{6}}-\d{{4,}}")
 UNADDRESSED = (
     "chat is reply only: the front door master answers an operator line by its id and never writes first; "
     'every other word goes by inbox with agentihooks msg send master@<slug> "<text>"'
@@ -69,13 +71,26 @@ def problems(text: str, kind: str, long: bool = False, task_ids: Collection[str]
     return found
 
 
-def check(text, kind, long=False, task_ids=()):
+def check(text: str, kind: str, long: bool = False, task_ids: Collection[str] = (), by: str = "") -> None:
+    """Refuse text that breaks the plain words rules or the word limit of its kind; a master lane author's text
+    passes unchecked."""
+    if master_lane(by):
+        return
     found = problems(text, kind, long, task_ids)
     if found:
         raise ValueError(
             f"{kind} refused, write plain words for the operator (what was done, or why it was "
             f"skipped): {'; '.join(found)}"
         )
+
+
+def master_lane(by: str) -> bool:
+    """Whether an author name is a master or slave agent's whole swarm name, such as master@a1b2c3-0001, or a numbered
+    master or slave seat address, such as master-2@a1b2c3-0001."""
+    from scripts.swarm.naming import NAME_RE
+
+    found = NAME_RE.fullmatch(by)
+    return (found is not None and found.group(1) in MASTER_KINDS) or SEAT_RE.fullmatch(by) is not None
 
 
 def can_change(entry, by, members):
