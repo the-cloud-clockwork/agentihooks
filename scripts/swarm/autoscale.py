@@ -6,6 +6,7 @@ from scripts.swarm import elapsed
 
 RAISE_MS = 2 * elapsed.PASS_MS
 REVIEW = "review"
+MAX_AGENTS = 50
 
 
 class Review(NamedTuple):
@@ -31,13 +32,20 @@ class Decision(TypedDict):
 
 
 class Demand(dict[str, int]):
-    """Each lane's ready task count, carrying how many of those ready tasks are urgent and which lanes hold a
-    pending preemption reservation."""
+    """Each lane's ready task count, carrying how many of those ready tasks are urgent, which lanes hold a
+    pending preemption reservation and the most agents the swarm runs."""
 
-    def __init__(self, counts: Mapping[str, int], urgent: Mapping[str, int], reserved: Iterable[str] = ()) -> None:
+    def __init__(
+        self,
+        counts: Mapping[str, int],
+        urgent: Mapping[str, int],
+        reserved: Iterable[str] = (),
+        max_agents: int = MAX_AGENTS,
+    ) -> None:
         super().__init__(counts)
         self.urgent = dict(urgent)
         self.reserved = frozenset(reserved)
+        self.max_agents = max_agents
 
 
 def urgent_counts(demand: Mapping[str, int] | None) -> dict[str, int]:
@@ -48,6 +56,11 @@ def urgent_counts(demand: Mapping[str, int] | None) -> dict[str, int]:
 def reserved_of(demand: Mapping[str, int] | None) -> frozenset[str]:
     """The lanes a demand carries a pending preemption reservation for; a plain count carries none."""
     return demand.reserved if isinstance(demand, Demand) else frozenset()
+
+
+def max_agents_of(demand: Mapping[str, int] | None) -> int:
+    """The most agents the swarm a demand carries runs; a plain count carries the default."""
+    return demand.max_agents if isinstance(demand, Demand) else MAX_AGENTS
 
 
 def _held(
@@ -109,7 +122,7 @@ def calculate(
     review: Review | None = None,
 ) -> Decision:
     seats = sum(free_seats.values())
-    target = min(50, sum(live.values()) + (seats if host_room is None else min(seats, host_room)))
+    target = min(max_agents_of(demand), sum(live.values()) + (seats if host_room is None else min(seats, host_room)))
     current = sum(previous["ceilings"].values()) if previous is not None else sum(live.values())
     pending: PendingRaise = {"target": None, "ticks": 0}
     total = target

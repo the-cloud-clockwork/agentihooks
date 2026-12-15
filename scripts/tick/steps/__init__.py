@@ -321,6 +321,7 @@ MODULES = (
     "scripts.tick.steps.live_agents",
     "scripts.tick.steps.hive_rollout_halt",
     "scripts.tick.steps.pending_scope",
+    "scripts.tick.steps.freeze_expiry",
 )
 
 for _module in MODULES:

@@ -209,6 +209,7 @@ from scripts.tick.steps import report as report_steps
 from scripts.tick.steps import tasks as task_steps
 
 SETTABLE = {
+    "max-agents": "max_agents",
     "max-eng-agents": "max_eng",
     "max-ci-agents": "max_ci",
     "max-plan-agents": "max_plan",

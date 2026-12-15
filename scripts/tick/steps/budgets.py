@@ -166,6 +166,7 @@ FLOORS: dict[str, Timing] = {
     "slave-seats": Timing(LIGHT_S, CRITICAL_S),
     "hive rollout halt": Timing(LIGHT_S, SLOW_S),
     "deliver pending scope": Timing(LIGHT_S, CRITICAL_S),
+    "freeze expiry": Timing(LIGHT_S, SLOW_S),
 }
 
 

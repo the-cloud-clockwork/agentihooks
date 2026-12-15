@@ -95,6 +95,7 @@ def test_freezes_are_a_ledger_collection_with_verb_target_author_time_and_reason
         "by": "operator",
         "at": row["at"],
         "reason": "Ship the hierarchy first",
+        "ends_at": row["at"] + ledger_freezes.LIFETIME_MS,
         "locked": True,
     }
     assert row["at"] > 0
@@ -115,6 +116,7 @@ def test_freezes_are_a_ledger_collection_with_verb_target_author_time_and_reason
         "by": "operator",
         "at": focus["at"],
         "reason": "",
+        "ends_at": focus["at"] + ledger_freezes.LIFETIME_MS,
         "locked": True,
     }
     assert event_of(state) == {
@@ -358,6 +360,7 @@ def test_the_dispatcher_writes_freezes_only_at_full_autonomy(monkeypatch):
         "by": DISPATCHER,
         "at": row["at"],
         "reason": "",
+        "ends_at": row["at"] + ledger_freezes.LIFETIME_MS,
     }
     assert asked == [SLUG]
 
@@ -398,6 +401,7 @@ def test_the_first_freeze_on_a_ledger_without_a_freezes_collection_creates_it(ve
             "by": "operator",
             "at": 1791605100000,
             "reason": "",
+            "ends_at": 1791605100000 + ledger_freezes.LIFETIME_MS,
             "locked": True,
         }
     ]
@@ -1291,3 +1295,80 @@ def test_other_focus_and_freeze_writes_keep_the_target_as_sent(task: str, verb: 
     state, rejected = freeze(f"tasks/{task}", verb=verb, by=MASTER)
     assert rejected == []
     assert targets(state) == [(verb, f"tasks/{task}")]
+
+
+@pytest.mark.feature("swarm-freeze-expiry")
+@pytest.mark.parametrize("verb", ["freeze", "focus"])
+def test_a_new_freeze_or_focus_row_ends_fourteen_days_after_it_was_written(verb: str) -> None:
+    state, rejected = freeze("plans/a", verb=verb, by=MASTER)
+    assert rejected == []
+    row = state["freezes"][0]
+    assert row["ends_at"] == row["at"] + ledger_freezes.LIFETIME_MS == row["at"] + 14 * 24 * 60 * 60 * 1000
+
+
+def at_time(monkeypatch: pytest.MonkeyPatch, at: int) -> None:
+    monkeypatch.setattr(core, "now_ms", lambda: at)
+
+
+@pytest.mark.feature("swarm-freeze-expiry")
+def test_freeze_expire_drops_ended_and_old_legacy_rows_and_keeps_live_ones(monkeypatch: pytest.MonkeyPatch) -> None:
+    at_time(monkeypatch, 1_000)
+    freeze("plans/a")
+    written = ledger_freezes._row
+    with monkeypatch.context() as legacy:
+        legacy.setattr(
+            ledger_freezes, "_row", lambda *given: {k: v for k, v in written(*given).items() if k != "ends_at"}
+        )
+        state, _ = freeze("lane:ci", verb="focus", by=MASTER)
+    assert "ends_at" not in state["freezes"][1]
+    at_time(monkeypatch, 5_000)
+    freeze("plans/b", by=MASTER)
+    at_time(monkeypatch, 1_000 + ledger_freezes.LIFETIME_MS)
+    state, rejected = write("freeze_expire", by="swarm")
+    assert rejected == []
+    assert targets(state) == [("freeze", "plans/b")]
+    event = event_of(state)
+    assert event == {
+        "by": "swarm",
+        "kind": "unfrozen",
+        "target": "freezes",
+        "id": event["id"],
+        "cleared": ["plans/a", "lane:ci"],
+        "reason": ledger_freezes.EXPIRED,
+    }
+    assert state["_meta"]["stamps"]["freezes"]["by"] == "swarm"
+
+
+@pytest.mark.feature("swarm-freeze-expiry")
+def test_freeze_expire_with_every_row_live_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    at_time(monkeypatch, 1_000)
+    before, _ = freeze("plans/a")
+    at_time(monkeypatch, 1_000 + ledger_freezes.LIFETIME_MS - 1)
+    state, rejected = write("freeze_expire", by="swarm")
+    assert rejected == []
+    assert state["freezes"] == before["freezes"]
+
+
+@pytest.mark.feature("swarm-freeze-expiry")
+@pytest.mark.parametrize("by", [None, MASTER, DISPATCHER, "operator"])
+def test_freeze_expire_is_the_swarms_alone(by: str | None) -> None:
+    op = {"op": "freeze_expire", "id": "x1", **({"by": by} if by else {})}
+    with pytest.raises(ValueError, match="freeze_expire is the swarm's"):
+        core.check_op(op)
+
+
+@pytest.mark.feature("swarm-freeze-expiry")
+def test_freeze_expire_from_another_author_is_refused_at_apply(monkeypatch: pytest.MonkeyPatch) -> None:
+    at_time(monkeypatch, 1_000)
+    freeze("plans/a")
+    at_time(monkeypatch, 1_000 + ledger_freezes.LIFETIME_MS)
+    state, rejected = core.sync(SLUG, ops=[{"op": "freeze_expire", "id": "x2", "by": MASTER}])
+    assert rejected
+    assert targets(state) == [("freeze", "plans/a")]
+
+
+@pytest.mark.feature("swarm-freeze-expiry")
+def test_the_api_takes_freeze_expire_against_the_freezes_collection() -> None:
+    ops = [{"op": "freeze_expire", "id": "e1", "by": "swarm"}]
+    assert schemas.check_operations({"operation_id": "o9", "ops": ops, "guards": {}}, core, ()) == ops
+    assert schemas.target(ops[0]) == "freezes"

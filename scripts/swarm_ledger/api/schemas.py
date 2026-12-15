@@ -143,6 +143,7 @@ FIELDS = {
     "time_left": "by slots ci_minutes fix_phase watched lab",
     "freeze_set": "by verb target reason quote position only lock",
     "freeze_clear": "by target reason quote",
+    "freeze_expire": "by",
     "events_ack": "by rev",
     "blocker_attempt": "by item text command output",
     "blocker_critic": "by item run digest resolution",
@@ -317,4 +318,5 @@ def target(op: dict) -> str:
         "slice_add": "slices",
         "freeze_set": "freezes",
         "freeze_clear": "freezes",
+        "freeze_expire": "freezes",
     }.get(kind, "metadata")

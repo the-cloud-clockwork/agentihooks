@@ -540,7 +540,10 @@ def autoscaled(
         "pending_raise": stored.get("pending_raise") or {"target": None, "ticks": 0},
     }
     demand = autoscale.Demand(
-        {lane: demand.get(lane, 0) for lane in LANES}, autoscale.urgent_counts(demand), inputs.reserved
+        {lane: demand.get(lane, 0) for lane in LANES},
+        autoscale.urgent_counts(demand),
+        inputs.reserved,
+        config.max_agents,
     )
     free = _placeable(_open(inputs.observations, inputs.warned))
     decision = autoscale.calculate(
