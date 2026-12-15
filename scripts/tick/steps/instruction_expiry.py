@@ -21,7 +21,7 @@ def _culture(tools: Tools, slug: str, now: int, deadline: Deadline) -> list[str]
 def _notes(tools: Tools, slug: str, now: int, deadline: Deadline) -> list[str]:
     try:
         retired: dict[str, int] = (
-            tools.coordination.store_write("memory.prune", (slug, now), {"ended": True}, deadline=deadline) or {}
+            tools.coordination.store_write("memory.expire", (slug, now), {}, deadline=deadline) or {}
         )
     except RuntimeError as exc:
         return [f"skipped seat note expiry: {exc}"]
