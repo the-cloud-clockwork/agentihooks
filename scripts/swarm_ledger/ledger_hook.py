@@ -94,14 +94,12 @@ def join_from_new(command, response):
     return None
 
 
-def new_session(slug, name, role):
+def new_session(slug: str, name: str, role: str) -> dict[str, Any]:
     return {
         "slug": slug,
         "name": name,
         "role": role,
-        "calls": 0,
         "nudged_rev": 0,
-        "nudge_calls": 0,
         "blocks": 0,
         "bypass_posted": False,
     }
@@ -180,8 +178,8 @@ def touched(command: str | None) -> bool:
     )
 
 
-def restart(session):
-    session.update(calls=0, nudge_calls=0, blocks=0, bypass_posted=False)
+def restart(session: dict[str, Any]) -> None:
+    session.update(blocks=0, bypass_posted=False)
 
 
 def progress_of(session):
@@ -216,20 +214,7 @@ def wait_seen(session: dict) -> bool:
     return True
 
 
-def outcome_seen(session):
-    try:
-        at = progress_of(session).read(session["name"]).outcome_at
-    except Exception as exc:  # no signal reads as no outcome
-        log(f"progress unreadable: {exc}")
-        return False
-    if at <= session.get("outcome_at", 0):
-        return False
-    session["outcome_at"] = at
-    restart(session)
-    return True
-
-
-def on_tool(payload, session, state, sfile):
+def on_tool(payload: dict[str, Any], session: dict[str, Any], state: dict[str, Any], sfile: Path) -> None:
     import ledger_gate
 
     from scripts.gates.progress import outcome_of
@@ -240,21 +225,13 @@ def on_tool(payload, session, state, sfile):
         note_outcome(session, kind)
     if touched(command) or kind or wait_seen(session):
         restart(session)
-    elif not payload.get("agent_id"):
-        session["calls"] += 1
-    pol = ledger_gate.policy(state)
     owed = ledger_gate.unhandled_for(state["_meta"], session["name"], state.get("tasks", []))
     top = max((e["rev"] for e in owed), default=0)
-    idle = session["calls"] - session["nudge_calls"] >= pol["nudge_after_calls"] and not outcome_seen(session)
     if owed and top > session["nudged_rev"]:
         session["nudged_rev"] = top
         fresh = first_shown(session, owed)
         if fresh:
             emit("PostToolUse", context_text(session, fresh))
-    elif idle:
-        session["nudge_calls"] = session["calls"]
-        note = f"You have made {session['calls']} tool calls without recording progress: update phases, follow-ups, comments or chat."
-        emit("PostToolUse", context_text(session, first_shown(session, owed), note))
     write_session(sfile, session)
 
 
@@ -271,11 +248,7 @@ def stop_reasons(session: dict[str, Any], state: dict[str, Any]) -> tuple[list[s
 
     pol = ledger_gate.policy(state)
     owed = ledger_gate.unhandled_for(state["_meta"], session["name"], state.get("tasks", []))
-    reasons = []
-    if owed:
-        reasons.append(f"{len(owed)} operator event(s) are unhandled")
-    if session["calls"] >= pol["stop_after_calls"] and not wait_seen(session) and not outcome_seen(session):
-        reasons.append(f"{session['calls']} tool calls since you last recorded progress through the swarm API")
+    reasons = [f"{len(owed)} operator event(s) are unhandled"] if owed else []
     return reasons, len(owed), pol
 
 

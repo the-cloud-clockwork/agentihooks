@@ -1,15 +1,8 @@
-"""The brain gate: a swarm worker's covered write needs a consultation receipt bound to its task's current revision.
-
-The gate checks the receipt the last delivered task context left; it never queries the brain itself.
-"""
+"""Consultation receipts: the task context delivery binds a receipt to its task's current revision, and check names why
+a receipt no longer matches, so the next brain refresh redelivers the pack."""
 
 import hashlib
 import json
-import os
-import time
-
-from scripts.gates.base import Decision
-from scripts.gates.build import EDIT_TOOLS, SERENA, SERENA_EDITS
 
 PURPOSE = "task"
 SPEC = ("title", "description", "plan_slice", "plan_lines", "phase")
@@ -23,10 +16,6 @@ STALE_REVISION = "the task spec changed after the receipt"
 OTHER_BRAIN = "the receipt came from another brain"
 EXPIRED = "the receipt expired"
 FAILED_RESULT = "the brain failed to answer, so nothing was consulted"
-UNREADABLE = "the task spec could not be read"
-REFUSAL = (
-    "brain gate: {reason} for task {task}; the next brain refresh delivers the current task context, then write again"
-)
 
 
 def task_row(ledger_dir, slug, task):
@@ -63,28 +52,3 @@ def check(receipt, current, now):
     if receipt.get("expires", 0) <= now:
         return EXPIRED
     return "" if receipt.get("result") in CONSULTED else FAILED_RESULT
-
-
-class BrainGate:
-    name = "brain"
-    default_mode = "observe"
-
-    def __init__(self, environ=None, receipts=None, clock=time.time):
-        self.environ = environ
-        self.receipts = receipts
-        self.clock = clock
-
-    def matches(self, call):
-        if call.tool in EDIT_TOOLS:
-            return True
-        return call.tool.startswith(SERENA) and call.tool[len(SERENA) :] in SERENA_EDITS
-
-    def decide(self, call, who, state):
-        if not (who.swarm and who.task):
-            return Decision()
-        from hooks.context import task_context
-
-        current = task_context.binding(who.swarm, who.task, os.environ if self.environ is None else self.environ)
-        receipt = (self.receipts or task_context.consultation)(call.session)
-        reason = check(receipt, current, self.clock()) if current else UNREADABLE
-        return Decision.deny(REFUSAL.format(reason=reason, task=who.task)) if reason else Decision()

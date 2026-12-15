@@ -1,20 +1,18 @@
 """An operator set run window: each tick records elapsed and remaining, alerts the master before the cutoff, and at the
-cutoff logs or enforces the window gate and publishes the final state to the ledger and the watchdog. Only swarm set
-writes the window, so the tick never extends it."""
+cutoff publishes the final state to the ledger and the watchdog; claims continue. Only swarm set writes the window, so
+the tick never extends it."""
 
 import hashlib
 import json
 from collections import Counter
-from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
-from scripts.gates import Who, modes
-from scripts.gates import log as gate_log
 from scripts.inbox import store as inbox_store
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import DuplicateItem
 from scripts.swarm import capacity, doc_report, hash_pages
-from scripts.swarm.store import MASTER, RedisStore, SwarmError
+from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_notifications
 
 MINUTE_MS = 60_000
@@ -22,42 +20,21 @@ ALERT_MINUTES = 30
 KEY, SENDER = "run-window", "swarm"
 START_KEY, MINUTES_KEY = "window-start", "window-minutes"
 KEYS = (START_KEY, MINUTES_KEY)
-MARKS = ("window", "elapsed_minutes", "remaining_minutes", "alerted", "cutoff", "mode", "published")
+MARKS = ("window", "elapsed_minutes", "remaining_minutes", "alerted", "published")
 HELD = ("claimed", "pr")
 UNSET = "unset"
 SPOKEN = "%d %B %H:%M UTC"
 BAD_START = "window-start takes now, off or a UTC time such as 2026-10-25T00:00:00Z"
 BAD_MINUTES = "window-minutes takes a whole number of minutes above 0"
-EFFECTS = {
-    "enforce": "stops new claims and asks every agent in flight to hand off",
-    "observe": "logs the claims it would stop and the hand offs it would ask",
-    "off": "is skipped",
-}
-NEXT = {
-    "enforce": "the agents in flight hand off and no new task starts until swarm set changes the window.",
-    "observe": "the gate only logged, so claims continue; set window-gate=deny to enforce the next cutoff.",
-    "off": "the gate is off, so claims continue.",
-}
+NEXT = "Claims continue; only swarm set changes the window."
 ALERT = (
-    "The run window on swarm {slug} ends at {end}, in {minutes}. At the cutoff the window gate, set to {mode}, "
-    "{effect}, and the swarm publishes the final state to the ledger and the watchdog. Only swarm set changes the "
-    "window. Close this item once you have looked."
+    "The run window on swarm {slug} ends at {end}, in {minutes}. At the cutoff the swarm publishes the final state to "
+    "the ledger and the watchdog; claims continue. Only swarm set changes the window. Close this item once you have "
+    "looked."
 )
-CUTOFF = "The run window {start} to {end} ended: new claims stop and {agents} in flight hand off: {names}."
-ASK = (
-    "The run window on swarm {slug} ended at {end}. Finish the step you are on, push any commits with agentihooks "
-    "swarm {slug} publish, write a Handoff v2 for task {task}, run agentihooks swarm {slug} handoff <doc> and stop. "
-    "No new task starts until swarm set changes the window."
-)
-STOPPED = "the run window ended at {end}, no new claims until swarm set changes the window"
-SHORT = {
-    "enforce": "Agents in flight hand off and claims stay stopped.",
-    "observe": "Claims continue; window-gate=deny enforces the next cutoff.",
-    "off": "Claims continue.",
-}
-NOTICE = "Run window ended {end}, gate {mode}. Full handoff: {watchdog}. Tasks: {counts}. In flight: {flying}. {next}"
+NOTICE = "Run window ended {end}. Full handoff: {watchdog}. Tasks: {counts}. In flight: {flying}. {next}"
 FINAL = (
-    "## Intent\nRun window on swarm {slug}, {start} to {end}, window gate {mode}.\n\n"
+    "## Intent\nRun window on swarm {slug}, {start} to {end}.\n\n"
     "## Done\nTasks by state: {counts}.\n\n"
     "## Stopped at\nIn flight at the cutoff: {flying}.\n\n"
     "## Decisions and promises\nOnly swarm set changes the window.\n\n"
@@ -65,15 +42,6 @@ FINAL = (
     "## Read first\n{read}\n\n"
     "<!-- handoff complete -->"
 )
-
-
-@dataclass(frozen=True)
-class WindowGate:
-    name: str = "window"
-    default_mode: str = "observe"
-
-
-GATE = WindowGate()
 
 
 def setting(window: dict, key: str, value: str, now_ms: int) -> dict:
@@ -117,18 +85,7 @@ def report(window: dict, now_ms: int) -> dict:
     }
 
 
-def claims_stopped(store, slug, config, now_ms: int) -> str:
-    bounds = span(config.window)
-    if bounds is None or now_ms < bounds[1]:
-        return ""
-    marks = hash_pages.picked(store.redis, store.key(slug, KEY), ("window", "mode"))
-    decided = marks.get("mode") if marks.get("window") == json.dumps(bounds) else None
-    if (decided or modes.configured(GATE, config.gates)) != "enforce":
-        return ""
-    return STOPPED.format(end=_spoken(bounds[1]))
-
-
-def step(slug, config, store, ledger, doc, now_ms) -> list[str]:
+def step(slug: str, config: SwarmConfig, store: RedisStore, ledger: Any, doc: dict, now_ms: int) -> list[str]:
     bounds = span(config.window)
     if bounds is None or now_ms < bounds[0]:
         return []
@@ -142,18 +99,15 @@ def step(slug, config, store, ledger, doc, now_ms) -> list[str]:
     if now_ms < bounds[1]:
         if bounds[1] > now_ms + ALERT_MINUTES * MINUTE_MS or "alerted" in marks:
             return []
-        told = _alert(slug, config, store, bounds, progress["remaining_minutes"])
+        told = _alert(slug, store, bounds, progress["remaining_minutes"])
         _save(store, key, marks, alerted=now_ms)
         return [told]
-    rows, actions = {row["id"]: row for row in doc.get("tasks") or []}, []
-    if "cutoff" not in marks:
-        mode = modes.configured(GATE, config.gates)
-        actions = _gate(slug, mode, store, rows, bounds, now_ms)
-        _save(store, key, marks, cutoff=now_ms, mode=mode)
-    if "published" not in marks:
-        actions.append(_publish(slug, marks["mode"], store, ledger, rows, bounds, config.watchdog_address))
-        _save(store, key, marks, published=now_ms)
-    return actions
+    if "published" in marks:
+        return []
+    rows = {row["id"]: row for row in doc.get("tasks") or []}
+    published = _publish(slug, store, ledger, rows, bounds, config.watchdog_address)
+    _save(store, key, marks, published=now_ms)
+    return [published]
 
 
 def in_flight(store, slug, rows: dict) -> list:
@@ -167,25 +121,25 @@ def in_flight(store, slug, rows: dict) -> list:
     ]
 
 
-def final(slug, mode, bounds, rows, flying) -> str:
+def final(slug: str, bounds: tuple[int, int], rows: dict, flying: list) -> str:
+    """The Handoff v2 the watchdog receives at the cutoff, naming every agent in flight."""
     return FINAL.format(
         slug=slug,
         start=_spoken(bounds[0]),
         end=_spoken(bounds[1]),
-        mode=modes.label(mode),
         counts=_counts(rows),
         flying="; ".join(f"{a.name} on {a.task} {rows[a.task].get('title', '')}".strip() for a in flying) or "none",
-        next=NEXT[mode],
+        next=NEXT,
         read="\n".join(f"- ledger:{slug}/tasks/{a.task}" for a in flying) or "None",
     )
 
 
-def notice(mode, bounds, rows, flying, watchdog="") -> str:
+def notice(bounds: tuple[int, int], rows: dict, flying: list, watchdog: str = "") -> str:
+    """The ledger notice at the cutoff, counting the agents in flight when naming them would not fit."""
     fields = {
         "end": _spoken(bounds[1]),
-        "mode": modes.label(mode),
         "counts": _counts(rows),
-        "next": SHORT[mode],
+        "next": NEXT,
         "watchdog": doc_report.address(watchdog),
     }
     text = NOTICE.format(flying=", ".join(f"{a.name} on {a.task}" for a in flying) or "none", **fields)
@@ -203,49 +157,22 @@ def _spoken(at_ms: int) -> str:
     return datetime.fromtimestamp(at_ms / 1000, UTC).strftime(SPOKEN)
 
 
-def _alert(slug, config, store, bounds, minutes):
-    mode, master = modes.configured(GATE, config.gates), seat_address(slug, MASTER)
-    end = _spoken(bounds[1])
-    text = ALERT.format(
-        slug=slug, end=end, minutes=_count(minutes, "minute"), mode=modes.label(mode), effect=EFFECTS[mode]
-    )
+def _alert(slug: str, store: RedisStore, bounds: tuple[int, int], minutes: int) -> str:
+    master, end = seat_address(slug, MASTER), _spoken(bounds[1])
+    text = ALERT.format(slug=slug, end=end, minutes=_count(minutes, "minute"))
     _send_once(store, master, text, f"{slug}:{KEY}:alert:{_ref(bounds)}")
     return f"run window: told {master} it ends at {end}"
 
 
-def _gate(slug, mode, store, rows, bounds, now_ms):
-    end, flying, actions = _spoken(bounds[1]), in_flight(store, slug, rows), []
-    if mode == "enforce":
-        for agent in flying:
-            text, ref = ASK.format(slug=slug, end=end, task=agent.task), f"{slug}:{KEY}:{_ref(bounds)}:{agent.task}"
-            _send_once(store, agent.name, text, ref, agent.task)
-    if mode != "off":
-        kind = "deny" if mode == "enforce" else "observe"
-        names = ", ".join(agent.name for agent in flying) or "none"
-        start = _spoken(bounds[0])
-        reason = CUTOFF.format(start=start, end=end, agents=_count(len(flying), "agent"), names=names)
-        opening = CUTOFF.split("{agents}")[0].format(start=start, end=end)
-        logged = any(
-            row.get("gate") == GATE.name and str(row.get("reason")).startswith(opening)
-            for row in gate_log.since(slug, bounds[1])
-        )
-        if not logged:
-            gate_log.append(slug, gate_log.Row.of(GATE.name, kind, Who(name=SENDER), reason=reason, now_ms=now_ms))
-        actions.append(f"run window: {kind} at the cutoff: {reason}")
-    if mode == "enforce":
-        actions.append(f"run window: asked {_count(len(flying), 'agent')} in flight to hand off")
-    return actions
-
-
-def _publish(slug, mode, store, ledger, rows, bounds, watchdog):
+def _publish(slug: str, store: RedisStore, ledger: Any, rows: dict, bounds: tuple[int, int], watchdog: str) -> str:
     flying = in_flight(store, slug, rows)
     _send_once(
         store,
         doc_report.address(watchdog),
-        final(slug, mode, bounds, rows, flying),
+        final(slug, bounds, rows, flying),
         f"{slug}:{KEY}:final:{_ref(bounds)}",
     )
-    ledger.notify(slug, notice(mode, bounds, rows, flying, watchdog))
+    ledger.notify(slug, notice(bounds, rows, flying, watchdog))
     return "run window: published the final state to the ledger and the watchdog"
 
 

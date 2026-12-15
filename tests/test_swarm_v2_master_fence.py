@@ -408,17 +408,15 @@ def test_refusals_are_counted_per_swarm(world):
     assert master_fence.measurements(world.redis, "other") == {"master_write_refusals_total": 0}
 
 
-def test_the_server_fences_master_writes_inside_the_talk_budget():
-    from scripts.gates import master_warrant, talk
+def test_the_server_fences_master_writes_inside_the_talk_budget() -> None:
+    from scripts.gates import talk
     from scripts.swarm_ledger import api_service
 
     gate = api_service.write_gate(SLUG)
 
-    protocol, warrant = gate.inner.inner, gate.inner.inner.inner
-    budget = warrant.inner
+    protocol, budget = gate.inner.inner, gate.inner.inner.inner
     assert (type(gate), gate.slug, type(budget), budget.slug) == (master_fence.Fence, SLUG, talk.Budget, SLUG)
     assert (type(protocol).__name__, protocol.slug) == ("Gate", SLUG)
-    assert (type(warrant), warrant.slug) == (master_warrant.Gate, SLUG)
 
 
 def test_the_api_publishes_decisions_after_the_write(monkeypatch):

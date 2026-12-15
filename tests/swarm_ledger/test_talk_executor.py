@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -117,24 +118,16 @@ def say_budget(rig):
         assert said.returncode == 0, said.stderr
 
 
-def test_the_write_past_the_budget_is_refused_until_a_push_lands(rig):
+@pytest.mark.feature("log-only-gates-removed")
+def test_a_write_past_the_budget_lands_and_is_counted_until_a_push_lands(rig: Any) -> None:
     rig.mode("enforce")
     say_budget(rig)
-    refused = rig.cli("followup", "add", "one more line")
-    assert refused.returncode != 0
-    assert f"talk refused: {ENG} made {BUDGET} talk writes since its last outcome" in refused.stderr
-    assert [(r["gate"], r["kind"], r["agent"]) for r in rig.rows()] == [("talk", "deny", ENG)]
-    pushed = rig.hook("git push -u origin feature")
-    assert pushed.returncode == 0, pushed.stderr
-    assert rig.redis.hgetall(f"{KEY_ROOT}:swarm:{SLUG}:progress:{ENG}").get("outcome") == "pushed"
     passed = rig.cli("followup", "add", "one more line")
     assert passed.returncode == 0, passed.stderr
     assert json.loads(passed.stdout) == {"followup": "add"}
-
-
-def test_observe_posts_the_line_and_logs_the_would_be_deny(rig):
-    rig.mode("observe")
-    say_budget(rig)
-    passed = rig.cli("followup", "add", "one more line")
-    assert passed.returncode == 0, passed.stderr
-    assert [(r["gate"], r["kind"]) for r in rig.rows()] == [("talk", "observe")]
+    assert rig.rows() == []
+    key = f"{KEY_ROOT}:swarm:{SLUG}:progress:{ENG}"
+    assert rig.redis.hgetall(key).get("talk") == str(BUDGET + 1)
+    pushed = rig.hook("git push -u origin feature")
+    assert pushed.returncode == 0, pushed.stderr
+    assert rig.redis.hgetall(key).get("outcome") == "pushed"

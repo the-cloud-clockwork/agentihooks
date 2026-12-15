@@ -1,7 +1,6 @@
 """Review post on a merge queue group commit link posts on each pull request the group tests."""
 
 import json
-from importlib import import_module
 
 import pytest
 
@@ -16,7 +15,6 @@ REPO = "https://github.com/o/r"
 GROUP = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c"
 BASE = "aaaabbbbccccddddeeeeffff0000111122223333"
 LINK = f"{REPO}/commit/{GROUP}"
-AUTHOR = Who(name="engineer@a1b2c3-0001", swarm=SLUG, task="t1")
 
 
 class GroupForge:
@@ -70,16 +68,6 @@ def test_a_pull_link_post_still_refuses_a_commit_link_and_posts_nothing() -> Non
     with pytest.raises(SwarmError, match=f"^not a change request URL: {LINK}$"):
         record.post(found, SLUG, forge, LINK, REVIEWER, "r1", ["First"])
     assert (forge.reads, forge.posts) == ([], [])
-
-
-@pytest.mark.feature("review-queue-group-post")
-def test_the_queue_gate_reads_no_review_for_a_head_whose_findings_sit_under_another_head() -> None:
-    gate = import_module("scripts.review.gate")
-    found = store()
-    record.post(found, SLUG, FakeForge(head=GROUP), URL, REVIEWER, "r1", ["First"])
-    own = gate.refusal(record.read(found, SLUG, URL, HEAD), SLUG, URL, HEAD, AUTHOR)
-    assert own.startswith(f"no independent review on head {HEAD[:12]} of {URL}")
-    assert "are unread: f1" in gate.refusal(record.read(found, SLUG, URL, GROUP), SLUG, URL, GROUP, AUTHOR)
 
 
 @pytest.mark.feature("review-queue-group-post")

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -40,7 +41,6 @@ def ledger_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("LEDGER_DIR", str(folder))
     monkeypatch.setattr(refocus, "STATE_DIR", tmp_path / "refocus-state")
     monkeypatch.delenv("AGENTIHOOKS_TARGET", raising=False)
-    monkeypatch.delenv("AGENTIHOOKS_REFOCUS_EVERY", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_REFOCUS_MAX_CHARS", raising=False)
     return folder
 
@@ -139,6 +139,30 @@ def test_a_bound_session_gets_the_block_again_after_compaction(bound, capsys):
     assert "Inject a refocus block." not in _pre(capsys)
 
 
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_a_compaction_start_redelivers_the_block_when_pre_compact_never_fired(
+    bound: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert "Inject a refocus block." in _prompt(capsys)
+    assert refocus.refocus_context("s1", "tool") == ""
+    assert "Inject a refocus block." in refocus.refocus_context("s1", "compact")
+    assert refocus.refocus_context("s1", "tool") == ""
+
+
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_each_compaction_after_a_pre_compact_one_still_gets_the_block_once(
+    bound: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert "Inject a refocus block." in _prompt(capsys)
+    refocus.mark_compacted("s1")
+    assert "Inject a refocus block." in refocus.refocus_context("s1", "compact")
+    assert refocus.refocus_context("s1", "compact") == ""
+    assert refocus.refocus_context("s1", "tool") == ""
+    assert "Inject a refocus block." in refocus.refocus_context("s1", "compact")
+    assert refocus.refocus_context("s1", "compact") == ""
+    assert refocus.refocus_context("s1", "prompt") == ""
+
+
 def test_each_tool_call_records_its_call_id_for_the_stall_clock(bound, monkeypatch, capsys):
     from scripts.swarm.health import activity
 
@@ -158,17 +182,27 @@ def test_an_unbound_session_gets_nothing(unbound, capsys):
     assert "Inject a refocus block." not in _pre(capsys)
 
 
-def test_an_unchanged_block_waits_for_the_window_and_a_changed_one_does_not(bound, monkeypatch, capsys):
-    monkeypatch.setenv("AGENTIHOOKS_REFOCUS_EVERY", "3")
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_the_block_never_repeats_on_a_tool_count_or_a_ledger_change(
+    bound: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert "Inject a refocus block." in _prompt(capsys)
-    assert "Inject a refocus block." not in _pre(capsys)
-    assert "Inject a refocus block." not in _pre(capsys)
-    assert "Inject a refocus block." in _pre(capsys)
+    assert not any("Inject a refocus block." in _pre(capsys) for _ in range(45))
     ledger = json.loads(json.dumps(LEDGER))
     ledger["tasks"][1]["description"] = "A sharper description."
     legacy_page.store(bound, "rig", ledger)
+    assert "A sharper description." not in _pre(capsys) + _prompt(capsys)
+    _compact()
     assert "A sharper description." in _pre(capsys)
-    assert "A sharper description." not in _pre(capsys)
+
+
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_a_sub_agent_tool_call_never_gets_the_block(bound: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    payload = {"session_id": "s1", "agent_id": "a1", "tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": "/"}
+    hook_manager.on_pre_tool_use(payload)
+    flush("PreToolUse")
+    assert "Inject a refocus block." not in capsys.readouterr().out
+    assert "Inject a refocus block." in _pre(capsys)
 
 
 def test_codex_receives_the_block_through_post_tool_use(bound, monkeypatch, capsys):
@@ -186,12 +220,14 @@ def test_a_missing_ledger_lets_the_tool_call_through_silently(bound, capsys):
 
 
 @pytest.mark.parametrize("target", ["claude", "codex"])
-def test_each_full_tool_call_counts_once_toward_the_window(bound, monkeypatch, capsys, target):
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_full_tool_calls_after_the_first_prompt_carry_no_block(
+    bound: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
     monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
-    monkeypatch.setenv("AGENTIHOOKS_REFOCUS_EVERY", "3")
     assert "Inject a refocus block." in _prompt(capsys)
     seen = ["Inject a refocus block." in _pre(capsys) + _post(capsys) for _ in range(6)]
-    assert seen == [False, False, True, False, False, True]
+    assert seen == [False] * 6
 
 
 def test_codex_receives_the_block_on_the_first_prompt(bound, monkeypatch, capsys):

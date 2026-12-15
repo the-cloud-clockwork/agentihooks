@@ -208,7 +208,7 @@ severity: info
 
 ### Refresh mechanism
 
-Brain content changes slowly. The adapter uses the persistent tool-call counter shared with enforcement cadence:
+Brain content changes slowly. The adapter uses the persistent per-session tool-call counter:
 
 1. Counter increments on every `PreToolUse`
 2. Every `BRAIN_REFRESH_TOOL_CALLS` tool calls (default: 20), the adapter re-reads the source

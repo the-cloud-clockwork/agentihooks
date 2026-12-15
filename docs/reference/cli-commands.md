@@ -292,7 +292,7 @@ agentihooks channel list
 
 ## `agentihooks enforcement`
 
-Manage recurring reminders injected every N tool calls. Global runtime entries live in `~/.agentihooks/enforcements.json`; `--local` scopes the operation to `<git-root>/.agentihooks/enforcements.json`.
+Manage reminders told once at session start and once after each compaction. The `cadence` argument is kept for compatibility and ignored; `list` shows it as such. Global runtime entries live in `~/.agentihooks/enforcements.json`; `--local` scopes the operation to `<git-root>/.agentihooks/enforcements.json`.
 
 ```bash
 agentihooks enforcement set "run tests before committing" 5
@@ -306,11 +306,11 @@ agentihooks enforcement clear [--local] [--id <id> | --tag <tag>]
 
 Every entry ends at its `ends_at`, seven days after it is set; only the operator sets a longer `--ttl` (`30d`, `12h`). The loader drops ended entries from every layer, and a bundle or profile entry without `ends_at` ends seven days after 15 December 2026. With a hive configured, a global `set` writes the root bundle's `enforcements.json` (commit and push it) and is refused without one; `list --local-only` exits 1 while a runtime entry exists, since hives never load the runtime store.
 
-`--local` requires a Git project. Local files use the same JSON schema and cadence behavior as the global store. AgentiHooks creates the resource directory on the first local `set`, never edits Git ignore configuration, and leaves the directory in place after `clear`.
+`--local` requires a Git project. Local files use the same JSON schema and delivery as the global store. AgentiHooks creates the resource directory on the first local `set`, never edits Git ignore configuration, and leaves the directory in place after `clear`.
 
 During injection, project-local entries are added to bundle, profile, and runtime entries. A matching local ID has highest precedence. The MCP tools take the same scope as `local=true`, resolved from the session's project directory (or an explicit `cwd`).
 
-`--matcher` limits an entry to matching tool calls (`bash`, `bash.git`, `edit+write`, `mcp`, `mcp__<server>`); its cadence then counts matching calls only. Grammar: [Conditions](../hooks/conditions.md#matcher-grammar).
+`--matcher` limits an entry to matching tool calls (`bash`, `bash.git`, `edit+write`, `mcp`, `mcp__<server>`); it is then told on its first matching call and once more on its first matching call after each compaction. Grammar: [Conditions](../hooks/conditions.md#matcher-grammar).
 
 `--type rule --path <file>` stores the canonical absolute path and reads the
 complete current UTF-8 file on every injection. Relative CLI paths resolve from

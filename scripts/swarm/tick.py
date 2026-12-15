@@ -170,11 +170,9 @@ from scripts.tick.steps.observe import (  # noqa: F401
 )
 from scripts.tick.steps.place import (  # noqa: F401
     _admission,
-    _claim_cap,
     _free_seat,
     _hold,
     _host_full,
-    _lives_spent,
     _release_hive_launch,
     _settle_admission,
     _spend_host,

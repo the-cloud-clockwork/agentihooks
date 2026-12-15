@@ -40,22 +40,34 @@ def _recycle_isolated(monkeypatch, tmp_path):
 
 
 @pytest.mark.feature("quick-swarm")
-def test_a_quick_member_gets_its_block_on_the_first_prompt_and_then_on_cadence(tmp_path):
+def test_a_quick_member_gets_its_block_on_the_first_prompt_only(tmp_path: Path) -> None:
     environ = _quick(tmp_path)
     first = quick_swarm.refocus("s1", "prompt", environ)
     assert first.startswith("QUICK SWARM") and "eng-1 of quick swarm quick-abc" in first
     assert quick_swarm.refocus("s1", "prompt", environ) == ""
-    calls = [quick_swarm.refocus("s1", "tool", environ) for _ in range(quick_swarm.EVERY)]
-    assert calls[:-1] == [""] * (quick_swarm.EVERY - 1) and calls[-1] == first
+    assert [quick_swarm.refocus("s1", "tool", environ) for _ in range(45)] == [""] * 45
 
 
-def test_the_block_returns_after_compaction_and_when_it_changes(tmp_path):
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_the_block_returns_after_compaction_and_not_when_it_changes(tmp_path: Path) -> None:
     environ = _quick(tmp_path)
     first = quick_swarm.refocus("s1", "prompt", environ)
-    assert quick_swarm.refocus("s1", "compact", environ) == first
     paths.plan(tmp_path, "eng-1").write_text("- [ ] build\n")
-    changed = quick_swarm.refocus("s1", "tool", environ)
-    assert changed and changed != first and "next: build" in changed
+    assert quick_swarm.refocus("s1", "tool", environ) == ""
+    compacted = quick_swarm.refocus("s1", "compact", environ)
+    assert compacted and compacted != first and "next: build" in compacted
+    assert quick_swarm.refocus("s1", "tool", environ) == ""
+
+
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_each_compaction_tells_the_quick_block_once(tmp_path: Path) -> None:
+    environ = _quick(tmp_path)
+    assert quick_swarm.refocus("s1", "prompt", environ)
+    assert quick_swarm.refocus("s1", "compact", environ)
+    assert quick_swarm.refocus("s1", "compact", environ) == ""
+    assert quick_swarm.refocus("s1", "tool", environ) == ""
+    assert quick_swarm.refocus("s1", "compact", environ)
+    assert quick_swarm.refocus("s1", "prompt", environ) == ""
 
 
 def test_a_session_outside_any_quick_swarm_gets_nothing(tmp_path):

@@ -1,0 +1,20 @@
+{
+  "id": "no-forced-progress",
+  "origin": "inventory",
+  "behaviour": "A ledger bound session is never nudged nor held at Stop for tool calls made without recording progress: the PostToolUse progress nudge, the tool calls since progress Stop reason and the nudge_after_calls and stop_after_calls policy keys are gone, and a stored policy carrying them is ignored. Unhandled operator events still block the Stop up to stop_blocks times. A push, an opened pull request, another outcome, a ledger write or a live declared wait of this agent restarts the stop budget; an expired, unreadable or another agent's wait does not, and plan mode still holds the Stop.",
+  "seam": "scripts.swarm_ledger.ledger_hook.on_tool, scripts.swarm_ledger.ledger_hook.stop_reasons, scripts.swarm_ledger.ledger_hook.on_stop, scripts.swarm_ledger.ledger_gate.policy",
+  "tests": [
+    "tests/swarm_ledger/test_hook_progress.py::test_tool_calls_without_progress_never_nudge_or_block_the_stop",
+    "tests/swarm_ledger/test_hook_progress.py::test_unhandled_operator_events_still_block_the_stop",
+    "tests/swarm_ledger/test_hook_progress.py::test_a_push_records_the_outcome_and_restarts_the_stop_budget",
+    "tests/swarm_ledger/test_hook_progress.py::test_an_outcome_restarts_the_stop_budget",
+    "tests/swarm_ledger/test_hook_progress.py::test_a_ledger_write_restarts_the_stop_budget",
+    "tests/swarm_ledger/test_hook_progress.py::test_stop_holds_while_plan_mode_is_on",
+    "tests/swarm_ledger/test_hook_progress.py::test_a_live_declared_wait_restarts_the_stop_budget",
+    "tests/swarm_ledger/test_hook_progress.py::test_an_expired_wait_keeps_the_stop_budget",
+    "tests/swarm_ledger/test_hook_progress.py::test_another_agents_wait_keeps_the_stop_budget",
+    "tests/swarm_ledger/test_hook_progress.py::test_a_wait_one_millisecond_in_the_future_still_holds",
+    "tests/swarm_ledger/test_hook_progress.py::test_an_unreadable_or_incomplete_wait_keeps_the_stop_budget",
+    "tests/swarm_ledger/test_hook.py::TestGate::test_work_without_recording_never_blocks_stop"
+  ]
+}

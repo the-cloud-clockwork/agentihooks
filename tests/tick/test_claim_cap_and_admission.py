@@ -1,5 +1,5 @@
-"""Direct coverage of place._settle_admission's gate activation and _claim_cap's unblocked-update branch, plus
-common._settle_exit's coordination-port path, restored from the deleted spawn-step test suite."""
+"""Direct coverage of place._settle_admission's gate activation, plus common._settle_exit's coordination-port path,
+restored from the deleted spawn-step test suite."""
 
 from types import SimpleNamespace
 from typing import Any
@@ -35,22 +35,6 @@ def test_settle_admission_does_nothing_without_a_held_reservation(monkeypatch: p
     agent = SimpleNamespace(task="t1")
 
     assert place._settle_admission("sw", "runtime", agent) is None
-
-
-def test_claim_cap_returns_blank_when_the_guarded_update_leaves_the_task_not_blocked() -> None:
-    store = SimpleNamespace(
-        claims=lambda slug, task_id: place.claim_cap.CAP,
-        config=lambda slug: SimpleNamespace(gates={}),
-        handoff_envelope=lambda slug, task_id: {"reason": "quota"},
-        launches=lambda slug, task=None: [],
-    )
-    ledger = SimpleNamespace(update_task=lambda slug, task_id, patch, if_state: {"state": "claimed"})
-    rows: dict[str, Any] = {"t1": {"id": "t1", "state": "open"}}
-
-    said = place._claim_cap("sw", store, ledger, rows, {"id": "t1"})
-
-    assert said == ""
-    assert rows["t1"]["state"] == "claimed"
 
 
 def test_a_dropped_spawn_claim_releases_through_coordination_and_settles_through_the_inbox() -> None:

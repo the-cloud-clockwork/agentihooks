@@ -9,6 +9,7 @@ from collections.abc import Collection
 from itertools import groupby
 from typing import Any
 
+from scripts.swarm_ledger import ports
 from scripts.swarm_ledger.op_context import OpContext
 
 LIMITS = {"comment": 50, "chat": 100, "item": 40, "priority": 20}
@@ -69,7 +70,11 @@ def problems(text: str, kind: str, long: bool = False, task_ids: Collection[str]
     return found
 
 
-def check(text, kind, long=False, task_ids=()):
+def check(text: str, kind: str, long: bool = False, task_ids: Collection[str] = (), by: str = "") -> None:
+    """Refuse text that breaks the plain words rules or the word limit of its kind; a master lane author's text
+    passes unchecked."""
+    if ports.swarm().naming.master_lane(by):
+        return
     found = problems(text, kind, long, task_ids)
     if found:
         raise ValueError(

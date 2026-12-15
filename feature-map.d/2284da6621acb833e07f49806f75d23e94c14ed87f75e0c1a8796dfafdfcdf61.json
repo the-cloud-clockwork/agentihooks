@@ -1,0 +1,11 @@
+{
+  "id": "master-writes-without-warrant",
+  "origin": "inventory",
+  "behaviour": "The master warrant gate is gone: a master or slave seat's learned note, ledger comment and follow up land without a merged pull request, release, operator quote or dated incidents, the swarm gates catalog offers no warrant key and a stored warrant mode is ignored, and swarm status counts no warrant refusals. A canon note still needs its own warrant.",
+  "seam": "scripts.swarm.learned_cli.learn, scripts.gates.catalog.defaults, scripts.gates.catalog.current, scripts.swarm_ledger.api_service.write_gate",
+  "tests": [
+    "tests/gates/test_master_writes_unwarranted.py::test_the_master_warrant_gate_is_gone_from_the_code_and_the_catalog",
+    "tests/gates/test_master_writes_unwarranted.py::test_a_master_note_naming_one_incident_is_written",
+    "tests/gates/test_master_writes_unwarranted.py::test_canon_still_needs_its_warrant"
+  ]
+}

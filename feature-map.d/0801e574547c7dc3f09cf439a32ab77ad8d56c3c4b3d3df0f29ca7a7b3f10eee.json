@@ -1,0 +1,17 @@
+{
+  "id": "enforcement-told-once",
+  "origin": "inventory",
+  "behaviour": "Each enforcement is told once at session start and once after each compaction, never on a tool call or prompt cadence: after the session start delivery later tool calls, post tool calls and prompts carry none of them; a PreCompact or a compact start clears the session's told IDs, so the compact start, or the next prompt or tool call, tells every enforcement once more; an enforcement with a tool matcher is told on its first matching call and once more on its first matching call after each compaction; a sub agent is told every enforcement once at SubagentStart, its told IDs keyed by session and agent id, forgotten at its SubagentStop and with every other sub agent of the session at SessionEnd, so many sub agents never evict a long lived parent's told IDs; and an ID is marked told only when its whole banner is in the pre tool context that went out, so a banner the context budget left out or shortened is told on the next call. The cadence field is still accepted and stored but schedules nothing.",
+  "seam": "hooks.context.enforcement.get_session_start_enforcements, hooks.context.enforcement.get_pretool_enforcements, hooks.context.enforcement.get_posttool_enforcements, hooks.context.enforcement.get_user_prompt_enforcements, hooks.hook_manager.on_pre_compact, hooks.context.enforcement.inject_at_start, hooks.context.enforcement.pretool_blocks, hooks.context.enforcement.claim_told, hooks.hook_manager.on_subagent_start, hooks.context.enforcement.forget_sub_agent, hooks.context.enforcement.reset_session_delivery, hooks.hook_manager.on_subagent_stop",
+  "tests": [
+    "tests/test_enforcement.py::TestToldOnce::test_a_rule_told_at_start_never_repeats_on_tool_calls_or_prompts",
+    "tests/test_enforcement.py::TestToldOnce::test_each_compaction_tells_every_rule_once_more",
+    "tests/test_enforcement.py::TestToldOnce::test_a_matcher_rule_is_told_on_its_first_match_and_once_after_compaction",
+    "tests/test_enforcement.py::TestToldOnce::test_a_sub_agent_is_told_its_enforcements_once_at_its_start",
+    "tests/test_enforcement.py::TestToldOnce::test_a_compact_start_without_a_pre_compact_tells_every_rule_once_more",
+    "tests/test_enforcement.py::TestToldOnce::test_a_banner_the_budget_left_out_is_told_on_the_next_call",
+    "tests/test_enforcement.py::TestToldOnce::test_a_stopping_sub_agent_forgets_only_its_own_told_ids",
+    "tests/test_enforcement.py::TestToldOnce::test_session_end_forgets_the_session_and_every_sub_agent_of_it",
+    "tests/test_enforcement.py::TestToldOnce::test_a_parent_stays_told_through_many_sub_agent_starts_and_stops"
+  ]
+}

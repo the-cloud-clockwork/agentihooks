@@ -19,7 +19,7 @@ NOTHING = "No priority waits on {target} to clear."
 CLEARED = "The priority on {target} is already cleared and returns only when its ask changes."
 
 
-def check(op):
+def check(op: dict[str, Any]) -> None:
     by = op.get("by")
     if by is not None and (not isinstance(by, str) or not AUTHOR_RE.match(by) or by == "operator"):
         raise ValueError("by must be an agent name")
@@ -28,7 +28,7 @@ def check(op):
             raise ValueError("priorities are added by agents")
         if not ITEM_RE.match(str(op.get("item"))) or not isinstance(op.get("text"), str) or not op["text"].strip():
             raise ValueError("priority needs item <list>/<id> and text")
-        ledger_comments.check(op["text"], "priority")
+        ledger_comments.check(op["text"], "priority", by=by)
     elif not isinstance(op.get("target"), str) or not op["target"]:
         raise ValueError("priority_clear needs target: a priority id or all")
     elif "reason" in op and (not isinstance(op["reason"], str) or not op["reason"].strip()):

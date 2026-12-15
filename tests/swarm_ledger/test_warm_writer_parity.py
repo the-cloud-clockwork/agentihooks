@@ -19,7 +19,7 @@ import psycopg2
 import pytest
 
 from hooks import _redis
-from scripts.gates import progress, talk
+from scripts.gates import talk
 from scripts.swarm_ledger import (
     api_service,
     ledger_server,
@@ -39,7 +39,6 @@ SHARED = ["postgres"] if URL else []
 CONTENT = {"title": "Parity", "overview": "o", "sources": [], "phases": [{"title": "One", "description": "d"}]}
 THREAD = "phases/p1/comments"
 STALE = "0" * 64
-WORKER = "engineer@323133-0440"
 CLOCKS = frozenset({"at", "time"})
 TASK = {
     "op": "task_add",
@@ -52,7 +51,6 @@ TASK = {
 }
 REPEAT = {**TASK, "id": "parity-repeat", "task": "t2"}
 COMMENT = {"op": "add", "id": "parity-comment", "by": "swarm", "thread": THREAD, "text": "Landed"}
-TALK = {"op": "add", "id": "parity-talk", "by": WORKER, "thread": THREAD, "text": "Beyond the budget"}
 SLIPPED = {"op": "add", "id": "parity-slipped", "by": "swarm", "thread": THREAD, "text": "Slipped in"}
 ACK = {"op": "events_ack", "id": "parity-ack", "by": "swarm", "rev": 1}
 MATCH = {"kind": "task", "id": "t1", "title": "Parity task", "state": "open", "rank": None, "phase_title": "One"}
@@ -253,27 +251,10 @@ def duplicated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ledger_task_duplicates, "find", lambda doc, adds, kind="task": [MATCH] * len(adds))
 
 
-class Spent:
-    """Progress marks of a worker that spent its talk budget after its last outcome."""
-
-    def read(self, agent: str) -> progress.Mark:
-        """The worker's marks: an outcome, then the whole budget talked."""
-        return progress.Mark(1, "pushed", talk.BUDGET)
-
-
-def over_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the write gate's talk budget enforce on a worker that has spent it."""
-    monkeypatch.setattr(talk.Budget, "_marks", lambda self: ("enforce", Spent()))
-    monkeypatch.setattr(talk.Budget, "_exempt", lambda self, doc, by, ctx: False)
-
-
 REFUSALS = {
     "schema": Refusal("", (COMMENT,), 400, '"code": "schema_invalid"', identified=False),
     "authority": Refusal("eng@ab-1", (COMMENT,), 403, '"code": "forbidden"'),
     "duplicate": Refusal("", (REPEAT,), 200, 'task t2 repeats task t1 \\"Parity task\\"', arm=duplicated),
-    "write-gate": Refusal(
-        "", (TALK,), 200, f"{talk.REFUSED}: {WORKER} made {talk.BUDGET} talk writes", arm=over_budget
-    ),
     "revision": Refusal("", (COMMENT,), 409, '"code": "revision_conflict"', stale=True),
 }
 

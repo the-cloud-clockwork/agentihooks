@@ -210,7 +210,7 @@ def check(op: dict[str, Any]) -> None:
         gain = op.get("gain", 0)
         if isinstance(gain, bool) or not isinstance(gain, (int, float)) or gain < 0:
             raise ValueError("gain must be a nonnegative number")
-        ledger_comments.check(op["title"], "item")
+        ledger_comments.check(op["title"], "item", by=by)
         return
     fields = op.get("fields")
     if not ITEM_RE.match(str(op.get("item"))) or not isinstance(fields, dict) or not fields:

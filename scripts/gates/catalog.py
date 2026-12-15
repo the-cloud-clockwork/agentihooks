@@ -1,20 +1,15 @@
 """Every swarm gate by name with its default mode: the keys swarm set takes and the controls the ledger page shows."""
 
-from scripts.gates import master_warrant, modes, talk
-from scripts.gates.claims import GATE as CLAIMS
+from scripts.gates import modes
 from scripts.gates.enforcement import ENFORCEMENTS
 from scripts.gates.entry import GATES
 
 
 def defaults() -> dict[str, str]:
-    from scripts.swarm.run_window import GATE as WINDOW
     from scripts.swarm.trace_plan import GATE as TRACE_PLAN
 
-    gates = {**GATES, CLAIMS.name: CLAIMS, TRACE_PLAN.name: TRACE_PLAN, WINDOW.name: WINDOW, **ENFORCEMENTS}
-    return {name: gate.default_mode for name, gate in gates.items()} | {
-        talk.NAME: talk.DEFAULT_MODE,
-        master_warrant.NAME: master_warrant.DEFAULT_MODE,
-    }
+    gates = {**GATES, TRACE_PLAN.name: TRACE_PLAN, **ENFORCEMENTS}
+    return {name: gate.default_mode for name, gate in gates.items()}
 
 
 def current(gates):

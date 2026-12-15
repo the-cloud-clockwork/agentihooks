@@ -9,6 +9,7 @@ comment listing every attempt, the critic resolution and the blocker reason.
 import hashlib
 import re
 from collections.abc import Callable
+from typing import Any
 
 from scripts.swarm_ledger import ledger_freezes, ports
 from scripts.swarm_ledger.op_context import OpContext
@@ -108,7 +109,7 @@ def digest(prompt: str) -> str:
     return hashlib.sha256(prompt.encode()).hexdigest()
 
 
-def check(op):
+def check(op: dict[str, Any]) -> None:
     if set(op) - {"op", "id", "by", *FIELDS[op["op"]]}:
         raise ValueError(f"{op['op']} takes only by {' '.join(FIELDS[op['op']])}")
     by = op.get("by")
@@ -124,7 +125,7 @@ def check(op):
     if op["op"] == "blocker_escalate":
         import ledger_comments
 
-        ledger_comments.check(_priority_text(op["reason"]), "priority")
+        ledger_comments.check(_priority_text(op["reason"]), "priority", by=by)
 
 
 def _priority_text(reason: str) -> str:

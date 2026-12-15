@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -7,8 +7,7 @@ import pytest
 from hooks.context import project_cache, task_context
 from hooks.memory.api.ingest import Grant
 from hooks.observability import consultation
-from scripts.gates import brain, entry
-from scripts.gates.base import Call, Who
+from scripts.gates import brain
 from scripts.swarm_v2.keyspace import Namespace
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/swarm_v2/consultation-effectiveness.json"
@@ -52,7 +51,8 @@ def delivery(name="useful", **changes):
     }
 
 
-def test_a_fixture_separates_delivery_reference_and_reviewed_usefulness(world):
+@pytest.mark.feature("log-only-gates-removed")
+def test_a_fixture_separates_delivery_reference_and_reviewed_usefulness(world: tuple) -> None:
     metrics, grant, operator, _, _, _ = world
     for row in INPUTS["cases"][:2]:
         identifier = metrics.record(grant, row["name"], delivery(row["name"]))
@@ -75,7 +75,6 @@ def test_a_fixture_separates_delivery_reference_and_reviewed_usefulness(world):
     assert report["context_referenced"] == 1
     assert report["operator_reviewed_useful"] == 1
     assert report["operator_reviewed_irrelevant"] == 1
-    assert report["brain_gate_false_block_rate"] is None
     assert report["correlations"][0]["references"] == 1
 
 
@@ -141,71 +140,6 @@ def test_b_scope_and_operator_authority_come_from_grants(world):
     assert other.report(foreign)["context_delivered"] == 0
 
 
-def test_a_reviewed_gate_false_blocks_and_missed_opportunities(world):
-    metrics, grant, operator, _, _, _ = world
-    denied = metrics.record(
-        grant,
-        "denied",
-        {
-            "kind": "gate",
-            "session": grant.principal,
-            "task": "fixture-task",
-            "context": "missing",
-            "purpose": "task_transition",
-            "gate_result": "deny",
-            "receipt_age_seconds": None,
-        },
-    )
-    allowed = metrics.record(
-        grant,
-        "allowed",
-        {
-            "kind": "gate",
-            "session": grant.principal,
-            "task": "fixture-task",
-            "context": "missing",
-            "purpose": "task_transition",
-            "gate_result": "allow",
-            "receipt_age_seconds": None,
-        },
-    )
-    metrics.review(operator, denied, {"false_block": True})
-    metrics.review(operator, allowed, {"missed_opportunity": True})
-    assert metrics.report(grant)["brain_gate_false_block_rate"] == 1.0
-    assert metrics.report(grant)["operator_reviewed_missed_opportunities"] == 1
-    assert metrics.report(grant)["operator_overrides"] == 0
-
-
-@pytest.mark.parametrize("mode,result,code", [("enforce", "deny", 2), ("observe", "observe", 0)])
-def test_c_gate_modes_keep_outcomes_without_changing_behavior(world, monkeypatch, mode, result, code):
-    metrics, grant, _, _, _, _ = world
-    who = Who(name="fixture-worker", swarm="fixture-swarm", task="fixture-task")
-    monkeypatch.setattr(entry.Who, "from_env", lambda env: who)
-    monkeypatch.setattr(entry.modes, "swarm_gates", lambda *args: {})
-    monkeypatch.setattr(entry.modes, "mode", lambda *args: mode)
-    monkeypatch.setattr(entry.lift, "lifted", lambda *args: False)
-    monkeypatch.setattr(entry.lift, "held", lambda *args, **kwargs: False)
-    monkeypatch.setattr(entry, "_record", lambda *args: None)
-    call = Call("Write", {"content": "sensitive full prompt"}, session=grant.principal)
-    assert entry.evaluate(brain.BrainGate(receipts=lambda _: {}, clock=lambda: NOW), call, environ={}) == code
-    assert metrics.report(grant)["gate_results"] == {result: 1}
-    assert "sensitive full prompt" not in json.dumps(metrics.events(grant))
-
-
-def test_a_operator_lift_is_recorded_separately_from_a_false_block(world, monkeypatch):
-    metrics, grant, _, _, _, _ = world
-    monkeypatch.setattr(entry.Who, "from_env", lambda env: Who(swarm="fixture-swarm", task="fixture-task"))
-    monkeypatch.setattr(entry.modes, "swarm_gates", lambda *args: {})
-    monkeypatch.setattr(entry.modes, "mode", lambda *args: "enforce")
-    monkeypatch.setattr(entry.lift, "lifted", lambda *args: True)
-    monkeypatch.setattr(entry, "_record", lambda *args: None)
-    call = Call("Write", session=grant.principal)
-    assert entry.evaluate(brain.BrainGate(receipts=lambda _: {}), call, environ={}) == 0
-    report = metrics.report(grant)
-    assert report["operator_overrides"] == 1
-    assert report["brain_gate_false_block_rate"] is None
-
-
 def test_c_outage_recovery_replay_and_observe_rollback_retain_history(world):
     metrics, grant, operator, _, path, namespace = world
     failed = f"{project_cache.UNREACHABLE} unavailable"
@@ -260,43 +194,16 @@ def test_b_telemetry_failure_does_not_change_context_delivery(world, monkeypatch
     assert "private error contents" not in caplog.text
 
 
+@pytest.mark.feature("log-only-gates-removed")
 @pytest.mark.parametrize("damaged", [{"purpose": "task"}, {"at": "private corrupt value"}])
-def test_b_damaged_receipt_metrics_never_change_delivery_or_gate_decisions(world, monkeypatch, caplog, damaged):
+def test_b_damaged_receipt_metrics_never_change_delivery(
+    world: tuple, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, damaged: dict
+) -> None:
     _, grant, _, _, _, _ = world
     monkeypatch.setattr(task_context, "consultation", lambda _: damaged)
     assert task_context.offer(grant.principal, "PreToolUse", "context", injectable=True) == "context"
-    who = Who(swarm="fixture-swarm", task="fixture-task")
-    monkeypatch.setattr(entry.Who, "from_env", lambda env: who)
-    monkeypatch.setattr(entry.modes, "swarm_gates", lambda *args: {})
-    monkeypatch.setattr(entry.modes, "mode", lambda *args: "enforce")
-    monkeypatch.setattr(entry.lift, "lifted", lambda *args: False)
-    monkeypatch.setattr(entry.lift, "held", lambda *args, **kwargs: False)
-    monkeypatch.setattr(entry, "_record", lambda *args: None)
-    assert (
-        entry.evaluate(brain.BrainGate(receipts=lambda _: {}), Call("Write", session=grant.principal), environ={}) == 2
-    )
-    assert caplog.text.count("consultation metrics unavailable") == 2
+    assert caplog.text.count("consultation metrics unavailable") == 1
     assert "private corrupt value" not in caplog.text
-
-
-def test_b_gate_exceptions_keep_fail_open_outcome_without_private_details(world, monkeypatch):
-    metrics, grant, _, _, _, _ = world
-    who = Who(swarm="fixture-swarm", task="fixture-task")
-    monkeypatch.setattr(entry.Who, "from_env", lambda env: who)
-    monkeypatch.setattr(entry.modes, "swarm_gates", lambda *args: {})
-    monkeypatch.setattr(entry.modes, "mode", lambda *args: "enforce")
-    logs = []
-    monkeypatch.setattr(entry, "_record", lambda who, row, home: logs.append(asdict(row)))
-    gate = brain.BrainGate()
-
-    def unavailable(*args):
-        raise RuntimeError("private exception contents")
-
-    monkeypatch.setattr(gate, "decide", unavailable)
-    assert entry.evaluate(gate, Call("Write", session=grant.principal), environ={}) == 0
-    assert metrics.report(grant)["gate_results"] == {"fail-open": 1}
-    assert "private exception contents" not in json.dumps(logs)
-    assert logs[0]["reason"] == "gate evaluation failed"
 
 
 def test_c_absent_refresh_after_a_current_delivery_is_not_a_failure(world):
@@ -324,7 +231,9 @@ def test_c_absent_refresh_after_a_current_delivery_is_not_a_failure(world):
         ({"context": 123}, ValueError, "invalid consultation identifier"),
     ],
 )
-def test_b_invalid_metadata_rejects_before_persistence(world, changes, error, message):
+def test_b_invalid_metadata_rejects_before_persistence(
+    world: tuple, changes: dict, error: type[Exception], message: str
+) -> None:
     metrics, grant, _, _, _, _ = world
     metrics.record(grant, "baseline", delivery())
     before = metrics.events(grant)
@@ -371,8 +280,9 @@ def test_c_nested_store_and_order_independent_replay(world):
     assert len(metrics.events(grant)) == 1
 
 
-@pytest.mark.parametrize("assessment", [{}, {"private": True}])
-def test_b_review_fields_are_closed(world, assessment):
+@pytest.mark.feature("log-only-gates-removed")
+@pytest.mark.parametrize("assessment", [{}, {"private": True}, {"false_block": True}, {"missed_opportunity": True}])
+def test_b_review_fields_are_closed(world: tuple, assessment: dict) -> None:
     metrics, grant, operator, _, _, _ = world
     identifier = metrics.record(grant, "baseline", delivery())
     before = metrics.events(grant)
@@ -411,35 +321,6 @@ def test_b_usefulness_requires_delivery_and_valid_ruling(world, outcome, assessm
     assert str(raised.value) == "usefulness requires delivered context and a valid assessment"
 
 
-@pytest.mark.parametrize(
-    "result,assessment",
-    [
-        ("deny", {"false_block": 1}),
-        ("allow", {"false_block": True}),
-        ("allow", {"missed_opportunity": 1}),
-        ("deny", {"missed_opportunity": True}),
-    ],
-)
-def test_b_gate_rulings_require_matching_outcomes_and_booleans(world, result, assessment):
-    metrics, grant, operator, _, _, _ = world
-    identifier = metrics.record(
-        grant,
-        "gate",
-        {
-            "kind": "gate",
-            "session": grant.principal,
-            "task": "fixture-task",
-            "context": "missing",
-            "purpose": "task_transition",
-            "gate_result": result,
-            "receipt_age_seconds": None,
-        },
-    )
-    with pytest.raises(ValueError) as raised:
-        metrics.review(operator, identifier, assessment)
-    assert str(raised.value) == "invalid gate assessment"
-
-
 def test_b_a_different_delivered_context_cannot_authorize_a_reference(world):
     metrics, grant, _, _, _, _ = world
     metrics.record(grant, "delivered", delivery())
@@ -459,31 +340,12 @@ def test_b_a_different_delivered_context_cannot_authorize_a_reference(world):
     assert str(raised.value) == "reference requires delivered context"
 
 
-def test_a_reports_review_denominators_and_opaque_correlation_fields(world):
+@pytest.mark.feature("log-only-gates-removed")
+def test_a_reports_review_denominators_and_opaque_correlation_fields(world: tuple) -> None:
     metrics, grant, operator, _, _, _ = world
     for name, usefulness in (("one", "useful"), ("two", "useful"), ("three", "irrelevant"), ("four", "unknown")):
         identifier = metrics.record(grant, name, delivery(name, retrieval="empty"))
         metrics.review(operator, identifier, {"usefulness": usefulness})
-    for result, assessment in (
-        ("deny", {"false_block": True}),
-        ("deny", {"false_block": False}),
-        ("observe", {"missed_opportunity": True}),
-        ("lifted", {"missed_opportunity": False}),
-    ):
-        identifier = metrics.record(
-            grant,
-            json.dumps([result, assessment]),
-            {
-                "kind": "gate",
-                "session": grant.principal,
-                "task": "fixture-task",
-                "context": "missing",
-                "purpose": "task_transition",
-                "gate_result": result,
-                "receipt_age_seconds": None,
-            },
-        )
-        metrics.review(operator, identifier, assessment)
     metrics.record(
         grant,
         "reference",
@@ -500,8 +362,7 @@ def test_a_reports_review_denominators_and_opaque_correlation_fields(world):
     assert report["context_delivered"] == 4
     assert report["operator_reviewed_useful"] == 2
     assert report["operator_reviewed_irrelevant"] == 1
-    assert report["brain_gate_false_block_rate"] == 0.5
-    assert report["operator_reviewed_missed_opportunities"] == 1
+    assert not {"brain_gate_false_block_rate", "operator_overrides", "gate_results"} & report.keys()
     assert report["correlations"] == [
         {
             "incident": consultation.key(metrics.namespace, "incident", "incident"),
@@ -536,21 +397,6 @@ def test_a_hook_outcome_metadata_preserves_session_and_pack(world, monkeypatch, 
     assert row["retrieval"] == ("missing" if outcome == "missing" else "delivered")
     report = metrics.report(grant)
     assert report["context_delivery_failures"] == int(outcome in {"disabled", "unsupported_event", "missing"})
-
-
-@pytest.mark.parametrize("mode,expected", [("off", "off"), ("enforce", "allow")])
-def test_a_gate_off_and_allow_are_observed(world, monkeypatch, mode, expected):
-    from types import SimpleNamespace
-
-    metrics, grant, _, _, _, _ = world
-    who = Who(name="fixture-worker", swarm="fixture-swarm", task="fixture-task")
-    monkeypatch.setattr(entry.Who, "from_env", lambda env: who)
-    monkeypatch.setattr(entry.modes, "swarm_gates", lambda *args: {})
-    monkeypatch.setattr(entry.modes, "mode", lambda *args: mode)
-    gate = brain.BrainGate()
-    monkeypatch.setattr(gate, "decide", lambda *args: SimpleNamespace(allowed=True, reason="consulted"))
-    assert entry.evaluate(gate, Call("Write", session=grant.principal), environ={}) == 0
-    assert metrics.report(grant)["gate_results"] == {expected: 1}
 
 
 @pytest.mark.parametrize("project", ["", "unknown"])

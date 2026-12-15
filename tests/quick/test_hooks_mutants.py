@@ -1,4 +1,3 @@
-import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -135,7 +134,8 @@ def _refocus_state_path(home: Path, session_id: str) -> Path:
     return home / quick_swarm.STATE_DIR / f"{session_id}.json"
 
 
-def test_refocus_cadence_tracks_this_sessions_exact_calls_and_at(
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_refocus_state_records_this_sessions_delivery_and_compaction_resends(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from scripts.quick import member as quick_member_mod
@@ -145,25 +145,16 @@ def test_refocus_cadence_tracks_this_sessions_exact_calls_and_at(
     monkeypatch.setattr(quick_member_mod, "find", lambda environ: SimpleNamespace())
     monkeypatch.setattr(quick_seeds_mod, "block", lambda found: "BLOCK")
     monkeypatch.setattr(quick_paths_mod, "home", lambda environ: tmp_path)
-    digest = hashlib.sha256(b"BLOCK").hexdigest()
     state_path = _refocus_state_path(tmp_path, "s1")
-    state_path.parent.mkdir(parents=True)
 
-    state_path.write_text(json.dumps({"hash": digest, "calls": 39, "at": 25}))
-    assert quick_swarm.refocus("s1", "tool", {}) == ""
-    assert json.loads(state_path.read_text()) == {"hash": digest, "calls": 40, "at": 25}
-
-    state_path.write_text(json.dumps({"hash": digest, "calls": 5}))
-    assert quick_swarm.refocus("s1", "tool", {}) == ""
-    assert json.loads(state_path.read_text()) == {"hash": digest, "calls": 6, "at": 0}
-
-    state_path.write_text(json.dumps({"hash": digest, "calls": 39}))
     assert quick_swarm.refocus("s1", "tool", {}) == "BLOCK"
-    assert json.loads(state_path.read_text()) == {"hash": digest, "calls": 40, "at": 40}
-
-    state_path.write_text(json.dumps({"hash": digest, "at": 0}))
+    assert json.loads(state_path.read_text()) == {"delivered": True, "last": "tool"}
     assert quick_swarm.refocus("s1", "tool", {}) == ""
-    assert json.loads(state_path.read_text()) == {"hash": digest, "calls": 1, "at": 0}
+    assert quick_swarm.refocus("s1", "prompt", {}) == ""
+    assert json.loads(state_path.read_text()) == {"delivered": True, "last": "prompt"}
+    assert quick_swarm.refocus("s1", "compact", {}) == "BLOCK"
+    assert quick_swarm.refocus("s1", "compact", {}) == ""
+    assert quick_swarm.refocus("s2", "tool", {}) == "BLOCK"
 
 
 def test_a_nested_stop_event_never_checks_for_a_quick_pending_seat(

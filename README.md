@@ -112,8 +112,8 @@ include:
 | Dependency banner | Prints a banner on every package install |
 | Version guard | Blocks agent edits to version fields |
 
-Operator controls sit beside the guards: **enforcements** re-inject a rule every
-N tool calls, **broadcasts** reach every live session or one channel, and
+Operator controls sit beside the guards: **enforcements** tell a rule once at
+session start and once after each compaction, **broadcasts** reach every live session or one channel, and
 **conditions** are your own scripts that run on the tool calls their filename
 matches and can add context, rewrite input or deny the call. The `agentihooks`
 MCP server exposes channel, enforcement, condition and timer tools to the agent.

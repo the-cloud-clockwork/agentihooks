@@ -38,7 +38,7 @@ def test_the_one_push_gate_has_a_setting_row_beside_the_other_gates() -> None:
     text = _text()
     rows = [line for line in text.splitlines() if line.startswith("| `agentihooks swarm <id> set one-push-gate=")]
     assert rows, "no one-push-gate setting row"
-    assert text.index(rows[0]) > text.index("| `agentihooks swarm <id> set talk-gate=")
+    assert text.index(rows[0]) > text.index("| `agentihooks swarm <id> set nightwatch-gate=")
     for fact in (
         "`gh pr create`",
         "`git push`",

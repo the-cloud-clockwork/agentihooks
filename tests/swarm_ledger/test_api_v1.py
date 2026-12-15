@@ -1679,7 +1679,8 @@ def test_operator_doctor_phrase_keeps_the_ledger(live, monkeypatch):
     assert state["chat"][-1]["text"] == api_service.DOCTOR_PHRASE
 
 
-def test_mutations_enforce_the_ledger_talk_budget_on_phase_comments(live, monkeypatch):
+@pytest.mark.feature("log-only-gates-removed")
+def test_mutations_count_talk_past_the_budget_on_phase_comments(live: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     import fakeredis
 
     from scripts.gates import progress, talk
@@ -1702,18 +1703,14 @@ def test_mutations_enforce_the_ledger_talk_budget_on_phase_comments(live, monkey
     monkeypatch.setattr(talk.Budget, "__init__", budget)
     revision = request(live, "GET", thread := "phases/p1/comments")[1]["revision"]
     payload = {
-        "ops": [{"op": "add", "id": "budget-denied", "thread": thread, "text": "Beyond the budget", "by": worker}],
+        "ops": [{"op": "add", "id": "budget-past", "thread": thread, "text": "Beyond the budget", "by": worker}],
         "guards": {thread: revision},
     }
     status, result = request(live, "POST", "operations", payload)
     assert status == 200
-    assert result["applied"] == []
-    assert result["rejected"] == ["budget-denied"]
-    assert result["_meta"]["warnings"] == [
-        "phase p1 description has 101 words, limit 100",
-        talk.refusal(worker, talk.BUDGET, SLUG),
-    ]
-    assert marks.read(worker).talk == talk.BUDGET
+    assert result["applied"] == ["budget-past"]
+    assert result["rejected"] == []
+    assert marks.read(worker).talk == talk.BUDGET + 1
 
 
 def test_uploaded_media_is_resolved_in_the_mutation_thread(live):

@@ -132,7 +132,6 @@ class TestCopilotCiManifestoSingleEnvelope:
                 tmp_path,
                 CI_MANIFESTO_RUNTIME_INJECT="true",
                 CI_MANIFESTO_PATH=self._manifesto_path,
-                CI_MANIFESTO_REFRESH_EVERY="1",
             ),
         )
         assert result.returncode == 0, result.stderr
@@ -149,7 +148,6 @@ class TestCopilotCiManifestoSingleEnvelope:
                 tmp_path,
                 CI_MANIFESTO_RUNTIME_INJECT="true",
                 CI_MANIFESTO_PATH=self._manifesto_path,
-                CI_MANIFESTO_REFRESH_EVERY="1",
             ),
         )
         assert result.returncode == 0, result.stderr

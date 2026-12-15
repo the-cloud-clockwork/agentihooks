@@ -1,4 +1,4 @@
-"""The agentihooks enforcement command: set, list and clear drumbeat enforcements, each with a time to live."""
+"""The agentihooks enforcement command: set, list and clear enforcements, each with a time to live."""
 
 from __future__ import annotations
 
@@ -10,19 +10,20 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 EPILOG = """\
+delivery:
+  Each enforcement is told once at session start and once after each compaction.
+  A --matcher enforcement is told on its first matching tool call and once more on
+  its first matching call after each compaction. Nothing repeats on a tool call count.
+
 cadence:
-  How often the message re-injects into the agent's context.
-  Cadence = N means "every Nth tool call, the agent sees this reminder again."
-  Lower N = more drumbeat (cadence 3 = harder enforcement).
-  Higher N = quieter nudge (cadence 15 = soft style cue).
-  Default: 5.
+  Kept for compatibility and ignored: set still accepts it and stored entries keep it.
 
 time to live:
   Every enforcement ends seven days after it is set; only the operator sets a longer --ttl.
 
 examples:
-  agentihooks enforcement set "patches forbidden — code only"      # default cadence (every 5 tool calls)
-  agentihooks enforcement set "use Monitor not CronCreate" 10      # custom cadence
+  agentihooks enforcement set "patches forbidden — code only"
+  agentihooks enforcement set "use Monitor not CronCreate" 10      # cadence accepted and ignored
   agentihooks enforcement set --local "project-only reminder" 10   # current Git project
   agentihooks enforcement set "reads only against the cluster" 1 --matcher bash.kubectl   # only on kubectl calls
   agentihooks enforcement set --type rule --path rules/deploy.md     # inject the complete current file
@@ -40,7 +41,7 @@ def add_parser(sub: Any) -> None:
     """Register the enforcement command and its options on the subcommand set *sub*."""
     parser = sub.add_parser(
         "enforcement",
-        help="Manage drumbeat enforcement reminders (re-inject every N tool calls)",
+        help="Manage enforcement reminders (told once at session start and once after each compaction)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=EPILOG,
     )
@@ -81,7 +82,7 @@ def print_enforcements(entries: list[dict[str, Any]]) -> None:
     for index, entry in enumerate(entries, start=1):
         print(f"\n[{index}/{len(entries)}] {str(entry.get('source', 'runtime')).upper()}")
         print(f"  ID: {entry.get('id', '?')}")
-        print(f"  Cadence: every {entry.get('cadence', '?')} tool calls")
+        print(f"  Cadence: {entry.get('cadence', '?')} (kept for compatibility, ignored)")
         print(f"  Type: {entry.get('type', 'message')}")
         if entry.get("matcher"):
             print(f"  Matcher: {entry['matcher']}")
@@ -242,6 +243,6 @@ def _set(args: argparse.Namespace, local: bool, cwd: Path | None) -> None:
     if not enf_id:
         _fail("failed to create enforcement.")
     scope = "local, " if local else ""
-    calls = f"{matcher} calls" if matcher else "tool calls"
+    when = f"on the first {matcher} call" if matcher else "at session start"
     rule = f", rule={rule_path}" if rule_path else ""
-    print(f"Enforcement created: {enf_id} ({scope}every {cadence} {calls}{rule})")
+    print(f"Enforcement created: {enf_id} ({scope}told once {when} and once after each compaction{rule})")

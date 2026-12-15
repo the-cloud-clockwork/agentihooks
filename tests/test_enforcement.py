@@ -1,4 +1,4 @@
-"""Tests for the enforcement drumbeat injection system."""
+"""Tests for the enforcement injection system."""
 
 import json
 import subprocess
@@ -106,41 +106,6 @@ class TestCRUD:
         assert list_enforcements() == []
 
 
-class TestCadence:
-    def test_due_at_exact_multiple(self):
-        from hooks.context.enforcement import add_enforcement, get_due_enforcements
-
-        add_enforcement("five", 5)
-        assert get_due_enforcements(4) == []
-        due = get_due_enforcements(5)
-        assert len(due) == 1
-        assert get_due_enforcements(6) == []
-        assert len(get_due_enforcements(10)) == 1
-
-    def test_zero_count_never_fires(self):
-        from hooks.context.enforcement import add_enforcement, get_due_enforcements
-
-        add_enforcement("msg", 1)
-        assert get_due_enforcements(0) == []
-
-    def test_multiple_same_cadence_stack(self):
-        from hooks.context.enforcement import add_enforcement, get_due_enforcements
-
-        add_enforcement("a", 3)
-        add_enforcement("b", 3)
-        due = get_due_enforcements(3)
-        assert len(due) == 2
-
-    def test_multiple_different_cadence_independent(self):
-        from hooks.context.enforcement import add_enforcement, get_due_enforcements
-
-        add_enforcement("two", 2)
-        add_enforcement("three", 3)
-        assert {m["message"] for m in get_due_enforcements(2)} == {"two"}
-        assert {m["message"] for m in get_due_enforcements(3)} == {"three"}
-        assert {m["message"] for m in get_due_enforcements(6)} == {"two", "three"}
-
-
 class TestCounter:
     def test_increment_per_session(self):
         from hooks.context.enforcement import increment_and_get_count
@@ -167,23 +132,17 @@ class TestPretoolEntry:
             for _ in range(10):
                 assert get_pretool_enforcements("sess-1") is None
 
-    def test_fires_at_cadence(self):
+    def test_tells_a_rule_once_and_never_on_a_cadence(self) -> None:
         from hooks.context.enforcement import add_enforcement, get_pretool_enforcements
 
         add_enforcement("no patches — code only", 3)
         with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
-            first = get_pretool_enforcements("sess-1")  # count=1
+            first = get_pretool_enforcements("sess-1")
             assert first is not None
             assert "no patches — code only" in first
-            assert get_pretool_enforcements("sess-1") is None  # count=2
-            ctx = get_pretool_enforcements("sess-1")  # count=3
-            assert ctx is not None
-            assert "no patches — code only" in ctx
-            assert "ENFORCEMENT" in ctx
-            assert "IMPORTANT" in ctx
-            assert get_pretool_enforcements("sess-1") is None  # count=4
-            assert get_pretool_enforcements("sess-1") is None  # count=5
-            assert get_pretool_enforcements("sess-1") is not None  # count=6
+            assert "ENFORCEMENT" in first
+            assert "IMPORTANT" in first
+            assert [get_pretool_enforcements("sess-1") for _ in range(6)] == [None] * 6
 
     def test_disabled_returns_none(self):
         from hooks.context.enforcement import add_enforcement, get_pretool_enforcements
@@ -192,7 +151,7 @@ class TestPretoolEntry:
         with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", False):
             assert get_pretool_enforcements("sess-1") is None
 
-    def test_accepts_shared_tool_call_count_without_incrementing_twice(self):
+    def test_never_advances_the_tool_call_counter(self) -> None:
         from hooks.context.enforcement import add_enforcement, get_pretool_enforcements
 
         add_enforcement("shared counter", 10)
@@ -200,7 +159,7 @@ class TestPretoolEntry:
             patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True),
             patch("hooks.context.enforcement.increment_and_get_count") as increment,
         ):
-            context = get_pretool_enforcements("sess-1", tool_call_count=10)
+            context = get_pretool_enforcements("sess-1")
         increment.assert_not_called()
         assert "shared counter" in context
 
@@ -304,7 +263,7 @@ class TestSessionStartEntry:
 
 
 class TestBannerFormat:
-    def test_banner_contains_required_fields(self):
+    def test_banner_contains_required_fields(self) -> None:
         from hooks.context.enforcement import format_enforcement_banner
 
         msg = {"id": "abc12345", "message": "do not patch", "cadence": 5, "tag": "no-patch"}
@@ -314,7 +273,8 @@ class TestBannerFormat:
         assert "abc12345" in banner
         assert "do not patch" in banner
         assert "no-patch" in banner
-        assert "every 5 tool calls" in banner
+        assert "Cadence" not in banner
+        assert "tool calls" not in banner
 
     def test_banner_omits_empty_tag(self):
         from hooks.context.enforcement import format_enforcement_banner
@@ -355,9 +315,9 @@ class TestBannerFormat:
     ("target", "home_var", "wrapped"),
     [("claude", "CLAUDE_CONFIG_DIR", False), ("codex", "CODEX_HOME", True), ("copilot", "COPILOT_HOME", False)],
 )
-def test_stamped_overlay_enforcement_fires_at_tool_cadence(
-    bundle_dir, tmp_path, monkeypatch, target, home_var, wrapped
-):
+def test_stamped_overlay_enforcement_is_told_once(
+    bundle_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, home_var: str, wrapped: bool
+) -> None:
     from hooks.context import enforcement, profile_chain
 
     overlay = bundle_dir / "profiles" / "tuner"
@@ -379,12 +339,7 @@ def test_stamped_overlay_enforcement_fires_at_tool_cadence(
         first = enforcement.get_pretool_enforcements("overlay-session")
         assert first is not None
         assert "measure each tuning change" in first
-        assert enforcement.get_pretool_enforcements("overlay-session") is None
-        third = enforcement.get_pretool_enforcements("overlay-session")
-        assert third is not None
-        assert "measure each tuning change" in third
-        fourth = enforcement.get_pretool_enforcements("overlay-session")
-        assert "measure each tuning change" not in (fourth or "")
+        assert [enforcement.get_pretool_enforcements("overlay-session") for _ in range(3)] == [None] * 3
         (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"overlays": []}))
         plain = enforcement.get_pretool_enforcements("plain-session")
         assert "measure each tuning change" not in (plain or "")
@@ -689,7 +644,7 @@ class TestLocalEnforcement:
         assert [entry["message"] for entry in load_all_enforcements(local_repo)] == ["only here"]
         assert load_all_enforcements(other) == []
 
-    def test_pretool_fires_local_at_tenth_call(self, local_repo):
+    def test_pretool_tells_local_once(self, local_repo: Path) -> None:
         from hooks.context.enforcement import (
             add_enforcement,
             get_posttool_enforcements,
@@ -699,16 +654,9 @@ class TestLocalEnforcement:
         add_enforcement("tenth-call canary", 10, local=True, cwd=local_repo)
         with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
             assert "tenth-call canary" in get_pretool_enforcements("local-session", local_repo)
-            for _ in range(8):
+            for _ in range(20):
                 assert get_pretool_enforcements("local-session", local_repo) is None
-            assert get_posttool_enforcements("local-session", local_repo) is None
-            banner = get_pretool_enforcements("local-session", local_repo)
-            assert banner is not None
-            assert "tenth-call canary" in banner
-            assert "tenth-call canary" in get_posttool_enforcements("local-session", local_repo)
-            for _ in range(9):
-                assert get_pretool_enforcements("local-session", local_repo) is None
-            assert "tenth-call canary" in get_pretool_enforcements("local-session", local_repo)
+                assert get_posttool_enforcements("local-session", local_repo) is None
 
     def test_local_requires_git_project(self, tmp_path):
         from hooks.context.enforcement import add_enforcement
@@ -741,7 +689,7 @@ class TestMatcher:
             assert get_session_start_enforcements("m-1") is None
             assert get_user_prompt_enforcements("m-1") is None
 
-    def test_first_matching_call_then_every_nth_matching_call(self):
+    def test_only_the_first_matching_call_is_told(self) -> None:
         from hooks.context.enforcement import add_enforcement, get_pretool_enforcements
 
         add_enforcement("kubectl reads only", 3, matcher="bash.kubectl")
@@ -752,9 +700,9 @@ class TestMatcher:
             fired = [
                 get_pretool_enforcements("m-2", tool_name="Bash", tool_input=kubectl) is not None for _ in range(7)
             ]
-        assert fired == [True, False, True, False, False, True, False]
+        assert fired == [True, False, False, False, False, False, False]
 
-    def test_global_entries_unchanged_beside_matched_ones(self):
+    def test_global_entries_unchanged_beside_matched_ones(self) -> None:
         from hooks.context.enforcement import add_enforcement, get_pretool_enforcements
 
         add_enforcement("global rule", 2)
@@ -763,16 +711,16 @@ class TestMatcher:
             first = get_pretool_enforcements("m-3", tool_name="Read", tool_input={})
             second = get_pretool_enforcements("m-3", tool_name="Edit", tool_input={})
         assert "global rule" in first and "edit rule" not in first
-        assert "global rule" in second and "edit rule" in second
+        assert "global rule" not in second and "edit rule" in second
         assert "Matcher: edit+write" in second
 
-    def test_codex_posttool_reads_the_pretool_count(self):
+    def test_codex_posttool_reads_the_pretool_count(self) -> None:
         from hooks.context.enforcement import add_enforcement, get_posttool_enforcements, get_pretool_enforcements
 
         add_enforcement("git rule", 2, matcher="bash.git")
         git = {"command": "git status"}
         with self._enabled():
-            for expected in (True, True, False, True):
+            for expected in (True, False, False, False):
                 get_pretool_enforcements("m-4", claim_unseen=False, tool_name="Bash", tool_input=git)
                 banner = get_posttool_enforcements("m-4", tool_name="Bash", tool_input=git)
                 assert ("git rule" in (banner or "")) is expected
@@ -789,17 +737,200 @@ class TestMatcher:
         ):
             assert get_pretool_enforcements("m-5", tool_name="Bash", tool_input={}) is None
 
-    def test_session_end_clears_match_counters(self):
-        from hooks.context.enforcement import (
-            _load_match_counters,
-            add_enforcement,
-            get_pretool_enforcements,
-            reset_session_delivery,
-        )
+    def test_session_end_lets_a_matched_rule_be_told_again(self) -> None:
+        from hooks.context.enforcement import add_enforcement, get_pretool_enforcements, reset_session_delivery
 
         add_enforcement("git rule", 2, matcher="bash")
         with self._enabled():
-            get_pretool_enforcements("m-6", tool_name="Bash", tool_input={})
-        assert "m-6" in _load_match_counters()
-        reset_session_delivery("m-6")
-        assert "m-6" not in _load_match_counters()
+            assert "git rule" in (get_pretool_enforcements("m-6", tool_name="Bash", tool_input={}) or "")
+            assert get_pretool_enforcements("m-6", tool_name="Bash", tool_input={}) is None
+            reset_session_delivery("m-6")
+            assert "git rule" in (get_pretool_enforcements("m-6", tool_name="Bash", tool_input={}) or "")
+
+
+def _compact(session_id: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import hook_manager
+
+    monkeypatch.setattr(hook_manager, "_request_trace_flush", lambda payload, reason: None)
+    hook_manager.on_pre_compact({"session_id": session_id})
+
+
+class TestToldOnce:
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_rule_told_at_start_never_repeats_on_tool_calls_or_prompts(self) -> None:
+        from hooks.context.enforcement import (
+            add_enforcement,
+            get_posttool_enforcements,
+            get_pretool_enforcements,
+            get_session_start_enforcements,
+            get_user_prompt_enforcements,
+        )
+
+        add_enforcement("no live patches", 3)
+        with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
+            assert "no live patches" in (get_session_start_enforcements("once") or "")
+            later = []
+            for _ in range(30):
+                later.append(get_pretool_enforcements("once"))
+                later.append(get_posttool_enforcements("once"))
+                later.append(get_user_prompt_enforcements("once"))
+        assert later == [None] * 90
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_each_compaction_tells_every_rule_once_more(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from hooks.context.enforcement import (
+            add_enforcement,
+            get_pretool_enforcements,
+            get_session_start_enforcements,
+            get_user_prompt_enforcements,
+        )
+
+        add_enforcement("no live patches", 3)
+        with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
+            assert "no live patches" in (get_session_start_enforcements("compacted") or "")
+            _compact("compacted", monkeypatch)
+            assert "no live patches" in (get_session_start_enforcements("compacted") or "")
+            assert [get_pretool_enforcements("compacted") for _ in range(6)] == [None] * 6
+            _compact("compacted", monkeypatch)
+            assert "no live patches" in (get_user_prompt_enforcements("compacted") or "")
+            assert get_session_start_enforcements("compacted") is None
+            assert [get_pretool_enforcements("compacted") for _ in range(6)] == [None] * 6
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_matcher_rule_is_told_on_its_first_match_and_once_after_compaction(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.context.enforcement import add_enforcement, get_pretool_enforcements
+
+        add_enforcement("kubectl reads only", 1, matcher="bash.kubectl")
+        kubectl = {"command": "kubectl get po"}
+        with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
+            assert get_pretool_enforcements("matched", tool_name="Read", tool_input={}) is None
+            before = [
+                get_pretool_enforcements("matched", tool_name="Bash", tool_input=kubectl) is not None for _ in range(5)
+            ]
+            _compact("matched", monkeypatch)
+            assert get_pretool_enforcements("matched", tool_name="Read", tool_input={}) is None
+            after = [
+                get_pretool_enforcements("matched", tool_name="Bash", tool_input=kubectl) is not None for _ in range(3)
+            ]
+        assert before == [True, False, False, False, False]
+        assert after == [True, False, False]
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_sub_agent_is_told_its_enforcements_once_at_its_start(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from hooks import common, hook_manager
+        from hooks.context.enforcement import add_enforcement, get_pretool_enforcements, inject_at_start
+
+        told: list[str] = []
+        monkeypatch.setattr(common, "inject_context", lambda content, **kwargs: told.append(content))
+        add_enforcement("no live patches", 3)
+        with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
+            inject_at_start({"session_id": "parent"})
+            with patch("hooks.context.enforcement.inject_at_start") as started:
+                hook_manager.on_subagent_start({"session_id": "parent", "agent_id": "helper"})
+            started.assert_called_once_with({"session_id": "parent", "agent_id": "helper"})
+            inject_at_start({"session_id": "parent", "agent_id": "helper"})
+            assert get_pretool_enforcements("parent", agent_id="helper") is None
+            assert get_pretool_enforcements("parent") is None
+        assert len(told) == 2
+        assert all("no live patches" in context for context in told)
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_stopping_sub_agent_forgets_only_its_own_told_ids(self) -> None:
+        from hooks import hook_manager
+        from hooks.context.enforcement import (
+            _load_delivery_state,
+            add_enforcement,
+            forget_sub_agent,
+            get_session_start_enforcements,
+        )
+
+        add_enforcement("no live patches", 3)
+        with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
+            get_session_start_enforcements("parent")
+            get_session_start_enforcements("parent", agent_id="helper")
+            get_session_start_enforcements("parent", agent_id="other")
+            with patch("hooks.context.enforcement.forget_sub_agent") as forget:
+                hook_manager.on_subagent_stop({"session_id": "parent", "agent_id": "helper"})
+            forget.assert_called_once_with({"session_id": "parent", "agent_id": "helper"})
+            forget_sub_agent({"session_id": "parent", "agent_id": "helper"})
+            forget_sub_agent({"session_id": "parent"})
+        assert set(_load_delivery_state()) == {"parent", "parent/other"}
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_session_end_forgets_the_session_and_every_sub_agent_of_it(self) -> None:
+        from hooks.context.enforcement import (
+            _load_delivery_state,
+            add_enforcement,
+            get_session_start_enforcements,
+            reset_session_delivery,
+        )
+
+        add_enforcement("no live patches", 3)
+        with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
+            for session_id, agent_id in (
+                ("ending", ""),
+                ("ending", "a"),
+                ("ending", "b"),
+                ("ending-2", ""),
+                ("kept", "a"),
+            ):
+                get_session_start_enforcements(session_id, agent_id=agent_id)
+            reset_session_delivery("ending", with_agents=True)
+        assert set(_load_delivery_state()) == {"ending-2", "kept/a"}
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_parent_stays_told_through_many_sub_agent_starts_and_stops(self) -> None:
+        from hooks.context.enforcement import (
+            _SESSION_KEEP,
+            add_enforcement,
+            forget_sub_agent,
+            get_pretool_enforcements,
+            get_session_start_enforcements,
+        )
+
+        add_enforcement("no live patches", 3)
+        with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
+            assert get_session_start_enforcements("long-lived") is not None
+            for n in range(_SESSION_KEEP + 10):
+                assert get_session_start_enforcements("long-lived", agent_id=f"agent-{n}") is not None
+                forget_sub_agent({"session_id": "long-lived", "agent_id": f"agent-{n}"})
+            assert get_pretool_enforcements("long-lived") is None
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_compact_start_without_a_pre_compact_tells_every_rule_once_more(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks import common
+        from hooks.context.enforcement import add_enforcement, get_pretool_enforcements, inject_at_start
+
+        told: list[str] = []
+        monkeypatch.setattr(common, "inject_context", lambda content, **kwargs: told.append(content))
+        add_enforcement("no live patches", 3)
+        with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
+            inject_at_start({"session_id": "no-pre-compact", "source": "startup"})
+            inject_at_start({"session_id": "no-pre-compact", "source": "resume"})
+            inject_at_start({"session_id": "no-pre-compact", "source": "compact"})
+            assert get_pretool_enforcements("no-pre-compact") is None
+        assert len(told) == 2
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_banner_the_budget_left_out_is_told_on_the_next_call(self) -> None:
+        from hooks.context.enforcement import add_enforcement, claim_told, pretool_blocks
+
+        add_enforcement("first rule", 3)
+        add_enforcement("second rule", 3)
+        payload = {"session_id": "budget", "tool_name": "Read", "tool_input": {}}
+        with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True):
+            [(kind, banners)] = pretool_blocks(payload, "budget", "Read")
+            assert kind == "enforcement"
+            first = banners.split("\n\n")[0]
+            claim_told(payload, "budget", "Read", "")
+            assert pretool_blocks(payload, "budget", "Read") == [(kind, banners)]
+            claim_told(payload, "budget", "Read", first + "\n[context budget: shortened enforcement]")
+            [(_, rest)] = pretool_blocks(payload, "budget", "Read")
+            claim_told(payload, "budget", "Read", rest)
+            assert pretool_blocks(payload, "budget", "Read") == []
+        assert first not in rest
+        assert ("first rule" in first) != ("first rule" in rest)

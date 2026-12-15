@@ -20,9 +20,6 @@ from scripts.tick.engine import SLOW
 from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_domains
 from scripts.tick.steps.tasks import RANK, WriteStep, held, rank_writes
 
-Who: Any = import_module("scripts.gates").Who
-modes: Any = import_module("scripts.gates.modes")
-claim_cap: Any = import_module("scripts.gates.claims")
 gate_log: Any = import_module("scripts.gates.log")
 preempt: Any = import_module("scripts.swarm.preempt")
 
@@ -131,39 +128,9 @@ def spawn_holds(store: Any, slug: str) -> list[str]:
     return [hold for hold in (held, engine.pass_budget_hold(store, slug)) if hold]
 
 
-def _lives_spent(slug: str, store: Any, ledger: Any, rows: dict[str, Any], task: dict[str, Any]) -> str:
-    try:
-        return tick._claim_cap(slug, store, ledger, rows, task)
-    except Exception as exc:
-        who = Who(name="swarm", task=task["id"])
-        row = gate_log.Row.of(claim_cap.GATE.name, "fail-open", who, reason=f"{type(exc).__name__}: {exc}")
-        _ports().log(slug, [row])
-        return ""
-
-
 def _ports() -> MetricsCalls | LocalMetrics:
     """The spawn step's metrics and processes ports, else this host's gate log and process table."""
     return PASS_METRICS.get() or LocalMetrics(gate_log.append, import_module("hooks.proc").processes)
-
-
-def _claim_cap(slug: str, store: Any, ledger: Any, rows: dict[str, Any], task: dict[str, Any]) -> str:
-    lives, mode = store.claims(slug, task["id"]), modes.configured(claim_cap.GATE, store.config(slug).gates)
-    if lives < claim_cap.CAP or mode == "off":
-        return ""
-    last = (store.handoff_envelope(slug, task["id"]) or {}).get("reason") or "none"  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    failure = claim_cap.launch_failure(lives, store.launches(slug, task["id"]), task["id"])
-    reason = claim_cap.refusal(lives, last, failure, slug, task["id"])
-    kind = "observe" if mode == "observe" else "deny"
-    _ports().log(slug, [gate_log.Row.of(claim_cap.GATE.name, kind, Who(name="swarm", task=task["id"]), reason=reason)])
-    if kind == "observe":
-        return ""
-    live = ledger.update_task(slug, task["id"], {"state": "blocked"}, if_state=("open",))
-    rows[task["id"]].update(live)
-    if live["state"] != "blocked":
-        return ""
-    store.reset_claims(slug, task["id"])
-    ledger.comment(slug, task["id"], reason, by="swarm")
-    return f"blocked {task['id']}: {reason}"
 
 
 def primed(store: Any, slug: str, seat: str, task: dict[str, Any]) -> dict[str, Any]:

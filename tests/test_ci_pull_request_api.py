@@ -282,7 +282,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/events/lab_names.py",
         "scripts/feature_map.py",
         "scripts/gates/build.py",
-        "scripts/gates/claims.py",
         "scripts/tick_pattern.py",
         "scripts/swarm/claim_hold.py",
         "scripts/swarm/dispatcher.py",

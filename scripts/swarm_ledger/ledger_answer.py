@@ -27,7 +27,7 @@ def refusal(autonomy):
     return f"answer refused: at {autonomy} autonomy the operator answers questions; wait for him to write"
 
 
-def check(op):
+def check(op: dict[str, Any]) -> None:
     by = op.get("by")
     if not isinstance(by, str) or not AUTHOR_RE.match(by) or by == "operator":
         raise ValueError("answer needs by, the master's name")
@@ -36,7 +36,7 @@ def check(op):
     text = op.get("text")
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
         raise ValueError(f"answer needs text up to {MAX_TEXT} characters")
-    ledger_comments.check(text, "comment")
+    ledger_comments.check(text, "comment", by=by)
 
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:

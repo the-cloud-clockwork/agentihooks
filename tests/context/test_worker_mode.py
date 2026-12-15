@@ -33,14 +33,14 @@ LEDGER = {
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
+def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     ledgers = tmp_path / "ledgers"
     (ledgers / ".sessions").mkdir(parents=True)
     legacy_page.store(ledgers, "rig", LEDGER)
     monkeypatch.setenv("LEDGER_DIR", str(ledgers))
     monkeypatch.setattr(refocus, "STATE_DIR", tmp_path / "refocus-state")
     monkeypatch.setattr(decision, "STATE_DIR", tmp_path / "decision-state")
-    for name in ("AGENTIHOOKS_TARGET", "AGENTIHOOKS_REFOCUS_EVERY", "AGENTIHOOKS_REFOCUS_MAX_CHARS", worker_mode.FLAG):
+    for name in ("AGENTIHOOKS_TARGET", "AGENTIHOOKS_REFOCUS_MAX_CHARS", worker_mode.FLAG):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "rig")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "w1")
