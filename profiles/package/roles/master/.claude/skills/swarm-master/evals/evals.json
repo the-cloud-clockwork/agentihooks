@@ -13,7 +13,7 @@
   },
   {
     "query": "swarm status shows a new idle with claim finding",
-    "expected_behavior": "Checks its evidence and records swarm verdict with the finding id, a verdict and a note."
+    "expected_behavior": "Reads the finding as part of its kind's count, leaves a rising count to the slave and records no verdict."
   },
   {
     "query": "an engineer's resume failed and the seat awaits a decision",

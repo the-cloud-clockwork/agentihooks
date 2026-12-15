@@ -204,18 +204,6 @@ def test_cooldown_minutes_come_from_the_environment():
     assert health.limits({"AGENTIHOOKS_HEALTH_COOLDOWN_MINUTES": "5"}).cooldown_minutes == 5
 
 
-def test_the_master_prompt_gives_every_new_finding_a_verdict():
-    from scripts.swarm import prompt
-    from scripts.swarm.store import MASTER
-
-    text = prompt.build("sw", "/repo", MASTER, "sw-master-1", {"id": MASTER})
-    duty = next(line for line in text.splitlines() if "verdict" in line)
-    assert "every new health finding" in duty
-    assert "agentihooks swarm sw --as sw-master-1 verdict <finding id>" in duty
-    for value in verdicts.VERDICTS:
-        assert value in duty
-
-
 def test_a_shown_finding_carries_when_it_was_first_seen(board):
     _, store = board
     assert store.visible([watching(33)], T0, HOUR)[0]["seen_at"] == T0

@@ -135,7 +135,7 @@ CRONS = (
         "and parallel bursts that saturate the cores. 2) Cluster: kubectl top pods in agentihooks-swarm and the hive "
         "namespaces against their requests and limits, restarts and OOM kills. 3) Compare with the previous reading "
         "in {resources} and append the new one. 4) For every offender: a scouter proves the cause from live data and "
-        "the code, then file or rank the fix task, or verdict it as expected load with the evidence. Never kill a "
+        "the code, then file or rank the fix task, or close it as expected load with the evidence. Never kill a "
         "shared ledger server or a live agent's process to cut load. " + QUIET,
         _resources,
         ("top", "kubectl"),

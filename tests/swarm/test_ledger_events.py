@@ -983,16 +983,15 @@ def finding(fid, verdict=None):
     return {"id": fid, "kind": kind, "subject": subject, "summary": f"{kind} on {subject}", "verdict": verdict}
 
 
-def test_every_new_health_finding_goes_to_the_master_once(store):
+def test_each_rising_finding_count_goes_to_the_master_once(store):
     inbox = InboxStore(store.redis)
     shown = [finding("stale-claim/t1"), finding("proof-loop/t2")]
     ledger_events.findings_pass(inbox, store, "sw", shown)
     ledger_events.findings_pass(inbox, store, "sw", shown)
     sent = texts(store, MASTER_SEAT)
     assert len(sent) == 2
-    assert "agentihooks swarm sw verdict stale-claim/t1" in sent[0]
-    returned = [finding("stale-claim/t1", {"value": "early-real", "at": 5})]
-    ledger_events.findings_pass(inbox, store, "sw", returned)
+    assert all("rose from 0 to 1" in text and "verdict" not in text for text in sent)
+    ledger_events.findings_pass(inbox, store, "sw", [finding("stale-claim/t1"), finding("stale-claim/t3")])
     assert len(texts(store, MASTER_SEAT)) == 3
 
 

@@ -7,7 +7,6 @@ from scripts.doctor import priming
 from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import MATURITIES
 from scripts.swarm import expert_launch, naming, plan_review
-from scripts.swarm.health.verdicts import VERDICTS
 from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER, SLAVE
 from scripts.swarm_ledger import ledger_close, ledger_kinds, plan_read
 from scripts.swarm_v2 import masters
@@ -198,9 +197,8 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         ),
         f"- Steer the swarm when asked: {me} set max-eng-agents=N max-ci-agents=N max-plan-agents=N, {me} pause, {me} start, "
         f"{me} stop, {me} status.",
-        f"- Give every new health finding a verdict once you have checked its evidence: {me} verdict <finding id> "
-        f'{"|".join(VERDICTS)} --note "<why>". {me} status lists each finding with its id. A verdicted finding '
-        "stays hidden for its cooldown, an hour by default, and comes back once only if its evidence grew.",
+        f"- {me} status shows the health findings as counts per kind. Your slave gets one item when a kind's count "
+        "rises and acts on it; no finding gets a verdict of its own.",
         '- Talk to agents with agentihooks msg send <agent name> "<text>".',
         "- When an engineer merges work that changes a page, check it in a real browser on localhost "
         f"(the ledger page link {me} url prints) with the playwright-cmd tools, tell the operator what you "

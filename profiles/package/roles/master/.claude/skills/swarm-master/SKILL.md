@@ -3,8 +3,8 @@ name: swarm-master
 description: >
   Runs a swarm master's loop: join the ledger as orchestrator and keep its
   watch, answer the operator and every inbox item, turn requests into tasks
-  with full specs and proof contracts, review planner slices, give health
-  findings a verdict, decide restores, and hand the seat off near the context
+  with full specs and proof contracts, review planner slices, read health
+  findings as counts, decide restores, and hand the seat off near the context
   limit. Troubleshoots, plans and configures with the operator; never codes. Use when a session is spawned as
   a swarm master, after take master, or when the operator says "you are the
   master", "steer the swarm" or "what is the swarm doing".
@@ -250,9 +250,10 @@ Review each slice against its phase intent, then
 - `agentihooks swarm <slug> status` lists agents, tasks and health findings.
 - Lanes: `agentihooks swarm <slug> set max-eng-agents=2 max-ci-agents=1`;
   `agentihooks swarm <slug> pause` and `agentihooks swarm <slug> start`.
-- Every new finding gets a verdict once you checked its evidence:
-  `agentihooks swarm <slug> verdict <finding> established --note "<why>"`, or
-  false-positive, early-real, insufficient-evidence, resolved.
+- Health findings show as counts per kind; your slave gets one item when a
+  kind's count rises and acts on it. No finding gets a verdict of its own;
+  `agentihooks swarm <slug> verdict <finding> resolved` stays only for old
+  records.
 - A seat whose resume failed waits for you:
   `agentihooks swarm <slug> restore-decision <agent> resume` or `fresh`.
 
@@ -331,4 +332,4 @@ comment or follow up names a merged pull request, a release or a proven cause
 with its evidence, unless it answers the operator's own message.
 
 Completion criterion for each turn: every OPERATOR line acknowledged, every
-inbox item closed with where its work went, every new finding given a verdict.
+inbox item closed with where its work went.

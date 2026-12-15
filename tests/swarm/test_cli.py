@@ -1723,7 +1723,7 @@ def test_status_text_logs_a_base_miss_as_enforced_with_a_finding(env, capsys):
     assert "  base  enforced  expected package:engineer; observed engineer" in out
     (finding,) = launch_check.findings(store, "sw")
     assert finding.subject.startswith("base/19700101T00-")
-    assert f"finding  launch check  {finding.subject}: engineer@a1b2c3-0001 failed the launch check on base" in out
+    assert "findings  launch check 1" in out
 
 
 def test_status_text_logs_enforced_and_passed_launch_checks(env, capsys):
@@ -1741,7 +1741,7 @@ def test_status_text_logs_enforced_and_passed_launch_checks(env, capsys):
     assert "launch  engineer@a1b2c3-0002  passed  2000ms" in out
     (finding,) = launch_check.findings(store, "sw")
     assert finding.subject.startswith("name/19700101T00-")
-    assert f"finding  launch check  {finding.subject}: engineer@a1b2c3-0001 failed the launch check on name" in out
+    assert "findings  launch check 1" in out
 
 
 def test_status_text_lists_a_closed_failed_launch_pane_with_its_lines(env, capsys):
@@ -2269,18 +2269,10 @@ def test_status_carries_health_findings_for_the_master_to_read(
         ("idle with claim", "engineer@a1b2c3-0001", ["task Fold the chat panel (claimed)"])
     ]
     run("sw", "status")
-    out = capsys.readouterr().out.splitlines()
-    start = out.index("finding  idle with claim  engineer@a1b2c3-0001: idle for 4 ticks while holding a task")
-    assert out[start + 1 : start + 5] == [
-        "  - task Fold the chat panel (claimed)",
-        "  threshold 3 idle ticks",
-        "  id idle-with-claim/engineer@a1b2c3-0001",
-        "  last outcome none recorded",
-    ]
-    assert out[start + 5] == "  rows none in the ledger events"
+    assert "findings  idle with claim 1" in capsys.readouterr().out.splitlines()
 
 
-def test_status_prints_each_evidence_entry_on_its_own_line(
+def test_status_text_counts_the_findings_per_kind_without_their_evidence(
     env: tuple, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run("sw", "create", "--repo", "/repo")
@@ -2291,15 +2283,8 @@ def test_status_prints_each_evidence_entry_on_its_own_line(
     monkeypatch.setattr(cli.health, "findings", lambda *a: [finding])
     run("sw", "status")
     out = capsys.readouterr().out.splitlines()
-    start = out.index("finding  scope inflation  engineer@a1b2c3-0001: queued 3 tasks for its own lane")
-    assert out[start + 1 : start + 7] == [
-        "  - Split the parser, gain 4",
-        "  - Cache the index, gain 1.5",
-        "  - q2, no gain stated",
-        "  threshold 3 tasks",
-        "  id scope-inflation/engineer@a1b2c3-0001",
-        "  last outcome none recorded",
-    ]
+    assert "findings  scope inflation 1" in out
+    assert "  - Split the parser, gain 4" not in out
 
 
 def test_a_page_line_to_the_master_becomes_an_item_and_the_reply_closes_the_loop(env):

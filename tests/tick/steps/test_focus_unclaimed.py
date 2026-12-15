@@ -86,8 +86,7 @@ def test_the_finding_goes_to_the_master_inbox(store: Any) -> None:
     shown = {"phases": [{"id": "p1", "title": "Build"}], "tasks": [], "_meta": {"rev": 1, "events": []}}
     ledger_events.findings_pass(inbox, store, SLUG, [{"id": found.id, **found.as_dict()}], shown)
     [item] = inbox.pending_items(lead)
-    assert "(focus unclaimed)" in item.text
-    assert "claimable but unclaimed for 4 ticks" in item.text
+    assert "focus unclaimed rose from 0 to 1" in item.text
 
 
 @pytest.mark.feature("swarm-focus-unclaimed-finding")

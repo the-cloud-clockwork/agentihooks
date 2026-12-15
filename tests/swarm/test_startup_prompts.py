@@ -259,7 +259,7 @@ def test_a_pane_herdr_reports_blocked_is_waiting_even_without_a_known_dialog(tmp
     assert (observed.state, observed.prompt_title) == ("waiting", "")
 
 
-def test_status_text_shows_a_pane_held_at_a_prompt_as_waiting_and_the_finding_names_it(tmp_path, monkeypatch, capsys):
+def test_status_text_shows_a_pane_held_at_a_prompt_as_waiting_and_counts_its_finding(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
     import fakeredis
@@ -285,8 +285,7 @@ def test_status_text_shows_a_pane_held_at_a_prompt_as_waiting_and_the_finding_na
         out = capsys.readouterr().out
         row = next(line.split("\t") for line in out.splitlines() if line.startswith("engineer-one\t"))
         assert row[8] == "waiting"
-    assert f"prompt: {TRUST}" in out
-    assert "finding  waiting on input  engineer-one" in out
+    assert "findings  waiting on input 1" in out
 
 
 def test_the_spawn_prompt_names_each_running_task_that_shares_an_area():
