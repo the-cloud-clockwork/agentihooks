@@ -29,7 +29,7 @@ def test_below_cap_preserves_history_and_source_numbers(env: tuple[Any, Any, Any
     SeatMemory(store.redis).learn(seat, "new", "newest", 4, "insight")
     assert store.memory.learned(seat) == [
         *before,
-        {"occupant": "new", "text": "newest", "at": 4, "maturity": "insight"},
+        {"occupant": "new", "text": "newest", "at": 4, "maturity": "insight", "ends_at": 4 + 7 * 86_400_000},
     ]
     assert [(note["number"], note["text"]) for note in store.memory.scoped("sw", seat)] == [
         (2, "canon"),
@@ -463,6 +463,7 @@ def test_learned_command_helper_preserves_note_fields_and_output(
             "text": "kept because merged pull request 15790 showed it useful",
             "at": 1234,
             "maturity": "insight",
+            "ends_at": 1234 + 7 * 86_400_000,
         }
     ]
     assert store.redis.smembers(store.memory.learned_index("sw")) == {"eng-9@sw"}
@@ -507,6 +508,7 @@ def test_learned_command_preserves_occupant_timestamp_and_output(
             "text": "kept because merged pull request 15790 showed it useful",
             "at": 1234,
             "maturity": "insight",
+            "ends_at": 1234 + 7 * 86_400_000,
         }
     ]
     assert store.redis.smembers(store.memory.learned_index("sw")) == {"master@sw"}

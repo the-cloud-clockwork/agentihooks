@@ -85,6 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
         frozen.add_argument("--quote", default="")
         if verb != "unfreeze":
             frozen.add_argument("--lock", choices=("on", "off"), default="")
+            frozen.add_argument("--ttl", default="", help="time to live, e.g. 2d; above 7d only for the operator")
         if verb == "focus":
             frozen.add_argument("--only", action="store_true")
             place = frozen.add_mutually_exclusive_group()
@@ -220,8 +221,13 @@ def build_parser() -> argparse.ArgumentParser:
     channel.add_parser("say").add_argument("text")
     channel.add_parser("read").add_argument("--all", action="store_true")
     culture = sub.add_parser("culture").add_subparsers(dest="action", required=True)
-    culture.add_parser("set").add_argument("file")
-    culture.add_parser("add").add_argument("text")
+    culture_set = culture.add_parser("set")
+    culture_set.add_argument("file")
+    culture_add = culture.add_parser("add")
+    culture_add.add_argument("text")
+    for written in (culture_set, culture_add):
+        written.add_argument("--ttl", default="", help="time to live, e.g. 2d; above 7d only for the operator")
+    culture.add_parser("remove").add_argument("number", type=int, help="the line number as culture show prints it")
     culture.add_parser("show")
     culture_check = culture.add_parser("check")
     culture_check.add_argument("--bundle", default="")

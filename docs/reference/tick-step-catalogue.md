@@ -111,6 +111,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | focus id push | wrapper phases | slow | 2 | 60 | none | coordination, inbox | swarm-focus-id-push |
 | focus unclaimed | wrapper phases | tick | 2 | 60 | none | coordination | swarm-focus-unclaimed-finding |
 | freeze expiry | wrapper phases | slow | 2 | 600 | none | ledger | swarm-freeze-expiry |
+| instruction expiry | wrapper phases | slow | 2 | 600 | none | coordination, host | instruction-expiry |
 | order waiting | wrapper phases | slow | 2 | 600 | none | coordination | swarm-order-waiting-finding |
 | planning after phase | wrapper phases | tick | 12 | 60 | planning and phase pass | none | none |
 | planning and phase pass | wrapper phases | tick | 12 | 60 | none | none | none |

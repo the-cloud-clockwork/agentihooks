@@ -85,6 +85,7 @@ from scripts.swarm import (
     handoff_commands,
     hive_release,
     idle,
+    instruction_cli,
     launch_check,
     ledger_events,
     linked_issues,
@@ -1687,8 +1688,9 @@ def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
             "below full autonomy the master writes freezes only with the operator's words: pass them with --quote"
         )
     given: dict[str, Any] = vars(args)
+    lifetime = instruction_cli.ttl_ms(given.get("ttl", ""), operator=by is None)
     queue = {key: given[key] for key in ("position", "only", "lock") if given.get(key)}
-    words = FreezeWords(reason=args.reason or "", quote=args.quote or "", **queue)
+    words = FreezeWords(reason=args.reason or "", quote=args.quote or "", ttl_ms=lifetime or 0, **queue)
     LedgerClient().freeze(args.slug, args.command, args.target, by=by, words=words)
     print(json.dumps({args.command: args.target, "by": writer, **queue}))
 

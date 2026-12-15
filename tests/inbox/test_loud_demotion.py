@@ -59,6 +59,7 @@ def test_demote_lowers_canon_and_records_who_why_and_the_warrant_it_lost(memory:
         "text": "freeze two items",
         "at": 1,
         "maturity": "insight",
+        "ends_at": 9 + 7 * 86_400_000,
         "demotions": [
             {"from": "canon", "to": "insight", "by": "master@rig-2", "reason": KEPT, "at": 9, "warrant": WARRANT}
         ],

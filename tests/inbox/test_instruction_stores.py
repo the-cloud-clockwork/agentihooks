@@ -41,7 +41,7 @@ def test_stored_note_fields_and_culture_bytes_remain_compatible(client: Any) -> 
     memory = SeatMemory(client)
     memory.learn("eng-1@probe", "engineer", "keep because needed", 10)
     assert memory.learned("eng-1@probe") == [
-        {"occupant": "engineer", "text": "keep because needed", "at": 10, "maturity": "note"}
+        {"occupant": "engineer", "text": "keep because needed", "at": 10, "maturity": "note", "ends_at": 604_800_010}
     ]
     culture = SwarmCulture(client)
     text = "# Culture\n\n- Keep this.\n"

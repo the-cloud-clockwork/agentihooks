@@ -2,7 +2,7 @@
   "id": "learned-note-restore",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-learned-notes-wrong-supersede",
-  "behaviour": "A one time command restores the seat notes the instruction register retired for a later note of their seat while their cosine to it is under the similarity floor: dry run unless --apply, operator or master only, for as many notes as the seat's learned cap has room, canon first, then insight, then the newest; a note that finds no room stays retired with a record that says so and a later run restores it once the seat has room. A restored note keeps who restored it, why and the record it undid, and gets its vector back; a note that changed since it was read, or that Redis or the embedding fails on, is named and counted and the run goes on to print its counts.",
+  "behaviour": "A one time command restores the seat notes the instruction register retired for a later note of their seat while their cosine to it is under the similarity floor: dry run unless --apply, operator or master only, for as many notes as the seat's learned cap has room, canon first, then insight, then the newest; a note that finds no room stays retired with a record that says so and a later run restores it once the seat has room. A restored note keeps who restored it, why and the record it undid, and gets its vector back; a note that changed since it was read, or that Redis or the embedding fails on, is named and counted and the run goes on to print its counts. A restored note below canon gets a fresh end seven days after the restore, so the next expiry prune keeps it.",
   "seam": "scripts.inbox.seats.SeatMemory.restore, scripts.inbox.seats.SeatMemory.rerecord, scripts.inbox.seats.SeatMemory.room, scripts.swarm.learned_restore.main",
   "semgrep_rule": "feature-learned-note-restore",
   "live_check": [
@@ -37,6 +37,7 @@
     "tests/test_note_restore_check.py::test_the_check_runs_as_a_module",
     "tests/test_note_restore_check.py::test_a_restore_that_ignores_the_cosine_fails_by_name",
     "tests/test_note_restore_check.py::test_a_restore_that_misses_a_superseded_note_fails_by_name",
-    "tests/test_note_restore_check.py::test_a_restore_that_ignores_the_cap_fails_by_name"
+    "tests/test_note_restore_check.py::test_a_restore_that_ignores_the_cap_fails_by_name",
+    "tests/inbox/test_note_restore.py::test_a_restored_old_note_stays_live_through_the_expiry_prune"
   ]
 }

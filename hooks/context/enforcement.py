@@ -1,8 +1,10 @@
 """Enforcement system — drumbeat re-injection of operator-curated rules.
 
-No severity, TTL or per-session targeting; global entries reach every session, local entries
-only their project. Permanent until the operator clears it (runtime) or removes it in git
-(bundle/profile). Each enforcement re-injects every N tool calls.
+No severity or per-session targeting; global entries reach every session, local entries only their
+project. Every entry ends at its ends_at: seven days after it is set unless the operator sets a longer
+time (scripts.ttl); git entries without ends_at end seven days after scripts.ttl.SHIPPED_AT_MS. The
+loader drops ended entries from every layer and the tick deletes them from the runtime store. Each
+enforcement re-injects every N tool calls.
 
 Resolution (priority: local > runtime > profile chain > user bundle > shared bundle > bundle):
   1. <bundle_path>/enforcements.json                          → source: "bundle"
@@ -12,10 +14,9 @@ Resolution (priority: local > runtime > profile chain > user bundle > shared bun
   3. ~/.agentihooks/enforcements.json                          → source: "runtime"
   4. <project>/.agentihooks/enforcements.json                  → source: "local"
 
-Runtime store is mutable via CLI/MCP; bundle/profile stores are editable only in git; the
-local store is mutable through CLI commands carrying --local. Counters are per session in
-~/.agentihooks/enforcement_counters.json; session-keyed files drop their oldest sessions past
-a cap so sessions that never reached SessionEnd cannot grow them forever.
+A hive never loads the runtime store, so with a hive configured a global set writes the root bundle's
+enforcements.json and is refused without one. Counters are per session in
+~/.agentihooks/enforcement_counters.json; session-keyed files drop their oldest sessions past a cap.
 """
 
 import functools
@@ -26,6 +27,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from hooks.compat import fcntl
 from hooks.config import (
@@ -37,11 +39,43 @@ from hooks.config import (
 )
 from hooks.context import injection_trace, quarantine, tool_matcher
 from hooks.targets import codex_home, copilot_home, current_target
+from scripts import ttl
 from scripts.claude_config import claude_home
 
 
 def _store_path() -> Path:
     return Path(ENFORCEMENT_FILE).expanduser()
+
+
+HIVE_REFUSAL = (
+    "a hive is configured and hives load enforcements only from the bundle and profiles in git, never from the "
+    "runtime store: link the root bundle with 'agentihooks init --bundle <bundle path>', set the enforcement "
+    "again, then commit and push the bundle's enforcements.json"
+)
+
+
+class EnforcementError(ValueError):
+    """An enforcement write the store refuses."""
+
+
+def _global_store() -> Path:
+    """The store a global set writes: the root bundle's enforcements.json when a hive is configured, else runtime."""
+    from hooks.context.conditions import hive_configured
+
+    if not hive_configured():
+        return _store_path()
+    bundle = _get_bundle_path()
+    if bundle is None:
+        raise EnforcementError(HIVE_REFUSAL)
+    return profile_chain.layer_root(bundle) / "enforcements.json"
+
+
+def _live(entries: list[dict[str, Any]], now_ms: int) -> list[dict[str, Any]]:
+    return [entry for entry in entries if not ttl.expired(entry, now_ms)]
+
+
+def _now_ms() -> int:
+    return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
 def _counter_path() -> Path:
@@ -56,7 +90,7 @@ def _match_counter_path() -> Path:
     return Path(ENFORCEMENT_MATCH_COUNTER_FILE).expanduser()
 
 
-def _load_store(path: Path | None = None) -> list[dict]:
+def _load_store(path: Path | None = None) -> list[dict[str, Any]]:
     p = path or _store_path()
     if not p.exists() or p.stat().st_size == 0:
         return []
@@ -72,7 +106,7 @@ def _load_store(path: Path | None = None) -> list[dict]:
         return []
 
 
-def _save_store(entries: list[dict], path: Path | None = None) -> None:
+def _save_store(entries: list[dict[str, Any]], path: Path | None = None) -> None:
     p = path or _store_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
@@ -143,10 +177,6 @@ def _delivery_lock():
     return _file_lock(_delivery_path())
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
 from hooks.context import profile_chain
 
 
@@ -170,7 +200,7 @@ def _get_linked_profiles() -> dict[str, Path]:
     return profile_chain.linked_profiles(profile_chain.read_state())
 
 
-def _load_json_enforcements(path: Path, source: str) -> list[dict]:
+def _load_json_enforcements(path: Path, source: str) -> list[dict[str, Any]]:
     if not path.exists() or path.stat().st_size == 0:
         return []
     try:
@@ -191,28 +221,28 @@ def _load_json_enforcements(path: Path, source: str) -> list[dict]:
         return []
 
 
-def _load_bundle_enforcements() -> list[dict]:
+def _load_bundle_enforcements() -> list[dict[str, Any]]:
     bp = _get_bundle_path()
     if not bp:
         return []
     return _load_json_enforcements(profile_chain.layer_root(bp) / "enforcements.json", "bundle")
 
 
-def _load_shared_bundle_enforcements() -> list[dict]:
+def _load_shared_bundle_enforcements() -> list[dict[str, Any]]:
     sp = _get_shared_bundle_path()
     if not sp:
         return []
     return _load_json_enforcements(profile_chain.layer_root(sp) / "enforcements.json", "shared_bundle")
 
 
-def _load_user_bundle_enforcements() -> list[dict]:
+def _load_user_bundle_enforcements() -> list[dict[str, Any]]:
     up = _get_user_bundle_path()
     if not up:
         return []
     return _load_json_enforcements(profile_chain.layer_root(up) / "enforcements.json", "user_bundle")
 
 
-def _load_profile_enforcements() -> list[dict]:
+def _load_profile_enforcements() -> list[dict[str, Any]]:
     from scripts.master_claude_login import rendered_overlays
 
     profile = _get_active_profile()
@@ -234,7 +264,7 @@ def _local_store_path(cwd: str | Path | None, *, create_parent: bool = False) ->
     return project_resource_path("enforcements.json", cwd, create_parent=create_parent)
 
 
-def _load_local_enforcements(cwd: str | Path | None) -> list[dict]:
+def _load_local_enforcements(cwd: str | Path | None) -> list[dict[str, Any]]:
     if cwd is None:
         return []
     try:
@@ -243,28 +273,47 @@ def _load_local_enforcements(cwd: str | Path | None) -> list[dict]:
         return []
 
 
-def load_all_enforcements(cwd: str | Path | None = None) -> list[dict]:
-    """Merge bundle → shared bundle → user bundle → profile → runtime → local."""
+def load_all_enforcements(cwd: str | Path | None = None) -> list[dict[str, Any]]:
+    """Merge bundle → shared bundle → user bundle → profile → runtime → local, without the entries that ended."""
+    now = _now_ms()
     by_id: dict[str, dict] = {}
-    for e in [*_load_bundle_enforcements(), *_load_shared_bundle_enforcements(), *_load_user_bundle_enforcements()]:
+    bundles = [*_load_bundle_enforcements(), *_load_shared_bundle_enforcements(), *_load_user_bundle_enforcements()]
+    for e in _live(bundles, now):
         eid = e.get("id")
         if eid:
             by_id[eid] = e
-    for e in _load_profile_enforcements():
+    for e in _live(_load_profile_enforcements(), now):
         eid = e.get("id")
         if eid:
             by_id[eid] = e
-    for e in _load_store():
-        e["source"] = "runtime"
-        e["store"] = str(_store_path())
+    for e in runtime_enforcements(now):
         eid = e.get("id")
         if eid:
             by_id[eid] = e
-    for e in _load_local_enforcements(cwd):
+    for e in _live(_load_local_enforcements(cwd), now):
         eid = e.get("id")
         if eid:
             by_id[eid] = e
     return list(by_id.values())
+
+
+def runtime_enforcements(now_ms: int | None = None) -> list[dict[str, Any]]:
+    """The runtime store's entries that have not ended, each marked with its source and store; a hive never loads them."""
+    entries = _live(_load_store(), _now_ms() if now_ms is None else now_ms)
+    for e in entries:
+        e["source"] = "runtime"
+        e["store"] = str(_store_path())
+    return entries
+
+
+def expire_runtime(now_ms: int) -> list[str]:
+    """Delete the runtime store's ended entries and return their ids."""
+    with _file_lock(_store_path()):
+        entries = _load_store()
+        ended = [e for e in entries if ttl.expired(e, now_ms)]
+        if ended:
+            _save_store([e for e in entries if not ttl.expired(e, now_ms)])
+    return [str(e.get("id", "?")) for e in ended]
 
 
 def add_enforcement(
@@ -292,12 +341,14 @@ def add_enforcement(
         except ValueError:
             return None
     enforcement_id = uuid.uuid4().hex[:8]
+    now = _now_ms()
     entry = {
         "id": enforcement_id,
         "type": enforcement_type,
         "cadence": cadence,
         "tag": tag or "",
-        "created_at": _now_iso(),
+        "created_at": ttl.iso(now),
+        "ends_at": ttl.iso(ttl.ends_at(now)),
     }
     if enforcement_type == "rule":
         entry["path"] = str(path)
@@ -305,11 +356,29 @@ def add_enforcement(
         entry["message"] = message.strip()
     if matcher:
         entry["matcher"] = matcher
-    store = _local_store_path(cwd, create_parent=True) if local else _store_path()
+    store = _local_store_path(cwd, create_parent=True) if local else _global_store()
     entries = _load_store(store)
     entries.append(entry)
     _save_store(entries, store)
     return enforcement_id
+
+
+def set_ttl(
+    enforcement_id: str, ttl_ms: int, *, operator: bool, local: bool = False, cwd: str | Path | None = None
+) -> bool:
+    """Set the entry's ends_at to `ttl_ms` after its creation; above seven days only when `operator` holds."""
+    store = _local_store_path(cwd) if local else _global_store()
+    entries = _load_store(store)
+    entry = next((e for e in entries if e.get("id") == enforcement_id), None)
+    if entry is None:
+        return False
+    created = ttl.to_ms(entry.get("created_at"))
+    try:
+        entry["ends_at"] = ttl.iso(ttl.ends_at(_now_ms() if created is None else created, ttl_ms, operator=operator))
+    except ttl.TtlError as e:
+        raise EnforcementError(str(e)) from e
+    _save_store(entries, store)
+    return True
 
 
 def resolve_rule_path(path: str | Path | None, cwd: str | Path | None = None) -> Path:
@@ -337,9 +406,9 @@ def resolve_rule_path(path: str | Path | None, cwd: str | Path | None = None) ->
     return candidate
 
 
-def list_enforcements(*, local: bool = False, cwd: str | Path | None = None) -> list[dict]:
+def list_enforcements(*, local: bool = False, cwd: str | Path | None = None) -> list[dict[str, Any]]:
     if local:
-        return _load_json_enforcements(_local_store_path(cwd), "local")
+        return _live(_load_json_enforcements(_local_store_path(cwd), "local"), _now_ms())
     return load_all_enforcements()
 
 
@@ -377,12 +446,12 @@ def increment_and_get_count(session_id: str) -> int:
         return cur
 
 
-def get_due_enforcements(tool_call_count: int, cwd: str | Path | None = None) -> list[dict]:
+def get_due_enforcements(tool_call_count: int, cwd: str | Path | None = None) -> list[dict[str, Any]]:
     """Return enforcements whose cadence divides the current count."""
     if tool_call_count <= 0:
         return []
     entries = load_all_enforcements(cwd)
-    due: list[dict] = []
+    due: list[dict[str, Any]] = []
     for e in entries:
         cadence = int(e.get("cadence", 0) or 0)
         if cadence < 1:
@@ -392,7 +461,9 @@ def get_due_enforcements(tool_call_count: int, cwd: str | Path | None = None) ->
     return due
 
 
-def _claim_unseen_enforcements(session_id: str, entries: list[dict], *, claim: bool = True) -> list[dict]:
+def _claim_unseen_enforcements(
+    session_id: str, entries: list[dict[str, Any]], *, claim: bool = True
+) -> list[dict[str, Any]]:
     if not session_id:
         return entries
     with _delivery_lock():
@@ -411,8 +482,8 @@ def _parse_matcher(token: str) -> tool_matcher.Matcher:
 
 
 def _split_by_matcher(
-    entries: list[dict], tool_name: str | None = None, tool_input: dict | None = None
-) -> tuple[list[dict], list[dict]]:
+    entries: list[dict[str, Any]], tool_name: str | None = None, tool_input: dict | None = None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Split into (global entries, matched entries that match this tool call)."""
     plain, matched = [], []
     for entry in entries:
@@ -451,7 +522,7 @@ def _save_match_counters(state: dict) -> None:
     os.replace(str(tmp), str(path))
 
 
-def _matched_due(session_id: str, entries: list[dict], *, increment: bool) -> list[dict]:
+def _matched_due(session_id: str, entries: list[dict[str, Any]], *, increment: bool) -> list[dict[str, Any]]:
     """Matched entries due on this call: the first matching call, then every Nth."""
     if not entries or not session_id:
         return entries
@@ -474,7 +545,7 @@ def _matched_due(session_id: str, entries: list[dict], *, increment: bool) -> li
         return due
 
 
-def _merge_enforcements(*groups: list[dict]) -> list[dict]:
+def _merge_enforcements(*groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     merged = {}
     for group in groups:
         for entry in group:
@@ -483,7 +554,7 @@ def _merge_enforcements(*groups: list[dict]) -> list[dict]:
     return list(merged.values())
 
 
-def _due_enforcements(entries: list[dict], tool_call_count: int) -> list[dict]:
+def _due_enforcements(entries: list[dict[str, Any]], tool_call_count: int) -> list[dict[str, Any]]:
     if tool_call_count <= 0:
         return []
     due = []
@@ -528,13 +599,13 @@ def format_enforcement_banner(msg: dict) -> str:
     return "\n".join(lines)
 
 
-def format_enforcement_context(msgs: list[dict]) -> str:
+def format_enforcement_context(msgs: list[dict[str, Any]]) -> str:
     if not msgs:
         return ""
     return "\n\n".join(format_enforcement_banner(m) for m in msgs)
 
 
-def format_enforcement_digest(msgs: list[dict]) -> str:
+def format_enforcement_digest(msgs: list[dict[str, Any]]) -> str:
     lines = ["=== ENFORCEMENTS [IMPORTANT] ==="]
     for m in msgs:
         if m.get("type") == "rule":
@@ -546,10 +617,10 @@ def format_enforcement_digest(msgs: list[dict]) -> str:
 
 def _deliver(
     session_id: str,
-    entries: list[dict],
+    entries: list[dict[str, Any]],
     *,
     record: bool = True,
-    render: Callable[[list[dict]], str] = format_enforcement_context,
+    render: Callable[[list[dict[str, Any]]], str] = format_enforcement_context,
 ) -> str | None:
     entries = quarantine.keep(
         session_id, "enforcement", entries, lambda e: [e.get("id")], lambda e: e.get("message") or e.get("path")

@@ -280,6 +280,7 @@ def test_memory_without_current_seat_recovers_author_mail(source):
         "occupant": "former-agent",
         "at": 20,
         "maturity": "note",
+        "ends_at": 20 + 7 * 86_400_000,
     }
     assert body == "Recorded lesson"
     assert any(r.ref == f"inbox/{mail.id}" for r in records)

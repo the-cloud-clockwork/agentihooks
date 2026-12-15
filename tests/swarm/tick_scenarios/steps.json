@@ -37,6 +37,9 @@
   "hive sweep": [
    "running"
   ],
+  "instruction expiry": [
+   "running"
+  ],
   "knowledge warm": [
    "running"
   ],

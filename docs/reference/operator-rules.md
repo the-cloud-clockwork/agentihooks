@@ -64,31 +64,31 @@ Date: unknown. Source: `.claude/rules/code-intelligence.md`. Places: `.claude/ru
 
 ### operator-e5e8a0babac66aba
 
-Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-ccbdf38ee5c156c3
 
-Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-db9aad0e6770002e
 
-Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-5b4a7413a73c38c9
 
-Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-b5ebe44db7015f35
 
-Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-e47a496f3b3d709a
 
-Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-864b0f19de53e130
 
-Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/completion-ownership.md`. Places: `.claude/rules/completion-ownership.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-b2019a697ca0f4b1
 
@@ -442,10 +442,6 @@ Date: 2026-10-22. Source: `profiles/master/operator-rule-sources.md`. Places: `p
 
 Date: 2026-10-21. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
 
-### operator-c375f1f32f30bc73
-
-Date: 2026-10-19. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
-
 ### operator-87e687985ed5191a
 
 Date: 2026-10-25. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
@@ -466,10 +462,6 @@ Date: 2026-10-26. Source: `profiles/master/operator-rule-sources.md`. Places: `p
 
 Date: 2026-10-28. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
 
-### operator-25fd89b1c0726cb5
-
-Date: 2026-10-29. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
-
 ### operator-239307a257b16b7b
 
 Date: 2026-10-31. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
@@ -477,10 +469,6 @@ Date: 2026-10-31. Source: `profiles/master/operator-rule-sources.md`. Places: `p
 ### operator-f91da1fd660995d7
 
 Date: 2026-11-01. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
-
-### operator-32e39471dfdb757d
-
-Date: 2026-11-04. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
 
 ### operator-507965267e43b82e
 
@@ -504,7 +492,7 @@ Date: 2026-11-21. Source: `profiles/master/operator-rule-sources.md`. Places: `p
 
 ### operator-059743bef468a1c6
 
-Date: 2026-11-26. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
+Date: 2026-12-14. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
 
 ### operator-207ac490ec0573b0
 
@@ -517,10 +505,6 @@ Date: unknown. Source: `profiles/master/operator-rule-sources.md`. Places: `prof
 ### operator-d6b854167883d249
 
 Date: 2026-12-03. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
-
-### operator-5cebed5ad9d57a12
-
-Date: 2026-12-05. Source: `profiles/master/operator-rule-sources.md`. Places: `profiles/master/operator-rule-sources.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `.claude/rules/operator-rules.md`.
 
 ### operator-fb6b546c33df54dc
 
@@ -892,31 +876,31 @@ Date: unknown. Source: `.claude/rules/vision-validation.md`. Places: `.claude/ru
 
 ### operator-c89193977d7c70b9
 
-Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-420f452ce3e19167
 
-Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-67667cbc8ba6c2c7
 
-Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-5999ab6e7d4a9cb1
 
-Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-ac24a261c20c1c73
 
-Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-bc56350dae305026
 
-Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-eb6d13e2b4400f65
 
-Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`, `enforcements.json`.
+Date: unknown. Source: `.claude/rules/worktrees.md`. Places: `.claude/rules/worktrees.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-526b8d1ee20a8103
 
@@ -2326,10 +2310,6 @@ Date: unknown. Source: `enforcements.json`. Places: `enforcements.json`, `profil
 
 Date: unknown. Source: `enforcements.json`. Places: `enforcements.json`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
-### operator-941c33003b5ec8fa
-
-Date: unknown. Source: `enforcements.json`. Places: `enforcements.json`, `profiles/master/CLAUDE.md`, `feature-map.json`.
-
 ### operator-9a2ff74004cf1c2f
 
 Date: unknown. Source: `enforcements.json`. Places: `enforcements.json`, `profiles/master/CLAUDE.md`, `feature-map.json`.
@@ -2384,7 +2364,7 @@ Date: 2026-12-09. Source: `profiles/master/operator-rule-sources.md`. Places: `p
 
 ### operator-8f977f9b13216bc8
 
-Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-14. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-3bc6196add2cc8b5
 
@@ -2392,11 +2372,11 @@ Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manife
 
 ### operator-a9c1a3e241c7bc1c
 
-Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-14. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-d18e60892f24a17b
 
-Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-14. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-3df87052aaeca525
 
@@ -2408,7 +2388,7 @@ Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manife
 
 ### operator-f382a53cc72d7ecd
 
-Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-14. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-4a9bbcafdf04836e
 

@@ -1,5 +1,5 @@
 """Live check of the seat knowledge authority feature: promoting a learned note to canon, retiring a note, demoting
-a note, setting or adding to the swarm culture and writing a canon note are refused for a worker and for a caller
+a note, setting, adding to or removing from the swarm culture and writing a canon note are refused for a worker and for a caller
 the swarm does not know before anything is written or printed, and run for the master and for its slave. The store's
 own culture write refuses a worker, an unknown caller and no caller before the write begins, and lets the operator,
 the master and the slave reach it. It prints one line per command and one for the store's write, reads the null device
@@ -60,12 +60,20 @@ COMMANDS: tuple[tuple[str, str, str, str, dict[str, Any]], ...] = (
         learned_cli.ONLY_MASTER_DEMOTE,
         {**NOTE, "maturity": "insight", "reason": "stale"},
     ),
+    (
+        "culture remove",
+        "culture",
+        cli.ONLY_MASTER_CULTURE,
+        cli.ONLY_MASTER_CULTURE,
+        {"action": "remove", "number": 1},
+    ),
 )
 REFUSED = ("the refusal of a worker", "the refusal of an unknown caller")
 WRITES = ((LEAD, "the master's write"), (AIDE, "the slave's write"))
 HELD = "the {part} command holds its authority"
 LACKS = "FAIL: the {part} command lacks {what}"
-ACTIONS = ("set", "add")
+ACTIONS = ("set", "add", "remove")
+WRITTEN: dict[str, str | int] = {"set": "say it plainly", "add": "say it plainly", "remove": 1}
 TURNED = ((WORKER, REFUSED[0]), (STRANGER, REFUSED[1]), ("", "the refusal of no caller"))
 ADMITTED = (("operator", "the operator's write"), *WRITES)
 STORE_HELD = "the store's culture write holds its authority"
@@ -78,7 +86,7 @@ class _Store:
     def __init__(self) -> None:
         self.writes = 0
         self.memory = SimpleNamespace(promote=self._wrote, retire=self._wrote, learn=self._wrote, demote=self._demoted)
-        self.culture = SimpleNamespace(set=self._set, add=self._wrote)
+        self.culture = SimpleNamespace(set=self._set, add=self._wrote, remove=self._wrote)
         self.names = SimpleNamespace(resolve=str)
 
     def config(self, slug: str) -> None:
@@ -124,7 +132,7 @@ def _written(action: str, caller: str) -> str:
     store: Any = RedisStore(_Redis(set(ROSTER)))
     store.execution_registry = SimpleNamespace(agents=ROSTER.__getitem__)
     try:
-        getattr(store.culture, action)(SLUG, "say it plainly", by=caller)
+        getattr(store.culture, action)(SLUG, WRITTEN[action], by=caller)
     except SwarmError as exc:
         return str(exc)
     except _Reached:
@@ -134,7 +142,7 @@ def _written(action: str, caller: str) -> str:
 
 def _store_write() -> str:
     """The store's culture write: a worker, an unknown caller and no caller are refused before the write begins,
-    and the operator, the master and the slave reach it, for set and for add."""
+    and the operator, the master and the slave reach it, for set, add and remove."""
     asked = [(action, caller, what, ONLY_MASTER_CULTURE) for action in ACTIONS for caller, what in TURNED]
     asked += [(action, caller, what, "reached") for action in ACTIONS for caller, what in ADMITTED]
     missing = [f"{what} on {action}" for action, caller, what, answer in asked if _written(action, caller) != answer]

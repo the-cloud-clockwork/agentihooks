@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from hooks.context import operator_words
+from scripts import ttl
 from scripts.swarm import troubleshooting_crew
 from scripts.swarm.freeze import held
 from scripts.swarm_ledger import ledger_core as core
@@ -159,8 +160,10 @@ def test_lane_and_kind_selectors_are_targets():
         ({"verb": "freeze", "target": "plans/a", "reason": 3}, "reason and quote must be text"),
         (
             {"verb": "freeze", "target": "plans/a", "extra": 1},
-            "freeze_set takes only verb target reason quote position only lock",
+            "freeze_set takes only verb target reason quote position only lock ttl_ms",
         ),
+        ({"verb": "freeze", "target": "plans/a", "ttl_ms": 0}, "ttl_ms is a positive count of milliseconds"),
+        ({"verb": "freeze", "target": "plans/a", "ttl_ms": "2d"}, "ttl_ms is a positive count of milliseconds"),
         ({"verb": "freeze", "target": "lane:ci:x"}, "a freeze target is a plan, phase, slice or task address"),
         ({"verb": "freeze", "target": "plans/a", "by": "operator"}, "invalid freeze author"),
         ({"verb": "freeze", "target": "plans/a", "by": "1bad"}, "invalid freeze author"),
@@ -1299,11 +1302,24 @@ def test_other_focus_and_freeze_writes_keep_the_target_as_sent(task: str, verb: 
 
 @pytest.mark.feature("swarm-freeze-expiry")
 @pytest.mark.parametrize("verb", ["freeze", "focus"])
-def test_a_new_freeze_or_focus_row_ends_fourteen_days_after_it_was_written(verb: str) -> None:
+def test_a_new_freeze_or_focus_row_ends_seven_days_after_it_was_written(verb: str) -> None:
     state, rejected = freeze("plans/a", verb=verb, by=MASTER)
     assert rejected == []
     row = state["freezes"][0]
-    assert row["ends_at"] == row["at"] + ledger_freezes.LIFETIME_MS == row["at"] + 14 * 24 * 60 * 60 * 1000
+    assert row["ends_at"] == row["at"] + ledger_freezes.LIFETIME_MS == row["at"] + 7 * 24 * 60 * 60 * 1000
+
+
+@pytest.mark.feature("swarm-freeze-expiry")
+@pytest.mark.parametrize("verb", ["freeze", "focus"])
+def test_only_the_operator_writes_a_row_living_past_seven_days(verb: str) -> None:
+    month = 30 * 24 * 60 * 60 * 1000
+    state, rejected = freeze("plans/a", verb=verb, by=MASTER, ttl_ms=month)
+    assert rejected and state["freezes"] == []
+    assert any(ttl.REFUSAL in warning for warning in state["_meta"]["warnings"])
+    state, rejected = freeze("plans/a", verb=verb, ttl_ms=month)
+    assert rejected == []
+    row = state["freezes"][0]
+    assert row["ends_at"] == row["at"] + month
 
 
 def at_time(monkeypatch: pytest.MonkeyPatch, at: int) -> None:

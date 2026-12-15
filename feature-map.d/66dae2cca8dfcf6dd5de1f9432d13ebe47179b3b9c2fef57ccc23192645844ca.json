@@ -1,0 +1,15 @@
+{
+  "id": "culture-remove-authority",
+  "origin": "inventory",
+  "behaviour": "The live seat knowledge authority check grades agentihooks swarm <slug> culture remove like culture set and culture add: the command refuses a worker and a caller the swarm does not know before anything is removed or printed and runs for the master and the slave, and the store's culture remove refuses a worker, an unknown caller and no caller before it reads Redis and lets the operator, the master and the slave reach it. A remove that lets a worker through fails the check by name.",
+  "seam": "scripts.feature_checks.knowledge_authority, scripts.swarm.cli.cmd_culture and scripts.inbox.seats.SwarmCulture.remove",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.knowledge_authority"
+  ],
+  "tests": [
+    "tests/test_knowledge_authority_check.py::test_a_culture_remove_command_open_to_a_worker_fails_by_name",
+    "tests/test_knowledge_authority_check.py::test_a_store_culture_remove_with_no_check_fails_the_store_write_by_name"
+  ]
+}
