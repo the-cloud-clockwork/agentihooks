@@ -11,7 +11,7 @@ from typing import Any
 from scripts.swarm.slice_check import CODE_KINDS, done_when, short
 from scripts.swarm_ledger import ledger_kinds
 
-__all__ = ["ENHANCE", "THIN_WORDS", "backfill", "exempt", "section_complete", "stated", "thin"]
+__all__ = ["ENHANCE", "THIN_WORDS", "backfill", "build_ready", "exempt", "section_complete", "stated", "thin"]
 
 BACKFILL_BUDGET = 30.0
 BACKFILL_PAIRS = 25
@@ -96,10 +96,23 @@ def _named_seam(text: str) -> bool:
 
 
 def exempt(task: dict[str, Any]) -> bool:
-    """Whether the task is never thin: it carries a plan slice, is plan kind work, or its enhancement is planned or
-    skipped."""
+    """Whether the task is never thin: it carries a plan slice, is plan kind work, its enhancement is planned or
+    skipped, or it is build ready."""
     kind: str = ledger_kinds.kind(task)  # pyright: ignore[reportUnknownMemberType]
-    return bool(task.get("plan_slice")) or kind == "plan" or task.get("enhancement") in EXEMPT
+    return bool(task.get("plan_slice")) or kind == "plan" or task.get("enhancement") in EXEMPT or build_ready(task)
+
+
+def build_ready(task: dict[str, Any]) -> bool:
+    """Whether the task carries all it needs to be built: a description of at least 40 words, a stated proof, a
+    territory and, for code and ci work, a seam naming a public boundary and observed outcome together."""
+    kind: str = ledger_kinds.kind(task)  # pyright: ignore[reportUnknownMemberType]
+    description: str = task.get("description") or ""
+    return (
+        not short(description, THIN_WORDS)
+        and stated({**task, "description": description})
+        and bool(task.get("territory"))
+        and (kind not in CODE_KINDS or _named_seam(description))
+    )
 
 
 def section_complete(text: str) -> list[str]:
