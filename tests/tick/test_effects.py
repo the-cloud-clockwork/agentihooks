@@ -132,6 +132,7 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
         "night watch": frozenset({"coordination", "ledger", "processes", "runtime", "source_control"}),
         "hive rollout halt": frozenset({"host", "inbox"}),
         "slave-seats": frozenset({"coordination", "inbox", "ledger", "processes", "runtime", "source_control"}),
+        "freeze expiry": frozenset({"ledger"}),
     }
 
 

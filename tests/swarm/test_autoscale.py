@@ -1,7 +1,6 @@
 import re
 from typing import Any
 
-import fakeredis
 import pytest
 
 from scripts.swarm import capacity
@@ -86,6 +85,8 @@ def test_autoscaled_bounds_the_total_by_the_swarm_max_agents() -> None:
 
 @pytest.mark.feature("swarm-max-agents")
 def test_the_swarm_config_stores_max_agents_and_reads_fifty_when_unset() -> None:
+    import fakeredis
+
     store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     assert store.config("sw").max_agents == 50
