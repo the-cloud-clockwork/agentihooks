@@ -2,6 +2,14 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1510 · 2026-12-15
+
+### 2026-12-15 · 2ba8a8476f04 · direct commit · @Nestor Colt
+
+**Remove nine workflows that did not run in December**
+
+I removed nine workflows that didn't run at all during December, since they were clearly inactive or no longer needed. Cleaning these out reduces clutter in the repository, cuts down on maintenance overhead, and makes it easier to see which workflows are actually in use. This also lowers the risk of confusion for anyone reviewing the project's automation setup going forward.
+
 ## v2.17.1509 · 2026-12-15
 
 ### 2026-12-15 · 127ece9ffab8 · direct commit · @Nestor Colt
