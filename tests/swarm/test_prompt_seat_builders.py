@@ -64,7 +64,7 @@ def test_a_slave_of_a_second_master_names_only_its_seat_and_takes_no_seat_crons(
     built = prompt.build_slave("sw", "/repo", SLAVE_NAME, {"id": "slave-2", "title": "slave of master two"})
 
     assert "Your master seat is master-2@sw.\n" in built
-    assert "The master seat crons go to the front door seat master@sw, not to your master, so none reach you." in built
+    assert "The standing seat crons go to the front door slave seat slave@sw, so none reach you." in built
     assert "Master loop" not in built
 
 

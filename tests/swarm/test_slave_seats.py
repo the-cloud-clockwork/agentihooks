@@ -408,7 +408,7 @@ def test_redirect_to_master_does_nothing_without_a_paired_master(swarm: RedisSto
 
 
 @pytest.mark.feature("slave-seat-tick-lifecycle")
-def test_place_primes_the_slave_and_notifies_its_report_cron(
+def test_place_primes_the_slave_and_clears_its_retired_report_cron(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm import seat_crons
@@ -434,7 +434,7 @@ def test_place_primes_the_slave_and_notifies_its_report_cron(
         tasks.append(task)
         return Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
-    cron_calls: list[tuple[str, str, str]] = []
+    cron_calls: list[tuple[str, str]] = []
     monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: cron_calls.append(args))
     runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
 
@@ -447,7 +447,7 @@ def test_place_primes_the_slave_and_notifies_its_report_cron(
     assert tasks[0]["master"] == "sw-master-1"
     assert tasks[0]["launch_assignment"]["effort"] == "high"
     assert tasks[0]["seat"] == SLAVE_FRONT
-    assert cron_calls == [(SLUG, SLAVE_FRONT, FRONT)]
+    assert cron_calls == [(SLUG, SLAVE_FRONT)]
     assert swarm.handoff(SLUG, "slave") == ""
     record = next(a for a in swarm.agents(SLUG) if a.lane == "slave")
     assert record.seat == SLAVE_FRONT

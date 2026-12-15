@@ -1,0 +1,11 @@
+{
+  "id": "slave-takes-master-wakes",
+  "origin": "inventory",
+  "behaviour": "The tick master wake pass watches the slave paired with each master seat once it is live, past starting and has a pane, and sends it the backstop through the slave seat inbox when it sits idle with work waiting; while no such slave is ready the master itself gets the backstop.",
+  "seam": "scripts.swarm.master_wake.run, scripts.swarm.master_wake._receiver",
+  "tests": [
+    "tests/swarm/test_slave_crons_and_wakes.py::test_the_tick_wakes_the_live_slave_instead_of_its_master",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_the_tick_wakes_the_master_when_no_slave_is_live",
+    "tests/swarm/test_slave_crons_and_wakes.py::test_the_tick_wakes_the_master_while_its_slave_is_still_starting"
+  ]
+}

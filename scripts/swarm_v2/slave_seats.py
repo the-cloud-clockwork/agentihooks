@@ -258,22 +258,36 @@ def _is_bare(bare: str, lane: str) -> bool:
 
 
 def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool = False, ref: str = "") -> str:
-    """The live slave receives master seat items except operator, slave and ordinary master messages."""
+    """The live slave receives master seat items except operator, slave and ordinary master messages and the safety
+    nudge, the master's own timer; a slave seat item from anyone but the operator, a master or a slave goes to its
+    master seat while no slave is live there."""
     bare, at, slug = address.partition("@")
+    sender_bare = sender.partition("@")[0]
+    if at and _is_bare(bare, SLAVE):
+        agent = sender == "operator" or _is_bare(sender_bare, MASTER) or _is_bare(sender_bare, SLAVE)
+        kept = agent or _seated(redis, slug, address)
+        return address if kept else seat_address(slug, master_of_slave(bare))
     if not at or not _is_bare(bare, MASTER):
         return address
     if sender == "operator" or ref.startswith("inbox-escalation:"):
         return address
-    sender_bare = sender.partition("@")[0]
+    from scripts.swarm import seat_crons
+
+    if scheduler_cron and sender == seat_crons.SAFETY_OWNER:
+        return address
     if (_is_bare(sender_bare, MASTER) and not scheduler_cron) or _is_bare(sender_bare, SLAVE):
         return address
-    slave_bare = slave_of(bare)
-    occupant = SeatRegistry(redis).occupant(seat_address(slug, slave_bare)).occupant  # pyright: ignore[reportUnknownMemberType]
-    live = any(
+    slave = seat_address(slug, slave_of(bare))
+    return slave if _seated(redis, slug, slave) else address
+
+
+def _seated(redis: Any, slug: str, seat: str) -> bool:
+    """Whether a live agent occupies the seat."""
+    occupant = SeatRegistry(redis).occupant(seat).occupant  # pyright: ignore[reportUnknownMemberType]
+    return any(
         agent.name == occupant and agent.state not in ("finished", "ended")
         for agent in RedisStore(redis).agents(slug)  # pyright: ignore[reportUnknownMemberType]
     )
-    return seat_address(slug, slave_bare) if live else address
 
 
 def slave_seat_address(slug: str, master_address: str) -> str:
@@ -364,7 +378,7 @@ def run(
         if address in taken:
             from scripts.swarm import seat_crons
 
-            seat_crons.on_slave_placed(slug, address, seat_address(slug, master_bare))
+            seat_crons.on_slave_placed(slug, address)
             continue
         actions += _alert(slug, store, ledger, address, master_agent)
         if (record := records.get(address)) and now_ms < record["next_ms"]:
@@ -419,7 +433,7 @@ def _place(
     store.clear_handoff(slug, slave_bare)  # pyright: ignore[reportUnknownMemberType]
     from scripts.swarm import seat_crons
 
-    seat_crons.on_slave_placed(slug, record.seat, seat_address(slug, master_of_slave(slave_bare)))
+    seat_crons.on_slave_placed(slug, record.seat)
     return SPAWNED.format(name=record.name, seat=record.seat), False
 
 
