@@ -25,10 +25,10 @@
       "id": "swarm-canon-promotion-authority",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-no-canon",
-      "behaviour": "Canon promotion refuses slave callers without changing the note, while master and operator callers remain accepted.",
+      "behaviour": "Canon promotion refuses a worker without changing the note, while master, slave and operator callers are accepted.",
       "seam": "agentihooks swarm promote canon caller check",
       "tests": [
-        "tests/swarm/test_knowledge_authority.py::test_only_the_master_or_operator_promotes_to_canon"
+        "tests/swarm/test_knowledge_authority.py::test_only_the_master_its_slave_or_operator_promotes_to_canon"
       ]
     },
     {

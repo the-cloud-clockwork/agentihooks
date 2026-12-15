@@ -10,7 +10,7 @@ from typing import Any
 
 from scripts.swarm import enhance_review, phase_state, slice_check
 from scripts.swarm.ledger_client import pass_state
-from scripts.swarm.store import ASSIST, MANUAL, MASTER, AgentRecord, SwarmError
+from scripts.swarm.store import ASSIST, MANUAL, MASTER, SLAVE, AgentRecord, SwarmError
 
 BUTTONS = "use Approve plan or Send back on the phase in the ledger page"
 DECISIONS = {"approve": "approved", "send-back": "sent_back"}
@@ -26,7 +26,7 @@ class Decision:
     task: str | None = None
 
 
-def refusal(agent, autonomy, phase, doc):
+def refusal(agent: AgentRecord, autonomy: str, phase: dict[str, Any], doc: dict[str, Any]) -> str:
     stage = phase_state.lifecycle(phase, doc)
     if stage != "in_review":
         return f"phase {phase['id']} is not in review; it is {stage.replace('_', ' ')}"
@@ -36,7 +36,7 @@ def refusal(agent, autonomy, phase, doc):
     if autonomy in (MANUAL, ASSIST):
         advice = f"; {RECOMMEND}" if autonomy == ASSIST else ""
         return f"at {autonomy} autonomy the operator decides this plan: {BUTTONS}{advice}"
-    if agent.lane != MASTER:
+    if agent.lane not in (MASTER, SLAVE):
         return f"only the swarm master reviews a plan at {autonomy} autonomy"
     return ""
 

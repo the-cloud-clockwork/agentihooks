@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from scripts.inbox.seats import seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.inbox.store import InboxStore
 from scripts.swarm import claim_hold, slice_check, thin_task
-from scripts.swarm.store import ASSIST, FULL, MANUAL, MASTER, AgentRecord, SwarmError
+from scripts.swarm.store import ASSIST, FULL, MANUAL, MASTER, SLAVE, AgentRecord, SwarmError
 from scripts.swarm_ledger import ledger_enhancement, plan_read
 
 if TYPE_CHECKING:
@@ -116,7 +116,7 @@ def review(ledger: Any, slug: str, agent: AgentRecord, autonomy: str, decision: 
         raise SwarmError(NOT_IN_REVIEW.format(target=target_id))
     if autonomy in (MANUAL, ASSIST):
         raise SwarmError(OPERATOR.format(autonomy=autonomy, target=target_id))
-    if agent.lane != MASTER:
+    if agent.lane not in (MASTER, SLAVE):
         raise SwarmError(MASTER_ONLY.format(autonomy=autonomy))
     if decision.action == "approve":
         ledger.set_enhancement(slug, target_id, PLANNED, agent.name, expected=NEEDED)

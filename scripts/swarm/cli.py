@@ -1819,7 +1819,7 @@ def _caller(args):
 
 
 def _master_or_operator(
-    store: RedisStore, args: argparse.Namespace, message: str, lanes: frozenset[str] = frozenset({MASTER})
+    store: RedisStore, args: argparse.Namespace, message: str, lanes: frozenset[str] = MASTER_LANES
 ) -> str:
     store.config(args.slug)
     name = _caller(args)
@@ -2180,7 +2180,7 @@ def _queue_intent(store, args, agent, head):
 
 
 def _hotfix_master(store: Any, args: argparse.Namespace) -> bool:
-    return _me(store, args).lane == MASTER
+    return _me(store, args).lane in MASTER_LANES
 
 
 def _require_target(store: object, args: argparse.Namespace, agent: AgentRecord) -> None:
@@ -2581,7 +2581,7 @@ def cmd_confirm_handoff(store: RedisStore, args: argparse.Namespace) -> None:
     handoff_commands.confirm(store, args.slug, args.transfer, agent, args.next, live, now_ms())
 
 
-def cmd_restore_decision(store, args):
+def cmd_restore_decision(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import resume
     from scripts.swarm_v2 import restore_decisions
 
@@ -2590,7 +2590,7 @@ def cmd_restore_decision(store, args):
         print(json.dumps(restore_decisions.decide(store, args.slug, target, args.choice, Who.from_env())))
         return
     name = _caller(args)
-    if name not in {"", "operator"} and _me(store, args).lane != MASTER:
+    if name not in {"", "operator"} and _me(store, args).lane not in MASTER_LANES:
         raise SwarmError("Only the master or operator can choose resume or fresh")
     outcome = resume.decide(
         store, args.slug, args.agent, args.choice, routed(herdr=HerdrRuntime()), now_ms(), LedgerClient()
@@ -2640,8 +2640,7 @@ def cmd_promote(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
     canon = args.maturity == CANON
-    lanes = frozenset({MASTER})
-    name = _master_or_operator(store, args, ONLY_MASTER_CANON, lanes) if canon else _caller(args) or "operator"
+    name = _master_or_operator(store, args, ONLY_MASTER_CANON, MASTER_LANES) if canon else _caller(args) or "operator"
     store.config(args.slug)
     learned_cli.promote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 

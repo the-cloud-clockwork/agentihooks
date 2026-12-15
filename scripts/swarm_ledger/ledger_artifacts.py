@@ -200,7 +200,7 @@ def refusal(doc: dict, op: dict, members: dict) -> str:
     member = members.get(op["by"], {})
     if op["by"] not in members:
         return "join the ledger first and name a task it holds"
-    if op["task"] == "master" and member.get("role") == "orchestrator" and lane_of(op["by"]) == "master":
+    if op["task"] == "master" and member.get("role") == "orchestrator" and lane_of(op["by"]) in ("master", "slave"):
         return "" if op.get("plan") is True or operator_asked(doc, op.get("request")) else REFUSED
     task = next((t for t in doc["tasks"] if t["id"] == op["task"]), None)
     if op["task"] and task is None:
@@ -223,7 +223,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if (
         op["task"] == "master"
         and ctx.meta["members"].get(op["by"], {}).get("role") == "orchestrator"
-        and lane_of(op["by"]) == "master"
+        and lane_of(op["by"]) in ("master", "slave")
     ):
         op = {**op, "task": ""}
     title = op["title"].strip()
