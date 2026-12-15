@@ -103,7 +103,7 @@ Per-target reference: `docs/reference/CODEX-COMPAT.md`,
 | `SessionStart` | `on_session_start` | Register broadcast session, inject context, brain injection, MCP warning |
 | `SessionEnd` | `on_session_end` | Deregister session, clear caches, log summary |
 | `UserPromptSubmit` | `on_user_prompt_submit` | Secrets scan, CI-manifesto refresh, amygdala check, channel-filtered broadcast delivery |
-| `PreToolUse` | `on_pre_tool_use` | Secrets scan, guardrails pipeline, brain refresh cadence, enforcement drumbeat, critical broadcast via additionalContext |
+| `PreToolUse` | `on_pre_tool_use` | Secrets scan, guardrails pipeline, brain refresh cadence, enforcements not yet told since start or compaction, critical broadcast via additionalContext |
 | `PostToolUse` | `on_post_tool_use` | Bash filter, file dedup, tool error recording |
 | `Stop` / `SubagentStop` | `on_stop` | Memory auto-save, cost logging |
 

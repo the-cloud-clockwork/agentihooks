@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -25,11 +26,13 @@ def _run(monkeypatch, *args: str) -> None:
     install.main()
 
 
-def test_local_set_list_and_clear(repo, monkeypatch, capsys):
+def test_local_set_list_and_clear(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.chdir(repo)
     _run(monkeypatch, "enforcement", "set", "--local", "project reminder", "10")
     created = capsys.readouterr().out
-    assert "local, every 10 tool calls" in created
+    assert "local, told once at session start and once after each compaction" in created
 
     store = repo / ".agentihooks" / "enforcements.json"
     entry = json.loads(store.read_text())["enforcements"][0]
@@ -41,7 +44,7 @@ def test_local_set_list_and_clear(repo, monkeypatch, capsys):
     assert "Active enforcements: 1" in listed
     assert "[1/1] LOCAL" in listed
     assert f"ID: {entry['id']}" in listed
-    assert "Cadence: every 10 tool calls" in listed
+    assert "Cadence: 10 (kept for compatibility, ignored)" in listed
     assert "project reminder" in listed
 
     _run(monkeypatch, "enforcement", "clear", "--local", "--id", entry["id"])
@@ -78,11 +81,13 @@ def test_list_wraps_long_messages(monkeypatch, capsys):
     assert "    terminal lines instead of overflowing." in output
 
 
-def test_set_with_matcher_between_positionals(tmp_path, monkeypatch, capsys):
+def test_set_with_matcher_between_positionals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     store = tmp_path / "enforcements.json"
     monkeypatch.setattr("hooks.context.enforcement._store_path", lambda: store)
     _run(monkeypatch, "enforcement", "set", "reads only", "--matcher", "bash.kubectl", "4")
-    assert "every 4 bash.kubectl calls" in capsys.readouterr().out
+    assert "told once on the first bash.kubectl call" in capsys.readouterr().out
     entry = json.loads(store.read_text())["enforcements"][0]
     assert (entry["message"], entry["cadence"], entry["matcher"]) == ("reads only", 4, "bash.kubectl")
 

@@ -611,10 +611,6 @@ ENFORCEMENT_DELIVERY_STATE_FILE: str = os.getenv(
     "ENFORCEMENT_DELIVERY_STATE_FILE",
     str(AGENTIHOOKS_HOME / "enforcement_delivery_state.json"),
 )
-ENFORCEMENT_MATCH_COUNTER_FILE: str = os.getenv(
-    "ENFORCEMENT_MATCH_COUNTER_FILE",
-    str(AGENTIHOOKS_HOME / "enforcement_match_counters.json"),
-)
 
 CONDITIONS_ENABLED = _env_bool("CONDITIONS_ENABLED", "true")
 CONDITIONS_TIMEOUT_SEC: float = float(os.getenv("CONDITIONS_TIMEOUT_SEC", "10"))

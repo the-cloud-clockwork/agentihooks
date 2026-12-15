@@ -58,7 +58,7 @@ labelled as one and never shipped as a fix.
 | Brain context is stale or missing | `brain_status` |
 | Brain source content changed and must publish now | `brain_refresh` |
 | Before adding or clearing doctrine | `enforcement_list` |
-| A rule must survive context drift | `enforcement_set` with a tool-call cadence; `matcher` (e.g. `bash.kubectl`) limits it to matching tool calls |
+| A rule must survive context drift | `enforcement_set`, told once at session start and once after each compaction; `matcher` (e.g. `bash.kubectl`) limits it to matching tool calls |
 | The rule belongs to one repository | `enforcement_set(local=true)` — global entries reach every repo on the machine |
 | The operator's message asks to set, change or remove a condition | `condition_set` / `condition_clear` (script body; `scope` global, profile or directory). Never on your own initiative — the hook refuses it |
 | A filter on unwanted text | `condition_set` with `language="filter"`, only when the operator asks |
@@ -377,7 +377,7 @@ off is blocked from further work. Thresholds: `AGENTIHOOKS_HANDOFF_WEEK_PCT`,
 
 - Apply every relevant enforcement within the active instruction hierarchy.
 - Delivery: once at SessionStart; a new ID once on the next supported prompt or
-  tool event; then every N tool calls.
+  tool event; once more after each compaction; never on a tool call count.
 - Codex receives tool-path delivery on PostToolUse because its PreToolUse cannot
   carry context.
 - Resolution: bundle → profile chain → global runtime → project-local. Later

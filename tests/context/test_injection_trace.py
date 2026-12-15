@@ -107,11 +107,11 @@ def test_recording_never_blocks_when_its_store_fails(tmp_path, monkeypatch):
         assert "bundle-rule" in enforcement.get_session_start_enforcements(SID)
 
 
-def test_an_injection_dropped_for_lack_of_a_pretool_channel_is_not_recorded(capsys):
+def test_an_injection_dropped_for_lack_of_a_pretool_channel_is_not_recorded(capsys: pytest.CaptureFixture[str]) -> None:
     from hooks.context import enforcement
 
     with patch.object(enforcement, "load_all_enforcements", return_value=_enforcements()):
-        assert enforcement.get_pretool_enforcements(SID, claim_unseen=False, tool_call_count=5)
+        assert enforcement.get_pretool_enforcements(SID, claim_unseen=False)
 
     assert trace([SID]) == 0
     assert capsys.readouterr().out == ""

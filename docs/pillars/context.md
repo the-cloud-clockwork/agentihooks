@@ -35,7 +35,7 @@ This is the **number-one reliability killer for long agent sessions**:
 - Tool calling patterns revert to defaults
 - Security rules erode silently
 
-Context Intelligence is agentihooks' answer: a multi-layer system that keeps the highest-signal context live in the model's recent window — the compact, curated drumbeat (brain arcs, enforcement one-liners, tool memory) rather than a verbatim re-dump of files the harness already loaded at position zero.
+Context Intelligence is agentihooks' answer: a multi-layer system that keeps the highest-signal context live in the model's recent window — the compact, curated context (brain arcs on a refresh cadence, enforcement one-liners told once at start and after each compaction, tool memory) rather than a verbatim re-dump of files the harness already loaded at position zero.
 
 ---
 
@@ -47,11 +47,11 @@ Context Intelligence is agentihooks' answer: a multi-layer system that keeps the
 │                                                                     │
 │  ┌──────────────┐  ┌─────────────────┐  ┌──────────────────────┐   │
 │  │    Brain     │  │   Enforcement   │  │   Token              │   │
-│  │   Drumbeat   │  │    Drumbeat     │  │   Compression        │   │
+│  │   Drumbeat   │  │                 │  │   Compression        │   │
 │  │              │  │                 │  │                      │   │
 │  │ hot arcs +   │  │ operator one-   │  │ 4 levels: off→aggr   │   │
-│  │ signals,     │  │ liners, every   │  │ 30–55% savings       │   │
-│  │ hash-deduped │  │ N tool calls    │  │ with mask safety     │   │
+│  │ signals,     │  │ liners, once at │  │ 30–55% savings       │   │
+│  │ hash-deduped │  │ start + compact │  │ with mask safety     │   │
 │  └──────────────┘  └─────────────────┘  └──────────────────────┘   │
 │                                                                     │
 │  ┌──────────────┐  ┌─────────────────┐  ┌──────────────────────┐   │
@@ -86,18 +86,16 @@ What covers live re-emphasis now, at a fraction of the token cost:
   operator intent into the recent window on a counter-gated cadence
   (`BRAIN_REFRESH_TOOL_CALLS`, default 20 tool calls), reconciled by content hash so an
   unchanged brain re-publishes nothing.
-- **Enforcement drumbeat** — operator-curated messages re-injected every N
-  **tool calls** (see [Guardrails](guardrails.md)). Compact by design: the whole
-  point is normally a token or two of reminder. An explicit `type: "rule"`
-  entry instead reads its absolute `path` on delivery and injects the complete
-  current rule file through the same cadence and matcher framework. A project can add its
+- **Enforcements** — operator-curated messages told once at SessionStart and
+  once after each compaction (see [Guardrails](guardrails.md)); nothing repeats
+  on a tool call count. The `cadence` field is kept for compatibility and
+  ignored. An explicit `type: "rule"` entry instead reads its absolute `path` on
+  delivery and injects the complete current rule file. A project can add its
   own entries at `<git-root>/.agentihooks/enforcements.json`; they apply only to
-  sessions running inside that repository. Every effective enforcement is also
-  injected once at SessionStart before cadence-driven reminders begin. An
-  enforcement added later reaches each running session on its next tool call or
-  user message once, then returns to its configured cadence. An entry with a
-  `matcher` (`"matcher": "bash.kubectl"`) is delivered only on matching tool calls,
-  and its cadence counts those calls only; see
+  sessions running inside that repository. An enforcement added later reaches
+  each running session once, on its next tool call or user message. An entry
+  with a `matcher` (`"matcher": "bash.kubectl"`) is told on its first matching
+  tool call and once more on its first matching call after each compaction; see
   [Conditions](../hooks/conditions.md#matcher-grammar) for the grammar.
 - **One-shot `agentihooks refresh-rules`** — when a rule file is *edited*
   mid-session, this pushes the new content to already-running sessions exactly
@@ -310,8 +308,7 @@ A 200-turn session with a 10-file rule profile might look like this:
 
 | Turn | Context Intelligence activity |
 |------|-------------------------------|
-| 1 | Session start: rules + CLAUDE.md loaded at position zero by the harness; thinking policy injected, tool memory injected |
-| 8, 16, 24… | Enforcement drumbeat: operator one-liners re-injected every N tool calls |
+| 1 | Session start: rules + CLAUDE.md loaded at position zero by the harness; thinking policy injected, tool memory injected, every enforcement told once |
 | 30 | Brain drumbeat: hot arcs + signals re-published (hash-deduped — silent if unchanged) |
 | any | Rule file edited → `agentihooks refresh-rules` pushes the new content once to running sessions |
 | 60, 90… | Brain drumbeat re-fires on its counter-gated cadence |

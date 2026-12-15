@@ -413,7 +413,6 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.conditions._cache_path", lambda *a: fake_state_dir / "cache" / "conditions.json")
     monkeypatch.setattr("hooks.context.conditions.runtime_dir", lambda: fake_state_dir / "conditions")
     for _name, _file in (
-        ("_match_counter_path", "enforcement_match_counters.json"),
         ("_counter_path", "enforcement_counters.json"),
         ("_delivery_path", "enforcement_delivery_state.json"),
         ("_store_path", "enforcements.json"),

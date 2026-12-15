@@ -394,15 +394,9 @@ def on_session_start(payload: dict) -> None:
     except Exception as e:
         log("project_bridge failed", {"error": str(e)})
 
-    try:
-        from hooks.common import inject_context as _inject_enforcements
-        from hooks.context.enforcement import get_session_start_enforcements
+    from hooks.context.enforcement import inject_at_start
 
-        enforcement_context = get_session_start_enforcements(session_id, payload.get("cwd", ""))
-        if enforcement_context:
-            _inject_enforcements(enforcement_context, also_log=False, skip_compression=True, kind="enforcement")
-    except Exception as e:
-        log("enforcement session start failed", {"error": str(e)})
+    inject_at_start(payload)
 
     from hooks.context.delivery_requirements import inject_on_session_start as _inject_delivery_requirements
 
@@ -597,7 +591,7 @@ def on_session_end(payload: dict) -> None:
     try:
         from hooks.context.enforcement import reset_session_counter, reset_session_delivery
 
-        reset_session_delivery(session_id)
+        reset_session_delivery(session_id, with_agents=True)
         reset_session_counter(session_id)
     except Exception:
         pass
@@ -1820,7 +1814,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     from hooks.config import (
         BRAIN_ENABLED,
         BROADCAST_ENABLED,
-        ENFORCEMENT_INJECTION_ENABLED,
         QUOTA_USAGE_INJECTION_ENABLED,
         QUOTA_USAGE_TOOL_CALLS,
     )
@@ -1835,7 +1828,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("context recycle pre-tool failed", {"error": str(e)})
     _tool_call_count = 0
-    if BRAIN_ENABLED or ENFORCEMENT_INJECTION_ENABLED or QUOTA_USAGE_INJECTION_ENABLED:
+    if BRAIN_ENABLED or QUOTA_USAGE_INJECTION_ENABLED:
         try:
             from hooks.context.enforcement import increment_and_get_count
 
@@ -1886,26 +1879,14 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         _pretool_blocks.extend(("refocus", b) for b in _refocus_blocks(session_id, "tool", payload.get("agent_id", "")))
         _pretool_blocks.extend(("refocus", b) for b in _wait_nudge_blocks(payload))
 
-    if ENFORCEMENT_INJECTION_ENABLED:
-        try:
-            from hooks.context.enforcement import get_pretool_enforcements
+    from hooks.context import enforcement as _enforcement
 
-            _enf_ctx = get_pretool_enforcements(
-                session_id,
-                payload.get("cwd", ""),
-                claim_unseen=_can_inject_pretool,
-                tool_call_count=_tool_call_count,
-                tool_name=tool_name,
-                tool_input=payload.get("tool_input") or {},
-            )
-            if _enf_ctx:
-                _pretool_blocks.append(("enforcement", _enf_ctx))
-        except Exception as e:
-            log("enforcement pretool failed", {"error": str(e)})
+    _pretool_blocks.extend(_enforcement.pretool_blocks(payload, session_id, tool_name))
 
     from hooks.targets import emitter as _emitter
 
     _pretool_context = _fit_pretool(_pretool_blocks)
+    _enforcement.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
 
     _cond_decision = _conditions.decision if _conditions is not None else None
     _rewritten = bool(_input_patch) or (_conditions is not None and _conditions.rewrite is not None)
@@ -2059,6 +2040,7 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                 enforcement_context = get_posttool_enforcements(
                     _trace_session_id,
                     payload.get("cwd", ""),
+                    agent_id=payload.get("agent_id", ""),
                     tool_name=tool_name,
                     tool_input=payload.get("tool_input") or {},
                 )
@@ -2545,6 +2527,10 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("ci_manifesto subagent_start failed", {"error": str(e)})
 
+    from hooks.context.enforcement import inject_at_start
+
+    inject_at_start(payload)
+
     try:
         from hooks.config import BRAIN_ENABLED
 
@@ -2585,9 +2571,11 @@ def on_subagent_stop(payload: dict[str, Any]) -> None:
     transcript_path = payload.get("agent_transcript_path") or payload.get("transcript_path", "")
     last_msg = payload.get("last_assistant_message", "")
     log("Subagent stopped", {"agent_id": agent_id})
+    from hooks.context.enforcement import forget_sub_agent
     from hooks.lifecycle import helpers
 
     helpers.end(payload)
+    forget_sub_agent(payload)
 
     try:
         from hooks.config import BRAIN_WRITER_ENABLED
@@ -2699,6 +2687,12 @@ def on_pre_compact(payload: dict) -> None:
         mark_compacted(session_id)
     except Exception as e:
         log("swarm refocus compact mark failed", {"error": str(e)})
+    try:
+        from hooks.context.enforcement import reset_session_delivery
+
+        reset_session_delivery(session_id)
+    except Exception as e:
+        log("enforcement compact reset failed", {"error": str(e)})
     _request_trace_flush(payload, "compact")
 
 

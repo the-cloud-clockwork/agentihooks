@@ -165,8 +165,8 @@ Every agent session starts with a delivery requirements summary of at most 50 wo
 > `~/.claude/rules/*.md` at position 0 for the whole session. Re-emitting those
 > same bytes every N turns spent thousands of duplicate tokens per session and
 > broke the prompt-cache prefix on each refresh, for a re-emphasis the brain
-> drumbeat and the [enforcement](../pillars/guardrails.md) cadence already
-> provide more cheaply. Live re-emphasis of *edited* rules still ships to running
+> drumbeat and the [enforcements](../pillars/guardrails.md), told once at start and
+> once after each compaction, already provide more cheaply. Live re-emphasis of *edited* rules still ships to running
 > sessions via the one-shot `agentihooks refresh-rules` path.
 
 The token-compression preprocessor survives — it still compresses injected
@@ -200,11 +200,10 @@ See [Broadcast System](../hooks/broadcast.md) for full architecture and CLI docu
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ENFORCEMENT_INJECTION_ENABLED` | `true` | Enable SessionStart, first-delivery, and cadence-driven enforcement injection. |
+| `ENFORCEMENT_INJECTION_ENABLED` | `true` | Enable SessionStart, first-delivery, and after-compaction enforcement injection. |
 | `ENFORCEMENT_FILE` | `~/.agentihooks/enforcements.json` | Mutable global runtime enforcement store. |
-| `ENFORCEMENT_COUNTER_FILE` | `~/.agentihooks/enforcement_counters.json` | Per-session tool-call counters used for cadence. |
-| `ENFORCEMENT_DELIVERY_STATE_FILE` | `~/.agentihooks/enforcement_delivery_state.json` | Per-session IDs already seen, shared across prompt and tool hooks. |
-| `ENFORCEMENT_MATCH_COUNTER_FILE` | `~/.agentihooks/enforcement_match_counters.json` | Per-session, per-entry counts of matching tool calls for enforcements with a `matcher`. |
+| `ENFORCEMENT_COUNTER_FILE` | `~/.agentihooks/enforcement_counters.json` | Per-session tool-call counters, read by the quota usage banner and the brain refresh; enforcements no longer use them. |
+| `ENFORCEMENT_DELIVERY_STATE_FILE` | `~/.agentihooks/enforcement_delivery_state.json` | Per-session IDs already told, matcher entries included, keyed by session and sub agent; cleared at each compaction and session end; a sub agent's IDs at its SubagentStop and with its parent's session end. |
 
 ---
 

@@ -493,7 +493,7 @@ class TestSessionIdBannerHost:
 
 
 class TestSessionStartEnforcements:
-    def test_injects_all_enforcements_for_project_cwd(self, claude, monkeypatch):
+    def test_injects_all_enforcements_for_project_cwd(self, claude: None, monkeypatch: pytest.MonkeyPatch) -> None:
         import hooks.common as common
         import hooks.context.enforcement as enforcement
         import hooks.hook_manager as hm
@@ -504,7 +504,7 @@ class TestSessionStartEnforcements:
         monkeypatch.setattr(
             enforcement,
             "get_session_start_enforcements",
-            lambda session_id, cwd: calls.append((session_id, cwd)) or "all session enforcements",
+            lambda session_id, cwd, agent_id="": calls.append((session_id, cwd)) or "all session enforcements",
         )
         hm.on_session_start(
             {
