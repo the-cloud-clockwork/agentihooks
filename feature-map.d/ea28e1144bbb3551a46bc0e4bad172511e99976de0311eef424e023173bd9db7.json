@@ -1,0 +1,12 @@
+{
+  "id": "instruction-expiry",
+  "origin": "inventory",
+  "behaviour": "The tick step instruction expiry, in group wrapper phases on the slow lane every 600 seconds, ends what agents are given once its seven day time to live ran out: it expires the swarm's culture lines through culture.expire and retires its ended seat notes through memory.prune with ended, both on the coordination port, and runs the host job instruction expiry, which deletes the host's ended runtime enforcements and runtime conditions. It reports one line per kind that ended something and nothing when nothing ended.",
+  "seam": "scripts.tick.steps.instruction_expiry._instruction_expiry registered as tick step instruction expiry, and scripts.ttl.expire_local behind the host job",
+  "tests": [
+    "tests/tick/steps/test_instruction_expiry.py::test_instruction_expiry",
+    "tests/tick/steps/test_instruction_expiry.py::test_ended_culture_notes_and_runtime_entries_are_expired",
+    "tests/tick/steps/test_instruction_expiry.py::test_nothing_ended_reports_nothing",
+    "tests/tick/steps/test_instruction_expiry.py::test_the_host_job_deletes_ended_runtime_enforcements_and_conditions"
+  ]
+}

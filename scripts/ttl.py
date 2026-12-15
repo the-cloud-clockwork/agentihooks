@@ -95,3 +95,10 @@ def is_operator(environ: Mapping[str, str] | None = None) -> bool:
         return bool(cast(Any, clearance).is_operator(cast(Any, store).connect(env), who, env))
     except (Unreachable, *store_errors()):
         return not who.swarm and (env.get("AGENTIHOOKS_AGENT_NAME") or "operator") == "operator"
+
+
+def expire_local(now_ms: int) -> dict[str, list[str]]:
+    """Delete this host's runtime enforcements and runtime conditions whose end has come, by kind."""
+    from hooks.context import conditions, enforcement
+
+    return {"enforcements": enforcement.expire_runtime(now_ms), "conditions": conditions.expire_runtime(now_ms)}
