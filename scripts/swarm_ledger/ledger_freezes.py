@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
+from scripts import ttl
 from scripts.swarm_ledger import ledger_enhancement, ports
 from scripts.swarm_ledger.ledger_kinds import KINDS
 from scripts.swarm_ledger.ledger_tasks import LANES
@@ -28,7 +29,7 @@ FIELDS = {
     "freeze_clear": ("target", "reason", "quote"),
     "freeze_expire": (),
 }
-LIFETIME_MS = 14 * 24 * 60 * 60 * 1000
+LIFETIME_MS = ttl.DEFAULT_TTL_MS
 EXPIRED = "ended by age"
 POSITIONS = ("top", "bottom")
 LOCKS = ("on", "off")

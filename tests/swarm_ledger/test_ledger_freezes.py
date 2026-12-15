@@ -1299,11 +1299,11 @@ def test_other_focus_and_freeze_writes_keep_the_target_as_sent(task: str, verb: 
 
 @pytest.mark.feature("swarm-freeze-expiry")
 @pytest.mark.parametrize("verb", ["freeze", "focus"])
-def test_a_new_freeze_or_focus_row_ends_fourteen_days_after_it_was_written(verb: str) -> None:
+def test_a_new_freeze_or_focus_row_ends_seven_days_after_it_was_written(verb: str) -> None:
     state, rejected = freeze("plans/a", verb=verb, by=MASTER)
     assert rejected == []
     row = state["freezes"][0]
-    assert row["ends_at"] == row["at"] + ledger_freezes.LIFETIME_MS == row["at"] + 14 * 24 * 60 * 60 * 1000
+    assert row["ends_at"] == row["at"] + ledger_freezes.LIFETIME_MS == row["at"] + 7 * 24 * 60 * 60 * 1000
 
 
 def at_time(monkeypatch: pytest.MonkeyPatch, at: int) -> None:
