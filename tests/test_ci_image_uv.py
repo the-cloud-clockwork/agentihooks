@@ -37,7 +37,7 @@ def test_self_hosted_uv_callers_use_the_shared_action() -> None:
                 assert path == ACTION
                 assert step["if"] == "runner.environment != 'self-hosted'"
     assert not violations, violations
-    assert callers >= 40
+    assert callers >= 38
 
 
 @pytest.mark.feature("ci-image-uv")

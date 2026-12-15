@@ -559,43 +559,6 @@ line contexts were Postgres ledger tests and keep their whole files.
 | A test that never reaches the changed line is selected | It has no line context, it opened a changed data file, or the line falls in an insertion, deletion, import-time change or replaced block the mapping cannot place |
 | The line numbers in `lines` differ from the pull request's | The record is from `commit`; planning maps the pull request's lines back through the diff from that commit before comparing |
 
-### Paired selection proof
-
-The `Mutation line selection proof` workflow
-(`mutation-line-selection-proof.yml`) grades one sample change twice to show
-the narrower selection gives the same verdicts. It checks out the
-[pull request 4473](https://github.com/the-cloud-clockwork/agentihooks/pull/4473)
-merge commit `328ddd3` as the sample, copies the dispatched branch's
-`scripts/ci_mutation`, `scripts/dep_manifest.py` and
-`tests/mutation_line_selection_proof.py` over it, and runs
-`python -m tests.mutation_line_selection_proof` in four modes:
-
-| Mode | Result |
-|---|---|
-| `prepare` | Runs the tests import selection picks for the sample's changes with test contexts, builds a manifest, and writes `selection.json` with the function-rule (`before`, the manifest without `lines`) and line-rule (`after`) selections and their stored test seconds. Fails unless `after` costs fewer seconds |
-| `before` | Mutates `scripts/swarm/health/verdicts.py` against the `before` selection and writes `before-verdicts.json` |
-| `after` | The same against the `after` selection; writes `after-verdicts.json` |
-| `verify` | Fails on any mutant whose verdict differs and prints `Identical verdicts for N sample pull request mutants` |
-
-Dispatch it on a branch that carries a selection change and read the result.
-Replace `BRANCH` with the dispatched branch and, after dispatch, `RUN_ID` and
-`EVIDENCE_DIR` with the run and a task evidence folder:
-
-```bash
-gh workflow run mutation-line-selection-proof.yml --ref BRANCH
-
-gh run download RUN_ID --name mutation-line-selection-proof --dir EVIDENCE_DIR/line-proof
-
-jq '{before: .before.seconds, after: .after.seconds,
-     before_entries: (.before.tests | length), after_entries: (.after.tests | length)}' \
-  EVIDENCE_DIR/line-proof/selection.json
-```
-
-The artifact also holds both verdict files and each grading `run.log`, and is
-retained for seven days. Both sides share the sample's source, tests, contexts
-and durations, so the comparison isolates the selection rule; it does not
-measure statistics job wall time on live pull requests.
-
 ### Delivery and measurement limits
 
 [Pull request 4710](https://github.com/the-cloud-clockwork/agentihooks/pull/4710)
@@ -829,8 +792,6 @@ runner's CPU limit:
 | Workflow | Step |
 |---|---|
 | `test.yml` | **Size mutation shards from stored timings** in the `mutation-plan` job |
-| `mutation-replay.yml` | **Preserve retained scope and refine its mutation plan** |
-| `mutation-refinement-proof.yml` | **Baseline refinement planning** and **Optimized refinement planning** |
 
 A new planning step needs the same entry:
 
@@ -843,8 +804,8 @@ A new planning step needs the same entry:
 
 `test_every_mutation_planning_step_reads_the_batch_runner_cpu_quota` scans
 every workflow for steps that run `scripts.ci_mutation.plan`,
-`scripts.ci_mutation.measured`, `scripts.ci_mutation.replay prepare` or
-`.refinement-proof/run.py`, and fails when any of them lacks
+`scripts.ci_mutation.measured` or `scripts.ci_mutation.replay prepare`, and
+fails when any of them lacks
 `MUTATION_SHARD_CPU_QUOTA: "3"`. When the batch runner's CPU limit changes,
 change the value in every one of those steps and in that test together.
 
@@ -1465,17 +1426,6 @@ jq '{failed, shards, files}' \
 In `assignments`, an integer is an unsplit mutant's shard; an array maps each slice position to its shard. `splits` records the function's head, slices and unit costs. Shard reports record `wall_seconds`, `expected`, `graded`, `complete`, `budget_exhausted` and estimated worker seconds. Plan and report artifacts are retained for seven days. A run with no changed Python may have no measured plan or shard artifacts; inspect the merged evidence and run steps first.
 
 When investigating uneven work, compare the **Mutate changed Python files** step durations within one run, excluding setup and runner waits. Inspect the heavy function's slices and shard completeness before comparing distinct mutant counts. Missing reports, incomplete grading and budget exhaustion are failures to investigate; shard balancing retains every selected mutant and covering test.
-
-For a retained replay, the Proofs workflow takes the retained case through its `base` input:
-
-```bash
-gh workflow run proofs.yml \
-  --ref YOUR_BRANCH \
-  -f proof=mutation-replay \
-  -f base=third
-```
-
-The replay uploads `mutation-replay-proof` with the plan and completeness evidence. It checks a retained case rather than measuring current pull request mutation timing.
 
 ### Delivery evidence and timing limits
 

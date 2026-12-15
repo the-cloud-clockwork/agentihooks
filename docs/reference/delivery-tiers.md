@@ -69,19 +69,6 @@ names) and the `tick view` must end ok within its
 abandoned, does not end ok or never runs fails the gate. Unit fixtures hold a
 few rows, so they cannot catch a step whose cost grows with stored data.
 
-The `Tick scale` workflow runs the same action on a push to a
-`diffcheck/tick-scale-*` branch or a manual dispatch. No workflow calls it.
-On `diffcheck/tick-scale-plant` it first applies the planted fault in
-`tests/tick_scale/whole_hash.patch`. In that fault every fenced write loads the
-execution archive and rewrites every record it loaded. This planted fault must
-turn the gate red. In the reference proof run it drove `reap` to 25 seconds
-against its 22 second floor. On `diffcheck/tick-scale-profile` the gate profiles
-`track outages`, `reap`, `master scale` and `tick view` with cProfile. The
-`master scale` step launches agents into empty master seats. A workflow contract
-checks that every profiled name is registered and includes that launcher. The profiled
-walls are evidence only. The action takes the same choices as its `plant`
-and `profile` inputs.
-
 ### Scheduling and runner isolation
 
 Tests puts every dev push in one of three promotion lanes,

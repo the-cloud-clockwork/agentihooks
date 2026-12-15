@@ -12,15 +12,14 @@ import yaml
 
 from scripts import ci_gate_summary
 from scripts.ci_lab.expressions import interpolate
-from scripts.ci_mutation import merge, replay
+from scripts.ci_mutation import merge
 
 ROOT = Path(__file__).resolve().parents[1]
 GITHUB = ROOT / ".github"
 SHARDS = re.compile(r"\bneeds\.[\w-]+\.outputs\.shards\b")
 GREEN = {"files": [], "not_mutated": [], "failed": False}
 MUTATION = ("workflows/test.yml", "mutation", "mutation-report-*")
-REPLAY = ("workflows/mutation-replay.yml", "verify", "mutation-replay-grade-*")
-LONE_FOLDER = {MUTATION, REPLAY}
+LONE_FOLDER = {MUTATION}
 ROOT_READ = {("workflows/test.yml", "test-summary", "{durations,flakes}-3.*")}
 REUSED_PLAN = ("workflows/test.yml", "sonar-prepare", "{reused-branch,reused}-3.12")
 UNAFFECTED = {
@@ -182,29 +181,6 @@ def test_the_mutation_merge_defaults_to_the_prefix_the_tests_workflow_passes(
     report.write_text(json.dumps({**GREEN, "shard": {"index": 0, "expected": 0, "graded": 0}}))
     argv = [str(tmp_path), "--shards", "1", "--output", str(tmp_path / "gate")]
     assert merge.main(argv) == 0, capsys.readouterr().out
-
-
-@pytest.mark.feature("pattern-downloads-keep-a-lone-artifact-where-its-reader-looks")
-@pytest.mark.parametrize("count", [1, 2])
-def test_the_mutation_replay_verify_finds_every_grade_however_many_shards_ran(tmp_path: Path, count: int) -> None:
-    assert _steps(REPLAY[0], REPLAY[1])["Verify complete grading and retained survivor failures"]["run"] == (
-        "python -m scripts.ci_mutation.replay verify"
-    )
-    folder = tmp_path / ".mutation-replay"
-    (folder / "stats").mkdir(parents=True)
-    (folder / "manifest.json").write_text(json.dumps({"case": "second"}))
-    plan = {"shards": count, "assignments": {f"mutant_{shard}": shard for shard in range(count)}}
-    (folder / "stats" / "plan.json").write_text(json.dumps(plan))
-    measured = {"expected": 1, "graded": 1, "complete": True, "budget_exhausted": False}
-    grades = {
-        f"mutation-replay-grade-{shard}": {"report.json": json.dumps({**GREEN, "shard": {"index": shard, **measured}})}
-        for shard in range(count)
-    }
-    contexts = {"needs.plan.outputs.shards": json.dumps(list(range(count)))}
-    _download(_pattern_downloads()[REPLAY], grades, tmp_path, contexts)
-    proof = replay.verify(folder)
-    assert proof["complete"] is True
-    assert [shard["index"] for shard in proof["shards"]] == list(range(count))
 
 
 @pytest.mark.feature("pattern-downloads-keep-a-lone-artifact-where-its-reader-looks")
