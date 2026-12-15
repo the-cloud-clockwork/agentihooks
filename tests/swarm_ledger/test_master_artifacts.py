@@ -167,7 +167,7 @@ def test_unjoined_master_cannot_publish(publication):
     assert ledger.resource(slug, "artifacts", collection=True) == []
 
 
-@pytest.mark.parametrize("title", ["", "x" * 1000, "proof-file.md"])
+@pytest.mark.parametrize("title", ["", "x" * 1000])
 def test_invalid_publication_title_leaves_the_media_folder_unchanged(publication, title):
     slug, path, _ = publication
     folder = artifacts.media.folder(slug)

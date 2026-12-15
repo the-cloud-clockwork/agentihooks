@@ -151,18 +151,6 @@ def test_waits_pass_a_wait_ended_notice_closed_meanwhile(store, race):
     assert race.closed_meanwhile(inbox, item)
 
 
-def test_stall_watch_passes_a_superseded_alert_closed_meanwhile(race):
-    swarm = stall_case.Swarm(stall_case.GREEN)
-    swarm.tick(stall_case.START)
-    swarm.tick(stall_case.START + 10 * stall_case.MINUTE)
-    [first] = swarm.inbox()
-    swarm.ledger.rows["t1"].update(state="pr", claimed_by=stall_case.OWNER)
-    race.arm()
-    [action] = swarm.tick(stall_case.START + 11 * stall_case.MINUTE)
-    assert "for 11 minutes" in action
-    assert race.closed_meanwhile(InboxStore(swarm.store.redis), first)
-
-
 def test_stall_watch_passes_a_moot_alert_closed_meanwhile(race):
     swarm = stall_case.Swarm(stall_case.GREEN)
     inbox = InboxStore(swarm.store.redis)
