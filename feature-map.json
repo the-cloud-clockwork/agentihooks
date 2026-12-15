@@ -12966,6 +12966,15 @@
       ]
     },
     {
+      "id": "tick-registry-orders-steps-by-required-module",
+      "origin": "inventory",
+      "behaviour": "The tick registry lists its steps, and so each group's steps, in the order their step modules are required and each module's in registration order, so a process that imports a later step module first keeps the same group order.",
+      "seam": "registry.register from a step module against registry.steps and registry.waves",
+      "tests": [
+        "tests/tick/test_registry.py::test_steps_follow_the_required_module_order_whatever_module_imports_first"
+      ]
+    },
+    {
       "id": "ledger-events-fresh-reader-batches-rereads",
       "origin": "inventory",
       "behaviour": "ledger_events.fresh_reader wraps an earlier pull request lookup so its first call in a tick pass rereads every still-open pull request of that lookup in one batched request and serves later calls from that batch, reads a pull request the batch did not return or any pull request when the earlier lookup holds none open on its own, makes no request during a rate limit backoff, and forwards its cache and a zero ttl to the batch read.",

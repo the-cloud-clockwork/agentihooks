@@ -331,3 +331,33 @@ def test_a_first_read_keeps_every_step_when_the_step_modules_load_under_a_swappe
         cwd=Path(__file__).resolve().parents[2],
     )
     assert done.returncode == 0, done.stderr
+
+
+ORDERED_PROVIDER = (
+    "from scripts.tick import registry\n"
+    "from scripts.tick.steps import CallStep\n"
+    "registry.register(CallStep({name!r}, 'wrapper events', lambda tick, get: []))\n"
+)
+
+
+@pytest.mark.feature("tick-registry-orders-steps-by-required-module")
+def test_steps_follow_the_required_module_order_whatever_module_imports_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step module imported directly before an earlier required one, as a test file collected first does, still
+    lists its steps after the earlier module's."""
+    first, second = (f"registry_ordered_{uuid4().hex}" for _ in range(2))
+    for name, step in ((first, "master loop"), (second, "deliver pending scope")):
+        (tmp_path / f"{name}.py").write_text(ORDERED_PROVIDER.format(name=step))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    module = registry()
+    monkeypatch.setattr(module, "registry", module.Registry())
+    try:
+        module.require(first)
+        module.require(second)
+        import_module(second)
+        assert [step.name for step in module.steps()] == ["master loop", "deliver pending scope"]
+        assert [step.name for wave in module.waves() for step in wave] == ["master loop", "deliver pending scope"]
+    finally:
+        sys.modules.pop(first, None)
+        sys.modules.pop(second, None)
