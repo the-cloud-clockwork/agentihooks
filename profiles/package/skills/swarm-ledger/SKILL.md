@@ -217,7 +217,7 @@ Writing for the operator (the server enforces it):
 - Refused in comments, chat, follow-ups and questions: clock times, dates, commit hashes, run or job
   ids, file names and paths, code identifiers, labels in capitals, dashes, arrows, AI phrasing, more
   than one parenthesis or semicolon. Comments are at most 50 words, chat 100, item text 40. The
-  refusal names every problem; rewrite and send again.
+  refusal names every problem; rewrite and send again. Master and slave seats are exempt.
 - Checked means completed: the text is dimmed, never struck. An item ruled out is never checked: `scope <item> out`
   shows a yellow "out of scope" dot and disables the item; the operator clicks the dot to bring it
   back, which adds a "Back in scope." comment and an operator event.
@@ -229,13 +229,11 @@ operator. Items are closed by checking them, never deleted. Done when `status` s
 
 ### B4. The gate
 
-For a bound session the hooks do the following; each is tunable in the ledger's `policy`
-(`nudge_after_calls` 25, `stop_after_calls` 10, `stop_blocks` 3):
+For a bound session the hooks do the following; `stop_blocks` (3) is tunable in the ledger's `policy`:
 
 - every tool result and prompt: unhandled operator events you owe are injected, up to 5;
-- after `nudge_after_calls` tool calls without a ledger command: a reminder to record progress;
-- Stop is blocked while events are unhandled or `stop_after_calls` calls passed without a ledger
-  command; after `stop_blocks` blocks it lets the stop through and logs `gate bypassed` in the ledger for the operator;
+- Stop is blocked while events are unhandled; after `stop_blocks` blocks it lets the stop through
+  and logs `gate bypassed` in the ledger for the operator;
 - any error, an unreadable ledger or a stopped server lets everything through; a ledger with every
   phase and follow-up done is not gated.
 

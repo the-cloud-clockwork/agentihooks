@@ -29,7 +29,9 @@ def quiet(monkeypatch):
     monkeypatch.setattr(api_service.talk, "Budget", lambda slug: f"budget {slug}")
 
 
-def test_a_page_save_answers_applied_rejected_and_bounded_warnings(quiet, monkeypatch):
+def test_a_page_save_answers_applied_rejected_and_bounded_warnings(
+    quiet: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = []
     warnings = ["w" * 1500, *(f"w{n}" for n in range(30))]
 
@@ -42,7 +44,7 @@ def test_a_page_save_answers_applied_rejected_and_bounded_warnings(quiet, monkey
     h.reply_state("demo", ops=[{"id": "a"}, {"id": "b"}], refusals={"c": "refused c"})
     gate = calls[0][3]
     assert calls == [("demo", None, [{"id": "a"}, {"id": "b"}], gate)]
-    assert (type(gate).__name__, gate.slug, gate.inner.inner.inner.inner) == ("Fence", "demo", "budget demo")
+    assert (type(gate).__name__, gate.slug, gate.inner.inner.inner) == ("Fence", "demo", "budget demo")
     assert h.sent == [
         (
             200,

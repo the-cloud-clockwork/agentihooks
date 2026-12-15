@@ -12,7 +12,7 @@ from scripts.gates import log
 from scripts.gates.log import safe_name
 
 LIFT_SECONDS = 3600
-SERVER_GATES = frozenset({"talk"})
+SERVER_GATES: frozenset[str] = frozenset()
 LIFT_REASON = "the operator lifted it for one hour"
 HEAD_REASON = "the operator lifted it for this task until its pull request head moves"
 SIGNAL = re.compile(r"\blift\s+(?:the\s+)?([a-z][a-z0-9-]*)\s+gate\b", re.IGNORECASE)

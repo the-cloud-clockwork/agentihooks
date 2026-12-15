@@ -7,7 +7,6 @@
   "tests": [
     "tests/review/test_record_group.py::test_a_pull_link_post_records_only_at_the_pull_head",
     "tests/review/test_record_group.py::test_a_pull_link_post_still_refuses_a_commit_link_and_posts_nothing",
-    "tests/review/test_record_group.py::test_the_queue_gate_reads_no_review_for_a_head_whose_findings_sit_under_another_head",
     "tests/review/test_record_group.py::test_a_group_commit_link_posts_each_finding_on_every_pull_request_of_the_group",
     "tests/review/test_record_group.py::test_each_finding_of_a_group_post_counts_once_for_its_task",
     "tests/review/test_record_group.py::test_the_done_check_passes_a_review_task_after_its_group_post",

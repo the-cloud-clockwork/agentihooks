@@ -43,57 +43,6 @@ def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[FakeMetrics, FakePro
 
 
 @pytest.mark.feature("tick-spawn-metrics-processes")
-def test_a_failing_claim_cap_writes_its_fail_open_row_through_the_metrics_port(
-    monkeypatch: pytest.MonkeyPatch, held: tuple[FakeMetrics, FakeProcesses]
-) -> None:
-    def broken(*args: object) -> str:
-        raise RuntimeError("store down")
-
-    monkeypatch.setattr(place.tick, "_claim_cap", broken)
-
-    assert place._lives_spent("sw", None, None, {}, {"id": "t1"}) == ""
-
-    measured, _ = held
-    [call] = measured.calls
-    [row] = cast(tuple[gate_log.Row, ...], call.args[1])
-    assert (call.operation, call.args[0], call.deadline) == ("log", "sw", DEADLINE)
-    assert (row.gate, row.kind, row.agent, row.task, row.reason) == (
-        place.claim_cap.GATE.name,
-        "fail-open",
-        "swarm",
-        "t1",
-        "RuntimeError: store down",
-    )
-
-
-@pytest.mark.feature("tick-spawn-metrics-processes")
-def test_an_observed_claim_cap_writes_its_row_through_the_metrics_port(
-    monkeypatch: pytest.MonkeyPatch, held: tuple[FakeMetrics, FakeProcesses]
-) -> None:
-    store = SimpleNamespace(
-        claims=lambda slug, task_id: place.claim_cap.CAP,
-        config=lambda slug: SimpleNamespace(gates={}),
-        handoff_envelope=lambda slug, task_id: {"reason": "quota"},
-        launches=lambda slug, task=None: [],
-    )
-    monkeypatch.setattr(place.modes, "configured", lambda gate, gates: "observe")
-    monkeypatch.setattr(place.claim_cap, "refusal", lambda *args: "four lives spent")
-
-    assert place._claim_cap("sw", store, None, {}, {"id": "t1"}) == ""
-
-    measured, _ = held
-    [call] = measured.calls
-    [row] = cast(tuple[gate_log.Row, ...], call.args[1])
-    assert (call.operation, call.args[0]) == ("log", "sw")
-    assert (row.gate, row.kind, row.task, row.reason) == (
-        place.claim_cap.GATE.name,
-        "observe",
-        "t1",
-        "four lives spent",
-    )
-
-
-@pytest.mark.feature("tick-spawn-metrics-processes")
 def test_the_dispatcher_log_writes_gate_and_dispatch_rows_through_the_port() -> None:
     measured, _, calls = _ports()
     action = dispatcher.Action(dispatcher.CHAIN, "apply", "chain claimed", {"id": "t1"})

@@ -179,7 +179,7 @@ def check_add(op: dict) -> None:
         raise ValueError(f"title must be text of at most {MAX_TITLE} characters")
     if not isinstance(op["file"], dict) or not ID_RE.match(str(op["file"].get("id"))):
         raise ValueError("file needs a stored artifact id")
-    ledger_comments.check(op["title"], "item")
+    ledger_comments.check(op["title"], "item", by=op["by"])
 
 
 def operator_asked(doc: dict[str, Any], entry_id: str | None) -> bool:

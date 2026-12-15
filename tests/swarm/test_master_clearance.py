@@ -95,9 +95,9 @@ def test_the_master_lift_reads_the_task_lift_against_its_pull_request_head(swarm
     assert cli.main(["demo", "lift", ENGINEER, "watch"]) == 0
     head[0] = "b2"
     assert cli.main(["demo", "lift", ENGINEER, "watch"]) == 0
-    assert cli.main(["demo", "lift", ENGINEER, "talk"]) == 0
+    assert cli.main(["demo", "lift", ENGINEER, "quiet"]) == 0
     record = "master a1b2c3 0001 changed {} gate lift for engineer a1b2c3 0002 from not lifted to lifted."
-    assert ledger.notes == [record.format("watch"), record.format("watch"), record.format("talk")]
+    assert ledger.notes == [record.format("watch"), record.format("watch"), record.format("quiet")]
 
 
 @pytest.mark.feature("master-clearance-and-queue")

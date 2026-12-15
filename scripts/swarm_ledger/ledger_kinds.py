@@ -43,12 +43,6 @@ def after(task):
     return kind(task) in BRANCHED and (task.get("contract") or {}).get("after") == "yes"
 
 
-def regression(task: dict[str, Any]) -> bool:
-    """Whether the task carries the regression contract: it closes only with all four protections mapped."""
-    contract: Any = task.get("contract") or {}
-    return contract.get("regression") == "yes"
-
-
 def phase_contract(contract: dict[str, str], phase: dict[str, Any]) -> dict[str, dict[str, str]]:
     """The task's contract field, flagged regression when its phase title names regressions and the add left it unset."""
     named = REGRESSION_PHASE.search(str(phase.get("title")))

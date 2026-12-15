@@ -45,7 +45,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 3. Logs output token limit awareness if `CLAUDE_CODE_MAX_OUTPUT_TOKENS` is set
 4. If `MCP_HYGIENE_ENABLED=true`: injects a reminder to disable unused MCP servers via `/mcp` to reduce per-turn token overhead
 5. If `BROADCAST_ENABLED=true`: registers session in active-sessions.json and delivers any pending one-shot broadcasts
-6. If `ENFORCEMENT_INJECTION_ENABLED=true`: injects every effective bundle, profile, runtime, and project-local enforcement once, marks those IDs seen for the session, and leaves the cadence counter unchanged
+6. If `ENFORCEMENT_INJECTION_ENABLED=true`: injects every effective bundle, profile, runtime, and project-local enforcement once, marks those IDs seen for the session, and leaves the tool call counter unchanged; a compact start first clears the session's told IDs, so every enforcement is told once more even when no PreCompact fired. SubagentStart tells a sub agent every enforcement once, its told IDs keyed by the parent session and the agent id
 
 ---
 
@@ -89,7 +89,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 4. If `BROADCAST_ENABLED=true`: checks for undelivered [broadcasts](broadcast.md) and injects them as banners. Delivery is channel-filtered against the session's `AGENTIHOOKS_BASE_CHANNELS` env list — global broadcasts (no `channel` field) reach everyone; channel-tagged broadcasts only reach subscribed sessions. Critical+persistent broadcasts are injected on every turn; info broadcasts are delivered once per session.
 5. Injects any enforcement ID this running session has not seen, then marks it seen so the next tool call cannot duplicate the first delivery
 
-> **Removed 2026-07-20:** periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns. Claude Code already loads both at position 0 for the whole session, so re-emitting them verbatim was duplicate token spend. Live re-emphasis now comes from the brain drumbeat (above) and the [enforcement](../pillars/guardrails.md) cadence; the one-shot `agentihooks refresh-rules` path still pushes edited rules to running sessions on demand.
+> **Removed 2026-07-20:** periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns. Claude Code already loads both at position 0 for the whole session, so re-emitting them verbatim was duplicate token spend. Live re-emphasis now comes from the brain drumbeat (above) and the [enforcements](../pillars/guardrails.md), told once at start and once after each compaction; the one-shot `agentihooks refresh-rules` path still pushes edited rules to running sessions on demand.
 
 ---
 
@@ -117,7 +117,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 5. **Tool memory injection** -- looks up past errors for this tool and injects them as context so the agent can avoid repeating mistakes
 6. **Version guard** -- if `tool_name` is `Write` or `Edit` targeting a version-managed manifest (`pyproject.toml`, `package.json`, etc.): blocks version field modifications (version bumping must go through the release workflow)
 7. If `BROADCAST_ENABLED=true` and `BROADCAST_CRITICAL_ON_PRETOOL=true`: checks for critical+persistent [broadcasts](broadcast.md) and injects them via `additionalContext` JSON. Same channel-filter as UserPromptSubmit — channel-tagged broadcasts only reach sessions whose `AGENTIHOOKS_BASE_CHANNELS` includes that channel. This ensures the agent sees critical messages before every tool call, not just at the start of each turn.
-8. Injects every newly discovered broadcast and enforcement once regardless of normal cadence or severity, then applies normal critical-broadcast and enforcement cadence rules. Codex claims these on PostToolUse because its PreToolUse protocol has no context channel.
+8. Injects every newly discovered broadcast and enforcement once regardless of normal cadence or severity, then applies normal critical-broadcast rules. An enforcement never repeats on a tool call count: after its first delivery it returns only once after a compaction, and a matcher enforcement only on its first matching call since the session start or the last compaction. Inside a sub agent the told IDs are keyed by session and agent id. An ID is marked told only when its whole banner is in the context that went out, so a banner the context budget shortened or left out is told on the next call. Codex claims these on PostToolUse because its PreToolUse protocol has no context channel.
 
 **Exit codes used:**
 
@@ -190,6 +190,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 
 1. Logs the subagent's transcript entries to the hooks log
 2. Clears the subagent's live helper record, which SubagentStart wrote under the parent session; while a record lives, for at most one hour, the push stop gate does not demand a commit for uncommitted changes
+3. Forgets the enforcement IDs the subagent was told, keyed by the parent session and the agent id; SessionEnd forgets the session's own and every one of its subagents'
 
 ---
 
@@ -274,6 +275,7 @@ Configure via [`TOKEN_CONTROL_ENABLED`, `TOKEN_MONITOR_ENABLED`, `TOKEN_WARN_PCT
 **Handler actions:**
 
 1. Logs a pre-compaction event marker
+2. Clears the session's enforcement delivery state and matcher counts, so every enforcement is told once more on the compact start or the next prompt or tool call, and a matcher enforcement on its next matching call
 
 ---
 

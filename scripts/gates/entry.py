@@ -15,7 +15,7 @@ from collections import ChainMap
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from importlib import import_module
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from scripts.gates import lift, log, modes
 from scripts.gates.base import Call, Decision, Gate, Who
@@ -60,7 +60,7 @@ GATES = GateRegistry(
         "first-read": lambda: import_module("scripts.gates.first_read").FirstRead(),
         "identity": lambda: import_module("scripts.gates.identity").PinnedIdentity(),
         "watch": lambda: import_module("scripts.gates.watch").WatchBudget(),
-        "subagents": lambda: import_module("scripts.gates.subagents").SubagentBudget(),
+        "subagents": lambda: import_module("scripts.gates.subagents").from_environ(os.environ),
         "reruns": lambda: import_module("scripts.gates.reruns").RerunBudget(),
         "intent": lambda: import_module("scripts.gates.intent").IntentGate(),
         "recon": lambda: import_module("scripts.gates.recon").ReconGate(),
@@ -70,7 +70,6 @@ GATES = GateRegistry(
         "push-stop": lambda: import_module("scripts.gates.push_stop").PushStop(),
         "quiet": lambda: import_module("scripts.gates.quiet").QuietClaim(),
         "one-push": lambda: import_module("scripts.gates.one_push").OnePush(),
-        "brain": lambda: import_module("scripts.gates.brain").BrainGate(),
     }
 )
 HOST_GATES = GateRegistry(
@@ -130,37 +129,25 @@ def _resolve(
         return None
 
 
-def _brain_metric(gate, call, who, result):
-    if gate.name == "brain":
-        from hooks.observability import consultation
-
-        consultation.gate(call, who, result)
-
-
-def evaluate(gate, call, environ=None, home=None):
+def evaluate(gate: Any, call: Call, environ: Mapping[str, str] | None = None, home: Path | str | None = None) -> int:
     environ = os.environ if environ is None else environ
     if not gate.matches(call):
         return 0
     who = Who.from_env(environ)
     mode = modes.mode(gate, environ, modes.swarm_gates(who.swarm, environ))
     if mode == "off":
-        _brain_metric(gate, call, who, "off")
         return 0
     decision = _decide(gate, call, who, home, mode)
     if decision.allowed:
-        _brain_metric(gate, call, who, "fail-open" if decision is FAILED_OPEN else "allow")
         return 0
     if lift.lifted(who.swarm, call.session, gate.name, home) or lift.held(
         who.swarm, who.name, who.task, gate.name, home, command=call.command
     ):
-        _brain_metric(gate, call, who, "lifted")
         _record(who, log.Row.of(gate.name, "observe", who, call.tool, LIFTED + decision.reason), home)
         return 0
     if mode == "observe":
-        _brain_metric(gate, call, who, "observe")
         _record(who, log.Row.of(gate.name, "observe", who, call.tool, decision.reason), home)
         return 0
-    _brain_metric(gate, call, who, "deny")
     _record(who, log.Row.of(gate.name, "deny", who, call.tool, decision.reason), home)
     print(decision.reason, file=sys.stderr)
     return 2
@@ -184,8 +171,7 @@ def _decide(gate: Gate, call: Call, who: Who, home: Path | str | None, mode: str
                 return _decide_in_mode(gate, call, who, state, mode)
         return gate.decide(call, who, state)
     except Exception as exc:
-        detail = "gate evaluation failed" if gate.name == "brain" else f"{type(exc).__name__}: {exc}"
-        _record(who, log.Row.of(gate.name, "fail-open", who, call.tool, detail), home)
+        _record(who, log.Row.of(gate.name, "fail-open", who, call.tool, f"{type(exc).__name__}: {exc}"), home)
         return FAILED_OPEN
 
 

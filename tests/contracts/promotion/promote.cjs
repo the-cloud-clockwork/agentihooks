@@ -735,7 +735,7 @@ test('an unstable snapshot merges without reading the checks or statuses of the 
   await promote(f);
   assert.equal(f.outputs.main, 'rebased');
   assert.equal(f.writes[0][1].sha, 'snapshot');
-  assert.ok(f.pages.every(args => args.per_page === 100));
+  assert.ok(f.pages.every(args => args.per_page === ('run_id' in args ? 50 : 100)));
   assert.equal(f.pages.filter(args => args.ref === 'graded').length, 0);
   assert.equal(f.pages.find(args => args.run_id === 42).filter, 'latest');
 });

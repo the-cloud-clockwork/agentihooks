@@ -19,7 +19,7 @@ from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots
 from scripts.hive import admission as hive_admission
 from scripts.hub import admission_seats, branch_heads, lease
-from scripts.swarm import admission_view, effort_range, offer_quota, readiness, run_window, successor_fill
+from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
@@ -124,10 +124,6 @@ class Admission:
                 refused(slug, request, f"already admitted to hive {admitted['hive']}")
                 return None
         timer.mark("held")
-        if run_window.claims_stopped(self.store, slug, self.store.config(slug), self.clock()):
-            refused(slug, request, "claims are stopped")
-            return None
-        timer.mark("stopped")
         task_id, lane, generation = request["task"], request["lane"], request["generation"]
         view = self.view.task(slug, task_id, timer.mark)
         if withdrawn := admission_view.withdrawal(
@@ -171,17 +167,9 @@ class Admission:
         return self._answered(slug, request, started, admitted, timer)
 
     def _unclaimable(self, slug: str, request: dict[str, Any], rows: dict[str, Any]) -> bool:
-        """True, after printing why, when the task is refused before claim: its claim lives are spent, or its lane
-        agent, required harness and profile permit no harness."""
-        from scripts.swarm import tick
-
-        task_id = request["task"]
-        if reason := tick._lives_spent(slug, self.store, self.ledger, rows, rows[task_id]):
-            print(
-                f"hub: events claim cap swarm={slug} task={task_id} hive={request['hive']}: {reason}", file=sys.stderr
-            )
-            return True
-        if not offer_quota.permitted(self.store.config(slug), request["lane"], rows[task_id]):
+        """True, after printing why, when the task is refused before claim: its lane agent, required harness and
+        profile permit no harness."""
+        if not offer_quota.permitted(self.store.config(slug), request["lane"], rows[request["task"]]):
             refused(slug, request, NO_HARNESS)
             return True
         return False

@@ -77,7 +77,7 @@ AGENTIHOOKS_WORKER_RUN=1 claude -p "List the open TODOs in this repo"
 | Local broadcasts at SessionStart, UserPromptSubmit, PreToolUse and PostToolUse | Injected by severity | Not injected |
 | Broadcasts the brain adapter publishes on a feed refresh | Injected into that tool call | Not injected |
 | Fleet broadcast claim from the swarm control API | Claimed into the local store each prompt | Not claimed, so the run consumes no fleet delivery |
-| `SWARM REFOCUS` block for a session bound to a swarm task | On the first prompt, after compaction, on change and every `AGENTIHOOKS_REFOCUS_EVERY` calls | Never |
+| `SWARM REFOCUS` block for a session bound to a swarm task | Once on the first prompt or tool call and once after each compaction | Never |
 | Swarm ledger hook (operator events, the stop block for unhandled events) | Runs on session start, prompt, tool and stop events | Skipped; a worker run is never held at Stop for ledger events |
 | `SWARM WAIT` nudge on a native `sleep` or `wait` in an `eng` or `ci` lane | Injected when no declared wait holds | Never |
 | Claim watch (ends a lane worker whose task claim moved to another agent) | Checked at each tool call | Skipped |

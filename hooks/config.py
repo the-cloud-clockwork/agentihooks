@@ -611,10 +611,6 @@ ENFORCEMENT_DELIVERY_STATE_FILE: str = os.getenv(
     "ENFORCEMENT_DELIVERY_STATE_FILE",
     str(AGENTIHOOKS_HOME / "enforcement_delivery_state.json"),
 )
-ENFORCEMENT_MATCH_COUNTER_FILE: str = os.getenv(
-    "ENFORCEMENT_MATCH_COUNTER_FILE",
-    str(AGENTIHOOKS_HOME / "enforcement_match_counters.json"),
-)
 
 CONDITIONS_ENABLED = _env_bool("CONDITIONS_ENABLED", "true")
 CONDITIONS_TIMEOUT_SEC: float = float(os.getenv("CONDITIONS_TIMEOUT_SEC", "10"))
@@ -737,7 +733,6 @@ CI_MANIFESTO_PATHS: list[str] = _resolve_manifesto_paths()
 CI_MANIFESTO_PATH: str = CI_MANIFESTO_PATHS[0] if CI_MANIFESTO_PATHS else ""
 CI_MANIFESTO_MAX_BYTES: int = int(os.getenv("CI_MANIFESTO_MAX_BYTES", "0"))
 CI_MANIFESTO_RUNTIME_INJECT: bool = _env_bool("CI_MANIFESTO_RUNTIME_INJECT", "false")
-CI_MANIFESTO_REFRESH_EVERY: int = int(os.getenv("CI_MANIFESTO_REFRESH_EVERY", "8"))
 
 AGENTIHOOKS_FORCE_DEV_BRANCH = _env_bool("AGENTIHOOKS_FORCE_DEV_BRANCH", "false")
 

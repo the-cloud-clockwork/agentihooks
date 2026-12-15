@@ -188,12 +188,10 @@ def test_dispatch_hands_the_ledger_policy_and_reaches_the_orchestrator_for_a_tas
     folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     doc = {
-        "policy": {"stop_after_calls": 3, "nudge_after_calls": "often"},
+        "policy": {"stop_blocks": 5, "stop_after_calls": 3, "nudge_after_calls": "often"},
         "_meta": {"members": {NAME: {"role": "orchestrator", "handled_rev": 0}}, "events": [operator(2, "tasks/t9")]},
     }
-    assert gate_decisions(folder, monkeypatch, doc, "Stop") == [
-        ([2], {**ledger_gate_defaults(), "stop_after_calls": 3})
-    ]
+    assert gate_decisions(folder, monkeypatch, doc, "Stop") == [([2], {**ledger_gate_defaults(), "stop_blocks": 5})]
 
 
 @pytest.mark.feature("ledger-hook-bounded-read")

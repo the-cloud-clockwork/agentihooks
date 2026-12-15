@@ -2,15 +2,14 @@
 
 import io
 import json
+from typing import Any
 
 import pytest
 
-from scripts.gates import catalog, entry, intent, log, master_warrant, modes, talk
+from scripts.gates import catalog, entry, intent, log, modes
 from scripts.gates.base import Decision
-from scripts.gates.claims import GATE as CLAIMS
 from scripts.gates.enforcement import ENFORCEMENTS
 from scripts.swarm import cli, status
-from scripts.swarm.run_window import GATE as WINDOW
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.trace_plan import GATE as TRACE_PLAN
 from scripts.swarm_ledger import api_service
@@ -123,18 +122,23 @@ class TestEntry:
 
 
 class TestCatalog:
-    def test_every_gate_is_named_with_its_default(self):
+    def test_every_gate_is_named_with_its_default(self) -> None:
         expected = {name: gate.default_mode for name, gate in entry.GATES.items()}
-        expected |= {CLAIMS.name: CLAIMS.default_mode, TRACE_PLAN.name: TRACE_PLAN.default_mode}
-        expected |= {WINDOW.name: WINDOW.default_mode}
-        expected |= {talk.NAME: talk.DEFAULT_MODE, master_warrant.NAME: master_warrant.DEFAULT_MODE}
+        expected |= {TRACE_PLAN.name: TRACE_PLAN.default_mode}
         expected |= {name: gate.default_mode for name, gate in ENFORCEMENTS.items()}
         assert catalog.defaults() == expected
-        assert {intent.NAME, talk.NAME, "claims", "trace-plan", "identity", "build"} <= set(catalog.defaults())
+        assert {intent.NAME, "trace-plan", "identity", "build"} <= set(catalog.defaults())
 
-    def test_current_fills_unset_and_unknown_entries_with_the_default(self):
-        current = catalog.current({"talk": "enforce", "claims": "loud", "nope": "off"})
-        assert current == {**catalog.defaults(), "talk": "enforce"}
+    @pytest.mark.feature("log-only-gates-removed")
+    def test_the_log_only_gates_are_gone_and_their_stored_modes_are_ignored(self) -> None:
+        removed = ("brain", "talk", "window", "stall", "reset", "feature", "review", "claims")
+        assert not set(removed) & set(catalog.defaults())
+        current = catalog.current({name: "enforce" for name in removed} | {"watch": "observe"})
+        assert current == {**catalog.defaults(), "watch": "observe"}
+
+    def test_current_fills_unset_and_unknown_entries_with_the_default(self) -> None:
+        current = catalog.current({"watch": "enforce", "identity": "loud", "nope": "off"})
+        assert current == {**catalog.defaults(), "watch": "enforce"}
 
     def test_status_reports_the_current_mode_of_every_gate(self, store):
         store.update("demo", gates={"watch": "observe"})
@@ -153,8 +157,14 @@ class TestSwarmSet:
         assert run("sw", "set", f"{name}-gate=observe") == 0
         assert store.config("sw").gates == {name: "observe"}
 
-    @pytest.mark.parametrize("name", ["claims", "identity", "trace-plan"])
-    def test_an_agent_write_of_any_gate_mode_is_refused(self, env, monkeypatch, capsys, name):  # noqa: F811
+    @pytest.mark.parametrize("name", ["watch", "identity", "trace-plan"])
+    def test_an_agent_write_of_any_gate_mode_is_refused(
+        self,
+        env: tuple[RedisStore, Any, Any],  # noqa: F811
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        name: str,
+    ) -> None:
         store, _, _ = env
         monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME", raising=False)
         run("sw", "create", "--repo", "/repo")
@@ -172,18 +182,20 @@ class TestSwarmSet:
 
 
 class TestServerControl:
-    def test_the_page_sends_gate_modes_as_swarm_set_pairs(self):
-        argv = api_service.control_argv({"action": "set", "gates": {"talk": "enforce", "claims": "observe"}})
-        assert argv == ["set", "talk-gate=enforce", "claims-gate=observe"]
+    def test_the_page_sends_gate_modes_as_swarm_set_pairs(self) -> None:
+        argv = api_service.control_argv({"action": "set", "gates": {"watch": "enforce", "identity": "observe"}})
+        assert argv == ["set", "watch-gate=enforce", "identity-gate=observe"]
 
-    def test_gate_modes_ride_with_the_other_settings_in_one_set(self):
-        argv = api_service.control_argv({"action": "set", "autonomy": "full", "gates": {"talk": "off"}})
-        assert argv == ["set", "autonomy=full", "talk-gate=off"]
+    def test_gate_modes_ride_with_the_other_settings_in_one_set(self) -> None:
+        argv = api_service.control_argv({"action": "set", "autonomy": "full", "gates": {"watch": "off"}})
+        assert argv == ["set", "autonomy=full", "watch-gate=off"]
 
     @pytest.mark.parametrize(
-        "gates", [{"nope": "off"}, {"talk": "loud"}, ["talk"], {"talk": None}, {"-x": "off"}, {}], ids=str
+        "gates",
+        [{"nope": "off"}, {"talk": "off"}, {"watch": "loud"}, ["watch"], {"watch": None}, {"-x": "off"}, {}],
+        ids=str,
     )
-    def test_an_unknown_gate_or_mode_is_refused(self, gates):
+    def test_an_unknown_gate_or_mode_is_refused(self, gates: object) -> None:
         refusal = f"gates maps a gate of {', '.join(catalog.defaults())} to deny, log only, skip"
         with pytest.raises(ValueError) as caught:
             api_service.control_argv({"action": "set", "gates": gates})

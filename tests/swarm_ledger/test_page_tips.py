@@ -5,7 +5,7 @@ import urllib.request
 import pytest
 
 from hooks.context import profile_chain
-from scripts.gates import claims, quiet, reruns
+from scripts.gates import quiet, reruns
 from scripts.swarm_ledger import ledger_artifacts, ledger_bin, ledger_phases, page_tips
 from scripts.swarm_ledger import ledger_server as server
 from tests.swarm_ledger.ledger_page import MODULES, served
@@ -16,10 +16,10 @@ TOOLTIPS = MODULES.parents[1] / "tooltips.js"
 NUMBER_WORDS = r"\b(two|three|four|five|ten|twenty|thirty|sixty)\b"
 
 
-def test_the_tip_values_are_the_numbers_the_rules_enforce():
+@pytest.mark.feature("log-only-gates-removed")
+def test_the_tip_values_are_the_numbers_the_rules_enforce() -> None:
     assert page_tips.values() == {
         "send_backs": ledger_phases.ROUND_CAP,
-        "claims": claims.CAP,
         "reruns": reruns.RERUN_CAP,
         "quiet_minutes": quiet.QUIET_MINUTES,
         "overlays": profile_chain.OVERLAY_CAP,

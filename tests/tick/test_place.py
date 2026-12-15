@@ -222,8 +222,6 @@ def test_a_held_exception_of_an_earlier_step_leaves_every_placement_step_running
 
 
 SPAWN_CLUSTER = (
-    "_lives_spent",
-    "_claim_cap",
     "_free_seat",
     "primed",
     "placed_record",

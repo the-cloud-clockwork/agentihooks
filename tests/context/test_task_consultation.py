@@ -1,8 +1,10 @@
-"""Consultation receipts bound to the task revision, checked by the brain gate on covered writes (SV2-GAT-04)."""
+"""Consultation receipts bound to the task revision, checked against the task's current binding (SV2-GAT-04)."""
 
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -12,19 +14,16 @@ from hooks.context.project_identity import ProjectIdentity
 from hooks.context.project_memory import ProjectMemory
 from hooks.context.project_render import NO_MEMORY, render_project_block
 from hooks.targets import emitter
-from scripts.gates import entry, log
-from scripts.gates.base import Call, Who
 from scripts.gates.brain import (
     EXPIRED,
     FAILED_RESULT,
     NO_RECEIPT,
     OTHER_TASK,
-    REFUSAL,
     STALE_GENERATION,
     STALE_REVISION,
     UNRELATED,
-    BrainGate,
     bind,
+    check,
 )
 from scripts.swarm_v2.keyspace import key, stamp
 from tests.swarm_ledger import legacy_page
@@ -66,13 +65,13 @@ def deliver(session, pack):
         return brain_adapter.maybe_refresh_on_tool_call(session, 1)
 
 
-def write(session, task=TASK):
-    call = Call.from_payload({**INPUTS["calls"]["covered"][0], "session_id": session})
-    return BrainGate().decide(call, Who(name=AGENT, swarm=SWARM, lane="eng", task=task), None)
+def write(session: str, task: str = TASK) -> SimpleNamespace:
+    reason = check(task_context.consultation(session), task_context.binding(SWARM, task), time.time())
+    return SimpleNamespace(allowed=not reason, reason=reason)
 
 
-def refused(reason, task=TASK):
-    return REFUSAL.format(reason=reason, task=task)
+def refused(reason: str, task: str = TASK) -> str:
+    return reason
 
 
 def bound(session):
@@ -87,8 +86,11 @@ def brain():
     return project_cache.namespace().brain
 
 
+@pytest.mark.feature("log-only-gates-removed")
 @pytest.mark.parametrize("task", INPUTS["tasks"])
-def test_a_first_write_needs_a_receipt_and_repeated_calls_search_nothing_more(world, monkeypatch, task):
+def test_a_first_write_needs_a_receipt_and_repeated_calls_search_nothing_more(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, task: str
+) -> None:
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task)
     world["seed"](**{task: "first"})
     session = f"a-{task}"
@@ -102,8 +104,7 @@ def test_a_first_write_needs_a_receipt_and_repeated_calls_search_nothing_more(wo
     assert receipt["expires"] - receipt["at"] == 14400
 
     blocks = 0
-    for payload in INPUTS["calls"]["ordinary"]:
-        assert not BrainGate().matches(Call.from_payload(payload))
+    for _ in INPUTS["calls"]["ordinary"]:
         assert deliver(session, PACKS["first"]) is None
         blocks += not write(session, task).allowed
     assert blocks == 0
@@ -159,24 +160,6 @@ def test_b_a_brain_failure_is_not_consultation_and_is_retried(world):
     assert write("fail").reason == refused(FAILED_RESULT)
     assert deliver("fail", PACKS["failed"]) == PACKS["failed"]
     assert task_context.outcomes()["claude"] == {"delivered": 2}
-
-
-def test_b_rollback_to_observe_keeps_the_receipt_and_the_gate_log(world):
-    world["seed"](**{TASK: "first"})
-    env = {**world["env"], "AGENTIHOOKS_SWARM_TASK": TASK, "AGENTIHOOKS_AGENT_NAME": AGENT}
-    home = world["tmp"] / "gates"
-    call = Call.from_payload({**INPUTS["calls"]["covered"][0], "session_id": "rb"})
-    project_cache._write(
-        task_context._consultation_path("rb"), stamp(project_cache.namespace(), "consultation", INPUTS["unrelated"])
-    )
-    gate = entry.GATES["brain"]
-    with patch("scripts.gates.modes.swarm_gates", return_value={"brain": "enforce"}):
-        assert entry.evaluate(gate, call, env, home) == 2
-    with patch("scripts.gates.modes.swarm_gates", return_value={"brain": "observe"}):
-        assert entry.evaluate(gate, call, env, home) == 0
-    rows = [(row["gate"], row["kind"], row["reason"]) for row in log.recent(SWARM, home=home)]
-    assert rows == [("brain", "deny", refused(UNRELATED)), ("brain", "observe", refused(UNRELATED))]
-    assert task_context.consultation("rb")["purpose"] == "search"
 
 
 def test_c_a_spec_change_invalidates_the_receipt_until_a_new_pack_lands(world):

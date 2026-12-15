@@ -34,6 +34,8 @@ LANES = {kind: lane for lane, kind in TYPES.items()}
 OPERATOR = "operator"
 _KINDS = "|".join(TYPES.values())
 NAME_RE = re.compile(rf"({_KINDS})@([0-9a-f]{{6}})-(\d{{4,}})")
+MASTER_KINDS = ("master", "slave")
+SEAT_RE = re.compile(rf"(?:{'|'.join(MASTER_KINDS)})-(?:[2-9]|[1-9]\d+)@[0-9a-f]{{6}}-\d{{4,}}")
 LEGACY_RE = re.compile(r"(.+)-(eng|ci|master)-\d+")
 CODE_RE = re.compile(r"[0-9a-f]{6}")
 SWARM_RE = re.compile(r"swarm@([0-9a-f]{6})")
@@ -119,6 +121,13 @@ def lane_of(name: str) -> str:
         return parsed.lane
     found = LEGACY_RE.fullmatch(name or "")
     return found.group(2) if found else ""
+
+
+def master_lane(name: str) -> bool:
+    """Whether a name is a master or slave agent's whole swarm name, such as master@a1b2c3-0001, or a numbered
+    master or slave seat address, such as master-2@a1b2c3-0001."""
+    found = NAME_RE.fullmatch(name)
+    return (found is not None and found.group(1) in MASTER_KINDS) or SEAT_RE.fullmatch(name) is not None
 
 
 def space(repo, code, slug=""):

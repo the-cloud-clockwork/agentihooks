@@ -4,6 +4,7 @@ Every op carries `by`, the agent's name; the server records it so the gate can a
 """
 
 import re
+from collections.abc import Collection
 from typing import Any
 
 import ledger_comments
@@ -75,10 +76,10 @@ def _check_text(op: dict[str, Any], kind: str, task_ids: Any) -> None:
     worktree = ledger_comments.worktree(op, followup)
     if kind in ("add_item", "retext"):
         op["text"] = _screened(op["text"], worktree)
-        ledger_comments.check(op["text"], "item", task_ids=task_ids)
+        ledger_comments.check(op["text"], "item", task_ids=task_ids, by=op["by"])
 
 
-def check(op, task_ids=()):
+def check(op: dict[str, Any], task_ids: Collection[str] = ()) -> None:
     by = op.get("by")
     if not isinstance(by, str) or not AUTHOR_RE.match(by) or by == "operator":
         raise ValueError("agent ops need `by`, an agent name other than operator")
@@ -91,7 +92,7 @@ def check(op, task_ids=()):
         if not _text(op["status"]):
             raise ValueError(f"status must be text up to {MAX_TEXT} characters")
         op["status"] = _screened(op["status"])
-        ledger_comments.check(op["status"], "comment", task_ids=task_ids)
+        ledger_comments.check(op["status"], "comment", task_ids=task_ids, by=by)
 
 
 def check_hive(op):

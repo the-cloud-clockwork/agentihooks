@@ -29,7 +29,7 @@ def test_swarm_set_accepts_both_mode_names(env, monkeypatch, mode, stored):  # n
     assert store.config("sw").gates == {"watch": stored}
 
 
-@pytest.mark.feature("review-queue-gate")
+@pytest.mark.feature("log-only-gates-removed")
 @pytest.mark.parametrize("as_json", [False, True])
 def test_status_uses_new_names_in_modes_and_decisions(
     env: tuple[Any, ...],  # noqa: F811
@@ -54,17 +54,13 @@ def test_status_uses_new_names_in_modes_and_decisions(
         report = json.loads(output)
         assert report["gate_modes"]["identity"] == "deny"
         assert report["gate_modes"]["watch"] == "log only"
-        assert report["gate_modes"]["review"] == "log only"
+        assert "review" not in report["gate_modes"]
         assert report["gates"][0]["kind"] == "log only"
     else:
         lines = output.splitlines()
         assert lines[1] == (
             "gate modes  first-read=deny  identity=deny  watch=log only  subagents=deny  reruns=deny  intent=log only  "
-            "recon=log only  "
-            "build=log only  claim-stop=deny  expert-stop=deny  push-stop=deny  quiet=deny  one-push=deny  brain=log only  "
-            "claims=deny  "
-            "trace-plan=log only  "
-            "window=log only  stall=log only  nightwatch=deny  reset=log only  "
-            "feature=log only  review=log only  talk=log only  warrant=deny"
+            "recon=log only  build=log only  claim-stop=deny  expert-stop=deny  push-stop=deny  quiet=deny  "
+            "one-push=deny  trace-plan=log only  nightwatch=deny"
         )
         assert lines[-1] == "gate  log only  watch  agent  work  budget spent"

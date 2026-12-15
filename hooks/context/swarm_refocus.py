@@ -1,6 +1,6 @@
-import hashlib
 import json
 import os
+from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -11,7 +11,6 @@ from hooks.context import master_coding, worker_mode
 from scripts.swarm_ledger import plan_read
 
 STATE_DIR = AGENTIHOOKS_HOME / "swarm-refocus"
-DEFAULT_EVERY = 40
 DEFAULT_MAX_CHARS = 1500
 FOCUS_READ = "Every loop run agentihooks api --slug <slug> get focus; fix idle ones; only his words clear his orders."
 
@@ -69,7 +68,8 @@ def _phases(ledger: dict[str, Any]) -> str:
     return "; ".join([text for _, text in sorted(ordered)] + rest)
 
 
-def refocus_context(session_id, event, environ=None):
+def refocus_context(session_id: str, event: str, environ: Mapping[str, str] | None = None) -> str:
+    """The swarm intent block on the session's first prompt or tool call and once after each compaction."""
     env = os.environ if environ is None else environ
     binding = _binding(env)
     if not (binding and session_id) or worker_mode.active(env):
@@ -80,25 +80,19 @@ def refocus_context(session_id, event, environ=None):
     )
     if not block:
         return ""
-    digest = hashlib.sha256(block.encode()).hexdigest()
-    every = _int(env, "AGENTIHOOKS_REFOCUS_EVERY", DEFAULT_EVERY)
     with _session_state(session_id) as state:
-        state["calls"] = state.get("calls", 0) + (event == "tool")
-        due = (
-            state.get("compacted")
-            or state.get("hash") != digest
-            or (event == "tool" and state["calls"] - state.get("at", 0) >= every)
-        )
-        if due:
-            state.update(hash=digest, at=state["calls"], compacted=False)
+        fresh_compaction = event == "compact" and state.get("last") != "compact"
+        due = fresh_compaction or bool(state.get("compacted")) or not state.get("delivered")
+        state.update(delivered=True, compacted=False, last=event)
     return block if due else ""
 
 
-def mark_compacted(session_id, environ=None):
+def mark_compacted(session_id: str, environ: Mapping[str, str] | None = None) -> None:
+    """Record a PreCompact, so the next prompt, tool call or start re-delivers the block once."""
     if not (_binding(os.environ if environ is None else environ) and session_id):
         return
     with _session_state(session_id) as state:
-        state["compacted"] = True
+        state.update(compacted=True, last="pre_compact")
 
 
 def _binding(env):

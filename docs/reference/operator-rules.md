@@ -1864,7 +1864,7 @@ Date: unknown. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifesto
 
 ### operator-dd8f60904812bf37
 
-Date: unknown. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-15. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-1617667a4fad8d9e
 
@@ -1928,7 +1928,7 @@ Date: unknown. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifesto
 
 ### operator-a71bef64b9fe2967
 
-Date: unknown. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-15. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-377f2c3db9b9112f
 
@@ -2088,7 +2088,7 @@ Date: unknown. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifesto
 
 ### operator-4569e9111c36524b
 
-Date: unknown. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-15. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-6acf2d5084e7adb0
 
@@ -2310,10 +2310,6 @@ Date: unknown. Source: `enforcements.json`. Places: `enforcements.json`, `profil
 
 Date: unknown. Source: `enforcements.json`. Places: `enforcements.json`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
-### operator-9a2ff74004cf1c2f
-
-Date: unknown. Source: `enforcements.json`. Places: `enforcements.json`, `profiles/master/CLAUDE.md`, `feature-map.json`.
-
 ### operator-6ee579c8d1ecd3e5
 
 Date: unknown. Source: `.claude/rules/operator-rules.md`. Places: `.claude/rules/operator-rules.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
@@ -2364,7 +2360,7 @@ Date: 2026-12-09. Source: `profiles/master/operator-rule-sources.md`. Places: `p
 
 ### operator-8f977f9b13216bc8
 
-Date: 2026-12-14. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-15. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-3bc6196add2cc8b5
 
@@ -2388,11 +2384,11 @@ Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manife
 
 ### operator-f382a53cc72d7ecd
 
-Date: 2026-12-14. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-15. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-4a9bbcafdf04836e
 
-Date: 2026-12-09. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
+Date: 2026-12-15. Source: `manifestos/DEVELOPMENT-MANIFESTO.md`. Places: `manifestos/DEVELOPMENT-MANIFESTO.md`, `profiles/master/CLAUDE.md`, `feature-map.json`.
 
 ### operator-0e115b12704f88d4
 

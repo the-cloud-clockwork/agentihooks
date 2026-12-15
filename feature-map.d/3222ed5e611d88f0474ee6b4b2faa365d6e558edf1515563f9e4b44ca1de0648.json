@@ -1,0 +1,11 @@
+{
+  "id": "subagent-limits-from-environment",
+  "origin": "inventory",
+  "behaviour": "The subagents gate reads its per task launch, continuation and review reader limits from AGENTIHOOKS_SUBAGENT_LAUNCHES (8), AGENTIHOOKS_SUBAGENT_CONTINUATIONS (8) and AGENTIHOOKS_REVIEW_READERS (2); a reader or critic launch past the review limit is refused with the review limit refusal unless it names a review reader the task still owes, and a value that is not a whole number keeps its default.",
+  "seam": "scripts.gates.subagents.from_environ, scripts.gates.subagents.SubagentBudget.decide, scripts.gates.entry.GATES",
+  "tests": [
+    "tests/gates/test_subagents.py::test_the_launch_continuation_and_review_limits_come_from_the_environment",
+    "tests/gates/test_subagents.py::test_a_third_reader_or_critic_launch_is_refused_by_default",
+    "tests/gates/test_subagents.py::test_a_still_owed_reader_passes_a_spent_review_limit_once"
+  ]
+}

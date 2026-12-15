@@ -92,8 +92,7 @@ class TestCodexSessionStartSingleEnvelope:
 
 
 class TestCodexCiManifestoSingleEnvelope:
-    """ci_manifesto.inject_on_session_start / maybe_refresh had the same
-    direct-print bug, gated behind CI_MANIFESTO_RUNTIME_INJECT."""
+    """ci_manifesto.inject_on_session_start had the same direct-print bug, gated behind CI_MANIFESTO_RUNTIME_INJECT."""
 
     @pytest.fixture(autouse=True)
     def _setup(self, tmp_path):
@@ -114,7 +113,7 @@ class TestCodexCiManifestoSingleEnvelope:
             **extra,
         }
 
-    def test_single_json_envelope_on_user_prompt_submit(self):
+    def test_single_json_envelope_on_user_prompt_submit(self) -> None:
         # A prompt-secret hit also buffers a WARNING via inject_context() —
         # that call site already routed through the emitter correctly before
         # this fix. Without a second buffered source, an empty buffer makes
@@ -124,7 +123,7 @@ class TestCodexCiManifestoSingleEnvelope:
         # pre-fix this is [flushed envelope, ci_manifesto's raw print] = 2
         # lines; post-fix both fold into the one flushed envelope.
         key = "AKIA" + "TESTDUMMY0000000"
-        env = self._env(CI_MANIFESTO_REFRESH_EVERY="1")
+        env = self._env()
         result = _run(
             {
                 "hook_event_name": "UserPromptSubmit",

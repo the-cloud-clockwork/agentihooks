@@ -1,19 +1,18 @@
-"""The talk budget: an eng or ci agent's talk writes between outcomes, counted and refused in the ledger server.
+"""The talk count: an eng, ci or review agent's talk writes between outcomes, counted in the ledger server.
 
-Every route to a ledger write lands in the server, so the gate wraps the server's op path rather than a tool call.
-The mode is the swarm config's gates entry (enforce, observe, off), observe until the operator changes it.
+Every route to a ledger write lands in the server, so the count wraps the server's op path rather than a tool call.
+It refuses no write; the ceremony health finding reads the count against BUDGET.
 """
 
-from scripts.gates import log
-from scripts.gates.base import Who
-from scripts.gates.lift import LIFT_SECONDS, agent_lifted
+from collections.abc import Callable
+from contextlib import suppress
+from typing import TYPE_CHECKING, Any
 
-NAME = "talk"
+if TYPE_CHECKING:
+    from scripts.gates.progress import Progress
+
 BUDGET = 10
-DEFAULT_MODE = "observe"
 WORKER_LANES = ("eng", "ci", "review")
-REFUSED = "talk refused"
-LIFTED = "gate lifted"
 TALK_THREADS = ("chat",)
 OUTCOME_FIELDS = (("state", "task {}"), ("pr_url", "pull request recorded"), ("proof", "proof recorded"))
 
@@ -32,33 +31,6 @@ def outcome_op(op):
     return next((text.format(fields[key]) for key, text in OUTCOME_FIELDS if key in fields), "")
 
 
-def refusal(by, count, slug):
-    return (
-        f"{REFUSED}: {by} made {count} talk writes since its last outcome, the budget is {BUDGET}. "
-        f"Record an outcome first: push the commit, or run agentihooks swarm {slug} pr <url>. "
-        "Only the operator lifts it, by typing lift the talk gate in this pane."
-    )
-
-
-def lifted(meta, by, now_ms):
-    since = now_ms - LIFT_SECONDS * 1000
-    return any(
-        e.get("kind") == LIFTED and e.get("by") == by and e.get("gate") == NAME and e["at"] >= since
-        for e in meta["events"]
-    )
-
-
-def owes(meta, by, tasks):
-    import ledger_gate
-
-    return bool(ledger_gate.unhandled_for(meta, by, tasks))
-
-
-def mode_of(config):
-    chosen = config.gates.get(NAME)
-    return chosen if chosen in ("enforce", "off") else DEFAULT_MODE
-
-
 def _connect():
     from scripts.swarm.store import redis_client
 
@@ -70,69 +42,46 @@ class Budget:
         self.slug, self.connect, self.home = slug, connect, home
         self._redis = None
 
-    def apply(self, doc, op, ctx, apply):
+    def apply(
+        self,
+        doc: dict[str, Any],
+        op: dict[str, Any],
+        ctx: Any,
+        apply: Callable[[dict[str, Any], dict[str, Any], Any], bool],
+    ) -> bool:
+        """Apply the write, then count a worker's talk write or record its outcome; a count that fails never holds
+        the write. Talk owed to the operator and talk by an operator launched agent stay uncounted."""
         from scripts.swarm.naming import lane_of, resolve_name
 
         by = resolve_name(str(op.get("by")))
         outcome, talk = outcome_op(op), talk_op(op)
-        if lane_of(by) not in WORKER_LANES or not (outcome or talk):
-            return apply(doc, op, ctx)
-        who = Who(name=by, task=_held(doc, by))
-        try:
-            marks = self._marks()
-        except Exception as exc:  # a crashed gate lets the write through, counted in the gate log
-            log.append(
-                self.slug, log.Row.of(NAME, "fail-open", who, "ledger", f"{type(exc).__name__}: {exc}"), self.home
-            )
-            return apply(doc, op, ctx)
-        if marks is None:
-            return apply(doc, op, ctx)
-        mode, progress = marks
-        if outcome:
-            done = apply(doc, op, ctx)
-            if done:
-                progress.outcome(by, outcome, ctx.at)
-            return done
-        if self._exempt(doc, by, ctx):
-            return apply(doc, op, ctx)
-        mark = progress.read(by)
-        if not mark.outcome_at:
-            return apply(doc, op, ctx)
-        count = mark.talk
-        if count >= BUDGET:
-            reason = refusal(by, count, self.slug)
-            kind = "deny" if mode == "enforce" else "observe"
-            log.append(self.slug, log.Row.of(NAME, kind, who, "ledger", reason), self.home)
-            if mode == "enforce":
-                ctx.refused.append(reason)
-                return False
+        counted = lane_of(by) in WORKER_LANES and bool(outcome or (talk and not self._exempt(doc, by, ctx)))
         done = apply(doc, op, ctx)
-        if done:
-            progress.talk(by)
+        if not (done and counted):
+            return done
+        with suppress(Exception):
+            progress = self._marks()
+            if outcome:
+                progress.outcome(by, outcome, ctx.at)
+            elif progress.read(by).outcome_at:
+                progress.talk(by)
         return done
 
-    def _exempt(self, doc, by, ctx):
+    def _exempt(self, doc: dict[str, Any], by: str, ctx: Any) -> bool:
+        import ledger_gate
+
         from scripts.swarm.naming import NameRegistry
 
-        return (
-            owes(ctx.meta, by, doc["tasks"])
-            or lifted(ctx.meta, by, ctx.at)
-            or agent_lifted(self.slug, by, NAME, self.home, ctx.at / 1000)
-            or bool(NameRegistry(self._redis).entry(by).get("operator"))
-        )
+        with suppress(Exception):
+            if self._redis is None:
+                self._redis = self.connect()
+            owes = bool(ledger_gate.unhandled_for(ctx.meta, by, doc["tasks"]))
+            return owes or bool(NameRegistry(self._redis).entry(by).get("operator"))
+        return True
 
-    def _marks(self):
+    def _marks(self) -> "Progress":
         from scripts.gates.progress import Progress
-        from scripts.swarm.store import RedisStore, SwarmError
 
         if self._redis is None:
             self._redis = self.connect()
-        try:
-            mode = mode_of(RedisStore(self._redis).config(self.slug))
-        except SwarmError:
-            return None
-        return None if mode == "off" else (mode, Progress(self._redis, self.slug))
-
-
-def _held(doc, by):
-    return next((t["id"] for t in doc["tasks"] if t.get("claimed_by") == by and t.get("state") != "done"), "")
+        return Progress(self._redis, self.slug)

@@ -8,19 +8,15 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.gates import entry
-from scripts.gates.base import Call, Gate, Who
 from scripts.gates.brain import (
     EXPIRED,
     FAILED_RESULT,
     NO_RECEIPT,
     OTHER_BRAIN,
     OTHER_TASK,
-    REFUSAL,
     STALE_GENERATION,
     STALE_REVISION,
-    UNREADABLE,
     UNRELATED,
-    BrainGate,
     bind,
     check,
     task_row,
@@ -110,29 +106,6 @@ def test_refusals_say_what_failed_and_how_to_recover():
     assert OTHER_BRAIN == "the receipt came from another brain"
     assert EXPIRED == "the receipt expired"
     assert FAILED_RESULT == "the brain failed to answer, so nothing was consulted"
-    assert UNREADABLE == "the task spec could not be read"
-    assert REFUSAL.format(reason=NO_RECEIPT, task=TASK) == (
-        "brain gate: no task context was delivered to this session for task t-alpha; "
-        "the next brain refresh delivers the current task context, then write again"
-    )
-
-
-def test_the_gate_registers_as_brain_and_observes_by_default():
-    gate = entry.GATES["brain"]
-    assert isinstance(gate, BrainGate)
-    assert isinstance(gate, Gate)
-    assert gate.name == "brain"
-    assert gate.default_mode == "observe"
-
-
-@pytest.mark.parametrize("payload", INPUTS["calls"]["covered"])
-def test_covered_writes_match(payload):
-    assert BrainGate().matches(Call.from_payload(payload))
-
-
-@pytest.mark.parametrize("payload", INPUTS["calls"]["ordinary"])
-def test_ordinary_calls_never_match(payload):
-    assert not BrainGate().matches(Call.from_payload(payload))
 
 
 @pytest.fixture
@@ -151,66 +124,16 @@ def ledgers(tmp_path, monkeypatch):
     return SimpleNamespace(path=folder, seed=seed)
 
 
-def write(session="s1"):
-    return Call.from_payload({**INPUTS["calls"]["covered"][0], "session_id": session})
-
-
-WHO = Who(name="engineer@100001-0001", swarm=SWARM, lane="eng", task=TASK)
-
-
 def test_task_row_reads_only_the_named_task(ledgers):
     assert task_row(ledgers.path, SWARM, TASK) == {"id": TASK, **ROWS["first"]}
     assert task_row(ledgers.path, SWARM, "t-missing") == {}
     assert task_row(ledgers.path, "no-such-swarm", TASK) == {}
 
 
-def test_a_worker_outside_a_task_is_never_checked():
-    def refuse(session):
-        raise AssertionError("no receipt read outside a task")
+@pytest.mark.feature("log-only-gates-removed")
+def test_the_brain_gate_is_gone_and_receipts_stay_checkable() -> None:
+    from scripts.gates import brain, catalog
 
-    gate = BrainGate(environ={}, receipts=refuse, clock=lambda: NOW)
-    assert gate.decide(write(), Who(name="n", swarm=SWARM), None).allowed
-    assert gate.decide(write(), Who(name="n", task=TASK), None).allowed
-
-
-def test_a_first_write_without_a_receipt_is_refused(ledgers):
-    seen = []
-    gate = BrainGate(
-        environ={"LEDGER_DIR": str(ledgers.path)}, receipts=lambda s: seen.append(s) or {}, clock=lambda: NOW
-    )
-    decision = gate.decide(write("s9"), WHO, None)
-    assert not decision.allowed
-    assert decision.reason == REFUSAL.format(reason=NO_RECEIPT, task=TASK)
-    assert seen == ["s9"]
-
-
-def test_a_current_receipt_lets_every_repeated_write_through(ledgers):
-    gate = BrainGate(environ={"LEDGER_DIR": str(ledgers.path)}, receipts=lambda s: receipt(), clock=lambda: NOW)
-    assert all(gate.decide(write(), WHO, None).allowed for _ in range(5))
-
-
-def test_a_spec_change_refuses_the_old_receipt(ledgers):
-    gate = BrainGate(environ={"LEDGER_DIR": str(ledgers.path)}, receipts=lambda s: receipt(), clock=lambda: NOW)
-    ledgers.seed("changed")
-    assert gate.decide(write(), WHO, None).reason == REFUSAL.format(reason=STALE_REVISION, task=TASK)
-
-
-def test_an_unreadable_task_refuses(ledgers):
-    gate = BrainGate(environ={"LEDGER_DIR": str(ledgers.path)}, receipts=lambda s: receipt(), clock=lambda: NOW)
-    who = Who(name="n", swarm=SWARM, task="t-missing")
-    assert gate.decide(write(), who, None).reason == REFUSAL.format(reason=UNREADABLE, task="t-missing")
-
-
-def test_the_gate_reads_the_process_environment_and_wall_clock_by_default(ledgers, monkeypatch):
-    monkeypatch.setenv("LEDGER_DIR", str(ledgers.path))
-    fresh = BrainGate(receipts=lambda s: receipt(expires=4_000_000_000.0))
-    assert fresh.decide(write(), WHO, None).allowed
-    old = BrainGate(receipts=lambda s: receipt(expires=NOW))
-    assert old.decide(write(), WHO, None).reason == REFUSAL.format(reason=EXPIRED, task=TASK)
-
-
-def test_the_gate_reads_the_delivered_consultation_by_default(ledgers, monkeypatch):
-    monkeypatch.setattr("hooks.context.task_context.consultation", lambda session: receipt() if session == "s1" else {})
-    gate = BrainGate(environ={"LEDGER_DIR": str(ledgers.path)}, clock=lambda: NOW)
-    assert gate.decide(write("s1"), WHO, None).allowed
-    assert not gate.decide(write("s2"), WHO, None).allowed
+    assert "brain" not in entry.GATES and "brain" not in catalog.defaults()
+    assert not hasattr(brain, "BrainGate") and not hasattr(brain, "REFUSAL")
+    assert check({}, {"task": TASK}, NOW) == NO_RECEIPT

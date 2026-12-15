@@ -118,7 +118,7 @@ def ask(text, n):
     core.sync(SLUG, ops=[{"op": "add", "thread": "chat", "id": f"q-{n}", "text": text}])
 
 
-class Gate(unittest.TestCase):
+class TestGate(unittest.TestCase):
     def setUp(self):
         make_ledger()
         core.sync(SLUG, ops=[{"op": "join", "id": "j1", "by": "boss", "role": "orchestrator"}])
@@ -234,14 +234,11 @@ class Gate(unittest.TestCase):
             hook("Stop")
         self.assertLess(time.monotonic() - start, 2)
 
-    def test_work_without_recording_blocks_stop(self):
+    @pytest.mark.feature("no-forced-progress")
+    def test_work_without_recording_never_blocks_stop(self) -> None:
         ls = {"event": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}}
-        say = {**ls, "tool_input": {"command": f"python3 {SCRIPTS}/ledger.py --slug {SLUG} --as boss say hi"}}
-        stop = {"event": "Stop"}
-        results = hooks(*[ls] * 10, stop, say, stop)
-        self.assertEqual(len(results), 13)
-        self.assertIn("tool calls since you last recorded", results[10]["reason"])
-        self.assertIsNone(results[12])
+        results = hooks(*[ls] * 30, {"event": "Stop"})
+        self.assertEqual(results, [None] * 31)
 
     def test_an_orchestrator_without_a_watcher_stops_freely(self):
         core.watch_path(SLUG, "boss").unlink()

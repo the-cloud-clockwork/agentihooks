@@ -91,9 +91,9 @@ def event(item):
     return {"method": METHOD, "params": {"content": content, "meta": meta}}
 
 
-def answer(store, me, item_id, text):
+def answer(store: InboxStore, me: str, item_id: str, text: str) -> str:
     try:
-        check_answer(store, item_id, store.get(item_id).sender, text)
+        check_answer(store, item_id, store.get(item_id).sender, text, me)
         sent = store.reply(item_id, me, text)
     except InboxError as exc:
         return f"not sent: {exc}"

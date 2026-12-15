@@ -1,7 +1,7 @@
-"""Enforcement MCP tools — operator-curated drumbeat reminders.
+"""Enforcement MCP tools — operator-curated reminders.
 
 Mirrors the channel_* tool surface but for the enforcement system:
-- enforcement_set: register a message that re-injects every N tool calls
+- enforcement_set: register a message told once at session start and once after each compaction
 - enforcement_list: list active enforcements
 - enforcement_clear: clear by id, by tag, or all
 """
@@ -30,21 +30,20 @@ def register(mcp):
         type: str = "message",
         path: str = "",
     ) -> str:
-        """Register a drumbeat enforcement that re-injects every N tool calls.
+        """Register an enforcement told once at session start and once after each compaction.
 
         Global by default: every session on the machine sees it. A rule that
         belongs to one repository must use local=True, which writes
         <git-root>/.agentihooks/enforcements.json and reaches only sessions
         inside that repository. Ends seven days after it is set (the operator sets a longer time
-        with the CLI's --ttl); with a hive configured a global entry goes to the root bundle. A recurring reminder. Cheap because
-        re-injection only adds context tokens, no external API calls.
+        with the CLI's --ttl); with a hive configured a global entry goes to the root bundle.
 
         Args:
             message: Reminder text to inject for type=message.
-            cadence: Re-inject every N tool calls. Required, must be >= 1.
+            cadence: Kept for compatibility and ignored; must be >= 1.
             tag: Optional tag for grouping (lets you clear-by-tag later).
-            matcher: Optional tool matcher; the enforcement is then delivered only on
-                matching tool calls and its cadence counts those calls only.
+            matcher: Optional tool matcher; the enforcement is then told on its first
+                matching tool call and once more on its first match after each compaction.
                 Grammar: any, bash, edit, mcp, mcp__<server>, mcp__<server>__<tool>,
                 bash.<cli> (e.g. bash.kubectl); join alternatives with "+".
             local: Store it in the current repository only (see above).
@@ -109,7 +108,7 @@ def register(mcp):
 
     @mcp.tool()
     def enforcement_list(local: bool = False, cwd: str = "") -> str:
-        """List active enforcements with their cadence and tag.
+        """List active enforcements with their tag and their ignored compatibility cadence.
 
         Args:
             local: List only the current repository's entries.

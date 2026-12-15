@@ -1,10 +1,10 @@
-"""Enforcement system — drumbeat re-injection of operator-curated rules.
+"""Enforcement system — operator-curated rules told once at session start and once after each compaction.
 
 No severity or per-session targeting; global entries reach every session, local entries only their
 project. Every entry ends at its ends_at: seven days after it is set unless the operator sets a longer
 time (scripts.ttl); git entries without ends_at end seven days after scripts.ttl.SHIPPED_AT_MS. The
-loader drops ended entries from every layer and the tick deletes them from the runtime store. Each
-enforcement re-injects every N tool calls.
+loader drops ended entries from every layer and the tick deletes them from the runtime store. The
+cadence field is kept for compatibility and ignored; nothing repeats on a tool call count.
 
 Resolution (priority: local > runtime > profile chain > user bundle > shared bundle > bundle):
   1. <bundle_path>/enforcements.json                          → source: "bundle"
@@ -35,7 +35,6 @@ from hooks.config import (
     ENFORCEMENT_DELIVERY_STATE_FILE,
     ENFORCEMENT_FILE,
     ENFORCEMENT_INJECTION_ENABLED,
-    ENFORCEMENT_MATCH_COUNTER_FILE,
 )
 from hooks.context import injection_trace, quarantine, tool_matcher
 from hooks.targets import codex_home, copilot_home, current_target
@@ -84,10 +83,6 @@ def _counter_path() -> Path:
 
 def _delivery_path() -> Path:
     return Path(ENFORCEMENT_DELIVERY_STATE_FILE).expanduser()
-
-
-def _match_counter_path() -> Path:
-    return Path(ENFORCEMENT_MATCH_COUNTER_FILE).expanduser()
 
 
 def _load_store(path: Path | None = None) -> list[dict[str, Any]]:
@@ -446,19 +441,8 @@ def increment_and_get_count(session_id: str) -> int:
         return cur
 
 
-def get_due_enforcements(tool_call_count: int, cwd: str | Path | None = None) -> list[dict[str, Any]]:
-    """Return enforcements whose cadence divides the current count."""
-    if tool_call_count <= 0:
-        return []
-    entries = load_all_enforcements(cwd)
-    due: list[dict[str, Any]] = []
-    for e in entries:
-        cadence = int(e.get("cadence", 0) or 0)
-        if cadence < 1:
-            continue
-        if tool_call_count % cadence == 0:
-            due.append(e)
-    return due
+def _state_key(session_id: str, agent_id: str = "") -> str:
+    return f"{session_id}/{agent_id}" if session_id and agent_id else session_id
 
 
 def _claim_unseen_enforcements(
@@ -503,68 +487,6 @@ def _split_by_matcher(
     return plain, matched
 
 
-def _load_match_counters() -> dict:
-    path = _match_counter_path()
-    if not path.exists() or path.stat().st_size == 0:
-        return {}
-    try:
-        data = json.loads(path.read_text())
-        return data if isinstance(data, dict) else {}
-    except (json.JSONDecodeError, OSError):
-        return {}
-
-
-def _save_match_counters(state: dict) -> None:
-    path = _match_counter_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex}.tmp")
-    tmp.write_text(json.dumps(_recent(state)))
-    os.replace(str(tmp), str(path))
-
-
-def _matched_due(session_id: str, entries: list[dict[str, Any]], *, increment: bool) -> list[dict[str, Any]]:
-    """Matched entries due on this call: the first matching call, then every Nth."""
-    if not entries or not session_id:
-        return entries
-    with _delivery_lock():
-        state = _load_match_counters()
-        counts = state.get(session_id)
-        counts = counts if isinstance(counts, dict) else {}
-        due = []
-        for entry in entries:
-            n = int(counts.get(entry["id"], 0)) + (1 if increment else 0)
-            if increment:
-                counts[entry["id"]] = n
-            cadence = max(1, int(entry.get("cadence", 1) or 1))
-            if n == 1 or (n > 1 and n % cadence == 0):
-                due.append(entry)
-        if increment:
-            state.pop(session_id, None)
-            state[session_id] = counts
-            _save_match_counters(state)
-        return due
-
-
-def _merge_enforcements(*groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    merged = {}
-    for group in groups:
-        for entry in group:
-            if entry.get("id"):
-                merged[entry["id"]] = entry
-    return list(merged.values())
-
-
-def _due_enforcements(entries: list[dict[str, Any]], tool_call_count: int) -> list[dict[str, Any]]:
-    if tool_call_count <= 0:
-        return []
-    due = []
-    for entry in entries:
-        cadence = int(entry.get("cadence", 0) or 0)
-        if cadence >= 1 and tool_call_count % cadence == 0:
-            due.append(entry)
-    return due
-
-
 def _enforcement_message(msg: dict) -> str:
     message = msg.get("message", "")
     if msg.get("type") == "rule":
@@ -583,11 +505,10 @@ def format_enforcement_banner(msg: dict) -> str:
     message = _enforcement_message(msg)
     tag = msg.get("tag") or ""
     enforcement_id = msg.get("id", "")
-    cadence = msg.get("cadence", "")
 
     lines = [
         "=== ENFORCEMENT [IMPORTANT] ===",
-        f"ID: {enforcement_id}  Cadence: every {cadence} tool calls",
+        f"ID: {enforcement_id}",
     ]
     if msg.get("matcher"):
         lines.append(f"Matcher: {msg['matcher']}")
@@ -632,14 +553,32 @@ def _deliver(
     return render(entries)
 
 
-def get_session_start_enforcements(session_id: str, cwd: str | Path | None = None) -> str | None:
+def get_session_start_enforcements(session_id: str, cwd: str | Path | None = None, *, agent_id: str = "") -> str | None:
     if not ENFORCEMENT_INJECTION_ENABLED:
         return None
     try:
         plain, _ = _split_by_matcher(load_all_enforcements(cwd))
-        return _deliver(session_id, _claim_unseen_enforcements(session_id, plain), render=format_enforcement_digest)
+        unseen = _claim_unseen_enforcements(_state_key(session_id, agent_id), plain)
+        return _deliver(session_id, unseen, render=format_enforcement_digest)
     except Exception:
         return None
+
+
+def inject_at_start(payload: dict[str, Any]) -> None:
+    """Tell a starting session or sub agent every enforcement it has not been told; a compact start tells them all again."""
+    from hooks.common import inject_context, log
+
+    try:
+        session_id = payload.get("session_id", "")
+        if payload.get("source") == "compact":
+            reset_session_delivery(session_id)
+        context = get_session_start_enforcements(
+            session_id, payload.get("cwd", ""), agent_id=payload.get("agent_id", "")
+        )
+        if context:
+            inject_context(context, also_log=False, skip_compression=True, kind="enforcement")
+    except Exception as e:
+        log("enforcement start failed", {"error": str(e)})
 
 
 def get_user_prompt_enforcements(session_id: str, cwd: str | Path | None = None) -> str | None:
@@ -657,20 +596,17 @@ def get_pretool_enforcements(
     cwd: str | Path | None = None,
     *,
     claim_unseen: bool = True,
-    tool_call_count: int | None = None,
+    agent_id: str = "",
     tool_name: str | None = None,
     tool_input: dict | None = None,
 ) -> str | None:
-    """Increment the counter and return formatted enforcement banners if any are due."""
+    """Return the banners for enforcements this session or sub agent has not been told since its start or last compaction."""
     if not ENFORCEMENT_INJECTION_ENABLED:
         return None
     try:
-        count = tool_call_count if tool_call_count is not None else increment_and_get_count(session_id)
         plain, matched = _split_by_matcher(load_all_enforcements(cwd), tool_name, tool_input)
-        unseen = _claim_unseen_enforcements(session_id, plain, claim=claim_unseen)
-        due = _due_enforcements(plain, count)
-        selected = _merge_enforcements(unseen, due, _matched_due(session_id, matched, increment=True))
-        return _deliver(session_id, selected, record=claim_unseen)
+        unseen = _claim_unseen_enforcements(_state_key(session_id, agent_id), plain + matched, claim=claim_unseen)
+        return _deliver(session_id, unseen, record=claim_unseen)
     except Exception:
         return None
 
@@ -679,20 +615,48 @@ def get_posttool_enforcements(
     session_id: str,
     cwd: str | Path | None = None,
     *,
+    agent_id: str = "",
     tool_name: str | None = None,
     tool_input: dict | None = None,
 ) -> str | None:
     if not ENFORCEMENT_INJECTION_ENABLED:
         return None
     try:
-        count = int(_load_counters().get(session_id, 0))
         plain, matched = _split_by_matcher(load_all_enforcements(cwd), tool_name, tool_input)
-        unseen = _claim_unseen_enforcements(session_id, plain)
-        due = _due_enforcements(plain, count)
-        selected = _merge_enforcements(unseen, due, _matched_due(session_id, matched, increment=False))
-        return _deliver(session_id, selected)
+        return _deliver(session_id, _claim_unseen_enforcements(_state_key(session_id, agent_id), plain + matched))
     except Exception:
         return None
+
+
+def claim_told(payload: dict[str, Any], session_id: str, tool_name: str, context: str) -> None:
+    """Mark told only the unseen enforcements whose whole banner is in the context that went out."""
+    if not (ENFORCEMENT_INJECTION_ENABLED and context):
+        return
+    try:
+        plain, matched = _split_by_matcher(
+            load_all_enforcements(payload.get("cwd", "")), tool_name, payload.get("tool_input") or {}
+        )
+        key = _state_key(session_id, payload.get("agent_id", ""))
+        unseen = _claim_unseen_enforcements(key, plain + matched, claim=False)
+        told = [entry for entry in unseen if format_enforcement_banner(entry) in context]
+        if told:
+            _claim_unseen_enforcements(key, told)
+            injection_trace.record_enforcements(session_id, told)
+    except Exception:
+        return
+
+
+def pretool_blocks(payload: dict[str, Any], session_id: str, tool_name: str) -> list[tuple[str, str]]:
+    """The unclaimed enforcement banners for this tool call, claimed only by claim_told once they went out."""
+    context = get_pretool_enforcements(
+        session_id,
+        payload.get("cwd", ""),
+        claim_unseen=False,
+        agent_id=payload.get("agent_id", ""),
+        tool_name=tool_name,
+        tool_input=payload.get("tool_input") or {},
+    )
+    return [("enforcement", context)] if context else []
 
 
 def reset_session_counter(session_id: str) -> None:
@@ -703,13 +667,30 @@ def reset_session_counter(session_id: str) -> None:
             _save_counters(state)
 
 
-def reset_session_delivery(session_id: str) -> None:
+def reset_session_delivery(session_id: str, *, with_agents: bool = False) -> None:
+    """Forget what the session was told; with_agents also forgets every one of its sub agents."""
+    if not session_id:
+        return
     with _delivery_lock():
         state = _load_delivery_state()
-        if session_id in state:
-            del state[session_id]
+        drop = [key for key in state if key == session_id or (with_agents and key.startswith(f"{session_id}/"))]
+        for key in drop:
+            del state[key]
+        if drop:
             _save_delivery_state(state)
-        counters = _load_match_counters()
-        if session_id in counters:
-            del counters[session_id]
-            _save_match_counters(counters)
+
+
+def forget_sub_agent(payload: dict[str, Any]) -> None:
+    """Forget what a stopping sub agent was told; a payload without an agent id forgets nothing."""
+    session_id, agent_id = payload.get("session_id", ""), payload.get("agent_id", "")
+    if not (session_id and agent_id):
+        return
+    try:
+        with _delivery_lock():
+            state = _load_delivery_state()
+            if state.pop(_state_key(session_id, agent_id), None) is not None:
+                _save_delivery_state(state)
+    except Exception as e:
+        from hooks.common import log
+
+        log("enforcement sub agent forget failed", {"error": str(e)})

@@ -1,10 +1,9 @@
-"""Inject enabled CI manifestos at session start and on the refresh cadence.
+"""Inject enabled CI manifestos at session start.
 
 Publication requires release dance. Legacy fenced signal blocks supply hotfix,
 branch creation and PR vocabulary.
 
-Configuration: CI_MANIFESTO_ENABLED, AGENTIHOOKS_SKIP_MANIFESTO,
-CI_MANIFESTO_REFRESH_EVERY.
+Configuration: CI_MANIFESTO_ENABLED, AGENTIHOOKS_SKIP_MANIFESTO.
 """
 
 from __future__ import annotations
@@ -17,7 +16,6 @@ from pathlib import Path
 from hooks.common import log
 
 _manifesto_cache: dict = {"path": "", "mtime": 0.0, "content": "", "release": [], "hotfix": [], "branch": [], "pr": []}
-_session_counter: dict[str, int] = {}
 
 
 _DEFAULT_RELEASE_SIGNALS = ["release dance"]
@@ -296,44 +294,3 @@ def inject_on_session_start() -> None:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": payload}}))
     except Exception as e:
         log("ci_manifesto inject_on_session_start failed", {"error": str(e)})
-
-
-def maybe_refresh(session_id: str) -> None:
-    """Counter-gated re-injection on UserPromptSubmit.
-
-    Like inject_on_session_start, this is gated by CI_MANIFESTO_RUNTIME_INJECT.
-    With manifesto in CLAUDE.md, periodic re-injection is unnecessary —
-    CLAUDE.md content stays in context for the whole session. Codex and Copilot output
-    is queued for the single end-of-process flush.
-    """
-    try:
-        from hooks.config import (
-            CI_MANIFESTO_ENABLED,
-            CI_MANIFESTO_REFRESH_EVERY,
-            CI_MANIFESTO_RUNTIME_INJECT,
-        )
-
-        if not CI_MANIFESTO_ENABLED or not CI_MANIFESTO_RUNTIME_INJECT:
-            return
-        if CI_MANIFESTO_REFRESH_EVERY <= 0:
-            return
-        _session_counter[session_id] = _session_counter.get(session_id, 0) + 1
-        if _session_counter[session_id] % CI_MANIFESTO_REFRESH_EVERY != 0:
-            return
-        payload = _build_injection()
-        if not payload:
-            return
-
-        from hooks.targets import buffers_single_envelope, emitter
-
-        if buffers_single_envelope() or emitter.forced():
-            emitter.buffer_context(payload)
-            return
-
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": payload}}))
-    except Exception as e:
-        log("ci_manifesto maybe_refresh failed", {"error": str(e)})
-
-
-def clear_session_state(session_id: str) -> None:
-    _session_counter.pop(session_id, None)

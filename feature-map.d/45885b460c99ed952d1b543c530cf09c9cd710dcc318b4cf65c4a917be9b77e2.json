@@ -1,0 +1,14 @@
+{
+  "id": "away-replies-unlimited",
+  "origin": "inventory",
+  "behaviour": "While the operator is away from a swarm agent's pane, the Stop hook never refuses the agent's final reply for its length: the twenty word reply limit, its retries and AGENTIHOOKS_OPERATOR_OFF_MAX_WORDS are gone, and the away reminder names no word count. A Stop condition that fails is logged as conditions stop failed and the stop proceeds.",
+  "seam": "hooks.hook_manager.on_stop, hooks.hook_manager._stop_block_for, hooks.context.operator_mode.REMINDER",
+  "tests": [
+    "tests/context/test_operator_mode.py::test_the_stop_hook_never_refuses_a_long_reply_while_off",
+    "tests/context/test_operator_mode.py::test_a_failing_stop_condition_is_logged_and_never_raises_into_the_stop_hook",
+    "tests/context/test_operator_mode.py::test_a_typed_worker_turn_while_away_never_lifts_the_away_state",
+    "tests/context/test_operator_mode.py::test_master_pane_prompt_is_present_only_during_quiet_window",
+    "tests/context/test_operator_mode.py::test_every_swarm_agent_starts_off",
+    "tests/context/test_operator_mode.py::test_operator_on_makes_the_operator_present_and_operator_off_away"
+  ]
+}

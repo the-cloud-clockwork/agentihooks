@@ -2277,7 +2277,7 @@ logs no `late:` line, however long it took. Each timing is the milliseconds sinc
 | `parts` | Reading its phase and the overview, or the whole document for a `plan` task |
 | `withdrawal` | The local checks and the ledger's claim gate verdict |
 | `placement` | Whether the asking hive may run the task |
-| `cap` | The task's claim cap |
+| `cap` | The lane agent, required harness and profile check |
 | `turn` | The root slot count, then waiting for the hive's admission turn |
 | `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, one slot for each running expert lineage with no live expert |
 | `claim` | Naming the agent and claiming the task in the swarm store |
@@ -3036,9 +3036,8 @@ Every one of these drops refunds. The drop gives the task back one claim life wh
 The refund lowers the task's count in `agentihooks:swarm:<slug>:started-lives`, or cancels the life still pending
 for it, and records the generation in `agentihooks:swarm:<slug>:claim:<task>:refunded`, so a generation is refunded
 at most once. The drop then releases the claim, removes the agent record, reopens the task guarded on the claimant
-and claim generation it read and, when the task reopened, keeps the agent's seat for it. In `deny` mode the
-`claims` gate blocks an open task once it has spent three lives (`CAP` in `scripts.gates.claims`), so without the
-refund three such retirements would block the task.
+and claim generation it read and, when the task reopened, keeps the agent's seat for it. The count of lives feeds
+the hub admission's earlier lives read; no gate blocks a task for its count.
 
 When the hive later publishes the agent's exit, the hub's `lifecycle` reactor releases the launch slot and marks the
 spoke claim `exited`, and refunds no second life.
@@ -3128,7 +3127,6 @@ mismatch and idle smoke tests.
 | The tick reports `kept <agent>, the store refused its drop, retrying next pass`, or a mismatch action ends with that text | The agent record and the swarm Redis | No stop went out unless step 2 already stopped the agent. The next pass judges the agent again. |
 | `sent the <reason> stop for <agent> again: failed (<error>)` on every pass | NATS from the controller and the controller's bus credentials | Fix the bus; the stop stays in `pending-stops` until the bus takes it. |
 | The controller logs `sent`, and the retired agent's session still runs on its hive | The hive's log for `hive execution stop` | As in [Troubleshooting ended agents](#troubleshooting-ended-agents). |
-| A task blocks at the claim cap after its agents were retired for these reasons | `started-lives` and `claim:<task>:refunded` for the task | No refund was recorded: the controller predates pull request #11209, or the task row no longer named the agent when it was dropped. |
 
 ### Resuming a dead agent the hub started
 

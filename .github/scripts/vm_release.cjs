@@ -46,7 +46,7 @@ async function gate(github, api, sha) {
     { ...api, head_sha: sha, event: 'pull_request', per_page: 100 });
   for (const run of runs) {
     const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun,
-      { ...api, run_id: run.id, filter: 'latest', per_page: 100 });
+      { ...api, run_id: run.id, filter: 'latest', per_page: 50 });
     if (jobs.some(job => job.name === GATE && job.status === 'completed' && job.conclusion === 'success')) return true;
   }
   return false;

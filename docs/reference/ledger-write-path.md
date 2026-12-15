@@ -118,7 +118,7 @@ for its empty parameter set.
 
 The `Run the idle writer lock holder scenario` step of the `Writer lock` workflow runs the suite against its Postgres
 after the other Postgres scenarios and fails with
-`The warm writer parity scenarios on SQLite and Postgres did not all run.` unless the log reports ` 25 passed`; see
+`The warm writer parity scenarios on SQLite and Postgres did not all run.` unless the log reports ` 23 passed`; see
 [Verification in CI](shared-ledger-database.md#verification-in-ci). Run it the same way against a Postgres test
 database of your own, in one process with no test workers as the workflow does, because the writer floor case changes
 the floor row every writer on that database reads:
@@ -512,7 +512,7 @@ These no longer exist; an older page or note that names them describes the previ
 | Compose `swarm init` stops with `api is <state>` | Read `docker compose --project-name agentihooks-swarm logs api`; the API service starts once Redis and NATS are healthy. Log lines `"GET /healthz HTTP/1.1" 403` mean the image predates the [Host check](#host-check) entries for the service's own port: run an image built after pull request 11667 |
 | Every request through a front answers `403 host not allowed`, or under `/api/v1/` `403 forbidden` with `Host not allowed` | The `Host` the client sent is not listed: add the `host:port` to `SWARM_ALLOWED_HOSTS` or set `SWARM_PUBLIC_URL`. When the address is listed, the front forwards `$host` and drops the port; forward `$http_host` |
 | A Compose front answers `502` and logs `no resolver defined to resolve swarm` | The front config has no `resolver` line, so nginx cannot resolve the variable upstream. Add `resolver 127.0.0.11 valid=1s;` and restart the front |
-| The `scenario` job of the `Writer lock` workflow fails with `The warm writer parity scenarios on SQLite and Postgres did not all run.` | Fewer than 25 parity cases passed. A failed case means the socket answer, the rows or the hooks differ from the in-process call: read its assertion in the job log. Exactly 12 passed with the writer floor test skipped means `LEDGER_TEST_POSTGRES_URL` was not set for the step |
+| The `scenario` job of the `Writer lock` workflow fails with `The warm writer parity scenarios on SQLite and Postgres did not all run.` | Fewer than 23 parity cases passed. A failed case means the socket answer, the rows or the hooks differ from the in-process call: read its assertion in the job log. Exactly 11 passed with the writer floor test skipped means `LEDGER_TEST_POSTGRES_URL` was not set for the step |
 
 ## Related pages
 

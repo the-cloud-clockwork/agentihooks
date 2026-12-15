@@ -1,6 +1,0 @@
-{
-  "scripts/gates/master_warrant.py:scripts.gates.master_warrant.x_refusals:15c42aeeb338bed35f4fcf4dd5917a8f68be51e482a050f3aa814ba6d551a178": {
-    "reader": "standards_reader",
-    "reason": "typing.cast returns its second argument unchanged at runtime and never inspects its first, so replacing the type argument list[dict[str, Any]] with None binds rows to the same object log.since returned for every input; counts(rows) runs on identical data and no test can observe a difference. Only a static type checker reads the first argument."
-  }
-}

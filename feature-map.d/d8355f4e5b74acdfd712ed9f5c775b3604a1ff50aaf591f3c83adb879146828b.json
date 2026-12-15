@@ -1,0 +1,12 @@
+{
+  "id": "master-writes-skip-plain-words",
+  "origin": "inventory",
+  "behaviour": "A comment, chat line, follow up, status, answer, priority, task title or artifact title written by a master or slave seat (a whole master or slave agent name such as master@a1b2c3-0001) skips the ledger's plain words refusal and its word limits, on the ledger server and in the inbox's message to the operator check; every other agent's write is still refused for clock times, codes, dashes, AI phrasing and words over the limit of its kind. A name that only starts like one, such as master-x, keeps the checks.",
+  "seam": "scripts.swarm_ledger.ledger_comments.check, scripts.swarm_ledger.ledger_comments.master_lane, scripts.swarm_ledger.ledger_core.check_op, scripts.inbox.cli.check_for_operator",
+  "tests": [
+    "tests/test_ledger_comments.py::test_a_master_lane_comment_skips_the_plain_words_refusal_and_the_word_limit",
+    "tests/test_ledger_comments.py::test_other_agents_keep_the_plain_words_refusal_and_the_word_limit",
+    "tests/test_ledger_comments.py::test_a_master_message_to_the_operator_skips_the_inbox_word_rules",
+    "tests/test_ledger_comments.py::test_a_spoofed_master_name_keeps_the_plain_words_refusal"
+  ]
+}
