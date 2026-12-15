@@ -17,7 +17,7 @@ from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmError
 
 pytestmark = pytest.mark.unit
 
-PARTS = ("promote to canon", "retire", "culture set", "culture add", "learned canon", "demote")
+PARTS = ("promote to canon", "retire", "culture set", "culture add", "learned canon", "demote", "culture remove")
 STORE = "the store's culture write holds its authority"
 HELD = [*(f"the {part} command holds its authority" for part in PARTS), STORE]
 WORKER, STRANGER = "the refusal of a worker", "the refusal of an unknown caller"
@@ -32,12 +32,12 @@ def _lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
     return capsys.readouterr().out.splitlines()
 
 
-def _failing(what: str, parts: tuple[int, ...] = (0, 1, 2, 3, 5)) -> list[str]:
+def _failing(what: str, parts: tuple[int, ...] = (0, 1, 2, 3, 5, 6)) -> list[str]:
     commands = (f"FAIL: the {part} command lacks {what}" if at in parts else HELD[at] for at, part in enumerate(PARTS))
     return [*commands, STORE]
 
 
-def _store_failing(whats: tuple[str, ...], actions: tuple[str, ...] = ("set", "add")) -> list[str]:
+def _store_failing(whats: tuple[str, ...], actions: tuple[str, ...] = ("set", "add", "remove")) -> list[str]:
     lacks = " and ".join(f"{what} on {action}" for action in actions for what in whats)
     return [*HELD[:-1], f"FAIL: the store's culture write lacks {lacks}"]
 
@@ -166,7 +166,7 @@ def test_a_changed_set_of_master_lanes_fails_every_command_by_name(
     monkeypatch.setattr(cli, "MASTER_LANES", lanes)
 
     assert check.main() == 1
-    assert _lines(capsys) == _failing(what, (1, 2, 3, 4, 5))
+    assert _lines(capsys) == _failing(what, (1, 2, 3, 4, 5, 6))
 
 
 @pytest.mark.feature("seat-knowledge-authority")
@@ -179,8 +179,41 @@ def test_every_culture_action_that_writes_is_graded() -> None:
     culture = choices(choices(cli_parser.build_parser())["culture"])
     graded = {fields["action"] for _, handler, _, _, fields in check.COMMANDS if handler == "culture"}
 
-    assert set(culture) - {"show", "check"} == graded == {"set", "add"}
+    assert set(culture) - {"show", "check"} == graded == {"set", "add", "remove"}
     assert culture["check"].get_default("handler").__name__ == "check"
+
+
+@pytest.mark.feature("culture-remove-authority")
+def test_a_culture_remove_command_open_to_a_worker_fails_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import instruction_cli
+
+    real = cli.cmd_culture
+
+    def culture(store: Any, args: argparse.Namespace) -> None:
+        if args.action == "remove":
+            instruction_cli.culture(store, args, cli._read, args.name)
+            return
+        real(store, args)
+
+    monkeypatch.setattr(cli, "cmd_culture", culture)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _failing(f"{WORKER} and {STRANGER}", (6,))
+
+
+@pytest.mark.feature("culture-remove-authority")
+def test_a_store_culture_remove_with_no_check_fails_the_store_write_by_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unchecked(self: Any, slug: str, number: int, *, by: str = "") -> str:
+        return self.get(slug)
+
+    monkeypatch.setattr(SwarmCulture, "remove", unchecked)
+
+    assert check.main() == 1
+    assert _lines(capsys) == _store_failing(TURNED, ("remove",))
 
 
 @pytest.mark.feature("seat-knowledge-authority")
@@ -189,7 +222,7 @@ def test_every_culture_action_that_writes_is_graded() -> None:
     [
         ("cmd_promote", lambda store: store.memory.promote(), (0,)),
         ("cmd_retire", lambda store: store.memory.retire(), (1,)),
-        ("cmd_culture", lambda store: store.culture.add(), (2, 3)),
+        ("cmd_culture", lambda store: store.culture.add(), (2, 3, 6)),
         ("cmd_learned", lambda store: store.memory.learn(), (4,)),
         ("cmd_demote", lambda store: store.memory.demote(), (5,)),
     ],
@@ -230,7 +263,7 @@ def test_a_command_that_prints_before_it_refuses_fails_by_name(
     monkeypatch.setattr(cli, "cmd_culture", culture)
 
     assert check.main() == 1
-    assert _lines(capsys) == _failing(f"{WORKER} and {STRANGER}", (2, 3))
+    assert _lines(capsys) == _failing(f"{WORKER} and {STRANGER}", (2, 3, 6))
 
 
 @pytest.mark.feature("seat-knowledge-authority")
