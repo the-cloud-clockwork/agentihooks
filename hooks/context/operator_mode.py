@@ -9,6 +9,7 @@ import json
 import os
 import re
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +17,9 @@ from hooks.context.ledger_decision import _bound
 from hooks.context.scheduled_prompts import AUTOMATED
 
 QUIET_EVERY = 2
-QUIET_WORDS = 20
 REMINDER = (
     "Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him "
-    "and skip the response template; any pane text stays within {words} words. {route}"
+    "and skip the response template. {route}"
 )
 MASTER_ROUTE = "Never write to him first; answer only what he writes."
 WORKER_ROUTE = (
@@ -28,12 +28,6 @@ WORKER_ROUTE = (
 SWITCH = re.compile(r"(?<![\w-])operator (on|off)(?![\w-])")
 ON_NOTICE = "Operator on: the operator is present in this pane until he types operator off or the session restarts."
 OFF_NOTICE = "Operator off: the operator is not present in this pane."
-REPLY_REFUSAL = (
-    "Operator not present: this reply has {count} words, over the {words} word limit. "
-    "Reply again in at most {words} words, machine style: result only, no explanation."
-)
-REPLY_RETRIES = 3
-MARKER = re.compile(r"\s*@(/?)(\w+)")
 QUESTION_TOOL = "AskUserQuestion"
 ASK_REFUSAL = (
     "The operator is not present in this pane, so the question tool is off. Send the question to the front door "
@@ -178,52 +172,11 @@ def _away(session_id, environ, now=None):
     return bool(session_id) and not present(session_id, environ, now)
 
 
-def _limit(environ):
-    env = os.environ if environ is None else environ
-    return int(env.get("AGENTIHOOKS_OPERATOR_OFF_MAX_WORDS", QUIET_WORDS))
-
-
-def _reminder_text(environ, session_id):
+def _reminder_text(environ: Mapping[str, str] | None, session_id: str | None) -> str:
     env = os.environ if environ is None else environ
     _, name = _binding(env, session_id)
     route = MASTER_ROUTE if name.startswith("master@") else WORKER_ROUTE
-    return REMINDER.format(words=_limit(env), route=route)
-
-
-def _spoken(text):
-    first, *chunks = text.split("<!--")
-    parts, inside = [first], ""
-    for chunk in chunks:
-        body, closed, rest = chunk.partition("-->")
-        tag = MARKER.match(body)
-        if not closed:
-            parts.append("<!--" + chunk)
-        elif inside:
-            inside = "" if tag and tag.group(1) and tag.group(2) == inside else inside
-            parts.append("" if inside else rest)
-        else:
-            opened = tag.group(2) if tag and not tag.group(1) else ""
-            inside = opened if "@/" + opened in text else ""
-            parts.append("" if inside else rest)
-    return " ".join(parts)
-
-
-def reply_refusal(payload, environ=None):
-    """The refusal of a final reply over the word limit while the operator is away, at most REPLY_RETRIES per stop."""
-    from hooks.context import operator_expiry
-
-    session_id = payload.get("session_id")
-    if not _away(session_id, environ):
-        return ""
-    count = len(_spoken(str(payload.get("last_assistant_message") or "")).split())
-    words = _limit(environ)
-    if count <= words:
-        return ""
-    with operator_expiry.state_lock(session_id):
-        state = _load(session_id)
-        refused = state.get("refusals", 0) + 1 if payload.get("stop_hook_active") else 1
-        _save(session_id, {**state, "refusals": refused})
-    return REPLY_REFUSAL.format(count=count, words=words) if refused <= REPLY_RETRIES else ""
+    return REMINDER.format(route=route)
 
 
 def reminder(session_id, environ=None, now=None):

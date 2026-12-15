@@ -1102,15 +1102,10 @@ def _recycle_directive(session_id: str, agent_id: str = "") -> str | None:
 
 
 def _stop_block_for(payload: dict) -> str | None:
-    """The condition that blocks this Stop, then the operator-mode refusal, which Windows does not run."""
+    """The condition that blocks this Stop."""
     from hooks.context import conditions
 
-    block = conditions.stop_block(payload) or None
-    if block is None and sys.platform != "win32":
-        from hooks.context import operator_mode
-
-        block = operator_mode.reply_refusal(payload) or None
-    return block
+    return conditions.stop_block(payload) or None
 
 
 def _inject_after_tool(payload: dict) -> None:

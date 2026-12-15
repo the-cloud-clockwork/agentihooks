@@ -418,29 +418,16 @@ def test_a_mode_file_that_is_not_an_object_holds_the_question_tool_off(tmp_path,
 
 AWAY = (
     "Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him "
-    "and skip the response template; any pane text stays within {words} words. "
+    "and skip the response template. "
     "Never write to him first; answer only what he writes."
 )
-REMINDER = AWAY.format(words=20)
+REMINDER = AWAY
 
 
 def test_while_off_a_one_line_reminder_comes_every_second_tool_call():
     seen = [operator_mode.reminder("s1", SWARM, now=100) for _ in range(6)]
     assert seen == ["", REMINDER, "", REMINDER, "", REMINDER]
     assert operator_mode.QUIET_EVERY == 2
-
-
-def test_the_away_word_limit_defaults_to_twenty_and_reads_the_environment(monkeypatch):
-    monkeypatch.delenv("AGENTIHOOKS_OPERATOR_OFF_MAX_WORDS", raising=False)
-    assert operator_mode.reminder("default", SWARM, now=100) == ""
-    assert operator_mode.reminder("default", SWARM, now=100) == REMINDER
-    monkeypatch.setenv("AGENTIHOOKS_OPERATOR_OFF_MAX_WORDS", "35")
-    assert operator_mode.reminder("default", now=100, environ=SWARM) == ""
-    assert operator_mode.reminder("default", now=100, environ=SWARM) == REMINDER
-    for key, value in SWARM.items():
-        monkeypatch.setenv(key, value)
-    assert operator_mode.reminder("custom", now=100) == ""
-    assert operator_mode.reminder("custom", now=100) == AWAY.format(words=35)
 
 
 def test_every_away_prompt_injects_the_reminder_without_consuming_tool_calls(monkeypatch, capsys):
@@ -452,16 +439,15 @@ def test_every_away_prompt_injects_the_reminder_without_consuming_tool_calls(mon
     assert [operator_mode.reminder("s1", SWARM) for _ in range(4)] == ["", expected, "", expected]
 
 
-def test_prompt_reminders_use_the_configured_limit_uncompressed_and_unlogged(monkeypatch):
+def test_prompt_reminders_go_uncompressed_and_unlogged(monkeypatch):
     for key, value in SWARM.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.setenv("AGENTIHOOKS_OPERATOR_OFF_MAX_WORDS", "35")
     injected = []
     monkeypatch.setattr("hooks.common.inject_context", lambda *a, **k: injected.append((a, k)))
     hook_manager._operator_mode({"session_id": "s1", "prompt": delivery.marked("continue")}, False)
     assert injected == [
         (
-            (AUTOMATED + "\n" + AWAY.format(words=35),),
+            (AUTOMATED + "\n" + REMINDER,),
             {"also_log": False, "skip_compression": True, "kind": "alert"},
         )
     ]
@@ -579,33 +565,30 @@ def test_a_typed_turn_does_not_expire_explicit_operator_presence(monkeypatch):
     assert [operator_mode.reminder("s1", SWARM, now=1100 + WINDOW) for _ in range(2)] == ["", ""]
 
 
-def test_a_typed_worker_turn_while_away_never_lifts_the_limit(monkeypatch):
+@pytest.mark.feature("away-replies-unlimited")
+def test_a_typed_worker_turn_while_away_never_lifts_the_away_state(monkeypatch):
     env = {**SWARM, "AGENTIHOOKS_AGENT_NAME": "engineer@a1-2"}
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     assert operator_mode.notice({"session_id": "s1", "prompt": "Explain"}, True, now=100) == (
         "Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him "
-        "and skip the response template; any pane text stays within 20 words. "
+        "and skip the response template. "
         "Never write to him: send anything he must decide to the front door master by inbox with agentihooks msg send."
     )
     assert not operator_mode.present("s1", env, now=101)
-    assert operator_mode.reply_refusal({"session_id": "s1", "last_assistant_message": "word " * 21}, env) != ""
 
 
+@pytest.mark.feature("away-replies-unlimited")
 @pytest.mark.parametrize("prompt", ["Explain the current work", "What is waiting?"])
-def test_master_pane_prompt_allows_long_reply_only_during_quiet_window(monkeypatch, capsys, prompt):
+def test_master_pane_prompt_is_present_only_during_quiet_window(monkeypatch, capsys, prompt):
     monkeypatch.setenv("AGENTIHOOKS_INBOX_QUIET_S", "180")
     monkeypatch.setattr(operator_mode.time, "time", lambda: 100)
     run_prompt(monkeypatch, capsys, "master-pane", "You are master@a1-1, the master of swarm demo")
     out = run_prompt(monkeypatch, capsys, "master-pane", prompt)
     assert REMINDER not in out
-    payload = {"session_id": "master-pane", "last_assistant_message": "word " * 21}
     assert operator_mode.present("master-pane", SWARM, now=279)
     assert not operator_mode.present("other-pane", SWARM, now=101)
-    assert operator_mode.reply_refusal(payload, SWARM) == ""
-    monkeypatch.setattr(operator_mode.time, "time", lambda: 280)
     assert not operator_mode.present("master-pane", SWARM, now=280)
-    assert operator_mode.reply_refusal(payload, SWARM)
 
 
 @pytest.mark.parametrize(
@@ -759,41 +742,29 @@ def test_every_pre_tool_call_counts_toward_the_reminder(monkeypatch):
     assert injected.count(REMINDER) == 1
 
 
+@pytest.mark.feature("away-replies-unlimited")
 @pytest.mark.parametrize("words", [20, 21, 100])
-def test_the_stop_hook_refuses_an_over_limit_reply_while_off(monkeypatch, words):
+def test_the_stop_hook_never_refuses_a_long_reply_while_off(monkeypatch, words):
     for key, value in SWARM.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(hook_manager, "_swarm_heartbeat", lambda *a, **k: None)
-    payload = {"session_id": "s1", "last_assistant_message": "word " * words, "hook_event_name": "Stop"}
-    if words <= 20:
-        hook_manager.on_stop(payload)
-        return
-    with pytest.raises(hook_manager.BlockAction) as blocked:
-        hook_manager.on_stop(payload)
-    assert str(blocked.value) == (
-        f"Operator not present: this reply has {words} words, over the 20 word limit. "
-        "Reply again in at most 20 words, machine style: result only, no explanation."
-    )
+    hook_manager.on_stop({"session_id": "s1", "last_assistant_message": "word " * words, "hook_event_name": "Stop"})
+    assert not operator_mode.present("s1", SWARM, now=100)
+    assert not hasattr(operator_mode, "reply_refusal")
 
 
 HIVE = {**SWARM, "AGENTIHOOKS_AGENT_NAME": "eng-1@demo", "AGENTIHOOKS_HIVE_ID": "hive-001"}
 WORKSTATION = {**SWARM, "AGENTIHOOKS_AGENT_NAME": "eng-1@demo"}
-LONG = "word " * 21
 
 
+@pytest.mark.feature("away-replies-unlimited")
 @pytest.mark.parametrize("env", [HIVE, WORKSTATION, SWARM], ids=["hive", "workstation", "master"])
-def test_every_swarm_agent_starts_off_and_its_long_reply_is_refused(env):
+def test_every_swarm_agent_starts_off(env):
     assert not operator_mode.present("s1", env, now=100)
-    assert operator_mode.reply_refusal({"session_id": "s1", "last_assistant_message": LONG}, env) == (
-        "Operator not present: this reply has 21 words, over the 20 word limit. "
-        "Reply again in at most 20 words, machine style: result only, no explanation."
-    )
 
 
 def test_a_standalone_session_is_never_gated(ledgers):
-    env = {"LEDGER_DIR": str(ledgers)}
-    assert operator_mode.present("s1", env, now=100)
-    assert operator_mode.reply_refusal({"session_id": "s1", "last_assistant_message": LONG}, env) == ""
+    assert operator_mode.present("s1", {"LEDGER_DIR": str(ledgers)}, now=100)
 
 
 def test_a_hand_seated_master_without_swarm_env_starts_off_until_operator_on(ledgers, tmp_path, monkeypatch):
@@ -807,66 +778,28 @@ def test_a_hand_seated_master_without_swarm_env_starts_off_until_operator_on(led
     assert operator_mode.question_block("AskUserQuestion", "m1", env) == MASTER_ASK.format(
         slug="demo", name="master@a1-1"
     )
-    assert operator_mode.reply_refusal({"session_id": "m1", "last_assistant_message": LONG}, env) != ""
     operator_mode.observe("m1", "operator on", True, now=101)
     assert operator_mode.question_block("AskUserQuestion", "m1", env) == ""
     assert operator_mode.present("m2", env, now=101)
 
 
-def test_operator_on_lifts_the_limit_and_operator_off_restores_it():
+@pytest.mark.feature("away-replies-unlimited")
+def test_operator_on_makes_the_operator_present_and_operator_off_away():
     operator_mode.observe("s1", "operator on", True, now=100)
-    assert operator_mode.reply_refusal({"session_id": "s1", "last_assistant_message": LONG}, WORKSTATION) == ""
+    assert operator_mode.present("s1", WORKSTATION, now=100)
     operator_mode.observe("s1", "operator off", True, now=101)
-    assert operator_mode.reply_refusal({"session_id": "s1", "last_assistant_message": LONG}, WORKSTATION) != ""
+    assert not operator_mode.present("s1", WORKSTATION, now=101)
 
 
-def test_the_reply_limit_reads_the_environment_skips_markers_and_checks_retries():
-    env = {**WORKSTATION, "AGENTIHOOKS_OPERATOR_OFF_MAX_WORDS": "3"}
-    marker = "<!-- @lesson -->\none two three four\n<!-- @/lesson -->"
-    assert operator_mode.reply_refusal({"session_id": "s1", "last_assistant_message": "one two three"}, env) == ""
-    assert operator_mode.reply_refusal({"session_id": "s1", "last_assistant_message": "ok " + marker}, env) == ""
-    assert operator_mode.reply_refusal({"session_id": "s1", "last_assistant_message": "a b <!-- c d e -->"}, env) == ""
-    refused = operator_mode.reply_refusal({"session_id": "s1", "last_assistant_message": "a b c d"}, env)
-    assert refused.startswith("Operator not present: this reply has 4 words, over the 3 word limit.")
-    repeat = {"session_id": "s1", "last_assistant_message": "a b c d", "stop_hook_active": True}
-    assert operator_mode.reply_refusal(repeat, env) == refused
-    assert operator_mode.reply_refusal({**repeat, "last_assistant_message": "a b c"}, env) == ""
-    assert operator_mode.REPLY_RETRIES == 3
-    assert operator_mode.reply_refusal(repeat, env) == refused
-    assert operator_mode._load("s1")["refusals"] == 3
-    assert operator_mode.reply_refusal(repeat, env) == ""
-    assert operator_mode._load("s1")["refusals"] == 4
-    assert operator_mode.reply_refusal({**repeat, "stop_hook_active": False}, env) == refused
-    assert operator_mode._load("s1")["refusals"] == 1
-    assert operator_mode.reply_refusal({**repeat, "session_id": "fresh"}, env) == refused
-    assert operator_mode._load("fresh")["refusals"] == 1
-    assert operator_mode.reply_refusal({"session_id": "", "last_assistant_message": "a b c d"}, env) == ""
-    assert operator_mode.reply_refusal({"session_id": "s1"}, env) == ""
+@pytest.mark.feature("away-replies-unlimited")
+def test_a_failing_stop_condition_is_logged_and_never_raises_into_the_stop_hook(monkeypatch):
+    from hooks.context import conditions
 
-
-def test_spoken_text_drops_markers_and_comments_in_linear_scan():
-    spoken = operator_mode._spoken
-    assert spoken("a <!-- @lesson -->x y<!-- @/lesson --> b") == "a    b"
-    assert spoken("a <!-- @decision date=1 -->x<!-- note -->y<!-- @/lesson -->z<!-- @/decision -->b") == "a     b"
-    assert spoken("a <!-- note -->b") == "a  b"
-    assert spoken("a <!-- note -->b @/XXXX") == "a  b @/XXXX"
-    assert spoken("a <!-- @lesson -->x y") == "a  x y"
-    assert spoken("a <!-- open") == "a  <!-- open"
-    assert spoken("x<!-- @a -->y<!-- open") == "x y <!-- open"
-    assert spoken("<!-- @/lesson -->a") == " a"
-    assert spoken("<!-- x @y -->z<!-- @/y -->w") == " z w"
-    assert spoken("<!--@a-->x<!--@/a-->y") == "  y"
-    assert spoken("<!-- @a -->x<!-- @/ab -->y<!-- @/a -->z") == "   z"
-    assert spoken("<!-- @a -->x<!-- @a -->y<!-- @/a -->z") == "   z"
-    assert spoken("a <!-- n -->b-->c") == "a  b-->c"
-
-
-def test_a_failing_reply_check_is_logged_and_never_raises_into_the_stop_hook(monkeypatch):
     logged = []
-    monkeypatch.setattr(operator_mode, "reply_refusal", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+    monkeypatch.setattr(conditions, "stop_block", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
     monkeypatch.setattr(hook_manager, "log", lambda *a, **k: logged.append(a))
     monkeypatch.setattr(hook_manager, "_swarm_heartbeat", lambda *a, **k: None)
-    hook_manager.on_stop({"session_id": "s1", "last_assistant_message": LONG, "hook_event_name": "Stop"})
+    hook_manager.on_stop({"session_id": "s1", "last_assistant_message": "word " * 21, "hook_event_name": "Stop"})
     assert ("conditions stop failed", {"error": "disk full"}) in logged
 
 
