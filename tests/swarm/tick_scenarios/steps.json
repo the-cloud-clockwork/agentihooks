@@ -22,6 +22,9 @@
   "focus unclaimed": [
    "running"
   ],
+  "freeze expiry": [
+   "running"
+  ],
   "health findings": [
    "running"
   ],

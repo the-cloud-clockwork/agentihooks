@@ -16,7 +16,7 @@ from scripts.swarm_ledger.repository.hierarchy import project
 from scripts.swarm_ledger.repository.live_rows import SELECTORS as TASK_SELECTORS
 from scripts.swarm_ledger.repository.live_rows import ancestry
 
-OPS = ("freeze_set", "freeze_clear")
+OPS = ("freeze_set", "freeze_clear", "freeze_expire")
 VERBS = ("freeze", "focus")
 NODE_RE = re.compile(r"^(plans|phases|slices|tasks)/[^/\s]+$")
 SELECTORS = frozenset({*(f"lane:{lane}" for lane in LANES), *(f"kind:{kind}" for kind in KINDS)})
@@ -26,7 +26,10 @@ FULL = "full"
 FIELDS = {
     "freeze_set": ("verb", "target", "reason", "quote", "position", "only", "lock"),
     "freeze_clear": ("target", "reason", "quote"),
+    "freeze_expire": (),
 }
+LIFETIME_MS = 14 * 24 * 60 * 60 * 1000
+EXPIRED = "ended by age"
 POSITIONS = ("top", "bottom")
 LOCKS = ("on", "off")
 EVENTS = {"freeze": "frozen", "focus": "focused"}
@@ -57,6 +60,7 @@ def filing_refusal(doc: dict[str, Any], task: dict[str, Any], op: dict[str, Any]
         return ""
     target = f"tasks/{task['id']}"
     row = {"id": f"{op['id']}-freeze", "verb": "freeze", "target": target, "by": FILER, "at": ctx.at, "reason": FILED}
+    row["ends_at"] = ctx.at + LIFETIME_MS
     doc.setdefault("freezes", []).append(row)
     ctx.record(FILER, EVENTS["freeze"], target, id=row["id"], reason=FILED)
     ctx.stamp("freezes", FILER)
@@ -66,6 +70,10 @@ def filing_refusal(doc: dict[str, Any], task: dict[str, Any], op: dict[str, Any]
 def check(op: dict[str, Any]) -> None:
     if set(op) - {"op", "id", "by", *FIELDS[op["op"]]}:
         raise ValueError(f"{op['op']} takes only {' '.join(FIELDS[op['op']])}")
+    if op["op"] == "freeze_expire":
+        if op.get("by") != FILER:
+            raise ValueError("freeze_expire is the swarm's")
+        return
     by = op.get("by")
     if by is not None and (not isinstance(by, str) or not AUTHOR_RE.match(by) or by == "operator"):
         raise ValueError("invalid freeze author")
@@ -259,6 +267,7 @@ def _row(op: dict[str, Any], ctx: OpContext, by: str, words: str) -> dict[str, A
     """A new freeze row; an operator ordered write locks it with his words unless it claims lock off."""
     row: dict[str, Any] = {"id": op["id"], "verb": op["verb"], "target": op["target"], "by": by, "at": ctx.at}
     row["reason"] = op.get("reason", "")
+    row["ends_at"] = ctx.at + LIFETIME_MS
     if ordered(by, words) and op.get("lock") != "off":
         row = {**row, **({"quote": words} if words else {}), "locked": True}
     return row
@@ -378,6 +387,35 @@ def _clear(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, wor
     return True
 
 
+def ends(row: dict[str, Any]) -> int:
+    """When the row ends: its end date, or for a row written before rows carried one, its age limit."""
+    return row.get("ends_at", row["at"] + LIFETIME_MS)
+
+
+def _expire(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext, by: str, words: str) -> bool:
+    """Drop every freeze and focus whose end date has come, locked rows included: the end date is part of the order."""
+    rows: list[dict[str, Any]] = doc.get("freezes") or []
+    gone = [row for row in rows if ends(row) <= ctx.at]
+    if gone:
+        doc["freezes"] = [row for row in rows if ends(row) > ctx.at]
+        cleared = [row["target"] for row in gone]
+        ctx.record(by, "unfrozen", "freezes", id=op["id"], cleared=cleared, reason=EXPIRED)
+        ctx.stamp("freezes", by)
+    return True
+
+
+def _writer(op: dict[str, Any], ctx: OpContext) -> tuple[str, str] | None:
+    if op["op"] != "freeze_expire":
+        return author(op, ctx)
+    if op.get("by") == FILER:
+        return FILER, ""
+    ctx.refused.append(f"{op['op']} refused: only the swarm ends freezes by age")
+    return None
+
+
+WRITES = {"freeze_set": _set, "freeze_clear": _clear, "freeze_expire": _expire}
+
+
 @dataclass
 class _Undo:
     """The ledger as the write found it: the freeze write only rebinds its freezes, so a shallow copy holds it until
@@ -395,7 +433,7 @@ class _Undo:
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     from scripts.swarm_ledger.repository import mutation
 
-    found = author(op, ctx)
+    found = _writer(op, ctx)
     if found is None:
         return False
     by, words = found
@@ -403,7 +441,7 @@ def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     undo = _Undo(dict(doc))
     held = (dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped))
     refusals = len(ctx.refused)
-    applied = _set(doc, op, ctx, by, words) if op["op"] == "freeze_set" else _clear(doc, op, ctx, by, words)
+    applied = WRITES[op["op"]](doc, op, ctx, by, words)
     if applied:
         ledger_enhancement.reconcile(doc, index, ctx, undo.save)
     if len(ctx.refused) > refusals:

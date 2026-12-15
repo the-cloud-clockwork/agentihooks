@@ -480,6 +480,9 @@ class LedgerClient:
             op.pop("by")
         self._call(slug, [op])
 
+    def expire_freezes(self, slug: str) -> None:
+        self._call(slug, [_op("freeze_expire", "swarm")])
+
     def group_tasks(
         self,
         slug: str,
