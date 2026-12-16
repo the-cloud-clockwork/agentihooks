@@ -3,6 +3,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, NoReturn
 
 import pytest
 
@@ -445,9 +446,13 @@ def test_quota_transfer_routes_to_best_account_and_preserves_profile(
         assert "opus" not in seen[0]
 
 
+def _no_binary(argv: list[str], **kwargs: Any) -> NoReturn:
+    raise FileNotFoundError(argv[0])
+
+
 @pytest.mark.parametrize("lane", ["eng", "master"])
 def test_a_fresh_quota_handoff_without_accounts_is_refused(tmp_path, monkeypatch, lane):
-    rt = runtime.HerdrRuntime(home=tmp_path)
+    rt = runtime.HerdrRuntime(home=tmp_path, run=_no_binary)
     monkeypatch.setattr(capacity, "accounts", lambda *_args, **_kwargs: [])
     task = {
         "id": "e",
