@@ -184,6 +184,22 @@ def test_the_backfill_expires_the_frame_replaced_grade_a_suffixed_marker_names(
 
 
 @pytest.mark.feature("lab-grade-expiry")
+def test_the_grades_of_a_head_name_a_closed_grade_whose_state_expired(lab: Callable[..., Run]) -> None:
+    cached = unit(1)
+    run = lab({HEAD_A: plan({"lint": (cached,)}), HEAD_B: plan({"lint": (unit(2),)})})
+    run.cache(cached)
+    run.push(HEAD_A)
+    run.push(HEAD_B, lane="other")
+    run.tick(1000)
+    closed, live = run.grade(HEAD_A), run.grade(HEAD_B)
+    run.lab.client.delete(scheduler.GRADES + closed.run)
+    assert run.engine.grades_of(HEAD_A) == [{"run": closed.run, "head": HEAD_A, "expired": True}]
+    (open_grade,) = run.engine.grades_of(HEAD_B)
+    assert open_grade["run"] == live.run and "expired" not in open_grade
+    assert run.engine.grades_of(HEAD_C) == []
+
+
+@pytest.mark.feature("lab-grade-expiry")
 def test_an_audit_regrade_is_stored_with_the_closed_grade_expiry(harness: Harness) -> None:
     lab = harness.lab()
     lab.snapshot()
