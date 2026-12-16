@@ -85,6 +85,12 @@ class Item:
     scheduler_cron: bool = False
 
 
+@dataclass(frozen=True)
+class _Handoff:
+    address: str
+    receipt: str
+
+
 def now_ms():
     return time.time_ns() // 1_000_000
 
@@ -600,29 +606,48 @@ class InboxStore:
         return self._move(item_id, reader, lambda item: (item.address,), "read", "")
 
     def close(
-        self, item_id: str, closer: str, kind: str, detail: str = "", only_from: tuple[str, ...] | None = None
+        self,
+        item_id: str,
+        closer: str,
+        kind: str,
+        detail: str = "",
+        only_from: tuple[str, ...] | None = None,
+        *,
+        handoff_id: str = "",
     ) -> Item | None:
         state, reason = close_reason(kind, detail)
         if kind == "handoff" and is_seat(detail.strip()):
-            return self._move(item_id, closer, self._closers, state, reason, only_from, detail.strip())
+            handoff = _Handoff(detail.strip(), handoff_id)
+            return self._move(item_id, closer, self._closers, state, reason, only_from, handoff)
         return self._move(item_id, closer, self._closers, state, reason, only_from)
 
     def _closers(self, item: Item) -> tuple[str, str, str]:
         return item.address, item.sender, master_of(item.address, self.names)
 
-    def _live_seat(self, pipe: Any, address: str) -> bool:
-        from scripts.swarm.store import RedisStore
+    def _handoff_task(self, pipe: Any, by: str, address: str) -> str | None:
+        from scripts.inbox import links
+        from scripts.inbox.pool import unlaunched
+        from scripts.swarm.store import MASTER, RedisStore
+        from scripts.swarm_v2 import master_fence, masters
 
         occupant = self.seats.watch_receiver(pipe, address)
         if not occupant:
-            return False
+            return None
         slug = address.split("@", 1)[1]
         swarm = RedisStore(self.redis)
-        pipe.watch(swarm.key(slug, "agents"))
-        return any(
-            agent.name == occupant and agent.seat == address and agent.state not in ("finished", "ended")
-            for agent in swarm.agents(slug)
+        pipe.watch(swarm.key(slug, "agents"), swarm.key(slug, "config"))
+        receiver = next(
+            (agent for agent in swarm.agents(slug) if agent.name == occupant and agent.seat == address), None
         )
+        if receiver is None or receiver.state in (*masters.GONE, "ended") or unlaunched(receiver):
+            return None
+        if receiver.lane == MASTER:
+            pipe.watch(masters.MasterSeats(self.redis).key(slug), swarm.key(slug, "master-retire-requests"))
+            if self.pool.empty(slug, address):
+                return None
+        links.check_send(self, by, address)
+        master_fence.check_send(self, by, address)
+        return "" if receiver.task == MASTER else receiver.task
 
     def settle(self, item_id: str, closer: str, kind: str, detail: str = "") -> Item | None:
         """None once another path closed the item or its record is gone."""
@@ -677,7 +702,7 @@ class InboxStore:
                     return None
             return self._redirect_open(pipe, item, by, address, reason)
 
-    def _redirect_open(self, pipe: Any, item: Item, by: str, address: str, reason: str) -> Item:
+    def _redirect_open(self, pipe: Any, item: Item, by: str, address: str, reason: str, receipt: str = "") -> Item:
         dest = self.home_store(address)
         key = self.key("item", item.id)
         last = self.last_pending(pipe, item)
@@ -689,8 +714,9 @@ class InboxStore:
             updated_at=now_ms(),
             reason=reason,
         )
+        transition = _entry(moved.state, by, reason, moved.updated_at, handoff_id=receipt)
         if dest is not self:
-            return self._relocate(pipe, item, moved, dest, by, last, pooled)
+            return self._relocate(pipe, item, moved, dest, transition, last, pooled)
         pipe.multi()
         pipe.hset(key, mapping=_fields(moved))
         if moved.address != item.address:
@@ -705,7 +731,7 @@ class InboxStore:
             pipe.srem(self.key("waiting"), item.address)
         if address:
             self.stage_pending(pipe, item, address)
-        pipe.rpush(self.key("history", item.id), _entry(moved.state, by, reason, moved.updated_at))
+        pipe.rpush(self.key("history", item.id), transition)
         pipe.execute()
         return moved
 
@@ -718,7 +744,9 @@ class InboxStore:
         home = self.home(address)
         return self if home == self.world else InboxStore(self.redis, persist=self.persist, world=home)
 
-    def _relocate(self, pipe, item, moved, dest, by, last, pooled):
+    def _relocate(
+        self, pipe: Any, item: Item, moved: Item, dest: "InboxStore", transition: str, last: bool, pooled: bool
+    ) -> Item:
         """Move item out of this inbox into dest's, pending at moved.address with its history."""
         history, entry = self.key("history", item.id), self.key("entry", item.id)
         pipe.watch(history, entry)
@@ -735,7 +763,7 @@ class InboxStore:
         if last:
             pipe.srem(self.key("waiting"), item.address)
         pipe.hset(dest.key("item", item.id), mapping=_fields(moved))
-        pipe.rpush(dest.key("history", item.id), *entries, _entry(moved.state, by, moved.reason, moved.updated_at))
+        pipe.rpush(dest.key("history", item.id), *entries, transition)
         if about:
             pipe.set(dest.key("entry", item.id), about)
         pipe.zadd(dest.key("address", moved.address), {item.id: item.created_at})
@@ -1198,7 +1226,7 @@ class InboxStore:
         state: str,
         reason: str,
         only_from: tuple[str, ...] | None = None,
-        handoff: str = "",
+        handoff: _Handoff | None = None,
     ) -> Item | None:
         from redis.exceptions import WatchError
 
@@ -1217,7 +1245,7 @@ class InboxStore:
         state: str,
         reason: str,
         only_from: tuple[str, ...] | None,
-        handoff: str,
+        handoff: _Handoff | None,
     ) -> Item | None:
         key = self.key("item", item_id)
         with self.redis.pipeline() as pipe:
@@ -1231,8 +1259,9 @@ class InboxStore:
                 return None
             if item.state in CLOSED:
                 raise InboxError(f"message {item_id} is closed: {item.reason}")
-            if handoff and self._live_seat(pipe, handoff):
-                return self._redirect_open(pipe, item, by, handoff, reason)
+            if handoff and (task := self._handoff_task(pipe, by, handoff.address)) is not None:
+                transfer = replace(item, task=task, delivery_session="")
+                return self._redirect_open(pipe, transfer, by, handoff.address, reason, handoff.receipt)
             return self._finish_move(pipe, item, by, state, reason)
 
     def _finish_move(self, pipe: Any, item: Item, by: str, state: str, reason: str) -> Item | None:
@@ -1336,10 +1365,12 @@ def _parsed(raw: dict[str, str]) -> Item:
     )
 
 
-def _entry(state, by, reason, at, session_id=""):
+def _entry(state: str, by: str, reason: str, at: int, session_id: str = "", *, handoff_id: str = "") -> str:
     entry = {"state": state, "by": by, "reason": reason, "at": at}
     if state == "delivered":
         entry["session_id"] = session_id
+    if handoff_id:
+        entry["handoff_id"] = handoff_id
     return json.dumps(entry)
 
 

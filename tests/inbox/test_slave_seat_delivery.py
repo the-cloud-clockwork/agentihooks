@@ -107,6 +107,76 @@ def test_handoff_to_a_seat_without_a_live_occupant_still_closes(swarm: RedisStor
 
 
 @pytest.mark.feature("inbox-close-outcomes")
+@pytest.mark.parametrize("state", ["starting", "retiring", "retired", "requested"])
+def test_handoff_does_not_deliver_to_an_unavailable_master(swarm: RedisStore, state: str) -> None:
+    from scripts.swarm_v2.masters import MasterSeats
+
+    if state == "retired":
+        MasterSeats(swarm.redis).retire(SLUG, SECOND, 1)
+    elif state == "requested":
+        swarm.redis.hset(swarm.key(SLUG, "master-retire-requests"), "sw-master-2", '{"reason":"scale down"}')
+    else:
+        swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master", seat=SECOND, state=state))
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("operator", SLAVE, "worker report")
+    moved = inbox.close(item.id, "sw-slave-1", "handoff", SECOND)
+    assert moved is not None and (moved.address, moved.state) == (SLAVE, "handed_off")
+    assert inbox.pending_mail(SECOND) == []
+
+
+@pytest.mark.feature("inbox-close-outcomes")
+def test_handoff_binds_the_new_receivers_task(swarm: RedisStore) -> None:
+    from scripts.inbox.exits import _settle_peer_mail
+
+    target = "eng-1@sw"
+    swarm.put_agent(SLUG, AgentRecord("sw-eng-1", "eng", "t2", seat=target, state="working"))
+    swarm.seats.occupy(target, "sw-eng-1", at=2)
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("operator", SLAVE, "worker report", task="t1")
+    inbox.close(item.id, "sw-slave-1", "handoff", target)
+    _settle_peer_mail(inbox, SLUG, swarm, {"sw-eng-1"})
+    moved = inbox.get(item.id)
+    assert (moved.address, moved.state, moved.task) == (target, "pending", "t2")
+    master = inbox.close(item.id, "sw-eng-1", "handoff", FRONT)
+    assert master is not None and master.task == ""
+
+
+@pytest.mark.feature("inbox-close-outcomes")
+def test_handoff_cannot_delegate_through_an_observe_only_link(swarm: RedisStore) -> None:
+    from scripts.inbox.store import InboxError
+
+    target = "eng-1@sw"
+    swarm.put_agent(SLUG, AgentRecord("sw-eng-1", "eng", "t2", seat=target, state="working"))
+    swarm.seats.occupy(target, "sw-eng-1", at=2)
+    swarm.update(SLUG, links=[{"from": "slave", "to": "eng-1", "kind": "can-observe"}])
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("operator", SLAVE, "worker report")
+    with pytest.raises(InboxError, match="can only observe"):
+        inbox.close(item.id, "sw-slave-1", "handoff", target)
+    assert inbox.get(item.id) == item
+    assert inbox.pending_mail(target) == []
+
+
+@pytest.mark.feature("inbox-close-outcomes")
+def test_handoff_checks_the_closing_masters_ownership(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox.store import InboxError
+    from scripts.swarm_v2 import master_fence
+
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("operator", SECOND, "worker report")
+
+    def refuse(store: InboxStore, actor: str, target: str) -> None:
+        assert (store, actor, target) == (inbox, "sw-master-2", SLAVE)
+        raise InboxError("another master owns the claimant")
+
+    monkeypatch.setattr(master_fence, "check_send", refuse)
+    with pytest.raises(InboxError, match="another master"):
+        inbox.close(item.id, "sw-master-2", "handoff", SLAVE)
+    assert inbox.get(item.id) == item
+    assert inbox.pending_mail(SLAVE) == []
+
+
+@pytest.mark.feature("inbox-close-outcomes")
 def test_live_handoff_preserves_close_permissions_and_state_guards(swarm: RedisStore) -> None:
     from scripts.inbox.store import InboxError
 
@@ -141,6 +211,32 @@ def test_replaying_a_live_handoff_does_not_transfer_it_twice(swarm: RedisStore) 
     assert inbox.history(item.id) == history
     assert [row.id for row in inbox.pending_mail("sw-master-2")] == [item.id]
     assert inbox.pending_mail("sw-slave-1") == []
+
+
+@pytest.mark.feature("inbox-close-outcomes")
+@pytest.mark.parametrize("actor", ["operator", "sw-slave-1"])
+def test_replaying_a_received_handoff_preserves_the_receipt(swarm: RedisStore, actor: str) -> None:
+    from scripts.inbox import cli, outbox
+    from scripts.inbox.store import DuplicateItem
+
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("operator", SLAVE, "worker report")
+    record = outbox.record("close", actor, {"kind": "handoff", "detail": FRONT}, item=item.id)
+    cli.apply(inbox, record)
+    received = inbox.read(item.id, "sw-master-1")
+    history = inbox.history(item.id)
+    with pytest.raises(DuplicateItem):
+        cli.apply(inbox, record)
+    assert inbox.get(item.id) == received
+    assert inbox.history(item.id) == history
+    assert inbox.pending_mail(FRONT) == []
+    inbox.close(item.id, "sw-master-1", "handoff", SLAVE)
+    with pytest.raises(DuplicateItem):
+        cli.apply(inbox, record)
+    assert inbox.get(item.id).address == SLAVE
+    fresh = outbox.record("close", actor, {"kind": "handoff", "detail": FRONT}, item=item.id)
+    assert cli.apply(inbox, fresh)["state"] == "pending"
+    assert inbox.get(item.id).address == FRONT
 
 
 @pytest.mark.feature("inbox-close-outcomes")

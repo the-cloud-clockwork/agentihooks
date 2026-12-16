@@ -21,6 +21,7 @@ from typing import Any
 from hooks.context.conditions import INBOX_SEND
 from hooks.filters import check as filters
 from scripts.inbox import links, outbox
+from scripts.inbox.seats import is_seat
 from scripts.inbox.store import (
     OPERATOR,
     ROW_BATCH,
@@ -180,14 +181,23 @@ def _apply_reply(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
 
 def _apply_close(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str, Any]:
     args = record["args"]
-    item = store.get(record["item"])
     state, reason = close_reason(args["kind"], args["detail"])
-    if args["kind"] == "handoff" and item.state == "pending" and item.address == args["detail"].strip():
-        state = "pending"
+    handoff_id = ""
+    if args["kind"] == "handoff" and is_seat(args["detail"].strip()):
+        handoff_id = args.get("handoff_id") or record.get("sum", "")
+        dest = store.home_store(args["detail"].strip())
+        if any(
+            entry.get("handoff_id") == handoff_id and store.names.resolve(entry["by"]) == store.names.resolve(me)
+            for entry in dest.history(record["item"])
+        ):
+            raise DuplicateItem(f"message {record['item']} was already {reason}")
+    item = store.get(record["item"])
     if (item.state, item.reason) == (state, reason) and _closed_by(store, item, me):
-        outcome = "pending" if state == "pending" else "closed"
-        raise DuplicateItem(f"message {item.id} is already {outcome}: {item.reason}")
-    item = store.close(record["item"], me, args["kind"], args["detail"])
+        raise DuplicateItem(f"message {item.id} is already closed: {item.reason}")
+    if handoff_id:
+        item = store.close(record["item"], me, args["kind"], args["detail"], handoff_id=handoff_id)
+    else:
+        item = store.close(record["item"], me, args["kind"], args["detail"])
     assert item is not None
     return {"id": item.id, "state": item.state, "reason": item.reason}
 
