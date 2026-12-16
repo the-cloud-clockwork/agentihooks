@@ -6,10 +6,12 @@ import sysconfig
 from pathlib import Path
 from zipfile import ZipFile
 
+import pytest
 from uv import find_uv_bin
 
 REPO = Path(__file__).resolve().parents[1]
 WHEEL_VERSION = "0.0.0.dev4242"
+UNREACHABLE_REDIS = "redis://127.0.0.1:1/0"
 # Other workers write into the checkout while the suite runs, so the build copies only what the wheel reads.
 WHEEL_INPUTS = ("pyproject.toml", "README.md", "LICENSE", "hooks", "scripts", "profiles")
 
@@ -71,6 +73,21 @@ def _venv_with(tmp_path, wheel):
     return venv / "bin"
 
 
+def _processes_under(root: Path) -> list[int]:
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            exe = (entry / "exe").readlink()
+        except OSError:
+            continue
+        if exe.is_relative_to(root):
+            found.append(int(entry.name))
+    return found
+
+
+@pytest.mark.feature("fleet-reinstall-sweep")
 def test_init_from_a_wheel_leaves_that_wheel_on_the_path(tmp_path):
     bin_dir = _venv_with(tmp_path, _tagged_wheel(tmp_path))
     home = tmp_path / "home"
@@ -78,9 +95,17 @@ def test_init_from_a_wheel_leaves_that_wheel_on_the_path(tmp_path):
     uv_dir = tmp_path / "uv"
     uv_dir.mkdir()
     (uv_dir / "uv").symlink_to(find_uv_bin())
-    env = {"HOME": str(home), "PATH": f"{bin_dir}:{uv_dir}:/usr/bin:/bin", "TERM": "dumb"}
+    env = {
+        "HOME": str(home),
+        "PATH": f"{bin_dir}:{uv_dir}:/usr/bin:/bin",
+        "TERM": "dumb",
+        "AGENTIHOOKS_SWARM_REDIS_URL": UNREACHABLE_REDIS,
+    }
 
     _run([str(bin_dir / "agentihooks"), "init"], env=env, cwd=home)
+
+    assert not (home / ".cache" / "agentihooks" / "scheduler" / "scheduler.log").exists()
+    assert _processes_under(tmp_path) == []
 
     assert (
         _run([str(home / ".local" / "bin" / "agentihooks"), "--version"], env=env).strip()
