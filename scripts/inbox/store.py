@@ -85,6 +85,12 @@ class Item:
     scheduler_cron: bool = False
 
 
+@dataclass(frozen=True)
+class _Handoff:
+    address: str
+    receipt: str
+
+
 def now_ms():
     return time.time_ns() // 1_000_000
 
@@ -600,17 +606,51 @@ class InboxStore:
         return self._move(item_id, reader, lambda item: (item.address,), "read", "")
 
     def close(
-        self, item_id: str, closer: str, kind: str, detail: str = "", only_from: tuple[str, ...] | None = None
+        self,
+        item_id: str,
+        closer: str,
+        kind: str,
+        detail: str = "",
+        only_from: tuple[str, ...] | None = None,
+        *,
+        handoff_id: str = "",
     ) -> Item | None:
         state, reason = close_reason(kind, detail)
-        return self._move(
-            item_id,
-            closer,
-            lambda item: (item.address, item.sender, master_of(item.address, NameRegistry(self.redis))),
-            state,
-            reason,
-            only_from,
+        if kind == "handoff" and is_seat(detail.strip()):
+            handoff = _Handoff(detail.strip(), handoff_id)
+            return self._move(item_id, closer, self._closers, state, reason, only_from, handoff)
+        return self._move(item_id, closer, self._closers, state, reason, only_from)
+
+    def _closers(self, item: Item) -> tuple[str, str, str]:
+        return item.address, item.sender, master_of(item.address, self.names)
+
+    def _handoff_task(self, pipe: Any, by: str, address: str) -> str | None:
+        from scripts.inbox import links
+        from scripts.inbox.pool import unlaunched
+        from scripts.swarm.store import MASTER, RedisStore
+        from scripts.swarm_v2 import master_fence, masters
+
+        occupant = self.seats.watch_receiver(pipe, address)
+        if not occupant:
+            return None
+        slug = address.split("@", 1)[1]
+        swarm = RedisStore(self.redis)
+        pipe.watch(
+            swarm.key(slug, "agents"),
+            swarm.key(slug, "config"),
+            masters.MasterSeats(self.redis).key(slug),
+            swarm.key(slug, "master-retire-requests"),
         )
+        receiver = next(
+            (agent for agent in swarm.agents(slug) if agent.name == occupant and agent.seat == address), None
+        )
+        if receiver is None or receiver.state in (*masters.GONE, "ended") or unlaunched(receiver):
+            return None
+        if receiver.lane == MASTER and self.pool.empty(slug, address):
+            return None
+        links.check_send(self, by, address)
+        master_fence.check_send(self, by, address)
+        return "" if receiver.task == MASTER else receiver.task
 
     def settle(self, item_id: str, closer: str, kind: str, detail: str = "") -> Item | None:
         """None once another path closed the item or its record is gone."""
@@ -643,9 +683,10 @@ class InboxStore:
                 continue
         raise InboxError(f"message {item_id} changed meanwhile; run the command again")
 
-    def _try_redirect(self, item_id, by, address, reason, expected_address, expected_receiver):
+    def _try_redirect(
+        self, item_id: str, by: str, address: str, reason: str, expected_address: str, expected_receiver: str | None
+    ) -> Item | None:
         key = self.key("item", item_id)
-        dest = self.home_store(address)
         with self.redis.pipeline() as pipe:
             pipe.watch(key)
             item = _item(pipe.hgetall(key), item_id)
@@ -662,36 +703,40 @@ class InboxStore:
                 )
                 if receiver != expected_receiver:
                     return None
-            pending = self.key("pending", item.address)
-            pipe.watch(pending)
-            last = pipe.zscore(pending, item_id) is not None and pipe.zcard(pending) == 1
-            pooled = self.pool.holds(pipe, item)
-            moved = replace(
-                item,
-                address=address or item.address,
-                state="pending" if address else "cancelled",
-                updated_at=now_ms(),
-                reason=reason,
-            )
-            if dest is not self:
-                return self._relocate(pipe, item, moved, dest, by, last, pooled)
-            pipe.multi()
-            pipe.hset(key, mapping=_fields(moved))
-            if moved.address != item.address:
-                pipe.hdel(key, POOL_HOLDER, POOL_SKIP)
-            if pooled:
-                self.pool.stage_remove(pipe, item)
-            if moved.state in CLOSED or moved.address != item.address:
-                pipe.zrem(self.key("open", item.address), item_id)
-            pipe.zrem(self.key("delivered"), item_id)
-            pipe.zrem(pending, item_id)
-            if last:
-                pipe.srem(self.key("waiting"), item.address)
-            if address:
-                self.stage_pending(pipe, item, address)
-            pipe.rpush(self.key("history", item_id), _entry(moved.state, by, reason, moved.updated_at))
-            pipe.execute()
-            return moved
+            return self._redirect_open(pipe, item, by, address, reason)
+
+    def _redirect_open(self, pipe: Any, item: Item, by: str, address: str, reason: str, receipt: str = "") -> Item:
+        dest = self.home_store(address)
+        key = self.key("item", item.id)
+        last = self.last_pending(pipe, item)
+        pooled = self.pool.holds(pipe, item)
+        moved = replace(
+            item,
+            address=address or item.address,
+            state="pending" if address else "cancelled",
+            updated_at=now_ms(),
+            reason=reason,
+        )
+        transition = _entry(moved.state, by, reason, moved.updated_at, handoff_id=receipt)
+        if dest is not self:
+            return self._relocate(pipe, item, moved, dest, transition, last, pooled)
+        pipe.multi()
+        pipe.hset(key, mapping=_fields(moved))
+        if moved.address != item.address:
+            pipe.hdel(key, POOL_HOLDER, POOL_SKIP)
+        if pooled:
+            self.pool.stage_remove(pipe, item)
+        if moved.state in CLOSED or moved.address != item.address:
+            pipe.zrem(self.key("open", item.address), item.id)
+        pipe.zrem(self.key("delivered"), item.id)
+        pipe.zrem(self.key("pending", item.address), item.id)
+        if last:
+            pipe.srem(self.key("waiting"), item.address)
+        if address:
+            self.stage_pending(pipe, item, address)
+        pipe.rpush(self.key("history", item.id), transition)
+        pipe.execute()
+        return moved
 
     def home_store(self, address: str) -> "InboxStore":
         """The inbox a send to address writes: this one, or on the controller the hive member's that holds it."""
@@ -702,7 +747,9 @@ class InboxStore:
         home = self.home(address)
         return self if home == self.world else InboxStore(self.redis, persist=self.persist, world=home)
 
-    def _relocate(self, pipe, item, moved, dest, by, last, pooled):
+    def _relocate(
+        self, pipe: Any, item: Item, moved: Item, dest: "InboxStore", transition: str, last: bool, pooled: bool
+    ) -> Item:
         """Move item out of this inbox into dest's, pending at moved.address with its history."""
         history, entry = self.key("history", item.id), self.key("entry", item.id)
         pipe.watch(history, entry)
@@ -719,7 +766,7 @@ class InboxStore:
         if last:
             pipe.srem(self.key("waiting"), item.address)
         pipe.hset(dest.key("item", item.id), mapping=_fields(moved))
-        pipe.rpush(dest.key("history", item.id), *entries, _entry(moved.state, by, moved.reason, moved.updated_at))
+        pipe.rpush(dest.key("history", item.id), *entries, transition)
         if about:
             pipe.set(dest.key("entry", item.id), about)
         pipe.zadd(dest.key("address", moved.address), {item.id: item.created_at})
@@ -1174,17 +1221,35 @@ class InboxStore:
             except WatchError:
                 return False
 
-    def _move(self, item_id, by, actors, state, reason, only_from=None):
+    def _move(
+        self,
+        item_id: str,
+        by: str,
+        actors: Callable[[Item], tuple[str, ...]],
+        state: str,
+        reason: str,
+        only_from: tuple[str, ...] | None = None,
+        handoff: _Handoff | None = None,
+    ) -> Item | None:
         from redis.exceptions import WatchError
 
         for _ in range(MOVE_ATTEMPTS):
             try:
-                return self._try_move(item_id, by, actors, state, reason, only_from)
+                return self._try_move(item_id, by, actors, state, reason, only_from, handoff)
             except WatchError:
                 continue
         raise Contended(f"message {item_id} changed meanwhile; run the command again")
 
-    def _try_move(self, item_id, by, actors, state, reason, only_from):
+    def _try_move(
+        self,
+        item_id: str,
+        by: str,
+        actors: Callable[[Item], tuple[str, ...]],
+        state: str,
+        reason: str,
+        only_from: tuple[str, ...] | None,
+        handoff: _Handoff | None,
+    ) -> Item | None:
         key = self.key("item", item_id)
         with self.redis.pipeline() as pipe:
             pipe.watch(key)
@@ -1197,24 +1262,30 @@ class InboxStore:
                 return None
             if item.state in CLOSED:
                 raise InboxError(f"message {item_id} is closed: {item.reason}")
-            if item.fyi and state in ("read", "confirmed"):
-                state, reason = "done", "done: information received"
-            if state == "done" and not item.fyi and reason == "done":
-                raise InboxError("done needs an outcome naming where the work went")
-            if item.state == state:
-                return item
-            if state not in CLOSED and self.pool.holds(pipe, item):
-                raise InboxError(f"message {item_id} waits in the master pool for the next master")
-            if state == "delivered" and (self._owned(pipe, by) or self._reserved(pipe, item_id)):
-                return None
-            moved = replace(item, state=state, updated_at=now_ms(), reason=reason)
-            if state == "delivered":
-                moved = replace(moved, delivery_session=self.session_id)
-            last = self.last_pending(pipe, item)
-            pipe.multi()
-            self.stage_move(pipe, item, moved, by, last)
-            pipe.execute()
-            return moved
+            if handoff and (task := self._handoff_task(pipe, by, handoff.address)) is not None:
+                transfer = replace(item, task=task, delivery_session="")
+                return self._redirect_open(pipe, transfer, by, handoff.address, reason, handoff.receipt)
+            return self._finish_move(pipe, item, by, state, reason)
+
+    def _finish_move(self, pipe: Any, item: Item, by: str, state: str, reason: str) -> Item | None:
+        if item.fyi and state in ("read", "confirmed"):
+            state, reason = "done", "done: information received"
+        if state == "done" and not item.fyi and reason == "done":
+            raise InboxError("done needs an outcome naming where the work went")
+        if item.state == state:
+            return item
+        if state not in CLOSED and self.pool.holds(pipe, item):
+            raise InboxError(f"message {item.id} waits in the master pool for the next master")
+        if state == "delivered" and (self._owned(pipe, by) or self._reserved(pipe, item.id)):
+            return None
+        moved = replace(item, state=state, updated_at=now_ms(), reason=reason)
+        if state == "delivered":
+            moved = replace(moved, delivery_session=self.session_id)
+        last = self.last_pending(pipe, item)
+        pipe.multi()
+        self.stage_move(pipe, item, moved, by, last)
+        pipe.execute()
+        return moved
 
     def _owned(self, pipe, by):
         key = owner_key(NameRegistry(pipe).resolve(by), self.world)
@@ -1297,10 +1368,12 @@ def _parsed(raw: dict[str, str]) -> Item:
     )
 
 
-def _entry(state, by, reason, at, session_id=""):
+def _entry(state: str, by: str, reason: str, at: int, session_id: str = "", *, handoff_id: str = "") -> str:
     entry = {"state": state, "by": by, "reason": reason, "at": at}
     if state == "delivered":
         entry["session_id"] = session_id
+    if handoff_id:
+        entry["handoff_id"] = handoff_id
     return json.dumps(entry)
 
 
