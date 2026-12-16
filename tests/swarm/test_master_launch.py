@@ -846,7 +846,7 @@ def test_an_empty_saved_assignment_launches_from_the_swarm_config(up: Any, monke
     monkeypatch.setattr(master_launch.agent_choice, "choose", lambda requested, environ: ("claude", "rotation"))
     assert run("sw", "master", "up", "--new") == 0
     [(_, task)] = rt.masters
-    launch = {"profile": "master", "harness": "claude", "model": "opus", "effort": "xhigh"}
+    launch = {"profile": "master", "harness": "claude", "model": "fable", "effort": "xhigh"}
     assert {k: task["launch_assignment"][k] for k in launch} == launch
     assert {k: task["handoff_envelope"]["launch"][k] for k in launch} == launch
     assert runtime.profile_choice.transfer(task)["harness"] == "claude"
@@ -889,7 +889,8 @@ def test_both_master_launch_paths_put_a_saved_launch_on_the_swarm_model_setting(
     store, _, rt = up
     catalog = {"claude": [{"model": "sonnet"}], "codex": [{"model": "gpt-6-sol"}]}
     monkeypatch.setattr(model_catalog, "catalog", lambda *args: catalog)
-    store.update("sw", claude_model="sonnet", codex_model="gpt-6-sol")
+    lanes = store.config("sw").lanes
+    store.update("sw", codex_model="gpt-6-sol", lanes={**lanes, MASTER: {**lanes.get(MASTER, {}), "model": "sonnet"}})
     saved = {"profile": "master", "harness": harness, "model": "", "effort": ""}
     store.redis.hset(store.key("sw", "launch-assignments"), MASTER, json.dumps(saved))
     if path == "tick":
@@ -1059,7 +1060,7 @@ def test_fill_takes_every_empty_key_from_a_bare_config(monkeypatch: pytest.Monke
     assert master_launch.fill({}, bare) == {
         "profile": "master",
         "harness": "claude",
-        "model": "opus",
+        "model": "fable",
         "effort": "xhigh",
     }
 

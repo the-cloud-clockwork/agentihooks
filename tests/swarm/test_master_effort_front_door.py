@@ -19,7 +19,7 @@ def test_a_second_master_seat_launches_at_high(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handoff: str | None
 ) -> None:
     task = {**SEAT_TASKS["master"], **({"handoff": handoff} if handoff else {})}
-    assert _launched(tmp_path, monkeypatch, "master", task) == ["--model", "opus", "--effort", "high"]
+    assert _launched(tmp_path, monkeypatch, "master", task) == ["--model", "fable", "--effort", "high"]
 
 
 @pytest.mark.feature("master-effort-front-door")

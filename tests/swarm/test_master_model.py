@@ -1,0 +1,66 @@
+"""A Claude master launches on the master-model setting, Fable when it is automatic; workers and the slave stay on the
+swarm model and a Codex master ignores the setting."""
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from scripts.swarm import default_models, model_pick, runtime
+from scripts.swarm.model_pick import ModelPick
+from scripts.swarm.store import AgentRecord, SwarmConfig
+from scripts.swarm_v2.slave_seats import _launch_assignment
+from tests.swarm.test_runtime import _launched
+
+pytestmark = pytest.mark.unit
+
+CONFIG = SwarmConfig("sw", "/repo", 1, 1)
+AUTO = {"agent": "auto", "model": "auto", "effort": "auto"}
+
+
+@pytest.mark.feature("master-model-setting")
+def test_a_claude_master_launches_on_fable_while_the_master_model_is_automatic() -> None:
+    assert model_pick.master(CONFIG, "claude") == ModelPick("fable", "high", "frontier")
+    assert model_pick.master(replace(CONFIG, lanes={"master": AUTO}), "claude").model == "fable"
+
+
+@pytest.mark.feature("master-model-setting")
+def test_a_claude_master_launches_on_the_master_model_setting() -> None:
+    config = replace(CONFIG, lanes={"master": {**AUTO, "model": "sonnet"}})
+    assert model_pick.master(config, "claude") == ModelPick("sonnet", "high", "frontier")
+
+
+@pytest.mark.feature("master-model-setting")
+def test_a_codex_master_ignores_the_master_model_setting() -> None:
+    config = replace(CONFIG, codex_model="gpt-6-sol", lanes={"master": {**AUTO, "model": "gpt-6-luna"}})
+    assert model_pick.master(config, "codex").model == "gpt-6-sol"
+
+
+@pytest.mark.feature("master-model-setting")
+def test_workers_stay_on_the_swarm_model_while_masters_run_fable() -> None:
+    for lane in ("eng", "ci", "plan"):
+        assert runtime._lane_default(lane, "claude", {}, CONFIG).model == default_models.DEFAULTS["claude"]
+    assert runtime._lane_default("master", "claude", {}, CONFIG).model == "fable"
+
+
+@pytest.mark.feature("master-model-setting")
+def test_a_master_handoff_saved_on_another_model_launches_on_the_master_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = {"id": "master", "peer": "", "handoff": "continue"}
+    assert _launched(tmp_path, monkeypatch, "master", task)[:2] == ["--model", "fable"]
+    lanes = {name: AUTO for name in ("eng", "ci", "plan")} | {"master": {**AUTO, "model": "sonnet"}}
+    assert _launched(tmp_path, monkeypatch, "master", task, lanes)[:2] == ["--model", "sonnet"]
+
+
+@pytest.mark.feature("master-model-setting")
+def test_a_codex_master_handoff_keeps_its_saved_codex_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    task = {"id": "master", "peer": "", "handoff": "continue"}
+    assert _launched(tmp_path, monkeypatch, "master", task, harness="codex")[:2] == ["-m", "gpt-6.1-sol"]
+
+
+@pytest.mark.feature("master-model-setting")
+def test_the_slave_of_a_fable_master_takes_the_worker_model() -> None:
+    master = AgentRecord("sw-master-1", "master", "master", harness="claude", model="fable", account="acc-1")
+    assigned = _launch_assignment(master, CONFIG)
+    assert (assigned["harness"], assigned["model"], assigned["account"]) == ("claude", "opus", "acc-1")

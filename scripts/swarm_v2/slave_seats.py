@@ -298,13 +298,14 @@ def slave_seat_address(slug: str, master_address: str) -> str:
 
 def _launch_assignment(master: AgentRecord, config: SwarmConfig) -> dict[str, Any]:
     """The slave's launch assignment: the master profile at the swarm's slave effort, on the slave harness setting or
-    else its master's harness, with the master's model and account only while it runs the master's harness."""
+    else its master's harness, on the swarm worker model for that harness, with the master's account only while it
+    runs the master's harness."""
     harness = config.slave_harness or master.harness
     same = harness == master.harness
     return {
         "harness": harness,
         "profile": DEFAULT_PROFILES[SLAVE],
-        "model": master.model if same else default_models.model(config, harness),
+        "model": default_models.model(config, harness),
         "effort": config.slave_effort,
         "account": master.account if same else "",
     }

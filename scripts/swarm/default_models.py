@@ -5,10 +5,21 @@ FIELDS = {"claude": "claude_model", "codex": "codex_model"}
 DEFAULTS = {"claude": "opus", "codex": "gpt-6.1-sol"}
 KEYS = {"claude-model": "claude_model", "codex-model": "codex_model"}
 UNFIXED = ("", "auto")
+MASTER_LANE = "master"
+MASTER_DEFAULTS = {"claude": "fable"}
 
 
 def model(config: Any, harness: str) -> str:
     return getattr(config, FIELDS[harness], DEFAULTS[harness])
+
+
+def master(config: Any, harness: str) -> str:
+    """A master's model: on Claude the master-model setting, Fable while it is automatic; on any other harness the
+    swarm model for that harness."""
+    if harness not in MASTER_DEFAULTS:
+        return model(config, harness)
+    chosen = getattr(config, "lanes", {}).get(MASTER_LANE, {}).get("model", "")
+    return MASTER_DEFAULTS[harness] if chosen in UNFIXED else chosen
 
 
 def refusal(changes: dict, catalog: dict) -> str:

@@ -24,7 +24,7 @@ def test_master_defaults_and_saved_lower_efforts_start_at_xhigh(
 @pytest.mark.parametrize(
     "harness,expected",
     [
-        ("claude", ["--model", "opus", "--effort", "xhigh"]),
+        ("claude", ["--model", "fable", "--effort", "xhigh"]),
         ("codex", ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="xhigh"']),
     ],
 )

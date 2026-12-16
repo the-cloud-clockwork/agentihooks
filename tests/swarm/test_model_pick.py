@@ -377,7 +377,7 @@ def test_the_master_frontier_stays_on_opus_high():
 @pytest.mark.feature("master-launch-swarm-model")
 @pytest.mark.parametrize("harness,model", [("claude", "sonnet"), ("codex", "gpt-6-sol")])
 def test_the_master_model_is_the_frontier_pick_on_the_swarm_model_setting(harness, model):
-    config = SimpleNamespace(claude_model="sonnet", codex_model="gpt-6-sol")
+    config = SimpleNamespace(claude_model="opus", codex_model="gpt-6-sol", lanes={"master": {"model": "sonnet"}})
     assert model_pick.master(config, harness) == ModelPick(model, "high", "frontier")
 
 
@@ -385,7 +385,8 @@ def test_the_master_model_is_the_frontier_pick_on_the_swarm_model_setting(harnes
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_an_empty_swarm_model_puts_the_master_on_its_harness_frontier_default(harness):
     config = SimpleNamespace(claude_model="", codex_model="")
-    assert model_pick.master(config, harness) == ModelPick(MODEL_DEFAULTS[harness], "high", "frontier")
+    model = default_models.MASTER_DEFAULTS.get(harness, MODEL_DEFAULTS[harness])
+    assert model_pick.master(config, harness) == ModelPick(model, "high", "frontier")
 
 
 TASK = {"id": "t1", "title": "Fix typo", "difficulty": "S", "rank": "normal"}
@@ -408,12 +409,12 @@ def test_a_codex_pick_launches_sol_with_the_picked_effort(tmp_path, monkeypatch)
     assert launched == ["-m", "gpt-6.1-sol", "-c", 'model_reasoning_effort="high"']
 
 
-def test_a_master_off_the_front_door_runs_opus_high_and_planners_take_the_medium_default(
+def test_a_master_off_the_front_door_runs_fable_high_and_planners_take_the_medium_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: pytest.fail("an unclassified lane asked"))
     master = _launched(tmp_path, monkeypatch, "master", {"id": "master", "peer": ""})
-    assert master == ["--model", "opus", "--effort", "high"]
+    assert master == ["--model", "fable", "--effort", "high"]
     assert _launched(tmp_path, monkeypatch, "plan", TASK) == ["--model", "opus", "--effort", "medium"]
 
 
