@@ -4,6 +4,7 @@ import posixpath
 import re
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from hooks.context.shell_commands import located
 
@@ -323,7 +324,7 @@ def _script_runs_tests(tokens: list[str], folders: list[str], written: dict[str,
     return any(_python_code_runs_tests(source) for source in sources if source)
 
 
-def check_local_tests(payload: dict) -> None:
+def check_local_tests(payload: dict[str, Any]) -> None:
     if payload.get("tool_name") != "Bash" or local_tests_allowed() or troubleshooting(payload.get("session_id")):
         return
     from hooks.hook_manager import BlockAction

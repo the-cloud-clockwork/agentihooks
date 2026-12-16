@@ -53,7 +53,7 @@
   "hooks/context/kubectl_mutation_guard.py": 31,
   "hooks/context/ledger_decision.py": 53,
   "hooks/context/ledger_request.py": 50,
-  "hooks/context/local_test_guard.py": 52,
+  "hooks/context/local_test_guard.py": 39,
   "hooks/context/master_coding.py": 9,
   "hooks/context/master_question.py": 92,
   "hooks/context/operator_expiry.py": 23,

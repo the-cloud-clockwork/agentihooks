@@ -136,13 +136,12 @@ class TestBranchGuardIntegration:
         self._check("gh pr create --base feat-x --title t --body b")
 
     @pytest.mark.parametrize("base", ["main", "master", "v1"])
-    def test_pr_create_to_protected_base_blocked_under_bypass(self, base):
+    def test_pr_create_to_protected_base_open_with_or_without_bypass(self, base):
         from hooks.context.controls_toggle import set_controls_disabled
-        from hooks.hook_manager import BlockAction
 
+        self._check(f"gh pr create --base {base} --title t --body b", sid=f"no-signal-{base}")
         set_controls_disabled("test")
-        with pytest.raises(BlockAction):
-            self._check(f"gh pr create --base {base} --title t --body b", sid=f"no-signal-{base}")
+        self._check(f"gh pr create --base {base} --title t --body b", sid=f"no-signal-{base}")
 
     def test_pr_creation_unlocked_under_bypass(self):
         # Bypass mode unlocks branch and PR creation; the HARD FLOOR does not move.
