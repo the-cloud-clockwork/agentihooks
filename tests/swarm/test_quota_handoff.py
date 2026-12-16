@@ -462,7 +462,7 @@ def test_a_fresh_quota_handoff_without_accounts_is_refused(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize(
-    "target,flags", [("codex", ["-c", 'model_reasoning_effort="xhigh"']), ("claude", ["--effort", "max"])]
+    "target,flags", [("codex", ["-c", 'model_reasoning_effort="xhigh"']), ("claude", ["--effort", "xhigh"])]
 )
 def test_a_quota_transfer_continues_its_saved_effort_at_the_equal_rank(tmp_path, monkeypatch, target, flags):
     rt = runtime.HerdrRuntime(home=tmp_path, choose=lambda *_: ("claude", "priority"))
@@ -474,12 +474,12 @@ def test_a_quota_transfer_continues_its_saved_effort_at_the_equal_rank(tmp_path,
         "_launch",
         lambda cfg, lane, task, name, argv, **kw: seen.append(argv) or runtime.Placed("pane", target, "best"),
     )
-    config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3", effort_max="max")
+    config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3", effort_max="xhigh")
     task = {
         "id": "e",
         "title": "Continue task",
         "handoff": "Saved Handoff v2",
-        "handoff_envelope": {"reason": "quota", "launch": {**LAUNCH, "effort": "max"}},
+        "handoff_envelope": {"reason": "quota", "launch": {**LAUNCH, "effort": "xhigh"}},
     }
     rt.spawn(config, "eng", "engineer@a1b2c3-0002", task)
     model = seen[0][seen[0].index("--") + 1 :]

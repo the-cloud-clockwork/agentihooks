@@ -1,0 +1,14 @@
+{
+  "id": "effort-ceiling-xhigh",
+  "origin": "inventory",
+  "behaviour": "Nobody runs at max. The swarm effort range, every lane effort, an expert lineage and a troubleshooting crew stage stop at xhigh: effort-min or effort-max at max, a lane at max, an expert started at max and a crew stage at max are refused, and a launch that still asks for max, from a saved launch, a recorded session or the environment, is held at xhigh in every lane.",
+  "seam": "scripts.swarm.effort_range.refusal, clamp and bounds; scripts.swarm.expert_launch.EFFORTS and pin; scripts.swarm.expert_lineage.start; scripts.swarm.troubleshooting_crew.parser",
+  "tests": [
+    "tests/swarm/test_effort_ceiling.py::test_a_swarm_range_reaching_max_is_refused",
+    "tests/swarm/test_effort_ceiling.py::test_a_lane_at_max_is_refused_inside_the_widest_range",
+    "tests/swarm/test_effort_ceiling.py::test_a_launch_asking_for_max_is_held_at_xhigh_in_every_lane",
+    "tests/swarm/test_effort_ceiling.py::test_an_expert_asked_for_max_launches_at_xhigh",
+    "tests/swarm/test_effort_ceiling.py::test_an_expert_lineage_at_max_is_refused",
+    "tests/swarm/test_effort_ceiling.py::test_a_crew_stage_at_max_is_refused_before_any_write"
+  ]
+}

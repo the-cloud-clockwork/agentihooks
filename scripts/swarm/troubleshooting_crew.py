@@ -43,7 +43,7 @@ LAUNCH_QUOTE = (
 )
 HARDENING = ("feature map tests", "Semgrep rules", "unit tests", "smoke tests", "anti regression tests")
 CRON = "*/30 * * * *"
-EFFORT_RANK = ("low", "medium", "high", "xhigh", "max")
+EFFORT_RANK = ("low", "medium", "high", "xhigh")
 CEILING = "high"
 STATE_NAME = "troubleshooting-crew.json"
 ARCHIVE_NAME = "troubleshooting-crew-{crew}.json"

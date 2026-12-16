@@ -1,0 +1,60 @@
+"""Nobody runs at max: every swarm range, lane, expert and crew stage stops at xhigh, and a launch asking for max is
+held at xhigh."""
+
+from dataclasses import replace
+
+import pytest
+
+from scripts.swarm import effort_range, expert_launch, expert_lineage, troubleshooting_crew
+from scripts.swarm.model_pick import ModelPick
+from scripts.swarm.store import SwarmConfig, SwarmError
+from tests.swarm.test_expert_mission import GOOD
+
+pytestmark = pytest.mark.unit
+
+CONFIG = SwarmConfig("sw", "/repo", 1, 1)
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+@pytest.mark.parametrize("bounds", [("medium", "max"), ("max", "max")])
+def test_a_swarm_range_reaching_max_is_refused(bounds: tuple[str, str]) -> None:
+    assert effort_range.refusal(bounds, {}) == (
+        "effort-min and effort-max are one of low, medium, high, xhigh; nobody runs at max"
+    )
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_a_lane_at_max_is_refused_inside_the_widest_range() -> None:
+    refused = effort_range.refusal(("low", "xhigh"), {"eng": {"effort": "max"}})
+    assert refused == "lane eng effort max is outside the swarm effort range low to xhigh"
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "slave", "expert", "master"])
+def test_a_launch_asking_for_max_is_held_at_xhigh_in_every_lane(lane: str) -> None:
+    config = replace(CONFIG, effort_min="medium", effort_max="max")
+    bounds = effort_range.bounds(config, lane, True)
+    assert effort_range.clamp("claude", "max", bounds) in effort_range.LEVELS
+    assert effort_range.clamp("claude", "max", ("low", "max")) == "xhigh"
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_an_expert_asked_for_max_launches_at_xhigh() -> None:
+    assert expert_launch.EFFORTS == ("xhigh",)
+    pinned = expert_launch.pin("expert", ModelPick("opus", "max"), "claude", "max")
+    assert (pinned.model, pinned.effort) == ("fable", "xhigh")
+    assert not expert_launch.on_pin("claude", "fable", "max")
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_an_expert_lineage_at_max_is_refused() -> None:
+    with pytest.raises(SwarmError, match="an expert runs at effort xhigh, not max"):
+        expert_lineage.start(None, "sw", GOOD, "", "max", "operator", 1)
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_a_crew_stage_at_max_is_refused_before_any_write() -> None:
+    with pytest.raises(SystemExit):
+        troubleshooting_crew.parser().parse_args(["plan", "sw", "--scouts-effort", "max"])
+    args = troubleshooting_crew.parser().parse_args(["plan", "sw", "--scouts-effort", "xhigh", "--effort-words", "go"])
+    assert troubleshooting_crew.crew_from(args, None).scouts.effort == "xhigh"

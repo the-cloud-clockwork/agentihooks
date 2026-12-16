@@ -62,7 +62,7 @@ def test_each_start_takes_the_next_lineage_and_the_same_text_keeps_one_address(s
     assert [row.id for row in expert_lineage.running(store, "sw")] == ids
     assert {row.mission for row in expert_lineage.running(store, "sw")} == {ADDRESS}
     assert stored(store, "expert-missions") == {DIGEST: GOOD}
-    assert expert_lineage.start(store, "other", GOOD, "", "max", "operator", 1).id == "expert-1"
+    assert expert_lineage.start(store, "other", GOOD, "", "xhigh", "operator", 1).id == "expert-1"
     assert [row.id for row in expert_lineage.running(store, "other")] == ["expert-1"]
 
 
@@ -100,14 +100,14 @@ def test_a_malformed_mission_is_refused_with_every_fault_and_takes_no_lineage(st
     assert started(store).id == "expert-1"
 
 
-@pytest.mark.parametrize("effort", ["high", "medium", "", "XHIGH", "maximum"])
-def test_an_effort_outside_xhigh_and_max_is_refused_and_takes_no_lineage(store: RedisStore, effort: str) -> None:
+@pytest.mark.parametrize("effort", ["high", "medium", "", "XHIGH", "maximum", "max"])
+def test_an_effort_other_than_xhigh_is_refused_and_takes_no_lineage(store: RedisStore, effort: str) -> None:
     with pytest.raises(SwarmError) as refused:
         started(store, effort=effort)
-    assert str(refused.value) == f"an expert runs at effort xhigh or max, not {effort}"
+    assert str(refused.value) == f"an expert runs at effort xhigh, not {effort}"
     assert stored(store, "expert-missions") == stored(store, "expert-lineages") == {}
     assert indexed(store) == set()
-    assert started(store, effort="max").id == "expert-1"
+    assert started(store, effort="xhigh").id == "expert-1"
 
 
 def test_an_unknown_lineage_is_refused_by_name(store: RedisStore) -> None:

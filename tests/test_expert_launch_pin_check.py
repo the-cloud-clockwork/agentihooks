@@ -45,7 +45,7 @@ def test_working_experts_on_the_pin_pass_and_are_listed(capsys: pytest.CaptureFi
     store = Store(
         {
             "rig": [
-                _agent("expert@a1b2c3-0002", model="claude-fable-5-2[1m]", effort="max"),
+                _agent("expert@a1b2c3-0002", model="claude-fable-5-2[1m]"),
                 _agent("expert@a1b2c3-0001"),
             ],
             "doctor": [_agent("expert@d0c7e5-0001")],
@@ -55,7 +55,7 @@ def test_working_experts_on_the_pin_pass_and_are_listed(capsys: pytest.CaptureFi
     assert capsys.readouterr().out.splitlines() == [
         "doctor expert expert@d0c7e5-0001 runs claude fable at xhigh",
         "rig expert expert@a1b2c3-0001 runs claude fable at xhigh",
-        "rig expert expert@a1b2c3-0002 runs claude claude-fable-5-2[1m] at max",
+        "rig expert expert@a1b2c3-0002 runs claude claude-fable-5-2[1m] at xhigh",
     ]
 
 
@@ -69,6 +69,7 @@ def test_working_experts_on_the_pin_pass_and_are_listed(capsys: pytest.CaptureFi
         ({"model": "claude-fable-lite"}, "claude claude-fable-lite at xhigh"),
         ({"model": ""}, "claude  at xhigh"),
         ({"effort": "high"}, "claude fable at high"),
+        ({"effort": "max"}, "claude fable at max"),
         ({"effort": ""}, "claude fable at "),
     ],
 )
@@ -79,7 +80,7 @@ def test_a_working_expert_off_the_pin_fails_by_name(
     assert _run(store) == 1
     assert capsys.readouterr().out.splitlines() == [
         "rig expert expert@a1b2c3-0001 runs claude fable at xhigh",
-        f"FAIL: rig expert expert@a1b2c3-0002 runs {ran}, off the pin claude fable at xhigh or max",
+        f"FAIL: rig expert expert@a1b2c3-0002 runs {ran}, off the pin claude fable at xhigh",
     ]
 
 
@@ -104,8 +105,8 @@ def test_with_no_store_given_the_check_reads_the_swarm_store(
     from scripts.swarm import store as swarm_store
 
     client = object()
-    found = Store({"rig": [_agent("expert@a1b2c3-0001", effort="max")]})
+    found = Store({"rig": [_agent("expert@a1b2c3-0001")]})
     monkeypatch.setattr(swarm_store, "redis_client", lambda: client)
     monkeypatch.setattr(swarm_store, "RedisStore", lambda redis: found if redis is client else None)
     assert check.main() == 0
-    assert capsys.readouterr().out == "rig expert expert@a1b2c3-0001 runs claude fable at max\n"
+    assert capsys.readouterr().out == "rig expert expert@a1b2c3-0001 runs claude fable at xhigh\n"

@@ -122,13 +122,13 @@ def test_spawn_and_resume_take_the_swarm_range_not_the_default(tmp_path):
         repo=str(tmp_path),
         code="a1b2c3",
         compact_limit=0,
-        lanes={"eng": {"model": "fable", "effort": "max"}},
+        lanes={"eng": {"model": "fable", "effort": "xhigh"}},
         autonomy="delegate",
         effort_min="low",
-        effort_max="max",
+        effort_max="xhigh",
     )
     runtime.spawn(config, "eng", "engineer@a1b2c3-0001", TASK)
-    assert _passed(seen[-1]) == ["--model", "fable", "--effort", "max"]
+    assert _passed(seen[-1]) == ["--model", "fable", "--effort", "xhigh"]
     resuming, _, agent, resumed = _resuming(tmp_path, "c0ffee")
     resuming.resume(config, replace(agent, model="sonnet", effort="low"), "you were restored")
     assert _passed(resumed["runs"][0]) == ["--route", "a1", "--model", "sonnet", "--effort", "low"]
@@ -145,14 +145,14 @@ def test_spawn_and_resume_take_the_swarm_range_not_the_default(tmp_path):
         (
             "codex",
             ["-c", 'model_reasoning_effort="xhigh"'],
-            {"AGENTIHOOKS_SWARM_LANE": "ci", "AGENTIHOOKS_SWARM_EFFORT_RANGE": "low:max"},
+            {"AGENTIHOOKS_SWARM_LANE": "ci", "AGENTIHOOKS_SWARM_EFFORT_RANGE": "low:xhigh"},
             "xhigh",
         ),
         (
             "claude",
             ["--effort", "max"],
-            {"AGENTIHOOKS_SWARM_LANE": "eng", "AGENTIHOOKS_SWARM_EFFORT_RANGE": "low:max"},
-            "max",
+            {"AGENTIHOOKS_SWARM_LANE": "eng", "AGENTIHOOKS_SWARM_EFFORT_RANGE": "low:xhigh"},
+            "xhigh",
         ),
         ("claude", ["--effort", "max"], {}, "max"),
     ],
@@ -188,14 +188,16 @@ def test_the_range_defaults_to_medium_and_high_and_widens_to_let_both_through(en
     run("sw", "create", "--repo", "/repo")
     config = store.config("sw")
     assert (config.effort_min, config.effort_max) == ("medium", "high")
-    assert run("sw", "set", "effort-min=low", "effort-max=max") == 0
-    assert run("sw", "set", "eng-effort=max", "ci-effort=low") == 0
+    assert run("sw", "set", "effort-min=low", "effort-max=max") == 1
+    assert run("sw", "set", "effort-min=low", "effort-max=xhigh") == 0
+    assert run("sw", "set", "eng-effort=max") == 1
+    assert run("sw", "set", "eng-effort=xhigh", "ci-effort=low") == 0
     config = store.config("sw")
-    assert (config.effort_min, config.effort_max) == ("low", "max")
-    assert (config.lanes["eng"]["effort"], config.lanes["ci"]["effort"]) == ("max", "low")
+    assert (config.effort_min, config.effort_max) == ("low", "xhigh")
+    assert (config.lanes["eng"]["effort"], config.lanes["ci"]["effort"]) == ("xhigh", "low")
     capsys.readouterr()
     run("sw", "status")
-    assert "effort low to max" in capsys.readouterr().out.splitlines()[0]
+    assert "effort low to xhigh" in capsys.readouterr().out.splitlines()[0]
 
 
 @pytest.mark.parametrize("pairs", [["effort-min=high", "effort-max=medium"], ["effort-max=huge"], ["effort-min=7"]])
@@ -295,16 +297,18 @@ def test_a_swarm_stored_before_the_range_reads_the_default_and_keeps_its_lanes_e
 
 def test_store_update_checks_and_normalises_the_range(saved):
     saved.create(SwarmConfig("sw", "/r", 1, 0))
-    config = saved.update("sw", effort_min="low", effort_max="max")
-    assert (config.effort_min, config.effort_max) == ("low", "max")
-    assert saved.config("sw").effort_max == "max"
+    config = saved.update("sw", effort_min="low", effort_max="xhigh")
+    assert (config.effort_min, config.effort_max) == ("low", "xhigh")
+    assert saved.config("sw").effort_max == "xhigh"
     assert saved.update("sw", effort_min="xhigh").effort_min == "xhigh"
     config = saved.update("sw", effort_min="low")
     with pytest.raises(SwarmError, match="effort-min high is above effort-max medium"):
         saved.update("sw", effort_min="high", effort_max="medium")
-    with pytest.raises(SwarmError, match="one of low, medium, high, xhigh, max"):
+    with pytest.raises(SwarmError, match="one of low, medium, high, xhigh; nobody runs at max"):
         saved.update("sw", effort_max="huge")
-    assert (saved.config("sw").effort_min, saved.config("sw").effort_max) == ("low", "max")
+    with pytest.raises(SwarmError, match="nobody runs at max"):
+        saved.update("sw", effort_max="max")
+    assert (saved.config("sw").effort_min, saved.config("sw").effort_max) == ("low", "xhigh")
 
 
 def test_store_create_refuses_an_out_of_range_lane_and_stores_nothing(saved):
@@ -335,8 +339,8 @@ def test_set_reports_the_range_takes_bare_pairs_and_a_one_level_range(env, capsy
     assert run("sw", "effort-min=high", "max-eng-agents=3") == 0
     out = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert (out["effort_min"], out["effort_max"], out["max_eng"]) == ("high", "high", 3)
-    assert run("sw", "effort-max=max") == 0
-    assert store.config("sw").effort_max == "max"
+    assert run("sw", "effort-max=xhigh") == 0
+    assert store.config("sw").effort_max == "xhigh"
 
 
 def test_set_names_every_key_it_takes_and_every_level(env, capsys):  # noqa: F811
@@ -352,7 +356,7 @@ def test_set_names_every_key_it_takes_and_every_level(env, capsys):  # noqa: F81
         "or eng-role, "
     ) in err
     assert run("sw", "set", "effort-min=huge") == 1
-    assert "one of low, medium, high, xhigh, max, Codex running max as xhigh" in capsys.readouterr().err
+    assert "one of low, medium, high, xhigh; nobody runs at max" in capsys.readouterr().err
 
 
 def test_a_lane_without_an_effort_passes_the_range():

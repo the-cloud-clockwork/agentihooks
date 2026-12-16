@@ -622,12 +622,16 @@ class SwarmPanel(unittest.TestCase):
         )
 
     def test_set_passes_the_effort_range_and_refuses_an_unknown_level(self):
-        code, _, run = self.control({"action": "set", "effort_min": "low", "effort_max": "max"})
+        code, _, run = self.control({"action": "set", "effort_min": "low", "effort_max": "xhigh"})
         self.assertEqual(code, 200)
         self.assertEqual(
             [run.call_args_list[0].args[2], SLUG, *run.call_args_list[0].args[3]],
-            ["swarm", SLUG, "set", "effort-min=low", "effort-max=max"],
+            ["swarm", SLUG, "set", "effort-min=low", "effort-max=xhigh"],
         )
+        code, text, run = self.control({"action": "set", "effort_max": "max"})
+        self.assertEqual(code, 400)
+        self.assertIn("nobody runs at max", text)
+        run.assert_not_called()
         for level in ("huge", "", 3, None):
             code, text, run = self.control({"action": "set", "effort_max": level})
             self.assertEqual(code, 400, level)
