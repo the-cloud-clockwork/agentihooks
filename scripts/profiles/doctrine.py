@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import argparse
 import difflib
 import json
+import os
 import re
 import shlex
 import shutil
+import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -389,3 +392,25 @@ def session_home(environ: Mapping[str, str]) -> Path | None:
         if value and (Path(value) / DIR / INDEX).is_file():
             return Path(value)
     return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="agentihooks doctrine")
+    commands = parser.add_subparsers(dest="command", required=True)
+    reading = commands.add_parser("read", help="Print one doc, a group or a cited manifesto section whole")
+    reading.add_argument("id")
+    listing = commands.add_parser("index", help="List the doctrine this home keeps on demand")
+    for command in (reading, listing):
+        command.add_argument("--home", type=Path, help="Profile home to read (default: this session's)")
+    args = parser.parse_args(argv)
+    home: Path | None = args.home or session_home(os.environ)
+    if home is None:
+        print(f"ERROR: no profile home with doctrine; pass --home or set one of {', '.join(HOMES)}", file=sys.stderr)
+        return 1
+    try:
+        text = read(home, args.id) if args.command == "read" else index(home)
+    except (DoctrineError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    sys.stdout.write(text)
+    return 0

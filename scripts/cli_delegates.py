@@ -1,3 +1,4 @@
+import argparse
 import importlib
 from collections.abc import Callable
 
@@ -13,6 +14,7 @@ DELEGATED_CLIS = {
     "gws": "scripts.gws_credentials",
     "quota": "scripts.agents_quota",
     "plan": "scripts.plans.cli",
+    "doctrine": "scripts.profiles.doctrine",
     "workflow": "scripts.workflows.cli",
     "headless": "scripts.headless.cli",
     "hive": "scripts.hive.cli",
@@ -38,6 +40,11 @@ DELEGATED_CLIS = {
     "ci-lab-worker": "scripts.ci_lab.contract:worker",
     "ci": "scripts.ci_lab.evidence:ci",
 }
+
+
+def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
+    add_parser("plan", help="Read only your task's plan chunk: read [--task ID] [--phase ID]")
+    add_parser("doctrine", help="Read a rendered profile's doctrine: index | read ID [--home HOME]")
 
 
 def delegated_cli(argv: list[str]) -> Callable[[list[str]], int] | None:
