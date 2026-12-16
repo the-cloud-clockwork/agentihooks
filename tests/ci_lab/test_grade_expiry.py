@@ -159,6 +159,31 @@ def test_the_backfill_expires_nothing_and_says_nothing_when_no_closed_grade_lack
 
 
 @pytest.mark.feature("lab-grade-expiry")
+def test_the_backfill_expires_the_frame_replaced_grade_a_suffixed_marker_names(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = scheduler.frame(scheduler.Priority.PULL_REQUEST, TREE, BASE, {"lint": (unit(1),)}, plant=False)
+    run = lab({HEAD_A: first})
+    request = scheduler.GradeRequest(REPO, HEAD_A, BASE, scheduler.Priority.PULL_REQUEST, "trusted", False)
+    run.engine._start(request, "feature", "", 1000, name="", tries=0)
+    run.tick(1000)
+    old = run.grade(HEAD_A)
+    monkeypatch.setattr(scheduler, "PULL_REQUIRED", (*scheduler.PULL_REQUIRED, "release-job"))
+    run.lab.expander.plans[HEAD_A] = scheduler.frame(
+        scheduler.Priority.PULL_REQUEST, TREE, BASE, {"lint": (unit(1),), "release-job": (unit(2),)}, plant=False
+    )
+    run.tick(2000)
+    replacement = f"{old.run}-2000"
+    assert run.lab.objects.keys(evidence.head_prefix(HEAD_A)) == []
+    run.lab.objects.write_once(evidence.head_prefix(HEAD_A) + replacement, b"")
+    _legacy(run)
+    _restarted(run).tick(3000)
+    assert _expiring(_ttl(run, old.run))
+    assert run.lab.client.sismember(scheduler.LIVE, replacement)
+    assert _ttl(run, replacement) == -1
+
+
+@pytest.mark.feature("lab-grade-expiry")
 def test_an_audit_regrade_is_stored_with_the_closed_grade_expiry(harness: Harness) -> None:
     lab = harness.lab()
     lab.snapshot()
