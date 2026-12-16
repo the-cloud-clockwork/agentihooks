@@ -1,0 +1,17 @@
+{
+  "id": "lab-grade-expiry",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grade-ttl",
+  "behaviour": "A lab grade hash in Redis carries no expiry while its grade is live and expires two days after the grade closes or leaves the live set, refreshed on every later write of the closed grade; an audit regrade is stored with the same expiry. Once per scheduler process, until a done flag is recorded, the scheduler pass lists the evidence head markers, since the lab's Redis user may not scan, and gives every named grade hash that is not live and has no expiry the closed grade expiry, a batch a pass.",
+  "seam": "scripts.ci_lab.scheduler.stage_grade, Scheduler._drop and Scheduler.tick, scripts.ci_lab.grade_expiry.Backfill, scripts.ci_lab.audit_runtime.Lab.publish",
+  "tests": [
+    "tests/ci_lab/test_grade_expiry.py::test_a_closed_grade_outlives_reconciliation_freshness_by_a_day",
+    "tests/ci_lab/test_grade_expiry.py::test_a_closed_grade_expires_and_a_live_grade_never_does_until_it_closes",
+    "tests/ci_lab/test_grade_expiry.py::test_a_closed_grade_written_again_takes_a_fresh_expiry",
+    "tests/ci_lab/test_grade_expiry.py::test_a_grade_replaced_by_a_new_frame_expires_once_out_of_the_live_set",
+    "tests/ci_lab/test_grade_expiry.py::test_the_backfill_expires_the_closed_grades_its_markers_name_and_leaves_live_ones",
+    "tests/ci_lab/test_grade_expiry.py::test_the_backfill_works_in_batches_and_a_finished_backfill_never_lists_again",
+    "tests/ci_lab/test_grade_expiry.py::test_the_backfill_expires_nothing_and_says_nothing_when_no_closed_grade_lacks_an_expiry",
+    "tests/ci_lab/test_grade_expiry.py::test_an_audit_regrade_is_stored_with_the_closed_grade_expiry"
+  ]
+}
