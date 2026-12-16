@@ -178,12 +178,17 @@ def _apply_reply(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
     return {"id": answer.id, "to": answer.address, "closed": args["id"]}
 
 
-def _apply_close(store, me, record):
+def _apply_close(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str, Any]:
     args = record["args"]
     item = store.get(record["item"])
-    if (item.state, item.reason) == close_reason(args["kind"], args["detail"]) and _closed_by(store, item, me):
-        raise DuplicateItem(f"message {item.id} is already closed: {item.reason}")
+    state, reason = close_reason(args["kind"], args["detail"])
+    if args["kind"] == "handoff" and item.state == "pending" and item.address == args["detail"].strip():
+        state = "pending"
+    if (item.state, item.reason) == (state, reason) and _closed_by(store, item, me):
+        outcome = "pending" if state == "pending" else "closed"
+        raise DuplicateItem(f"message {item.id} is already {outcome}: {item.reason}")
     item = store.close(record["item"], me, args["kind"], args["detail"])
+    assert item is not None
     return {"id": item.id, "state": item.state, "reason": item.reason}
 
 

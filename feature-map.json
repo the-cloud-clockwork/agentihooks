@@ -7778,6 +7778,7 @@
         "tests/inbox/test_slave_seat_delivery.py::test_handoff_to_a_seat_without_a_live_occupant_still_closes",
         "tests/inbox/test_slave_seat_delivery.py::test_live_handoff_preserves_close_permissions_and_state_guards",
         "tests/inbox/test_slave_seat_delivery.py::test_replaying_a_live_handoff_does_not_transfer_it_twice",
+        "tests/inbox/test_slave_seat_delivery.py::test_handoff_rechecks_a_receiver_that_changes_before_commit",
         "tests/inbox/test_store.py::test_reply_goes_to_the_sender_and_closes_the_original_done",
         "tests/inbox/test_store.py::test_history_keeps_every_transition_in_order",
         "tests/inbox/test_cli.py::test_a_reply_to_a_ledger_or_doctor_timer_notice_closes_it_without_an_address_check"

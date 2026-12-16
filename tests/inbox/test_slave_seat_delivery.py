@@ -143,6 +143,36 @@ def test_replaying_a_live_handoff_does_not_transfer_it_twice(swarm: RedisStore) 
     assert inbox.pending_mail("sw-slave-1") == []
 
 
+@pytest.mark.feature("inbox-close-outcomes")
+@pytest.mark.parametrize("change", ["exit", "occupant", "agent", "seat"])
+def test_handoff_rechecks_a_receiver_that_changes_before_commit(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    inbox = InboxStore(swarm.redis)
+    item = inbox.send("operator", SLAVE, "worker report")
+    stage = inbox.stage_pending
+    attempts = []
+
+    def leave_before_commit(pipe: Any, row: Any, address: str) -> None:
+        attempts.append(address)
+        if change == "exit":
+            swarm.seats.record_exit("sw-master-1", FRONT, "stopped")
+        elif change == "occupant":
+            swarm.seats.occupy(FRONT, "unregistered", at=2)
+        elif change == "agent":
+            swarm.put_agent(SLUG, AgentRecord("sw-master-1", "master", "master", seat=FRONT, state="ended"))
+        else:
+            swarm.seats.occupy("master-3@sw", "sw-master-1", at=2)
+        stage(pipe, row, address)
+
+    monkeypatch.setattr(inbox, "stage_pending", leave_before_commit)
+    moved = inbox.close(item.id, "sw-slave-1", "handoff", FRONT)
+    assert attempts == [FRONT]
+    assert moved is not None and (moved.address, moved.state) == (SLAVE, "handed_off")
+    assert inbox.pending_mail(FRONT) == []
+    assert [entry["state"] for entry in inbox.history(item.id)] == ["pending", "handed_off"]
+
+
 @pytest.mark.parametrize("masters", [1, 2])
 @pytest.mark.feature("slave-seat-delivery")
 def test_unread_slave_escalation_reaches_a_master_with_a_paired_live_slave(swarm: RedisStore, masters: int) -> None:

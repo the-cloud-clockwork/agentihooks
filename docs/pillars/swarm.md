@@ -9809,6 +9809,11 @@ it delivered. A later hook confirms items delivered to that receiver before the 
 continued past delivery. `agentihooks msg read <id>` records receipt as read; `msg reply` or `msg close`
 settles the work. Confirmation proves receipt, and leaves the agent responsible for answering or closing it.
 
+`agentihooks msg close <id> handoff <seat>` moves the original item to the named seat's pending inbox
+when it has a live occupant. A handoff to a master goes directly to that master, even when a slave takes
+new messages for it. The item keeps its sender, ID and history. A personal name or a seat without a live
+occupant records `handed_off` and closes the item without delivering it.
+
 Mark pure information with `--fyi` at send time: it closes as `done: information received` on explicit read
 or confirmed receipt. Status reports that request an action, proof checks and unresolved follow ups remain
 work items. After handling confirmed work, explicitly reply or close it with an outcome. The hook reminds
