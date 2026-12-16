@@ -185,10 +185,10 @@ def _apply_close(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
     handoff_id = ""
     if args["kind"] == "handoff" and is_seat(args["detail"].strip()):
         handoff_id = args.get("handoff_id") or record.get("sum", "")
-        dest = store.home_store(args["detail"].strip())
+        history = store.history(record["item"]) or store.home_store(args["detail"].strip()).history(record["item"])
         if any(
             entry.get("handoff_id") == handoff_id and store.names.resolve(entry["by"]) == store.names.resolve(me)
-            for entry in dest.history(record["item"])
+            for entry in history
         ):
             raise DuplicateItem(f"message {record['item']} was already {reason}")
     item = store.get(record["item"])

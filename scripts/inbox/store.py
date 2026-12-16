@@ -635,16 +635,19 @@ class InboxStore:
             return None
         slug = address.split("@", 1)[1]
         swarm = RedisStore(self.redis)
-        pipe.watch(swarm.key(slug, "agents"), swarm.key(slug, "config"))
+        pipe.watch(
+            swarm.key(slug, "agents"),
+            swarm.key(slug, "config"),
+            masters.MasterSeats(self.redis).key(slug),
+            swarm.key(slug, "master-retire-requests"),
+        )
         receiver = next(
             (agent for agent in swarm.agents(slug) if agent.name == occupant and agent.seat == address), None
         )
         if receiver is None or receiver.state in (*masters.GONE, "ended") or unlaunched(receiver):
             return None
-        if receiver.lane == MASTER:
-            pipe.watch(masters.MasterSeats(self.redis).key(slug), swarm.key(slug, "master-retire-requests"))
-            if self.pool.empty(slug, address):
-                return None
+        if receiver.lane == MASTER and self.pool.empty(slug, address):
+            return None
         links.check_send(self, by, address)
         master_fence.check_send(self, by, address)
         return "" if receiver.task == MASTER else receiver.task

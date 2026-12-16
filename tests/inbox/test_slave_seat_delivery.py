@@ -158,16 +158,26 @@ def test_handoff_cannot_delegate_through_an_observe_only_link(swarm: RedisStore)
 
 
 @pytest.mark.feature("inbox-close-outcomes")
-def test_handoff_checks_the_closing_masters_ownership(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("change", ["prior", "retired", "requested"])
+def test_handoff_checks_the_closing_masters_ownership(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
     from scripts.inbox.store import InboxError
-    from scripts.swarm_v2 import master_fence
+    from scripts.swarm_v2 import master_fence, masters
 
     inbox = InboxStore(swarm.redis)
     item = inbox.send("operator", SECOND, "worker report")
+    checks = []
 
     def refuse(store: InboxStore, actor: str, target: str) -> None:
         assert (store, actor, target) == (inbox, "sw-master-2", SLAVE)
-        raise InboxError("another master owns the claimant")
+        if checks or change == "prior":
+            raise InboxError("another master owns the claimant")
+        checks.append(actor)
+        if change == "retired":
+            masters.MasterSeats(swarm.redis).retire(SLUG, SECOND, 1)
+        else:
+            swarm.redis.hset(swarm.key(SLUG, "master-retire-requests"), actor, '{"reason":"scale down"}')
 
     monkeypatch.setattr(master_fence, "check_send", refuse)
     with pytest.raises(InboxError, match="another master"):
@@ -214,29 +224,42 @@ def test_replaying_a_live_handoff_does_not_transfer_it_twice(swarm: RedisStore) 
 
 
 @pytest.mark.feature("inbox-close-outcomes")
-@pytest.mark.parametrize("actor", ["operator", "sw-slave-1"])
-def test_replaying_a_received_handoff_preserves_the_receipt(swarm: RedisStore, actor: str) -> None:
+@pytest.mark.parametrize("by_sender", [True, False])
+@pytest.mark.parametrize("hive", ["", "m1"])
+def test_replaying_a_received_handoff_preserves_the_receipt(swarm: RedisStore, by_sender: bool, hive: str) -> None:
+    from scripts.hive import auth
     from scripts.inbox import cli, outbox
     from scripts.inbox.store import DuplicateItem
 
-    inbox = InboxStore(swarm.redis)
-    item = inbox.send("operator", SLAVE, "worker report")
+    source, receiver = SLAVE, "sw-slave-1"
+    if hive:
+        swarm.redis.hset(f"{auth.PREFIX}:member:{hive}", mapping={"name": hive, "ledger": "digest"})
+        swarm.redis.sadd(auth.INDEX, hive)
+        source, receiver = "eng-1@sw", swarm.next_name(SLUG, "eng")
+        swarm.start_execution(SLUG, AgentRecord(receiver, "eng", "t1", seat=source, hive=hive, state="working"))
+        swarm.seats.occupy(source, receiver, at=1)
+    actor = "operator" if by_sender else receiver
+    target = InboxStore(swarm.redis, world="")
+    inbox = target.home_store(source)
+    assert inbox.world == hive
+    item = inbox.send("operator", source, "worker report")
     record = outbox.record("close", actor, {"kind": "handoff", "detail": FRONT}, item=item.id)
     cli.apply(inbox, record)
-    received = inbox.read(item.id, "sw-master-1")
-    history = inbox.history(item.id)
+    received = target.read(item.id, "sw-master-1")
+    history = target.history(item.id)
     with pytest.raises(DuplicateItem):
         cli.apply(inbox, record)
-    assert inbox.get(item.id) == received
-    assert inbox.history(item.id) == history
-    assert inbox.pending_mail(FRONT) == []
-    inbox.close(item.id, "sw-master-1", "handoff", SLAVE)
+    assert target.get(item.id) == received
+    assert target.history(item.id) == history
+    assert target.pending_mail(FRONT) == []
+    target.close(item.id, "sw-master-1", "handoff", source)
+    assert inbox.get(item.id).address == source
     with pytest.raises(DuplicateItem):
         cli.apply(inbox, record)
-    assert inbox.get(item.id).address == SLAVE
+    assert inbox.get(item.id).address == source
     fresh = outbox.record("close", actor, {"kind": "handoff", "detail": FRONT}, item=item.id)
     assert cli.apply(inbox, fresh)["state"] == "pending"
-    assert inbox.get(item.id).address == FRONT
+    assert target.get(item.id).address == FRONT
 
 
 @pytest.mark.feature("inbox-close-outcomes")
