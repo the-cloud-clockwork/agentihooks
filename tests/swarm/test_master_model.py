@@ -10,7 +10,7 @@ from scripts.swarm import default_models, model_pick, runtime
 from scripts.swarm.model_pick import ModelPick
 from scripts.swarm.store import AgentRecord, SwarmConfig
 from scripts.swarm_v2.slave_seats import _launch_assignment
-from tests.swarm.test_runtime import _launched
+from tests.swarm.test_runtime import _launched, _passed, _resuming
 
 pytestmark = pytest.mark.unit
 
@@ -80,3 +80,24 @@ def test_a_stored_codex_master_model_never_reaches_a_claude_master() -> None:
     config = replace(CONFIG, lanes={"master": {**AUTO, "model": "gpt-6.1-sol"}})
     assert model_pick.master(config, "claude").model == "fable"
     assert model_pick.on_master_model("master", ModelPick("opus", "high"), "claude", config).model == "fable"
+
+
+@pytest.mark.feature("master-model-setting")
+@pytest.mark.parametrize(
+    ("lane", "master_model", "launched"),
+    [
+        ("master", "auto", "fable"),
+        ("master", "sonnet", "sonnet"),
+        ("master", "gpt-6.1-sol", "fable"),
+        ("eng", "sonnet", "opus"),
+    ],
+)
+def test_a_resumed_claude_master_relaunches_on_the_master_model(
+    tmp_path: Path, lane: str, master_model: str, launched: str
+) -> None:
+    runtime, config, agent, seen = _resuming(tmp_path, "c0ffee")
+    config.lanes = {"master": {**AUTO, "model": master_model}}
+    task = "master" if lane == "master" else agent.task
+    runtime.resume(config, replace(agent, lane=lane, task=task, model="opus", effort="high"), "you were restored")
+    passed = _passed(seen["runs"][0])
+    assert passed[passed.index("--model") + 1] == launched

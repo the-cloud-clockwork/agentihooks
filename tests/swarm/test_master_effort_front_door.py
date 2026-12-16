@@ -34,7 +34,7 @@ def test_a_resumed_master_runs_xhigh_only_in_the_front_door_seat(
     config.effort_min, config.effort_max = "medium", "high"
     master = replace(agent, lane="master", task="master", profile="master", model="opus", effort=saved, seat=seat)
     runtime.resume(config, master, "Continue the restored master")
-    assert _passed(seen["runs"][0])[-4:] == ["--model", "opus", "--effort", expected]
+    assert _passed(seen["runs"][0])[-4:] == ["--model", "fable", "--effort", expected]
 
 
 @pytest.mark.feature("master-effort-front-door")

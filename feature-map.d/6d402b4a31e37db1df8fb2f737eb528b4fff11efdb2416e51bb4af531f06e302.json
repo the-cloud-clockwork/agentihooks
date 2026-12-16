@@ -1,8 +1,8 @@
 {
   "id": "master-model-setting",
   "origin": "inventory",
-  "behaviour": "A Claude master, front door or backend, launches on the master-model setting (agentihooks swarm SLUG set master-model=M, the master lane model) and on Fable while that setting is automatic, on a fresh launch, a master up fill and a handoff successor whatever model its saved launch carried. A hive order launching a Claude master records the same master model in its launch assignment, never the worker model. Workers keep the swarm claude-model and codex-model, the slave takes the worker model, and a Codex master ignores master-model. A master-model the Claude catalog does not list is refused at set time, and a stored master model of another harness launches a Claude master on Fable.",
-  "seam": "scripts.swarm.default_models.master, scripts.swarm.model_pick.master and model_pick.on_master_model through HerdrRuntime.spawn and runtime._lane_default, scripts.swarm_v2.slave_seats._launch_assignment, scripts.hive.orders._launch_model through Consumer.launch, scripts.swarm.default_models.lane_refusal and scripts.swarm.model_pick.master_model",
+  "behaviour": "A Claude master, front door or backend, launches on the master-model setting (agentihooks swarm SLUG set master-model=M, the master lane model) and on Fable while that setting is automatic, on a fresh launch, a master up fill and a handoff successor whatever model its saved launch carried. A hive order launching a Claude master records the same master model in its launch assignment, never the worker model. Workers keep the swarm claude-model and codex-model, the slave takes the worker model, and a Codex master ignores master-model. A master-model the Claude catalog does not list is refused at set time, and a stored master model of another harness launches a Claude master on Fable. A resumed Claude master relaunches on the master model whatever its record carried; a resumed worker keeps its recorded model.",
+  "seam": "scripts.swarm.default_models.master, scripts.swarm.model_pick.master and model_pick.on_master_model through HerdrRuntime.spawn and runtime._lane_default, scripts.swarm_v2.slave_seats._launch_assignment, scripts.hive.orders._launch_model through Consumer.launch, scripts.swarm.default_models.lane_refusal and scripts.swarm.model_pick.master_model, model_pick.on_master_model through HerdrRuntime.resume",
   "tests": [
     "tests/swarm/test_master_model.py::test_a_claude_master_launches_on_fable_while_the_master_model_is_automatic",
     "tests/swarm/test_master_model.py::test_a_claude_master_launches_on_the_master_model_setting",
@@ -13,6 +13,7 @@
     "tests/swarm/test_master_model.py::test_the_slave_of_a_fable_master_takes_the_worker_model",
     "tests/hive/test_orders.py::test_a_hive_master_launch_falls_back_to_the_master_model_never_the_worker_model",
     "tests/swarm/test_master_model.py::test_a_master_model_the_claude_catalog_does_not_list_is_refused",
-    "tests/swarm/test_master_model.py::test_a_stored_codex_master_model_never_reaches_a_claude_master"
+    "tests/swarm/test_master_model.py::test_a_stored_codex_master_model_never_reaches_a_claude_master",
+    "tests/swarm/test_master_model.py::test_a_resumed_claude_master_relaunches_on_the_master_model"
   ]
 }

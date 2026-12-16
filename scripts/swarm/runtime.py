@@ -1060,6 +1060,7 @@ class HerdrRuntime:
             agent.effort or defaults.effort,
             source=agent.model_source or ("recorded" if agent.model else defaults.source),
         )
+        picked = model_pick.on_master_model(agent.lane, picked, agent.harness, config)
         picked = expert_launch.pin(agent.lane, picked, agent.harness, agent.effort)
         front = front_door.holds(config.slug, agent.seat)
         login = bool(forced)

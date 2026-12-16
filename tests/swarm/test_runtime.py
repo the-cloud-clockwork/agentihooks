@@ -1307,7 +1307,7 @@ def test_a_non_front_door_resumed_master_launches_at_its_high_ceiling_whatever_i
         effort="medium",
     )
     runtime.resume(config, master, "you were restored")
-    assert _passed(seen["runs"][0]) == ["--route", "a1", "--model", "opus", "--effort", "high"]
+    assert _passed(seen["runs"][0]) == ["--route", "a1", "--model", "fable", "--effort", "high"]
     assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == handed
 
 
