@@ -34,6 +34,18 @@ def level(effort: str | None) -> str | None:
     return None if found is None or effort == REFUSED else LEVELS[found]
 
 
+def held(effort: str) -> str:
+    """The effort with a max, stored before max was refused, held at xhigh."""
+    return CEILING if effort == REFUSED else effort
+
+
+def held_lanes(lanes: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The lanes with every stored max effort held at xhigh."""
+    return {
+        name: {**lane, "effort": CEILING} if lane.get("effort") == REFUSED else lane for name, lane in lanes.items()
+    }
+
+
 def named(harness, effort):
     found = rank(effort)
     return effort if found is None else _at(harness, found)

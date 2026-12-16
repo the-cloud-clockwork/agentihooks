@@ -96,3 +96,23 @@ def test_no_shipped_script_skill_or_doc_sets_an_agent_to_max() -> None:
 @pytest.mark.parametrize(("text", "held"), [("medium:max", ("medium", "xhigh")), ("max:max", ("xhigh", "xhigh"))])
 def test_a_handed_range_reaching_max_is_held_at_xhigh(text: str, held: tuple[str, str]) -> None:
     assert effort_range.parse(text) == held
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_a_swarm_stored_at_max_reads_at_xhigh_and_still_takes_lane_changes() -> None:
+    import json
+    from unittest.mock import patch
+
+    import fakeredis
+
+    from scripts.swarm.store import RedisStore
+
+    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store.create(CONFIG)
+    stored = {"effort_min": "max", "effort_max": "max", "lanes": json.dumps({"eng": {"effort": "max"}})}
+    store.redis.hset(store.key("sw", "config"), mapping=stored)
+    config = store.config("sw")
+    assert (config.effort_min, config.effort_max, config.lanes["eng"]["effort"]) == ("xhigh", "xhigh", "xhigh")
+    with patch("scripts.swarm.model_catalog.catalog", return_value={"claude": [{"model": "fable"}], "codex": []}):
+        changed = store.update("sw", lanes={**config.lanes, "master": {"model": "fable"}})
+    assert changed.lanes["master"]["model"] == "fable"
