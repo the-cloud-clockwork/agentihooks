@@ -577,7 +577,7 @@ def inject_at_start(payload: dict[str, Any]) -> None:
         )
         if context:
             inject_context(context, also_log=False, skip_compression=True, kind="enforcement")
-    except Exception as e:
+    except (OSError, ValueError) as e:
         log("enforcement start failed", {"error": str(e)})
 
 
@@ -642,7 +642,7 @@ def claim_told(payload: dict[str, Any], session_id: str, tool_name: str, context
         if told:
             _claim_unseen_enforcements(key, told)
             injection_trace.record_enforcements(session_id, told)
-    except Exception:
+    except (OSError, ValueError):
         return
 
 
@@ -690,7 +690,7 @@ def forget_sub_agent(payload: dict[str, Any]) -> None:
             state = _load_delivery_state()
             if state.pop(_state_key(session_id, agent_id), None) is not None:
                 _save_delivery_state(state)
-    except Exception as e:
+    except (OSError, ValueError) as e:
         from hooks.common import log
 
         log("enforcement sub agent forget failed", {"error": str(e)})

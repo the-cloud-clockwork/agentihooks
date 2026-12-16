@@ -65,7 +65,7 @@
   "BLE001": 1
  },
  "hooks/context/enforcement.py": {
-  "BLE001": 7
+  "BLE001": 4
  },
  "hooks/context/file_read_cache.py": {
   "BLE001": 3,
