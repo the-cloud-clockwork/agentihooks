@@ -1,0 +1,13 @@
+{
+  "id": "profile-disclosure-mcp",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
+  "behaviour": "The read-only doctrine tools require a home on shared transports, refuse redirected reads and use session homes on stdio.",
+  "seam": "hooks.mcp.doctrine.doctrine_read and doctrine_index",
+  "tests": [
+    "tests/profiles/test_doctrine_read.py::test_the_server_serves_the_doctrine_tools_from_their_category",
+    "tests/profiles/test_doctrine_read.py::test_doctrine_read_takes_an_explicit_home_under_a_network_transport",
+    "tests/profiles/test_doctrine_read.py::test_doctrine_index_falls_back_to_the_session_home_under_stdio",
+    "tests/profiles/test_doctrine_read.py::test_a_tampered_index_cannot_redirect_a_read"
+  ]
+}

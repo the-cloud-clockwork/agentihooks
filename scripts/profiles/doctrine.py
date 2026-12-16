@@ -1,0 +1,479 @@
+"""Progressive disclosure: a profile home's start persona and the doctrine it keeps on demand under ``doctrine/``."""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import os
+import re
+import shlex
+import shutil
+import sys
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, cast
+
+from hooks.context import profile_chain
+
+KEY = "disclosure"
+FIELDS = ("start", "skills")
+DIR = "doctrine"
+INDEX = "index.json"
+HOMES = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
+LABELS = {"bundle": "shared", "shared bundle": "shared-bundle", "user bundle": "user-bundle"}
+HEADING = re.compile(r"## (.+)")
+NUMBERED = re.compile(r"## (\d+(?:\.\d+)*)\.?\s")
+FENCE = re.compile(r"(```|~~~)")
+FRONT = re.compile(r"---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", re.S | re.M)
+CITATION = re.compile(r"(?P<title>.+?)\s*§\s*(?P<number>\d+(?:\.\d+)*)")
+MANIFESTO = re.compile(r"\bmanifesto\b", re.I)
+SUMMARY = 16
+CLASSES = ("start", "role", "path", "index")
+
+
+class DoctrineError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Disclosure:
+    start: tuple[str, ...]
+    skills: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Plan:
+    parts: list[str]
+    docs: list[Doc]
+    placed: dict[str, str]
+    aliases: dict[str, str]
+    load: dict[str, list[int]]
+
+
+@dataclass(frozen=True)
+class Doc:
+    id: str
+    group: str
+    description: str
+    text: str
+    skill: Path | None = None
+
+
+@dataclass(frozen=True)
+class Layers:
+    bundles: Mapping[str, Path | None]
+    dirs: Sequence[tuple[str, Path]]
+    rules: Mapping[str, tuple[Path, str]]
+    manifestos: Sequence[Path]
+    skills: Mapping[str, Path]
+    commands: Sequence[Path]
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-")
+
+
+def _front(text: str) -> tuple[dict[str, Any], str]:
+    import yaml
+
+    match = FRONT.match(text)
+    try:
+        loaded: object = yaml.safe_load(match.group(1)) if match else None
+    except yaml.YAMLError:
+        return {}, text
+    if match and isinstance(loaded, dict):
+        return cast(dict[str, Any], loaded), text[match.end() :].lstrip("\r\n")
+    return {}, text
+
+
+def path_rule(text: str) -> bool:
+    return "paths" in _front(text)[0]
+
+
+def describe(text: str) -> str:
+    metadata, body = _front(text)
+    described = metadata.get("description")
+    if isinstance(described, str) and described.strip():
+        return " ".join(described.split())
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    heading = next((line for line in lines if line.startswith("#")), "")
+    return heading.lstrip("#").strip()
+
+
+def _names(profile: str, key: str, value: object) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in cast(list[object], value)):
+        raise DoctrineError(f"profile {profile}: {KEY}.{key} must be a list of names")
+    return cast(list[str], value)
+
+
+def _profile_yml(path: Path) -> dict[str, Any]:
+    import yaml
+
+    manifest = path / "profile.yml"
+    loaded: object = yaml.safe_load(manifest.read_text()) if manifest.is_file() else None
+    return cast(dict[str, Any], loaded) if isinstance(loaded, dict) else {}
+
+
+def declared(dirs: Sequence[tuple[str, Path]]) -> Disclosure | None:
+    """The chain's ``disclosure:`` keys unioned in chain order, or None when no profile declares one."""
+    found: dict[str, list[str]] = {key: [] for key in FIELDS}
+    seen = False
+    for profile, path in dirs:
+        manifest = _profile_yml(path)
+        if KEY not in manifest:
+            continue
+        raw: object = manifest[KEY]
+        if not isinstance(raw, dict):
+            raise DoctrineError(f"profile {profile}: {KEY} must be a mapping of {', '.join(FIELDS)}")
+        keys = cast(dict[str, object], raw)
+        if unknown := sorted(str(key) for key in keys if key not in FIELDS):
+            raise DoctrineError(f"profile {profile}: {KEY} key {unknown[0]} is unknown; known: {', '.join(FIELDS)}")
+        seen = True
+        for key in FIELDS:
+            found[key] += _names(profile, key, keys.get(key, []))
+    if not seen:
+        return None
+    return Disclosure(tuple(dict.fromkeys(found["start"])), tuple(dict.fromkeys(found["skills"])))
+
+
+def _cuts(text: str, heading: re.Pattern[str]) -> list[tuple[int, re.Match[str]]]:
+    cuts: list[tuple[int, re.Match[str]]] = []
+    fenced, offset = False, 0
+    for line in text.splitlines(keepends=True):
+        if FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and (match := heading.match(line)):
+            cuts.append((offset, match))
+        offset += len(line)
+    return cuts
+
+
+def _sections(text: str, heading: re.Pattern[str]) -> list[tuple[re.Match[str] | None, str]]:
+    cuts = _cuts(text, heading)
+    bounds = [0, *(offset for offset, _ in cuts), len(text)]
+    marks: list[re.Match[str] | None] = [None, *(match for _, match in cuts)]
+    pieces = [(mark, text[start:end]) for mark, start, end in zip(marks, bounds, bounds[1:])]
+    if len(pieces) > 1 and not pieces[0][1].strip():
+        pieces = [(pieces[1][0], pieces[0][1] + pieces[1][1]), *pieces[2:]]
+    return [(mark, piece) for mark, piece in pieces if piece]
+
+
+def _documents(group: str, joiner: str, pieces: list[tuple[str, str, str]]) -> list[Doc]:
+    docs: list[Doc] = []
+    used: set[str] = set()
+    for key, title, text in pieces:
+        unique, count = key, 2
+        while unique in used:
+            unique, count = f"{key}-{count}", count + 1
+        used.add(unique)
+        docs.append(Doc(f"{group}{joiner}{unique}", group, title, text))
+    return docs
+
+
+def _headed(text: str) -> list[tuple[str, str, str]]:
+    return [
+        (_slug(mark.group(1)) or "section", mark.group(1).strip(), piece)
+        if mark
+        else ("preamble", describe(piece), piece)
+        for mark, piece in _sections(text, HEADING)
+    ]
+
+
+def _numbered(text: str) -> list[tuple[str, str, str]]:
+    return [
+        (mark.group(1), piece.split("\n", 1)[0].removeprefix("## ").strip(), piece)
+        if mark
+        else ("preamble", describe(piece), piece)
+        for mark, piece in _sections(text, NUMBERED)
+    ]
+
+
+def _aliases(stem: str, body: str) -> list[str]:
+    title = next((line[2:] for line in body.splitlines() if line.startswith("# ")), "")
+    segments = [part for part in re.split(r"\s+[—–]\s+", title) if part.strip()]
+    named = next((part for part in segments if MANIFESTO.search(part)), segments[0] if segments else "")
+    found = (_slug(MANIFESTO.sub("", named)), _slug(stem.removesuffix("-MANIFESTO")))
+    return [alias for alias in dict.fromkeys(found) if alias]
+
+
+def _skill_link(link: Path, root: Path) -> Path:
+    target = link.readlink()
+    depth = len(link.parent.relative_to(root).parts)
+    for part in target.parts:
+        depth += -1 if part == ".." else 1
+        if depth < 0:
+            raise DoctrineError(f"skill link escapes {root.name}: {link}")
+    try:
+        resolved = link.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise DoctrineError(f"broken skill link in {root.name}: {link}") from exc
+    if target.is_absolute() or not resolved.is_relative_to(root):
+        raise DoctrineError(f"unsafe skill link in {root.name}: {link}")
+    return resolved
+
+
+def _check_skill(skill: Path) -> None:
+    if skill.is_symlink():
+        raise DoctrineError(f"skill directory is a link: {skill}")
+    root = skill.resolve()
+    checked: set[Path] = set()
+    visiting: set[Path] = set()
+
+    def visit(directory: Path) -> None:
+        if directory in visiting:
+            raise DoctrineError(f"cyclic skill link in {root.name}: {directory}")
+        if directory in checked:
+            return
+        visiting.add(directory)
+        for entry in directory.iterdir():
+            target = _skill_link(entry, root) if entry.is_symlink() else entry
+            if target.is_dir():
+                visit(target)
+        visiting.remove(directory)
+        checked.add(directory)
+
+    visit(root)
+
+
+def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, str]]:
+    """Every doc a chain carries, split into ids, and the manifesto aliases a citation resolves through."""
+    docs: list[Doc] = []
+    for label, root in layers.bundles.items():
+        path = profile_chain.doctrine(root) if root is not None else None
+        if path is not None and path.is_file():
+            docs += _documents(LABELS[label], "/", _headed(path.read_bytes().decode()))
+    for profile, path in layers.dirs:
+        if (path / "CLAUDE.md").is_file():
+            docs += _documents(f"profile/{_slug(profile)}", "/", _headed((path / "CLAUDE.md").read_bytes().decode()))
+    for name, (_, text) in layers.rules.items():
+        docs.append(Doc(f"rule/{Path(name).stem}", f"rule/{Path(name).stem}", describe(text), text))
+    aliases: dict[str, str] = {}
+    for path in layers.manifestos:
+        _, body = _front(path.read_bytes().decode())
+        docs += _documents(path.stem, "#", _numbered(body))
+        aliases.update({alias: path.stem for alias in _aliases(path.stem, body) if alias not in aliases})
+    for name, path in layers.skills.items():
+        _check_skill(path)
+        text = (path / "SKILL.md").read_bytes().decode()
+        docs.append(Doc(f"skill/{name}", f"skill/{name}", describe(text), text, path))
+    return docs, aliases
+
+
+def _known(pairs: Iterable[tuple[str, str]]) -> set[str]:
+    return {item for pair in pairs for item in pair}
+
+
+def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, str]) -> str:
+    """The doc or group id a reference names: an id, ``<alias>#<n>`` or a citation such as ``CI Manifesto §2.1``."""
+    wanted = doc_id.strip()
+    if wanted in ids:
+        return wanted
+    if cited := CITATION.fullmatch(wanted):
+        wanted = f"{_slug(MANIFESTO.sub('', cited['title']))}#{cited['number']}"
+    head, joiner, tail = wanted.partition("#")
+    if joiner and _slug(head) in aliases:
+        wanted = f"{aliases[_slug(head)]}#{tail}"
+    if wanted in ids:
+        return wanted
+    near = difflib.get_close_matches(doc_id, sorted(ids), n=5, cutoff=0.4)
+    raise DoctrineError(
+        f"unknown doctrine id {doc_id}; nearest: {', '.join(near) or 'none'}; list them with agentihooks doctrine index"
+    )
+
+
+def role_layer(dirs: Sequence[tuple[str, Path]]) -> list[tuple[str, Path]]:
+    """The chain's role: its package role dir and the bundle profile named for that role."""
+    role = profile_chain.role(list(dirs))
+    if role is None:
+        return []
+    return [(name, path) for name, path in dirs if path.parent == profile_chain.PACKAGE_ROLES or name == role]
+
+
+def place(plan: Disclosure, docs: Sequence[Doc], layers: Layers, aliases: Mapping[str, str]) -> dict[str, str]:
+    """Where each doc goes: start, role, path, front (a front door skill) or demand."""
+    ids = _known((doc.id, doc.group) for doc in docs)
+    groups: dict[str, list[str]] = {}
+    for doc in docs:
+        groups.setdefault(doc.group, []).append(doc.id)
+    placed: dict[str, str] = {}
+    for wanted in plan.start:
+        found = resolve(wanted, ids, aliases)
+        placed.update({member: "start" for member in groups.get(found, [found])})
+    skills = {doc.id.removeprefix("skill/") for doc in docs if doc.skill is not None}
+    if missing := [name for name in plan.skills if name not in skills]:
+        raise DoctrineError(f"unknown front door skill {missing[0]}; nearest: {_near(missing[0], skills)}")
+    roles = role_layer(layers.dirs)
+    owned = {f"profile/{_slug(name)}" for name, _ in roles}
+    for name, (path, text) in layers.rules.items():
+        rule = f"rule/{Path(name).stem}"
+        if any(path.resolve().is_relative_to(root.resolve()) for _, root in roles):
+            owned.add(rule)
+        elif path_rule(text):
+            placed.setdefault(rule, "path")
+    for doc in docs:
+        front = doc.skill is not None and doc.id.removeprefix("skill/") in plan.skills
+        placed.setdefault(doc.id, "role" if doc.group in owned else "front" if front else "demand")
+    return placed
+
+
+def _near(name: str, names: Collection[str]) -> str:
+    return ", ".join(difflib.get_close_matches(name, sorted(names), n=5, cutoff=0.4)) or "none"
+
+
+def _summary(text: str) -> str:
+    line = " ".join(text.split())
+    return line if len(line) <= SUMMARY else (line[:SUMMARY].rsplit(" ", 1)[0].rstrip(" ,;:") + "…")
+
+
+def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = False) -> str:
+    """The on demand index: how to read a doc, then one line per doc id with its description."""
+    lines = [
+        "# Doctrine on demand",
+        "",
+        f"Read: `agentihooks doctrine read <id> --home {shlex.quote(str(home))}` or MCP `doctrine_read(id, home)`. "
+        "Use `agentihooks doctrine index` for full descriptions. Citations such as `CI Manifesto §2.1` also work.",
+        "",
+    ]
+    for doc_id, description in rows:
+        label = description if commands else _summary(description)
+        line = f"- {doc_id} — {label or doc_id}"
+        if commands:
+            line += f" — read: agentihooks doctrine read {shlex.quote(doc_id)} --home {shlex.quote(str(home))}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _measure(parts: Sequence[str]) -> list[int]:
+    text = "\n\n---\n\n".join(parts)
+    return [len(text.encode()), text.count("\n") + 1 if text else 0]
+
+
+def codex_alias(command: Path, occupied: bool) -> bool:
+    return not occupied and command.read_text().startswith("---")
+
+
+def _command_lines(layers: Layers) -> str:
+    aliases: list[str] = []
+    claude: list[str] = []
+    for command in layers.commands:
+        names = aliases if codex_alias(command, command.stem in layers.skills) else claude
+        names.append(f"/{command.stem}")
+    groups = (("Commands", aliases), ("Claude-only commands", claude))
+    return "".join(f"\n\n{label}: {', '.join(names)}" for label, names in groups if names)
+
+
+def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
+    docs, aliases = catalogue(layers)
+    placed = place(disclosure, docs, layers, aliases)
+    start = [f"<!-- doctrine: {doc.id} -->\n{doc.text.strip()}" for doc in docs if placed[doc.id] == "start"]
+    roles: dict[str, list[str]] = {}
+    for doc in docs:
+        if placed[doc.id] == "role" and doc.group.startswith("profile/"):
+            roles.setdefault(doc.group, []).append(doc.text)
+    profiles = {f"profile/{_slug(name)}": name for name, _ in layers.dirs}
+    role = [f"<!-- profile: {profiles[group]} -->\n{''.join(texts).strip()}" for group, texts in roles.items()]
+    rules = [f"<!-- rule: {d.id} -->\n{d.text.strip()}" for d in docs if placed[d.id] == "role" and d.group == d.id]
+    role += ["# Role rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
+    paths = [f"<!-- rule: {doc.id} -->\n{doc.text.strip()}" for doc in docs if placed[doc.id] == "path"]
+    path = ["# Rules for matching paths\n\n" + "\n\n---\n\n".join(paths)] if paths else []
+    index = [index_text([(doc.id, doc.description) for doc in docs if placed[doc.id] == "demand"], home)]
+    groups = {doc.group for doc in docs if doc.text.strip()}
+    for group, name in profiles.items():
+        if group in groups and group not in roles:
+            index[0] += f"\n<!-- profile: {name} -->"
+    if disclosure.skills:
+        index[0] += "\n\nAvailable skills: " + ", ".join(f"/{name}" for name in disclosure.skills)
+    index[0] += _command_lines(layers)
+    load = dict[str, list[int]](zip(CLASSES, map(_measure, (start, role, path, index))))
+    return Plan([*start, *role, *path, *index], docs, placed, aliases, load)
+
+
+def _file(position: int) -> str:
+    return f"{DIR}/docs/{position:03d}.md"
+
+
+def write(home: Path, compiled: Plan) -> None:
+    from hooks.context import quarantine
+
+    root = home / DIR
+    (root / "docs").mkdir(parents=True)
+    (root / "skills").mkdir()
+    rows: list[dict[str, str]] = []
+    for position, doc in enumerate(compiled.docs):
+        file = _file(position)
+        placement = compiled.placed[doc.id]
+        if doc.skill is not None and placement != "front":
+            shutil.copytree(doc.skill, root / "skills" / doc.skill.name, symlinks=True)
+        (home / file).write_text(doc.text if doc.id.startswith("rule/") else quarantine.passages(doc.text))
+        rows.append({"id": doc.id, "group": doc.group, "description": doc.description, "place": placement})
+        rows[-1]["file"] = file
+    record = {"home": str(home), "aliases": compiled.aliases, "load": compiled.load, "docs": rows}
+    (root / INDEX).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
+
+
+def record(home: Path) -> dict[str, Any]:
+    """The index record a disclosed home keeps; refuses a home rendered without disclosure."""
+    path = home / DIR / INDEX
+    if not path.is_file():
+        raise DoctrineError(f"{home} keeps no doctrine on demand: its profile renders without {KEY}")
+    return cast(dict[str, Any], json.loads(path.read_text()))
+
+
+def read(home: Path, doc_id: str) -> str:
+    """A doc's whole text, or a group's (a profile, a shared directive, a manifesto) joined back byte for byte."""
+    found = record(home)
+    rows = cast(list[dict[str, str]], found["docs"])
+    wanted = resolve(
+        doc_id, _known((row["id"], row["group"]) for row in rows), cast(dict[str, str], found.get("aliases") or {})
+    )
+    field = "id" if any(row["id"] == wanted for row in rows) else "group"
+    root = (home / DIR).resolve()
+    members: list[str] = []
+    for position, row in enumerate(rows):
+        if row[field] != wanted:
+            continue
+        path = home / _file(position)
+        if row["file"] != _file(position) or path.resolve().parent != root / "docs" or path.is_symlink():
+            raise DoctrineError(f"invalid doctrine file for {row['id']}")
+        members.append(path.read_bytes().decode())
+    return "".join(members)
+
+
+def index(home: Path) -> str:
+    """The on demand index of a disclosed home, as its persona carries it."""
+    rows = cast(list[dict[str, str]], record(home)["docs"])
+    demand = [(row["id"], row["description"]) for row in rows if row["place"] == "demand"]
+    return index_text(demand, home, commands=True) + "\n"
+
+
+def session_home(environ: Mapping[str, str]) -> Path | None:
+    """This session's profile home that keeps doctrine: CLAUDE_CONFIG_DIR, CODEX_HOME or COPILOT_HOME."""
+    for name in HOMES:
+        value = environ.get(name, "")
+        if value and (Path(value) / DIR / INDEX).is_file():
+            return Path(value)
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="agentihooks doctrine")
+    commands = parser.add_subparsers(dest="command", required=True)
+    reading = commands.add_parser("read", help="Print one doc, a group or a cited manifesto section whole")
+    reading.add_argument("id")
+    listing = commands.add_parser("index", help="List the doctrine this home keeps on demand")
+    for command in (reading, listing):
+        command.add_argument("--home", type=Path, help="Profile home to read (default: this session's)")
+    args = parser.parse_args(argv)
+    home: Path | None = args.home or session_home(os.environ)
+    if home is None:
+        print(f"ERROR: no profile home with doctrine; pass --home or set one of {', '.join(HOMES)}", file=sys.stderr)
+        return 1
+    try:
+        text = read(home, args.id) if args.command == "read" else index(home)
+    except (DoctrineError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    sys.stdout.write(text)
+    return 0

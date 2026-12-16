@@ -353,6 +353,21 @@ The profile chain is read for `AGENTIHOOKS_TARGET` (default `claude`).
 
 ---
 
+## `agentihooks doctrine`
+
+List or read [profile instructions on demand](progressive-disclosure.md) from a rendered home.
+Pass `--home` explicitly or use the session's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`.
+
+```bash
+agentihooks doctrine index [--home <home>]
+agentihooks doctrine read <id> [--home <home>]
+agentihooks profile measure --static <name>
+```
+
+`measure --static` reports the rendered Claude start load in bytes and lines without starting a harness.
+
+---
+
 ## `agentihooks recall`
 
 Read and build the recall archive of ledgers and swarms. The read commands print the same JSON as the [recall MCP tools](../mcp-tools/index.md#recall) and exit 1 when the answer is `"success": false`.

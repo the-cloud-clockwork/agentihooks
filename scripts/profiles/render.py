@@ -21,7 +21,18 @@ if TYPE_CHECKING:
 
 from hooks.context import profile_chain, quarantine
 from scripts.claude_config import claude_home, claude_json
-from scripts.profiles import binding, browser, bundle_copy, connectors, homes, plugins, shipped, sources
+from scripts.profiles import (
+    binding,
+    browser,
+    bundle_copy,
+    connectors,
+    doctrine,
+    homes,
+    manifestos,
+    plugins,
+    shipped,
+    sources,
+)
 from scripts.swarm import brain_binding
 from scripts.targets._common import _atomic_write, _install_module, agents_skills_home, build_persona
 from scripts.targets.claude_target import settings_document
@@ -168,11 +179,18 @@ def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
     return [n for n, path in dirs if n in declared_names or profile_chain.wears(path)]
 
 
-def _profiles_digest(dirs: list[tuple[str, Path]]) -> str:
+def _profiles_digest(dirs: list[tuple[str, Path]], disclosed: bool = False) -> str:
     digest = hashlib.sha256()
     for root in [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *(d for _, d in dirs)]:
-        for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        for path in sorted(p for p in root.rglob("*") if "__pycache__" not in p.parts):
+            if disclosed and "skills" in path.parts and path.is_symlink():
+                digest.update(f"{bundle_copy.identity(path)}\0link:{path.readlink()}\0".encode())
+                continue
+            if not path.is_file():
+                continue
             digest.update(f"{bundle_copy.identity(path)}\0".encode())
+            if disclosed and "skills" in path.parts:
+                digest.update(bytes([path.stat().st_mode & 0o111]))
             digest.update(path.read_bytes())
     return digest.hexdigest()
 
@@ -189,12 +207,14 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
     user = _user()
     shared = _shared()
     chain = [n for n, _ in dirs]
+    disclosure = doctrine.declared(dirs)
     return {
         "bundle_commit": commit,
+        **({doctrine.KEY: list(disclosure.skills)} if disclosure is not None else {}),
         **({"shared_bundle_commit": _commit(shared)} if shared is not None else {}),
         **({"user_bundle_commit": _commit(user)} if user is not None else {}),
         "base": _base_digest(),
-        "profiles": _profiles_digest(dirs),
+        "profiles": _profiles_digest(dirs, disclosure is not None),
         "chain": chain,
         "overlays": _overlays(dirs),
         "mcp_urls": json.loads(os.environ.get("AGENTIHOOKS_MCP_URLS", "{}")),
@@ -378,18 +398,54 @@ def _link_commands(skills: Path, commands: Path) -> None:
     for command in sorted(commands.iterdir()):
         skill = skills / command.stem
         # Codex skips a symlinked SKILL.md and one without frontmatter; a hardlink keeps it the Claude file.
-        if skill.exists() or not command.read_text().startswith("---"):
+        deferred = skills.parent / doctrine.DIR / "skills" / command.stem
+        if not doctrine.codex_alias(command, skill.exists() or deferred.is_dir()):
             continue
         skill.mkdir()
         (skill / "SKILL.md").hardlink_to(command.resolve())
 
 
-def _persona(root: Path, target: str, bundle: Path | None, dirs: list[tuple[str, Path]], chain: list[str]) -> str:
+def _skills(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Path]:
+    return _features("skills", lambda path: (path / "SKILL.md").is_file(), bundle, dirs)
+
+
+def _disclosure_skills(bundle: Path | None, dirs: list[tuple[str, Path]], stamp: dict[str, Any]) -> dict[str, Path]:
+    below, above = _codex_skills(bundle, dirs, stamp)
+    return {**below, **_skills(bundle, dirs), **above}
+
+
+def _persona(
+    root: Path,
+    target: str,
+    bundle: Path | None,
+    dirs: list[tuple[str, Path]],
+    skills: dict[str, Path] | None,
+    preview_home: Path | None = None,
+) -> str:
+    chain = [name for name, _ in dirs]
     items = _features("rules", _is_doc, bundle, dirs)
     user, shared = _user(), _shared()
     sources.write(sources.path(root.name, target, root.parent), sources.rows(bundle, dirs, items, user, shared))
-    rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
     later = {"shared bundle": shared, "user bundle": user}
+    rules: list[tuple[str, str, str]] | doctrine.Plan
+    disclosure = doctrine.declared(dirs)
+    if disclosure is None:
+        rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
+    else:
+        layers = doctrine.Layers(
+            {"bundle": bundle, **later},
+            dirs,
+            {
+                name: (path, quarantine.annotate(path.read_bytes().decode(), sources.source(path)))
+                for name, path in items.items()
+            },
+            manifestos.paths(bundle, dirs, user, shared),
+            skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs)),
+            list(_features("commands", _is_doc, bundle, dirs).values()),
+        )
+        rules = doctrine.plan(disclosure, layers, preview_home or root / target)
+        if preview_home is None:
+            doctrine.write(root / target, rules)
     text = quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
@@ -406,7 +462,8 @@ def persona(name: str, scratch: Path, overlays: Sequence[str] = ()) -> str:
     bundle, dirs = _bundle(), _chain(name, overlays)
     root = scratch / home_key(name, overlays) / "persona"
     root.mkdir(parents=True, exist_ok=True)
-    return _persona(root, "claude", bundle, dirs, [chained for chained, _ in dirs])
+    home = profile_dir(name, overlays) or rendered_root() / home_key(name, overlays)
+    return _persona(root, "claude", bundle, dirs, None, home / "claude")
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -461,12 +518,37 @@ def _drop_login_links(key: str) -> None:
             link.unlink()
 
 
+def _home_stamp(out: Path, stamp: dict[str, Any]) -> dict[str, Any]:
+    if doctrine.KEY not in stamp:
+        return stamp
+    root = out / doctrine.DIR
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            value = f"link:{path.readlink()}"
+        elif path.is_file():
+            value = f"{path.stat().st_mode & 0o111}:{_file_digest(path)}"
+        else:
+            continue
+        digest.update(f"{path.relative_to(root)}\0{value}\0".encode())
+    return {**stamp, "doctrine_digest": digest.hexdigest()}
+
+
+def _target_doctrine_fresh(out: Path, stamp: dict[str, Any]) -> bool:
+    link = out / doctrine.DIR
+    if doctrine.KEY not in stamp:
+        return not link.is_symlink() and not link.exists()
+    return link.is_symlink() and link.readlink() == out.parent / "claude" / doctrine.DIR
+
+
 def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master: bool) -> bool:
     out = root / "claude"
     mounts = connectors.path(root.name, "claude", root.parent)
     claude_json = _read_json(out / ".claude.json") or {}
     return (
-        _read_json(out / STAMP) == stamp
+        not (out / doctrine.DIR).is_symlink()
+        and (out / doctrine.DIR / doctrine.INDEX).is_file() == (doctrine.KEY in stamp)
+        and _read_json(out / STAMP) == _home_stamp(out, stamp)
         and all((out / item).is_symlink() for item in SHARED)
         and (out / LOGIN_CREDENTIALS).is_symlink() is master
         and not (out / "rules").exists()
@@ -509,9 +591,14 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
         permissions["deny"] = [*permissions.get("deny", []), *deny]
     _i.save_json(out / "settings.json", settings)
     _i.save_json(out / PLUGINS, current["enabled_plugins"])
+    skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
     for subdir, keep in FEATURES:
-        _relink(out / subdir, _features(subdir, keep, bundle, dirs))
-    _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, current["chain"]))
+        if subdir == "skills" and skills is not None:
+            items = {name: path for name, path in skills.items() if name in current[doctrine.KEY]}
+        else:
+            items = _features(subdir, keep, bundle, dirs)
+        _relink(out / subdir, items)
+    _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, skills))
     _claude_json(out, servers)
     shared = claude_home(_global_env())
     for item in SHARED_DIRS:
@@ -521,8 +608,9 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
     # Claude Code refuses plan file writes that resolve through a symlink.
     (out / "plans").mkdir()
     if all(mounts[server]["mounted"] for server in required):
-        _i.save_json(out / STAMP, current)
-    binding.write(out, name, "claude", tuple(_features("skills", lambda p: (p / "SKILL.md").is_file(), bundle, dirs)))
+        _i.save_json(out / STAMP, _home_stamp(out, current))
+    bound = current[doctrine.KEY] if doctrine.KEY in current else _skills(bundle, dirs)
+    binding.write(out, name, "claude", tuple(bound))
     homes.promote(rendered_root(), key, root)
     if not master:
         _drop_login_links(key)
@@ -612,12 +700,32 @@ def _codex_agents(claude_agents: Path, out: Path) -> None:
             _atomic_write(out / f"{src.stem}.toml", tomlkit.dumps(doc))
 
 
+def _codex_persona(out: Path, claude: Path, master: bool, push: bool) -> None:
+    if master:
+        from scripts.profiles import codex_master
+
+        text = (claude / "CLAUDE.md").read_text()
+        _atomic_write(out / "AGENTS.md", codex_master.persona(text, push))
+    else:
+        _link(out / "AGENTS.md", claude / "CLAUDE.md")
+
+
+def _target_skills(
+    out: Path, claude: Path, below: dict[str, Path], above: dict[str, Path], stamp: dict[str, Any]
+) -> None:
+    linked = {path.name: path for path in sorted((claude / "skills").iterdir())}
+    if doctrine.KEY in stamp:
+        _link(out / doctrine.DIR, claude / doctrine.DIR)
+        _relink(out / "skills", linked)
+    else:
+        _relink(out / "skills", {**below, **linked, **above})
+    _link_commands(out / "skills", claude / "commands")
+
+
 def render_codex(
     name: str, force: bool = False, overlays: Sequence[str] = (), isolate: bool = False, push: bool = False
 ) -> Path | None:
     import tomlkit
-
-    from scripts.profiles import codex_master
 
     _i = cast("ModuleType", _install_module())
     # render_claude binds the recorded bundle copy inside the home; resolve the chain only after it.
@@ -648,6 +756,7 @@ def render_codex(
         and (out / binding.FILE).is_file()
         and connectors.path(root.name, "codex", root.parent).is_file()
         and _read_json(out / STAMP) == current
+        and _target_doctrine_fresh(out, stamp)
         and all((out / item).is_symlink() for item in (homes.CODEX_ROLLOUTS if isolate else ()))
         and (not master or ((out / "AGENTS.md").is_file() and not (out / "AGENTS.md").is_symlink()))
     ):
@@ -661,15 +770,8 @@ def render_codex(
     manifest = sources.path(root.name, "codex", root.parent)
     claude = root / "claude"
     out.mkdir()
-    if master:
-        agents = out / "AGENTS.md"
-        if agents.is_symlink():
-            agents.unlink()
-        _atomic_write(agents, codex_master.persona((claude / "CLAUDE.md").read_text(), push))
-    else:
-        _link(out / "AGENTS.md", claude / "CLAUDE.md")
-    _relink(out / "skills", {**below, **{p.name: p for p in sorted((claude / "skills").iterdir())}, **above})
-    _link_commands(out / "skills", claude / "commands")
+    _codex_persona(out, claude, master, push)
+    _target_skills(out, claude, below, above, stamp)
     _codex_agents(claude / "agents", out / "agents")
     _link_codex_state(
         out, operator, current["login"], homes.rollouts(rendered_root(), home_key(name, overlays)) if isolate else None
@@ -678,7 +780,10 @@ def render_codex(
     doc = _codex_config(installed, operator, out, _settings("codex", bundle, dirs))
     if isolate:
         doc["sqlite_home"] = str(out)
-    doc["project_doc_max_bytes"] = max(65536, int(len((claude / "CLAUDE.md").read_bytes()) * 1.25))
+    persona_path = out / "AGENTS.md" if doctrine.KEY in stamp else claude / "CLAUDE.md"
+    size = persona_path.stat().st_size
+    if doctrine.KEY not in stamp or size > 32_768:
+        doc["project_doc_max_bytes"] = max(65536, int(size * 1.25))
     servers, mounts = connectors.codex(_mcp_servers("codex", bundle, dirs))
     connectors.write(connectors.path(root.name, "codex", root.parent), mounts, name, "codex")
     if servers:
@@ -689,12 +794,8 @@ def render_codex(
         doc["skills"] = {"config": [{"path": str(p / "SKILL.md"), "enabled": False} for p in hidden_skills]}
     _atomic_write(out / "config.toml", tomlkit.dumps(doc))
     _i.save_json(out / STAMP, current)
-    binding.write(
-        out,
-        name,
-        "codex",
-        tuple({**below, **_features("skills", lambda p: (p / "SKILL.md").is_file(), bundle, dirs), **above}),
-    )
+    bound = stamp[doctrine.KEY] if doctrine.KEY in stamp else {**below, **_skills(bundle, dirs), **above}
+    binding.write(out, name, "codex", tuple(bound))
     legacy = operator / f"{name}.config.toml"
     if _codex_stamp(legacy):
         legacy.unlink()
@@ -719,6 +820,7 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
         and claude_fresh
         and _read_json(out / "mcp-config.json") == config
         and _read_json(out / STAMP) == current
+        and _target_doctrine_fresh(out, current)
     ):
         return None
     if out.exists():
@@ -732,6 +834,9 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
         }
     out.mkdir()
     _link(out / "copilot-instructions.md", root / "claude" / "CLAUDE.md")
+    if doctrine.KEY in current:
+        _link(out / doctrine.DIR, root / "claude" / doctrine.DIR)
+        _link(out / "skills", root / "claude" / "skills")
     operator = copilot_home()
     for item in COPILOT_STATE:
         _link(out / item, operator / item)
