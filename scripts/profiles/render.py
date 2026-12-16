@@ -399,7 +399,7 @@ def _link_commands(skills: Path, commands: Path) -> None:
         skill = skills / command.stem
         # Codex skips a symlinked SKILL.md and one without frontmatter; a hardlink keeps it the Claude file.
         deferred = skills.parent / doctrine.DIR / "skills" / command.stem
-        if skill.exists() or deferred.is_dir() or not command.read_text().startswith("---"):
+        if not doctrine.codex_alias(command, skill.exists() or deferred.is_dir()):
             continue
         skill.mkdir()
         (skill / "SKILL.md").hardlink_to(command.resolve())
@@ -441,7 +441,7 @@ def _persona(
             },
             manifestos.paths(bundle, dirs, user, shared),
             skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs)),
-            [Path(name).stem for name in _features("commands", _is_doc, bundle, dirs)],
+            list(_features("commands", _is_doc, bundle, dirs).values()),
         )
         rules = doctrine.plan(disclosure, layers, preview_home or root / target)
         if preview_home is None:

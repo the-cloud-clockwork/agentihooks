@@ -68,7 +68,7 @@ class Layers:
     rules: Mapping[str, tuple[Path, str]]
     manifestos: Sequence[Path]
     skills: Mapping[str, Path]
-    commands: Sequence[str]
+    commands: Sequence[Path]
 
 
 def _slug(text: str) -> str:
@@ -350,6 +350,20 @@ def _measure(parts: Sequence[str]) -> list[int]:
     return [len(text.encode()), text.count("\n") + 1 if text else 0]
 
 
+def codex_alias(command: Path, occupied: bool) -> bool:
+    return not occupied and command.read_text().startswith("---")
+
+
+def _command_lines(layers: Layers) -> str:
+    aliases: list[str] = []
+    claude: list[str] = []
+    for command in layers.commands:
+        names = aliases if codex_alias(command, command.stem in layers.skills) else claude
+        names.append(f"/{command.stem}")
+    groups = (("Commands", aliases), ("Claude-only commands", claude))
+    return "".join(f"\n\n{label}: {', '.join(names)}" for label, names in groups if names)
+
+
 def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     docs, aliases = catalogue(layers)
     placed = place(disclosure, docs, layers, aliases)
@@ -371,8 +385,7 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
             index[0] += f"\n<!-- profile: {name} -->"
     if disclosure.skills:
         index[0] += "\n\nAvailable skills: " + ", ".join(f"/{name}" for name in disclosure.skills)
-    if layers.commands:
-        index[0] += "\n\nCommands: " + ", ".join(f"/{name}" for name in layers.commands)
+    index[0] += _command_lines(layers)
     load = dict[str, list[int]](zip(CLASSES, map(_measure, (start, role, path, index))))
     return Plan([*start, *role, *path, *index], docs, placed, aliases, load)
 

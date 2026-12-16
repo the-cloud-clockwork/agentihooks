@@ -26,7 +26,8 @@ choosing a start set. Remove the key throughout the chain to return to the inlin
 The persona includes the identity, the documents named in `start`, the package and bundle role instructions and
 rules, rules with `paths:` in their front matter, an index of the other documents, and the binding canary.
 The index states the read command and home once at the top. Each row gives the ID and a short description from
-the front matter or first heading. The persona also lists the available slash commands.
+the front matter or first heading. The persona lists slash commands separately when they are Claude-only:
+Codex skips aliases without front matter and those that share a skill name.
 
 The renderer links the skills named in `skills` and copies the remaining skill folders, including their scripts,
 to `doctrine/skills/`. Codex also keeps its slash command aliases. Codex and Copilot link to the Claude home's
