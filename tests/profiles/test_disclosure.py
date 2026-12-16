@@ -217,6 +217,46 @@ def test_deferred_skills_refuse_unsafe_links(doctrine_world: dict[str, Path], ta
 
 
 @pytest.mark.feature("profile-disclosure-skills")
+def test_profile_hash_does_not_read_an_external_skill_target(
+    doctrine_world: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.profiles import doctrine, render
+
+    outside = tmp_path / "outside"
+    _write(outside, "fixture")
+    link = doctrine_world["package"] / "skills" / "pkg-skill" / "link"
+    link.symlink_to(outside)
+    disclose(doctrine_world["profiles"])
+    read_bytes = Path.read_bytes
+
+    def checked_read(path: Path) -> bytes:
+        assert path not in (link, outside)
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", checked_read)
+    with pytest.raises(doctrine.DoctrineError, match="pkg-skill"):
+        render.render_claude("engineer")
+
+
+@pytest.mark.feature("profile-disclosure-skills")
+def test_deferred_skill_losing_execute_permission_invalidates_the_home(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import render
+
+    script = Path("skills/pkg-skill/scripts/run.sh")
+    (doctrine_world["package"] / script).chmod(0o755)
+    disclose(doctrine_world["profiles"])
+    out = render.render_claude("engineer")
+    assert out is not None
+    copied = out / "doctrine" / script
+    assert copied.stat().st_mode & 0o111 == 0o111
+    copied.chmod(0o644)
+    repaired = render.render_claude("engineer")
+    assert repaired is not None
+    assert (repaired / "doctrine" / script).stat().st_mode & 0o111 == 0o111
+    assert render.render_claude("engineer") is None
+
+
+@pytest.mark.feature("profile-disclosure-skills")
 def test_deferred_skills_preserve_relative_internal_links(doctrine_world: dict[str, Path]) -> None:
     from scripts.profiles import render
 
@@ -327,6 +367,8 @@ def test_codex_keeps_command_aliases_but_not_deferred_skills(
     _write(native / "SKILL.md", "# Native\n")
     _write(replacement / "SKILL.md", "# Replacement\n")
     _write(bundle / ".claude" / "commands" / "extra.md", "---\ndescription: Extra\n---\n")
+    _write(bundle / ".claude" / "commands" / "pkg-skill.md", "---\ndescription: Collision\n---\n")
+    _write(bundle / ".claude" / "commands" / "plain.md", "Plain command\n")
     monkeypatch.setattr(render.plugins, "plugin_skills", lambda *_: {"replacement": replacement})
     disclose(doctrine_world["profiles"])
     out = render.render_codex("engineer")
@@ -336,7 +378,9 @@ def test_codex_keeps_command_aliases_but_not_deferred_skills(
     assert json.loads((out / render.binding.FILE).read_text())["skills"] == ["eng-skill", "swarm-engineer"]
     assert doctrine.read(out, "skill/native") == "# Native\n"
     assert doctrine.read(out, "skill/replacement") == "# Replacement\n"
-    assert "/extra" in (out / "AGENTS.md").read_text()
+    lines = (out / "AGENTS.md").read_text().splitlines()
+    assert "Commands: /extra" in lines
+    assert "Claude-only commands: /pkg-skill, /plain" in lines
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")

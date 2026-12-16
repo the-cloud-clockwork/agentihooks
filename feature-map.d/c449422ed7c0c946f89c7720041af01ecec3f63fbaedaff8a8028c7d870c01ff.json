@@ -8,6 +8,8 @@
     "tests/profiles/test_disclosure.py::test_only_front_door_skills_are_linked_and_the_rest_keep_their_scripts",
     "tests/profiles/test_disclosure.py::test_codex_keeps_command_aliases_but_not_deferred_skills",
     "tests/profiles/test_disclosure.py::test_deferred_skills_refuse_unsafe_links",
+    "tests/profiles/test_disclosure.py::test_profile_hash_does_not_read_an_external_skill_target",
+    "tests/profiles/test_disclosure.py::test_deferred_skill_losing_execute_permission_invalidates_the_home",
     "tests/profiles/test_disclosure.py::test_deferred_skills_preserve_relative_internal_links"
   ]
 }
