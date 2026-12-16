@@ -47,6 +47,6 @@ def missing_manifests(keys: Sequence[str]) -> str:
     if not keys:
         return ""
     return (
-        f"\n{len(keys)} units failed missing their stored dependency manifest at lease: {', '.join(keys)}. "
-        "Push a new commit to grade them again."
+        f"\n{len(keys)} units failed because their stored dependency manifest expired before their lease: "
+        f"{', '.join(keys)}. A rerun of this check does not grade them again; a requeue or a new push regrades them."
     )
